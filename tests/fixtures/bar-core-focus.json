@@ -26,42 +26,42 @@
     }
   ],
   "inventory_states": [
-    {"state": "crashed", "words": "dev-01 · dev · crashed"},
-    {"state": "unknown", "words": "dev-01 · dev · unknown"}
+    {"state": "crashed", "words": "Focus: dev-01 · Dev · crashed"},
+    {"state": "unknown", "words": "Focus: dev-01 · Dev · unknown"}
   ],
   "states": [
     {
       "name": "host",
       "expect": "host",
-      "words": "Host",
+      "words": "Focus: Host",
       "sway": {"id": 11, "pid": 900, "app_id": "foot", "name": "ssh dirty-01 (dev-01)", "fullscreen_mode": 0},
       "hyprland": {"pid": 900, "class": "foot", "address": "0x5a11", "title": "ssh dirty-01 (dev-01)", "fullscreen": 0}
     },
     {
       "name": "dev",
       "expect": "dev",
-      "words": "dev-01 · dev",
+      "words": "Focus: dev-01 · Dev",
       "sway": {"id": 12, "pid": 901, "app_id": "looking-glass-client", "name": "dirty-01", "fullscreen_mode": 0},
       "hyprland": {"pid": 901, "class": "looking-glass-client", "address": "0x5a12", "title": "dirty-01", "fullscreen": 0}
     },
     {
       "name": "dirty",
       "expect": "dirty",
-      "words": "dirty-01 · dirty",
+      "words": "Focus: dirty-01 · Dirty",
       "sway": {"id": 13, "pid": 902, "app_id": "virt-viewer", "name": "host - Virt Viewer", "fullscreen_mode": 0},
       "hyprland": {"pid": 902, "class": "virt-viewer", "address": "0x5a13", "title": "host - Virt Viewer", "fullscreen": 0}
     },
     {
       "name": "unmapped",
       "expect": "unknown",
-      "words": "Unknown",
+      "words": "Focus: unrecognised",
       "sway": {"id": 14, "pid": 903, "app_id": "looking-glass-client", "name": "dev-01", "fullscreen_mode": 0},
       "hyprland": {"pid": 903, "class": "looking-glass-client", "address": "0x5a14", "title": "dev-01", "fullscreen": 0}
     },
     {
       "name": "stale",
       "expect": "unknown",
-      "words": "Unknown",
+      "words": "Focus: unrecognised",
       "stale_seconds": 600,
       "sway": {"id": 12, "pid": 901, "app_id": "looking-glass-client", "name": "dirty-01", "fullscreen_mode": 0},
       "hyprland": {"pid": 901, "class": "looking-glass-client", "address": "0x5a12", "title": "dirty-01", "fullscreen": 0}
@@ -69,7 +69,7 @@
   ],
   "long_name_focus": {
     "expect": "services",
-    "words": "services-0123456789012345678901 · services",
+    "words": "Focus: services-0123456789012345678901 · Services",
     "sway": {
       "id": 15,
       "pid": 904,
@@ -89,19 +89,19 @@
     {
       "name": "long-crashed",
       "machine_state": "crashed",
-      "words": "services-0123456789012345678901 · services · crashed"
+      "words": "Focus: services-0123456789012345678901 · Services · crashed"
     },
     {
       "name": "long-unlisted",
       "machine_state": "",
       "inventory_mode": "unlisted",
-      "words": "services-0123456789012345678901 · services · state not confirmed"
+      "words": "Focus: services-0123456789012345678901 · Services · state not confirmed"
     },
     {
       "name": "long-stale-inventory",
       "machine_state": "",
       "inventory_mode": "stale",
-      "words": "services-0123456789012345678901 · services · state not confirmed"
+      "words": "Focus: services-0123456789012345678901 · Services · state not confirmed"
     }
   ]
 }

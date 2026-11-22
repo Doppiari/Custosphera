@@ -802,11 +802,12 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       at 16 px, each state told apart without colour, spheres like the
       reference renders
 - [x] the host bar's core follows focus: the domain colour of the Machine
-      that owns the focused window, grey for the host, hollow with the word
-      Unknown when focus cannot be placed; the focus item draws the same
-      answer as a sphere with the Machine's name and domain; mapping from
+      that owns the focused window, grey for the host, hollow with
+      `Focus: unrecognised` when focus cannot be placed; the labelled segment
+      shows `Focus: Host` or the Machine name and network (`Focus: dev-01 · Dev`),
+      with a matching sphere, border and wash; mapping from
       host provenance only, never a title; an incomplete domain palette
-      makes both signals Unknown; unsupported inventory states keep the
+      makes both signals unrecognised; unsupported inventory states keep the
       domain core and add their state word beside a neutral sphere;
       domain/state words stay unelided for long names, unresolved answers
       carry a word marker, and required items fit the 800-pixel fixtures
@@ -815,7 +816,7 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       Sway and Hyprland fixtures)
 - [ ] the bar core accepted on Nitro under both compositors: focus host →
       Machine A → Machine B → host with two domains, and an unplaceable
-      window reads Unknown
+      window reads `Focus: unrecognised`
 - [ ] the bar core while a guest is fullscreen
       ([open record](../problems/bar-core-hidden-under-fullscreen-guest.md))
 

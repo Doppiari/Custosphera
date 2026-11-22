@@ -148,27 +148,23 @@ cannot be proven to belong to the host or to one Machine (still resolving,
 unresolved, unavailable, a stale focus source, or a Machine inventory that
 names that Machine in another domain) the core is drawn hollow, an outline
 in the neutral text tone, and the focus item beside the bar's readouts says
-**Unknown**: Unknown is never the HOST grey and never a domain colour. The
-focus item draws the same answer as a `MachineSphere` and words
-(`dev-01 · dev`, `Host`, `Unknown`); its words stay in the text tone, so a
-colour never appears without its domain word. Only the Machine name may
-elide, at its right edge; the domain and any state suffix remain unelided
-inside the focus item, including with a 31-character name or stale inventory.
-An unresolved surface adds the visible word `unresolved` beside `Unknown`;
-loading, pending and stale-source answers do not carry that marker. It
-identifies a refused provenance answer without using a warning colour or
-changing the hollow core. The window title, clipboard
-and guest-agent data never enter this mapping: it reads only the resolver's
-answer for the focused process and the inventory row of the same Machine.
-A proven Machine with an unsupported inventory state keeps its domain core
-and shows the state word beside the neutral sphere (`dev-01 · dev · crashed`
-or `dev-01 · dev · unknown`); without a confirmed state it says
-`state not confirmed`. State uncertainty does not erase a proven identity:
-the hollow core and the word `Unknown` remain for unplaced focus.
-An incomplete domain palette makes both signals Unknown, even when the
-resolver named a host or Machine identity; restoring the palette restores
-the presentation of that answer. Every focus snapshot, including an
-unchanged-window heartbeat, reads Unknown until the fresh resolver answer.
+`Focus: unrecognised`. A verified viewer reads `Focus: dev-01 · Dev`, for
+example, and a host-native window reads `Focus: Host`. The segment draws
+the corresponding Machine sphere, host sphere or neutral outline. The
+border and wash follow the proven palette identity, with the neutral text
+tone for unrecognised focus. The words stay in the primary text tone. Only
+the Machine name may elide. Its accessible name keeps the full sentence.
+
+An unresolved surface adds a visible `unresolved` marker. It distinguishes
+a refused viewer registration from a pending request or stale focus source.
+The resolver answers for the focused process, independently of its window
+title, clipboard and guest-agent data. The matching inventory row confirms
+the Machine state. An unsupported state such as `crashed`, or an unconfirmed
+state (`state not confirmed`), appears on a second line beside the neutral
+sphere. The core and the network word retain the verified identity.
+An incomplete domain palette makes both signals unrecognised until the
+palette is complete again. On every snapshot, including the unchanged-window
+heartbeat, the bar waits for the fresh answer before naming a Machine.
 A new colour fades in over the expansion motion token (180 ms),
 instantly with reduced motion, and never blends through another hue. The
 idle desktop, the wallpapers and the lock surface keep the grey core. A

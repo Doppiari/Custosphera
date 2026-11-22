@@ -1,21 +1,8 @@
 // HyperLab focus item (ADR 0064).
 //
-// Where am I typing? The item draws the answer the bar core gives in colour
-// as a shape and words: the Machine's sphere with its name and domain
-// ("dev-01 · dev"), the host's grey sphere with "Host", or the neutral
-// outline with "Unknown" when focus cannot be placed. Colour is carried by
-// the sphere only and never without the domain word; the words stay in the
-// primary text tone.
-// A proven Machine whose inventory state the sphere cannot draw keeps its
-// domain and adds that state word beside the neutral outline (ADR 0064).
-//
-// The bar passes ShellState.focusedMachine after checking that the domain
-// palette is complete: host resolution of the focused surface, never a
-// guess made from a window name. It is deliberately not the GPU boot claim:
-// which identity may hold the GPU this boot and
-// which identity owns the window in front of you are different questions
-// with different answers, and collapsing them is how a trust display starts
-// lying.
+// The bar supplies the same reviewed answer as the product core.
+// Only the Machine name can elide. The prefix, network and any inventory
+// warning stay legible, and the button speaks the full focus sentence.
 
 import QtQuick
 
@@ -24,6 +11,7 @@ ShellControl {
 
     required property var icons
     required property var provenance
+    required property bool narrow
     required property var machine
 
     signal detailsRequested()
@@ -34,9 +22,8 @@ ShellControl {
     readonly property string identity:
         badge.resolved ? String(badge.provenance.identity) : ""
 
-    // A managed-looking surface without valid host provenance is a finding,
-    // not an absence; it reads Unknown with an unresolved marker and its
-    // reason in the accessible name and in Diagnostics.
+    // Refused viewer registrations have a visible marker. Diagnostics and
+    // the accessible description give the reason.
     readonly property bool unresolved:
         badge.provenance && badge.provenance.state === "unresolved"
 
@@ -48,92 +35,124 @@ ShellControl {
         ? (focusSphere.state.length > 0 ? focusSphere.state : "state not confirmed")
         : ""
 
-    readonly property string words:
-        badge.kind === "host" || badge.kind === "machine"
-        ? String(badge.machine.words) + (badge.stateWords.length > 0 ? " · " + badge.stateWords : "")
-        : "Unknown"
+    readonly property color focusTone: badge.kind === "machine" || badge.kind === "host"
+        ? badge.theme.provenanceColor(badge.machine.identity) : badge.theme.textPrimary
 
-    readonly property string reason:
-        badge.machine && badge.machine.reason ? String(badge.machine.reason) : ""
+    readonly property string networkLabel:
+        badge.kind === "machine" ? badge.theme.provenanceLabel(badge.machine.identity) : ""
 
-    flat: true
+    readonly property string surfaceLabel: badge.kind === "host" ? "Host" : "unrecognised"
 
-    accessibleName:
-        badge.kind === "host"
-        ? "Focus: host"
-        : (badge.kind === "machine"
-            ? "Focus: " + badge.machine.name + ", " + badge.machine.identity
-              + ", " + (badge.machine.machineState.length > 0
-                  ? badge.machine.machineState
-                  : "state not confirmed")
-            : "Focus unknown" + (badge.reason.length > 0 ? ": " + badge.reason : ""))
+    accessibleName: "Focus: " + (badge.kind === "machine"
+        ? badge.machine.name + " on network " + badge.networkLabel : badge.surfaceLabel)
+    Accessible.description: badge.kind === "machine" ? (badge.machine.machineState || badge.stateWords)
+        : (badge.machine ? badge.machine.reason : "")
 
+    border.width: badge.activeFocus ? badge.tokens.focusOutline : badge.tokens.borderSize
+    border.color: badge.activeFocus ? badge.theme.focusRing : badge.theme.alpha(badge.focusTone, 0.5)
+
+    // Under the control's hover and press feedback, so a new focus tone
+    // takes effect immediately, including while a request is pending.
+    Rectangle {
+        z: -1
+        anchors.fill: parent
+        radius: badge.radius
+        color: badge.theme.alpha(badge.focusTone, 0.1)
+    }
+
+    component FocusLabel: ShellLabel {
+        tokens: badge.tokens
+        role: "bar"
+        // Two lines of bar text fit the rail at the normal font size.
+        lineHeight: 1
+        elide: Text.ElideNone
+        color: badge.theme.textPrimary
+    }
+
+    implicitHeight: Math.max(badge.tokens.controlHeight, layout.implicitHeight)
     content: [
-        MachineSphere {
-            id: focusSphere
+        Grid {
+            id: layout
 
-            objectName: "focus-sphere"
-            anchors.verticalCenter: parent.verticalCenter
-            theme: badge.theme
-            tokens: badge.tokens
-            size: badge.tokens.iconBar
-            isHost: badge.kind === "host"
-            machineName: badge.kind === "machine" ? String(badge.machine.name) : ""
-            domain:
-                badge.kind === "host"
-                ? "host"
-                : (badge.kind === "machine" ? String(badge.machine.identity) : "")
-            state:
-                badge.kind === "host" || badge.kind === "machine"
-                ? String(badge.machine.machineState)
-                : "unclassified"
-        },
+            // When all readouts go stale the 800px rail must also fit their
+            // unavailable labels. Wrap the unrecognised answer below its key.
+            columns: badge.narrow && badge.kind === "unknown" && !badge.unresolved ? 1 : 2
+            columnSpacing: badge.tokens.spaceXs
+            verticalItemAlignment: Grid.AlignVCenter
 
-        Row {
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
+            Row {
+                spacing: badge.tokens.spaceXs
 
-            // Reserve the domain and state words first. Only the Machine
-            // name may elide, including when its inventory is unconfirmed.
-            ShellLabel {
-                objectName: "focus-name"
-                anchors.verticalCenter: parent.verticalCenter
-                visible: badge.kind === "machine"
-                tokens: badge.tokens
-                role: "bar"
-                width: Math.min(implicitWidth, Math.max(badge.tokens.spaceXl,
-                    badge.tokens.navigationWidth - focusWords.implicitWidth))
-                elide: Text.ElideRight
-                text: badge.kind === "machine" ? String(badge.machine.name) : ""
-                color: badge.theme.textPrimary
+                FocusLabel {
+                    id: focusPrefix
+
+                    objectName: "focus-prefix"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Focus:"
+                }
+
+                MachineSphere {
+                    id: focusSphere
+
+                    objectName: "focus-sphere"
+                    anchors.verticalCenter: parent.verticalCenter
+                    theme: badge.theme
+                    tokens: badge.tokens
+                    size: badge.tokens.iconBar
+                    isHost: badge.kind === "host"
+                    machineName: badge.kind === "machine" ? String(badge.machine.name) : ""
+                    domain:
+                        badge.kind === "host"
+                        ? "host"
+                        : (badge.kind === "machine" ? String(badge.machine.identity) : "")
+                    state:
+                        badge.kind === "host" || badge.kind === "machine"
+                        ? String(badge.machine.machineState)
+                        : "unclassified"
+                }
             }
 
-            ShellLabel {
-                id: focusWords
+            Column {
+                Row {
+                    spacing: 0
 
-                objectName: "focus-words"
-                anchors.verticalCenter: parent.verticalCenter
-                tokens: badge.tokens
-                role: "bar"
-                font.weight: badge.kind === "unknown" ? Font.Normal : Font.Medium
-                elide: Text.ElideNone
-                text:
-                    badge.kind === "machine"
-                    ? badge.words.slice(String(badge.machine.name).length)
-                    : badge.words
-                color: badge.theme.textPrimary
+                    // Keep the network visible when a long Machine name elides.
+                    FocusLabel {
+                        objectName: "focus-name"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: badge.kind === "machine"
+                        width: Math.min(implicitWidth, Math.max(badge.tokens.spaceXl,
+                            badge.tokens.navigationWidth
+                            - focusWords.implicitWidth - focusPrefix.implicitWidth))
+                        elide: Text.ElideRight
+                        text: badge.kind === "machine" ? String(badge.machine.name) : ""
+                    }
+
+                    FocusLabel {
+                        id: focusWords
+
+                        objectName: "focus-words"
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.weight: badge.kind === "unknown" ? Font.Normal : Font.Medium
+                        text:
+                            badge.kind === "machine"
+                            ? " · " + badge.networkLabel
+                            : badge.surfaceLabel
+                    }
+                }
+
+                FocusLabel {
+                    objectName: "focus-state"
+                    visible: badge.stateWords.length > 0
+                    text: badge.stateWords
+                }
+
+                FocusLabel {
+                    objectName: "focus-unresolved"
+                    visible: badge.unresolved
+                    text: "unresolved"
+                }
             }
-        },
-
-        ShellLabel {
-            objectName: "focus-unresolved"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: badge.unresolved
-            tokens: badge.tokens
-            role: "bar"
-            text: "unresolved"
-            elide: Text.ElideNone
-            color: badge.theme.textPrimary
         }
     ]
 

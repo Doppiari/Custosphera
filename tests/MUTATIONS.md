@@ -6401,6 +6401,33 @@ With the refusal, all three fallback sets exit 1 with the font refusal. A
 file that loads Ubuntu's `fonts-adwaita-sans` 49.0 and the pinned Nerd Fonts
 v3.5.1 archive exits 0, with item bounds identical to the host's.
 
+### Labelled focus segment
+
+Save the QML file before each edit. Run `python tests/bar_core_focus_contract.py`
+on the mutated file, restore the saved bytes and repeat. The fixtures send
+misleading window titles through both compositor adapters, then capture the
+bar with its real resolver answer. The pixel checks sample the border, wash,
+sphere and glyph separately. The accessibility check reads the button's
+attached name even when its visible Machine name elides.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `remember-machine` | In `HyperLabBar.qml`, retain the last answer with kind `machine` and pass it to the badge when the current kind is `unknown`. | The next pending request kept the previous answer. |
+| `drop-prefix` | Empty the visible `Focus:` label in `ProvenanceBadge.qml`. | The pending sentence differs from `Focus: unrecognised`. |
+| `wrong-network` | Use `provenanceLabel("clean")` for every verified viewer. | The first inventory-state fixture reports `an unsupported Machine state has no visible state word`: its visible sentence no longer equals the fixture sentence. |
+| `spoken-name-only` | Remove the network clause from the accessible name. | `sway/dev: accessible name 'Focus: dev-01'`. |
+| `no-wash` | Set wash opacity to zero. | Incorrect focus segment wash. |
+| `no-rim` | Set border opacity to zero. | Incorrect focus segment border. |
+| `literal-wash` | Replace the wash binding with a hex colour. Run `python tests/host_quickshell_workspace_theme_contract.py`. | Shared QML duplicated a palette colour literal. |
+| `hidden-outline` | Set the sphere opacity to zero when the kind is `unknown`. | The unmapped sphere has no neutral outline. |
+| `nowrap` | Keep the badge grid at two columns even on narrow rails. | At 800 pixels the clock overlaps the stale workspace readout. |
+| `unbounded-name` | Give the Machine name its full implicit width. | The long Machine name must elide right without hiding the domain. |
+
+Each mutation exited 1. Each byte-identical restoration exited 0 under the
+affected check (Sway at 1440 pixels, 800 for the two width cases, and the
+workspace/theme contract for the literal). The full focus contract exercises
+both widths under Sway and Hyprland.
+
 ## The wiring contract and inherited Item.state
 
 `tests/host_quickshell_qml_wiring_contract.py` recognises `state` through

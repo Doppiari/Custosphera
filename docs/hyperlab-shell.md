@@ -204,17 +204,15 @@ exercise five occupied workspaces with long, unconfirmed Machine names.
   The focus item and the core of the product symbol answer "where am I
   typing?" from the focused surface's identity as resolved by the host (see
   [Focused-surface provenance](#focused-surface-provenance) and
-  [Bar core](#bar-core)): the grey core and the host sphere with **Host**
-  for a host-native surface, the Machine's domain colour and its sphere with
-  its name and domain (`dev-01 · dev`) for a verified viewer of one managed
-  Machine, and a hollow core with the neutral outline and **Unknown** for
-  anything else, a surface that looks managed but has no valid host
-  registration included. An unresolved answer adds the word `unresolved`;
-  pending re-validation and stale-source answers do not. The item is always
-  shown; the reason for Unknown is in its accessible name, and the resolver's
-  own answer is in
-  Diagnostics, which the item opens. Context and focus never
-  merge: Looking Glass stays the context while `dev-01 · dev` is the focus.
+  [Bar core](#bar-core)). A verified viewer shows its Machine sphere and
+  **Focus: dev-01 · Dev**, for example. A host surface shows the grey host
+  sphere and **Focus: Host**. While provenance is pending, stale or
+  unavailable, the core and sphere are hollow and the segment reads
+  **Focus: unrecognised**. A refused viewer registration adds a second line
+  reading `unresolved`. The accessible description gives the reason.
+  Activating the segment opens Diagnostics with the resolver's own answer.
+  Looking Glass can appear in the context field while the focus segment
+  names the Machine whose viewer it is.
   The GPU entry shows a
   current owner, a retained boot claim, or an unreadable source — and stays
   silent when ownership is known and nothing holds it, because a free GPU at
@@ -1319,40 +1317,37 @@ present one of three answers:
 
 | Answer | When | Core | Focus item |
 | --- | --- | --- | --- |
-| host | the resolver named the surface host-native | filled, HOST grey | host sphere, `Host` |
-| machine | the resolver named one reviewed guest identity from the host-owned VM spec of a registered viewer | filled, the domain colour | the Machine's sphere, `dev-01 · dev` |
-| unknown | loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Unknown` |
+| host | the resolver named the surface host-native | filled, HOST grey | host sphere, `Focus: Host` |
+| machine | the resolver named one reviewed guest identity from the host-owned VM spec of a registered viewer | filled, the domain colour | the Machine's sphere, `Focus: dev-01 · Dev` |
+| unknown | loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
+
+The segment uses the same palette identity as the glyph core. Its border
+uses the tone at 50% opacity and its wash at 10%. For unrecognised focus
+both use the neutral text tone. Keyboard focus retains the control's focus
+ring. The accessible name gives the full sentence, for example
+`Focus: dev-01 on network Dev`, even when the visible name elides.
 
 The mapping is the one the window borders use: the resolver
 (`tools/surface_provenance.py`) answers for the focused PID, app id and
 window id, verified against the per-user viewer registry and the reviewed
 spec; the title, clipboard and guest-agent data never enter. Every focus
-snapshot resets the answer to Unknown until the resolver answers again,
-including re-validation of the same window on the adapter's 30-second
-heartbeat and Sway window events such as title changes. This can briefly
-show the hollow core and `Unknown` and change the focus item's width even
-when focus has not moved; its visibility depends on resolver latency.
-A Machine never stays on the window that replaced it. The inventory only
-confirms the Machine's state for its sphere: if it does not list the Machine,
-the domain stays and the sphere draws the neutral outline with
-`state not confirmed` beside it. A reported state the sphere cannot draw,
-such as `crashed` or `unknown`, also keeps the proven domain core and adds
-the state word to the focus item (`dev-01 · dev · crashed`). These inventory
-states differ from unresolved provenance, which reads `Unknown` plus the
-visible word `unresolved`, with a hollow core. A pending request instead
-shows `Unknown` alone. The Machine name can elide to the right, with its
-full name still accessible; the separate domain and state label never
-elides, including when inventory is unlisted or stale. Inventory updates
-change the state word without a new focus event; returning to a supported state removes it. If the inventory
-lists the Machine in another domain, neither source is believed.
-The bar also requires a complete
-domain palette: a missing `dom_*` key makes both the core and the focus item
-Unknown, including host focus, until the palette is complete again. This
-presentation check leaves the resolver's answer intact in Diagnostics.
-A new colour fades in from transparent over `motionExpand`, never through
-another hue, only when it differs from the last proven colour drawn. An
-unchanged answer restores that colour without restarting the fade; the
-pending interval still reads Unknown. With reduced motion the fade is instant.
+snapshot resets the segment to `Focus: unrecognised` until the resolver
+answers again, including re-validation on the adapter's 30-second heartbeat
+and Sway title events. The duration of the hollow core and the change in
+segment width depend on resolver latency.
+
+Inventory confirms the Machine's state. If the inventory is stale or the
+Machine is unlisted, the proven network stays visible, the sphere becomes
+a neutral outline and a second line reads `state not confirmed`. A reported
+state outside the sphere's vocabulary, such as `crashed`, appears on that
+line. Inventory updates alone can clear or change it. If the inventory
+places the Machine in another domain, the bar shows `Focus: unrecognised`.
+A missing `dom_*` palette key gives the same presentation for both Machine
+and host focus. Restoring the complete palette restores the current answer.
+
+The segment updates immediately. A new core colour fades in from transparent
+over `motionExpand`. Revalidating the same colour restores it immediately.
+Reduced motion makes every core change instant.
 `IsolationGlyph.qml` accepts a `core` colour and `coreHollow`;
 `IdentityMark.qml` forwards both, with the primary text tone and a filled
 core as defaults for every other surface. The idle desktop, wallpapers and

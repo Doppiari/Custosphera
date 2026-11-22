@@ -54,13 +54,13 @@ PanelWindow {
     // focus cannot be placed. A new colour fades in from the rail, never
     // through another hue, and only when the proven colour differs from the
     // last one drawn. Every re-validation of the same window, on each focus
-    // event and on the adapter's 30-second heartbeat, still reads Unknown
+    // event and on the adapter's 30-second heartbeat, still reads unrecognised
     // until the resolver answers again: only a fresh answer restores an
     // identity. Reduced motion makes the fade instant.
     //
     // The core and the focus item read this one answer, so they never
     // disagree: an incomplete domain palette or an unknown identity makes
-    // a host or Machine answer Unknown for both.
+    // a host or Machine answer unrecognised for both.
     readonly property var focusedMachine: {
         const answer = bar.shellState.focusedMachine;
 
@@ -289,6 +289,7 @@ PanelWindow {
                 icons: bar.icons
                 provenance: bar.shellState.focusedProvenance
                 machine: bar.focusedMachine
+                narrow: bar.narrowRail
 
                 onDetailsRequested: {
                     bar.shellSurfaces.openWorkspacePage(

@@ -4,9 +4,10 @@
 ADR 0064 makes the core of the product glyph in the host bar a trust
 indicator: the domain colour of the Machine that owns the focused window,
 the HOST grey only while a host surface has focus, and a hollow core with
-the word Unknown when focus cannot be proven to belong to either. Beside it
-the focus item draws a MachineSphere with the Machine's name and domain as
-words.
+a neutral outline when the resolver cannot place focus. The labelled focus
+segment shows the same answer in words and as a MachineSphere. Its wash and
+border track the palette identity. Its accessible name retains the full name
+and network even if the visible Machine name elides.
 
 This contract runs the whole host-side chain on fixtures, for Sway and for
 Hyprland:
@@ -21,7 +22,7 @@ mapping and a stale focus source. Every fixture window carries a title that
 names another Machine, so a mapping that read titles would be caught. It
 also proves the resolver's answer does not depend on the title and that the
 shell's mapping reads nothing but host provenance and the inventory.
-Removing each domain palette key makes both the core and the words Unknown
+Removing each domain palette key makes the core hollow and focus unrecognised
 under host and Machine focus; restoring it recovers the current answer.
 Inventory states crashed and unknown keep the proven domain core, draw a
 neutral sphere and display the state word beside the Machine name and domain.
@@ -90,7 +91,9 @@ SCENARIO = r"""
             const badge = window.find(rail, "provenance-badge");
             const sphere = window.find(rail, "focus-sphere");
             const words = window.find(rail, "focus-words");
+            const prefix = window.find(rail, "focus-prefix");
             const machineName = window.find(rail, "focus-name");
+            const stateLabel = window.find(rail, "focus-state");
             const unresolved = window.find(rail, "focus-unresolved");
             // The geometry is measured in the fonts the shell names. A
             // fallback family has other advances, so its verdict says
@@ -108,7 +111,9 @@ SCENARIO = r"""
             check(badge.visible, "the focus item is hidden on the rail");
 
             function visibleWords() {
-                return (machineName && machineName.visible ? machineName.text : "") + words.text;
+                return (prefix && prefix.visible ? prefix.text + " " : "")
+                    + (machineName && machineName.visible ? machineName.text : "") + words.text
+                    + (stateLabel && stateLabel.visible ? " · " + stateLabel.text : "");
             }
 
             function insideBadge(label) {
@@ -141,7 +146,7 @@ SCENARIO = r"""
                       && Object.keys(asked).length === 3,
                       "the resolver was asked about something other than the focused process");
                 check(sharedState.focusedMachine.kind === "unknown" && glyph.coreHollow
-                      && words.text === "Unknown",
+                      && visibleWords() === "Focus: unrecognised",
                       "a surface still being resolved kept the previous answer");
                 check(!unresolved || !unresolved.visible,
                       "a pending request shows the unresolved warning");
@@ -171,7 +176,7 @@ SCENARIO = r"""
                     "isHost": sphere.isHost, "sphereState": String(sphere.state),
                     "words": visibleWords(), "wordsVisible": words.visible,
                     "wordsColour": String(words.color), "text": String(sharedTheme.textPrimary),
-                    "accessible": badge.accessibleName,
+                    "accessible": badge.Accessible.name, "description": badge.Accessible.description,
                     "rail": String(sharedTheme.rail),
                     "domainWords": {text: words.text, truncated: words.truncated,
                                     paintedWidth: words.paintedWidth, width: words.width},
@@ -206,6 +211,9 @@ SCENARIO = r"""
                       && unresolved.visible === (event.name === "unmapped")
                       && unresolved.text === "unresolved",
                       "Unknown has no distinct unresolved warning, or shows it for another state");
+                if (sharedState.focusedMachine.kind === "machine")
+                    check(sharedState.focusedMachine.words === event.answer.domain + " · " + event.expect,
+                          "the shell answer lost the resolved Machine name or domain");
                 if (event.machineState) {
                     check(String(sphere.state) === event.machineState && !sphere.classified,
                           "an unsupported Machine state was normalized or drawn as supported");
@@ -219,8 +227,11 @@ SCENARIO = r"""
                 if (event.expect !== "unknown")
                     previous = event.expect;
                 settleTimer.callback = function() {
+                    check(prefix && insideBadge(prefix), "the focus prefix is missing or clipped");
                     check(insideBadge(words),
                           "the painted domain/state words are truncated or escape the focus badge");
+                    if (stateLabel && stateLabel.visible)
+                        check(insideBadge(stateLabel), "the inventory state is truncated or clipped");
                     if (unresolved && unresolved.visible)
                         check(insideBadge(unresolved), "the unresolved warning is truncated or clipped");
                     if (event.name.indexOf("long-") === 0)
@@ -280,8 +291,8 @@ SCENARIO = r"""
                     check(sharedState.focusedMachine.kind ===
                           (event.expect === "host" ? "host" : "machine")
                           && rail.focusedMachine.kind === "unknown" && glyph.coreHollow
-                          && words.text === "Unknown" && !sphere.classified
-                          && badge.accessibleName.indexOf("Focus unknown") === 0,
+                          && visibleWords() === "Focus: unrecognised" && !sphere.classified
+                          && badge.Accessible.name === "Focus: unrecognised",
                           "an incomplete palette left the core and the focus item disagreeing");
                 }
 
@@ -298,7 +309,7 @@ SCENARIO = r"""
                 focus(dev);
                 answer(dev);
                 check(sharedState.focusedMachine.kind === "unknown" && glyph.coreHollow
-                      && words.text === "Unknown",
+                      && visibleWords() === "Focus: unrecognised",
                       "the inventory named another domain and the bar still chose one");
 
                 // A Machine the inventory has not confirmed keeps its proven
@@ -660,6 +671,44 @@ def check_render(compositor: str, state: dict, record: dict, image: bytes, palet
     require(rgb(record["wordsColour"]) == text,
             f"{where}: the focus words carry a colour; the sphere and the core do")
 
+    segment = next(item for item in bounds if item["name"] == "provenance-badge")
+    tone = text if expect == "unknown" else identities[expect]
+
+    def tint(alpha: float) -> tuple[int, ...]:
+        return tuple(round(back + alpha * (front - back))
+                     for back, front in zip(ground, tone, strict=True))
+
+    x = segment["x"] + segment["width"] / 2
+    y = segment["y"]
+    wash = pixel(image, width, x, y + 2)
+    require(distance(wash, tint(0.10)) <= 2, f"{where}: incorrect focus segment wash: {wash}")
+    # Qt composites the translucent border over the segment's fill.
+    rim = pixel(image, width, x, y)
+    require(distance(rim, tint(0.55)) <= 3, f"{where}: incorrect focus segment border: {rim}")
+
+    sphere = pixel(image, width, *record["sphere"])
+    if expect == "unknown" or "machine_state" in state:
+        require(distance(sphere, wash) <= 6, f"{where}: the neutral sphere is filled: {sphere}")
+        sx, sy = record["sphere"]
+        reach = record["sphereSize"] / 2
+        ring = [pixel(image, width, sx + dx, sy + dy)
+                for dy in range(-int(reach), int(reach) + 1)
+                for dx in range(-int(reach), int(reach) + 1)
+                if (dx + 0.5) ** 2 + (dy + 0.5) ** 2 <= reach ** 2]
+        brightest = max(ring, key=sum)
+        require(rgb(record["sphereTone"]) == text,
+                f"{where}: the outline differs from the neutral text tone")
+        # The one-pixel rim is antialiased at bar size. Its pixels must be
+        # the text tone composited over the segment wash, with a visible coverage.
+        coverage = (sum(brightest) - sum(wash)) / (sum(text) - sum(wash))
+        composite = tuple(round(back + coverage * (front - back))
+                          for back, front in zip(wash, text, strict=True))
+        require(0.75 <= coverage <= 1 and distance(brightest, composite) <= 6,
+                f"{where}: the neutral sphere has no neutral outline: {brightest}")
+        for identity, colour in identities.items():
+            require(distance(brightest, colour) >= NEUTRAL_DISTANCE,
+                    f"{where}: the neutral outline uses the {identity} colour")
+
     if expect == "unknown":
         require(record["hollow"], f"{where}: Unknown is not drawn hollow")
         # The mark sits on its own control fill. Its ground is read in the
@@ -678,9 +727,7 @@ def check_render(compositor: str, state: dict, record: dict, image: bytes, palet
             require(distance(brightest, colour) >= NEUTRAL_DISTANCE,
                     f"{where}: Unknown is drawn in the {domain} colour: {brightest}")
         require(not record["classified"], f"{where}: the Unknown sphere is coloured")
-        sphere = pixel(image, width, *record["sphere"])
-        require(distance(sphere, ground) <= 6, f"{where}: the Unknown sphere is filled: {sphere}")
-        require(record["accessible"].startswith("Focus unknown"),
+        require(record["accessible"] == "Focus: unrecognised" and record["description"],
                 f"{where}: accessible name {record['accessible']!r}")
         return
 
@@ -690,45 +737,25 @@ def check_render(compositor: str, state: dict, record: dict, image: bytes, palet
             f"{where}: the core is {centre}, not the {domain} colour {identities[domain]}")
     require(record["sphereDomain"] == domain and record["isHost"] == (domain == "host"),
             f"{where}: the focus sphere is not the {domain} sphere")
-    sphere = pixel(image, width, *record["sphere"])
     identity_words = record["words"]
     if "machine_state" in state:
         require(not record["classified"] and record["sphereState"] == state["machine_state"],
                 f"{where}: an unsupported Machine state was normalized or drawn as supported")
-        require(distance(sphere, ground) <= 6,
-                f"{where}: the unsupported-state sphere is filled: {sphere}")
-        sx, sy = record["sphere"]
-        reach = record["sphereSize"] / 2
-        ring = [pixel(image, width, sx + dx, sy + dy)
-                for dy in range(-int(reach), int(reach) + 1)
-                for dx in range(-int(reach), int(reach) + 1)
-                if (dx + 0.5) ** 2 + (dy + 0.5) ** 2 <= reach ** 2]
-        brightest = max(ring, key=sum)
-        require(rgb(record["sphereTone"]) == text,
-                f"{where}: the unsupported-state sphere tone is not neutral")
-        # The one-pixel rim is antialiased at bar size. Its pixels must be
-        # the text tone composited over the rail, with a visible coverage.
-        coverage = (sum(brightest) - sum(ground)) / (sum(text) - sum(ground))
-        composite = tuple(round(back + coverage * (front - back))
-                          for back, front in zip(ground, text, strict=True))
-        require(0.75 <= coverage <= 1 and distance(brightest, composite) <= 6,
-                f"{where}: the unsupported-state sphere has no neutral outline: {brightest}")
-        for identity, colour in identities.items():
-            require(distance(brightest, colour) >= NEUTRAL_DISTANCE,
-                    f"{where}: the unsupported-state outline uses the {identity} colour")
         state_word = state["machine_state"] or "state not confirmed"
         require(state_word in record["words"].split(" · ")
-                and record["accessible"].endswith(", " + state_word),
+                and record["description"] == state_word,
                 f"{where}: the unsupported Machine state is not visible and accessible")
         identity_words = identity_words.removesuffix(" · " + state_word)
     else:
         require(record["classified"] and hue_nearest(sphere, palette) == domain,
                 f"{where}: the focus sphere is drawn {sphere}, not in the {domain} colour")
     # Colour never stands alone: a coloured sphere has its domain as a word.
-    require(identity_words == "Host" if domain == "host"
-            else identity_words.endswith(" · " + domain),
+    require(identity_words == "Focus: Host" if domain == "host"
+            else identity_words.endswith(" · " + domain.capitalize()),
             f"{where}: the focus item shows a colour without the domain word")
-    require(domain in record["accessible"].lower(),
+    spoken = ("Focus: Host" if domain == "host"
+              else identity_words.replace(" · ", " on network "))
+    require(record["accessible"] == spoken,
             f"{where}: accessible name {record['accessible']!r}")
 
 
@@ -777,7 +804,7 @@ def main() -> int:
             shutil.rmtree(staged, ignore_errors=True)
 
     print("Bar core focus contract: OK (Sway and Hyprland: host, dev, dirty, unmapped and "
-          "stale focus; title-independent mapping; hollow Unknown; one answer for core and item; "
+          "stale focus; title-independent focus sentences and palette tints; hollow unrecognised core; "
           "unelided domain/state words for 31-character names; unresolved marker; "
           "1440/800-pixel geometry with five occupied workspaces; fade and reduced motion)")
     return 0
