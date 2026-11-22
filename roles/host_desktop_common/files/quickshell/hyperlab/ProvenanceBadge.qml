@@ -11,7 +11,7 @@ ShellControl {
 
     required property var icons
     required property var provenance
-    required property bool narrow
+    required property real maximumWidth
     required property var machine
 
     signal detailsRequested()
@@ -43,6 +43,23 @@ ShellControl {
 
     readonly property string surfaceLabel: badge.kind === "host" ? "Host" : "unrecognised"
 
+    readonly property real paddingWidth: 2 * badge.tokens.controlPadding
+    readonly property real keyWidth: focusKey.implicitWidth + badge.tokens.spaceXs
+    readonly property real nameLimit: Math.max(badge.tokens.spaceXl,
+        badge.tokens.navigationWidth - focusWords.implicitWidth - focusPrefix.implicitWidth)
+    readonly property bool hasWarning: badge.unresolved || badge.stateWords.length > 0
+
+    // A warning already occupies the second line. Without one the surface
+    // and its key may stack. Keep enough name to identify an elided run.
+    readonly property real minimumAnswerWidth: focusWords.implicitWidth
+        + (badge.kind === "machine" ? Math.min(focusName.implicitWidth, badge.tokens.spaceXxl) : 0)
+    readonly property real minimumWidth: badge.paddingWidth + (badge.hasWarning
+        ? Math.max(badge.keyWidth + badge.minimumAnswerWidth, stateLabel.implicitWidth,
+                   badge.unresolved ? unresolvedLabel.implicitWidth : 0)
+        : Math.max(focusKey.implicitWidth, badge.minimumAnswerWidth))
+    readonly property bool stackAnswer: !badge.hasWarning
+        && badge.maximumWidth < badge.paddingWidth + badge.keyWidth + badge.minimumAnswerWidth
+
     accessibleName: "Focus: " + (badge.kind === "machine"
         ? badge.machine.name + " on network " + badge.networkLabel : badge.surfaceLabel)
     Accessible.description: badge.kind === "machine" ? (badge.machine.machineState || badge.stateWords)
@@ -71,59 +88,61 @@ ShellControl {
 
     implicitHeight: Math.max(badge.tokens.controlHeight, layout.implicitHeight)
     content: [
-        Grid {
+        Column {
             id: layout
 
-            // When all readouts go stale the 800px rail must also fit their
-            // unavailable labels. Wrap the unrecognised answer below its key.
-            columns: badge.narrow && badge.kind === "unknown" && !badge.unresolved ? 1 : 2
-            columnSpacing: badge.tokens.spaceXs
-            verticalItemAlignment: Grid.AlignVCenter
+            Grid {
+                columns: badge.stackAnswer ? 1 : 2
+                columnSpacing: badge.tokens.spaceXs
+                verticalItemAlignment: Grid.AlignVCenter
 
-            Row {
-                spacing: badge.tokens.spaceXs
+                Row {
+                    id: focusKey
 
-                FocusLabel {
-                    id: focusPrefix
+                    spacing: badge.tokens.spaceXs
 
-                    objectName: "focus-prefix"
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Focus:"
+                    FocusLabel {
+                        id: focusPrefix
+
+                        objectName: "focus-prefix"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Focus:"
+                    }
+
+                    MachineSphere {
+                        id: focusSphere
+
+                        objectName: "focus-sphere"
+                        anchors.verticalCenter: parent.verticalCenter
+                        theme: badge.theme
+                        tokens: badge.tokens
+                        size: badge.tokens.iconBar
+                        isHost: badge.kind === "host"
+                        machineName: badge.kind === "machine" ? String(badge.machine.name) : ""
+                        domain:
+                            badge.kind === "host"
+                            ? "host"
+                            : (badge.kind === "machine" ? String(badge.machine.identity) : "")
+                        state:
+                            badge.kind === "host" || badge.kind === "machine"
+                            ? String(badge.machine.machineState)
+                            : "unclassified"
+                    }
                 }
 
-                MachineSphere {
-                    id: focusSphere
-
-                    objectName: "focus-sphere"
-                    anchors.verticalCenter: parent.verticalCenter
-                    theme: badge.theme
-                    tokens: badge.tokens
-                    size: badge.tokens.iconBar
-                    isHost: badge.kind === "host"
-                    machineName: badge.kind === "machine" ? String(badge.machine.name) : ""
-                    domain:
-                        badge.kind === "host"
-                        ? "host"
-                        : (badge.kind === "machine" ? String(badge.machine.identity) : "")
-                    state:
-                        badge.kind === "host" || badge.kind === "machine"
-                        ? String(badge.machine.machineState)
-                        : "unclassified"
-                }
-            }
-
-            Column {
                 Row {
                     spacing: 0
 
                     // Keep the network visible when a long Machine name elides.
                     FocusLabel {
+                        id: focusName
+
                         objectName: "focus-name"
                         anchors.verticalCenter: parent.verticalCenter
                         visible: badge.kind === "machine"
-                        width: Math.min(implicitWidth, Math.max(badge.tokens.spaceXl,
-                            badge.tokens.navigationWidth
-                            - focusWords.implicitWidth - focusPrefix.implicitWidth))
+                        width: Math.min(implicitWidth, badge.nameLimit, Math.max(badge.tokens.spaceXxl,
+                            badge.maximumWidth - badge.paddingWidth - focusWords.implicitWidth
+                            - (badge.stackAnswer ? 0 : badge.keyWidth)))
                         elide: Text.ElideRight
                         text: badge.kind === "machine" ? String(badge.machine.name) : ""
                     }
@@ -140,18 +159,22 @@ ShellControl {
                             : badge.surfaceLabel
                     }
                 }
+            }
 
-                FocusLabel {
-                    objectName: "focus-state"
-                    visible: badge.stateWords.length > 0
-                    text: badge.stateWords
-                }
+            FocusLabel {
+                id: stateLabel
 
-                FocusLabel {
-                    objectName: "focus-unresolved"
-                    visible: badge.unresolved
-                    text: "unresolved"
-                }
+                objectName: "focus-state"
+                visible: badge.stateWords.length > 0
+                text: badge.stateWords
+            }
+
+            FocusLabel {
+                id: unresolvedLabel
+
+                objectName: "focus-unresolved"
+                visible: badge.unresolved
+                text: "unresolved"
             }
         }
     ]

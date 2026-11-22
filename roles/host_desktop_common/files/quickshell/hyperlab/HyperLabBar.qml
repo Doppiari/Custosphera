@@ -150,6 +150,14 @@ PanelWindow {
             color: bar.theme.hairline
         }
 
+        // Share the space between the workspace strip and focus after the
+        // fixed readouts, clock and gaps. Neither flexible item's current
+        // width enters this budget, so they can resize independently.
+        readonly property real workspaceAndFocusWidth:
+            bar.width - rightGroup.anchors.rightMargin - leftGroup.x - workspaceStrip.x
+            - contextCluster.clockWidth - (bar.narrowRail ? bar.tokens.spaceXs : bar.tokens.spaceXl)
+            - bar.tokens.spaceXs - rightGroup.fixedWidth
+
         // Where am I.
         Row {
             id: leftGroup
@@ -207,16 +215,13 @@ PanelWindow {
                         bar.shellState.workspaceSourceState,
                         bar.shellState.workspaceObservedAt
                     )
+                maximumMessageWidth: barChrome.workspaceAndFocusWidth - focusBadge.minimumWidth
                 // Reserve the measured clock and its gaps before allocating
                 // chips. Overflow needs its own width when not all observed
                 // workspaces fit; it is additional to the visible slots.
                 maximumSlots: {
                     const limit = bar.wideRail ? 9 : (bar.mediumRail ? 6 : 4);
-                    const clockGap = bar.narrowRail ? bar.tokens.spaceXs : bar.tokens.spaceXl;
-                    const available = Math.floor(
-                        rightGroup.x - (leftGroup.x + workspaceStrip.x)
-                        - contextCluster.clockWidth - clockGap - bar.tokens.spaceXs
-                    );
+                    const available = Math.floor(barChrome.workspaceAndFocusWidth - focusBadge.width);
                     const slots = Math.min(limit, Math.floor(available / bar.tokens.workspaceSlot));
 
                     if (workspaceStrip.observedWorkspaces.length <= slots)
@@ -245,10 +250,17 @@ PanelWindow {
             // narrow rails so focus words and unavailable readouts still fit.
             spacing: bar.narrowRail ? 0 : bar.tokens.spaceSm
 
+            readonly property real fixedWidth:
+                (panic.visible ? panic.width + spacing : 0)
+                + (gpu.visible ? gpu.width + spacing : 0)
+                + divider.width + systemCluster.width + controls.width + 3 * spacing
+
             // The emergency stop (ADR 0047) is never hidden while engaged:
             // it is the first thing on the host side of every rail, and it
             // opens Machines, where Restore is.
             ShellControl {
+                id: panic
+
                 objectName: "rail-panic"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: bar.shellState.panicEngaged
@@ -282,6 +294,8 @@ PanelWindow {
             // Where am I typing, in shape and words. Always shown: it is the
             // answer the core gives in colour.
             ProvenanceBadge {
+                id: focusBadge
+
                 objectName: "provenance-badge"
                 anchors.verticalCenter: parent.verticalCenter
                 tokens: bar.tokens
@@ -289,7 +303,7 @@ PanelWindow {
                 icons: bar.icons
                 provenance: bar.shellState.focusedProvenance
                 machine: bar.focusedMachine
-                narrow: bar.narrowRail
+                maximumWidth: barChrome.workspaceAndFocusWidth - workspaceStrip.minimumWidth
 
                 onDetailsRequested: {
                     bar.shellSurfaces.openWorkspacePage(
@@ -300,6 +314,8 @@ PanelWindow {
             }
 
             GpuBadge {
+                id: gpu
+
                 anchors.verticalCenter: parent.verticalCenter
                 tokens: bar.tokens
                 theme: bar.theme
@@ -323,12 +339,16 @@ PanelWindow {
             }
 
             ShellDivider {
+                id: divider
+
                 anchors.verticalCenter: parent.verticalCenter
                 tokens: bar.tokens
                 theme: bar.theme
             }
 
             SystemCluster {
+                id: systemCluster
+
                 objectName: "rail-system"
                 anchors.verticalCenter: parent.verticalCenter
                 tokens: bar.tokens
@@ -370,6 +390,8 @@ PanelWindow {
             }
 
             ControlEntry {
+                id: controls
+
                 objectName: "rail-controls"
                 anchors.verticalCenter: parent.verticalCenter
                 tokens: bar.tokens

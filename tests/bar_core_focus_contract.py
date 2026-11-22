@@ -29,7 +29,8 @@ neutral sphere and display the state word beside the Machine name and domain.
 
 Long Machine names cannot elide the domain or unsupported-state words. Both
 wide and 800-pixel rails keep the focus item, clock and required readouts
-inside the rail without overlap, including five occupied workspaces. The
+inside the rail without overlap, including five occupied workspaces and
+fresh focus alongside stale workspace, GPU and inventory data. The
 geometry is measured only when Qt holds both fonts Tokens.qml names; a
 fallback family has other advances, so the contract refuses it.
 
@@ -45,6 +46,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -87,6 +89,7 @@ SCENARIO = r"""
                 occupied: [1, 2, 3, 4, 5]
             });
             const workspaces = window.find(rail, "rail-workspaces");
+            const workspaceMessage = window.find(workspaces, "workspace-message");
             const glyph = window.find(rail, "identity-glyph");
             const badge = window.find(rail, "provenance-badge");
             const sphere = window.find(rail, "focus-sphere");
@@ -116,11 +119,11 @@ SCENARIO = r"""
                     + (stateLabel && stateLabel.visible ? " · " + stateLabel.text : "");
             }
 
-            function insideBadge(label) {
-                const point = label.mapToItem(badge, 0, 0);
+            function fits(label, container) {
+                const point = label.mapToItem(container, 0, 0);
                 return !label.truncated && label.paintedWidth <= label.width + 1
-                    && point.x >= 0 && point.x + label.paintedWidth <= badge.width
-                    && point.y >= 0 && point.y + label.paintedHeight <= badge.height;
+                    && point.x >= 0 && point.x + label.paintedWidth <= container.width
+                    && point.y >= 0 && point.y + label.paintedHeight <= container.height;
             }
 
             function geometry() {
@@ -136,8 +139,13 @@ SCENARIO = r"""
             }
 
             function focus(event) {
-                sharedState.observationNow = Date.now();
+                if (!event.focusOnly)
+                    sharedState.observationNow = Date.now();
                 sharedState.applyFocusPayload(event.line);
+                // The stale fixture advanced the test clock. Stamp this new
+                // observation at that time; the other sources stay aged.
+                if (event.focusOnly)
+                    sharedState.focusObservedAt = sharedState.observationNow;
                 check(Object.keys(sharedState.focusPayload).indexOf("title") < 0,
                       "the focused window title entered shell state");
                 const asked = JSON.parse(sharedState.provenanceRequestLine).surface;
@@ -165,6 +173,7 @@ SCENARIO = r"""
             function record(event) {
                 const core = glyph.mapToItem(rail, glyph.width / 2, glyph.height / 2);
                 const ball = sphere.mapToItem(rail, sphere.width / 2, sphere.height / 2);
+                const nameOrigin = machineName.mapToItem(rail, 0, 0);
                 console.log("BARCORE " + JSON.stringify({
                     "name": event.name, "kind": rail.focusedMachine.kind,
                     "core": [core.x, core.y], "coreRadius": glyph.coreRadius,
@@ -180,7 +189,8 @@ SCENARIO = r"""
                     "rail": String(sharedTheme.rail),
                     "domainWords": {text: words.text, truncated: words.truncated,
                                     paintedWidth: words.paintedWidth, width: words.width},
-                    "nameTruncated": machineName ? machineName.truncated : false,
+                    "nameRect": [nameOrigin.x, nameOrigin.y, machineName.width, machineName.height],
+                    "nameTruncated": machineName.truncated,
                     "workspaces": {observed: workspaces.observedWorkspaces,
                                    visible: workspaces.visibleWorkspaces,
                                    maximumSlots: workspaces.maximumSlots,
@@ -191,7 +201,7 @@ SCENARIO = r"""
             }
 
             let index = 0;
-            let previous = "";
+            let lastProven = null;
 
             function next() {
                 if (index >= states.length) {
@@ -199,16 +209,23 @@ SCENARIO = r"""
                     return;
                 }
                 const event = states[index];
-                sharedState.applyWorkspacePayload(JSON.stringify(
-                    event.name.indexOf("long-") === 0 ? crowdedWorkspaces : normalWorkspaces
-                ));
-                sharedState.applyMachinePayload(JSON.stringify(event.inventory));
+                if (!event.focusOnly) {
+                    sharedState.applyWorkspacePayload(JSON.stringify(
+                        event.name.indexOf("long-") === 0 ? crowdedWorkspaces : normalWorkspaces
+                    ));
+                    sharedState.applyMachinePayload(JSON.stringify(event.inventory));
+                }
                 focus(event);
                 answer(event);
-                if (event.inventoryMode === "stale")
+                if (event.focusOnly)
+                    check(workspaces.sourceState === "stale"
+                          && sharedState.stale(sharedState.gpuObservedAt)
+                          && sharedState.stale(sharedState.machinesObservedAt),
+                          "a focus-only refresh revived another observation");
+                if (!event.focusOnly && event.inventoryMode === "stale")
                     sharedState.machinesObservedAt = Date.now() - 600000;
                 check(unresolved !== null
-                      && unresolved.visible === (event.name === "unmapped")
+                      && unresolved.visible === event.name.endsWith("unmapped")
                       && unresolved.text === "unresolved",
                       "Unknown has no distinct unresolved warning, or shows it for another state");
                 if (sharedState.focusedMachine.kind === "machine")
@@ -222,22 +239,29 @@ SCENARIO = r"""
                 }
                 // A new proven colour fades in; it never jumps or blends
                 // through another hue.
-                if (event.expect !== "unknown" && event.expect !== previous)
+                if (event.expect !== "unknown" && (!lastProven || event.expect !== lastProven.expect))
                     check(rail.coreLevel < 1, "a new core colour did not fade in");
                 if (event.expect !== "unknown")
-                    previous = event.expect;
+                    lastProven = event;
                 settleTimer.callback = function() {
-                    check(prefix && insideBadge(prefix), "the focus prefix is missing or clipped");
-                    check(insideBadge(words),
+                    if (event.focusOnly || event.stale_seconds)
+                        check(workspaceMessage && workspaceMessage.visible
+                              && workspaceMessage.text === "Workspaces unavailable"
+                              && fits(workspaceMessage, workspaces),
+                              "the stale workspace warning is truncated or clipped");
+                    check(prefix && fits(prefix, badge), "the focus prefix is missing or clipped");
+                    check(fits(words, badge),
                           "the painted domain/state words are truncated or escape the focus badge");
                     if (stateLabel && stateLabel.visible)
-                        check(insideBadge(stateLabel), "the inventory state is truncated or clipped");
+                        check(fits(stateLabel, badge), "the inventory state is truncated or clipped");
                     if (unresolved && unresolved.visible)
-                        check(insideBadge(unresolved), "the unresolved warning is truncated or clipped");
-                    if (event.name.indexOf("long-") === 0)
+                        check(fits(unresolved, badge), "the unresolved warning is truncated or clipped");
+                    if (event.longName)
                         check(machineName && machineName.visible && machineName.truncated
                               && machineName.elide === Text.ElideRight,
                               "the long Machine name must elide right without hiding the domain");
+                    else if (rail.focusedMachine.kind === "machine")
+                        check(fits(machineName, badge), "the short Machine name is truncated or clipped");
                     record(event);
                     rail.grabToImage(function(result) {
                         check(result.saveToFile(@@OUT@@ + "-" + event.name + ".png"),
@@ -257,8 +281,8 @@ SCENARIO = r"""
                 // Re-validating the same Machine reads Unknown until the
                 // resolver answers (checked in focus()), and the answer then
                 // restores the colour without restarting the fade.
-                focus(dev);
-                answer(dev);
+                focus(lastProven);
+                answer(lastProven);
                 check(sharedState.focusedMachine.kind === "machine" && rail.coreLevel === 1,
                       "re-validating the same Machine restarted the fade");
 
@@ -379,9 +403,10 @@ def focus_states(fixture: dict) -> list[dict]:
     ]
     long_names = [dict(fixture["long_name_focus"], **case)
                   for case in fixture["long_name_inventory"]]
-    # Capture inventory states before the stale fixture moves the clock
-    # forward: returning it would revalidate the previous window as well.
-    return fixture["states"][:-1] + long_names + unsupported + fixture["states"][-1:]
+    # After all observations age out, refresh just the foreground surface.
+    mixed = [dict(state, name="refresh-" + state["name"], focus_only=True)
+             for state in (fixture["states"][0], long_names[-1], fixture["states"][3])]
+    return fixture["states"][:-1] + long_names + unsupported + fixture["states"][-1:] + mixed
 
 
 # ------------------------------------------------------------ compositors
@@ -557,6 +582,8 @@ def scene(fixture: dict, lines: list[str], resolve, out: Path, width: int) -> tu
         states.append({"name": state["name"], "expect": state["expect"],
                        "words": state["words"], "stale_seconds": state.get("stale_seconds", 0),
                        "line": line, "request": request, "answer": answer,
+                       "focusOnly": state.get("focus_only", False),
+                       "longName": len(answer["domain"] or "") == 31,
                        "machineState": state.get("machine_state", ""),
                        "inventoryMode": state.get("inventory_mode", ""), "inventory": payload(machines)})
     contradiction = [dict(row, provenance="clean") if row["name"] == "dev-01" else row for row in rows]
@@ -731,6 +758,18 @@ def check_render(compositor: str, state: dict, record: dict, image: bytes, palet
                 f"{where}: accessible name {record['accessible']!r}")
         return
 
+    if expect != "host":
+        x, y, w, h = record["nameRect"]
+        require(segment["x"] <= x < x + w <= segment["x"] + segment["width"]
+                and segment["y"] <= y < y + h <= segment["y"] + segment["height"],
+                f"{where}: Machine name escapes the focus segment")
+        # Sample strictly inside the label, away from the neighbouring
+        # sphere, separator and border. Antialiased ink approaches textPrimary.
+        require(any(distance(pixel(image, width, px, py), text) < 32
+                    for py in range(math.ceil(y) + 1, math.floor(y + h) - 1)
+                    for px in range(math.ceil(x) + 1, math.floor(x + w) - 1)),
+                f"{where}: Machine name has no painted foreground")
+
     domain = "host" if expect == "host" else expect
     require(not record["hollow"] and record["level"] == 1, f"{where}: the core is not filled")
     require(distance(centre, identities[domain]) <= 6,
@@ -804,7 +843,8 @@ def main() -> int:
             shutil.rmtree(staged, ignore_errors=True)
 
     print("Bar core focus contract: OK (Sway and Hyprland: host, dev, dirty, unmapped and "
-          "stale focus; title-independent focus sentences and palette tints; hollow unrecognised core; "
+          "stale focus; focus-only recovery on stale rails; painted Machine names; "
+          "title-independent focus sentences and palette tints; hollow unrecognised core; "
           "unelided domain/state words for 31-character names; unresolved marker; "
           "1440/800-pixel geometry with five occupied workspaces; fade and reduced motion)")
     return 0

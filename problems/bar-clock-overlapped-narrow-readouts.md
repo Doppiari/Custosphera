@@ -51,3 +51,20 @@ at 800 pixels under both compositors. The expanded test failed with
 `sway-800/long-unlisted: rail-clock overlaps rail-workspaces on the 800-pixel rail`
 before the capacity correction. Restoring the fixed four-slot allocation
 fails the same pairwise geometry check; the measured allocation passes.
+
+## Independent focus refresh
+
+The all-stale fixture previously tested only an unrecognised focus answer.
+Focus and workspace observations arrive independently. A fresh Host answer
+could therefore put a 115-pixel segment into the 104 pixels left between
+the clock and stale GPU readout. The clock then covered the end of
+“Workspaces unavailable”. A long Machine name or a refused viewer needed
+even more room.
+
+The rail now measures the width left for workspaces and focus after the
+clock, gaps and required controls. The focus prefix and answer can stack,
+and only the Machine name can elide. A second line spans the segment for
+the inventory or registration warning. Where that warning needs the line,
+the workspace message can wrap at a word boundary. The focus contract
+refreshes only focus and provenance after all sources go stale and checks
+both warnings' painted bounds as well as the space between controls.

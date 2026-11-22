@@ -190,8 +190,11 @@ collapse to their own padding and the left group uses the smallest spacing.
 The workspace capacity reserves the clock's actual measured width and its
 gaps before allocating chips, including the extra width of a counted overflow.
 The focus item stays visible on narrow rails; only its Machine name may elide,
-while its domain and state words remain unelided. The 800-pixel fixtures also
-exercise five occupied workspaces with long, unconfirmed Machine names.
+while its domain and state words remain unelided. If focus recovers while the
+other sources are stale, the Host label can wrap below its prefix. A Machine
+with unconfirmed state and a refused viewer each need a second line for their
+warning. The workspace warning can then wrap at a word boundary so both
+readouts fit.
 
 - **Workspace chips** show only what the compositor reported: active,
   occupied or urgent. An empty or unreadable snapshot says
@@ -1360,9 +1363,13 @@ on captured pixels, plus `crashed` and `unknown` inventory states with a
 neutral sphere, a visible state word and the retained domain core. A
 31-character services Machine exercises crashed, unlisted and stale inventory;
 the contract reads the domain label's actual truncation and painted bounds.
+It checks for foreground text pixels inside the Machine name in each capture
+and requires short fixture names to fit in full.
 Every case also renders at 800 pixels and checks the focus item, clock,
 identity, workspaces, GPU, system readouts and settings for containment and
-overlap. The unresolved marker is absent while each request is pending.
+overlap. After every source goes stale, the fixture refreshes only focus and
+provenance for Host, the 31-character Machine and a refused viewer. The
+unresolved marker is absent while each request is pending.
 Software-verified; Nitro acceptance under both
 compositors stays open.
 

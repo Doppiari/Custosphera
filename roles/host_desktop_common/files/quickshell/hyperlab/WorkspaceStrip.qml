@@ -22,6 +22,14 @@ Item {
     // Chips beyond this fold into a labelled overflow rather than pushing the
     // rest of the rail out of the way.
     property int maximumSlots: 9
+    property real maximumMessageWidth: Infinity
+
+    // The focus budget reserves a workspace and its overflow, or the
+    // unavailable message when chips cannot be drawn.
+    readonly property real minimumWidth:
+        !strip.available || strip.emptyObservation ? unavailable.width
+        : Math.min(strip.observedWorkspaces.length * strip.slotWidth,
+                   strip.slotWidth + strip.tokens.workspaceOverflow)
 
     signal workspaceRequested(int slot)
 
@@ -101,13 +109,13 @@ Item {
         strip.available
         ? (
             strip.emptyObservation
-            ? unavailable.implicitWidth
+            ? unavailable.width
             : strip.slotWidth * strip.visibleWorkspaces.length
                 + (strip.overflowCount > 0 ? strip.tokens.workspaceOverflow : 0)
           )
-        : unavailable.implicitWidth
+        : unavailable.width
 
-    implicitHeight: strip.tokens.controlHeight
+    implicitHeight: Math.max(strip.tokens.controlHeight, unavailable.visible ? unavailable.height : 0)
 
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Compositor workspaces"
@@ -117,8 +125,14 @@ Item {
     ShellLabel {
         id: unavailable
 
+        objectName: "workspace-message"
+        width: Math.min(implicitWidth, Math.max(1, strip.maximumMessageWidth))
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+        lineHeight: width < implicitWidth ? 1 : 1.3
+
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: -1
+        anchors.verticalCenterOffset: lineCount > 1 ? 0 : -1
         visible: !strip.available || strip.emptyObservation
 
         tokens: strip.tokens

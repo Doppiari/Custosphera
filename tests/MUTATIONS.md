@@ -6407,7 +6407,7 @@ Save the QML file before each edit. Run `python tests/bar_core_focus_contract.py
 on the mutated file, restore the saved bytes and repeat. The fixtures send
 misleading window titles through both compositor adapters, then capture the
 bar with its real resolver answer. The pixel checks sample the border, wash,
-sphere and glyph separately. The accessibility check reads the button's
+sphere, glyph and Machine-name text separately. The accessibility check reads the button's
 attached name even when its visible Machine name elides.
 
 | Mutation | Break | Observed failure |
@@ -6422,6 +6422,11 @@ attached name even when its visible Machine name elides.
 | `hidden-outline` | Set the sphere opacity to zero when the kind is `unknown`. | The unmapped sphere has no neutral outline. |
 | `nowrap` | Keep the badge grid at two columns even on narrow rails. | At 800 pixels the clock overlaps the stale workspace readout. |
 | `unbounded-name` | Give the Machine name its full implicit width. | The long Machine name must elide right without hiding the domain. |
+| `ignore-focus-budget` | Give the Host focus answer unlimited width. | After only Host focus refreshes, the clock overlaps the stale workspace warning at 800 pixels. |
+| `ignore-machine-budget` | Size the Machine name to the usual name limit without reserving room for stale readouts. | After only the 31-character Machine's focus refreshes, the clock overlaps the workspace warning at 800 pixels. |
+| `unwrapped-workspace-warning` | In `WorkspaceStrip.qml`, disable word wrapping for its unavailable message. | The stale workspace warning is truncated or clipped. |
+| `short-name-elided` | Limit the name to `tokens.spaceXxl` even when it fits. | The short Machine name is truncated or clipped. |
+| `unpainted-name` | Set only the `focus-name` label's opacity to zero. | The managed Machine has no painted foreground inside the name label. Host and unrecognised captures pass. |
 
 Each mutation exited 1. Each byte-identical restoration exited 0 under the
 affected check (Sway at 1440 pixels, 800 for the two width cases, and the
