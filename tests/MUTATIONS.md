@@ -7036,3 +7036,26 @@ The fake session behind the live walk answers from the real route table.
 The real Quickshell IPC dispatcher, a real slot switch and real `grim`
 output are the operator's run on the Nitro. These observations are
 software verification only.
+
+## QML names Qt 6.10 reserves
+
+The check is `python tests/host_quickshell_qml_identifier_contract.py`.
+QML filenames below are under
+`roles/host_desktop_common/files/quickshell/hyperlab/`. Before each break,
+save the named file to a separate copy; make only the named change, run the
+check, copy the saved bytes back, compare them and rerun the check.
+
+| Mutation | File and break | Observed red diagnostic | Restored |
+| --- | --- | --- | --- |
+| `transient-local` | `ShellIpc.qml`: `current()` names its route list `transient` again. | ShellIpc.qml:314 uses `transient`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `long-tick` | `SealAmbient.qml`: the major tick flag is `long` again. | SealAmbient.qml:166 uses `long`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `signal-parameter-name` | `WorkspaceStrip.qml`: `signal workspaceRequested(int final)`. | WorkspaceStrip.qml:26 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `property-name-final` | `WorkspaceStrip.qml`: a root `property bool final: false`. | WorkspaceStrip.qml:27 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `signal-types-dropped` | `tests/host_quickshell_qml_identifier_contract.py`: `type_positions()` scans no signal declaration. | hyperlab-workspace/DeskCard.qml:23 uses `int`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+
+Every break exited 1 with the diagnostic listed, and every restored copy
+was byte-identical and exited 0. `signal-types-dropped` is the control for
+the accepted type positions: without it the tree's own `int` signal
+parameters are refused, so the allowance is in use and no wider than the
+types the shell declares. The contract reads source text only; whether
+Qt 6.10.2 parses the shell is checked by CI, which runs that Qt.

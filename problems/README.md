@@ -589,5 +589,9 @@ proof.
 - [`rhi-render-offscreen-was-software.md`](rhi-render-offscreen-was-software.md):
   an offscreen OpenGL request silently rendered with the software backend; the
   sphere contract uses a private Xvfb and claims a shader render only on OpenGL.
+- [`qml-identifier-reserved-by-older-qt.md`](qml-identifier-reserved-by-older-qt.md):
+  a navigation route answer named a local `transient`, which CI's Qt 6.10.2
+  reserves and Arch's Qt 6.11.2 accepts; every QML file is now checked for
+  the words the older parser reserves.
 
 Author: [importriri](https://github.com/importriri).
