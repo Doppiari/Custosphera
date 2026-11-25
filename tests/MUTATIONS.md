@@ -6427,10 +6427,12 @@ attached name even when its visible Machine name elides.
 | `unwrapped-workspace-warning` | In `WorkspaceStrip.qml`, disable word wrapping for its unavailable message. | The stale workspace warning is truncated or clipped. |
 | `short-name-elided` | Limit the name to `tokens.spaceXxl` even when it fits. | The short Machine name is truncated or clipped. |
 | `unpainted-name` | Set only the `focus-name` label's opacity to zero. | The managed Machine has no painted foreground inside the name label. Host and unrecognised captures pass. |
+| `old-unknown-word` | Make `surfaceLabel` read `Unknown` instead of `unrecognised`. Run `python tests/host_quickshell_runtime_contract.py`. | `provenance`: the rail badge did not say Focus: unrecognised, unresolved, for every window nobody registered. |
 
 Each mutation exited 1. Each byte-identical restoration exited 0 under the
-affected check (Sway at 1440 pixels, 800 for the two width cases, and the
-workspace/theme contract for the literal). The full focus contract exercises
+affected check (Sway at 1440 pixels, 800 for the two width cases, the
+workspace/theme contract for the literal and the runtime contract for the
+old word). The full focus contract exercises
 both widths under Sway and Hyprland.
 
 ## The wiring contract and inherited Item.state

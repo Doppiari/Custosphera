@@ -2858,12 +2858,15 @@ PROVENANCE = """
                       && sharedState.focusedProvenance.domain === ""
                       && sharedState.focusedProvenance.reasonCode === code,
                       what + " was not presented as an unverified window");
+                const prefix = window.find(rail, "focus-prefix");
+                const words = window.find(rail, "focus-words");
                 check(sharedState.focusedMachine.kind === "unknown"
                       && badge.kind === "unknown" && badge.unresolved && !badge.resolved
-                      && badge.identity === "" && badge.words === "Unknown"
-                      && badge.accessibleName.indexOf("Focus unknown") === 0
-                      && badge.accessibleName.toLowerCase().indexOf("host:") < 0,
-                      what + ": the rail badge did not say Unknown, unresolved");
+                      && badge.identity === ""
+                      && prefix !== null && prefix.visible && prefix.text === "Focus:"
+                      && words !== null && words.visible && words.text === "unrecognised"
+                      && badge.accessibleName === "Focus: unrecognised",
+                      what + ": the rail badge did not say Focus: unrecognised, unresolved");
                 const marker = window.find(rail, "focus-unresolved");
                 check(marker !== null && marker.visible && marker.text === "unresolved",
                       what + ": the unresolved marker is not drawn");
