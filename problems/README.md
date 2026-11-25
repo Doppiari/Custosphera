@@ -536,6 +536,10 @@ proof.
 - [`shell-refresh-refused-on-first-incomplete-stop.md`](shell-refresh-refused-on-first-incomplete-stop.md):
   the installed shell refresh failed the host apply on one incomplete
   SIGSTOP sample; it now resumes the shell and retries for ten seconds.
+- [`shell-refresh-refusal-hidden-by-changed-when.md`](shell-refresh-refusal-hidden-by-changed-when.md):
+  open Machine connections correctly blocked the shell refresh, but the
+  task's `changed_when` turned the refusal into a `from_json` error; it now
+  fails on the exit status and names each busy child.
 
 - [`sfere-orbit-clearance.md`](sfere-orbit-clearance.md):
   tangential spacing left adjacent tilted orbits too close in a small window;

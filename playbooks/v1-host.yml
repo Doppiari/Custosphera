@@ -31,7 +31,8 @@
         cmd: "{{ playbook_dir }}/../roles/host_desktop_common/handlers/refresh.py quickshell"
         executable: /usr/bin/python
       register: host_desktop_common_final_resident_refresh
-      changed_when: (host_desktop_common_final_resident_refresh.stdout | from_json).changed
+      # A refused or failed refresh prints no answer: fail on its exit status.
+      changed_when: host_desktop_common_final_resident_refresh.rc == 0 and (host_desktop_common_final_resident_refresh.stdout | from_json).changed
       when: not ansible_check_mode
 
 - name: Keep the host awake while a VFIO Machine runs

@@ -60,11 +60,16 @@ may remain. The provenance observer is recognized in both its bridge form
 and its exact post-exec resolver form, validated against the checkout
 pointer. Workspace and focus watches are included.
 
-Any other child, such as an operation bridge or application still in the
-unit, is busy. If it remains after the live wait, the task refuses with its
-PIDs without pausing. If a busy child appears only after the pause, the task
-refuses and resumes immediately without waiting or killing those children.
-Finish or close them and reapply. Otherwise it sends `SIGKILL` to the pinned
+Any other child is busy. That includes an operation bridge, an application
+started from the launcher and every Machine connection opened from the
+shell: the console, SSH and Looking Glass clients are the shell's own
+children. If a busy child remains after the live wait, the task refuses
+without pausing. If one appears only after the pause, the task refuses and
+resumes immediately without waiting or killing those children. The refusal
+names each busy child by PID and kernel command name (for example
+`2575426 ssh`), never its arguments, and the failed task reports
+`changed: false`. Close them or let them finish, then reapply. Otherwise it
+sends `SIGKILL` to the pinned
 main process without resuming it, then waits for the existing `Restart=on-failure`
 policy to produce a different active process before recording success.
 A normal whole-unit restart could resume the old shell during shutdown and

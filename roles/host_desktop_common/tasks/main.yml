@@ -460,7 +460,8 @@
     cmd: "{{ role_path }}/handlers/refresh.py quickshell"
     executable: /usr/bin/python
   register: host_desktop_common_resident_refresh
-  changed_when: (host_desktop_common_resident_refresh.stdout | from_json).changed
+  # A refused or failed refresh prints no answer: fail on its exit status.
+  changed_when: host_desktop_common_resident_refresh.rc == 0 and (host_desktop_common_resident_refresh.stdout | from_json).changed
   when: not ansible_check_mode
 
 - name: Record that the host_desktop_common brick landed

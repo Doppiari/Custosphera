@@ -38,6 +38,12 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def changed_when(result: str) -> str:
+    # A failed or refused refresh prints no answer. Its exit status, not a
+    # parse error of the empty output, must be the reported failure.
+    return f"{result}.rc == 0 and ({result}.stdout | from_json).changed"
+
+
 def read_tasks(role: Path) -> list[dict[str, Any]]:
     return yaml.safe_load((role / "tasks/main.yml").read_text())
 
@@ -57,7 +63,7 @@ def deployment_contract() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 "reconciliation must retry unchanged copies and skip check mode")
         result = task.get("register")
         require(isinstance(result, str)
-                and task.get("changed_when") == f"({result}.stdout | from_json).changed",
+                and task.get("changed_when") == changed_when(result),
                 "only an actual refresh may report changed")
         argv = shlex.split(task["ansible.builtin.script"]["cmd"].replace("{{ role_path }}", str(role)))
         require(len(argv) == 2 and Path(argv[0]).resolve() == SCRIPT and argv[1] == surface,
@@ -110,7 +116,7 @@ def deployment_contract() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             < imports.index("host-sleep-guard.yml"), "unit deployment is not followed by reconciliation")
     task = final[0]["tasks"][0]
     expected = dict(reconcilers[0], register="host_desktop_common_final_resident_refresh",
-                    changed_when="(host_desktop_common_final_resident_refresh.stdout | from_json).changed")
+                    changed_when=changed_when("host_desktop_common_final_resident_refresh"))
     expected["ansible.builtin.script"] = {
         "cmd": "{{ playbook_dir }}/../roles/host_desktop_common/handlers/refresh.py quickshell",
         "executable": "/usr/bin/python"}
@@ -517,11 +523,13 @@ def cgroup_contract(module: Any, directory: Path) -> None:
     trust = ("bash", "/usr/local/bin/privatestack-hyperlab", "watch", "trust")
     telemetry = ("/usr/bin/env", "python3", "/usr/local/bin/privatestack-telemetry", "snapshot")
 
-    def process(pid: int, parent: int, argv: tuple[str, ...]) -> None:
+    def process(pid: int, parent: int, argv: tuple[str, ...], name: bytes | None = None) -> None:
         path = proc / str(pid)
         path.mkdir(parents=True, exist_ok=True)
         (path / "stat").write_text(f"{pid} (worker) S {parent} " + "0 " * 20 + "\n")
         (path / "cmdline").write_bytes(b"".join(os.fsencode(arg) + b"\0" for arg in argv))
+        if name is not None:
+            (path / "comm").write_bytes(name + b"\n")
 
     def members(*pids: int, child: tuple[int, ...] = ()) -> None:
         (group / "cgroup.procs").write_text("".join(f"{pid}\n" for pid in pids))
@@ -577,6 +585,28 @@ def cgroup_contract(module: Any, directory: Path) -> None:
             clock[0] = 0.0
             refused(lambda: module.require_idle_cgroup(properties), "shell cgroup child would be killed")
             require(clock[0] >= 5, "busy shell refused without waiting for short work to finish")
+        # Machine connections the shell opened (console, SSH, Looking Glass)
+        # stay its children. The refusal names each one so the operator knows
+        # what to close; names are sanitized and an unknown name is not guessed.
+        process(60, 41, ("foot", "ssh", "guest"), b"foot")
+        process(61, 60, ("ssh", "guest"), b"ssh")
+        process(62, 41, ("virt-viewer", "guest"), b"virt-viewer")
+        process(63, 41, ("looking-glass-client",), b"looking-glass-c")
+        process(64, 41, ("hostile",), b"\x1b]0;x\x07evil\xff-name-beyond-limit")
+        members(41, 42, child=(60, 61, 62, 63))
+        clock[0] = 0.0
+        try:
+            module.require_idle_cgroup(properties)
+        except RuntimeError as exc:
+            require(str(exc) == "Shell refresh refused: shell children [60 foot, 61 ssh, 62 virt-viewer, "
+                    "63 looking-glass-c] are not read-only observers. Close the Machine connections and "
+                    "applications opened from the shell, or let them finish, then reapply.",
+                    "busy shell children are not named in the refusal: " + str(exc))
+        else:
+            raise AssertionError("open Machine connections would be killed")
+        require(module.describe_children([64, 99]) == "[64 ??0?x?evil?-nam, 99 unreadable]",
+                "busy child names are not sanitized, bounded and marked unreadable: "
+                + module.describe_children([64, 99]))
         # A short operation that ends while the refresh waits does not block it.
         samples = iter(((41, 51), (41, 51), (41,)))
         with patch.object(module, "control_group_members", side_effect=lambda _: set(next(samples))):
@@ -748,7 +778,7 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
                ANSIBLE_REMOTE_TEMP=str(directory / "remote"), ANSIBLE_NOCOLOR="1")
 
     def apply(expected: list[str], changed: bool = True, check: bool = False, fail_later: bool = False,
-              success: bool = True) -> None:
+              success: bool = True, structured: bool = False) -> Any:
         log.write_text("")
         failure = [{"name": "Injected later failure", "ansible.builtin.fail": {"msg": "injected"}}] if fail_later else []
         playbook.write_text(yaml.safe_dump([{"name": "Isolated desktop refresh", "hosts": "localhost",
@@ -756,14 +786,16 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
                                            "tasks": copies[:2] + observers + failure + fixture_reconcilers[:2]
                                            + copies[2:] + fixture_reconcilers[2:]}]))
         result = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook),
-                                 *(["--check"] if check else [])], env=env, capture_output=True,
-                                text=True, check=False, timeout=60)
+                                 *(["--check"] if check else [])],
+                                env=dict(env, ANSIBLE_STDOUT_CALLBACK="ansible.posix.json") if structured else env,
+                                capture_output=True, text=True, check=False, timeout=60)
         require((result.returncode == 0) is success,
                 "isolated Ansible fixture unexpected result: " + result.stdout + result.stderr)
         require(sorted(log.read_text().splitlines()) == sorted(expected),
                 "unexpected refresh execution: " + result.stdout + result.stderr)
         if not changed:
             require("changed=0" in result.stdout, "second apply was not idempotent")
+        return json.loads(result.stdout) if structured else None
 
     # Fresh install has no unit until the later play: stage the old unit first.
     (installed / "unit").write_text("unit one")
@@ -787,7 +819,19 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
     apply(["control-center"])
     (shell / "shell.qml").write_text("entry three")
     fail_refresh.touch()
-    apply([], success=False)
+    report = apply([], success=False, structured=True)
+    # A refusal prints nothing on stdout. The apply must fail on the script's
+    # exit status and its own message, and report nothing changed.
+    failures = [(task["task"]["name"], outcome) for play in report["plays"] for task in play["tasks"]
+                for outcome in task["hosts"].values() if outcome.get("failed")]
+    require(len(failures) == 1 and failures[0][0] == reconcilers[0]["name"],
+            "only the shell reconciliation may fail: " + json.dumps(failures))
+    outcome = failures[0][1]
+    require(outcome.get("rc") == 1 and outcome.get("changed") is False
+            and outcome.get("changed_when_result") is False
+            and "changed_when_suppressed_exception" not in outcome
+            and outcome.get("stderr_lines", [""])[-1] == "RuntimeError: injected refresh failure",
+            "a refused refresh failed on its changed_when instead of its own refusal: " + json.dumps(outcome))
     fail_refresh.unlink()
     apply(["quickshell"])
     # The final check follows unit deployment; the immediate next apply is inert.
@@ -1230,8 +1274,10 @@ def inert_replacement_contract(module: Any, directory: Path) -> None:
                 try:
                     module.replace_shell(env, properties(MainPID=str(shell.pid)))
                 except RuntimeError as exc:
-                    require(str(exc) == f"Shell refresh refused: shell child PIDs [{child.pid}] appeared before "
-                            "the pause. Finish or close them, then reapply.",
+                    name = Path(f"/proc/{child.pid}/comm").read_text().strip()
+                    require(str(exc) == f"Shell refresh refused: shell children [{child.pid} {name}] appeared "
+                            "before the pause. Close the Machine connections and applications opened from "
+                            "the shell, or let them finish, then reapply.",
                             "busy-child fixture refused before its paused cgroup inspection")
                 else:
                     raise AssertionError("existing non-observer was killed")

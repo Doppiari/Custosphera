@@ -39,7 +39,8 @@ RESIDENT_REFRESH_PLAY = {
             "cmd": "{{ playbook_dir }}/../roles/host_desktop_common/handlers/refresh.py quickshell",
             "executable": "/usr/bin/python"},
         "register": "host_desktop_common_final_resident_refresh",
-        "changed_when": "(host_desktop_common_final_resident_refresh.stdout | from_json).changed",
+        "changed_when": "host_desktop_common_final_resident_refresh.rc == 0"
+                        " and (host_desktop_common_final_resident_refresh.stdout | from_json).changed",
         "when": "not ansible_check_mode"}],
 }
 

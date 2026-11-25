@@ -4641,6 +4641,40 @@ complete stop`.
 | V69 | Catch `RuntimeError` instead of `IncompleteStop` in `replace_shell` | replacement | `stopped threads must be checked once per pause without polling` |
 | V70 | Set `STOP_RETRY_SECONDS = 1` | replacement | `incomplete stop retry was not bounded by its ten-second deadline` |
 
+### Refusals fail on their exit status and name the busy children
+
+The host apply at `ddb4bd9` was refused for open Machine connections, but
+`changed_when` parsed the refusal's empty stdout and Ansible reported a
+`from_json` error with `changed: true`. Each refresh task now requires
+`rc == 0` before it reads the answer. `describe_children` names busy
+children by PID and sanitized, bounded kernel command name in both
+refusals. The `ansible` stage runs the injected refresh failure with the
+`ansible.posix.json` callback and checks the failed result's fields; the
+`state` stage checks named, sanitized and unreadable children; the
+`inert` stage checks the named paused refusal of a real child.
+
+Replay with the stages above. `ansible` is `deployment_contract()` then
+`ansible_contract(tasks, reconcilers, directory)`; `playbook` is
+`python tests/playbook_topology_contract.py`. Copy every mutated file
+before each case, restore its saved bytes and rerun the same stage. Each
+case was red with the stated result and green after restoration; none
+survived. V74 restores all three tasks to the former expression and
+replaces the contract's expected expression with that former string, so
+only the behavioural Ansible check can fail; its red result is the host's
+failed result. Before the fix, the `deployment`, `ansible`, `state` and
+`inert` stages were red with the V71, V74, V75 and V78 results.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V71 | Restore `(…stdout \| from_json).changed` in the role's shell task | deployment | `only an actual refresh may report changed` |
+| V72 | Restore it in the final `v1-host.yml` task | playbook | `ImportRefused: v1-host.yml: play carries ['tasks']` |
+| V73 | Restore it in the `host_desktop_sway` GTK task | deployment | `only an actual refresh may report changed` |
+| V74 | Restore it in all three tasks, with the former string expected | ansible | `a refused refresh failed on its changed_when instead of its own refusal` (`changed: true`, `changed_when_result` the `from_json` error) |
+| V75 | Return `str(pids)` from `describe_children` | state | `busy shell children are not named in the refusal` |
+| V76 | Keep every command-name character | state | `busy child names are not sanitized, bounded and marked unreadable` |
+| V77 | Drop the `[:NAME_LIMIT]` bound | state | `busy child names are not sanitized, bounded and marked unreadable` |
+| V78 | Put bare `{busy}` in the paused refusal | inert | `busy-child fixture refused before its paused cgroup inspection` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from
