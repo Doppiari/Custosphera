@@ -199,7 +199,13 @@ readouts fit.
 - **Workspace chips** show only what the compositor reported: active,
   occupied or urgent. An empty or unreadable snapshot says
   "Workspaces unavailable" — the rail never invents workspace 1. Activation
-  goes through the reviewed `workspace-select` operation.
+  goes through the reviewed `workspace-select` operation. A snapshot older
+  than 90 seconds is stale and reads the same, so the adapter's workspace
+  and focus watchers re-publish at least every 30 seconds, measured from
+  the last snapshot they published. On Hyprland the watchers ignore most
+  events (title changes, focus moving inside one workspace); an ignored
+  event publishes nothing and does not postpone that heartbeat, so a busy
+  stream never ages into stale.
 - **Context** is the compositor's own name for the focused host surface. It
   is host metadata about a host process. It is not a provenance claim and it
   is never the GPU trust tooltip wearing a different label.
@@ -208,14 +214,17 @@ readouts fit.
   typing?" from the focused surface's identity as resolved by the host (see
   [Focused-surface provenance](#focused-surface-provenance) and
   [Bar core](#bar-core)). A verified viewer shows its Machine sphere and
-  **Focus: dev-01 · Dev**, for example. A host surface shows the grey host
-  sphere and **Focus: Host**. While provenance is pending, stale or
-  unavailable, the core and sphere are hollow and the segment reads
-  **Focus: unrecognised**. A refused viewer registration adds a second line
-  reading `unresolved`. The accessible description gives the reason.
-  Activating the segment opens Diagnostics with the resolver's own answer.
-  Looking Glass can appear in the context field while the focus segment
-  names the Machine whose viewer it is.
+  **Focus: dev-01 · Dev**, for example. The grey host sphere and
+  **Focus: Host** appear only while nothing has focus (the host's own
+  desktop). Every window nobody registered, a plain terminal included, and a
+  surface that looks managed but has no valid host registration read
+  **Focus: unrecognised** with a hollow core and sphere and a second line
+  reading `unresolved`. Pending re-validation and stale-source answers read
+  **Focus: unrecognised** without that marker. The accessible description
+  gives the reason. Activating the segment opens Diagnostics with the
+  resolver's own answer. Context and focus never merge: Looking Glass can
+  appear in the context field while the focus segment names the Machine
+  whose viewer it is.
   The GPU entry shows a
   current owner, a retained boot claim, or an unreadable source — and stays
   silent when ownership is known and nothing holds it, because a free GPU at
@@ -959,13 +968,15 @@ record created explicitly from the CLI, independently of any shortcut.
 
 A fullscreen window covers the rail and has no border, so the usual frame
 disappears exactly when a guest could imitate the host. While the focused
-window is fullscreen and the host has not resolved it as its own, the shell
-draws a ring around that window's output on the overlay layer, above every
-window ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)): in the
-resolved guest's provenance colour, or in the warning colour while the
-surface is resolving, unresolved or unavailable. A fullscreen host window
-gets no ring. The ring takes no input and reserves no space; a guest cannot
-draw over it or turn it off.
+window is fullscreen, the shell draws a ring around that window's output on
+the overlay layer, above every window
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)): in the
+provenance colour of a verified guest viewer, or in the warning colour for
+anything else, a surface still resolving, unresolved or unavailable. A
+fullscreen plain terminal, or any other window nobody registered, gets the
+warning ring: a host process does not prove what its window shows. The ring
+takes no input and reserves no space; a guest cannot draw over it or turn it
+off.
 
 ## Durable machine operations
 
@@ -1014,6 +1025,17 @@ window title never leaves the adapter.
   agree with its `network_profile`, come from `host-owned-vm-spec`, name a
   domain and answer for the focused PID; a reason outside the resolver's
   vocabulary invalidates the answer.
+- Only the empty snapshot (no PID, app id or window id: nothing has focus)
+  is `HOST`. Every actual window without a verified registration is an
+  unverified window (`unregistered-window`, or `window-without-pid` when the
+  compositor gives no PID): no identity, no wallpaper or trust keyboard
+  colour (`focus-trust` restores the operator's own colours),
+  `Focus: unrecognised` with the word `unresolved` in the bar. A process running on the
+  host does not establish what its window shows: a terminal can hold an ssh
+  session, a viewer any machine, and no list of app ids can tell. The shell
+  refuses a `HOST` answer for a snapshot that names a process or a window,
+  whoever sent it. On Sway a focused empty workspace is reported by its node
+  id, so it reads `Focus: unrecognised` rather than `Focus: Host`.
 - The resolver re-reads the per-user registry for every request. An
   untrusted registry, a resolver error, an unanswered request (3 seconds)
   or a stopped resolver is *unavailable*; none of them becomes HOST. The
@@ -1036,7 +1058,9 @@ than trusting application labels:
 - a reviewed managed Looking Glass surface for `arch-dev-vfio` resolves to
   `DEV` from the host-owned VM specification;
 - the reviewed managed SSH surface resolves to `DEV`;
-- an ordinary unregistered Foot terminal resolves as `HOST`;
+- an ordinary unregistered Foot terminal resolved as `HOST` (the rule at
+  the time; it is now an unverified window, and this observation does not
+  accept the change: see below);
 - a Foot window spoofing the managed SSH application id and title but lacking
   the reviewed registration fails closed as `Unresolved`;
 - rapid switching between host-native and managed guest surfaces does not
@@ -1066,6 +1090,24 @@ The deterministic coverage in
 `tests/surface_provenance_live_binding_contract.py` and
 `tests/managed_ssh_surface_provenance_contract.py` remains the regression
 boundary for this behavior.
+
+### Unregistered windows are unverified — pending reacceptance
+
+The rule changed after that acceptance. A window nobody registered no
+longer resolves as `HOST`: a plain Foot terminal, virt-manager, spicy or an
+app id nobody anticipated is an unverified window, reads
+`Focus: unrecognised` with `unresolved` in the bar, assigns no accent, wallpaper or trust keyboard
+colour (`focus-trust` gives the keyboard the operator's own colours back),
+and gets the warning ring when fullscreen. Only the empty desktop keeps
+`HOST`. This is software-verified (`tests/surface_provenance_contract.py`,
+`tests/surface_provenance_live_binding_contract.py`, the `provenance` and
+`fullscreen-frame` scenarios of `tests/host_quickshell_runtime_contract.py`,
+`tests/bar_core_focus_contract.py`,
+`tests/trust_presentation_coordinator_contract.py` and
+`tests/focus_provenance_accent_contract.py`). The Nitro observations above,
+including the HOST terminal, do not accept it; the plain terminal beside
+managed Looking Glass and managed SSH, and acceptance group 12, must be
+observed again on Nitro and replayed on Predator.
 
 ## Launcher
 
@@ -1104,6 +1146,87 @@ id; the bridge checks it against the catalogue again and runs `gio launch`
 on the desktop entry's path. Adding an application is a reviewed edit of
 that list. Rofi stays on `SUPER + D` as a transitional launcher for
 anything outside the catalogue, with no Sfere route.
+
+## Documentation captures
+
+Every surface can be reached and captured without a pointer, input
+simulation, a started Machine or the bridges
+([ADR 0072](adr/0072-navigation-ipc-for-captures.md)).
+
+**Navigation IPC.** The `navigate` target of `ShellIpc.qml` opens any
+section of the navigation model by a fixed route id:
+
+| Route | Surface |
+| --- | --- |
+| `sfere`, `machines`, `workbench`, `devices` | the destination |
+| `create` | the Create form inside Machines |
+| `controls-session`, `controls-audio`, `controls-appearance` | Control Center sections |
+| `controls-networks`, `controls-nitro` | the opt-in pages, `unavailable` while switched off |
+| `diagnostics-overview`, `diagnostics-isolation`, `diagnostics-inventory`, `diagnostics-session` | Diagnostics sections |
+| `launcher`, `clipboard`, `keys` | the palette, the clipboard chooser, the host key sheet |
+| `panel` | the system panel |
+| `desktop` | the idle desktop: the workspace and transients closed |
+
+```sh
+qs -c hyperlab ipc call navigate routes            # every route id
+qs -c hyperlab ipc call navigate open controls-audio
+qs -c hyperlab ipc call navigate machine dev-desk  # select a Machine by name
+qs -c hyperlab ipc call navigate openOn panel HDMI-A-1
+qs -c hyperlab ipc call navigate current           # where the shell is, as JSON
+```
+
+`open` answers the route id once the coordinator shows it, `unavailable`
+for a switched-off page, `busy` for Machines while a creation in flight
+keeps the Create form up, and `refused` for anything else. `machine`
+answers `selected NAME` only for a Machine of the current inventory, so a
+Machine named like a refusal cannot pass for one, and `busy` under an
+in-flight form. `openOn` opens the launcher modes or the panel on a named
+live output. `busy` and a refusal change nothing. `current` reports the
+open workspace route (`create` for the form), whether the Create form is
+up at all, even behind another destination, the open transient and its
+output, the selected Machine and the rail; the Machines view reports the
+form to the coordinator as `createFormOpen`. GPU ownership has no page of
+its own: it is
+`diagnostics-isolation` and the Sfere view. The target is navigation only.
+It calls the coordinator's open, close and select functions and nothing
+else, never asks the compositor for a raise or a slot, and withdraws an
+armed confirmation the same way a click on a destination does. `create`
+shows the form and creates nothing; `machines` hides the form again unless
+a creation is in flight. `documentation_capture_contract.py` checks the
+coverage of the navigation model, the calls each route can reach, every
+production receiver of the signals and property changes they cause (in
+any shell file, the root included) and every route at runtime.
+
+**Live captures.** `tools/docs/capture-shell DIR` lists the routes, switches
+to the highest empty compositor slot, shows the rail and takes one `grim`
+capture of the focused output per route (`shell-<route>.png`; with
+`--machine NAME` also the selected Machine), skipping switched-off pages.
+Before every capture it reads the compositor again and stops if the slot
+or the focused output is no longer the one it chose. It refuses to start
+while the Create form is up, because the walk would discard its draft,
+and stops on a `busy` answer. At the end, on failure too, it puts back the
+open view, the selected Machine, the open transient on its own output,
+the rail and the slot. The shell has no
+do-not-disturb of its own and the script leaves the notification daemon
+alone, so every capture is checked by eye before it is published. Hyprland
+blocks capture while the session is locked; `grim` is given 20 seconds.
+
+**Demo renders.** `tools/docs/capture-shell --demo DIR` needs no session:
+`tools/docs/render_demo.py` runs the offscreen production-QML harness of
+`tests/host_quickshell_runtime_contract.py` with the fixture state file
+`tests/fixtures/documentation-demo.json` (five Machines, one per domain, two
+running, a GPU owner and a disposable one) and fixture answers for every
+bridge, and reaches each surface through the real `navigate` routes. It
+writes `demo-<route>`, `demo-machine-<name>` and `demo-bar-<focus>` (host,
+each domain, Unknown) at 1920x1080 and, with the same layout at twice the
+pixel density, at 3840x2160, over the Isolation Ring wallpaper. The lock
+surface is `hyprlock` or `swaylock`, not shell QML, so it has no demo
+render. The boot claim shown beside the GPU owner is the owner's domain at
+its configured level in `gpu_trust_levels`, as a handoff records it
+([`gpu-handoff-policy.md`](gpu-handoff-policy.md)), and the scene checks the
+two together. DIR must be new or empty, a real directory with no symlink
+in its last component (trailing slashes included) and outside the
+repository; a directory that cannot be listed is refused.
 
 ## Design system
 
@@ -1320,9 +1443,9 @@ present one of three answers:
 
 | Answer | When | Core | Focus item |
 | --- | --- | --- | --- |
-| host | the resolver named the surface host-native | filled, HOST grey | host sphere, `Focus: Host` |
+| host | nothing has focus: the resolver named the empty desktop host-native | filled, HOST grey | host sphere, `Focus: Host` |
 | machine | the resolver named one reviewed guest identity from the host-owned VM spec of a registered viewer | filled, the domain colour | the Machine's sphere, `Focus: dev-01 · Dev` |
-| unknown | loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
+| unknown | a window nobody registered (a plain terminal included), loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
 
 The segment uses the same palette identity as the glyph core. Its border
 uses the tone at 50% opacity and its wash at 10%. For unrecognised focus
@@ -1335,9 +1458,13 @@ The mapping is the one the window borders use: the resolver
 window id, verified against the per-user viewer registry and the reviewed
 spec; the title, clipboard and guest-agent data never enter. Every focus
 snapshot resets the segment to `Focus: unrecognised` until the resolver
-answers again, including re-validation on the adapter's 30-second heartbeat
-and Sway title events. The duration of the hollow core and the change in
-segment width depend on resolver latency.
+answers again, including re-validation of the same window on the adapter's
+30-second heartbeat (counted from the last focus snapshot, never postponed by
+events the Hyprland watcher ignores) and Sway window events such as title
+changes. The duration of the hollow core and the change in segment width
+depend on resolver latency. A Machine never stays on the window that
+replaced it. Unresolved provenance adds the second line `unresolved`; a
+pending request shows `Focus: unrecognised` alone.
 
 Inventory confirms the Machine's state. If the inventory is stale or the
 Machine is unlisted, the proven network stays visible, the sphere becomes
@@ -1346,11 +1473,12 @@ state outside the sphere's vocabulary, such as `crashed`, appears on that
 line. Inventory updates alone can clear or change it. If the inventory
 places the Machine in another domain, the bar shows `Focus: unrecognised`.
 A missing `dom_*` palette key gives the same presentation for both Machine
-and host focus. Restoring the complete palette restores the current answer.
+and host focus. Restoring the complete palette restores the current answer;
+this presentation check leaves the resolver's answer intact in Diagnostics.
 
 The segment updates immediately. A new core colour fades in from transparent
-over `motionExpand`. Revalidating the same colour restores it immediately.
-Reduced motion makes every core change instant.
+over `motionExpand`, never through another hue. Revalidating the same colour
+restores it immediately. Reduced motion makes every core change instant.
 `IsolationGlyph.qml` accepts a `core` colour and `coreHollow`;
 `IdentityMark.qml` forwards both, with the primary text tone and a filled
 core as defaults for every other surface. The idle desktop, wallpapers and

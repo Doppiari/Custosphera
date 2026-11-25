@@ -120,6 +120,14 @@ the existing host key sheet (see [shell contract](hyperlab-shell.md)). The
 installed Nitro bridge's original cause and physical rechecks of all four
 observations remain open; this adds no hardware acceptance.
 
+The surfaces that session could not reach are now reachable by script,
+software-verified: a navigation-only `navigate` IPC route for every section
+of the shell, `tools/docs/capture-shell` for live captures, and offscreen
+demo renders from a fixture state file with no session and no running
+Machine ([ADR 0072](adr/0072-navigation-ipc-for-captures.md), proposed;
+[shell contract](hyperlab-shell.md#documentation-captures)). The live run on
+the Nitro is open; the lock screen is still photographed by hand.
+
 Native ladder properties and Python claim validators are now checked
 against the configured CLI ladder as well. They still contain literals;
 their runtime-source consolidation is deferred in
@@ -802,7 +810,7 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       at 16 px, each state told apart without colour, spheres like the
       reference renders
 - [x] the host bar's core follows focus: the domain colour of the Machine
-      that owns the focused window, grey for the host, hollow with
+      that owns the focused window, grey for the empty host desktop, hollow with
       `Focus: unrecognised` when focus cannot be placed; the labelled segment
       shows `Focus: Host` or the Machine name and network (`Focus: dev-01 · Dev`),
       with a matching sphere, border and wash; mapping from
@@ -855,6 +863,17 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       (same ADR, software-verified)
 - [ ] the fullscreen ring accepted on Nitro over Looking Glass and the SPICE
       console
+- [x] a window nobody registered never reads HOST: a plain terminal,
+      virt-manager, spicy or an unknown app id is an unverified window with
+      no identity, wallpaper or trust keyboard colour, `Focus: unrecognised`
+      in the bar and the
+      warning ring when fullscreen; only the empty desktop is HOST
+      (ADR 0039 amendment; `tests/surface_provenance_contract.py`,
+      `tests/host_quickshell_runtime_contract.py`, software-verified)
+- [ ] the unverified plain terminal beside managed Looking Glass and
+      managed SSH, and group 12's warning ring around it, accepted on Nitro
+      (the earlier HOST-terminal observation does not count) and replayed
+      on Predator
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
       a GPU too (the PipeWire sender captures any guest desktop), one kvmfr
       device per running Machine, SPICE kept as recovery only; Windows needs

@@ -3,7 +3,7 @@
 
 ADR 0064 makes the core of the product glyph in the host bar a trust
 indicator: the domain colour of the Machine that owns the focused window,
-the HOST grey only while a host surface has focus, and a hollow core with
+the HOST grey only while nothing has focus (the empty host desktop), and a hollow core with
 a neutral outline when the resolver cannot place focus. The labelled focus
 segment shows the same answer in words and as a MachineSphere. Its wash and
 border track the palette identity. Its accessible name retains the full name
@@ -17,11 +17,14 @@ Hyprland:
       -> the real provenance resolver's answer -> the real bar
 
 and reads the captured bar pixels, the runtime properties and the words for
-five states: a host terminal, a dev viewer, a dirty viewer, a window with no
-mapping and a stale focus source. Every fixture window carries a title that
-names another Machine, so a mapping that read titles would be caught. It
-also proves the resolver's answer does not depend on the title and that the
-shell's mapping reads nothing but host provenance and the inventory.
+six states: the empty host desktop, a dev viewer, a dirty viewer, a window
+with no mapping, a plain host terminal and a stale focus source. A terminal
+is not a host surface: nothing registered it, so it reads
+"Focus: unrecognised" with the unresolved marker, like the unmapped viewer.
+Every fixture window carries a title that names another Machine, so a
+mapping that read titles would be caught. It also proves the resolver's
+answer does not depend on the title and that the shell's mapping reads
+nothing but host provenance and the inventory.
 Removing each domain palette key makes the core hollow and focus unrecognised
 under host and Machine focus; restoring it recovers the current answer.
 Inventory states crashed and unknown keep the proven domain core, draw a
@@ -225,7 +228,7 @@ SCENARIO = r"""
                 if (!event.focusOnly && event.inventoryMode === "stale")
                     sharedState.machinesObservedAt = Date.now() - 600000;
                 check(unresolved !== null
-                      && unresolved.visible === event.name.endsWith("unmapped")
+                      && unresolved.visible === (event.name.endsWith("unmapped") || event.name === "terminal")
                       && unresolved.text === "unresolved",
                       "Unknown has no distinct unresolved warning, or shows it for another state");
                 if (sharedState.focusedMachine.kind === "machine")
@@ -380,8 +383,11 @@ def load_fixture() -> dict:
     except (OSError, ValueError) as error:
         raise SystemExit(f"Bar core focus contract: unreadable fixture: {error}") from None
     names = [state["name"] for state in fixture["states"]]
-    require(names == ["host", "dev", "dirty", "unmapped", "stale"],
-            f"the fixture must hold the five reviewed states in order: {names}")
+    require(names == ["host", "dev", "dirty", "unmapped", "terminal", "stale"],
+            f"the fixture must hold the six reviewed states in order: {names}")
+    host = fixture["states"][0]
+    require(host["sway"] == {} and host["hyprland"] == {},
+            "the host state must be the empty desktop: a window is never HOST")
     require(len({machine["name"] for machine in fixture["machines"]}) == len(fixture["machines"]),
             "duplicated fixture Machine")
     require([case["state"] for case in fixture["inventory_states"]] == ["crashed", "unknown"],
@@ -842,8 +848,8 @@ def main() -> int:
         finally:
             shutil.rmtree(staged, ignore_errors=True)
 
-    print("Bar core focus contract: OK (Sway and Hyprland: host, dev, dirty, unmapped and "
-          "stale focus; focus-only recovery on stale rails; painted Machine names; "
+    print("Bar core focus contract: OK (Sway and Hyprland: empty desktop, dev, dirty, unmapped, "
+          "terminal and stale focus; focus-only recovery on stale rails; painted Machine names; "
           "title-independent focus sentences and palette tints; hollow unrecognised core; "
           "unelided domain/state words for 31-character names; unresolved marker; "
           "1440/800-pixel geometry with five occupied workspaces; fade and reduced motion)")

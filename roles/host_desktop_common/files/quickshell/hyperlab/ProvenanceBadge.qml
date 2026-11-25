@@ -3,6 +3,8 @@
 // The bar supplies the same reviewed answer as the product core.
 // Only the Machine name can elide. The prefix, network and any inventory
 // warning stay legible, and the button speaks the full focus sentence.
+// Host is the empty desktop only: a window nobody registered, a plain
+// terminal included, reads unrecognised with the unresolved marker.
 
 import QtQuick
 
@@ -22,8 +24,9 @@ ShellControl {
     readonly property string identity:
         badge.resolved ? String(badge.provenance.identity) : ""
 
-    // Refused viewer registrations have a visible marker. Diagnostics and
-    // the accessible description give the reason.
+    // A refused viewer registration, or a window nobody registered (a plain
+    // terminal included), has a visible marker. Diagnostics and the
+    // accessible description give the reason.
     readonly property bool unresolved:
         badge.provenance && badge.provenance.state === "unresolved"
 
