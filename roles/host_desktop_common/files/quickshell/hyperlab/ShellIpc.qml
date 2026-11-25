@@ -311,21 +311,21 @@ Scope {
 
                 return entry.workspace !== undefined && ipc.routeReached(entry);
             });
-            const transient = names.filter(name => {
+            const transientRoutes = names.filter(name => {
                 const entry = ipc.navigationRoutes[name];
 
                 return (entry.launcher !== undefined || entry.panel !== undefined)
                     && ipc.routeReached(entry);
             });
 
-            const output = transient.length !== 1 ? ""
-                : (ipc.navigationRoutes[transient[0]].panel !== undefined
+            const output = transientRoutes.length !== 1 ? ""
+                : (ipc.navigationRoutes[transientRoutes[0]].panel !== undefined
                    ? ipc.shellSurfaces.panelOrigin : ipc.shellSurfaces.launcherOrigin);
 
             return JSON.stringify({
                 "workspace": workspace.length === 1 ? workspace[0] : "",
                 "form": ipc.shellSurfaces.createFormOpen ? "create" : "",
-                "transient": transient.length === 1 ? transient[0] : "",
+                "transient": transientRoutes.length === 1 ? transientRoutes[0] : "",
                 "output": output,
                 "machine": ipc.shellSurfaces.workspaceOpen
                     ? ipc.shellSurfaces.selectedMachineId : "",
