@@ -32,6 +32,7 @@ from ..machine_provision import (
     creation_plan,
     provision_steps,
     provisioning_status,
+    same_document,
     verify_provisioning,
 )
 from ..machine_registry import (
@@ -305,6 +306,20 @@ def _runtime_matches_machine(runtime: dict[str, Any], record: dict[str, Any]) ->
             and _runtime_metadata_matches(runtime, record))
 
 
+def _projection_status(repo_root: Path | str | None, record: dict[str, Any]) -> str:
+    """Check the same projection the provisioner requires before offering its command."""
+    if repo_root is None:
+        return "unavailable"
+    try:
+        expected = project_vm_spec(repo_root, record)
+        stored = read_generated_spec(repo_root, record["id"])
+    except (HyperlabError, OSError):
+        return "unavailable"
+    if stored is None:
+        return "missing"
+    return "matching" if same_document(stored, expected) else "conflicting"
+
+
 def build_product_inventory(
     ctx,
     *,
@@ -383,6 +398,7 @@ def build_product_inventory(
                 )
                 # The record supplies the projected spec's network. Only a
                 # successful listing proves there is no runtime to observe.
+                row["projection"] = _projection_status(repo_root, record)
                 network = record["network_profile"]
                 row.update(network=network, networks=[network], network_source="declared")
 

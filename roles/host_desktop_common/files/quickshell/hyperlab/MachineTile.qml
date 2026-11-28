@@ -47,13 +47,19 @@ ShellCard {
         && ["incomplete", "unknown"].indexOf(tile.provisioning.status) >= 0
         && typeof tile.provisioning.text === "string"
         && tile.provisioning.text.indexOf("Provisioning ") === 0
-    readonly property string provisioningText: !tile.provisioningShown ? ""
+    readonly property bool awaitingCreation: tile.machine.product_managed === true
+        && tile.machine.state === "not-created"
+    readonly property string provisioningText: tile.awaitingCreation
+        && !["matching", "missing"].includes(tile.machine.projection) ? "Check generated spec"
+        : !tile.provisioningShown ? ""
         // The state chip already says "Not created". Keep any known step and resume command.
-        : tile.machine.state === "not-created"
+        : tile.awaitingCreation
             && !(tile.provisioningRead && tile.provisioning.status === "incomplete") ? ""
         : tile.provisioningRead ? tile.provisioning.text : "Provisioning unknown"
     readonly property string resumeText:
-        tile.provisioningShown && tile.provisioningRead && typeof tile.provisioning.resume === "string"
+        tile.awaitingCreation && tile.machine.projection === "missing" ? "hyperlabctl machine project " + tile.machine.name
+        : tile.awaitingCreation && tile.machine.projection !== "matching" ? ""
+        : tile.provisioningShown && tile.provisioningRead && typeof tile.provisioning.resume === "string"
         ? tile.provisioning.resume : ""
     readonly property color wash: tile.theme.knownProvenance(tile.machine.provenance)
         ? tile.theme.mix(tile.theme.provenanceColor(tile.machine.provenance), tile.theme.raised, 0.07)
@@ -73,7 +79,7 @@ ShellCard {
         + ", " + tile.facts.map(fact => fact.join(" ")).join(", ") + ", " + tile.footer
         + (tile.footer.includes(tile.hardwareText) ? "" : ", " + tile.hardwareText)
         + (tile.provisioningText ? ", " + tile.provisioningText : "")
-        + (tile.resumeText ? ", resume with " + tile.resumeText : "")
+        + (tile.resumeText ? ", next command " + tile.resumeText : "")
 
     Column {
         id: content
@@ -137,6 +143,8 @@ ShellCard {
                     ShellLabel {
                         tokens: tile.tokens
                         role: "meta"
+                        width: parent.width
+                        wrapMode: Text.WordWrap
                         text: modelData[0]
                         color: tile.theme.textQuiet
                     }

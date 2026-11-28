@@ -6883,6 +6883,10 @@ in the same showcase contract.
 | Show the missing-receipt warning on the not-created tile. | The tile shows **Provisioning unknown** beside its known state. |
 | Hide the reviewed provision command on the tile. | The visible and accessible guidance for `nd` loses its command. |
 | Use the observed network label for a declaration. | The tile no longer labels the network as declared. |
+| Include declared networks in Sfere's attachment predicate. | Sfere must draw four Dev rings and list `nd` outside. |
+| Treat a missing generated spec as matching, or hide the project command. | The unprojected Machine must show its project command first. |
+| Fall through to the provisioning command on a conflicting or unreadable spec. | An invalid projection must refuse creation guidance. |
+| Narrow each fact column to four pixels. | The declared heading exceeds its column. |
 
 ## The Hyprland watch heartbeat counts from the last snapshot
 

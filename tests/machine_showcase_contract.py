@@ -492,7 +492,7 @@ def product_row(record: dict, domains: list[dict] | None) -> dict:
         return machine.build_product_inventory(object(), state_home=Path(state))["machines"][0]
 
 
-def not_created_rows() -> list[dict]:
+def not_created_rows(*, projection_cases: bool = False) -> list[dict]:
     """Read the projected Machine and its five neighbours through machine inventory --json."""
     fixture = json.loads((runtime.ROOT / "tests/fixtures/machines-not-created.json").read_text())
     with tempfile.TemporaryDirectory() as temporary:
@@ -513,6 +513,13 @@ def not_created_rows() -> list[dict]:
                     provenance=record["network_profile"], product_managed=True,
                     image=record["image"]["id"], image_sha256=record["image"]["sha256"],
                 ))
+        if projection_cases:
+            for name in ("unprojected", "conflicting", "unreadable"):
+                run_cli(root, state, "create", "workstation-dev", name, "--owner", "tester",
+                        "--network-profile", "dev")
+            directory = root / "vm-specs/.generated"
+            (directory / "conflicting.yml").write_text("different: true\n")
+            (directory / "unreadable.yml").symlink_to(directory / "nd.yml")
         output = io.StringIO()
         ctx = Context(Config(repo_root=root, read_files=False), RecordedRunner())
         with (patch.dict(os.environ, XDG_STATE_HOME=str(state)),
@@ -601,6 +608,9 @@ NOT_CREATED = r'''
                   && visibleText(nd, command) && nd.Accessible.name.includes(command)
                   && visibleText(nd, "Declared network") && visibleText(nd, "dev"),
                   "nd must show Not created with its reviewed provision command");
+            const label = nodes(nd, item => item.text === "Declared network")[0];
+            check(label && !label.truncated && label.contentWidth <= label.parent.width
+                  && label.contentHeight <= label.height, "declared heading exceeds its column");
 '''
 
 
@@ -732,7 +742,7 @@ def native(output: Path | None) -> None:
     runner = shutil.which("qmlscene6") or shutil.which("qmlscene")
     require(runner is not None, "Qt QML runner is required")
     root = (runtime.QML / "shell.qml").read_text()
-    binding = re.search(r"networksMachinesVisible:\s*(.*?)\n\s*networksMapVisible:", root, re.S)
+    binding = re.search(r"(networksMachinesVisible:.*?networksMapVisible:.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing Machines network visibility binding")
     setup = SETUP.replace("@@NETWORKS@@", json.dumps(seal.network_rows()))
 
@@ -742,7 +752,7 @@ def native(output: Path | None) -> None:
             gpu={"text": owner, "class": "", "known": True, "owner": owner, "bound": bool(owner)})
         source = source.replace("import QtQuick.Window", "import QtQuick.Window\nimport QtTest")
         source = source.replace("ShellState { id: sharedState }", "ShellState { id: sharedState\n"
-                                "networksMachinesVisible: " + binding[1] + "\n}\nTestCase { id: keyEvents; when: false }")
+                                + binding[1] + "\n}\nTestCase { id: keyEvents; when: false }")
         runtime.run(runner, directory, f"showcase {width}x{height}", source, messages)
         if destination:
             require(len(set(png_pixels(Path(destination), (width, height)))) > 32, "native render is blank")
@@ -751,6 +761,30 @@ def native(output: Path | None) -> None:
     try:
         rows = not_created_rows()
         scenario(1920, 1080, rows, NOT_CREATED, str(output / "machines-not-created.png") if output else "", "")
+        scenario(1440, 900, rows, NOT_CREATED + r'''
+            sharedSurfaces.openWorkspace("sfere");
+            if (sharedState.networksInFlight)
+                sharedState.networkFixtureComplete(JSON.stringify(networks), 0);
+            keyEvents.wait(30);
+            const view = find(workspaceSurface, "sfere-view");
+            check(nodes(view, item => item.objectName.startsWith("sfere-ring-dev-")).length === 4
+                  && visibleText(find(view, "sfere-outside"), "nd · managed · on no listed network"),
+                  "Sfere must draw four Dev rings and list nd outside");
+        ''', "", "")
+        scenario(1920, 1080, not_created_rows(projection_cases=True), r'''
+            const projected = tile("nd");
+            check(visibleText(projected, projected.machine.provisioning.resume),
+                  "matching projection must retain its reviewed provision command");
+            const missing = tile("unprojected");
+            check(visibleText(missing, "hyperlabctl machine project unprojected")
+                  && !visibleText(missing, missing.machine.provisioning.resume),
+                  "unprojected Machine must show its project command first");
+            for (const name of ["conflicting", "unreadable"]) {
+                const card = tile(name);
+                check(visibleText(card, "Check generated spec") && card.resumeText === "",
+                      "an invalid projection must refuse creation guidance");
+            }
+        ''', "", "")
         check_declared_network(rows)
         definitions = seal.definitions()
         ambiguous = dict(definitions, lab=definitions["lab"].replace("virbr-lab", "virbr-dev"))

@@ -194,7 +194,8 @@ Item {
     }
 
     function attached(row, name) {
-        return Array.isArray(row.networks) && row.networks.map(String).indexOf(name) >= 0;
+        return row.network_source !== "declared"
+            && Array.isArray(row.networks) && row.networks.map(String).indexOf(name) >= 0;
     }
 
     function running(row) {

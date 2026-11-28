@@ -417,7 +417,10 @@ A lit sphere means a registry Machine attached to that network is running.
 A dark sphere means it has Machines and none are running. A Machine whose
 domain has yet to be created counts once on its declared network and adds
 zero to the running count. Its tile reads **Not created**, labels the
-declared network and shows the provisioning command when one is available.
+declared network and shows `hyperlabctl machine project <id>` if the
+generated spec is missing. A matching spec allows the reviewed provisioning
+command. A conflicting or unreadable spec shows **Check generated spec**.
+Sfere keeps the Machine outside the seal until an attachment is observed.
 
 A current card uses its network-coloured outline whenever it has no core.
 **No machines** confirms an empty network. If a Machine's interfaces are

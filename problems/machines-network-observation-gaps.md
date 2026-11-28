@@ -39,7 +39,10 @@ Dirty and Lab lost their outlines, and Dev and Services showed lower bounds.
 The readable domain list established absence, and the registry already held
 the network used to project the spec. Inventory now returns that network
 with a declared source. Dev includes the Machine only in its total. The
-tile shows **Not created** and the existing provision command.
+tile shows **Not created** and wraps the declared network heading within
+its column. The operator can project a missing spec or provision a matching
+one. The attachment check in Sfere excludes declarations so an absent
+domain stays outside the seal.
 
 ## Bridge-backed interfaces
 
