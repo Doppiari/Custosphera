@@ -25,7 +25,7 @@ ShellCard {
     readonly property var facts: [
         ["Memory", tile.memoryText],
         ["vCPU", typeof tile.machine.vcpus === "number" ? String(tile.machine.vcpus) : "unknown"],
-        ["Network", tile.networkText]
+        [tile.machine.network_source === "declared" ? "Declared network" : "Network", tile.networkText]
     ]
     readonly property string hardwareText:
         tile.relation === "held" ? "Holds the GPU"
@@ -48,6 +48,9 @@ ShellCard {
         && typeof tile.provisioning.text === "string"
         && tile.provisioning.text.indexOf("Provisioning ") === 0
     readonly property string provisioningText: !tile.provisioningShown ? ""
+        // The state chip already says "Not created". Keep any known step and resume command.
+        : tile.machine.state === "not-created"
+            && !(tile.provisioningRead && tile.provisioning.status === "incomplete") ? ""
         : tile.provisioningRead ? tile.provisioning.text : "Provisioning unknown"
     readonly property string resumeText:
         tile.provisioningShown && tile.provisioningRead && typeof tile.provisioning.resume === "string"

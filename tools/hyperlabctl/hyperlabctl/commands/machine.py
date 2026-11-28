@@ -381,6 +381,10 @@ def build_product_inventory(
                     record,
                     "not-created",
                 )
+                # The record supplies the projected spec's network. Only a
+                # successful listing proves there is no runtime to observe.
+                network = record["network_profile"]
+                row.update(network=network, networks=[network], network_source="declared")
 
             elif not _runtime_matches_machine(
                 runtime,

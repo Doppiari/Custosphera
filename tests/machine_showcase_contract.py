@@ -8,15 +8,18 @@ no host inventory, service, compositor or Machine action is accessed.
 from __future__ import annotations
 
 import argparse
+from contextlib import redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 from unittest.mock import patch
 
-from c10_machine_cli_product_inventory_contract import runtime_domain
+from c10_machine_cli_product_inventory_contract import run_cli, runtime_domain
 import host_quickshell_runtime_contract as runtime
 import sfere_view_contract as seal
 from host_quickshell_qml_wiring_contract import blocks, components, resolve, strip_noise
@@ -24,6 +27,7 @@ from machine_sphere_contract import string_literals
 from recovery_gpu_ladder_contract import descendants, gtk_display, load_manager, run_gtk_worker
 from trust_pool_v3_generated_contract import png_pixels
 
+from hyperlabctl import cli
 from hyperlabctl.commands import machine
 from hyperlabctl.config import Config, Context
 from hyperlabctl.domainxml import HL
@@ -433,8 +437,9 @@ CHECKS = r'''
                   && !sphere(unknownTile) && Qt.colorEqual(unknownTile.color, sharedTheme.raised),
                   "missing facts became a classified or plausible default");
             check(visibleText(entry("lab"), "machines unknown")
-                  && !find(entry("lab"), "network-outline").visible,
-                  "unreadable attachment became an empty network");
+                  && find(entry("lab"), "network-outline").visible
+                  && !find(entry("lab"), "network-core").visible,
+                  "an unreadable attachment must preserve the outline and unknown total");
             update([Object.assign({}, @@ROWS@@[1], {networks: ["lab", "services"]})]);
             entry("lab").activate();
             check(stage.groups.length === 1 && stage.groups[0].identity === "lab"
@@ -481,9 +486,52 @@ def registry_record(name: str, network: str, lifecycle: str) -> dict:
 
 
 def product_row(record: dict, domains: list[dict] | None) -> dict:
-    with patch.object(machine, "list_machines", return_value=[record]), patch.object(
-            machine.doc, "build", return_value={"domains": domains}):
-        return machine.build_product_inventory(object())["machines"][0]
+    with (tempfile.TemporaryDirectory() as state,
+          patch.object(machine, "list_machines", return_value=[record]),
+          patch.object(machine.doc, "build", return_value={"domains": domains})):
+        return machine.build_product_inventory(object(), state_home=Path(state))["machines"][0]
+
+
+def not_created_rows() -> list[dict]:
+    """Read the projected Machine and its five neighbours through machine inventory --json."""
+    fixture = json.loads((runtime.ROOT / "tests/fixtures/machines-not-created.json").read_text())
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        state = root / "state"
+        for directory in ("templates", "images"):
+            shutil.copytree(runtime.ROOT / directory, root / directory)
+        (root / "vm-specs").mkdir()
+        domains = []
+        for entry in fixture:
+            name = entry["name"]
+            created = run_cli(root, state, "create", entry["template"], name, "--owner", "tester",
+                              "--network-profile", entry["network_profile"], "--project")
+            record = created["machine"]
+            if entry["runtime_state"] is not None:
+                domains.append(runtime_domain(
+                    name, state=entry["runtime_state"], device_profile=record["device_capability"],
+                    provenance=record["network_profile"], product_managed=True,
+                    image=record["image"]["id"], image_sha256=record["image"]["sha256"],
+                ))
+        output = io.StringIO()
+        ctx = Context(Config(repo_root=root, read_files=False), RecordedRunner())
+        with (patch.dict(os.environ, XDG_STATE_HOME=str(state)),
+              patch.object(machine.doc, "build", return_value={"domains": domains}),
+              redirect_stdout(output)):
+            require(cli.main(["machine", "inventory", "--json"], ctx=ctx) == 0, "fixture inventory failed")
+        return json.loads(output.getvalue())["machines"]
+
+
+def check_declared_network(rows: list[dict]) -> None:
+    nd = next(row for row in rows if row["name"] == "nd")
+    require(nd["state"] == "not-created" and nd["network"] == "dev" and nd["networks"] == ["dev"]
+            and nd.get("network_source") == "declared" and nd["runtime_present"] is False
+            and nd["provenance"] == "unclassified", "nd lost its declared Dev network or acquired runtime trust")
+    record = registry_record("nd", "dev", "permanent")
+    for domains in (None, [{"name": "nd", "state": "unknown"}]):
+        row = product_row(record, domains)
+        require(row["networks"] is None and row["network"] is None and row.get("network_source") != "declared",
+                "a registry declaration replaced an unknown runtime network")
 
 
 def disposable_rows() -> list[dict]:
@@ -533,6 +581,29 @@ def matrix_captions() -> dict[str, str]:
             and (cells := [cell.strip() for cell in line.strip("|").split("|")])[-1] in captions}
 
 
+NOT_CREATED = r'''
+            sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true,
+                machines: sharedState.machines.filter(row => row.runtime_present)}));
+            for (const [name, count] of [["clean", "no machines"], ["dirty", "no machines"], ["lab", "no machines"],
+                    ["dev", "5 machines · 2 running"], ["services", "1 machine · 1 running"]]) {
+                const card = find(stage, "band-entry-" + name);
+                const outline = find(card, "network-outline");
+                const core = find(card, "network-core");
+                const empty = count === "no machines";
+                check(visibleText(card, count) && outline.visible === empty && core.visible === !empty
+                      && (empty ? Qt.colorEqual(outline.border.color, sharedTheme.provenanceColor(name)) : core.lit === 1),
+                      "declared Machine fixture lost an exact count or network colour");
+            }
+            const nd = tile("nd");
+            const command = nd.machine.provisioning.resume;
+            check(visibleText(nd, "Not created") && !visibleText(nd, "Provisioning unknown")
+                  && typeof command === "string" && command.endsWith("privatestack-machine-provision nd")
+                  && visibleText(nd, command) && nd.Accessible.name.includes(command)
+                  && visibleText(nd, "Declared network") && visibleText(nd, "dev"),
+                  "nd must show Not created with its reviewed provision command");
+'''
+
+
 LIFECYCLE = r'''
             for (const observed of @@DISPOSABLE@@) {
                 update([observed]);
@@ -565,7 +636,7 @@ ATTACHMENTS = r'''
                 const dev = find(stage, "band-entry-dev");
                 dev.activate();
                 check(!stage.filtered.length && !stage.filteredOutside.length && visibleText(dev, "machines unknown")
-                      && !find(dev, "network-outline").visible, "malformed attachment produced a match or empty outline");
+                      && find(dev, "network-outline").visible, "malformed attachment changed the filter, count or outline");
                 dev.activate();
             }
             update([Object.assign({}, @@ROW@@, {networks: []})]);
@@ -588,8 +659,8 @@ BRIDGES = r'''
             for (const pair of @@UNRESOLVED@@) {
                 update([pair[0]]);
                 sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true, machines: pair}));
-                check(sharedState.outsideDomains[0].networks === null && visibleText(dev, "machines unknown") && !find(dev, "network-outline").visible,
-                      "an unreadable or ambiguous bridge map became an empty network");
+                check(sharedState.outsideDomains[0].networks === null && visibleText(dev, "machines unknown")
+                      && find(dev, "network-outline").visible, "an unresolved bridge must keep the outline and unknown count");
             }
 '''
 
@@ -601,7 +672,7 @@ RUNNING = r'''
                     const entry = find(stage, "band-entry-" + name);
                     const ball = find(entry, "network-core");
                     check(visibleText(entry, "≥" + count + " machines · " + (active ? "unknown" : "0") + " running")
-                          && ball.visible === !active && ball.lit === 0 && !find(entry, "network-outline").visible,
+                          && ball.visible === !active && ball.lit === 0 && find(entry, "network-outline").visible === active,
                           "an unplaced stopped Machine cannot make the running count unknown");
                 }
             }
@@ -678,6 +749,9 @@ def native(output: Path | None) -> None:
 
     directory = runtime.stage()
     try:
+        rows = not_created_rows()
+        scenario(1920, 1080, rows, NOT_CREATED, str(output / "machines-not-created.png") if output else "", "")
+        check_declared_network(rows)
         definitions = seal.definitions()
         ambiguous = dict(definitions, lab=definitions["lab"].replace("virbr-lab", "virbr-dev"))
         thirty = next(case for case in json.loads(seal.FIXTURE.read_text())["cases"] if case["id"] == "thirty")

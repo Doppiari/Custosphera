@@ -6839,7 +6839,7 @@ Restore the saved file and run the same check again.
 | Tile colour | Use a hexadecimal colour on a Machine label. | The colour-literal check rejects the tile. |
 | Footer | Clear the visible footer. | The tile loses the lifecycle or GPU wording. |
 | External allocation | Drop the external domain's observed vCPU count. | Its read-only card disagrees with the raw inventory. |
-| Unread attachment | Treat absence from the confirmed set as proof of emptiness. | An unreadable attachment produces an empty outline. |
+| Unread attachment | Treat absence from the confirmed set as proof of emptiness. | An unreadable attachment produces a false **no machines** caption. |
 | Stale light | Accept stale Machine data for computing sphere state. | A stale running Machine lights the band. |
 | Constant GPU level | Replace the reported numeric level with 3. | The labelled level differs from the network source. |
 | Band not installed | Remove NetworkBand.qml from the installed surface list. | The shared shell installation contract rejects the manifest. |
@@ -6870,6 +6870,19 @@ The same showcase contract exercises poll replies and the compact layout.
 | Hide the compact external allocation line. | Explicit or automatic list mode loses visible memory, vCPU or network. |
 | Replace the network observation on identical replies. | The unchanged poll emits a replacement notification. |
 | Clear and repopulate the network delegates on a changed reply. | Dev loses keyboard focus between an arrow and Enter. |
+
+The projected-Machine fixture exercises the CLI JSON and the visible tile
+in the same showcase contract.
+
+| Break | Expected failure |
+| --- | --- |
+| Set `networks` to null for a not-created Machine. | Dev loses its fifth member and the unoccupied cards lose their exact totals. |
+| Replace the declared source marker with an observed source. | The JSON contract rejects the source and the tile loses its declared network label. |
+| Populate unknown runtime attachments from the registry profile. | The unavailable and unresolved drift fixtures require unknown networks. |
+| Gate the outline on a complete, empty inventory. | A current card with unresolved interfaces loses its network outline. |
+| Show the missing-receipt warning on the not-created tile. | The tile shows **Provisioning unknown** beside its known state. |
+| Hide the reviewed provision command on the tile. | The visible and accessible guidance for `nd` loses its command. |
+| Use the observed network label for a declaration. | The tile no longer labels the network as declared. |
 
 ## The Hyprland watch heartbeat counts from the last snapshot
 

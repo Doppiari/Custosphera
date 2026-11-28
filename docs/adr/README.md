@@ -242,7 +242,7 @@ entered the pipeline.
 
 71. [`0071-machines-network-band.md`](0071-machines-network-band.md) —
     proposed: show network activity over Machine cards and group the
-    registry by observed interfaces.
+    registry by observed interfaces or a not-created Machine's declared network.
 
 72. [`0072-navigation-ipc-for-captures.md`](0072-navigation-ipc-for-captures.md)
     — proposed: one navigation-only IPC route per section of the shell, so

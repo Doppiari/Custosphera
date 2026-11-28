@@ -24,10 +24,22 @@ filter hid every external domain. With an attachment filter, that would
 hide domains on the selected network. Match the raw attachment while
 retaining the separate group and managed-only band counts.
 
-An incomplete inventory shows confirmed counts as lower bounds. The band
-withholds an empty outline or a dark core when occupancy or running state is
-undetermined. Stale inventory withholds the core and labels the counts
-unknown. The host name has a separate [source gap](sfere-seal-host-name-has-no-source.md).
+An incomplete inventory shows confirmed counts as lower bounds. When the
+facts justify neither a lit nor a dark core, a current card still draws its
+network-coloured outline. Its caption distinguishes uncertainty from a
+confirmed empty network. Stale inventory withholds the core and labels the
+counts unknown. The host name has a separate
+[source gap](sfere-seal-host-name-has-no-source.md).
+
+## A Machine with no domain
+
+One Dev Machine had a generated spec but no libvirt domain. Inventory
+returned the same null attachments used for unreadable interfaces. Clean,
+Dirty and Lab lost their outlines, and Dev and Services showed lower bounds.
+The readable domain list established absence, and the registry already held
+the network used to project the spec. Inventory now returns that network
+with a declared source. Dev includes the Machine only in its total. The
+tile shows **Not created** and the existing provision command.
 
 ## Bridge-backed interfaces
 
