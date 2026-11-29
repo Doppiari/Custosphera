@@ -6888,6 +6888,10 @@ in the same showcase contract.
 | Fall through to the provisioning command on a conflicting or unreadable spec. | An invalid projection must refuse creation guidance. |
 | Narrow each fact column to four pixels. | The declared heading exceeds its column. |
 | Let the spec loader propagate TypeError or ValueError. | A sequence key or an invalid date aborts the mixed inventory. |
+| Limit generated-spec errors to TypeError, ValueError and YAML errors. | An invalid explicitly tagged timestamp aborts inventory before the healthy tile renders. |
+| Remove O_NONBLOCK from the lock open. | Inventory exceeds the five-second deadline on a FIFO with no writer. |
+| Drop the lock mode check. | An unlocked mode-0644 file exposes the creation command. |
+| Skip the provisioning directory check. | A symlink or mode-0755 directory with a missing lock exposes the creation command. |
 | Use the receipt resume command to create an absent domain. | A finished receipt hides the action and a failed second step skips domain creation. |
 | Offer the creation command during active provisioning. | The running Machine tile offers a competing command. |
 | Zero the outline width only for incomplete inventory. | An unresolved attachment loses its coloured stroke. |

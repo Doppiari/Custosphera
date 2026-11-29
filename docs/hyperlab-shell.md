@@ -418,8 +418,11 @@ A dark sphere means it has Machines and none are running. A Machine whose
 domain has yet to be created counts once on its declared network and adds
 zero to the running count. Its tile reads **Not created**, labels the
 declared network and shows `hyperlabctl machine project <id>` if the
-generated spec is missing. With a matching spec and an idle provisioner, the command starts at
-domain creation, even if a previous receipt recorded that step as complete. A conflicting or unreadable spec shows **Check generated spec**.
+generated spec is missing. With a matching spec and an idle provisioner,
+the command starts at domain creation, even if a previous receipt recorded
+that step as complete. An unsafe provisioning directory or lock suppresses
+the creation command. A conflicting or unreadable spec shows
+**Check generated spec**.
 Sfere keeps the Machine outside the seal until an attachment is observed.
 
 A current card uses its network-coloured outline whenever it has no core.

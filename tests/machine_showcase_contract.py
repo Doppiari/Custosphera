@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import sys
 import tempfile
 from unittest.mock import patch
@@ -520,7 +521,8 @@ def fixture_receipt(record: dict, state: Path, status: str) -> Path:
     return directory / f"{name}.lock"
 
 
-def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locked: bool = False) -> list[dict]:
+def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locked: bool = False,
+                     lock_case: str = "") -> list[dict]:
     """Read the projected Machine and its five neighbours through machine inventory --json."""
     fixture = json.loads((runtime.ROOT / "tests/fixtures/machines-not-created.json").read_text())
     with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
@@ -538,6 +540,7 @@ def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locke
             if receipt and name == "nd":
                 lock_path = fixture_receipt(record, state, receipt)
                 if locked:
+                    lock_path.touch(mode=0o600)
                     lock = stack.enter_context(lock_path.open("w"))
                     fcntl.flock(lock, fcntl.LOCK_EX)
             if entry["runtime_state"] is not None:
@@ -546,12 +549,29 @@ def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locke
                     provenance=record["network_profile"], product_managed=True,
                     image=record["image"]["id"], image_sha256=record["image"]["sha256"],
                 ))
+        if lock_case:
+            directory = receipt_directory(state)
+            directory.mkdir(mode=0o700)
+            path = directory / "nd.lock"
+            if lock_case == "fifo":
+                os.mkfifo(path, 0o600)
+            elif lock_case == "redirected":
+                target = root / "redirected"
+                directory.rename(target)
+                directory.symlink_to(target, target_is_directory=True)
+            elif lock_case == "public-directory":
+                directory.chmod(0o755)
+            elif lock_case != "missing":
+                path.touch(mode=0o600)
+                if lock_case == "public-lock":
+                    path.chmod(0o644)
         if projection_cases:
-            for name in ("unprojected", "conflicting", "unreadable", "bad-key", "bad-date"):
+            for name in ("unprojected", "conflicting", "unreadable", "bad-key", "bad-date", "bad-tag"):
                 run_cli(root, state, "create", "workstation-dev", name, "--owner", "tester",
                         "--network-profile", "dev")
             directory = root / "vm-specs/.generated"
             (directory / "bad-key.yml").write_text("? [a, b]\n: value\n")
+            (directory / "bad-tag.yml").write_text("date: !!timestamp invalid\n")
             (directory / "bad-date.yml").write_text("date: 2026-02-31\n")
             (directory / "conflicting.yml").write_text("different: true\n")
             (directory / "unreadable.yml").symlink_to(directory / "nd.yml")
@@ -560,8 +580,32 @@ def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locke
         with (patch.dict(os.environ, XDG_STATE_HOME=str(state)),
               patch.object(machine.doc, "build", return_value={"domains": domains}),
               redirect_stdout(output)):
+            if lock_case == "fifo":
+                def timeout(_signal, _frame) -> None:
+                    raise SystemExit("inventory exceeded the FIFO deadline")
+
+                stack.callback(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, timeout))
+                signal.alarm(5)
+                stack.callback(signal.alarm, 0)
             require(cli.main(["machine", "inventory", "--json"], ctx=ctx) == 0, "fixture inventory failed")
         return json.loads(output.getvalue())["machines"]
+
+
+def check_inventory_lock(lock_case: str) -> None:
+    rows = {row["name"]: row for row in not_created_rows(lock_case=lock_case)}
+    fixture = json.loads((runtime.ROOT / "tests/fixtures/machines-not-created.json").read_text())
+    for entry in fixture:
+        if entry["runtime_state"] is not None:
+            row = rows[entry["name"]]
+            require(row["state"] == entry["runtime_state"] and row["networks"] == [entry["network_profile"]],
+                    f"{lock_case} lock changed the healthy inventory for {entry['name']}")
+    nd = rows["nd"]
+    require(nd["projection"] == "matching", f"{lock_case} lock lost the matching projection")
+    if lock_case in ("missing", "idle"):
+        require(nd.get("create_command", "").endswith(" && privatestack-machine-provision nd"),
+                f"{lock_case} lock lost the creation command")
+    else:
+        require("create_command" not in nd, f"{lock_case} lock exposed the creation command")
 
 
 def check_declared_network(rows: list[dict]) -> None:
@@ -818,9 +862,9 @@ def native(output: Path | None) -> None:
                   && !visibleText(missing, missing.machine.provisioning.resume),
                   "unprojected Machine must show its project command first");
             check(tile("dev-01").machine.state === "running", "invalid projection hid a healthy Machine");
-            for (const name of ["bad-key", "bad-date"])
+            for (const name of ["bad-key", "bad-date", "bad-tag"])
                 check(tile(name).machine.projection === "unavailable", "malformed spec must be unavailable");
-            for (const name of ["conflicting", "unreadable", "bad-key", "bad-date"]) {
+            for (const name of ["conflicting", "unreadable", "bad-key", "bad-date", "bad-tag"]) {
                 const card = tile(name);
                 check(visibleText(card, "Check generated spec") && card.resumeText === "",
                       "an invalid projection must refuse creation guidance");
@@ -838,6 +882,8 @@ def native(output: Path | None) -> None:
                     check(nd.resumeText.endsWith(" && privatestack-machine-provision nd") && visibleText(nd, nd.resumeText),
                           "absent domain must start at the create step");
             '''.replace("@@RECEIPT@@", json.dumps(receipt)).replace("@@LOCKED@@", json.dumps(locked)), "", "")
+        for case in ("missing", "idle", "fifo", "public-lock", "public-directory", "redirected"):
+            check_inventory_lock(case)
         check_declared_network(rows)
         definitions = seal.definitions()
         ambiguous = dict(definitions, lab=definitions["lab"].replace("virbr-lab", "virbr-dev"))

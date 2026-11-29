@@ -44,12 +44,18 @@ its column. The operator can project a missing spec or provision a matching
 one. The attachment check in Sfere excludes declarations so an absent
 domain stays outside the seal.
 
-A sequence used as a YAML key or an impossible date in one generated spec
-could abort inventory for every Machine. The spec reader reports the parse
-failure on that Machine. A finished receipt or a failure after domain
+A sequence used as a YAML key, an impossible date or a malformed explicitly
+tagged timestamp in one generated spec could abort inventory for every
+Machine. The spec reader reports the parse failure on that Machine. A finished receipt or a failure after domain
 creation could also hide or skip the required create step after the domain
 disappeared. The tile keeps the receipt history and offers the command from
 step one when the projection matches and the provisioning lock is idle.
+
+A FIFO at the lock path could stall inventory before it checked the file
+type. Inventory opens the lock in nonblocking mode and validates the open
+descriptor. A missing lock permits creation. An unsafe state directory or
+a lock that fails the provisioner's ownership, type or mode checks leaves
+the lock state unknown and suppresses the command.
 
 ## Bridge-backed interfaces
 

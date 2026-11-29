@@ -398,22 +398,28 @@ def read_receipt(machine_id: str, *, state_home: Path | None = None) -> tuple[di
 def provisioning_running(machine_id: str, *, state_home: Path | None = None) -> bool | None:
     """Whether a provisioner holds this Machine's lock now; None if unknown."""
     try:
-        path = receipt_directory(state_home) / f"{machine_id}.lock"
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        directory = receipt_directory(state_home)
+        if not (_owned_directory(directory.parent.parent) and _owned_directory(directory.parent)
+                and _owned_directory(directory, exact_mode=0o700)):
+            return False
+        path = directory / f"{machine_id}.lock"
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
     except FileNotFoundError:
         return False
     except (HyperlabError, OSError):
         return None
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        info = os.fstat(descriptor)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600):
             return None
         try:
             fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             return True
-        except OSError:
-            return None
         return False
+    except OSError:
+        return None
     finally:
         os.close(descriptor)
 

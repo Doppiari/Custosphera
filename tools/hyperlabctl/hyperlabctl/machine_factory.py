@@ -1529,11 +1529,7 @@ def read_generated_spec(
             ),
             Loader=_UniqueKeyLoader,
         )
-    except (
-        TypeError,
-        ValueError,  # Includes UnicodeDecodeError and invalid YAML dates.
-        yaml.YAMLError,
-    ) as exc:
+    except Exception as exc:  # noqa: BLE001 - tag constructors can raise native Python errors
         raise ContractError(
             f"{name} is not one valid YAML document: {exc}"
         ) from exc
