@@ -33,6 +33,7 @@ POINTER = Path("/etc/hyperlabctl/checkout")
 ACTIONS = {"vm.managed-start": "start", "vm.managed-shutdown": "shutdown",
            "vm.managed-reboot": "reboot", "vm.force-stop": "force-stop",
            "vm.power-cycle": "power-cycle", "vm.reset": "reset",
+           "machine.verify-existing": "verify-existing",
            "machine.provision": "provision", "workbench.seal": "seal",
            "usb.allow": "usb-allow"}
 # Allowing a blocked USB device (ADR 0038) acts on no Machine. Its record's
@@ -266,6 +267,9 @@ def resolve(action, machine, repo):
         # spec, and only by exactly the provisioner and that Machine's name.
         require(row["path"] == f"vm-specs/.generated/{machine}.yml"
                 and argv == [PROVISION, machine], "invalid-reviewed-command")
+    elif action == "machine.verify-existing":
+        require(row["path"] == f"vm-specs/.generated/{machine}.yml"
+                and argv == [CLI, "machine", "verify-existing", machine], "invalid-reviewed-command")
     else:
         require(argv[0] == "ansible-playbook" and "-K" in argv, "invalid-reviewed-command")
         argv[0] = "/usr/bin/ansible-playbook"

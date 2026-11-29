@@ -168,28 +168,57 @@ read the receipt:
 | Receipt | Reads |
 | --- | --- |
 | `finished`, for this record and its Template's steps | `Provisioned` |
+| `verified`, for this record and all its verification checks | `Provisioning verified YYYY-MM-DD` (Details; nothing on the card) |
+| `verification-failed` at check N | `Provisioning incomplete: step N of M (label)` |
 | `failed` at step N | `Provisioning incomplete: step N of M (label)` |
 | `interrupted` (Ctrl-C, a stopped operation, a closed terminal) | the same, at the step that was cut short |
 | `running`, while its lock is held | the same, `running now`, with no resume command |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
 | missing, unreadable, linked, of another record or other steps | `Provisioning unknown` |
 
-An incomplete Machine shows the command that resumes it, run in the
-checkout:
+The card shows one status line and never a command: `Provisioning
+unknown`, `Provisioning incomplete: step N of M (label)`, `Not created`, or
+nothing for a finished or verified Machine. The command that goes on lives
+in the pane's Details and in `machine show`. A stopped run is resumed in the
+checkout, which Details writes as `<checkout>` rather than printing its
+path:
 
 ```bash
-privatestack-machine-provision dev-01 --from 6
+cd <checkout> && privatestack-machine-provision dev-01 --from 6
 ```
 
 `--from N` continues only a failed or interrupted receipt of the same
 steps, at or before its first step that did not end with 0, and runs every
-step from N on. A Machine without a receipt (provisioned before receipts
-existed) offers the whole run, `privatestack-machine-provision dev-01`. That
-works while its `close-access` has not run (`vm-create.yml` validates an
-existing domain instead of recreating it). After `close-access` the profile
-passes need `-K` and the account's password, so the run fails there and the
-Machine keeps reading `Provisioning unknown`: commands run by hand never
-write a receipt.
+step from N on.
+
+For a running Machine that predates receipts, select **Verify provisioning**
+in its pane or run the same check by hand:
+
+```bash
+hyperlabctl machine verify-existing dev-01
+```
+
+It runs only the read-only checks a provisioning run ends with, in this
+order, and stops at the first that fails:
+
+| Check | Passes when |
+| --- | --- |
+| Domain matches spec | the generated spec is exactly the record's projection and `vm-validate.yml` accepts the domain (the operation window asks for the become password) |
+| Publish strict inventory | `vm-guest-inventory.yml` publishes the host-side inventory again |
+| SSH with the pinned key | SSH answers with the published, strictly checked host key |
+| Guest execution disabled | `guest-info` lists `guest-exec` as disabled, and only then `guest-exec` is refused as disabled |
+| Passwordless sudo closed | workstation only: `sudo -n true` asks for a password |
+| Looking Glass capture | VFIO with Linux Looking Glass only: the sender reports capture; open the client and log in first, the check reads its health and never restarts it |
+
+A server keeps passwordless sudo and has no capture, so it has the first
+four checks. Verification never runs a step that changes the guest and never
+writes `finished`: all checks green write a `verified` receipt, and the pane
+reads `Provisioning verified YYYY-MM-DD`. A red check writes
+`verification-failed` at that check, and the card reads `Provisioning
+incomplete: step N of M (label)`. After correcting it, repeat **Verify
+provisioning**. Only a missing receipt or an earlier failed verification can
+be replaced this way; a run's own receipt keeps its evidence and its
+`--from`.
 
 ## A server Machine
 

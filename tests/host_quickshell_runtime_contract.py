@@ -509,7 +509,7 @@ Window {
         }
 
         readonly property var verbs: ["start", "shutdown", "reboot",
-            "console", "ssh", "looking-glass", "restart-capture", "force-stop"]
+            "console", "ssh", "looking-glass", "restart-capture", "verify-existing", "force-stop"]
         readonly property var connectVerbs: ["console", "ssh", "looking-glass"]
         readonly property var streamVerbs: ["restart-capture"]
 
@@ -899,6 +899,7 @@ def scenario_source(
             "available": False,
             "reason": "only a Linux Looking Glass capture can be restarted",
         },
+        "verify-existing": {"available": True, "reason": ""},
         "force-stop": {"available": True, "reason": ""},
         "diagnostics": {"available": True, "reason": ""},
     })
@@ -3850,6 +3851,38 @@ CONFIRM_OPEN = """
 # is pinned here: keyboard/IPC transients resolve through the observed focused
 # output, capability replies go through ShellState's correlation, and only the
 # result of the action an OSD reports on can settle it.
+MACHINE_VERIFICATION = r"""
+            sharedSurfaces.openWorkspace("machines");
+            sharedSurfaces.selectMachine("fixture-000");
+            const details = find(workspaceSurface, "machine-provisioning-details");
+            check(details && details.visible
+                  && details.text === "Provisioning unknown\nhyperlabctl machine verify-existing fixture-000",
+                  "verification command is missing from Details");
+            const verify = find(workspaceSurface, "machine-verify-provisioning");
+            check(verify && verify.visible && verify.enabled && verify.title === "Verify provisioning",
+                  "verification action unavailable");
+            if (verify) verify.activate();
+            check(sharedMachineActions.operations.join(",") === "verify-existing:fixture-000",
+                  "verification was not dispatched for the selected Machine");
+            // A stopped run resumes with the provisioner, in the checkout,
+            // whose path the pane never prints; it is not verified instead.
+            sharedSurfaces.selectMachine("fixture-001");
+            const resumed = find(workspaceSurface, "machine-provisioning-details");
+            check(resumed && resumed.visible && resumed.text
+                  === "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)\n"
+                  + "cd <checkout> && privatestack-machine-provision fixture-001 --from 3",
+                  "the resume command is missing from Details or names the checkout");
+            const offered = find(workspaceSurface, "machine-verify-provisioning");
+            check(offered && !offered.visible, "a stopped provisioning run offered verification");
+            sharedSurfaces.selectMachine("fixture-002");
+            const legacy = find(workspaceSurface, "machine-provisioning-details");
+            check(legacy && legacy.visible && legacy.text
+                  === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
+                  + "cd <checkout> && privatestack-machine-provision fixture-002 --from 2",
+                  "Details exposed the legacy checkout path");
+"""
+
+
 MACHINE_DIAGNOSTICS = r'''
             sharedSurfaces.openWorkspace("machines");
             sharedSurfaces.selectMachine("fixture-001");
@@ -4010,6 +4043,18 @@ def main() -> int:
             ("idle", 1920, 1080, populated, IDLE),
             ("destinations", 1920, 1080, populated, DESTINATIONS),
             ("selection", 1920, 1080, populated, SELECTION),
+            ("machine-verification", 1920, 1080, [dict(populated[0], product_managed=True,
+             provisioning={"status": "unknown", "text": "Provisioning unknown", "receipt": "missing",
+                           "resume": "hyperlabctl machine verify-existing fixture-000"}),
+             dict(populated[1], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "failed", "step": 3,
+                           "text": "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)",
+                           "resume": "privatestack-machine-provision fixture-001 --from 3"}),
+             dict(populated[2], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "failed", "step": 2,
+                           "text": "Provisioning incomplete: step 2 of 3 (Inventory)",
+                           "resume": "cd '/home/example/old checkout' && privatestack-machine-provision fixture-002 --from 2"})],
+             MACHINE_VERIFICATION),
             ("machine-diagnostics", 1920, 1080, populated, MACHINE_DIAGNOSTICS),
             ("confirmation", 1920, 1080, populated, CONFIRMATION),
             ("launcher", 1920, 1080, populated, LAUNCHER),

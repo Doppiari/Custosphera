@@ -22,6 +22,10 @@ proof.
   a provisioning cut off half way left nothing behind, so the Machine looked
   ready; every run now keeps a receipt and a log, a Machine reads incomplete
   or unknown until a run finishes, and the last step proves sudo and capture.
+- [`legacy-machine-provisioning-unknown.md`](legacy-machine-provisioning-unknown.md):
+  every Machine older than receipts read "Provisioning unknown" for good and
+  its card printed a command with the home path; an existing Machine can now
+  be verified by read-only checks, and the card shows one line, no command.
 - [`hyprland-watch-heartbeat-postponed-by-ignored-events.md`](hyprland-watch-heartbeat-postponed-by-ignored-events.md):
   title changes and other ignored Hyprland events restarted the watchers'
   heartbeat, so a busy session read "Workspaces unavailable"; the heartbeat

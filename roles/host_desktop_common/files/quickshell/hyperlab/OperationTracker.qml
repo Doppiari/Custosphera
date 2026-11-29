@@ -21,6 +21,7 @@ QtObject {
         "vm.managed-start": "start", "vm.managed-shutdown": "shutdown",
         "vm.managed-reboot": "reboot", "vm.force-stop": "force-stop",
         "vm.power-cycle": "power-cycle", "vm.reset": "reset",
+        "machine.verify-existing": "verify-existing",
         "machine.provision": "provision", "workbench.seal": "seal",
         "usb.allow": "usb-allow"
     })
@@ -172,6 +173,20 @@ QtObject {
                 } else if (newer || tracker.now - record.updated >= tracker.settlingMs) {
                     record.phase = "unverified";
                     record.detail = "Execution succeeded; the Workbench did not show the capture";
+                } else {
+                    continue;
+                }
+            } else if (record.verb === "verify-existing") {
+                // A verification leaves the power state as it was; only an
+                // inventory reading taken after it ended, showing the
+                // verified receipt, verifies it.
+                if (!newer && observedAt >= record.updated && observedAt <= record.updated + tracker.settlingMs
+                    && machine?.provisioning?.status === "verified") {
+                    record.phase = "completed";
+                    record.detail = "Execution succeeded; the inventory shows the verified receipt";
+                } else if (newer || tracker.now - record.updated >= tracker.settlingMs) {
+                    record.phase = "unverified";
+                    record.detail = "Execution succeeded; the inventory did not show a verified receipt";
                 } else {
                     continue;
                 }

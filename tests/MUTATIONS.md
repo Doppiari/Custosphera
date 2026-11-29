@@ -6881,7 +6881,7 @@ in the same showcase contract.
 | Populate unknown runtime attachments from the registry profile. | The unavailable and unresolved drift fixtures require unknown networks. |
 | Gate the outline on a complete, empty inventory. | A current card with unresolved interfaces loses its network outline. |
 | Show the missing-receipt warning on the not-created tile. | The tile shows **Provisioning unknown** beside its known state. |
-| Hide the reviewed provision command on the tile. | The visible and accessible guidance for `nd` loses its command. |
+| Hide the reviewed creation command in Details, or put it on the tile. | The projected Machine loses its command in Details, or the visible or accessible tile text exposes the command. |
 | Use the observed network label for a declaration. | The tile no longer labels the network as declared. |
 | Include declared networks in Sfere's attachment predicate. | Sfere must draw four Dev rings and list `nd` outside. |
 | Treat a missing generated spec as matching, or hide the project command. | The unprojected Machine must show its project command first. |
@@ -6894,7 +6894,7 @@ in the same showcase contract.
 | Drop only the lock owner check. | An idle mode-0600 lock reporting a foreign UID exposes the creation command for `nd`. |
 | Skip the provisioning directory check. | A symlink or mode-0755 directory with a missing lock exposes the creation command. |
 | Use the receipt resume command to create an absent domain. | A finished receipt hides the action and a failed second step skips domain creation. |
-| Offer the creation command during active provisioning. | The running Machine tile offers a competing command. |
+| Offer the creation command during active provisioning. | Details offer a competing command. |
 | Zero the outline width only for incomplete inventory. | An unresolved attachment loses its coloured stroke. |
 
 ## The Hyprland watch heartbeat counts from the last snapshot
@@ -6963,11 +6963,52 @@ again.
 | `dead-run-resume-refused` | The read under the lock calls `resumable(provisioning, steps, first)` without `locked=True`. | `the offered command did not resume a dead run: refused: only a failed or interrupted provisioning can be resumed ...` | Exit 0, contract OK. |
 | `lock-reread-removed` | Delete the second `machine_record` and `resumable` under the lock. | `a run that finished before the lock was taken was resumed: 0 [['-i', 'inventory.ini', ..., 'playbooks/guest-close-access.yml']]` | Exit 0, contract OK. |
 | `lock-no-retry` | `LOCK_WAIT = 0.0`: the first contention refuses. | `a reader's probe of the lock refused a run: refused: another provisioning of dev-l is running` | Exit 0, contract OK. |
-| `resume-hint-unquoted` | `resume_hint` prints `cd {repo}` without `shlex.quote`. | `the terminal's resume command differs from the card's: "cd '/tmp/.../check out; $(x)/repo' && ..."` | Exit 0, contract OK. |
+| `resume-hint-unquoted` | `resume_hint` prints `cd {repo}` without `shlex.quote`. | `wrong terminal resume hint: '... cd /tmp/.../check out; $(x)/repo && privatestack-machine-provision srv-q --from 2'` (replayed 2026-11-29; the card no longer shows this command) | Exit 0, contract OK. |
 
 Each break turned its check red with the diagnostic shown (abridged where it
 prints a whole receipt); restoring the saved file byte-for-byte made the
 whole contract pass again.
+
+## An existing Machine is verified read-only, and the card shows no command
+
+`check_existing` in `tests/host_machine_provision_contract.py` runs the real
+`hyperlabctl machine verify-existing` in-process on receiptless workstation
+and server records, with `subprocess.run` answering only the reviewed
+read-only commands (any other command fails the contract), and reads the
+receipt with `provisioning_status`. `check_card` renders the Machines card
+offscreen; `tests/host_operation_qml_contract.py`,
+`tests/host_operation_lifecycle_contract.py`,
+`tests/host_machine_actions_bridge_contract.py` and the
+`machine-verification` scenario of `tests/host_quickshell_runtime_contract.py`
+cover the operation, the runner, the bridge and the pane. See
+[the problem note](../problems/legacy-machine-provisioning-unknown.md) and
+[ADR 0073](../docs/adr/0073-existing-machine-verification.md).
+
+Replay one at a time from a saved copy of the named file, run the named
+check, restore the copy byte-for-byte and run it again.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `failed-as-verified` | `check_existing_provisioning` in `machine_provision.py` writes `"verified"` whatever the checks said. | `sudo: wrong failed check: {'status': 'unknown', 'receipt': 'unreadable', ...}` (the reader refuses a verified receipt with a failed step) | Exit 0, contract OK. |
+| `verified-as-finished` | The same line writes `"finished"` for an all-green verification. | `: unexpected exit 1` | Exit 0, contract OK. |
+| `ignore-open-sudo` | `_verify_existing` in `commands/machine.py` ignores the sudo verdict. | `sudo: unexpected exit 0` | Exit 0, contract OK. |
+| `ignore-stuck-capture` | The capture check accepts any health report. | `capture: unexpected exit 0` | Exit 0, contract OK. |
+| `capture-restart` | The capture check restarts the sender before reading its health. | `restarted capture` | Exit 0, contract OK. |
+| `skip-domain-validation` | The domain check ignores the `vm-validate.yml` exit status. | `domain: unexpected exit 0` | Exit 0, contract OK. |
+| `ignore-open-agent` | The `guest-exec` refusal is not checked. | `agent: unexpected exit 0` | Exit 0, contract OK. |
+| `agent-transport-disabled` | Accept any failure containing "disabled" in place of the guest-exec refusal. | `agent-transport: unexpected exit 0` | Exit 0, contract OK. |
+| `agent-gate-removed` | `guest-exec` is tried without first reading `guest-info`. | `guest-exec reached an agent that lists it enabled` | Exit 0, contract OK. |
+| `enabled-falsy-accepted` | `guest_exec_listed_disabled` takes any falsy `enabled` (`0`, missing) as disabled. | `guest-info '{"return": {"supported_commands": [{"name": "guest-exec", "enabled": 0}]}}' was read as a closed agent` | Exit 0, contract OK. |
+| `reverify-verified` | A `verified` receipt may be replaced by a new verification. | `a second verification replaced a successful receipt` | Exit 0, contract OK. |
+| `command-on-card` | `MachineTile.qml` shows `provisioning.resume` in a `Text` again. | `provisioning card: "the card exposed the command"` | Exit 0, contract OK. |
+| `power-as-proof` | `OperationTracker.qml` settles a verification on a fresh Running reading instead of the `verified` receipt (`host_operation_qml_contract.py`). | `operation-lifecycle: "running power state substituted for verified provisioning"` | Exit 0, contract OK. |
+| `bridge-ignores-power` | `choose_action` in `privatestack-machine-actions.py` drops `not running` for `verify-existing` (`host_machine_actions_bridge_contract.py`). | `Verify provisioning was offered to a Machine that is shut off` | Exit 0, contract OK. |
+| `runner-any-cli-argv` | `resolve` in `privatestack-operation.py` accepts any argv starting with the CLI for `machine.verify-existing` (`host_operation_lifecycle_contract.py`). | `the runner accepted a verification command with extra argument` | Exit 0, contract OK. |
+| `details-without-command` | `MachineContextPane.qml`'s Details show the reading's text without its command (`host_quickshell_runtime_contract.py`). | `machine-verification: "verification command is missing from Details"` | Exit 0, contract OK. |
+| `legacy-checkout-in-details` | Return a legacy resume hint beginning with `cd ` verbatim in Details. | `machine-verification: "Details exposed the legacy checkout path"` | Exit 0, scenario OK. |
+
+Each break turned its check red with the diagnostic shown; restoring the
+saved file byte-for-byte made the check pass again.
 
 ## The sender capture harness queues its own initial failure
 

@@ -300,6 +300,37 @@ def provision_contract(op, root, repo, specs, fake_cli):
                         '%s refused for the wrong reason: %s' % (label, error))
             else:
                 raise AssertionError('the runner accepted a provisioning command with %s' % label)
+    # Verifying an existing Machine is exactly the CLI's verify-existing on
+    # that Machine's own projection; nothing a changed resolver answers
+    # instead is run.
+    argv, _, spec_hash = op.resolve('machine.verify-existing', 'made-01', repo)
+    require(argv == ['/usr/local/bin/hyperlabctl', 'machine', 'verify-existing', 'made-01'],
+            'verification command is not exactly the reviewed CLI and NAME: %r' % argv)
+    require(spec_hash == op.digest((repo / 'vm-specs/.generated/made-01.yml').read_bytes()),
+            'verification does not pin the projected spec')
+    answers = {
+        'extra argument': [op.CLI, 'machine', 'verify-existing', 'made-01', '--json'],
+        'another Machine': [op.CLI, 'machine', 'verify-existing', 'made-02'],
+        'the provisioning check': [op.CLI, 'machine', 'verify-provisioning', 'made-01'],
+        'relative CLI': ['hyperlabctl', 'machine', 'verify-existing', 'made-01'],
+        'the provisioner': [op.PROVISION, 'made-01'],
+        'a playbook': ['ansible-playbook', 'playbooks/vm-validate.yml', '-K', '-e',
+                       'guest_spec=vm-specs/.generated/made-01.yml'],
+    }
+    for label, answer in answers.items():
+        def verifying(root_arg, *args, answer=answer):
+            if args[:3] == ('actions', '--resolve', 'machine.verify-existing'):
+                return list(answer)
+            return fake_cli(root_arg, *args)
+        with patch.object(op, 'cli', verifying):
+            try:
+                op.resolve('machine.verify-existing', 'made-01', repo)
+            except ValueError as error:
+                require(str(error) == 'invalid-reviewed-command',
+                        '%s refused for the wrong reason: %s' % (label, error))
+            else:
+                raise AssertionError('the runner accepted a verification command with %s' % label)
+
     # The other actions keep their reviewed playbook commands.
     argv, _, _ = op.resolve('vm.managed-start', 'made-01', repo)
     require(argv == ['/usr/bin/ansible-playbook', 'playbooks/vm-start.yml', '-K',
@@ -338,7 +369,7 @@ def stop_deadline_contract(op, root, base):
     provisioner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(provisioner)
     targets = dict.fromkeys(op.ACTIONS, 'one')
-    targets.update({'machine.provision': 'made-01', 'usb.allow': 'usb:1-9:once:0781:5581'})
+    targets.update({'machine.provision': 'made-01', 'machine.verify-existing': 'made-01', 'usb.allow': 'usb:1-9:once:0781:5581'})
     seen = {}
     stubborn = []
     for action, target in targets.items():
@@ -397,7 +428,7 @@ def main():
         repo = base / 'repo'
         (repo / 'vm-specs').mkdir(parents=True)
         (repo / 'playbooks').mkdir()
-        for name in ('start', 'shutdown', 'reboot', 'stop', 'power-cycle', 'reset', 'create'):
+        for name in ('start', 'shutdown', 'reboot', 'stop', 'power-cycle', 'reset', 'create', 'validate'):
             (repo / f'playbooks/vm-{name}.yml').write_text('---\n')
         (repo / 'playbooks/workbench-seal.yml').write_text('---\n')
         (repo / 'playbooks/host-usb-allow.yml').write_text('---\n')
@@ -577,6 +608,12 @@ def main():
             require(op.read(root, tampered['operation_id'])['phase'] == 'failed',
                     'context drift did not leave a durable failure')
             for action in op.ACTIONS:
+                if action == 'machine.verify-existing':
+                    refused(lambda: op.resolve('machine.verify-existing', 'two', repo))
+                    argv, _, _ = op.resolve(action, 'made-01', repo)
+                    require(argv == [op.CLI, 'machine', 'verify-existing', 'made-01'],
+                            'verification left its reviewed command')
+                    continue
                 if action in ('machine.provision', 'usb.allow'):
                     continue
                 argv, _, _ = op.resolve(action, 'two', repo)

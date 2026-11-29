@@ -9,23 +9,24 @@ provisioner runs them, never anything a caller supplies. See ADR 0017.
 The provisioner leaves a receipt of every run below
 $XDG_STATE_HOME/hyperlab/provisioning/; `provisioning_status` reads it, and
 only a receipt that says every step of this record's plan ended with 0 reads
-as provisioned. A missing, unreadable or foreign receipt reads "unknown",
-anything else "incomplete", with the command that resumes the run.
+as provisioned. An existing Machine can instead earn a dated verification
+receipt. A missing, unreadable or foreign receipt reads "unknown".
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import fcntl
 import hashlib
 import json
 import os
 import re
-import shlex
 import stat
 import subprocess
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -282,19 +283,20 @@ def verify_label(record: dict[str, Any]) -> str:
 
 # ------------------------------------------------------------- the receipt
 #
-# Written only by privatestack-machine-provision, which cannot import this
-# module; a contract keeps the two layouts equal.
+# The provisioner and the verification command share the private receipt
+# directory, lock and envelope. Each uses its own ordered step IDs.
 
 RECEIPT_SCHEMA = 1
 RECEIPT_LIMIT = 256 * 1024
 RECEIPT_KEYS = {"schema", "machine", "record_sha256", "state", "started_at", "ended_at",
                 "from_step", "reason", "steps"}
 RECEIPT_STEP_KEYS = {"id", "label", "result", "exit"}
-RECEIPT_STATES = ("running", "finished", "failed", "interrupted")
+RECEIPT_STATES = ("running", "finished", "failed", "interrupted", "verified", "verification-failed")
 STEP_RESULTS = ("pending", "running", "ok", "failed", "interrupted")
 # The result the first unfinished step may have in each state of the run.
-UNFINISHED_RESULT = {"running": ("running", "pending"), "failed": ("failed",),
+UNFINISHED_RESULT = {"verification-failed": ("failed",), "running": ("running", "pending"), "failed": ("failed",),
                      "interrupted": ("interrupted", "pending")}
+PROBE_ERRORS = (HyperlabError, OSError, subprocess.TimeoutExpired)
 PROVISIONER = "privatestack-machine-provision"
 TIME_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -361,8 +363,8 @@ def receipt_problem(document: Any, machine_id: str) -> str:
             return "a failed step has exit status 0"
     results = [step["result"] for step in steps]
     unfinished = next((index for index, result in enumerate(results) if result != "ok"), None)
-    if state == "finished":
-        return "" if unfinished is None else "a finished receipt has a step that did not end with 0"
+    if state in ("finished", "verified"):
+        return "" if unfinished is None else f"a {state} receipt has a step that did not end with 0"
     if (unfinished is None or results[unfinished] not in UNFINISHED_RESULT[state]
             or any(result != "pending" for result in results[unfinished + 1:])):
         return f"the steps of a {state} receipt are out of order"
@@ -424,19 +426,79 @@ def provisioning_running(machine_id: str, *, state_home: Path | None = None) -> 
         os.close(descriptor)
 
 
-def resume_command(machine_id: str, step: int, repo_root: Path | str | None) -> str:
-    """The command that runs this Machine's provisioning again from `step`."""
-    command = f"{PROVISIONER} {machine_id}" + (f" --from {step}" if step > 1 else "")
-    return f"cd {shlex.quote(str(repo_root))} && {command}" if repo_root is not None else command
+def verification_checks(record: dict[str, Any]) -> dict[str, str]:
+    checks = {"domain": "Domain matches spec", "inventory": "Publish strict inventory",
+              "ssh": "SSH with the pinned key", "agent": "Guest execution disabled"}
+    if record["presentation"]["workspace_profile"] != SERVER_WORKSPACE:
+        checks["sudo"] = "Passwordless sudo closed"
+        if looking_glass_proof(record):
+            checks["capture"] = "Looking Glass capture"
+    return checks
+
+
+@contextlib.contextmanager
+def verification_lock(machine_id: str) -> Iterator[Path]:
+    """Use the provisioner's per-Machine lock, including its private directory policy."""
+    directory = receipt_directory()
+    for path in (directory.parent.parent, directory.parent, directory):
+        path.mkdir(mode=0o700, exist_ok=True)
+        if not _owned_directory(path, exact_mode=0o700 if path == directory else None):
+            raise Unavailable("the provisioning directory disappeared")
+    fd = os.open(directory / f"{machine_id}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600):
+            raise Unavailable("unsafe provisioning lock")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Unavailable("another provisioning or verification is running") from exc
+        yield directory / f"{machine_id}.json"
+    finally:
+        os.close(fd)
+
+
+def check_existing_provisioning(record: dict[str, Any], digest: str, probes: dict[str, Callable[[], object]],
+                                timestamp: Callable[[], str]) -> dict[str, Any]:
+    """Observe the checks in order. Keep later checks pending after the first refusal."""
+    steps = [{"id": key, "label": label, "result": "pending", "exit": None}
+             for key, label in verification_checks(record).items()]
+    started = timestamp()
+    reason = ""
+    for step in steps:
+        try:
+            probes[step["id"]]()
+        except PROBE_ERRORS as exc:
+            reason = str(exc) or step["label"]
+            step.update(result="failed", exit=1)
+            break
+        step.update(result="ok", exit=0)
+    return {"schema": RECEIPT_SCHEMA, "machine": record["id"], "record_sha256": digest,
+            "state": "verification-failed" if reason else "verified", "started_at": started,
+            "ended_at": timestamp(), "from_step": 1, "reason": reason[:1000], "steps": steps}
+
+
+def write_verification(path: Path, receipt: dict[str, Any]) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(receipt, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_home: Path | None = None,
                         repo_root: Path | str | None = None) -> dict[str, Any]:
-    """What the receipt says about this record's provisioning.
-
-    Only "finished" means provisioned. Nothing here raises for a receipt:
-    whatever cannot be read reads "unknown".
-    """
+    """Report the run or verification for this record. Unreadable evidence reads unknown."""
     machine_id = record["id"]
     expected = step_ids(record)
     try:
@@ -445,11 +507,13 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
             log = None
     except (HyperlabError, OSError):
         log = None
+    verify_command = f"hyperlabctl machine verify-existing {machine_id}"
+    provision_command = f"{PROVISIONER} {machine_id}"
     status: dict[str, Any] = {
         "status": "unknown", "receipt": "missing", "record_sha256": record_sha256,
         "step": None, "steps": len(expected) if expected else None, "label": None,
         "step_ids": expected, "running": False, "text": "Provisioning unknown",
-        "resume": resume_command(machine_id, 1, repo_root) if expected else None,
+        "resume": provision_command if expected else None,
         "log": str(log) if log is not None else None, "reason": "",
     }
     if expected is None:
@@ -457,6 +521,8 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
         return status
     receipt, problem = read_receipt(machine_id, state_home=state_home)
     if receipt is None:
+        if problem == "missing":
+            status["resume"] = verify_command
         status.update(receipt="missing" if problem == "missing" else "unreadable",
                       reason=("no provisioning receipt: provisioned before receipts existed, "
                               "or never provisioned") if problem == "missing" else problem)
@@ -464,14 +530,24 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
     if receipt["record_sha256"] != record_sha256:
         status.update(receipt="stale", reason="the receipt belongs to another Machine record of this name")
         return status
+    verification = receipt["state"] in ("verified", "verification-failed")
+    if verification:
+        checks = verification_checks(record)
+        expected = list(checks)
+        status.update(step_ids=expected, steps=len(expected))
     if [step["id"] for step in receipt["steps"]] != expected:
         status.update(receipt="stale", reason="the receipt's steps are not the ones this Machine calls for")
+        return status
+    if receipt["state"] == "verified":
+        status.update(status="verified", receipt="verified", resume=None,
+                      text=f"Provisioning verified {receipt['ended_at'][:10]}")
         return status
     if receipt["state"] == "finished":
         status.update(status="finished", receipt="finished", text="Provisioned", resume=None)
         return status
     index = next(index for index, step in enumerate(receipt["steps"]) if step["result"] != "ok")
     step = receipt["steps"][index]
+    label = checks[step["id"]] if verification else step["label"]
     state = receipt["state"]
     reason = receipt["reason"]
     if state == "running":
@@ -486,9 +562,10 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
                                f"({step['label']}), running now")
             return status
         state, reason = "interrupted", "the run ended without recording how (killed, or the host stopped)"
-    status.update(status="incomplete", receipt=state, step=index + 1, label=step["label"], reason=reason,
-                  resume=resume_command(machine_id, index + 1, repo_root),
-                  text=f"Provisioning incomplete: step {index + 1} of {len(expected)} ({step['label']})")
+    status.update(status="incomplete", receipt=state, step=index + 1, label=label, reason=reason,
+                  resume=(verify_command if verification else provision_command
+                          + (f" --from {index + 1}" if index else "")),
+                  text=f"Provisioning incomplete: step {index + 1} of {len(expected)} ({label})")
     return status
 
 
@@ -517,7 +594,22 @@ def capture_reached(report: Any) -> bool:
             and report.get("sender") == "running" and report.get("stream") in CAPTURED_STREAMS)
 
 
-PROBE_ERRORS = (HyperlabError, OSError, subprocess.TimeoutExpired)
+def guest_exec_listed_disabled(stdout: str) -> bool:
+    """A guest-info answer that lists guest-exec exactly once, as disabled.
+
+    Anything else -- no answer, invalid JSON, guest-exec missing, listed
+    twice or enabled -- is not a closed agent.
+    """
+    try:
+        document = json.loads(stdout, object_pairs_hook=_unique_object)
+    except ValueError:
+        return False
+    answer = document.get("return") if isinstance(document, dict) else None
+    supported = answer.get("supported_commands") if isinstance(answer, dict) else None
+    if not isinstance(supported, list):
+        return False
+    entries = [entry for entry in supported if isinstance(entry, dict) and entry.get("name") == "guest-exec"]
+    return len(entries) == 1 and entries[0].get("enabled") is False
 
 
 def verify_provisioning(record: dict[str, Any], *, sudo_probe: Callable[[], tuple[int, str]],

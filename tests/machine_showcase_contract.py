@@ -112,6 +112,11 @@ SETUP = r'''
                 return nodes(root, item => item.domainWord !== undefined && item.drawnState !== undefined)[0];
             }
             function tile(name) { return find(stage, "machine-tile-" + name); }
+            function detailsFor(card) {
+                card.activated();
+                keyEvents.wait(30);
+                return find(stage, "machine-provisioning-details");
+            }
             function viewportFor(item) {
                 let view = item.parent;
                 while (view && view.contentY === undefined) view = view.parent;
@@ -616,7 +621,7 @@ def check_inventory_lock(lock_case: str) -> None:
     nd = rows["nd"]
     require(nd["projection"] == "matching", f"{lock_case} lock lost the matching projection")
     if lock_case in ("missing", "idle"):
-        require(nd.get("create_command", "").endswith(" && privatestack-machine-provision nd"),
+        require(nd.get("create_command") == "privatestack-machine-provision nd",
                 f"{lock_case} lock lost the creation command")
     else:
         require("create_command" not in nd, f"{lock_case} lock exposed the creation command")
@@ -695,12 +700,11 @@ NOT_CREATED = r'''
                       "declared Machine fixture lost an exact count or network colour");
             }
             const nd = tile("nd");
-            const command = nd.machine.provisioning.resume;
             check(visibleText(nd, "Not created") && !visibleText(nd, "Provisioning unknown")
-                  && typeof command === "string" && command.endsWith("privatestack-machine-provision nd")
-                  && visibleText(nd, command) && nd.Accessible.name.includes(command)
+                  && !nodes(nd, item => /privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(item.text || "")).length
+                  && !/privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(nd.Accessible.name)
                   && visibleText(nd, "Declared network") && visibleText(nd, "dev"),
-                  "nd must show Not created with its reviewed provision command");
+                  "nd must show its declared state and network without exposing a command");
             const label = nodes(nd, item => item.text === "Declared network")[0];
             check(label && !label.truncated && label.contentWidth <= label.parent.width
                   && label.contentHeight <= label.height, "declared heading exceeds its column");
@@ -869,18 +873,24 @@ def native(output: Path | None) -> None:
         ''', "", "")
         scenario(1920, 1080, not_created_rows(projection_cases=True), r'''
             const projected = tile("nd");
-            check(visibleText(projected, projected.machine.provisioning.resume),
+            const creation = detailsFor(projected);
+            check(creation.command === "cd <checkout> && privatestack-machine-provision nd"
+                  && creation.text.includes(creation.command) && visibleText(stage, creation.text),
                   "matching projection must retain its reviewed provision command");
             const missing = tile("unprojected");
-            check(visibleText(missing, "hyperlabctl machine project unprojected")
-                  && !visibleText(missing, missing.machine.provisioning.resume),
+            const project = detailsFor(missing);
+            check(project.command === "hyperlabctl machine project unprojected"
+                  && project.text.includes(project.command) && visibleText(stage, project.text)
+                  && !visibleText(missing, "hyperlabctl machine project unprojected"),
                   "unprojected Machine must show its project command first");
             check(tile("dev-01").machine.state === "running", "invalid projection hid a healthy Machine");
             for (const name of ["bad-key", "bad-date", "bad-tag"])
                 check(tile(name).machine.projection === "unavailable", "malformed spec must be unavailable");
             for (const name of ["conflicting", "unreadable", "bad-key", "bad-date", "bad-tag"]) {
                 const card = tile(name);
-                check(visibleText(card, "Check generated spec") && card.resumeText === "",
+                const details = detailsFor(card);
+                check(details.text.includes("Check generated spec") && visibleText(stage, details.text)
+                      && details.command === "",
                       "an invalid projection must refuse creation guidance");
             }
         ''', "", "")
@@ -890,10 +900,12 @@ def native(output: Path | None) -> None:
                 const nd = tile("nd");
                 const history = nd.machine.provisioning;
                 check(history.receipt === @@RECEIPT@@, "absent domain lost receipt history");
+                const details = detailsFor(nd);
                 if (@@LOCKED@@)
-                    check(nd.resumeText === "", "active run offered a competing command");
+                    check(details.command === "", "active run offered a competing command");
                 else
-                    check(nd.resumeText.endsWith(" && privatestack-machine-provision nd") && visibleText(nd, nd.resumeText),
+                    check(details.command === "cd <checkout> && privatestack-machine-provision nd"
+                          && details.text.includes(details.command) && visibleText(stage, details.text),
                           "absent domain must start at the create step");
             '''.replace("@@RECEIPT@@", json.dumps(receipt)).replace("@@LOCKED@@", json.dumps(locked)), "", "")
         for case in ("missing", "idle", "fifo", "public-lock", "foreign-owner", "public-directory", "redirected"):

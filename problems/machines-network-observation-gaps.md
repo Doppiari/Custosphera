@@ -48,7 +48,7 @@ A sequence used as a YAML key, an impossible date or a malformed explicitly
 tagged timestamp in one generated spec could abort inventory for every
 Machine. The spec reader reports the parse failure on that Machine. A finished receipt or a failure after domain
 creation could also hide or skip the required create step after the domain
-disappeared. The tile keeps the receipt history and offers the command from
+disappeared. The Machine pane keeps the receipt history and offers the command from
 step one when the projection matches and the provisioning lock is idle.
 
 A FIFO at the lock path could stall inventory before it checked the file

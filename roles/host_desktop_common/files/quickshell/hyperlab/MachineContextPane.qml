@@ -645,6 +645,58 @@ Item {
                 label: "Details"
             }
 
+            ShellLabel {
+                objectName: "machine-provisioning-details"
+                width: parent.width
+                tokens: pane.tokens
+                role: "body"
+                wrapMode: Text.WrapAnywhere
+                textFormat: Text.PlainText
+                readonly property var reading: pane.present ? pane.machine.provisioning : null
+                readonly property bool absent: pane.present && pane.machine.state === "not-created"
+                readonly property string guidance: absent && !["matching", "missing"].includes(pane.machine.projection)
+                    ? "Check generated spec" : ""
+                // The provisioner runs only in the reviewed checkout; its
+                // path is the operator's and is never printed here.
+                readonly property string command: {
+                    if (absent) {
+                        if (pane.machine.projection === "missing")
+                            return "hyperlabctl machine project " + pane.identifier;
+                        if (pane.machine.projection !== "matching") return "";
+                        const start = "privatestack-machine-provision " + pane.identifier;
+                        const hint = pane.machine.create_command;
+                        if (typeof hint === "string" && (hint === start || hint.endsWith(" && " + start)))
+                            return "cd <checkout> && " + start;
+                        return "";
+                    }
+                    const hint = reading?.resume;
+                    if (typeof hint !== "string") return "";
+                    if (hint === "hyperlabctl machine verify-existing " + pane.identifier) return hint;
+                    // Earlier inventories prefixed the command with an absolute cd.
+                    const match = /(?:^| && )privatestack-machine-provision ([a-z0-9-]+)( --from [1-9][0-9]*)?$/.exec(hint);
+                    if (!match || match[1] !== pane.identifier) return "";
+                    return "cd <checkout> && privatestack-machine-provision " + pane.identifier + (match[2] || "");
+                }
+                text: [reading?.text, guidance, command].filter(Boolean).join("\n")
+                visible: text.length > 0
+                color: pane.theme.textPrimary
+            }
+
+            PanelRow {
+                objectName: "machine-verify-provisioning"
+                readonly property var entry: pane.capability("verify-existing")
+                width: parent.width
+                tokens: pane.tokens
+                theme: pane.theme
+                title: "Verify provisioning"
+                visible: pane.present && pane.machine.state !== "not-created"
+                    && ["missing", "verification-failed"].includes(pane.machine.provisioning?.receipt)
+                enabled: visible && entry.available && !pane.machineActions.busyFor(pane.identifier)
+                disabledReason: entry.reason
+                interactive: true
+                onActivated: pane.request("verify-existing")
+            }
+
             Grid {
                 id: details
 

@@ -157,9 +157,16 @@ capture. Every provisioning run keeps a receipt below
 `$XDG_STATE_HOME/hyperlab/provisioning/`, bound to the record's SHA-256.
 `machine show` and `machine inventory` report it as the Machine's
 `provisioning`: `finished` only when every step of this record's plan ended
-with 0, otherwise "Provisioning incomplete: step N of M" with the resume
-command, or "Provisioning unknown" for a Machine without a readable receipt
-of its own. A receipt is an observation of a run, not Machine intent: it
+with 0. For a Machine without a receipt, `machine verify-existing ID`
+(the pane's **Verify provisioning**) runs only read-only checks and records
+`verified` and the date when the domain, inventory, pinned SSH and closed
+guest access pass, sudo and capture included where required
+([ADR 0073](adr/0073-existing-machine-verification.md)); it never writes
+`finished`. A failed run or check reads "Provisioning incomplete: step N of
+M (label)"; missing or unreadable evidence reads "Provisioning unknown". The
+card carries that one line and no command: the resume or verify command is
+in the pane's Details, with the checkout written as `<checkout>`, and in
+`machine show`. A receipt is an observation of a run, not Machine intent: it
 never changes the record and the record never carries it
 ([ADR 0017, amendment](adr/0017-shell-machine-creation.md), and
 [`first-machine.md`](first-machine.md#when-provisioning-stops)).

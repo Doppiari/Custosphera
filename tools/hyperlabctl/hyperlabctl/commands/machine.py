@@ -29,13 +29,19 @@ from ..machine_factory import (
     write_projected_vm_spec,
 )
 from ..machine_provision import (
+    PROVISIONER,
+    capture_reached,
+    check_existing_provisioning,
     creation_plan,
+    guest_exec_listed_disabled,
     provision_steps,
     provisioning_running,
     provisioning_status,
-    resume_command,
     same_document,
+    sudo_verdict,
+    verification_lock,
     verify_provisioning,
+    write_verification,
 )
 from ..machine_registry import (
     PublishedRecord,
@@ -181,6 +187,17 @@ def _repo_root(ctx) -> Path:
         )
 
     return Path(value).resolve()
+
+
+def _guest_agent_call(name: str, command: dict) -> subprocess.CompletedProcess:
+    return subprocess.run(["virsh", "-c", "qemu:///system", "qemu-agent-command", name,
+                           json.dumps(command, separators=(",", ":"))],
+                          capture_output=True, text=True, timeout=15, check=False)
+
+
+def _guest_sudo_probe(ssh: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run([*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "sudo", "-n", "true"],
+                          capture_output=True, text=True, timeout=30, check=False)
 
 
 def _created_at() -> str:
@@ -482,7 +499,7 @@ def build_product_inventory(
                 and not row["provisioning"]["running"]
                 and provisioning_running(machine_id, state_home=state_home) is False):
             # A previous receipt can describe a domain that no longer exists.
-            row["create_command"] = resume_command(machine_id, 1, Path(repo_root).resolve())
+            row["create_command"] = f"{PROVISIONER} {machine_id}"
 
         # The operating system comes from the Machine's checked-in image,
         # not from anything the guest reports.
@@ -896,6 +913,9 @@ class MachineCommand(Command):
             "machine_id",
         )
 
+        existing = sub.add_parser("verify-existing", help="Verify an existing Machine and record the checks")
+        existing.add_argument("machine_id")
+
         verify = sub.add_parser(
             "verify-provisioning",
             help=(
@@ -962,6 +982,12 @@ class MachineCommand(Command):
                 args,
                 ctx,
             )
+
+        if action == "verify-existing":
+            try:
+                return self._verify_existing(args, ctx)
+            except OSError as exc:
+                raise Unavailable(f"cannot access verification state: {exc}") from exc
 
         if action == "verify-provisioning":
             return self._verify_provisioning(
@@ -1363,6 +1389,80 @@ class MachineCommand(Command):
         )
         return 0
 
+    def _verify_existing(self, args, ctx):
+        from . import looking_glass
+        from .open import (
+            _publish_runtime_inventory,
+            _runtime_inventory_path,
+            _ssh_argv,
+            _validate_runtime_inventory,
+            _wait_for_ssh_ready,
+        )
+
+        name = args.machine_id
+        digest = record_sha256(name)  # Validates the name before constructing state paths.
+        root = _repo_root(ctx)
+        with verification_lock(name) as path:
+            record = read_machine(name)
+            reading = provisioning_status(record, record_sha256=digest)
+            if reading["receipt"] not in ("missing", "verification-failed") or not reading["step_ids"]:
+                raise ContractError("verification requires a missing receipt or a failed verification")
+
+            def domain() -> None:
+                spec = f"vm-specs/.generated/{name}.yml"
+                if (os.path.lexists(root / "vm-specs" / f"{name}.yml")
+                        or not same_document(read_generated_spec(root, name), project_vm_spec(root, record))):
+                    raise ContractError("the generated spec is not the unique projection of this Machine")
+                play = Path("playbooks/vm-validate.yml")
+                if not (root / play).is_file() or (root / play).resolve() != root / play:
+                    raise ContractError("the domain validation playbook is redirected")
+                result = subprocess.run(["/usr/bin/ansible-playbook", str(play), "-K", "-e", f"guest_spec={spec}"],
+                                        cwd=root, stdout=sys.stderr, check=False)
+                if result.returncode != 0:
+                    raise Unavailable("the domain did not pass validation")
+
+            def inventory() -> None:
+                target = _runtime_inventory_path(name)
+                if os.path.lexists(target):
+                    _validate_runtime_inventory(target, name)
+                _publish_runtime_inventory(ctx, name, target)
+
+            ssh: list[str] = []
+
+            def pinned_ssh() -> None:
+                ssh.extend(_ssh_argv(ctx, name))
+                _wait_for_ssh_ready(ssh, name)
+
+            def agent() -> None:
+                # guest-info only reads. guest-exec is tried only once the
+                # agent lists it as disabled, so it never reaches an agent
+                # that would run it.
+                info = _guest_agent_call(name, {"execute": "guest-info"})
+                if info.returncode != 0 or not guest_exec_listed_disabled(info.stdout):
+                    raise Unavailable("the agent does not list guest-exec as disabled")
+                result = _guest_agent_call(name, {"execute": "guest-exec", "arguments": {"path": "/bin/true"}})
+                if result.returncode == 0 or "guest-exec has been disabled" not in result.stderr.lower():
+                    raise Unavailable("the agent did not refuse guest-exec as disabled")
+
+            def sudo() -> None:
+                result = _guest_sudo_probe(ssh)
+                if sudo_verdict(result.returncode, result.stderr) != "refused":
+                    raise Unavailable("sudo did not require a password")
+
+            def capture() -> None:
+                if not capture_reached(looking_glass.health(ctx, name)):
+                    raise Unavailable("the sender has not reached capture")
+
+            probes = {"domain": domain, "inventory": inventory, "ssh": pinned_ssh,
+                "agent": agent, "sudo": sudo, "capture": capture}
+            receipt = check_existing_provisioning(record, digest, probes, _created_at)
+            if record_sha256(name) != digest:
+                raise ContractError("the Machine record changed during verification")
+            write_verification(path, receipt)
+            reading = provisioning_status(record, record_sha256=digest)
+            print(json.dumps(reading, indent=2) if args.json else reading["text"])
+            return 0 if reading["status"] == "verified" else 1
+
     def _verify_provisioning(self, args, ctx):
         # Imported here: the guest channels live with the commands that
         # open them, and only this action needs them.
@@ -1377,13 +1477,7 @@ class MachineCommand(Command):
         def sudo_probe() -> tuple[int, str]:
             ssh = _ssh_argv(ctx, machine_id)
             _wait_for_ssh_ready(ssh, machine_id)
-            result = subprocess.run(
-                [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "sudo", "-n", "true"],
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
+            result = _guest_sudo_probe(ssh)
             return result.returncode, result.stderr
 
         def say(text: str) -> None:

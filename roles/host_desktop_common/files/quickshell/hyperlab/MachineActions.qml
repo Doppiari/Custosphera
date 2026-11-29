@@ -40,6 +40,7 @@ Scope {
         "ssh",
         "looking-glass",
         "restart-capture",
+        "verify-existing",
         "force-stop"
     ]
 
@@ -123,6 +124,8 @@ Scope {
             return "Power cycle";
         case "reset":
             return "Reset";
+        case "verify-existing":
+            return "Verify provisioning";
         case "provision":
             return "Provision";
         case "seal":

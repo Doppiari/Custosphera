@@ -417,7 +417,7 @@ A lit sphere means a registry Machine attached to that network is running.
 A dark sphere means it has Machines and none are running. A Machine whose
 domain has yet to be created counts once on its declared network and adds
 zero to the running count. Its tile reads **Not created**, labels the
-declared network and shows `hyperlabctl machine project <id>` if the
+declared network and keeps command text in Details. Details show `hyperlabctl machine project <id>` if the
 generated spec is missing. With a matching spec and an idle provisioner,
 the command starts at domain creation, even if a previous receipt recorded
 that step as complete. An unsafe provisioning directory or lock suppresses
