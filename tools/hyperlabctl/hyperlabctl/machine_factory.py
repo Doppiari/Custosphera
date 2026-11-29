@@ -1530,7 +1530,8 @@ def read_generated_spec(
             Loader=_UniqueKeyLoader,
         )
     except (
-        UnicodeDecodeError,
+        TypeError,
+        ValueError,  # Includes UnicodeDecodeError and invalid YAML dates.
         yaml.YAMLError,
     ) as exc:
         raise ContractError(

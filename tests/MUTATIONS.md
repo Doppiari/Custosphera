@@ -6887,6 +6887,10 @@ in the same showcase contract.
 | Treat a missing generated spec as matching, or hide the project command. | The unprojected Machine must show its project command first. |
 | Fall through to the provisioning command on a conflicting or unreadable spec. | An invalid projection must refuse creation guidance. |
 | Narrow each fact column to four pixels. | The declared heading exceeds its column. |
+| Let the spec loader propagate TypeError or ValueError. | A sequence key or an invalid date aborts the mixed inventory. |
+| Use the receipt resume command to create an absent domain. | A finished receipt hides the action and a failed second step skips domain creation. |
+| Offer the creation command during active provisioning. | The running Machine tile offers a competing command. |
+| Zero the outline width only for incomplete inventory. | An unresolved attachment loses its coloured stroke. |
 
 ## The Hyprland watch heartbeat counts from the last snapshot
 

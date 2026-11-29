@@ -52,13 +52,14 @@ ShellCard {
     readonly property string provisioningText: tile.awaitingCreation
         && !["matching", "missing"].includes(tile.machine.projection) ? "Check generated spec"
         : !tile.provisioningShown ? ""
-        // The state chip already says "Not created". Keep any known step and resume command.
+        // The state chip already says "Not created". Keep any known step from the receipt.
         : tile.awaitingCreation
             && !(tile.provisioningRead && tile.provisioning.status === "incomplete") ? ""
         : tile.provisioningRead ? tile.provisioning.text : "Provisioning unknown"
     readonly property string resumeText:
         tile.awaitingCreation && tile.machine.projection === "missing" ? "hyperlabctl machine project " + tile.machine.name
-        : tile.awaitingCreation && tile.machine.projection !== "matching" ? ""
+        : tile.awaitingCreation ? (tile.machine.projection === "matching"
+            && typeof tile.machine.create_command === "string" ? tile.machine.create_command : "")
         : tile.provisioningShown && tile.provisioningRead && typeof tile.provisioning.resume === "string"
         ? tile.provisioning.resume : ""
     readonly property color wash: tile.theme.knownProvenance(tile.machine.provenance)

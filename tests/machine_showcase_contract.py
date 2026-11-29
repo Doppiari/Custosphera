@@ -8,7 +8,8 @@ no host inventory, service, compositor or Machine action is accessed.
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
+import fcntl
 import io
 import json
 import os
@@ -31,6 +32,8 @@ from hyperlabctl import cli
 from hyperlabctl.commands import machine
 from hyperlabctl.config import Config, Context
 from hyperlabctl.domainxml import HL
+from hyperlabctl.machine_provision import receipt_directory, step_ids
+from hyperlabctl.machine_registry import record_sha256
 from hyperlabctl.providers.domains import DomainProvider
 from hyperlabctl.render import machine_cards
 from hyperlabctl.runner import RecordedRunner, Result
@@ -436,8 +439,10 @@ CHECKS = r'''
                   && visibleText(unknownTile, "Crashed") && visibleText(unknownTile, "Passthrough unknown")
                   && !sphere(unknownTile) && Qt.colorEqual(unknownTile.color, sharedTheme.raised),
                   "missing facts became a classified or plausible default");
+            const labOutline = find(entry("lab"), "network-outline");
             check(visibleText(entry("lab"), "machines unknown")
-                  && find(entry("lab"), "network-outline").visible
+                  && labOutline.visible && labOutline.border.width > 0
+                  && Qt.colorEqual(labOutline.border.color, sharedTheme.provenanceColor("lab"))
                   && !find(entry("lab"), "network-core").visible,
                   "an unreadable attachment must preserve the outline and unknown total");
             update([Object.assign({}, @@ROWS@@[1], {networks: ["lab", "services"]})]);
@@ -492,10 +497,33 @@ def product_row(record: dict, domains: list[dict] | None) -> dict:
         return machine.build_product_inventory(object(), state_home=Path(state))["machines"][0]
 
 
-def not_created_rows(*, projection_cases: bool = False) -> list[dict]:
+def fixture_receipt(record: dict, state: Path, status: str) -> Path:
+    name = record["id"]
+    ids = step_ids(record)
+    require(ids is not None and len(ids) >= 2, "fixture needs a reviewed multi-step plan")
+    results = ["ok"] * len(ids)
+    if status != "finished":
+        results[1:] = [status] + ["pending"] * (len(ids) - 2)
+    steps = [{"id": step, "label": step, "result": result, "exit": {"ok": 0, "failed": 1}.get(result)}
+             for step, result in zip(ids, results, strict=True)]
+    when = "2026-01-01T00:00:00Z"
+    receipt = {
+        "schema": 1, "machine": name, "record_sha256": record_sha256(name, state_home=state),
+        "state": status, "started_at": when, "ended_at": None if status == "running" else when,
+        "from_step": 1, "reason": "", "steps": steps,
+    }
+    directory = receipt_directory(state)
+    directory.mkdir(mode=0o700)
+    path = directory / f"{name}.json"
+    path.write_text(json.dumps(receipt))
+    path.chmod(0o600)
+    return directory / f"{name}.lock"
+
+
+def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locked: bool = False) -> list[dict]:
     """Read the projected Machine and its five neighbours through machine inventory --json."""
     fixture = json.loads((runtime.ROOT / "tests/fixtures/machines-not-created.json").read_text())
-    with tempfile.TemporaryDirectory() as temporary:
+    with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
         root = Path(temporary)
         state = root / "state"
         for directory in ("templates", "images"):
@@ -507,6 +535,11 @@ def not_created_rows(*, projection_cases: bool = False) -> list[dict]:
             created = run_cli(root, state, "create", entry["template"], name, "--owner", "tester",
                               "--network-profile", entry["network_profile"], "--project")
             record = created["machine"]
+            if receipt and name == "nd":
+                lock_path = fixture_receipt(record, state, receipt)
+                if locked:
+                    lock = stack.enter_context(lock_path.open("w"))
+                    fcntl.flock(lock, fcntl.LOCK_EX)
             if entry["runtime_state"] is not None:
                 domains.append(runtime_domain(
                     name, state=entry["runtime_state"], device_profile=record["device_capability"],
@@ -514,10 +547,12 @@ def not_created_rows(*, projection_cases: bool = False) -> list[dict]:
                     image=record["image"]["id"], image_sha256=record["image"]["sha256"],
                 ))
         if projection_cases:
-            for name in ("unprojected", "conflicting", "unreadable"):
+            for name in ("unprojected", "conflicting", "unreadable", "bad-key", "bad-date"):
                 run_cli(root, state, "create", "workstation-dev", name, "--owner", "tester",
                         "--network-profile", "dev")
             directory = root / "vm-specs/.generated"
+            (directory / "bad-key.yml").write_text("? [a, b]\n: value\n")
+            (directory / "bad-date.yml").write_text("date: 2026-02-31\n")
             (directory / "conflicting.yml").write_text("different: true\n")
             (directory / "unreadable.yml").symlink_to(directory / "nd.yml")
         output = io.StringIO()
@@ -669,8 +704,11 @@ BRIDGES = r'''
             for (const pair of @@UNRESOLVED@@) {
                 update([pair[0]]);
                 sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true, machines: pair}));
+                const outline = find(dev, "network-outline");
                 check(sharedState.outsideDomains[0].networks === null && visibleText(dev, "machines unknown")
-                      && find(dev, "network-outline").visible, "an unresolved bridge must keep the outline and unknown count");
+                      && outline.visible && outline.border.width > 0
+                      && Qt.colorEqual(outline.border.color, sharedTheme.provenanceColor("dev")),
+                      "an unresolved bridge must keep the outline and unknown count");
             }
 '''
 
@@ -779,12 +817,27 @@ def native(output: Path | None) -> None:
             check(visibleText(missing, "hyperlabctl machine project unprojected")
                   && !visibleText(missing, missing.machine.provisioning.resume),
                   "unprojected Machine must show its project command first");
-            for (const name of ["conflicting", "unreadable"]) {
+            check(tile("dev-01").machine.state === "running", "invalid projection hid a healthy Machine");
+            for (const name of ["bad-key", "bad-date"])
+                check(tile(name).machine.projection === "unavailable", "malformed spec must be unavailable");
+            for (const name of ["conflicting", "unreadable", "bad-key", "bad-date"]) {
                 const card = tile(name);
                 check(visibleText(card, "Check generated spec") && card.resumeText === "",
                       "an invalid projection must refuse creation guidance");
             }
         ''', "", "")
+        for receipt, locked in (("finished", False), ("failed", False), ("running", True), ("failed", True)):
+            history = not_created_rows(receipt=receipt, locked=locked)
+            scenario(1920, 1080, history, r'''
+                const nd = tile("nd");
+                const history = nd.machine.provisioning;
+                check(history.receipt === @@RECEIPT@@, "absent domain lost receipt history");
+                if (@@LOCKED@@)
+                    check(nd.resumeText === "", "active run offered a competing command");
+                else
+                    check(nd.resumeText.endsWith(" && privatestack-machine-provision nd") && visibleText(nd, nd.resumeText),
+                          "absent domain must start at the create step");
+            '''.replace("@@RECEIPT@@", json.dumps(receipt)).replace("@@LOCKED@@", json.dumps(locked)), "", "")
         check_declared_network(rows)
         definitions = seal.definitions()
         ambiguous = dict(definitions, lab=definitions["lab"].replace("virbr-lab", "virbr-dev"))

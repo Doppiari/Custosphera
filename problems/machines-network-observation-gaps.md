@@ -44,6 +44,13 @@ its column. The operator can project a missing spec or provision a matching
 one. The attachment check in Sfere excludes declarations so an absent
 domain stays outside the seal.
 
+A sequence used as a YAML key or an impossible date in one generated spec
+could abort inventory for every Machine. The spec reader reports the parse
+failure on that Machine. A finished receipt or a failure after domain
+creation could also hide or skip the required create step after the domain
+disappeared. The tile keeps the receipt history and offers the command from
+step one when the projection matches and the provisioning lock is idle.
+
 ## Bridge-backed interfaces
 
 A libvirt interface can name a bridge directly. Comparing that string

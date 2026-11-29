@@ -31,7 +31,9 @@ from ..machine_factory import (
 from ..machine_provision import (
     creation_plan,
     provision_steps,
+    provisioning_running,
     provisioning_status,
+    resume_command,
     same_document,
     verify_provisioning,
 )
@@ -475,6 +477,12 @@ def build_product_inventory(
             state_home=state_home,
             repo_root=repo_root,
         )
+
+        if (row.get("projection") == "matching" and row["provisioning"]["step_ids"]
+                and not row["provisioning"]["running"]
+                and provisioning_running(machine_id, state_home=state_home) is False):
+            # A previous receipt can describe a domain that no longer exists.
+            row["create_command"] = resume_command(machine_id, 1, Path(repo_root).resolve())
 
         # The operating system comes from the Machine's checked-in image,
         # not from anything the guest reports.
