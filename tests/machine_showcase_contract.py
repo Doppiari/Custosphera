@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 from unittest.mock import patch
@@ -565,6 +566,19 @@ def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locke
                 path.touch(mode=0o600)
                 if lock_case == "public-lock":
                     path.chmod(0o644)
+                elif lock_case == "foreign-owner":
+                    lock_info = path.stat()
+                    real_fstat = os.fstat
+
+                    def foreign_lock_owner(fd: int) -> os.stat_result:
+                        info = real_fstat(fd)
+                        if not os.path.samestat(info, lock_info):
+                            return info
+                        fields = list(info)
+                        fields[stat.ST_UID] = info.st_uid + 1
+                        return os.stat_result(fields)
+
+                    stack.enter_context(patch.object(os, "fstat", foreign_lock_owner))
         if projection_cases:
             for name in ("unprojected", "conflicting", "unreadable", "bad-key", "bad-date", "bad-tag"):
                 run_cli(root, state, "create", "workstation-dev", name, "--owner", "tester",
@@ -882,7 +896,7 @@ def native(output: Path | None) -> None:
                     check(nd.resumeText.endsWith(" && privatestack-machine-provision nd") && visibleText(nd, nd.resumeText),
                           "absent domain must start at the create step");
             '''.replace("@@RECEIPT@@", json.dumps(receipt)).replace("@@LOCKED@@", json.dumps(locked)), "", "")
-        for case in ("missing", "idle", "fifo", "public-lock", "public-directory", "redirected"):
+        for case in ("missing", "idle", "fifo", "public-lock", "foreign-owner", "public-directory", "redirected"):
             check_inventory_lock(case)
         check_declared_network(rows)
         definitions = seal.definitions()

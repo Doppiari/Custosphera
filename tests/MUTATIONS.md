@@ -6891,6 +6891,7 @@ in the same showcase contract.
 | Limit generated-spec errors to TypeError, ValueError and YAML errors. | An invalid explicitly tagged timestamp aborts inventory before the healthy tile renders. |
 | Remove O_NONBLOCK from the lock open. | Inventory exceeds the five-second deadline on a FIFO with no writer. |
 | Drop the lock mode check. | An unlocked mode-0644 file exposes the creation command. |
+| Drop only the lock owner check. | An idle mode-0600 lock reporting a foreign UID exposes the creation command for `nd`. |
 | Skip the provisioning directory check. | A symlink or mode-0755 directory with a missing lock exposes the creation command. |
 | Use the receipt resume command to create an absent domain. | A finished receipt hides the action and a failed second step skips domain creation. |
 | Offer the creation command during active provisioning. | The running Machine tile offers a competing command. |
