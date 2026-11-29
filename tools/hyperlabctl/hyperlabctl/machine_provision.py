@@ -594,12 +594,16 @@ def capture_reached(report: Any) -> bool:
             and report.get("sender") == "running" and report.get("stream") in CAPTURED_STREAMS)
 
 
-def guest_exec_listed_disabled(stdout: str) -> bool:
-    """A guest-info answer that lists guest-exec exactly once, as disabled.
+# Kept equal to guest_access_close_agent_rpcs by the provisioner contract.
+CLOSE_ACCESS_RPCS = frozenset({
+    "guest-sync-delimited", "guest-sync", "guest-ping", "guest-info",
+    "guest-get-host-name", "guest-network-get-interfaces", "guest-shutdown",
+    "guest-file-open", "guest-file-read", "guest-file-close",
+})
 
-    Anything else -- no answer, invalid JSON, guest-exec missing, listed
-    twice or enabled -- is not a closed agent.
-    """
+
+def agent_matches_close_access(stdout: str) -> bool:
+    """Require the reviewed enabled calls and an explicitly disabled guest-exec."""
     try:
         document = json.loads(stdout, object_pairs_hook=_unique_object)
     except ValueError:
@@ -608,8 +612,17 @@ def guest_exec_listed_disabled(stdout: str) -> bool:
     supported = answer.get("supported_commands") if isinstance(answer, dict) else None
     if not isinstance(supported, list):
         return False
-    entries = [entry for entry in supported if isinstance(entry, dict) and entry.get("name") == "guest-exec"]
-    return len(entries) == 1 and entries[0].get("enabled") is False
+    commands: dict[str, bool] = {}
+    for entry in supported:
+        if not isinstance(entry, dict):
+            return False
+        name = entry.get("name")
+        enabled = entry.get("enabled")
+        if not isinstance(name, str) or not name or name in commands or not isinstance(enabled, bool):
+            return False
+        commands[name] = enabled
+    enabled_calls = {name for name, enabled in commands.items() if enabled}
+    return commands.get("guest-exec") is False and enabled_calls == CLOSE_ACCESS_RPCS
 
 
 def verify_provisioning(record: dict[str, Any], *, sudo_probe: Callable[[], tuple[int, str]],

@@ -23,9 +23,10 @@ in order, stopping at the first that fails:
    `playbooks/vm-validate.yml` accepts the domain;
 2. `inventory`: the strict host-side inventory publishes again;
 3. `ssh`: SSH answers with the published, strictly checked host key;
-4. `agent`: `guest-info` lists `guest-exec` as disabled, and only then is
-   `guest-exec` refused as disabled, so it never reaches an agent that would
-   run it;
+4. `agent`: the enabled calls in `guest-info` match the full close-access
+   allow-list, and `guest-exec` appears exactly once as disabled. Only then
+   does the verifier probe `guest-exec` and require its specific refusal.
+   The provisioner contract compares the enabled set against the role defaults;
 5. `sudo` (workstation): `sudo -n true` asks for a password;
 6. `capture` (VFIO with Linux Looking Glass): the sender's health reports
    capture. The sender is observed, never restarted.
@@ -58,12 +59,20 @@ preserve the receipt history and give the next creation command according
 to the projection and lock. The old tile contract put that command in the
 visible and accessible card text, exposing a personal checkout path.
 
+## Ruled out
+
+Writing `finished` would claim a provisioning run that nobody observed.
+Accepting `--from` without a run receipt would skip steps with no proof of
+completion. Adopting a Machine by declaration would leave its access controls
+untested. Re-verifying a `verified` receipt would overwrite the dated evidence
+that established its status.
+
 ## Consequences
 
 A verification records what was true at the time of the check, not what
 a run did: the receipt says `verified`, never `finished`, and a later run
 replaces it. A Machine that fails `close-access` (open passwordless sudo on
-a workstation, an agent that would run `guest-exec`) never reads verified.
+a workstation, an agent whose enabled calls differ from the reviewed list) never reads verified.
 The domain check needs the become password, so verification is a
 privileged, non-destructive operation. Whether the checks are enough on
 real hardware is the operator's verification of `dev-01` and `srv-tz-01` on

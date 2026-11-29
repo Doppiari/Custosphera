@@ -187,6 +187,7 @@ path:
 cd <checkout> && privatestack-machine-provision dev-01 --from 6
 ```
 
+The terminal prints the bare retry command for use inside the checkout.
 `--from N` continues only a failed or interrupted receipt of the same
 steps, at or before its first step that did not end with 0, and runs every
 step from N on.
@@ -206,7 +207,7 @@ order, and stops at the first that fails:
 | Domain matches spec | the generated spec is exactly the record's projection and `vm-validate.yml` accepts the domain (the operation window asks for the become password) |
 | Publish strict inventory | `vm-guest-inventory.yml` publishes the host-side inventory again |
 | SSH with the pinned key | SSH answers with the published, strictly checked host key |
-| Guest execution disabled | `guest-info` lists `guest-exec` as disabled, and only then `guest-exec` is refused as disabled |
+| Guest execution disabled | `guest-info` enables exactly the RPCs in `guest_access_close_agent_rpcs` and lists `guest-exec` once as disabled. Only then does the verifier ask the agent to confirm that refusal |
 | Passwordless sudo closed | workstation only: `sudo -n true` asks for a password |
 | Looking Glass capture | VFIO with Linux Looking Glass only: the sender reports capture; open the client and log in first, the check reads its health and never restarts it |
 
@@ -219,6 +220,32 @@ incomplete: step N of M (label)`. After correcting it, repeat **Verify
 provisioning**. Only a missing receipt or an earlier failed verification can
 be replaced this way; a run's own receipt keeps its evidence and its
 `--from`.
+
+### Recovering from a failed verification
+
+Read the first failed label and reason with `hyperlabctl machine show dev-01`.
+Run the correction from the checkout, substituting the affected Machine's name.
+
+| Failed check | What to do before verifying again |
+| --- | --- |
+| Domain matches spec | If the become prompt failed, retry with the host password. Otherwise inspect the validation output. For a missing generated spec, run `hyperlabctl machine project dev-01`. Resolve a conflicting spec or domain difference before retrying. |
+| Publish strict inventory | Check that the Machine is running and the agent can report its address and host key. Resolve the reported inventory or pin conflict, then republish with `hyperlabctl vm inventory vm-specs/.generated/dev-01.yml`. |
+| SSH with the pinned key | Check the Machine's address and host key against its console. Correct the reachability, login key or inventory problem and confirm `hyperlabctl open ssh dev-01` connects with strict checking. |
+| Guest execution disabled | Apply the close-access playbook below to install the reviewed agent configuration. |
+| Passwordless sudo closed | Confirm the workstation account has a usable password, then apply the same close-access playbook to remove its provisioning sudo rule. |
+| Looking Glass capture | Open the Looking Glass client, sign in to the graphical session and complete source selection. Check the sender with `hyperlabctl looking-glass health dev-01`. |
+
+For example, after an agent failure on the server, use its published inventory:
+
+```bash
+ansible-playbook -i inventory.ini -i "$XDG_RUNTIME_DIR/srv-tz-01.ini" playbooks/guest-close-access.yml
+hyperlabctl machine verify-existing srv-tz-01
+```
+
+On the workstation use `$XDG_RUNTIME_DIR/dev-01.ini` and verify `dev-01`.
+If guest sudo already requires a password, add `-K` to the playbook command
+and enter the Machine account's password. Applying close-access changes the
+guest. The pane's **Verify provisioning** action only checks the result.
 
 ## A server Machine
 

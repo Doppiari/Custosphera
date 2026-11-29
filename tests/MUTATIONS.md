@@ -6997,8 +6997,15 @@ check, restore the copy byte-for-byte and run it again.
 | `skip-domain-validation` | The domain check ignores the `vm-validate.yml` exit status. | `domain: unexpected exit 0` | Exit 0, contract OK. |
 | `ignore-open-agent` | The `guest-exec` refusal is not checked. | `agent: unexpected exit 0` | Exit 0, contract OK. |
 | `agent-transport-disabled` | Accept any failure containing "disabled" in place of the guest-exec refusal. | `agent-transport: unexpected exit 0` | Exit 0, contract OK. |
+| `agent-exec-only` | Check only that `guest-exec` is disabled, accepting an enabled `guest-file-write`. | `guest-exec reached an agent outside the close-access allow-list` | Exit 0, contract OK. |
+| `agent-subset` | Accept a subset of the role defaults' enabled calls. | A reply missing `guest-sync-delimited` was read as a closed agent. | Exit 0, contract OK. |
+| `agent-duplicate` | Overwrite duplicate names when parsing the reply. | A reply with two enabled `guest-sync-delimited` entries was read as a closed agent. | Exit 0, contract OK. |
+| `record-recheck-removed` | Write the receipt without checking the record digest a second time. | `verification published a receipt after the record changed` | Exit 0, contract OK. |
+| `domain-exit-hidden` | Remove the validation exit code from the receipt reason. | `domain validation hid the playbook exit` | Exit 0, contract OK. |
+| `absolute-terminal-hint` | Prepend the absolute checkout to the terminal retry hint. | `wrong terminal resume hint` | Exit 0, contract OK. |
 | `agent-gate-removed` | `guest-exec` is tried without first reading `guest-info`. | `guest-exec reached an agent that lists it enabled` | Exit 0, contract OK. |
-| `enabled-falsy-accepted` | `guest_exec_listed_disabled` takes any falsy `enabled` (`0`, missing) as disabled. | `guest-info '{"return": {"supported_commands": [{"name": "guest-exec", "enabled": 0}]}}' was read as a closed agent` | Exit 0, contract OK. |
+| `enabled-falsy-accepted` | `agent_matches_close_access` reads `enabled` as `bool(...)`, so `0` or a missing value counts as disabled. | The first falsy fixture, `{"name": "guest-file-write", "enabled": 0}` after the allow-list and a disabled `guest-exec`, `was read as a closed agent`. | Exit 0, contract OK. |
+| `allow-list-drift` | Add `guest-file-write` to `CLOSE_ACCESS_RPCS` without changing the role defaults. | `the verifier's close-access calls differ from guest_access_close_agent_rpcs` | Exit 0, contract OK. |
 | `reverify-verified` | A `verified` receipt may be replaced by a new verification. | `a second verification replaced a successful receipt` | Exit 0, contract OK. |
 | `command-on-card` | `MachineTile.qml` shows `provisioning.resume` in a `Text` again. | `provisioning card: "the card exposed the command"` | Exit 0, contract OK. |
 | `power-as-proof` | `OperationTracker.qml` settles a verification on a fresh Running reading instead of the `verified` receipt (`host_operation_qml_contract.py`). | `operation-lifecycle: "running power state substituted for verified provisioning"` | Exit 0, contract OK. |

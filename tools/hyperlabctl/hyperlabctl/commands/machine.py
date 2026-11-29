@@ -30,10 +30,10 @@ from ..machine_factory import (
 )
 from ..machine_provision import (
     PROVISIONER,
+    agent_matches_close_access,
     capture_reached,
     check_existing_provisioning,
     creation_plan,
-    guest_exec_listed_disabled,
     provision_steps,
     provisioning_running,
     provisioning_status,
@@ -1419,7 +1419,10 @@ class MachineCommand(Command):
                 result = subprocess.run(["/usr/bin/ansible-playbook", str(play), "-K", "-e", f"guest_spec={spec}"],
                                         cwd=root, stdout=sys.stderr, check=False)
                 if result.returncode != 0:
-                    raise Unavailable("the domain did not pass validation")
+                    raise Unavailable(
+                        f"domain validation could not confirm the spec (vm-validate.yml exit {result.returncode}). "
+                        "See the playbook output."
+                    )
 
             def inventory() -> None:
                 target = _runtime_inventory_path(name)
@@ -1438,8 +1441,8 @@ class MachineCommand(Command):
                 # agent lists it as disabled, so it never reaches an agent
                 # that would run it.
                 info = _guest_agent_call(name, {"execute": "guest-info"})
-                if info.returncode != 0 or not guest_exec_listed_disabled(info.stdout):
-                    raise Unavailable("the agent does not list guest-exec as disabled")
+                if info.returncode != 0 or not agent_matches_close_access(info.stdout):
+                    raise Unavailable("guest-info did not confirm the close-access allow-list and disabled guest-exec")
                 result = _guest_agent_call(name, {"execute": "guest-exec", "arguments": {"path": "/bin/true"}})
                 if result.returncode == 0 or "guest-exec has been disabled" not in result.stderr.lower():
                     raise Unavailable("the agent did not refuse guest-exec as disabled")

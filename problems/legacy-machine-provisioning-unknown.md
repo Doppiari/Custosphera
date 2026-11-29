@@ -36,7 +36,9 @@ Two things, both in the reading of a receipt:
   read-only checks a run ends with and writes a `verified` receipt when all
   pass, or `verification-failed` at the first red check. It never writes
   `finished` and never changes the guest: the agent check reads `guest-info`
-  first and tries `guest-exec` only once the agent lists it as disabled.
+  first. Blocking `guest-exec` alone can leave other calls such as
+  `guest-file-write` enabled. The verifier compares all enabled calls with
+  the role's allow-list before probing the explicitly disabled `guest-exec`.
 - The reading carries a checkout-relative command. The card shows one line
   and no command; the pane's Details show the command, with the checkout
   written as `<checkout>`.

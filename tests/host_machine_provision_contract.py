@@ -1150,7 +1150,7 @@ def check_receipts(module) -> None:
         require(reading(fixture, "dev-c")["text"].startswith("Provisioning incomplete: step 3 of 6"),
                 "a refused password does not read incomplete")
 
-    # A terminal hint quotes its checkout. The display command stays checkout-relative.
+    # The terminal hint can be copied from inside the checkout without revealing its path.
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp) / "check out; $(x)"
         base.mkdir()
@@ -1158,9 +1158,8 @@ def check_receipts(module) -> None:
         (fixture.base / "fail").write_text("vm-guest-inventory")
         rc, _, _, output = run(module, fixture, ["srv-q"])
         resume = reading(fixture, "srv-q", False, repo=fixture.repo.resolve())["resume"]
-        hint = f"cd {shlex.quote(str(fixture.repo.resolve()))} && {resume}"
         require(rc == 3 and resume == "privatestack-machine-provision srv-q --from 2"
-                and f"  {hint}\n" in output, f"wrong terminal resume hint: {output[-300:]!r}")
+                and output.splitlines()[-1] == f"  {resume}", f"wrong terminal resume hint: {output[-300:]!r}")
 
 
 def check_resume(module) -> None:
@@ -1472,23 +1471,39 @@ def check_verify() -> None:
         raise AssertionError("a server, which keeps passwordless sudo, was verified")
 
 
+def allowed_agent_entries() -> list[dict]:
+    from hyperlabctl.machine_provision import CLOSE_ACCESS_RPCS
+
+    defaults = yaml.safe_load((ROOT / "roles/guest_access_close/defaults/main.yml").read_text())
+    rpcs = defaults["guest_access_close_agent_rpcs"]
+    # The verifier's copy is the list close-access writes into allow-rpcs.
+    require(isinstance(rpcs, list) and len(rpcs) == len(set(rpcs)) and set(rpcs) == CLOSE_ACCESS_RPCS,
+            "the verifier's close-access calls differ from guest_access_close_agent_rpcs")
+    return [{"name": name, "enabled": True} for name in rpcs]
+
+
 def check_existing() -> None:
-    from hyperlabctl.machine_provision import guest_exec_listed_disabled
+    from hyperlabctl.machine_provision import agent_matches_close_access
 
     def info(*entries: object) -> str:
         return json.dumps({"return": {"supported_commands": list(entries)}})
 
     closed = {"name": "guest-exec", "enabled": False}
-    require(guest_exec_listed_disabled(info({"name": "guest-ping", "enabled": True}, closed)),
+    allowed = allowed_agent_entries()
+    require(agent_matches_close_access(info(*allowed, closed, {"name": "guest-file-write", "enabled": False})),
             "a closed agent's guest-info was not read as closed")
-    for answer in (info(), info({"name": "guest-exec", "enabled": True}), info(closed, closed),
-                   info({"name": "guest-exec", "enabled": 0}), info({"name": "guest-exec"}),
+    for answer in (info(*allowed[1:], closed), info(*allowed, closed, allowed[0]),
+                   info(*allowed, closed, {"name": "guest-file-write", "enabled": 0}),
+                   info(*allowed, closed, None), info(), info(*allowed), info(*allowed, closed, closed),
+                   info(*allowed, {"name": "guest-exec", "enabled": True}),
+                   info(*allowed, {"name": "guest-exec", "enabled": 0}), info(*allowed, {"name": "guest-exec"}),
                    '{"return": []}', '{"return": {"supported_commands": {}}}', "[]", "", "not json",
                    '{"return": {"supported_commands": []}, "return": {}}'):
-        require(not guest_exec_listed_disabled(answer), f"guest-info {answer!r} was read as a closed agent")
+        require(not agent_matches_close_access(answer), f"guest-info {answer!r} was read as a closed agent")
     for server, failure in ((False, ""), (False, "sudo"), (False, "capture"),
                             (True, ""), (True, "ssh"), (True, "agent"), (True, "agent-open"),
-                            (True, "agent-transport"), (True, "domain"), (True, "inventory")):
+                            (True, "agent-transport"), (True, "agent-extra"), (True, "record-race"),
+                            (True, "domain"), (True, "domain-refusal"), (True, "inventory")):
         check_existing_case(server, failure)
 
 
@@ -1510,7 +1525,7 @@ def check_existing_case(server: bool, failure: str) -> None:
             return stack.enter_context(patch.object(obj, key, **kwargs))
 
         mock(machine, "read_machine", return_value=value)
-        mock(machine, "record_sha256", return_value=DIGEST)
+        digest = mock(machine, "record_sha256", return_value=DIGEST)
         mock(machine, "project_vm_spec", return_value={"name": name})
         mock(machine, "read_generated_spec", return_value={"name": name})
         mock(connections, "_runtime_inventory_path", return_value=base / "guest.ini")
@@ -1524,7 +1539,7 @@ def check_existing_case(server: bool, failure: str) -> None:
         def run_probe(argv, **kwargs):
             if argv == ["/usr/bin/ansible-playbook", "playbooks/vm-validate.yml", "-K",
                         "-e", f"guest_spec=vm-specs/.generated/{name}.yml"]:
-                return subprocess.CompletedProcess(argv, int(failure == "domain"))
+                return subprocess.CompletedProcess(argv, 5 if failure == "domain-refusal" else int(failure == "domain"))
             if argv == [*ssh[:-1], "-T", "-o", "ConnectTimeout=1", "-o", "ConnectionAttempts=1", ssh[-1], "true"]:
                 return subprocess.CompletedProcess(argv, 255 if failure == "ssh" else 0, "", "Host key verification failed")
             if argv[:-1] == ["virsh", "-c", "qemu:///system", "qemu-agent-command", name] and json.loads(argv[-1]) == {
@@ -1532,13 +1547,14 @@ def check_existing_case(server: bool, failure: str) -> None:
             }:
                 exec_enabled = failure == "agent-open"
                 return subprocess.CompletedProcess(argv, 0, json.dumps({"return": {"supported_commands": [
-                    {"name": "guest-ping", "enabled": True},
+                    *allowed_agent_entries(), {"name": "guest-file-write", "enabled": failure == "agent-extra"},
                     {"name": "guest-exec", "enabled": exec_enabled}]}}), "")
             if argv[:-1] == ["virsh", "-c", "qemu:///system", "qemu-agent-command", name] and json.loads(argv[-1]) == {
                 "execute": "guest-exec", "arguments": {"path": "/bin/true"}
             }:
                 # An agent that lists guest-exec as enabled would run it.
                 require(failure != "agent-open", "guest-exec reached an agent that lists it enabled")
+                require(failure != "agent-extra", "guest-exec reached an agent outside the close-access allow-list")
                 detail = "agent transport disabled" if failure == "agent-transport" else "guest-exec has been disabled"
                 return subprocess.CompletedProcess(argv, int(failure != "agent"), "", detail)
             if argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "sudo", "-n", "true"] and not server:
@@ -1560,14 +1576,22 @@ def check_existing_case(server: bool, failure: str) -> None:
             require(verify() != 0 and path.is_symlink() and not commands.called,
                     "verification replaced an unreadable receipt")
             path.unlink()
+        if failure == "record-race":
+            digest.side_effect = [DIGEST, "cd" * 32]
+            with contextlib.redirect_stderr(io.StringIO()) as error:
+                require(verify() != 0 and "record changed" in error.getvalue() and not os.path.lexists(path),
+                        "verification published a receipt after the record changed")
+            return
         result = verify()
         verdict = provisioning_status(value, record_sha256=DIGEST)
         require((result == 0) == (not failure), f"{failure}: unexpected exit {result}")
         if failure:
-            require(verdict["status"] == "incomplete"
+            require(verdict["status"] == "incomplete" and verdict["receipt"] == "verification-failed"
                     and verdict["step_ids"][verdict["step"] - 1] == failure.split("-")[0]
                     and verdict["resume"] == f"hyperlabctl machine verify-existing {name}",
                     f"{failure}: wrong failed check: {verdict}")
+            if failure == "domain-refusal":
+                require("exit 5" in verdict["reason"], "domain validation hid the playbook exit")
             # Retrying after correcting the failed condition performs all checks anew.
             failure = ""
             publish.side_effect = None
