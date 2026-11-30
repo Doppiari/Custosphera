@@ -199,15 +199,16 @@ never assign trust.
 
 Only the empty desktop (a focus snapshot with no PID, app id or window id)
 resolves to neutral `HOST`. A process running on the host does not establish
-the provenance of what its window shows, so every actual window without a
-verified registration is an unverified window (`unregistered-window`): no
+the provenance of what its window shows, so a window with neither a verified
+registration nor a proven active transport is an unverified window (`unregistered-window`): no
 trust identity, no wallpaper or keyboard RGB, whatever its app id or title.
 No list of app ids could decide otherwise. A surface that looks like a managed
 transport but lacks valid host registration is `unresolved` as well; neither
 may drive wallpaper or keyboard RGB until host provenance is recovered. The
 one exception is proof, not a name: a window nobody registered whose process
-provably reaches one product Machine (an SSH session, a viewer or console on
-the system libvirt, a Looking Glass client) resolves as `detected-guest` with
+provably reaches one product Machine (an SSH session in the foreground of
+its terminal, a viewer connected to the Machine's display, a Looking Glass
+client on the device one running domain holds) resolves as `detected-guest` with
 that Machine's network, and drives wallpaper and keyboard RGB like a
 registered guest ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
 amendment of 2026-11-30).

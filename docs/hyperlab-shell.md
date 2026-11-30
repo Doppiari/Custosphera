@@ -1053,9 +1053,9 @@ window title never leaves the adapter.
   domain and answer for the focused PID; a reason outside the resolver's
   vocabulary invalidates the answer.
 - Only the empty snapshot (no PID, app id or window id: nothing has focus)
-  is `HOST`. Every actual window without a verified registration is an
-  unverified window (`unregistered-window`, or `window-without-pid` when the
-  compositor gives no PID): no identity, no wallpaper or trust keyboard
+  is `HOST`. A window with neither a verified registration nor a proven
+  active transport is an unverified window (`unregistered-window`, or
+  `window-without-pid` when the compositor gives no PID): no identity, no wallpaper or trust keyboard
   colour (`focus-trust` restores the operator's own colours),
   `Unknown` with the word `unresolved` in the bar. A process running on the
   host does not establish what its window shows: a terminal can hold an ssh
@@ -1141,15 +1141,21 @@ observed again on Nitro and replayed on Predator.
 A window nobody registered still takes a Machine's network when the
 resolver proves, without running anything, that it reaches that Machine
 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
-2026-11-30): `ssh` in a plain Foot (peer matched against the Machine's
-runtime inventory, subnet and bridge neighbour, so an alias works),
-`virsh -c qemu:///system console NAME`, `virt-viewer -c qemu:///system
-NAME`, `remote-viewer` on a live SPICE socket, and an unregistered Looking
-Glass client holding the kvmfr device. The answer is
+2026-11-30): `ssh` in the foreground of a one-window Foot (peer matched
+against the Machine's runtime inventory, subnet and bridge neighbour, so
+an alias works), a `virt-viewer` or `remote-viewer` while it is connected
+to a running Machine's SPICE display (the socket peer or loopback port
+libvirt gave that domain's QEMU, never the Machine named in its
+arguments), and a Looking Glass client holding the device that exactly one
+running domain was started with. A viewer still waiting, or detached, reads
+`Unknown`. An unregistered `virsh console` also reads `Unknown`: its stream
+travels inside the libvirt daemon's socket, which says nothing the host
+can read about the domain. A proven transport answers
 `surface_class: detected-guest` with reason `detected-transport-resolved`;
 `ShellState.validProvenance()` accepts it like a registered guest, with its
-own reason and transport kinds (`ssh`, `serial-console`, `spice-console`,
-`looking-glass`), so the bar core, the focus item, the window border, the
+own reason and transport kinds (`ssh`, `spice-console`, `looking-glass`;
+`serial-console` stays accepted for the class but no detection produces
+it), so the bar core, the focus item, the window border, the
 fullscreen ring and `focus-trust` keyboard RGB show that network. Several
 Machines in one window read the least trusted network; anything unproven
 reads `Unknown` as before, with a `transport_refusal` diagnostic in the
@@ -1160,11 +1166,15 @@ Because a session can end while its window keeps focus, the shell re-asks
 about the unchanged focused surface (`provenanceRefresh`: every 2 s while
 it reaches a Machine, every 3 s while nobody registered it), keeping the
 shown answer until the fresh one; `focus_accent.py` re-resolves on the
-same periods. Registered surfaces and the empty desktop are not polled. A
-resolution reads the process table once (13 ms for 301 processes on the
-development host): the colour leaves within about 2 s of `exit`. This is
-software-verified (`tests/surface_provenance_contract.py`, the `provenance`
-scenario of `tests/host_quickshell_runtime_contract.py`,
+same periods. Registered surfaces and the empty desktop are not polled.
+`tests/fixtures/surface_exit_latency.py` measures the delay end to end:
+the SSH child is removed right after the detected answer, focus stays
+unchanged, and the shell's own refresh timer asks the resolver's `stream`
+command. The bar dropped the identity after 1.98 s and the accent service
+issued its clear after 2.00 s (target 3 s); a resolution itself takes about
+14 ms. This is software-verified (`tests/surface_provenance_contract.py`,
+the `provenance` scenario of `tests/host_quickshell_runtime_contract.py`
+with that fixture,
 `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_live_binding_contract.py`); the Nitro check is a
 plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.

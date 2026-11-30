@@ -39,6 +39,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -4110,6 +4111,11 @@ def main() -> int:
             "(Qt 6 qmlscene is not installed on this host)"
         )
         return 0
+
+    subprocess.run(
+        [sys.executable, str(ROOT / "tests/fixtures/surface_exit_latency.py"), runner],
+        check=True, timeout=30,
+    )
 
     if OUT:
         Path(OUT).mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,11 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`unattached-transport-colour.md`](unattached-transport-colour.md):
+  a viewer still waiting for its Machine, a background SSH query and a
+  Looking Glass client took a Machine's colour from arguments or a listener;
+  only a live display connection, the terminal's foreground job and the
+  domain started with the device now bind a window to a Machine.
 - [`looking-glass-sender-capture-harness-invoke-after-free.md`](looking-glass-sender-capture-harness-invoke-after-free.md):
   the capture contract's failure thread could still be inside the PipeWire
   loop that initialization had just destroyed, and crashed; the failure is

@@ -10,9 +10,11 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 import yaml
@@ -385,6 +387,13 @@ class ProcTree:
         self.spice = temp / "spice"
         self.spice.mkdir()
         self.inode = 9000
+        # The kernel's Unix socket table and libvirt's domain records.
+        self.unix_table: dict[int, tuple[str | None, int | None]] = {}
+        resolver.unix_socket_table = lambda: {
+            inode: resolver.UnixSocket(*row) for inode, row in self.unix_table.items()}
+        resolver.DOMAIN_PIDS = temp / "domains"
+        resolver.DOMAIN_PIDS.mkdir()
+        resolver.SYSTEM_OWNER = OWN_UID
 
         # The reviewed network file itself, so the fixture cannot drift from
         # the product's subnets and bridges.
@@ -394,6 +403,8 @@ class ProcTree:
         )
         looking_glass = yaml.safe_load(
             (ROOT / "group_vars/all/looking-glass.yml").read_text(encoding="utf-8"))
+        # A real, harmless character device supplies kernel object identity.
+        looking_glass["hyperlab_looking_glass_device"] = "/dev/zero"
         (self.repo / "group_vars/all/looking-glass.yml").write_text(yaml.safe_dump({
             "hyperlab_looking_glass_device": looking_glass["hyperlab_looking_glass_device"],
             "hyperlab_looking_glass_spice_socket_dir": str(self.spice),
@@ -438,6 +449,7 @@ class ProcTree:
         resolver.DETECTED_EXECUTABLES.update(table)
         resolver.VERSIONED_MULTIPLEXER = re.compile(
             re.escape(str(self.bin.resolve() / "screen-")) + r"[0-9][0-9.]*")
+        resolver.TERMINAL_EXECUTABLES = (str(self.exe["foot"].resolve()),)
 
     def inventory(self, name: str, address: str, owner_mode: int = 0o600) -> None:
         path = self.runtime / f"{name}.ini"
@@ -465,14 +477,13 @@ class ProcTree:
         fds: tuple[str, ...] = (),
         tcp: tuple[tuple[str, str], ...] = (),
         arp: tuple[tuple[str, str, str], ...] = (),
-        unix: tuple[str, ...] = (),
         readable: bool = True,
     ) -> None:
         directory = self.proc / str(pid)
         directory.mkdir()
         session = pid if session is None else session
         comm = comm or exe
-        tail = (["S", str(ppid), str(session), str(session), str(tty), "-1"]
+        tail = (["S", str(ppid), str(session), str(session), str(tty), str(session)]
                 + ["0"] * 13 + ["4242", "0", "0"])
         (directory / "stat").write_text(f"{pid} ({comm}) " + " ".join(tail) + "\n",
                                         encoding="utf-8")
@@ -485,7 +496,8 @@ class ProcTree:
         fd = directory / "fd"
         fd.mkdir()
         number = 0
-        for number, target in enumerate(("/dev/pts/0", "/dev/pts/0", "/dev/pts/0", *fds)):
+        stream = f"/dev/pts/{tty - PTS_A}" if tty else "/dev/null"
+        for number, target in enumerate((stream, stream, stream, *fds)):
             (fd / str(number)).symlink_to(target)
         net = directory / "net"
         net.mkdir()
@@ -508,10 +520,6 @@ class ProcTree:
         lines += [f"{address:<16} 0x1         0x2         {mac:<21} *        {device}"
                   for address, mac, device in arp]
         (net / "arp").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        lines = ["Num       RefCount Protocol Flags    Type St Inode Path"]
-        lines += [f"0000000000000000: 00000002 00000000 00010000 0001 01 {700 + index} {path}"
-                  for index, path in enumerate(unix)]
-        (net / "unix").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def ssh(self, pid: int, ppid: int, session: int, machine: str | None, *,
             argv: tuple[str, ...] | None = None, peer: str | None = None,
@@ -529,8 +537,69 @@ class ProcTree:
         )
 
     def terminal(self, foot: int, bash: int, tty: int = PTS_A, parent: int = 1) -> None:
-        self.process(foot, parent, "foot", session=parent)
+        """A one-window foot: one pseudo-terminal master, the shell's."""
+        self.process(foot, parent, "foot", session=parent, fds=("/dev/ptmx",))
         self.process(bash, foot, "bash", tty=tty)
+        self.master(foot, 3, tty)
+
+    def master(self, pid: int, number: int, tty: int) -> None:
+        info = self.proc / str(pid) / "fdinfo"
+        info.mkdir(exist_ok=True)
+        descriptor = self.proc / str(pid) / "fd" / str(number)
+        if not descriptor.is_symlink():
+            descriptor.symlink_to("/dev/ptmx")
+        (info / str(number)).write_text(f"pos:\t0\nflags:\t02\ntty-index:\t{tty - PTS_A}\n")
+
+    def domain(self, name: str, pid: int, *, spice: tuple[str, str], device: str | None = None,
+               uid: int = OWN_UID + 7, record: int | None = None) -> None:
+        """A running system domain: libvirt's PID record and its QEMU."""
+        (self.resolver.DOMAIN_PIDS / f"{name}.pid").write_text(f"{record or pid}\n")
+        kind, value = spice
+        argv = ["/usr/bin/qemu-system-x86_64", "-name", f"guest={name},debug-threads=on",
+                "-spice", (f"unix=on,addr={value},disable-ticketing=on" if kind == "unix"
+                           else f"port={value},addr=127.0.0.1,disable-ticketing=on")]
+        if device:
+            argv += ["-object", "{'qom-type':'memory-backend-file','id':'looking-glass',"
+                     f"'mem-path':'{device}','size':67108864,'share':true}}"]
+        directory = self.proc / str(pid)
+        if directory.exists():
+            self.remove(pid)
+        directory.mkdir()
+        (directory / "stat").write_text(
+            f"{pid} (qemu-system-x86) S 1 {pid} {pid} 0 -1 " + " ".join(["0"] * 13)
+            + " 4242 0 0\n", encoding="utf-8")
+        (directory / "status").write_text(
+            f"Name:\tqemu-system-x86\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n", encoding="utf-8")
+        (directory / "cmdline").write_bytes(b"".join(value.encode() + b"\0" for value in argv))
+
+    def connect_unix(self, pid: int, path: str) -> int:
+        """A connected Unix socket of `pid` whose peer is bound at `path`."""
+        self.inode += 2
+        client, server = self.inode - 1, self.inode
+        self.unix_table[client] = (None, server)
+        self.unix_table[server] = (path, client)
+        fd = self.proc / str(pid) / "fd"
+        number = max(int(entry.name) for entry in fd.iterdir()) + 1
+        (fd / str(number)).symlink_to(f"socket:[{client}]")
+        return server
+
+    def connect_tcp(self, pid: int, port: int, owner: int = OWN_UID + 7) -> str:
+        """An established loopback connection of `pid` to `port`, accepted by `owner`."""
+        self.inode += 2
+        client, server = self.inode - 1, self.inode
+        local = 40000 + self.inode % 1000
+        loopback = proc_hex("127.0.0.1")
+        fd = self.proc / str(pid) / "fd"
+        number = max(int(entry.name) for entry in fd.iterdir()) + 1
+        (fd / str(number)).symlink_to(f"socket:[{client}]")
+        table = self.proc / str(pid) / "net" / "tcp"
+        rows = table.read_text(encoding="utf-8")
+        rows += (f"  80: {loopback}:{local:04X} {loopback}:{port:04X} 01 00000000:00000000 "
+                 f"00:00000000 00000000  {OWN_UID} 0 {client} 1 0 20 4 30 10 -1\n")
+        rows += (f"  81: {loopback}:{port:04X} {loopback}:{local:04X} 01 00000000:00000000 "
+                 f"00:00000000 00000000  {owner} 0 {server} 1 0 20 4 30 10 -1\n")
+        table.write_text(rows, encoding="utf-8")
+        return str(number)
 
     def remove(self, pid: int) -> None:
         directory = self.proc / str(pid)
@@ -600,6 +669,106 @@ def check_detected_terminals(resolver) -> None:
         tree.terminal(100, 101)
         tree.ssh(102, 101, 101, "sid")
         require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot running ssh to sid")
+
+        # One process drawing two surfaces, one of them with no attributable
+        # session: a second pseudo-terminal master. Neither window is bound.
+        tree.master(100, 9, PTS_B)
+        for window in ("0x64", "0x999"):
+            ambiguous = resolver.resolve(
+                repo=tree.repo, surface={"pid": 100, "app_id": "foot", "window_id": window},
+                registry={"version": 1, "entries": []}, runtime_dir=tree.runtime,
+                proc_root=tree.proc)
+            require_refused(ambiguous, "shared-process", f"window {window} of a two-surface foot")
+        (tree.proc / "100/fd/9").unlink()
+        (tree.proc / "100/fdinfo/9").unlink()
+        require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot back to one surface")
+
+        # The master the terminal holds is another pseudo-terminal's.
+        master = tree.proc / "100/fdinfo/3"
+        saved = master.read_text()
+        master.write_text(saved.replace("tty-index:\t0", "tty-index:\t1"))
+        require_refused(tree.resolve(100), "shared-process", "terminal owns a different PTY")
+        master.write_text(saved)
+
+        # Only a reviewed terminal binds a session to its window.
+        tree.process(105, 1, "qs", session=1, fds=("/dev/ptmx",))
+        tree.master(105, 3, PTS_A)
+        tree.process(106, 105, "bash", tty=PTS_A)
+        tree.ssh(107, 106, 106, "sid")
+        require_refused(tree.resolve(105, "org.quickshell"), "unattributable-session",
+                        "a non-terminal holding one session")
+
+        # SSH redirected away from the terminal, or in a background group.
+        stdin = tree.proc / "102/fd/0"
+        stdin.unlink()
+        stdin.symlink_to("/dev/null")
+        require_refused(tree.resolve(100), "unattributable-session", "redirected ssh")
+        stdin.unlink()
+        stdin.symlink_to("/dev/pts/0")
+        child = tree.proc / "102/stat"
+        saved = child.read_text()
+        child.write_text(saved.replace(f" {PTS_A} 101 ", f" {PTS_A} 999 "))
+        require_refused(tree.resolve(100), "unattributable-session", "background process group")
+        child.write_text(saved)
+
+        # A background inventory job: matching peer, the shell's session,
+        # its own process group and redirected I/O. The terminal still shows
+        # the local shell.
+        tree.terminal(115, 116)
+        tree.process(117, 116, "ssh", session=116, tty=PTS_A,
+                     argv=("ssh", "-o", "BatchMode=yes", "sid", "true"),
+                     tcp=(("10.10.3.153", "01"),),
+                     arp=(("10.10.3.153", resolver.derive_mac("sid"), "virbr-dev"),))
+        stat = tree.proc / "117/stat"
+        stat.write_text(stat.read_text().replace(" 116 116 34816 116 ", " 117 116 34816 116 "))
+        for number in ("0", "1", "2"):
+            (tree.proc / "117/fd" / number).unlink()
+            (tree.proc / "117/fd" / number).symlink_to("/dev/null")
+        require_refused(tree.resolve(115), "unattributable-session",
+                        "a background inventory ssh")
+
+        # The window process itself cannot be read.
+        (tree.proc / "100/exe").unlink()
+        require_refused(tree.resolve(100), "descendant-not-inspectable", "unreadable terminal")
+        (tree.proc / "100/exe").symlink_to(tree.exe["foot"])
+
+        # Policy inputs: a duplicated key, a redirected file, an inventory
+        # replaced between its check and its read.
+        spec = tree.repo / "vm-specs/sid.yml"
+        original = spec.read_bytes()
+        spec.write_bytes(b"network_profile: lab\n" + original.replace(b"network_profile: dev",
+                                                                       b"network_profile: clean"))
+        require(yaml.safe_load(spec.read_text())["network_profile"] == "clean",
+                "the duplicate-key fixture no longer has the more trusted key last")
+        require_refused(tree.resolve(100), "machine-table-unavailable",
+                        "conflicting network_profile keys")
+        spec.write_bytes(original)
+        networks = tree.repo / resolver.NETWORKS_FILE
+        target = networks.rename(networks.with_suffix(".target"))
+        networks.symlink_to(target)
+        require_refused(tree.resolve(100), "network-table-unavailable", "redirected network policy")
+        networks.unlink()
+        target.rename(networks)
+        inventory = tree.runtime / "sid.ini"
+        validated = inventory.stat()
+        original_stat = os.fstat
+
+        def replace_inventory(fd):
+            info = original_stat(fd)
+            if os.path.samestat(info, validated) and inventory.stat().st_ino == validated.st_ino:
+                inventory.rename(inventory.with_suffix(".old"))
+                tree.inventory("sid", "10.10.3.153")
+            return info
+
+        with patch.object(os, "fstat", replace_inventory):
+            require_refused(tree.resolve(100), "inventory-unsafe", "replaced inventory")
+        require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot after the policy cases")
+
+        leader = tree.proc / "101/stat"
+        saved = leader.read_text()
+        leader.write_text(saved.replace(f" {PTS_A} ", " 0 "))
+        require_refused(tree.resolve(100), None, "a shell without a controlling terminal")
+        leader.write_text(saved)
 
         # A process called ssh whose executable is not the real ssh is no
         # transport at all, even connected to a Machine.
@@ -708,7 +877,7 @@ def check_detected_terminals(resolver) -> None:
         # A descendant the host cannot inspect may be any transport.
         tree.terminal(180, 181)
         tree.ssh(182, 181, 181, "sid")
-        tree.process(183, 181, "sudo", session=181, tty=PTS_A, readable=False)
+        tree.process(183, 180, "sudo", session=181, tty=PTS_A, readable=False)
         require_refused(tree.resolve(180), "descendant-not-inspectable", "an unreadable sudo")
         tree.terminal(185, 186)
         tree.ssh(187, 186, 186, "sid")
@@ -727,23 +896,162 @@ def check_detected_terminals(resolver) -> None:
         tree.process(212, 211, "virt-viewer", session=211, tty=PTS_A,
                      argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
         require_refused(tree.resolve(210), None, "a terminal that started a viewer")
-        require_detected(tree.resolve(212, "virt-viewer"), "services", "srv-tz-01",
-                         "spice-console", "the viewer it started")
+        require_refused(tree.resolve(212, "virt-viewer"), "display-connection-unproven",
+                        "viewer before attachment", reason="managed-surface-not-registered")
+
+        tree.ssh(213, 212, 211, "sid")
+        require_refused(tree.resolve(210), None, "a transport inside a separate viewer")
 
         # virsh console on the system libvirt, and without it.
         tree.terminal(220, 221)
         tree.process(222, 221, "virsh", session=221, tty=PTS_A,
                      argv=("virsh", "-c", "qemu:///system", "console", "lab-01"))
-        require_detected(tree.resolve(220), "lab", "lab-01", "serial-console", "virsh console")
+        require_refused(tree.resolve(220), "console-attachment-unproven", "opaque libvirt stream")
         tree.terminal(225, 226)
         tree.process(227, 226, "virsh", session=226, tty=PTS_A,
                      argv=("virsh", "console", "lab-01"))
-        require_refused(tree.resolve(225), "arguments-unproven", "virsh console on another URI")
+        require_refused(tree.resolve(225), "console-attachment-unproven", "virsh console on another URI")
 
         # When the ssh child exits, the next answer no longer names the VM.
         require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot before the exit")
         tree.remove(102)
         require_refused(tree.resolve(100), None, "foot after ssh exited")
+
+
+def disconnect(tree: ProcTree, pid: int) -> None:
+    """Close every connection of `pid`; the process itself survives."""
+    fd = tree.proc / str(pid) / "fd"
+    for entry in list(fd.iterdir()):
+        target = os.readlink(entry)
+        if target.startswith("socket:["):
+            inode = int(target[len("socket:["):-1])
+            peer = tree.unix_table.pop(inode, (None, None))[1]
+            tree.unix_table.pop(peer, None)
+            entry.unlink()
+    table = tree.proc / str(pid) / "net" / "tcp"
+    table.write_text("".join(line + "\n" for line in table.read_text().splitlines()
+                             if not line.lstrip().startswith(("80:", "81:"))))
+
+
+def check_display_connections(resolver) -> None:
+    """A viewer is bound by its live display connection, never by its argv."""
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-display-") as name:
+        tree = ProcTree(Path(name), resolver)
+        socket_path = str(tree.spice / "arch-dev-vfio.sock")
+        tree.domain("srv-tz-01", 401, spice=("tcp", "5901"))
+        tree.domain("arch-dev-vfio", 402, spice=("unix", socket_path), device=tree.device)
+        tree.domain("win11clean-valley", 403,
+                    spice=("unix", str(tree.spice / "win11clean-valley.sock")))
+
+        def unknown(pid: int, app: str, refusal: str, what: str) -> None:
+            require_refused(tree.resolve(pid, app), refusal, what,
+                            reason="managed-surface-not-registered")
+
+        # Loopback SPICE (the ordinary template), the bare invocation and
+        # the URI form: unchanged argv, waiting, attached, detached.
+        for pid, app, argv in (
+            (410, "virt-viewer", ("virt-viewer", "srv-tz-01")),
+            (411, "virt-viewer", ("virt-viewer", "--connect", "qemu:///system", "--wait",
+                                  "srv-tz-01")),
+            (412, "remote-viewer", ("remote-viewer", "spice://127.0.0.1:5901")),
+        ):
+            tree.process(pid, 1, app, argv=argv)
+            unknown(pid, app, "display-connection-unproven", f"{app} waiting for srv-tz-01")
+            tree.connect_tcp(pid, 5901, owner=OWN_UID + 3)
+            unknown(pid, app, "display-connection-unproven",
+                    f"{app} on a port another user accepted")
+            disconnect(tree, pid)
+            tree.connect_tcp(pid, 5901)
+            require_detected(tree.resolve(pid, app), "services", "srv-tz-01", "spice-console",
+                             f"{app} attached to srv-tz-01")
+            disconnect(tree, pid)
+            unknown(pid, app, "display-connection-unproven", f"{app} after its display closed")
+
+        # The record of a domain names a QEMU serving another domain, or the
+        # QEMU listens on another port: the connection proves nothing.
+        tree.connect_tcp(410, 5901)
+        require_detected(tree.resolve(410, "virt-viewer"), "services", "srv-tz-01",
+                         "spice-console", "virt-viewer srv-tz-01")
+        # A QEMU started for lab-01 on the very port the viewer reaches,
+        # named by srv-tz-01's record (lab-01 has no record of its own).
+        tree.domain("lab-01", 404, spice=("tcp", "5901"))
+        (resolver.DOMAIN_PIDS / "lab-01.pid").unlink()
+        tree.domain("srv-tz-01", 401, spice=("tcp", "5901"), record=404)
+        unknown(410, "virt-viewer", "display-connection-unproven",
+                "a record naming the QEMU of another domain")
+        tree.remove(404)
+        tree.domain("srv-tz-01", 401, spice=("tcp", "5902"))
+        unknown(410, "virt-viewer", "display-connection-unproven", "a QEMU on another port")
+        tree.domain("srv-tz-01", 401, spice=("tcp", "5901"))
+        record = resolver.DOMAIN_PIDS / "srv-tz-01.pid"
+        record.chmod(0o666)
+        unknown(410, "virt-viewer", "domain-record-unsafe", "a record anyone may rewrite")
+        record.chmod(0o644)
+        # The argv candidate must agree with the display it is attached to.
+        tree.process(413, 1, "virt-viewer", argv=("virt-viewer", "lab-01"))
+        tree.connect_tcp(413, 5901)
+        unknown(413, "virt-viewer", "display-connection-unproven",
+                "a viewer asked for lab-01 showing srv-tz-01")
+
+        # Unix SPICE (Looking Glass Machines): the peer bound at the
+        # Machine's socket path, while that domain runs.
+        tree.process(420, 1, "remote-viewer", argv=("remote-viewer", f"spice+unix://{socket_path}"))
+        unknown(420, "remote-viewer", "display-connection-unproven",
+                "remote-viewer with a listener but no connection")
+        tree.connect_unix(420, socket_path)
+        tree.connect_unix(420, socket_path)
+        require_detected(tree.resolve(420, "remote-viewer"), "dev", "arch-dev-vfio",
+                         "spice-console", "remote-viewer attached to arch-dev-vfio")
+        stopped = resolver.DOMAIN_PIDS / "arch-dev-vfio.pid"
+        kept = stopped.read_bytes()
+        stopped.unlink()
+        unknown(420, "remote-viewer", "display-connection-unproven",
+                "a socket of a domain libvirt no longer runs")
+        stopped.write_bytes(kept)
+        tree.connect_unix(420, str(tree.spice / "win11clean-valley.sock"))
+        unknown(420, "remote-viewer", "display-connection-unproven",
+                "displays of two Machines in one viewer")
+        disconnect(tree, 420)
+        unknown(420, "remote-viewer", "display-connection-unproven",
+                "remote-viewer after closing only its connection")
+
+        # A viewer the host cannot inspect, or another user's.
+        tree.process(430, 1, "virt-viewer", uid=OWN_UID + 1, argv=("virt-viewer", "srv-tz-01"))
+        tree.connect_tcp(430, 5901)
+        unknown(430, "virt-viewer", "descendant-not-inspectable", "another user's viewer")
+        tree.process(431, 1, "virt-viewer", readable=False, argv=("virt-viewer", "srv-tz-01"))
+        unknown(431, "virt-viewer", "descendant-not-inspectable", "an unreadable viewer")
+
+        # Looking Glass: the client's device fd and SPICE connection stay
+        # fixed; only the domain the device was given to decides.
+        tree.process(440, 1, "looking-glass-client", fds=(tree.device,),
+                     argv=("looking-glass-client", "-F"))
+        tree.connect_unix(440, socket_path)
+        require_detected(tree.resolve(440, "looking-glass-client"), "dev", "arch-dev-vfio",
+                         "looking-glass", "a client on arch-dev-vfio's device")
+        tree.domain("arch-dev-vfio", 402, spice=("unix", socket_path))
+        tree.domain("win11clean-valley", 403,
+                    spice=("unix", str(tree.spice / "win11clean-valley.sock")),
+                    device=tree.device)
+        unknown(440, "looking-glass-client", "looking-glass-holder-unproven",
+                "SPICE on one Machine, the device on another")
+        tree.process(441, 1, "looking-glass-client", fds=(tree.device,),
+                     argv=("looking-glass-client", "-F"))
+        require_detected(tree.resolve(441, "looking-glass-client"), "clean", "win11clean-valley",
+                         "looking-glass", "the device's actual holder")
+        tree.domain("arch-dev-vfio", 402, spice=("unix", socket_path), device=tree.device)
+        unknown(441, "looking-glass-client", "looking-glass-holder-unproven",
+                "two domains started with the device")
+        tree.domain("win11clean-valley", 403,
+                    spice=("unix", str(tree.spice / "win11clean-valley.sock")))
+        require_detected(tree.resolve(441, "looking-glass-client"), "dev", "arch-dev-vfio",
+                         "looking-glass", "the holder back on arch-dev-vfio")
+        tree.domain("arch-dev-vfio", 402, spice=("unix", socket_path))
+        unknown(441, "looking-glass-client", "looking-glass-holder-unproven",
+                "no running domain holds the device")
+        tree.process(442, 1, "looking-glass-client", argv=("looking-glass-client", "-F"))
+        unknown(442, "looking-glass-client", "looking-glass-device-not-held",
+                "a client without the device")
 
 
 def check_detected_shell_and_viewers(resolver) -> None:
@@ -762,69 +1070,43 @@ def check_detected_shell_and_viewers(resolver) -> None:
                      argv=("foot", "--app-id=hyperlab-managed-ssh", "ssh", "sid@10.10.3.153"))
         tree.ssh(305, 304, 305, "sid", tty=PTS_B)
         require_refused(tree.resolve(300, "org.quickshell"), None, "the Machines panel")
+        # The shell's own viewer, still waiting: the shell window and the
+        # viewer window both read Unknown.
+        require_refused(tree.resolve(303, "virt-viewer"), "display-connection-unproven",
+                        "the viewer the shell opened, waiting",
+                        reason="managed-surface-not-registered")
+        tree.domain("srv-tz-01", 401, spice=("tcp", "5901"))
+        tree.connect_tcp(303, 5901)
         require_detected(tree.resolve(303, "virt-viewer"), "services", "srv-tz-01",
-                         "spice-console", "the viewer the shell opened, unregistered")
+                         "spice-console", "the viewer the shell opened, attached")
+        require_refused(tree.resolve(300, "org.quickshell"), None,
+                        "the Machines panel beside an attached viewer")
 
-        # virt-viewer by hand: the domain on the system libvirt only.
-        tree.process(310, 1, "virt-viewer", session=310,
-                     argv=("virt-viewer", "-c", "qemu:///system", "srv-tz-01"))
-        require_detected(tree.resolve(310, "virt-viewer"), "services", "srv-tz-01",
-                         "spice-console", "virt-viewer srv-tz-01")
         for number, argv in enumerate((
-            ("virt-viewer", "srv-tz-01"),
             ("virt-viewer", "-c", "qemu+ssh://elsewhere/system", "srv-tz-01"),
             ("virt-viewer", "-c", "qemu:///system", "--uuid", "srv-tz-01"),
             ("virt-viewer", "-c", "qemu:///system", "srv-tz-01", "lab-01"),
         )):
             tree.process(311 + number, 1, "virt-viewer", session=311 + number, argv=argv)
+            tree.connect_tcp(311 + number, 5901)
             require_refused(tree.resolve(311 + number, "virt-viewer"), "arguments-unproven",
                             f"virt-viewer {' '.join(argv[1:])}",
                             reason="managed-surface-not-registered")
-        tree.process(318, 1, "virt-viewer", session=318,
-                     argv=("virt-viewer", "-c", "qemu:///system", "not-a-machine"))
-        require_refused(tree.resolve(318, "virt-viewer"), "destination-unmatched",
-                        "a viewer of a domain outside the product",
-                        reason="managed-surface-not-registered")
-
-        # remote-viewer on a live SPICE socket names its domain; a TCP port
-        # names none.
-        socket = tree.spice / "arch-dev-vfio" / "arch-dev-vfio.sock"
-        tree.process(320, 1, "remote-viewer", session=320,
-                     argv=("remote-viewer", f"spice+unix://{socket}"), unix=(str(socket),))
-        require_detected(tree.resolve(320, "remote-viewer"), "dev", "arch-dev-vfio",
-                         "spice-console", "remote-viewer on a SPICE socket")
-        tree.process(321, 1, "remote-viewer", session=321,
-                     argv=("remote-viewer", f"spice+unix://{socket}"))
-        require_refused(tree.resolve(321, "remote-viewer"), "display-uri-unproven",
-                        "remote-viewer on a socket nobody listens on",
-                        reason="managed-surface-not-registered")
-        tree.process(322, 1, "remote-viewer", session=322,
-                     argv=("remote-viewer", "spice://127.0.0.1:5901"))
-        require_refused(tree.resolve(322, "remote-viewer"), "display-uri-unproven",
-                        "remote-viewer on a TCP port",
-                        reason="managed-surface-not-registered")
 
         # An unregistered Looking Glass client on the dev Machine's device.
+        socket_path = str(tree.spice / "arch-dev-vfio.sock")
+        tree.domain("arch-dev-vfio", 402, spice=("unix", socket_path), device=tree.device)
         tree.process(330, 1, "looking-glass-client", session=330, fds=(tree.device,),
-                     argv=("looking-glass-client", "-F"), unix=(str(socket),))
+                     argv=("looking-glass-client", "-F"))
+        tree.connect_unix(330, socket_path)
         require_detected(tree.resolve(330, "looking-glass-client"), "dev", "arch-dev-vfio",
                          "looking-glass", "an unregistered Looking Glass client")
-        tree.process(331, 1, "looking-glass-client", session=331,
-                     argv=("looking-glass-client", "-F"), unix=(str(socket),))
-        require_refused(tree.resolve(331, "looking-glass-client"),
-                        "looking-glass-device-not-held", "a client without the device",
-                        reason="managed-surface-not-registered")
         other = tree.spice / "win11clean-valley.sock"
-        tree.process(332, 1, "looking-glass-client", session=332, fds=(tree.device,),
-                     argv=("looking-glass-client",), unix=(str(socket), str(other)))
-        require_refused(tree.resolve(332, "looking-glass-client"),
-                        "looking-glass-holder-unproven", "two live Looking Glass Machines",
-                        reason="managed-surface-not-registered")
 
         # A registered process keeps its registered answer, whatever it runs.
         spec = tree.repo / "vm-specs" / "arch-dev-vfio.yml"
-        tree.process(340, 1, "looking-glass-client", session=340, fds=(tree.device,),
-                     unix=(str(other),))
+        tree.process(340, 1, "looking-glass-client", session=340, fds=(tree.device,))
+        tree.connect_unix(340, str(other))
         resolver.EXPECTED_EXECUTABLES["looking-glass"] = str(
             tree.exe["looking-glass-client"].resolve())
         registered = resolver.resolve(
@@ -852,6 +1134,12 @@ def check_detected_shell_and_viewers(resolver) -> None:
             "spec.loader.exec_module(module)\n"
             f"module.DETECTED_EXECUTABLES.clear()\n"
             f"module.DETECTED_EXECUTABLES.update({dict(resolver.DETECTED_EXECUTABLES)!r})\n"
+            f"module.DOMAIN_PIDS = module.Path({str(resolver.DOMAIN_PIDS)!r})\n"
+            f"module.SYSTEM_OWNER = {OWN_UID}\n"
+            f"module.TERMINAL_EXECUTABLES = {resolver.TERMINAL_EXECUTABLES!r}\n"
+            f"table = {dict(tree.unix_table)!r}\n"
+            "module.unix_socket_table = lambda: {inode: module.UnixSocket(*row)"
+            " for inode, row in table.items()}\n"
             f"sys.argv = ['surface_provenance.py'] + sys.argv[1:]\n"
             "raise SystemExit(module.main())\n"
         )
@@ -875,6 +1163,33 @@ def check_detected_shell_and_viewers(resolver) -> None:
         require_detected(answers[1], "dev", "arch-dev-vfio", "looking-glass",
                          "stream: an unregistered Looking Glass client")
         require_refused(answers[2], None, "stream: the Machines panel")
+
+
+def check_kernel_socket_table() -> None:
+    """The resolver reads the live kernel's Unix socket table correctly."""
+    resolver = load_module()
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-sockdiag-") as name:
+        path = str(Path(name) / "display.sock")
+        with socket.socket(socket.AF_UNIX) as listener, socket.socket(socket.AF_UNIX) as client:
+            listener.bind(path)
+            listener.listen()
+            client.connect(path)
+            server, _ = listener.accept()
+            with server:
+                table = resolver.unix_socket_table()
+                entry = table.get(os.fstat(client.fileno()).st_ino)
+                require(entry is not None and entry.peer is not None,
+                        f"the kernel socket table lost a connected client: {entry}")
+                peer = table.get(entry.peer)
+                require(peer is not None and peer.name == path,
+                        f"the client's peer does not name the server's path: {peer}")
+                require(entry.peer == os.fstat(server.fileno()).st_ino,
+                        "the client's peer is not the accepted socket")
+            table = resolver.unix_socket_table()
+            entry = table.get(os.fstat(client.fileno()).st_ino)
+            require(entry is None or entry.peer is None or entry.peer not in table
+                    or table[entry.peer].name != path,
+                    f"a closed connection still names its server: {entry}")
 
 
 def check_detection_runs_nothing() -> None:
@@ -1275,7 +1590,9 @@ def main() -> int:
     check_projected_machine(load_module())
     check_unregistered_windows(load_module())
     check_detected_terminals(load_module())
+    check_display_connections(load_module())
     check_detected_shell_and_viewers(load_module())
+    check_kernel_socket_table()
     check_detection_runs_nothing()
 
     print(

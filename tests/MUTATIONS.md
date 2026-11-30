@@ -7223,7 +7223,7 @@ again. "Runtime `provenance`" is that scenario of
 | `transport-by-name` | `surface_provenance.inspect_process()` recognises a transport by the `Name:` line of `/proc/PID/status` instead of `/proc/PID/exe`. | `python tests/surface_provenance_contract.py` | `a fake ssh gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
 | `most-trusted-network` | `least_trusted()` sorts by `TRUST_IDENTITIES.index()` ascending, so a mixed window reads its most trusted Machine. | `python tests/surface_provenance_contract.py` | `dev and lab in one window did not read lab (lab-01, ssh): {... 'trust': 'dev', ...}` |
 | `unmatched-is-host` | `resolve()` answers host-native HOST for a `destination-unmatched` refusal. | `python tests/surface_provenance_contract.py` | `an unmatched destination gained a trusted identity or presentation: {... 'trust': 'host', ...}` |
-| `session-without-terminal` | `detect_transport()` counts a session leader without a controlling terminal as a terminal session of the window. | `python tests/surface_provenance_contract.py` | `the Machines panel: refusal 'shared-process', not None` |
+| `session-without-terminal` | `detect_transport()` counts a session leader without a controlling terminal as a terminal session of the window. | `python tests/surface_provenance_contract.py` | `a shell without a controlling terminal: refusal 'shared-process', not None` |
 | `stale-inventory-address` | `ssh_destination()` stops comparing the neighbour entry's MAC with the Machine's derived MAC. | `python tests/surface_provenance_contract.py` | `another NIC on the address gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
 | `multiplexer-ignored` | `detect_transport()` drops its `multiplexer-client` refusal. | `python tests/surface_provenance_contract.py` | `a tmux client gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
 | `uninspectable-skipped` | `inspect_process()` skips a descendant whose executable it cannot read instead of refusing the window. | `python tests/surface_provenance_contract.py` | `an unreadable sudo gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
@@ -7236,3 +7236,41 @@ again. "Runtime `provenance`" is that scenario of
 Every break exited 1 with the diagnostic listed. Each restored copy was
 byte-identical to the original, and every listed check exited 0 after the
 restoration.
+
+### Live connections, foreground terminals and policy inputs
+
+The second set binds a window to what it shows now, not to what it was
+asked to reach. Same procedure as above; every break below is in
+`tools/surface_provenance.py` unless named, and its check is
+`python tests/surface_provenance_contract.py` unless named. "Latency" is
+`python tests/fixtures/surface_exit_latency.py /usr/bin/qmlscene6`, which
+the Quickshell runtime contract runs.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `waiting-viewer-by-argv` | `viewer_destination()` falls back to the domain virt-viewer was asked for when it has no display connection. | `viewer before attachment gained an identity: {... 'trust': 'services', ...}` |
+| `accepted-by-anyone` | `display_domain()` drops the check that the accepted end of a loopback display belongs to that domain's QEMU user. | `virt-viewer on a port another user accepted gained an identity` |
+| `record-name-unchecked` | `running_domain()` stops requiring `-name guest=<name>` from the process a domain record names. | `a record naming the QEMU of another domain gained an identity: {... 'trust': 'services', ...}` |
+| `looking-glass-spice-ignored` | `viewer_destination()` ignores a Looking Glass client's SPICE connection to another domain than the device holder. | `SPICE on one Machine, the device on another gained an identity` |
+| `first-device-holder` | Looking Glass accepts any non-empty list of device holders. | `two domains started with the device gained an identity: {... 'trust': 'dev', ...}` |
+| `console-by-argv` | `detect_transport()` names the domain at the end of a `virsh console` command line. | `opaque libvirt stream gained a trusted identity or presentation` |
+| `background-job-attributed` | A terminal transport no longer has to be in the terminal's foreground process group. | `background process group gained a trusted identity or presentation` |
+| `redirected-streams` | A terminal transport no longer needs its standard streams on the terminal. | `redirected ssh gained a trusted identity or presentation` |
+| `second-master-ignored` | The terminal's master check accepts the session's index among several masters. | `window 0x64 of a two-surface foot gained a trusted identity or presentation` |
+| `any-process-is-terminal` | `detect_transport()` drops the reviewed terminal executable check. | `a non-terminal holding one session gained a trusted identity or presentation` |
+| `window-process-skipped` | The subtree inspection skips the window process itself. | `viewer before attachment: refusal None, not 'display-connection-unproven'` |
+| `duplicate-key-accepted` | `PolicyLoader` lets a repeated YAML key overwrite the earlier one. | `conflicting network_profile keys: refusal 'peer-outside-network', not 'machine-table-unavailable'` |
+| `policy-follows-links` | `policy_bytes()` follows a link when it opens and re-checks the file. | `redirected network policy gained a trusted identity or presentation` |
+| `inventory-replacement` | `policy_bytes()` drops its after-read identity and change-time check. | `replaced inventory gained a trusted identity or presentation` |
+| `refresh-timer-silent` | `ShellState.qml`: the `provenanceRefresh` Timer's trigger does nothing. Check: latency. | `Command '['/usr/bin/qmlscene6', ...]' returned non-zero exit status 2` (the bar kept the identity past the scene's 5 s limit) |
+| `accent-refresh-dropped` | `tools/focus_accent.py`: `Actuator.apply()` never re-resolves the unchanged focused surface. Check: latency. | `AssertionError` (no accent clear within 3 s of the exit) |
+
+Every break exited 1 and every restored copy was byte-identical and exited
+0. `record-name-unchecked` first stayed green: its fixture pointed the
+record at a QEMU on another endpoint, which the endpoint check refused on
+its own; the fixture now points it at a QEMU started for another domain on
+the same port. `duplicate-key-accepted` turns red through the network
+check rather than through a granted identity: the last key read is
+`clean`, and the session's peer lies outside the clean subnet.
+`window-process-skipped` turns red on the first fixture whose window
+process is a viewer: skipping it hides that the window is a transport.

@@ -111,13 +111,20 @@ process in `/proc` (same user only) before it answers `unverified-window`:
 - Transports are recognised by the real executable (`/proc/PID/exe`):
   `/usr/bin/ssh`, `/usr/bin/virsh`, `/usr/bin/virt-viewer`,
   `/usr/bin/remote-viewer`, `/usr/local/bin/looking-glass-client`. A
-  process called `ssh` with another executable is no transport.
-- A terminal transport (ssh, `virsh console`) belongs to the window only
-  through the one session the window process leads on a controlling
-  terminal: a direct child that is a session leader with a terminal. The
-  shell's own status queries run without one; a viewer or terminal the
-  window process starts maps a surface of its own. A viewer counts only
-  for its own surface.
+  process called `ssh` with another executable is no transport. The
+  window process and every process below it must be readable and the
+  operator's own; one that is not (another user, `sudo`) could be any
+  transport and refuses the window.
+- A terminal transport belongs to the window only when all of this holds:
+  the window process is Foot (`/usr/bin/foot`); it holds exactly one
+  pseudo-terminal master, the one whose slave is the controlling terminal
+  of its one session (the kernel names it in the master's fdinfo,
+  `tty-index`), so it draws one surface; the transport runs in that
+  terminal's foreground process group with its standard streams on that
+  terminal. A background job or a status query with redirected I/O shows
+  nothing in the window, and a terminal server or a second master makes
+  the surface ambiguous. A viewer the terminal started maps its own
+  surface and is not looked at for the terminal.
 - SSH: the client must hold exactly one established TCP connection. Its
   peer must be the `ansible_host` of exactly one Machine's runtime
   inventory (`$XDG_RUNTIME_DIR/<name>.ini`, private to the operator), lie in
@@ -125,36 +132,59 @@ process in `/proc` (same user only) before it answers `unverified-window`:
   network's bridge with the Machine's MAC. Neither arguments nor SSH
   configuration are read, so an alias resolves and a ProxyCommand,
   ProxyJump, ControlMaster client or active forward does not.
-- `virt-viewer` and `virsh console`: a strictly parsed command line on
-  `qemu:///system`, named explicitly, with one domain that is one product
-  Machine. `remote-viewer`: a `spice+unix://` socket in the SPICE root
-  that is listening; a TCP display port names no domain, since every QEMU
-  listens as one shared identity. Looking Glass: the client holds the
-  kvmfr device, and exactly one Looking Glass Machine has a live SPICE
-  socket.
+- Viewers (`virt-viewer`, `remote-viewer`) are bound by their live display
+  connection, never by the Machine they were asked for: the arguments give
+  at most a candidate that must agree. The running domains come from
+  libvirt's root-owned PID records (`/run/libvirt/qemu/<name>.pid`); the
+  process a record names must still be the QEMU started for that domain
+  (`-name guest=<name>`), and its SPICE endpoint is the one libvirt passed
+  it. A Unix display is proven by the kernel's socket table (sock_diag, as
+  `ss -x` reads it): the peer of a socket the viewer holds is bound at that
+  domain's SPICE path. A loopback display is proven by the viewer's
+  established connection to that domain's SPICE port whose accepted end is
+  owned by that QEMU's user. A viewer still waiting for its Machine, or
+  whose connection closed while it runs, reads Unknown; so do displays of
+  two Machines in one viewer.
+- Looking Glass: the client holds the shared-memory device, and exactly one
+  running domain was started with that device as its memory backend
+  (`mem-path` in its QEMU arguments, from the same records). The QEMU's own
+  mappings belong to another user and cannot be read. A SPICE connection
+  the client holds must reach that same domain.
+- `virsh console` reads Unknown: its console stream travels inside the
+  libvirt daemon's own socket, and nothing the host can read without
+  privilege says which domain it is attached to, or whether it is.
+- Every policy input that can grant an identity (Machine specifications,
+  the network and Looking Glass files, the runtime inventory, the domain
+  records) is read through a descriptor opened without following links,
+  checked on that descriptor and re-checked after the read; YAML with a
+  duplicated key is refused, and the reported spec digest is of the bytes
+  read.
 
 A proven window answers `surface_class: detected-guest`, reason
 `detected-transport-resolved`, the transport in `surface_kind` (`ssh`,
-`serial-console`, `spice-console`, `looking-glass`) and that Machine's
-network. Sessions to several Machines read the least trusted network, in
-the canonical order clean, dev, services, dirty, lab. Anything unproven
-keeps the unverified answer, with only a diagnostic `transport_refusal`:
-an unmatched or ambiguous destination, an unconnected session, a
-multiplexer client (`tmux`, `screen`), a descendant the host cannot inspect
-(another user, `sudo`, a deleted binary), two terminal sessions under one
-window process (a terminal server). None of them reads HOST.
+`spice-console`, `looking-glass`) and that Machine's network. Sessions to
+several Machines read the least trusted network, in the canonical order
+clean, dev, services, dirty, lab. Anything unproven keeps the unverified
+answer, with only a diagnostic `transport_refusal`: an unmatched or
+ambiguous destination, an unconnected session or display, a multiplexer
+client (`tmux`, `screen`), a process the host cannot inspect, an ambiguous
+surface. None of them reads HOST.
 
 The shell and the accent service re-ask about the unchanged focused window
 every 2 s while it reaches a Machine and every 3 s while nobody registered
 it, keeping the shown answer until the fresh one arrives; a registered
-surface and the empty desktop are not polled. One resolution reads the
-process table (13 ms for 301 processes on the development host), so an
-ended session drops the colour within 2 s plus one resolution. Registered
-transports keep their path and answers.
+surface and the empty desktop are not polled. Measured end to end in
+`tests/fixtures/surface_exit_latency.py` (run by the Quickshell runtime
+contract): with focus unchanged and the shell's own refresh timer running
+against the resolver's `stream` command, the bar dropped the identity
+1.98 s after the SSH client exited, and the accent service issued its clear
+2.00 s after; one resolution itself takes about 14 ms on the development
+host. Registered transports keep their path and answers.
 
 Software-verified by `tests/surface_provenance_contract.py` (fake `/proc`
-trees for every case above), the `provenance` scenario of
-`tests/host_quickshell_runtime_contract.py`,
+trees, socket tables and domain records for every case above, and the live
+kernel's socket table), the `provenance` scenario of
+`tests/host_quickshell_runtime_contract.py` with the exit-latency fixture,
 `tests/focus_provenance_accent_contract.py` and
 `tests/surface_provenance_live_binding_contract.py`. It has not been seen on
 Nitro: a plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
