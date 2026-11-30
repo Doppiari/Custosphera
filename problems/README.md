@@ -15,6 +15,10 @@ proof.
   the approximate clock centre collided with long focus and stale readouts;
   measured bounds, compact gaps and capacity including workspace overflow
   keep the 800-pixel fixtures apart.
+- [`bar-workspace-message-measured-its-own-wrap.md`](bar-workspace-message-measured-its-own-wrap.md):
+  the stale workspace message read its line height from its own width, so a
+  text change re-entered its layout and the lab's Qt 6.12 crashed; a hidden
+  twin now measures the message and the label never reads its own size.
 - [`bar-geometry-measured-in-fallback-fonts.md`](bar-geometry-measured-in-fallback-fonts.md):
   CI drew the rail in DejaVu and reported an overlap the host fonts do not
   have; the contract now refuses fallback fonts and CI installs the shell's.

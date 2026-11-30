@@ -116,6 +116,19 @@ SCENARIO = r"""
             }
             check(badge.visible, "the focus item is hidden on the rail");
 
+            // The workspace message takes the wrapped line height only when
+            // its natural width exceeds its budget. A line height read from
+            // the label's own width flipped while the text changed, and
+            // re-entered the label's layout from inside its size update.
+            let wrappedFittingMessage = "";
+            if (workspaceMessage) {
+                workspaceMessage.lineHeightChanged.connect(() => {
+                    if (workspaceMessage.lineHeight !== 1.3
+                            && workspaceMessage.implicitWidth <= workspaces.maximumMessageWidth)
+                        wrappedFittingMessage = workspaceMessage.text;
+                });
+            }
+
             function visibleWords() {
                 return (prefix && prefix.visible ? prefix.text + " " : "")
                     + (machineName && machineName.visible ? machineName.text : "") + words.text
@@ -364,6 +377,9 @@ SCENARIO = r"""
                 check(sharedState.provenanceRequest === request && sphere.classified
                       && String(sphere.state) === "running" && visibleWords() === dev.words,
                       "a confirmed running state did not clear the unsupported-state word");
+
+                check(wrappedFittingMessage === "",
+                      "the workspace message took the wrapped line height although it fits its budget");
 
                 Qt.exit(window.firstFailure < 0 ? 0 : @@BASE@@ + window.firstFailure);
             }

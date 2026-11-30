@@ -120,28 +120,46 @@ Item {
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Compositor workspaces"
 
+    readonly property string message:
+        strip.available
+        ? "No workspaces reported"
+        : "Workspaces unavailable"
+
+    // The message's single-line width, measured on a twin that never wraps.
+    // The shown label reads its wrap from here, never from its own layout:
+    // a line height bound to its own size re-entered the layout while the
+    // text changed.
+    ShellLabel {
+        id: messageMeasure
+
+        visible: false
+        tokens: strip.tokens
+        role: "bar"
+        font.weight: Font.Normal
+        text: strip.message
+    }
+
+    readonly property bool messageWraps: messageMeasure.implicitWidth > strip.maximumMessageWidth
+
     // An unreadable or empty compositor observation says so. It never
     // resolves to a workspace nobody reported.
     ShellLabel {
         id: unavailable
 
         objectName: "workspace-message"
-        width: Math.min(implicitWidth, Math.max(1, strip.maximumMessageWidth))
+        width: strip.messageWraps ? Math.max(1, strip.maximumMessageWidth) : messageMeasure.implicitWidth
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
-        lineHeight: width < implicitWidth ? 1 : 1.3
+        lineHeight: strip.messageWraps ? 1 : 1.3
 
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: lineCount > 1 ? 0 : -1
+        anchors.verticalCenterOffset: strip.messageWraps ? 0 : -1
         visible: !strip.available || strip.emptyObservation
 
         tokens: strip.tokens
         role: "bar"
         font.weight: Font.Normal
-        text:
-            strip.available
-            ? "No workspaces reported"
-            : "Workspaces unavailable"
+        text: strip.message
         color: strip.theme.textQuiet
     }
 
