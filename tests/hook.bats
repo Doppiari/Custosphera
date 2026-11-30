@@ -819,3 +819,140 @@ XML
         fi
     done
 }
+
+# --- The refusal record: what the desktop reads about a refused start -------
+
+refusal() {
+    printf '%s\n' "${GPU_HANDOFF_STATE_DIR}/refused"
+}
+
+refusal_temp_files() {
+    find "${GPU_HANDOFF_STATE_DIR}" -mindepth 1 -name 'refused.*' | wc -l
+}
+
+# The record as hyperlabctl reads it: state, domain and reason, one per line.
+read_record() {
+    python3 -I - "${BATS_TEST_DIRNAME}/../tools/hyperlabctl" "$1" <<'PYTHON'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+from hyperlabctl.providers.gpu import read_refusal
+record = read_refusal(sys.argv[2], expected_uid=os.getuid())
+print(record["state"])
+print(record.get("domain"))
+print(record.get("reason"))
+PYTHON
+}
+
+@test "a refused start records its domain and the reason it printed, and keeps the rung" {
+    seed_state 1
+    run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/win11clean-valley.xml"
+    [ "$status" -eq 1 ]
+    cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+    local printed
+    printed="$(grep -F REFUSING <<< "${output}")"
+    [ "${printed}" = "gpu-handoff: REFUSING win11clean-valley (clean/3): GPU held at trust 1; trust only rises through a reboot" ]
+    mapfile -t lines < "$(refusal)"
+    [ "${#lines[@]}" -eq 3 ]
+    [ "${lines[0]}" = "domain win11clean-valley" ]
+    [[ "${lines[1]}" =~ ^at\ [0-9]+$ ]]
+    [ "${lines[2]}" = "reason ${printed}" ]
+    [ "$(stat -c %a "$(refusal)")" = "644" ]
+    [ "$(refusal_temp_files)" -eq 0 ]
+    run read_record "$(refusal)"
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = "recorded" ]
+    [ "${lines[1]}" = "win11clean-valley" ]
+    [ "${lines[2]}" = "${printed}" ]
+}
+
+@test "an allowed start records no refusal and leaves the last one as it was" {
+    run "${HOOK}" win11dirty-disposable prepare < "${TESTDIR}/win11dirty-disposable.xml"
+    [ "$status" -eq 0 ]
+    [ ! -e "$(refusal)" ]
+    run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/win11clean-valley.xml"
+    [ "$status" -eq 1 ]
+    cp "$(refusal)" "${TESTDIR}/record.before"
+    run "${HOOK}" win11lab-test prepare < "${TESTDIR}/win11lab-test.xml"
+    [ "$status" -eq 0 ]
+    [ "$(state)" = "0" ]
+    cmp "${TESTDIR}/record.before" "$(refusal)"
+}
+
+@test "a refusal is never written through a redirected record, and the start is still refused" {
+    seed_state 1
+    : > "${TESTDIR}/victim"
+    ln -s "${TESTDIR}/victim" "$(refusal)"
+    run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/win11clean-valley.xml"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *REFUSING* ]]
+    [[ "$output" == *"could not be recorded"* ]]
+    [ -L "$(refusal)" ]
+    [ ! -s "${TESTDIR}/victim" ]
+    cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+    [ "$(refusal_temp_files)" -eq 0 ]
+}
+
+@test "a refusal record path that is not a regular file is left alone" {
+    seed_state 1
+    mkdir "$(refusal)"
+    run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/win11clean-valley.xml"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"could not be recorded"* ]]
+    [ -d "$(refusal)" ]
+    [ -z "$(ls -A "$(refusal)")" ]
+    cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+}
+
+@test "a redirected state directory receives no refusal record" {
+    mkdir "${TESTDIR}/elsewhere"
+    printf '1\n' > "${TESTDIR}/elsewhere/trust"
+    ln -s "${TESTDIR}/elsewhere" "${GPU_HANDOFF_STATE_DIR}"
+    run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/win11clean-valley.xml"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"redirected"* ]]
+    [ ! -e "${TESTDIR}/elsewhere/refused" ]
+    [ "$(cat "${TESTDIR}/elsewhere/trust")" = "1" ]
+}
+
+# A real short write, as for the rung: the old record stays whole.
+@test "a failed refusal write keeps the previous record whole and leaves no temporary file" {
+    seed_state 1
+    "${HOOK}" win11clean-valley prepare < "${TESTDIR}/win11clean-valley.xml" || :
+    cp "$(refusal)" "${TESTDIR}/record.before"
+    # shellcheck disable=SC2016 # expanded by the inner shell
+    run bash -c 'trap "" XFSZ; ulimit -f 0; exec "$@"' _ \
+        "${HOOK}" arch-dev-vfio prepare < "${TESTDIR}/arch-dev-vfio.xml"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *REFUSING* ]]
+    [[ "$output" == *"could not be recorded"* ]]
+    cmp "${TESTDIR}/record.before" "$(refusal)"
+    cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+    [ "$(refusal_temp_files)" -eq 0 ]
+}
+
+@test "a failed refusal rename keeps the previous record and leaves no temporary file" {
+    seed_state 1
+    "${HOOK}" win11clean-valley prepare < "${TESTDIR}/win11clean-valley.xml" || :
+    cp "$(refusal)" "${TESTDIR}/record.before"
+    fake mv 'exit 1'
+    run_hook_with_fakes arch-dev-vfio prepare
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"could not be recorded"* ]]
+    cmp "${TESTDIR}/record.before" "$(refusal)"
+    cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+    [ "$(refusal_temp_files)" -eq 0 ]
+}
+
+@test "a signal while the refusal is recorded removes its temporary file and still refuses" {
+    seed_state 1
+    REAL_CHMOD="$(command -v chmod)"
+    export REAL_CHMOD
+    # shellcheck disable=SC2016 # expanded by the fake
+    fake chmod 'kill -TERM "${PPID}"; exec "${REAL_CHMOD}" "$@"'
+    run_hook_with_fakes win11clean-valley prepare
+    [ "$status" -eq 1 ]
+    [ ! -e "$(refusal)" ]
+    [ "$(refusal_temp_files)" -eq 0 ]
+    cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+}

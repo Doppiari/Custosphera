@@ -7172,3 +7172,30 @@ the accepted type positions: without it the tree's own `int` signal
 parameters are refused, so the allowance is in use and no wider than the
 types the shell declares. The contract reads source text only; whether
 Qt 6.10.2 parses the shell is checked by CI, which runs that Qt.
+
+## The qemu hook records its ladder refusal
+
+`roles/gpu_handoff/files/qemu` writes `/run/gpu-handoff/refused` when the
+trust ladder refuses a start, and `hyperlabctl` reads it. See
+[the problem note](../problems/watch-event-read-as-heartbeat.md) and
+[the policy](../docs/gpu-handoff-policy.md). Each break is one edit of the
+hook from a saved copy; the check is `bats --filter <test> tests/hook.bats`;
+the copy is restored byte-for-byte and the same check run again. The
+Python side is in `tools/hyperlabctl/MUTATIONS.md` (41-48).
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `hook-no-record` | The refusal branch never calls `record_refusal`. | `not ok 1 a refused start records its domain and the reason it printed, and keeps the rung` | Restored, OK. |
+| `hook-no-chmod` | The record keeps `mktemp`'s mode 0600. | `not ok 1 a refused start records its domain and the reason it printed, and keeps the rung` | Restored, OK. |
+| `hook-follow-symlink` | Drop the symlink and regular-file check on `refused`. | `not ok 1 a refusal is never written through a redirected record, and the start is still refused` | Restored, OK. |
+| `hook-record-into-trust` | The record is renamed over `trust` instead of `refused`. | `not ok 1 a refused start records its domain and the reason it printed, and keeps the rung` | Restored, OK. |
+| `hook-ignore-write-status` | `\|\| :` after the record write. | `not ok 1 a failed refusal write keeps the previous record whole and leaves no temporary file` | Restored, OK. |
+| `hook-in-place-no-rename` | Write and chmod `refused` in place; no temporary file, no rename. | `not ok 1 a failed refusal write keeps the previous record whole and leaves no temporary file` | Restored, OK. |
+| `hook-in-place-write-full` | Write `refused` in place, keep the rename of the empty temporary file. Whole `tests/hook.bats`. | `not ok 59 a refused start records ...`, `not ok 65 a failed refusal rename ...`, `not ok 66 a signal while the refusal is recorded ...` | Restored, OK. |
+
+`hook-in-place-write-full` first ran only against the "failed refusal
+write" test and stayed green: the rename of the empty temporary file had
+already emptied the first record, so the byte copy taken before the failed
+write was empty too. The whole file turns it red, and the honest in-place
+break (`hook-in-place-no-rename`) is red on the atomicity test itself.
+

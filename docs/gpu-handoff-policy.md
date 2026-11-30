@@ -45,6 +45,8 @@ in between.
 /run/gpu-handoff/lock        hook-owned flock(2) lock, mode 0600
 /run/gpu-handoff/trust       the committed level, mode 0644
 /run/gpu-handoff/trust.*     a commit in progress, never read
+/run/gpu-handoff/refused     the last ladder refusal, mode 0644, never read by the hook
+/run/gpu-handoff/refused.*   a refusal record in progress, never read
 ```
 
 For a mapped domain the hook:
@@ -68,6 +70,18 @@ held and acted on right after, so the file is removed in that window too. The
 kernel releases the lock when the hook exits, whether it succeeded, refused,
 was interrupted or was killed. A hook killed with `SIGKILL` may leave a
 `trust.*` file behind; it is never read, and the next reboot clears it.
+
+When step 3 refuses a request above the recorded level, the hook prints its
+reason unchanged and then records it for the desktop, still under the lock:
+`domain <name>`, `at <epoch seconds>` and `reason <the printed line>`,
+written to a `mktemp` file in the same directory, made `0644` and renamed
+over `refused`. A `refused` that is a symlink or not a regular file is left
+alone. The refusal stands whether or not it could be recorded; a failure
+adds one more line to stderr and the previous record stays byte-identical.
+The hook never reads `refused` back, so it cannot influence a decision.
+Every other refusal (configuration, XML preflight, the lock, a redirected
+or corrupt `trust`) is not recorded: `hyperlabctl` then reports no known
+refusal, which is all it knows.
 
 The lock is the hook's own. The managed start's GPU and capacity locks are
 directories under the guest lock root, taken by the playbook around

@@ -4,6 +4,11 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`watch-event-read-as-heartbeat.md`](watch-event-read-as-heartbeat.md):
+  a confirmed domain reboot and a heartbeat timeout gave the same
+  `hyperlabctl watch` line; each line now carries the libvirt event that
+  woke it and the GPU facts that event confirms, and the qemu hook records
+  its ladder refusal.
 - [`looking-glass-sender-capture-harness-invoke-after-free.md`](looking-glass-sender-capture-harness-invoke-after-free.md):
   the capture contract's failure thread could still be inside the PipeWire
   loop that initialization had just destroyed, and crashed; the failure is

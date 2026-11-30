@@ -640,6 +640,15 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       the wave follows focus from a Machine window to the host, every mark
       matching `hyperlabctl` and `virsh domstats`, and a low, steady
       integrated GPU load with the GPU lent; then Predator replay
+- [x] `hyperlabctl watch` says what woke it: `wake`, the libvirt `events`
+      of the same `virsh event` call (started, stopped with libvirt's
+      detail, rebooted, unknown without a domain) and the GPU transaction
+      facts `lent`, `returned` and the qemu hook's recorded ladder refusal,
+      never inferred from two reads (software-verified;
+      `tools/hyperlabctl/tests/test_watch_events.py`, `tests/hook.bats`,
+      [the problem note](../problems/watch-event-read-as-heartbeat.md))
+- [ ] the stream on Nitro: a reboot, a destroy and a refused GPU start each
+      give their line, and a quiet minute gives only heartbeats
 
 ### 8a. Test infrastructure
 

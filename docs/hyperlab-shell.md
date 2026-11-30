@@ -1510,6 +1510,50 @@ overlap. The unresolved marker is absent while each request is pending.
 Software-verified; Nitro acceptance under both
 compositors stays open.
 
+## The status stream: what woke it
+
+The shell's trust source is `hyperlabctl watch --field trust`, one JSON line
+per wake-up. Every line keeps the pill payload of `hyperlabctl waybar` and
+adds three keys, for every field (`summary`, `trust`, `ram`, `gpu`, `vms`):
+
+- `wake`: `start` for the first line, `heartbeat` when `virsh event`
+  timed out with no event, `event` when it returned one.
+- `events`: what that same `virsh event --all` call printed, in order;
+  empty on `start` and `heartbeat`. Each entry is
+  `{"kind", "domain", "event", "detail"}`. `kind` is `started`, `stopped`
+  (shut off, including destroyed: libvirt's detail, such as `Destroyed`
+  or `Shutdown`, stays in `detail`), `rebooted`, `other` or `unknown`.
+  `domain` is the name the libvirt line delimits, as data; it is null for
+  `unknown` and for `other` events whose free text cannot delimit a name.
+  A line that matches no virsh format is `unknown`, with no guessed kind
+  or domain.
+- `gpu_transaction`: `facts`, a list of `lent`
+  (`{"fact", "domain", "devices"}`) and `returned`
+  (`{"fact", "domain", "detail", "drivers"}`), and `refused`.
+  A start lends the GPU only when the read after its event finds that
+  domain holding the passthrough functions; a stop returns it only when
+  the read before its event found that domain holding them, and `drivers`
+  are the host drivers read after it. `refused` is `{"state": "none"}`,
+  `{"state": "recorded", "domain", "at", "reason"}` with the line the qemu
+  hook printed when it refused a start on the trust ladder, or
+  `{"state": "unknown", "message"}` when that record cannot be trusted.
+
+Real lines from `tools/hyperlabctl/tests/test_watch_events.py`, trimmed to
+the added keys:
+
+```json
+{"wake": "event", "events": [{"kind": "rebooted", "domain": "win11clean-valley", "event": "reboot", "detail": null}], "gpu_transaction": {"facts": [], "refused": {"state": "none"}}}
+{"wake": "heartbeat", "events": [], "gpu_transaction": {"facts": [], "refused": {"state": "none"}}}
+```
+
+No fact is inferred from two reads that differ: a heartbeat whose read
+finds a new GPU owner still carries no event and no fact. The stream stays
+blocking: a refused start wakes nothing by itself, and its record is read
+at the next wake-up. Events that occur while a line is being built, between
+two `virsh event` calls, are not reported; the next read still shows their
+effect, without an event. The current QML reads only the pill keys and the
+trust projection; the new keys are there for the seal's lifecycle motion.
+
 ## Security boundaries
 
 These do not change for any visual reason.
