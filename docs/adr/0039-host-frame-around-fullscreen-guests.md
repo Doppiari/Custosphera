@@ -122,8 +122,10 @@ process in `/proc` (same user only) before it answers `unverified-window`:
   `tty-index`), so it draws one surface; the transport runs in that
   terminal's foreground process group with its standard streams on that
   terminal. A background job or a status query with redirected I/O shows
-  nothing in the window, and a terminal server or a second master makes
-  the surface ambiguous. A viewer the terminal started maps its own
+  nothing in the window. A same-session background query with all three
+  streams redirected is excluded, so it cannot veto a proven foreground
+  session; unreadable siblings and ambiguous attribution still refuse.
+  A terminal server or a second master makes the surface ambiguous. A viewer the terminal started maps its own
   surface and is not looked at for the terminal.
 - SSH: the client must hold exactly one established TCP connection. Its
   peer must be the `ansible_host` of exactly one Machine's runtime
@@ -135,16 +137,31 @@ process in `/proc` (same user only) before it answers `unverified-window`:
 - Viewers (`virt-viewer`, `remote-viewer`) are bound by their live display
   connection, never by the Machine they were asked for: the arguments give
   at most a candidate that must agree. The running domains come from
-  libvirt's root-owned PID records (`/run/libvirt/qemu/<name>.pid`); the
+  libvirt's root-owned PID records (`/run/libvirt/qemu/<name>.pid`), and
+  only when no one but root may rename entries anywhere on the record's
+  path: every directory from `/` down is root-owned and not writable by
+  group or others (or sticky). A root-owned record in a directory the QEMU
+  user owns proves nothing, since a compromised QEMU could rename another
+  domain's record into place and rewrite its own arguments to match. The
   process a record names must still be the QEMU started for that domain
   (`-name guest=<name>`), and its SPICE endpoint is the one libvirt passed
-  it. A Unix display is proven by the kernel's socket table (sock_diag, as
-  `ss -x` reads it): the peer of a socket the viewer holds is bound at that
-  domain's SPICE path. A loopback display is proven by the viewer's
-  established connection to that domain's SPICE port whose accepted end is
-  owned by that QEMU's user. A viewer still waiting for its Machine, or
-  whose connection closed while it runs, reads Unknown; so do displays of
-  two Machines in one viewer.
+  it. The viewer's connection is read from the kernel: for a Unix display,
+  the peer of a socket the viewer holds is bound at that domain's SPICE
+  path (sock_diag, as `ss -x` reads it); for a loopback display, the
+  viewer's established connection reaches that domain's SPICE port and its
+  accepted end is owned by that QEMU's user. In both cases the accepted
+  socket itself must be in that QEMU's descriptor table: a path, a port or
+  the shared QEMU user cannot tell the domain from a replacement server.
+  Descriptors that cannot be read refuse. A viewer still waiting for its
+  Machine, or whose connection closed while it runs, reads Unknown; so do
+  displays of two Machines in one viewer.
+- With libvirt's own layout this evidence is not available to the
+  operator: `/run/libvirt/qemu` belongs to the QEMU user and every QEMU's
+  descriptors belong to it too (checked on the development host on
+  2026-11-30). An unregistered viewer and an unregistered Looking Glass
+  client therefore read Unknown (`domain-record-unsafe`) on such a host;
+  the registered `hyperlabctl open` path is unchanged and keeps colouring
+  them. No permission or privilege is changed to make detection work.
 - Looking Glass: the client holds the shared-memory device, and exactly one
   running domain was started with that device as its memory backend
   (`mem-path` in its QEMU arguments, from the same records). The QEMU's own

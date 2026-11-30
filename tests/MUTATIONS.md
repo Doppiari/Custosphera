@@ -7274,3 +7274,28 @@ check rather than through a granted identity: the last key read is
 `clean`, and the session's peer lies outside the clean subnet.
 `window-process-skipped` turns red on the first fixture whose window
 process is a viewer: skipping it hides that the window is a transport.
+
+### Protected domain records and connected server processes
+
+Each break is in `tools/surface_provenance.py`; run
+`python tests/surface_provenance_contract.py`. Copies were restored byte
+for byte after each break. Every mutation exited 1 and each restored run
+exited 0.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `server-inode-ignored` | Accept an endpoint without finding its accepted socket inode in the domain process's fd table. | `same-UID replacement TCP server gained an identity` |
+| `unix-server-inode-ignored` | Bypass that inode check only for Unix peers. | `same-path replacement Unix server gained an identity` |
+| `record-directories-unchecked` | Read domain records without requiring protected directory descriptors throughout their path. | `renamed record with rewritten argv gained an identity` |
+| `record-directory-owner-unchecked` | Check directory write bits but omit owner checks. | `QEMU-owned record directory gained an identity` |
+| `writable-directory-accepted` | Accept a group- or other-writable directory on a record's path even when it is not sticky. | `renamed record with rewritten argv gained an identity` |
+| `background-query-veto` | Disable exclusion of a same-session background query with all streams redirected. | `foreground SSH beside a redirected background query did not read services` |
+
+After these checks were added, `record-name-unchecked` (previous table)
+stayed green once more: the decoy QEMU named by the record did not hold
+the viewer's accepted socket, so the socket check refused it alone. The
+decoy now holds that socket as well, and the break turns red again with
+`a record naming the QEMU of another domain gained an identity`. The
+fixtures keep their records below the sticky `/tmp`, in a private
+directory, which is the case `writable-directory-accepted` leaves apart
+from a plainly writable ancestor.

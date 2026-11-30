@@ -865,8 +865,10 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [x] a window nobody registered never reads HOST: a plain terminal,
       virt-manager, spicy or an unknown app id is an unverified window with
       no identity, wallpaper or trust keyboard colour, `Unknown` in the bar and the
-      warning ring when fullscreen; only the empty desktop is HOST
-      (ADR 0039 amendment; `tests/surface_provenance_contract.py`,
+      warning ring when fullscreen, unless the host proves it reaches a
+      Machine (then that Machine's network, ADR 0039 amendment of
+      2026-11-30); only the empty desktop is HOST
+      (ADR 0039 amendments; `tests/surface_provenance_contract.py`,
       `tests/host_quickshell_runtime_contract.py`, software-verified)
 - [ ] the unverified plain terminal beside managed Looking Glass and
       managed SSH, and group 12's warning ring around it, accepted on Nitro

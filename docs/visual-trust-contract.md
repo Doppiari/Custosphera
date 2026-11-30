@@ -119,7 +119,14 @@ SSH client's established peer against the Machine's runtime inventory
 address, subnet and bridge neighbour; the display endpoint libvirt gave
 the running domain, for a viewer that is connected to it; the domain
 started with the shared-memory device, for Looking Glass). A viewer that
-is waiting or detached, and `virsh console`, read `Unknown`.
+is waiting or detached, and `virsh console`, read `Unknown`. A shared QEMU
+user, a socket path or a port cannot establish a domain: display proof
+needs the accepted socket in that domain's QEMU descriptor table and a
+libvirt PID record on a path only root may rename entries in. Where libvirt
+keeps its records in a directory the QEMU user owns, as it does today, an
+unregistered viewer or Looking Glass client therefore reads `Unknown`;
+registered transports are unchanged. A background query with all its
+streams redirected does not hide a proven foreground SSH session.
 Two sessions to Machines on different networks read the least trusted of
 them, in the order clean, dev, services, dirty, lab. Anything unproven (an
 unmatched or ambiguous destination, a proxy, a multiplexer client, a

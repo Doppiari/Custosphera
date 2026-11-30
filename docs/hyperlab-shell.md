@@ -1147,7 +1147,15 @@ an alias works), a `virt-viewer` or `remote-viewer` while it is connected
 to a running Machine's SPICE display (the socket peer or loopback port
 libvirt gave that domain's QEMU, never the Machine named in its
 arguments), and a Looking Glass client holding the device that exactly one
-running domain was started with. A viewer still waiting, or detached, reads
+running domain was started with. Both need evidence no QEMU can forge: a
+libvirt PID record on a path only root may rename entries in, and, for a
+viewer, the accepted display socket in that domain's own QEMU descriptor
+table. With libvirt's layout (`/run/libvirt/qemu` owned by the QEMU user,
+QEMU descriptors unreadable by the operator) neither is available, so on
+such a host an unregistered viewer or Looking Glass client reads `Unknown`
+today and only the registered `hyperlabctl open` path colours them. A
+background SSH query with all its streams redirected is left out, so it
+does not hide the foreground session. A viewer still waiting, or detached, reads
 `Unknown`. An unregistered `virsh console` also reads `Unknown`: its stream
 travels inside the libvirt daemon's socket, which says nothing the host
 can read about the domain. A proven transport answers

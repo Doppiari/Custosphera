@@ -562,9 +562,14 @@ class ProcTree:
             argv += ["-object", "{'qom-type':'memory-backend-file','id':'looking-glass',"
                      f"'mem-path':'{device}','size':67108864,'share':true}}"]
         directory = self.proc / str(pid)
+        held = list((directory / "fd").iterdir()) if (directory / "fd").exists() else []
+        held = [(entry.name, os.readlink(entry)) for entry in held]
         if directory.exists():
             self.remove(pid)
         directory.mkdir()
+        (directory / "fd").mkdir()
+        for number, target in held:
+            (directory / "fd" / number).symlink_to(target)
         (directory / "stat").write_text(
             f"{pid} (qemu-system-x86) S 1 {pid} {pid} 0 -1 " + " ".join(["0"] * 13)
             + " 4242 0 0\n", encoding="utf-8")
@@ -581,7 +586,16 @@ class ProcTree:
         fd = self.proc / str(pid) / "fd"
         number = max(int(entry.name) for entry in fd.iterdir()) + 1
         (fd / str(number)).symlink_to(f"socket:[{client}]")
+        self.hold_server(server, "unix", path)
         return server
+
+    def hold_server(self, inode: int, kind: str, value: str) -> None:
+        for record in self.resolver.DOMAIN_PIDS.glob("*.pid"):
+            directory = self.proc / record.read_text().strip()
+            argv = (directory / "cmdline").read_bytes()
+            endpoint = f"addr={value}," if kind == "unix" else f"port={value},"
+            if endpoint.encode() in argv:
+                (directory / "fd" / str(inode)).symlink_to(f"socket:[{inode}]")
 
     def connect_tcp(self, pid: int, port: int, owner: int = OWN_UID + 7) -> str:
         """An established loopback connection of `pid` to `port`, accepted by `owner`."""
@@ -599,6 +613,7 @@ class ProcTree:
         rows += (f"  81: {loopback}:{port:04X} {loopback}:{local:04X} 01 00000000:00000000 "
                  f"00:00000000 00000000  {owner} 0 {server} 1 0 20 4 30 10 -1\n")
         table.write_text(rows, encoding="utf-8")
+        self.hold_server(server, "tcp", str(port))
         return str(number)
 
     def remove(self, pid: int) -> None:
@@ -726,6 +741,14 @@ def check_detected_terminals(resolver) -> None:
             (tree.proc / "117/fd" / number).symlink_to("/dev/null")
         require_refused(tree.resolve(115), "unattributable-session",
                         "a background inventory ssh")
+
+        tree.ssh(118, 116, 116, "srv-tz-01")
+        require_detected(tree.resolve(115), "services", "srv-tz-01", "ssh",
+                         "foreground SSH beside a redirected background query")
+        (tree.proc / "117/exe").unlink()
+        require_refused(tree.resolve(115), "descendant-not-inspectable",
+                        "unreadable background query beside foreground SSH")
+        tree.remove(117)
 
         # The window process itself cannot be read.
         (tree.proc / "100/exe").unlink()
@@ -935,6 +958,8 @@ def disconnect(tree: ProcTree, pid: int) -> None:
 
 def check_display_connections(resolver) -> None:
     """A viewer is bound by its live display connection, never by its argv."""
+    # The records live below the sticky /tmp, in a private directory: a
+    # chain nobody else may rename entries in.
     with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-display-") as name:
         tree = ProcTree(Path(name), resolver)
         socket_path = str(tree.spice / "arch-dev-vfio.sock")
@@ -974,7 +999,10 @@ def check_display_connections(resolver) -> None:
                          "spice-console", "virt-viewer srv-tz-01")
         # A QEMU started for lab-01 on the very port the viewer reaches,
         # named by srv-tz-01's record (lab-01 has no record of its own).
+        # It holds the accepted socket too: only its name tells it apart.
         tree.domain("lab-01", 404, spice=("tcp", "5901"))
+        for entry in (tree.proc / "401/fd").iterdir():
+            (tree.proc / "404/fd" / entry.name).symlink_to(os.readlink(entry))
         (resolver.DOMAIN_PIDS / "lab-01.pid").unlink()
         tree.domain("srv-tz-01", 401, spice=("tcp", "5901"), record=404)
         unknown(410, "virt-viewer", "display-connection-unproven",
@@ -987,6 +1015,48 @@ def check_display_connections(resolver) -> None:
         record.chmod(0o666)
         unknown(410, "virt-viewer", "domain-record-unsafe", "a record anyone may rewrite")
         record.chmod(0o644)
+        # Renaming a root-owned record and rewriting argv can agree on every
+        # field while the directory permits an unrelated QEMU to replace it.
+        tree.domain("lab-01", 404, spice=("tcp", "5901"))
+        forged = tree.proc / "404/cmdline"
+        forged.write_bytes(forged.read_bytes().replace(b"guest=lab-01,", b"guest=srv-tz-01,"))
+        for entry in (tree.proc / "401/fd").iterdir():
+            (tree.proc / "404/fd" / entry.name).symlink_to(os.readlink(entry))
+        (resolver.DOMAIN_PIDS / "lab-01.pid").replace(record)
+        resolver.DOMAIN_PIDS.chmod(0o777)
+        unknown(410, "virt-viewer", "domain-record-unsafe", "renamed record with rewritten argv")
+        resolver.DOMAIN_PIDS.chmod(0o755)
+        original_fstat = os.fstat
+        directory_info = resolver.DOMAIN_PIDS.stat()
+
+        def qemu_owned_directory(fd: int) -> os.stat_result:
+            info = original_fstat(fd)
+            if os.path.samestat(info, directory_info):
+                fields = list(info)
+                fields[4] = OWN_UID + 7
+                return os.stat_result(fields)
+            return info
+
+        os.fstat = qemu_owned_directory
+        try:
+            unknown(410, "virt-viewer", "domain-record-unsafe", "QEMU-owned record directory")
+        finally:
+            os.fstat = original_fstat
+        tree.remove(404)
+        tree.domain("srv-tz-01", 401, spice=("tcp", "5901"))
+        # A writable ancestor is just as unsafe as the record directory.
+        tree.temp.chmod(0o777)
+        unknown(410, "virt-viewer", "domain-record-unsafe", "replaceable record directory ancestor")
+        tree.temp.chmod(0o700)
+        # Same UID and port, but the accepted socket is held elsewhere.
+        server_fds = tree.proc / "401/fd"
+        saved_fds = [(entry, os.readlink(entry)) for entry in server_fds.iterdir()]
+        for entry, _ in saved_fds:
+            entry.unlink()
+        unknown(410, "virt-viewer", "display-connection-unproven", "same-UID replacement TCP server")
+        for entry, target in saved_fds:
+            entry.symlink_to(target)
+
         # The argv candidate must agree with the display it is attached to.
         tree.process(413, 1, "virt-viewer", argv=("virt-viewer", "lab-01"))
         tree.connect_tcp(413, 5901)
@@ -1002,6 +1072,19 @@ def check_display_connections(resolver) -> None:
         tree.connect_unix(420, socket_path)
         require_detected(tree.resolve(420, "remote-viewer"), "dev", "arch-dev-vfio",
                          "spice-console", "remote-viewer attached to arch-dev-vfio")
+        server_fds = tree.proc / "402/fd"
+        saved_fds = [(entry, os.readlink(entry)) for entry in server_fds.iterdir()]
+        tree.process(429, 1, "bash", uid=OWN_UID + 7)
+        for entry, target in saved_fds:
+            entry.unlink()
+            (tree.proc / "429/fd" / entry.name).symlink_to(target)
+        unknown(420, "remote-viewer", "display-connection-unproven", "same-path replacement Unix server")
+        server_fds.rmdir()
+        unknown(420, "remote-viewer", "descriptors-unreadable", "unreadable display server descriptors")
+        server_fds.mkdir()
+        for entry, target in saved_fds:
+            entry.symlink_to(target)
+        tree.remove(429)
         stopped = resolver.DOMAIN_PIDS / "arch-dev-vfio.pid"
         kept = stopped.read_bytes()
         stopped.unlink()

@@ -197,18 +197,31 @@ class PolicyLoader(yaml.SafeLoader):
         return result
 
 
-def policy_bytes(path: Path, *, owner: int | None = None, private: bool = False) -> bytes:
+def policy_bytes(path: Path, *, owner: int | None = None, private: bool = False,
+                 protected_directories: bool = False) -> bytes:
     """The bytes of one policy file, checked on the descriptor they come from.
 
     No path component may be a link, the file must be a regular file with
     one link (owned by `owner`, writable by nobody else, when given), and
-    it must still be the same file once read.
+    it must still be the same file once read. Domain records additionally
+    require protected directory ownership and modes throughout the path.
     """
     path = path.absolute()
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     directory = os.open("/", directory_flags)
     try:
-        for component in path.parent.parts[1:]:
+        for component in (*path.parent.parts[1:], None):
+            if protected_directories:
+                # Only a trusted owner may rename entries here. A directory
+                # others may write is safe only when sticky: then they cannot
+                # rename an entry they do not own, and the next entry's owner
+                # is checked in its turn.
+                info = os.fstat(directory)
+                require(info.st_uid in (0, SYSTEM_OWNER)
+                        and (not info.st_mode & 0o022 or info.st_mode & stat.S_ISVTX),
+                        "unsafe policy directory")
+            if component is None:
+                break
             child = os.open(component, directory_flags, dir_fd=directory)
             os.close(directory)
             directory = child
@@ -974,13 +987,13 @@ MEM_PATH = re.compile(r"""["']mem-path["']\s*:\s*["']([^"']+)["']""")
 def domain_pid_record(name: str) -> int | None:
     """The PID libvirt recorded for a running system domain; None if stopped.
 
-    Only a root-owned, single-link regular file read without following a
-    link counts: the directory belongs to the QEMU identity, so a file it
-    could write or rename into place is refused by its owner.
+    The file and every directory above it must be protected from QEMU.
+    Root ownership of the file alone does not prevent a directory owner
+    from renaming another domain's record into its place.
     """
     path = DOMAIN_PIDS / f"{name}.pid"
     try:
-        raw = policy_bytes(path, owner=SYSTEM_OWNER)
+        raw = policy_bytes(path, owner=SYSTEM_OWNER, protected_directories=True)
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:
@@ -1048,8 +1061,9 @@ def foreign_display_endpoints(
     Unix: the bound path of the peer of each connected socket the client
     holds, from the kernel's socket table. TCP: the loopback port at the
     far end of each established connection, when the kernel also holds the
-    accepted end owned by another user. A viewer still waiting for its
-    Machine, or whose connection has closed, has none.
+    accepted end owned by another user. Both carry the accepted socket's
+    inode so display_domain can check which process holds it. A viewer
+    still waiting or whose connection has closed has no endpoints.
     """
     inodes = {
         int(target[len("socket:["):-1])
@@ -1066,7 +1080,7 @@ def foreign_display_endpoints(
             continue
         server = unix.get(entry.peer)
         if server is not None and server.name and server.name.startswith("/"):
-            endpoints.add(("unix", server.name))
+            endpoints.add(("unix", f"{entry.peer}:{server.name}"))
 
     connections = tcp_connections(context.proc_root, pid)
     for local, remote, _, inode in connections:
@@ -1076,7 +1090,7 @@ def foreign_display_endpoints(
                 if row[0] == remote and row[1] == local and row[2] != os.getuid()
             ]
             if len(accepted) == 1:
-                endpoints.add(("tcp-owner", f"{remote[1]}:{accepted[0][2]}"))
+                endpoints.add(("tcp-owner", f"{remote[1]}:{accepted[0][2]}:{accepted[0][3]}"))
             else:
                 endpoints.add(("tcp-unowned", str(remote[1])))
 
@@ -1452,8 +1466,10 @@ def display_domain(
     owners: set[str] = set()
 
     for kind, value in sorted(endpoints):
-        if kind == "unix" and not Path(value).is_relative_to(root):
-            continue
+        if kind == "unix":
+            server_inode, endpoint = value.split(":", 1)
+            if not Path(endpoint).is_relative_to(root):
+                continue
         if kind == "tcp-unowned":
             raise TransportRefused("display-connection-unproven")
         matches = []
@@ -1461,11 +1477,18 @@ def display_domain(
             running = context.running(name)
             if running is None:
                 continue
-            if kind == "unix" and ("unix", value) in running.displays:
-                matches.append(name)
-            if kind == "tcp-owner":
-                port, owner = value.split(":")
-                if ("tcp", port) in running.displays and int(owner) == running.uid:
+            if kind == "unix":
+                endpoint_matches = ("unix", endpoint) in running.displays
+            elif kind == "tcp-owner":
+                port, owner, server_inode = value.split(":")
+                endpoint_matches = ("tcp", port) in running.displays and int(owner) == running.uid
+            else:
+                continue
+            if endpoint_matches:
+                # The peer's path or UID can be shared or replaced. Only the
+                # domain process holding this accepted socket binds it.
+                held = socket_inodes(context.proc_root, running.pid)
+                if f"socket:[{server_inode}]" in held:
                     matches.append(name)
         if len(matches) != 1:
             raise TransportRefused("display-connection-unproven")
@@ -1701,6 +1724,16 @@ def detect_transport(
         # terminal's foreground group with its standard streams on it; a
         # background job or a query with redirected I/O shows nothing there.
         if (
+            row.session == sessions[0]
+            and row.tty == leader.tty
+            and row.group > 0
+            and row.foreground == leader.foreground
+            and row.foreground > 0
+            and row.group != row.foreground
+            and all(number in streams and streams[number] != terminal for number in ("0", "1", "2"))
+        ):
+            continue
+        if (
             row.session != sessions[0]
             or row.tty != leader.tty
             or row.group <= 0
@@ -1716,6 +1749,8 @@ def detect_transport(
             # passively says which domain, or whether it is attached.
             raise TransportRefused("console-attachment-unproven")
 
+    if not found:
+        raise TransportRefused("unattributable-session")
     return found
 
 

@@ -30,10 +30,19 @@ A viewer is bound only by its live connection: the kernel's Unix socket
 table names the server path of the socket's peer, or the viewer's loopback
 TCP connection has an accepted end owned by the QEMU user; that endpoint
 must be the one libvirt passed the QEMU whose PID its root-owned record
-names, for that domain. Looking Glass takes the one running domain started
+names, for that domain. The exact accepted socket inode must be held by
+that process: another process can replace a socket pathname, including
+under the same shared UID. Every directory above the root-owned record
+must also be root-owned and not group/other writable (or sticky), because
+directory ownership permits renaming even files owned by root. Unreadable
+server fds or QEMU-owned record directories therefore keep detected
+viewers and Looking Glass Unknown, which is the case with libvirt's own
+layout today; the registered path remains available. Looking Glass takes the one running domain started
 with the device, and its SPICE connection must agree. A terminal transport
 must run in the foreground group of the one pseudo-terminal the Foot holds,
-with its standard streams on it. Every process of the window must be
+with its standard streams on it. A same-session background query with all
+streams redirected is excluded, so it does not suppress a proven
+foreground SSH session. Every process of the window must be
 readable, YAML keys may not repeat, and policy files are read and checked
 through one descriptor without following links. `virsh console` reads
 Unknown: nothing readable without privilege names the domain it attaches.
@@ -49,3 +58,11 @@ master, and reads a duplicated key, a redirected network file and an
 inventory replaced between check and read. `check_kernel_socket_table`
 reads the live kernel's socket table. The catalogue in `tests/MUTATIONS.md`
 records each break turning one of these red.
+
+The replacement-server regressions leave the domain record, command line,
+path or port and UID unchanged, moving only the accepted socket away from
+the domain process. The record-replacement regression renames an existing
+root-owned record and rewrites the process arguments to match, with both
+writable and QEMU-owned record directories. A terminal regression puts a
+proven foreground SSH session beside a redirected background query and
+then makes that query unreadable to confirm that refusal still applies.
