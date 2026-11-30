@@ -217,6 +217,15 @@ ACTIONS = [
         "requires": "playbooks/vm-create.yml",
     },
     {
+        "id": "machine.verify-existing",
+        "label": "Verify provisioning",
+        "command": ["/usr/local/bin/hyperlabctl", "machine", "verify-existing", "{domain}"],
+        "privileged": True,
+        "destructive": False,
+        "target": "spec",
+        "requires": "playbooks/vm-validate.yml",
+    },
+    {
         "id": "machine.provision",
         "label": "Provision a created and projected Machine",
         # The provisioner takes the Machine alone and derives its projection

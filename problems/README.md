@@ -22,6 +22,10 @@ proof.
   a provisioning cut off half way left nothing behind, so the Machine looked
   ready; every run now keeps a receipt and a log, a Machine reads incomplete
   or unknown until a run finishes, and the last step proves sudo and capture.
+- [`legacy-machine-provisioning-unknown.md`](legacy-machine-provisioning-unknown.md):
+  every Machine older than receipts read "Provisioning unknown" for good and
+  its card printed a command with the home path; an existing Machine can now
+  be verified by read-only checks, and the card shows one line, no command.
 - [`hyprland-watch-heartbeat-postponed-by-ignored-events.md`](hyprland-watch-heartbeat-postponed-by-ignored-events.md):
   title changes and other ignored Hyprland events restarted the watchers'
   heartbeat, so a busy session read "Workspaces unavailable"; the heartbeat
@@ -536,6 +540,10 @@ proof.
 - [`shell-refresh-refused-on-first-incomplete-stop.md`](shell-refresh-refused-on-first-incomplete-stop.md):
   the installed shell refresh failed the host apply on one incomplete
   SIGSTOP sample; it now resumes the shell and retries for ten seconds.
+- [`shell-refresh-refusal-hidden-by-changed-when.md`](shell-refresh-refusal-hidden-by-changed-when.md):
+  open Machine connections correctly blocked the shell refresh, but the
+  task's `changed_when` turned the refusal into a `from_json` error; it now
+  fails on the exit status and names each busy child.
 
 - [`sfere-orbit-clearance.md`](sfere-orbit-clearance.md):
   tangential spacing left adjacent tilted orbits too close in a small window;
@@ -589,5 +597,9 @@ proof.
 - [`rhi-render-offscreen-was-software.md`](rhi-render-offscreen-was-software.md):
   an offscreen OpenGL request silently rendered with the software backend; the
   sphere contract uses a private Xvfb and claims a shader render only on OpenGL.
+- [`qml-identifier-reserved-by-older-qt.md`](qml-identifier-reserved-by-older-qt.md):
+  a navigation route answer named a local `transient`, which CI's Qt 6.10.2
+  reserves and Arch's Qt 6.11.2 accepts; every QML file is now checked for
+  the words the older parser reserves.
 
 Author: [importriri](https://github.com/importriri).

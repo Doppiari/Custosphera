@@ -4641,6 +4641,40 @@ complete stop`.
 | V69 | Catch `RuntimeError` instead of `IncompleteStop` in `replace_shell` | replacement | `stopped threads must be checked once per pause without polling` |
 | V70 | Set `STOP_RETRY_SECONDS = 1` | replacement | `incomplete stop retry was not bounded by its ten-second deadline` |
 
+### Refusals fail on their exit status and name the busy children
+
+The host apply at `ddb4bd9` was refused for open Machine connections, but
+`changed_when` parsed the refusal's empty stdout and Ansible reported a
+`from_json` error with `changed: true`. Each refresh task now requires
+`rc == 0` before it reads the answer. `describe_children` names busy
+children by PID and sanitized, bounded kernel command name in both
+refusals. The `ansible` stage runs the injected refresh failure with the
+`ansible.posix.json` callback and checks the failed result's fields; the
+`state` stage checks named, sanitized and unreadable children; the
+`inert` stage checks the named paused refusal of a real child.
+
+Replay with the stages above. `ansible` is `deployment_contract()` then
+`ansible_contract(tasks, reconcilers, directory)`; `playbook` is
+`python tests/playbook_topology_contract.py`. Copy every mutated file
+before each case, restore its saved bytes and rerun the same stage. Each
+case was red with the stated result and green after restoration; none
+survived. V74 restores all three tasks to the former expression and
+replaces the contract's expected expression with that former string, so
+only the behavioural Ansible check can fail; its red result is the host's
+failed result. Before the fix, the `deployment`, `ansible`, `state` and
+`inert` stages were red with the V71, V74, V75 and V78 results.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V71 | Restore `(…stdout \| from_json).changed` in the role's shell task | deployment | `only an actual refresh may report changed` |
+| V72 | Restore it in the final `v1-host.yml` task | playbook | `ImportRefused: v1-host.yml: play carries ['tasks']` |
+| V73 | Restore it in the `host_desktop_sway` GTK task | deployment | `only an actual refresh may report changed` |
+| V74 | Restore it in all three tasks, with the former string expected | ansible | `a refused refresh failed on its changed_when instead of its own refusal` (`changed: true`, `changed_when_result` the `from_json` error) |
+| V75 | Return `str(pids)` from `describe_children` | state | `busy shell children are not named in the refusal` |
+| V76 | Keep every command-name character | state | `busy child names are not sanitized, bounded and marked unreadable` |
+| V77 | Drop the `[:NAME_LIMIT]` bound | state | `busy child names are not sanitized, bounded and marked unreadable` |
+| V78 | Put bare `{busy}` in the paused refusal | inert | `busy-child fixture refused before its paused cgroup inspection` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from
@@ -6839,7 +6873,7 @@ Restore the saved file and run the same check again.
 | Tile colour | Use a hexadecimal colour on a Machine label. | The colour-literal check rejects the tile. |
 | Footer | Clear the visible footer. | The tile loses the lifecycle or GPU wording. |
 | External allocation | Drop the external domain's observed vCPU count. | Its read-only card disagrees with the raw inventory. |
-| Unread attachment | Treat absence from the confirmed set as proof of emptiness. | An unreadable attachment produces an empty outline. |
+| Unread attachment | Treat absence from the confirmed set as proof of emptiness. | An unreadable attachment produces a false **no machines** caption. |
 | Stale light | Accept stale Machine data for computing sphere state. | A stale running Machine lights the band. |
 | Constant GPU level | Replace the reported numeric level with 3. | The labelled level differs from the network source. |
 | Band not installed | Remove NetworkBand.qml from the installed surface list. | The shared shell installation contract rejects the manifest. |
@@ -6870,6 +6904,32 @@ The same showcase contract exercises poll replies and the compact layout.
 | Hide the compact external allocation line. | Explicit or automatic list mode loses visible memory, vCPU or network. |
 | Replace the network observation on identical replies. | The unchanged poll emits a replacement notification. |
 | Clear and repopulate the network delegates on a changed reply. | Dev loses keyboard focus between an arrow and Enter. |
+
+The projected-Machine fixture exercises the CLI JSON and the visible tile
+in the same showcase contract.
+
+| Break | Expected failure |
+| --- | --- |
+| Set `networks` to null for a not-created Machine. | Dev loses its fifth member and the unoccupied cards lose their exact totals. |
+| Replace the declared source marker with an observed source. | The JSON contract rejects the source and the tile loses its declared network label. |
+| Populate unknown runtime attachments from the registry profile. | The unavailable and unresolved drift fixtures require unknown networks. |
+| Gate the outline on a complete, empty inventory. | A current card with unresolved interfaces loses its network outline. |
+| Show the missing-receipt warning on the not-created tile. | The tile shows **Provisioning unknown** beside its known state. |
+| Hide the reviewed creation command in Details, or put it on the tile. | The projected Machine loses its command in Details, or the visible or accessible tile text exposes the command. |
+| Use the observed network label for a declaration. | The tile no longer labels the network as declared. |
+| Include declared networks in Sfere's attachment predicate. | Sfere must draw four Dev rings and list `nd` outside. |
+| Treat a missing generated spec as matching, or hide the project command. | The unprojected Machine must show its project command first. |
+| Fall through to the provisioning command on a conflicting or unreadable spec. | An invalid projection must refuse creation guidance. |
+| Narrow each fact column to four pixels. | The declared heading exceeds its column. |
+| Let the spec loader propagate TypeError or ValueError. | A sequence key or an invalid date aborts the mixed inventory. |
+| Limit generated-spec errors to TypeError, ValueError and YAML errors. | An invalid explicitly tagged timestamp aborts inventory before the healthy tile renders. |
+| Remove O_NONBLOCK from the lock open. | Inventory exceeds the five-second deadline on a FIFO with no writer. |
+| Drop the lock mode check. | An unlocked mode-0644 file exposes the creation command. |
+| Drop only the lock owner check. | An idle mode-0600 lock reporting a foreign UID exposes the creation command for `nd`. |
+| Skip the provisioning directory check. | A symlink or mode-0755 directory with a missing lock exposes the creation command. |
+| Use the receipt resume command to create an absent domain. | A finished receipt hides the action and a failed second step skips domain creation. |
+| Offer the creation command during active provisioning. | Details offer a competing command. |
+| Zero the outline width only for incomplete inventory. | An unresolved attachment loses its coloured stroke. |
 
 ## The Hyprland watch heartbeat counts from the last snapshot
 
@@ -6937,11 +6997,64 @@ again.
 | `dead-run-resume-refused` | The read under the lock calls `resumable(provisioning, steps, first)` without `locked=True`. | `the offered command did not resume a dead run: refused: only a failed or interrupted provisioning can be resumed ...` | Exit 0, contract OK. |
 | `lock-reread-removed` | Delete the second `machine_record` and `resumable` under the lock. | `a run that finished before the lock was taken was resumed: 0 [['-i', 'inventory.ini', ..., 'playbooks/guest-close-access.yml']]` | Exit 0, contract OK. |
 | `lock-no-retry` | `LOCK_WAIT = 0.0`: the first contention refuses. | `a reader's probe of the lock refused a run: refused: another provisioning of dev-l is running` | Exit 0, contract OK. |
-| `resume-hint-unquoted` | `resume_hint` prints `cd {repo}` without `shlex.quote`. | `the terminal's resume command differs from the card's: "cd '/tmp/.../check out; $(x)/repo' && ..."` | Exit 0, contract OK. |
+| `resume-hint-unquoted` | `resume_hint` prints `cd {repo}` without `shlex.quote`. | `wrong terminal resume hint: '... cd /tmp/.../check out; $(x)/repo && privatestack-machine-provision srv-q --from 2'` (replayed 2026-11-29; the card no longer shows this command) | Exit 0, contract OK. |
 
 Each break turned its check red with the diagnostic shown (abridged where it
 prints a whole receipt); restoring the saved file byte-for-byte made the
 whole contract pass again.
+
+## An existing Machine is verified read-only, and the card shows no command
+
+`check_existing` in `tests/host_machine_provision_contract.py` runs the real
+`hyperlabctl machine verify-existing` in-process on receiptless workstation
+and server records, with `subprocess.run` answering only the reviewed
+read-only commands (any other command fails the contract), and reads the
+receipt with `provisioning_status`. `check_card` renders the Machines card
+offscreen; `tests/host_operation_qml_contract.py`,
+`tests/host_operation_lifecycle_contract.py`,
+`tests/host_machine_actions_bridge_contract.py` and the
+`machine-verification` scenario of `tests/host_quickshell_runtime_contract.py`
+cover the operation, the runner, the bridge and the pane. See
+[the problem note](../problems/legacy-machine-provisioning-unknown.md) and
+[ADR 0073](../docs/adr/0073-existing-machine-verification.md).
+
+Replay one at a time from a saved copy of the named file, run the named
+check, restore the copy byte-for-byte and run it again.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `server-password-bearing` | Accept P as a server password exception. | `sudo: unexpected exit 0` | Restored, OK. |
+| `server-status-unreadable` | Return success when passwd cannot confirm account status. | `sudo-unreadable: unexpected exit 0` | Restored, OK. |
+| `legacy-duplex-receipt` | Remove the validator's strict-mode assertion. | `domain-duplex: unexpected exit 0` | Restored, OK. |
+| `connection-as-capture` | Drop capture evidence from the provisioning predicate. | `capture-connecting: unexpected exit 0` | Restored, OK. |
+| `unchecked-ssh-options` | Accept resolved SSH arguments that differ from the published pin settings. | `connected before verifying the resolved SSH settings` | Restored, OK. |
+| `failed-as-verified` | `check_existing_provisioning` in `machine_provision.py` writes `"verified"` whatever the checks said. | `sudo: wrong failed check: {'status': 'unknown', 'receipt': 'unreadable', ...}` (the reader refuses a verified receipt with a failed step) | Exit 0, contract OK. |
+| `verified-as-finished` | The same line writes `"finished"` for an all-green verification. | `: unexpected exit 1` | Exit 0, contract OK. |
+| `ignore-open-sudo` | `_verify_existing` in `commands/machine.py` ignores the sudo verdict. | `sudo: unexpected exit 0` | Exit 0, contract OK. |
+| `ignore-stuck-capture` | The capture check accepts any health report. | `capture: unexpected exit 0` | Exit 0, contract OK. |
+| `capture-restart` | The capture check restarts the sender before reading its health. | `restarted capture` | Exit 0, contract OK. |
+| `skip-domain-validation` | The domain check ignores the `vm-validate.yml` exit status. | `domain: unexpected exit 0` | Exit 0, contract OK. |
+| `ignore-open-agent` | The `guest-exec` refusal is not checked. | `agent: unexpected exit 0` | Exit 0, contract OK. |
+| `agent-transport-disabled` | Accept any failure containing "disabled" in place of the guest-exec refusal. | `agent-transport: unexpected exit 0` | Exit 0, contract OK. |
+| `agent-exec-only` | Check only that `guest-exec` is disabled, accepting an enabled `guest-file-write`. | `guest-exec reached an agent outside the close-access allow-list` | Exit 0, contract OK. |
+| `agent-subset` | Accept a subset of the role defaults' enabled calls. | A reply missing `guest-sync-delimited` was read as a closed agent. | Exit 0, contract OK. |
+| `agent-duplicate` | Overwrite duplicate names when parsing the reply. | A reply with two enabled `guest-sync-delimited` entries was read as a closed agent. | Exit 0, contract OK. |
+| `record-recheck-removed` | Write the receipt without checking the record digest a second time. | `verification published a receipt after the record changed` | Exit 0, contract OK. |
+| `domain-exit-hidden` | Remove the validation exit code from the receipt reason. | `domain validation hid the playbook exit` | Exit 0, contract OK. |
+| `absolute-terminal-hint` | Prepend the absolute checkout to the terminal retry hint. | `wrong terminal resume hint` | Exit 0, contract OK. |
+| `agent-gate-removed` | `guest-exec` is tried without first reading `guest-info`. | `guest-exec reached an agent that lists it enabled` | Exit 0, contract OK. |
+| `enabled-falsy-accepted` | `agent_matches_close_access` reads `enabled` as `bool(...)`, so `0` or a missing value counts as disabled. | The first falsy fixture, `{"name": "guest-file-write", "enabled": 0}` after the allow-list and a disabled `guest-exec`, `was read as a closed agent`. | Exit 0, contract OK. |
+| `allow-list-drift` | Add `guest-file-write` to `CLOSE_ACCESS_RPCS` without changing the role defaults. | `the verifier's close-access calls differ from guest_access_close_agent_rpcs` | Exit 0, contract OK. |
+| `reverify-verified` | A `verified` receipt may be replaced by a new verification. | `a second verification replaced a successful receipt` | Exit 0, contract OK. |
+| `command-on-card` | `MachineTile.qml` shows `provisioning.resume` in a `Text` again. | `provisioning card: "the card exposed the command"` | Exit 0, contract OK. |
+| `power-as-proof` | `OperationTracker.qml` settles a verification on a fresh Running reading instead of the `verified` receipt (`host_operation_qml_contract.py`). | `operation-lifecycle: "running power state substituted for verified provisioning"` | Exit 0, contract OK. |
+| `bridge-ignores-power` | `choose_action` in `privatestack-machine-actions.py` drops `not running` for `verify-existing` (`host_machine_actions_bridge_contract.py`). | `Verify provisioning was offered to a Machine that is shut off` | Exit 0, contract OK. |
+| `runner-any-cli-argv` | `resolve` in `privatestack-operation.py` accepts any argv starting with the CLI for `machine.verify-existing` (`host_operation_lifecycle_contract.py`). | `the runner accepted a verification command with extra argument` | Exit 0, contract OK. |
+| `details-without-command` | `MachineContextPane.qml`'s Details show the reading's text without its command (`host_quickshell_runtime_contract.py`). | `machine-verification: "verification command is missing from Details"` | Exit 0, contract OK. |
+| `legacy-checkout-in-details` | Return a legacy resume hint beginning with `cd ` verbatim in Details. | `machine-verification: "Details exposed the legacy checkout path"` | Exit 0, scenario OK. |
+
+Each break turned its check red with the diagnostic shown; restoring the
+saved file byte-for-byte made the check pass again.
 
 ## The sender capture harness queues its own initial failure
 
@@ -7070,3 +7183,26 @@ The fake session behind the live walk answers from the real route table.
 The real Quickshell IPC dispatcher, a real slot switch and real `grim`
 output are the operator's run on the Nitro. These observations are
 software verification only.
+
+## QML names Qt 6.10 reserves
+
+The check is `python tests/host_quickshell_qml_identifier_contract.py`.
+QML filenames below are under
+`roles/host_desktop_common/files/quickshell/hyperlab/`. Before each break,
+save the named file to a separate copy; make only the named change, run the
+check, copy the saved bytes back, compare them and rerun the check.
+
+| Mutation | File and break | Observed red diagnostic | Restored |
+| --- | --- | --- | --- |
+| `transient-local` | `ShellIpc.qml`: `current()` names its route list `transient` again. | ShellIpc.qml:314 uses `transient`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `long-tick` | `SealAmbient.qml`: the major tick flag is `long` again. | SealAmbient.qml:166 uses `long`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `signal-parameter-name` | `WorkspaceStrip.qml`: `signal workspaceRequested(int final)`. | WorkspaceStrip.qml:26 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `property-name-final` | `WorkspaceStrip.qml`: a root `property bool final: false`. | WorkspaceStrip.qml:27 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `signal-types-dropped` | `tests/host_quickshell_qml_identifier_contract.py`: `type_positions()` scans no signal declaration. | hyperlab-workspace/DeskCard.qml:23 uses `int`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+
+Every break exited 1 with the diagnostic listed, and every restored copy
+was byte-identical and exited 0. `signal-types-dropped` is the control for
+the accepted type positions: without it the tree's own `int` signal
+parameters are refused, so the allowance is in use and no wider than the
+types the shell declares. The contract reads source text only; whether
+Qt 6.10.2 parses the shell is checked by CI, which runs that Qt.

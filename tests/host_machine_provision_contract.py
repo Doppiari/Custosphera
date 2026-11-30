@@ -53,6 +53,7 @@ from hyperlabctl.machine_provision import (  # noqa: E402
     WORKSTATION_STEP_IDS,
     provisioning_status,
     receipt_directory,
+    verification_lock,
     verify_provisioning,
 )
 
@@ -681,7 +682,6 @@ def check_real_cli(module) -> None:
             require(result.returncode == 0, f"machine show {machine}: {result.stderr}")
             return json.loads(result.stdout)["provisioning"]
 
-        repo = fixture.repo.resolve()
         for machine in ("srv-01", "dev-01", "srv-03"):
             require(shown(machine)["status"] == "finished" and shown(machine)["text"] == "Provisioned",
                     f"machine show does not read {machine}'s finished receipt: {shown(machine)}")
@@ -695,13 +695,13 @@ def check_real_cli(module) -> None:
         require(rc == 3 and failed["status"] == "incomplete"
                 and failed["text"] == "Provisioning incomplete: step 2 of 3 "
                                       "(Publish the inventory and pin the SSH host key)"
-                and failed["resume"] == f"cd {repo} && privatestack-machine-provision srv-04 --from 2",
+                and failed["resume"] == "privatestack-machine-provision srv-04 --from 2",
                 f"machine show reads a failed provisioning as {failed}")
         factory("machine", "create", "server-arch", "srv-05", "--resource-profile", "custom",
                 "--memory-mb", "2048", "--vcpus", "2", "--disk-gib", "16", "--project")
         unknown = shown("srv-05")
         require(unknown["status"] == "unknown" and unknown["text"] == "Provisioning unknown"
-                and unknown["resume"] == f"cd {repo} && privatestack-machine-provision srv-05",
+                and unknown["resume"] == "hyperlabctl machine verify-existing srv-05",
                 f"machine show reads a Machine without a receipt as {unknown}")
 
         # A run that died without a word (SIGKILL, power loss) leaves its
@@ -719,7 +719,7 @@ def check_real_cli(module) -> None:
         offered = shown("srv-06")
         require(rc == 3 and offered["receipt"] == "interrupted" and offered["resume"].endswith(" --from 2"),
                 f"a dead run reads {offered}")
-        rc, calls, _, _ = run(module, fixture, shlex.split(offered["resume"].split(" && ", 1)[1])[1:])
+        rc, calls, _, _ = run(module, fixture, shlex.split(offered["resume"])[1:])
         receipt = fixture.receipt("srv-06")
         require(rc == 0 and len(calls) == 2 and receipt["state"] == "finished" and receipt["from_step"] == 2
                 and shown("srv-06")["status"] == "finished",
@@ -1136,7 +1136,7 @@ def check_receipts(module) -> None:
                     and shown["resume"] == resume and shown["step"] == number,
                     f"a failure of {label} reads {shown}")
             require(reading(fixture, machine, workstation, repo=fixture.repo)["resume"]
-                    == f"cd {fixture.repo} && {resume}", "the resume command does not start in the checkout")
+                    == resume, "the resume command exposes the checkout")
             require(resume in output, f"the terminal does not say how to resume: {output[-300:]!r}")
 
     # A refusal in the middle of the run is a failed step too.
@@ -1150,7 +1150,7 @@ def check_receipts(module) -> None:
         require(reading(fixture, "dev-c")["text"].startswith("Provisioning incomplete: step 3 of 6"),
                 "a refused password does not read incomplete")
 
-    # The terminal prints the very command the card shows, for any checkout path.
+    # The terminal hint can be copied from inside the checkout without revealing its path.
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp) / "check out; $(x)"
         base.mkdir()
@@ -1158,8 +1158,8 @@ def check_receipts(module) -> None:
         (fixture.base / "fail").write_text("vm-guest-inventory")
         rc, _, _, output = run(module, fixture, ["srv-q"])
         resume = reading(fixture, "srv-q", False, repo=fixture.repo.resolve())["resume"]
-        require(rc == 3 and resume.startswith("cd '") and f"  {resume}\n" in output,
-                f"the terminal's resume command differs from the card's: {resume!r} {output[-300:]!r}")
+        require(rc == 3 and resume == "privatestack-machine-provision srv-q --from 2"
+                and output.splitlines()[-1] == f"  {resume}", f"wrong terminal resume hint: {output[-300:]!r}")
 
 
 def check_resume(module) -> None:
@@ -1304,7 +1304,7 @@ def check_reader(module) -> None:
         shown = reading(fixture, "dev-v")
         require(shown["status"] == "unknown" and shown["receipt"] == "missing"
                 and shown["text"] == "Provisioning unknown"
-                and shown["resume"] == "privatestack-machine-provision dev-v",
+                and shown["resume"] == "hyperlabctl machine verify-existing dev-v",
                 f"a Machine without a receipt reads {shown}")
         rc, _, _, _ = run(module, fixture, ["dev-v"], passwords=[SECRET, SECRET])
         require(rc == 0 and reading(fixture, "dev-v")["status"] == "finished", "fixture: no finished receipt")
@@ -1389,7 +1389,11 @@ log_age=4
 started=1764000000
 line=HyperLab: sender started 2025-11-24T16:00:00+00:00
 """
-CAPTURED = STUCK + "line=00:00:06.120 [I]   app.c:891 | captureStart | ==== [ Capture Start ] ====\n"
+CONNECTING = STUCK + (
+    "line=00:00:00.043 [I] pipewire.c:231 | streamStateChangedCallback | PipeWire stream state change: unconnected -> connecting\n"
+    "line=00:00:00.044 [I] pipewire.c:231 | streamStateChangedCallback | PipeWire stream state change: connecting -> paused\n"
+)
+CAPTURED = CONNECTING + "line=00:00:00.052 [I] app.c:451 | captureStart | ==== [ Capture Start ] ====\n"
 NO_CLIENT = STUCK + "line=00:00:03.002 [I]   app.c:933 | captureStop | ==== [ Capture Stop ] ====\n"
 
 
@@ -1403,6 +1407,7 @@ def health_from(text: str) -> dict:
     """What `looking-glass health` reports for a guest whose probe printed `text`."""
     probe = looking_glass.parse_probe(text)
     return {"machine": "dev-v", "agent": "yes", "sender": probe["sender"], "stream": probe["stream"],
+            "capture_started": probe["capture_started"],
             "health": looking_glass.verdict(True, probe["sender"], probe["stream"])}
 
 
@@ -1471,9 +1476,222 @@ def check_verify() -> None:
         raise AssertionError("a server, which keeps passwordless sudo, was verified")
 
 
+def allowed_agent_entries() -> list[dict]:
+    from hyperlabctl.machine_provision import CLOSE_ACCESS_RPCS
+
+    defaults = yaml.safe_load((ROOT / "roles/guest_access_close/defaults/main.yml").read_text())
+    rpcs = defaults["guest_access_close_agent_rpcs"]
+    # The verifier's copy is the list close-access writes into allow-rpcs.
+    require(isinstance(rpcs, list) and len(rpcs) == len(set(rpcs)) and set(rpcs) == CLOSE_ACCESS_RPCS,
+            "the verifier's close-access calls differ from guest_access_close_agent_rpcs")
+    return [{"name": name, "enabled": True} for name in rpcs]
+
+
+def check_existing() -> None:
+    from hyperlabctl.machine_provision import agent_matches_close_access
+
+    def info(*entries: object) -> str:
+        return json.dumps({"return": {"supported_commands": list(entries)}})
+
+    closed = {"name": "guest-exec", "enabled": False}
+    allowed = allowed_agent_entries()
+    require(agent_matches_close_access(info(*allowed, closed, {"name": "guest-file-write", "enabled": False})),
+            "a closed agent's guest-info was not read as closed")
+    for answer in (info(*allowed[1:], closed), info(*allowed, closed, allowed[0]),
+                   info(*allowed, closed, {"name": "guest-file-write", "enabled": 0}),
+                   info(*allowed, closed, None), info(), info(*allowed), info(*allowed, closed, closed),
+                   info(*allowed, {"name": "guest-exec", "enabled": True}),
+                   info(*allowed, {"name": "guest-exec", "enabled": 0}), info(*allowed, {"name": "guest-exec"}),
+                   '{"return": []}', '{"return": {"supported_commands": {}}}', "[]", "", "not json",
+                   '{"return": {"supported_commands": []}, "return": {}}'):
+        require(not agent_matches_close_access(answer), f"guest-info {answer!r} was read as a closed agent")
+    for failure in ("sudo", "sudo-unreadable", "sudo-unknown", "ssh-strict", "ssh-path",
+                    "ssh-conflict", "ssh-account", "ssh-host", "domain-duplex"):
+        check_existing_case(True, failure)
+    check_existing_case(True, "", server_status="PS")
+    check_existing_case(False, "capture-connecting")
+    for server, failure in ((False, ""), (False, "sudo"), (False, "capture"),
+                            (True, ""), (True, "ssh"), (True, "agent"), (True, "agent-open"),
+                            (True, "agent-transport"), (True, "agent-extra"), (True, "record-race"),
+                            (True, "domain"), (True, "domain-refusal"), (True, "inventory")):
+        check_existing_case(server, failure)
+
+
+def verification_codec_result(base: Path, codec: str, run) -> int:
+    """Evaluate the validator's drift assertion with its strict and legacy comparator results."""
+    from jinja2 import Environment, StrictUndefined
+
+    xml = ("<domain><devices><sound model='ich9'><codec type='output'/><audio id='1'/></sound>"
+           "<audio id='1' type='spice'/></devices></domain>")
+    (base / "expected.xml").write_text(xml)
+    (base / "actual.xml").write_text(xml.replace("output", codec))
+    compare = [sys.executable, str(ROOT / "tools/guest_xml_contract.py"), "--expected", str(base / "expected.xml"),
+               "--actual", str(base / "actual.xml")]
+    strict = run(compare, capture_output=True).returncode
+    legacy = run([*compare, "--allow-legacy-duplex-codec"], capture_output=True).returncode
+    tasks = yaml.safe_load((ROOT / "roles/guest/tasks/validate.yml").read_text())
+    assertion = next(task["ansible.builtin.assert"] for group in tasks for task in group.get("block", [])
+                     if task["name"] == "Refuse domain drift or an unsafe managed XML migration context")
+    env = Environment(undefined=StrictUndefined)
+    env.filters["bool"] = bool
+    facts = {
+        "guest_require_strict_xml": True, "guest_xml_contract_strict": {"rc": strict},
+        "guest_has_legacy_duplex_codec": legacy == 0 and strict != 0, "guest_operation": "validate",
+        "guest_needs_dac_relabel_migration": False, "guest_needs_spice_sound_migration": False,
+        "guest_needs_identity_label_migration": False,
+    }
+    conditions = [env.compile_expression(condition) for condition in assertion["that"]]
+    require(all(check(**{**facts, "guest_require_strict_xml": False}) for check in conditions),
+            "ordinary domain validation lost the legacy codec migration")
+    return int(not all(check(**facts) for check in conditions))
+
+
+def check_existing_case(server: bool, failure: str, *, server_status: str = "L") -> None:
+    from types import SimpleNamespace
+
+    from hyperlabctl.cli import main as cli_main
+    from hyperlabctl.commands import machine, open as connections
+
+    with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+        base = Path(temp)
+        (base / "playbooks").mkdir()
+        (base / "playbooks/vm-validate.yml").touch()
+        value = lg_record(template="server-arch", workspace="server") if server else lg_record()
+        name = value["id"]
+        stack.enter_context(patch.dict(os.environ, {"XDG_STATE_HOME": temp}))
+
+        def mock(obj, key, **kwargs):
+            return stack.enter_context(patch.object(obj, key, **kwargs))
+
+        mock(machine, "read_machine", return_value=value)
+        digest = mock(machine, "record_sha256", return_value=DIGEST)
+        mock(machine, "project_vm_spec", return_value={"name": name})
+        mock(machine, "read_generated_spec", return_value={"name": name})
+        mock(connections, "_runtime_inventory_path", return_value=base / "guest.ini")
+        publish = mock(connections, "_publish_runtime_inventory",
+                       side_effect=Unavailable("publication failed") if failure == "inventory" else None)
+        (base / "inventory.ini").touch()
+        mock(connections, "_runtime_inventory", return_value=base / "guest.ini")
+        mock(connections, "_executable", return_value="ansible-inventory")
+        key = str(Path.home() / ".ssh/hyperlab_ed25519")
+        hosts = str(Path.home() / ".ssh/known_hosts")
+        options = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                   "-o", f"UserKnownHostsFile={hosts}", "-o", "IdentitiesOnly=yes"]
+        ssh = ["ssh", "-F", "/dev/null", "-o", "GlobalKnownHostsFile=/dev/null", *options, "-i", key, "test@192.0.2.1"]
+        run_local = subprocess.run
+        health = mock(looking_glass, "health", return_value=health_from({"capture": STUCK, "capture-connecting": CONNECTING}.get(failure, CAPTURED)))
+        mock(looking_glass, "restart_capture", side_effect=AssertionError("restarted capture"))
+
+        def run_probe(argv, **kwargs):
+            if argv[:2] == ["/usr/bin/ansible-playbook", "playbooks/vm-validate.yml"]:
+                require(argv[2:] == ["-K", "-e", f"guest_spec=vm-specs/.generated/{name}.yml",
+                                     "-e", "guest_require_strict_xml=true"], "verification omitted strict XML mode")
+                if failure == "domain-duplex" or not failure:
+                    rc = verification_codec_result(base, "duplex" if failure else "output", run_local)
+                else:
+                    rc = 5 if failure == "domain-refusal" else int(failure == "domain")
+                return subprocess.CompletedProcess(argv, rc)
+            if argv == ["ansible-inventory", "-i", str(base / "inventory.ini"), "-i", str(base / "guest.ini"),
+                        "--host", name]:
+                args = options.copy()
+                if failure == "ssh-strict":
+                    del args[2:4]
+                if failure == "ssh-path":
+                    del args[4:6]
+                vars_ = {"ansible_host": "192.0.2.1", "ansible_user": "test", "ansible_ssh_private_key_file": key,
+                         "ansible_ssh_common_args": shlex.join(args)}
+                if failure == "ssh-conflict":
+                    vars_["ansible_ssh_extra_args"] = "-o StrictHostKeyChecking=no"
+                if failure in ("ssh-account", "ssh-host"):
+                    del vars_["ansible_user" if failure == "ssh-account" else "ansible_host"]
+                return subprocess.CompletedProcess(argv, 0, json.dumps(vars_), "")
+            if failure.startswith("ssh-") and argv[0] == "ssh":
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            if argv == [*ssh[:-1], "-T", "-o", "ConnectTimeout=1", "-o", "ConnectionAttempts=1", ssh[-1], "true"]:
+                return subprocess.CompletedProcess(argv, 255 if failure == "ssh" else 0, "", "Host key verification failed")
+            if argv[:-1] == ["virsh", "-c", "qemu:///system", "qemu-agent-command", name] and json.loads(argv[-1]) == {
+                "execute": "guest-info"
+            }:
+                exec_enabled = failure == "agent-open"
+                return subprocess.CompletedProcess(argv, 0, json.dumps({"return": {"supported_commands": [
+                    *allowed_agent_entries(), {"name": "guest-file-write", "enabled": failure == "agent-extra"},
+                    {"name": "guest-exec", "enabled": exec_enabled}]}}), "")
+            if argv[:-1] == ["virsh", "-c", "qemu:///system", "qemu-agent-command", name] and json.loads(argv[-1]) == {
+                "execute": "guest-exec", "arguments": {"path": "/bin/true"}
+            }:
+                # An agent that lists guest-exec as enabled would run it.
+                require(failure != "agent-open", "guest-exec reached an agent that lists it enabled")
+                require(failure != "agent-extra", "guest-exec reached an agent outside the close-access allow-list")
+                detail = "agent transport disabled" if failure == "agent-transport" else "guest-exec has been disabled"
+                return subprocess.CompletedProcess(argv, int(failure != "agent"), "", detail)
+            if server and argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "passwd", "-S"]:
+                state = {"sudo": "P", "sudo-unknown": "?"}.get(failure, server_status)
+                return subprocess.CompletedProcess(argv, int(failure == "sudo-unreadable"),
+                                                   f"test {state} 2026-01-01 0 99999 7 -1", "")
+            if argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "sudo", "-n", "true"]:
+                require(not server or failure == "sudo" or server_status == "PS", "probed sudo without a usable server password")
+                return subprocess.CompletedProcess(argv, int(failure != "sudo"), "", "sudo: a password is required")
+            raise AssertionError(f"unexpected verification command: {argv}")
+
+        commands = mock(subprocess, "run", side_effect=run_probe)
+
+        def verify() -> int:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return cli_main(["--json", "machine", "verify-existing", name],
+                                SimpleNamespace(config=SimpleNamespace(repo_root=base)))
+
+        with verification_lock(name), contextlib.redirect_stderr(io.StringIO()):
+            require(verify() != 0 and not commands.called, "verification raced the provisioner")
+        with contextlib.redirect_stderr(io.StringIO()):
+            path = receipt_directory() / f"{name}.json"
+            path.symlink_to(base / "missing")
+            require(verify() != 0 and path.is_symlink() and not commands.called,
+                    "verification replaced an unreadable receipt")
+            path.unlink()
+        if failure == "record-race":
+            digest.side_effect = [DIGEST, "cd" * 32]
+            with contextlib.redirect_stderr(io.StringIO()) as error:
+                require(verify() != 0 and "record changed" in error.getvalue() and not os.path.lexists(path),
+                        "verification published a receipt after the record changed")
+            return
+        result = verify()
+        verdict = provisioning_status(value, record_sha256=DIGEST)
+        if failure.startswith("ssh-"):
+            require(all(call.args[0][0] != "ssh" for call in commands.call_args_list),
+                    "connected before verifying the resolved SSH settings")
+        require((result == 0) == (not failure), f"{failure}: unexpected exit {result}")
+        if failure:
+            require(verdict["status"] == "incomplete" and verdict["receipt"] == "verification-failed"
+                    and verdict["step_ids"][verdict["step"] - 1] == failure.split("-")[0]
+                    and verdict["resume"] == f"hyperlabctl machine verify-existing {name}",
+                    f"{failure}: wrong failed check: {verdict}")
+            if failure.startswith("domain"):
+                require(not publish.called and commands.call_count == 1, "continued after a domain refusal")
+            if failure == "domain-refusal":
+                require("exit 5" in verdict["reason"], "domain validation hid the playbook exit")
+            # Retrying after correcting the failed condition performs all checks anew.
+            failure = ""
+            publish.side_effect = None
+            health.return_value = health_from(CAPTURED)
+            require(verify() == 0 and provisioning_status(value, record_sha256=DIGEST)["status"] == "verified",
+                    "a corrected Machine could not complete verification")
+        else:
+            require(verdict["status"] == "verified" and verdict["text"].startswith("Provisioning verified ")
+                    and publish.called and health.called == (not server),
+                    f"missing verification proof: {verdict}")
+            if not server:
+                require(health.call_args.kwargs.get("ssh_argv") == ssh, "capture lost the verified SSH settings")
+            receipt = (receipt_directory() / f"{name}.json").read_bytes()
+            with contextlib.redirect_stderr(io.StringIO()):
+                require(verify() != 0 and (receipt_directory() / f"{name}.json").read_bytes() == receipt,
+                        "a second verification replaced a successful receipt")
+            require(commands.call_count == (7 if server_status == "PS" else 6), "verification skipped or repeated a command")
+
+
+
 # --- the card ----------------------------------------------------------------
 
-CARD = """import QtQuick
+CARD = r"""import QtQuick
 import QtQuick.Window
 
 Window {
@@ -1485,6 +1703,12 @@ Window {
     function check(condition, code) {
         if (!condition && window.firstFailure < 0)
             window.firstFailure = code;
+    }
+    function exposedCommand(item) {
+        if (!item || item.visible === false) return false;
+        const text = String(item.text || "") + " " + String(item.accessibleName || "");
+        return /cd |\/home\/|privatestack-machine-provision/.test(text)
+            || (item.children || []).some(child => exposedCommand(child));
     }
     function visibleText(item, text) {
         if (!item || item.visible === false)
@@ -1531,8 +1755,7 @@ Window {
 
 
 def check_card() -> None:
-    """The Machines card says a provisioning is not finished, with the
-    command that resumes it; a product row without a reading is unknown."""
+    """A card reports status without publishing the recovery command."""
     sys.path.insert(0, str(ROOT / "tests"))
     import host_quickshell_runtime_contract as runtime
 
@@ -1542,7 +1765,7 @@ def check_card() -> None:
         print("  card: SKIPPED (Qt 6 qmlscene is not installed on this host)")
         return
     base = dict(runtime.MACHINE_TEMPLATE, product_managed=True)
-    resume = "cd /srv/hyperlab && privatestack-machine-provision sid --from 6"
+    resume = "cd /home/example/checkout && privatestack-machine-provision sid --from 6"
     incomplete = {"status": "incomplete", "text": "Provisioning incomplete: step 6 of 6 (Prove it)",
                   "resume": resume}
     rows = [
@@ -1551,6 +1774,10 @@ def check_card() -> None:
         dict(base, name="old-01"),
         dict(base, name="odd-01", provisioning={"status": "finished-ish", "text": "Ready", "resume": 3}),
         dict(runtime.MACHINE_TEMPLATE, name="outside-01"),
+        dict(base, name="checked-01", provisioning={"status": "verified", "text": "Provisioning verified today"}),
+        dict(base, name="absent-01", state="not-created"),
+        dict(base, name="invalid-01", provisioning={"status": "incomplete",
+             "text": f"Provisioning incomplete: step 2 of 3 ({resume})"}),
     ]
     checks = """
             const done = tiles.itemAt(0), sid = tiles.itemAt(1), old = tiles.itemAt(2);
@@ -1560,17 +1787,20 @@ def check_card() -> None:
             check(sid.provisioningText === "Provisioning incomplete: step 6 of 6 (Prove it)"
                   && window.visibleText(sid, "Provisioning incomplete: step 6 of 6 (Prove it)"),
                   "an incomplete provisioning is not visible on the card");
-            check(sid.resumeText === "@@RESUME@@" && window.visibleText(sid, "@@RESUME@@"),
-                  "the resume command is not visible on the card");
+            check(window.rows.every((row, i) => !window.exposedCommand(tiles.itemAt(i))),
+                  "the card exposed the command");
+            check(tiles.itemAt(5).provisioningText === "" && tiles.itemAt(6).provisioningText === ""
+                  && window.visibleText(tiles.itemAt(6), "Not created"),
+                  "wrong verified or absent card status");
             check(sid.accessibleName.indexOf("Provisioning incomplete") >= 0,
                   "the card's accessible name hides the incomplete provisioning");
-            check(window.visibleText(old, "Provisioning unknown") && old.resumeText === "",
+            check(window.visibleText(old, "Provisioning unknown"),
                   "a product Machine without a reading is not unknown");
             check(window.visibleText(odd, "Provisioning unknown") && !window.visibleText(odd, "Ready"),
                   "a malformed reading is shown as given");
             check(outside.provisioningText === "",
                   "a domain that is not a product Machine shows provisioning");
-    """.replace("@@RESUME@@", resume)
+    """
     numbered, messages = runtime.number_checks(checks)
     directory = runtime.stage()
     try:
@@ -1601,6 +1831,7 @@ def main() -> int:
     check_lock(module)
     check_reader(module)
     check_verify()
+    check_existing()
     check_card()
 
     source = SOURCE.read_text(encoding="utf-8")

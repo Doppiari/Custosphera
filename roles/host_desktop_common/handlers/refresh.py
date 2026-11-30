@@ -350,6 +350,28 @@ def busy_members(properties: dict[str, str]) -> list[int]:
     return sorted(busy)
 
 
+# The kernel's command name is at most 15 bytes. It is set by the process
+# itself, so only plain characters reach the apply output.
+NAME_LIMIT = 15
+NAME_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-")
+BUSY_ADVICE = ("Close the Machine connections and applications opened from the shell, "
+               "or let them finish, then reapply.")
+
+
+def describe_children(pids: list[int]) -> str:
+    """Name busy children for the operator; arguments are never shown."""
+    described = []
+    for pid in pids:
+        try:
+            raw = (PROC_ROOT / str(pid) / "comm").read_bytes().removesuffix(b"\n")
+        except OSError:
+            raw = b""
+        name = "".join(character if character in NAME_CHARACTERS else "?"
+                       for character in os.fsdecode(raw))[:NAME_LIMIT]
+        described.append(f"{pid} {name or 'unreadable'}")
+    return "[" + ", ".join(described) + "]"
+
+
 def require_idle_cgroup(properties: dict[str, str]) -> None:
     # Restarting the unit kills its whole control group. Only the shell's own
     # read-only observers may go; the new shell starts them again.
@@ -357,8 +379,8 @@ def require_idle_cgroup(properties: dict[str, str]) -> None:
     while busy := busy_members(properties):
         if time.monotonic() >= deadline:
             raise RuntimeError(
-                f"Shell refresh refused: shell child PIDs {busy} are not read-only "
-                "observers. Finish or close them, then reapply."
+                f"Shell refresh refused: shell children {describe_children(busy)} are not "
+                f"read-only observers. {BUSY_ADVICE}"
             )
         time.sleep(0.25)
 
@@ -453,8 +475,8 @@ def replace_shell(env: dict[str, str], properties: dict[str, str]) -> int:
                 # Never wait while host trust/provenance presentation is frozen.
                 if busy := busy_members(current):
                     raise RuntimeError(
-                        f"Shell refresh refused: shell child PIDs {busy} appeared before "
-                        "the pause. Finish or close them, then reapply."
+                        f"Shell refresh refused: shell children {describe_children(busy)} "
+                        f"appeared before the pause. {BUSY_ADVICE}"
                     )
                 paused.terminate()
         except IncompleteStop:

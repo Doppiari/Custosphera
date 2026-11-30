@@ -157,6 +157,28 @@ BODY = r'''
             check(recovery.records[0].phase === "completed",
                   "fresh Running did not verify the provisioned Machine");
 
+            // A verification operation completes when inventory reads its receipt.
+            recovery.records = [];
+            recovery.inventory = [{name: "made-01", state: "running",
+                provisioning: {status: "unknown", text: "Provisioning unknown"}}];
+            check(recovery.snapshot({schema: 1, operations: [
+                payload(six, "made-01", "succeeded", 2, 0, "machine.verify-existing")]}),
+                  "an existing Machine verification record was refused");
+            check(recovery.records[0].phase === "verifying",
+                  "running power state substituted for verified provisioning");
+            // A fresh reading of a failed check is not a verification.
+            recovery.inventory = [{name: "made-01", state: "running",
+                provisioning: {status: "incomplete", receipt: "verification-failed",
+                    text: "Provisioning incomplete: step 5 of 6 (Passwordless sudo closed)"}}];
+            recovery.inventoryObservedAt = (epoch + 3.5) * 1000;
+            check(recovery.records[0].phase === "verifying",
+                  "a failed verification settled the operation as completed");
+            recovery.inventory = [{name: "made-01", state: "running",
+                provisioning: {status: "verified", text: "Provisioning verified 2026-11-25"}}];
+            recovery.inventoryObservedAt = (epoch + 4) * 1000;
+            check(recovery.records[0].phase === "completed",
+                  "the verified receipt did not settle the operation");
+
             // A Workbench seal is its own known operation. The domain stays
             // shut off, so only a fresh Workbench registry reading that shows
             // the candidate captured verifies it.

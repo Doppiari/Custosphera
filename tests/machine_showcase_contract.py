@@ -8,15 +8,21 @@ no host inventory, service, compositor or Machine action is accessed.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, redirect_stdout
+import fcntl
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
+import stat
 import sys
+import tempfile
 from unittest.mock import patch
 
-from c10_machine_cli_product_inventory_contract import runtime_domain
+from c10_machine_cli_product_inventory_contract import run_cli, runtime_domain
 import host_quickshell_runtime_contract as runtime
 import sfere_view_contract as seal
 from host_quickshell_qml_wiring_contract import blocks, components, resolve, strip_noise
@@ -24,9 +30,12 @@ from machine_sphere_contract import string_literals
 from recovery_gpu_ladder_contract import descendants, gtk_display, load_manager, run_gtk_worker
 from trust_pool_v3_generated_contract import png_pixels
 
+from hyperlabctl import cli
 from hyperlabctl.commands import machine
 from hyperlabctl.config import Config, Context
 from hyperlabctl.domainxml import HL
+from hyperlabctl.machine_provision import receipt_directory, step_ids
+from hyperlabctl.machine_registry import record_sha256
 from hyperlabctl.providers.domains import DomainProvider
 from hyperlabctl.render import machine_cards
 from hyperlabctl.runner import RecordedRunner, Result
@@ -103,6 +112,11 @@ SETUP = r'''
                 return nodes(root, item => item.domainWord !== undefined && item.drawnState !== undefined)[0];
             }
             function tile(name) { return find(stage, "machine-tile-" + name); }
+            function detailsFor(card) {
+                card.activated();
+                keyEvents.wait(30);
+                return find(stage, "machine-provisioning-details");
+            }
             function viewportFor(item) {
                 let view = item.parent;
                 while (view && view.contentY === undefined) view = view.parent;
@@ -432,9 +446,12 @@ CHECKS = r'''
                   && visibleText(unknownTile, "Crashed") && visibleText(unknownTile, "Passthrough unknown")
                   && !sphere(unknownTile) && Qt.colorEqual(unknownTile.color, sharedTheme.raised),
                   "missing facts became a classified or plausible default");
+            const labOutline = find(entry("lab"), "network-outline");
             check(visibleText(entry("lab"), "machines unknown")
-                  && !find(entry("lab"), "network-outline").visible,
-                  "unreadable attachment became an empty network");
+                  && labOutline.visible && labOutline.border.width > 0
+                  && Qt.colorEqual(labOutline.border.color, sharedTheme.provenanceColor("lab"))
+                  && !find(entry("lab"), "network-core").visible,
+                  "an unreadable attachment must preserve the outline and unknown total");
             update([Object.assign({}, @@ROWS@@[1], {networks: ["lab", "services"]})]);
             entry("lab").activate();
             check(stage.groups.length === 1 && stage.groups[0].identity === "lab"
@@ -481,9 +498,145 @@ def registry_record(name: str, network: str, lifecycle: str) -> dict:
 
 
 def product_row(record: dict, domains: list[dict] | None) -> dict:
-    with patch.object(machine, "list_machines", return_value=[record]), patch.object(
-            machine.doc, "build", return_value={"domains": domains}):
-        return machine.build_product_inventory(object())["machines"][0]
+    with (tempfile.TemporaryDirectory() as state,
+          patch.object(machine, "list_machines", return_value=[record]),
+          patch.object(machine.doc, "build", return_value={"domains": domains})):
+        return machine.build_product_inventory(object(), state_home=Path(state))["machines"][0]
+
+
+def fixture_receipt(record: dict, state: Path, status: str) -> Path:
+    name = record["id"]
+    ids = step_ids(record)
+    require(ids is not None and len(ids) >= 2, "fixture needs a reviewed multi-step plan")
+    results = ["ok"] * len(ids)
+    if status != "finished":
+        results[1:] = [status] + ["pending"] * (len(ids) - 2)
+    steps = [{"id": step, "label": step, "result": result, "exit": {"ok": 0, "failed": 1}.get(result)}
+             for step, result in zip(ids, results, strict=True)]
+    when = "2026-01-01T00:00:00Z"
+    receipt = {
+        "schema": 1, "machine": name, "record_sha256": record_sha256(name, state_home=state),
+        "state": status, "started_at": when, "ended_at": None if status == "running" else when,
+        "from_step": 1, "reason": "", "steps": steps,
+    }
+    directory = receipt_directory(state)
+    directory.mkdir(mode=0o700)
+    path = directory / f"{name}.json"
+    path.write_text(json.dumps(receipt))
+    path.chmod(0o600)
+    return directory / f"{name}.lock"
+
+
+def not_created_rows(*, projection_cases: bool = False, receipt: str = "", locked: bool = False,
+                     lock_case: str = "") -> list[dict]:
+    """Read the projected Machine and its five neighbours through machine inventory --json."""
+    fixture = json.loads((runtime.ROOT / "tests/fixtures/machines-not-created.json").read_text())
+    with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+        root = Path(temporary)
+        state = root / "state"
+        for directory in ("templates", "images"):
+            shutil.copytree(runtime.ROOT / directory, root / directory)
+        (root / "vm-specs").mkdir()
+        domains = []
+        for entry in fixture:
+            name = entry["name"]
+            created = run_cli(root, state, "create", entry["template"], name, "--owner", "tester",
+                              "--network-profile", entry["network_profile"], "--project")
+            record = created["machine"]
+            if receipt and name == "nd":
+                lock_path = fixture_receipt(record, state, receipt)
+                if locked:
+                    lock_path.touch(mode=0o600)
+                    lock = stack.enter_context(lock_path.open("w"))
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+            if entry["runtime_state"] is not None:
+                domains.append(runtime_domain(
+                    name, state=entry["runtime_state"], device_profile=record["device_capability"],
+                    provenance=record["network_profile"], product_managed=True,
+                    image=record["image"]["id"], image_sha256=record["image"]["sha256"],
+                ))
+        if lock_case:
+            directory = receipt_directory(state)
+            directory.mkdir(mode=0o700)
+            path = directory / "nd.lock"
+            if lock_case == "fifo":
+                os.mkfifo(path, 0o600)
+            elif lock_case == "redirected":
+                target = root / "redirected"
+                directory.rename(target)
+                directory.symlink_to(target, target_is_directory=True)
+            elif lock_case == "public-directory":
+                directory.chmod(0o755)
+            elif lock_case != "missing":
+                path.touch(mode=0o600)
+                if lock_case == "public-lock":
+                    path.chmod(0o644)
+                elif lock_case == "foreign-owner":
+                    lock_info = path.stat()
+                    real_fstat = os.fstat
+
+                    def foreign_lock_owner(fd: int) -> os.stat_result:
+                        info = real_fstat(fd)
+                        if not os.path.samestat(info, lock_info):
+                            return info
+                        fields = list(info)
+                        fields[stat.ST_UID] = info.st_uid + 1
+                        return os.stat_result(fields)
+
+                    stack.enter_context(patch.object(os, "fstat", foreign_lock_owner))
+        if projection_cases:
+            for name in ("unprojected", "conflicting", "unreadable", "bad-key", "bad-date", "bad-tag"):
+                run_cli(root, state, "create", "workstation-dev", name, "--owner", "tester",
+                        "--network-profile", "dev")
+            directory = root / "vm-specs/.generated"
+            (directory / "bad-key.yml").write_text("? [a, b]\n: value\n")
+            (directory / "bad-tag.yml").write_text("date: !!timestamp invalid\n")
+            (directory / "bad-date.yml").write_text("date: 2026-02-31\n")
+            (directory / "conflicting.yml").write_text("different: true\n")
+            (directory / "unreadable.yml").symlink_to(directory / "nd.yml")
+        output = io.StringIO()
+        ctx = Context(Config(repo_root=root, read_files=False), RecordedRunner())
+        with (patch.dict(os.environ, XDG_STATE_HOME=str(state)),
+              patch.object(machine.doc, "build", return_value={"domains": domains}),
+              redirect_stdout(output)):
+            if lock_case == "fifo":
+                def timeout(_signal, _frame) -> None:
+                    raise SystemExit("inventory exceeded the FIFO deadline")
+
+                stack.callback(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, timeout))
+                signal.alarm(5)
+                stack.callback(signal.alarm, 0)
+            require(cli.main(["machine", "inventory", "--json"], ctx=ctx) == 0, "fixture inventory failed")
+        return json.loads(output.getvalue())["machines"]
+
+
+def check_inventory_lock(lock_case: str) -> None:
+    rows = {row["name"]: row for row in not_created_rows(lock_case=lock_case)}
+    fixture = json.loads((runtime.ROOT / "tests/fixtures/machines-not-created.json").read_text())
+    for entry in fixture:
+        if entry["runtime_state"] is not None:
+            row = rows[entry["name"]]
+            require(row["state"] == entry["runtime_state"] and row["networks"] == [entry["network_profile"]],
+                    f"{lock_case} lock changed the healthy inventory for {entry['name']}")
+    nd = rows["nd"]
+    require(nd["projection"] == "matching", f"{lock_case} lock lost the matching projection")
+    if lock_case in ("missing", "idle"):
+        require(nd.get("create_command") == "privatestack-machine-provision nd",
+                f"{lock_case} lock lost the creation command")
+    else:
+        require("create_command" not in nd, f"{lock_case} lock exposed the creation command")
+
+
+def check_declared_network(rows: list[dict]) -> None:
+    nd = next(row for row in rows if row["name"] == "nd")
+    require(nd["state"] == "not-created" and nd["network"] == "dev" and nd["networks"] == ["dev"]
+            and nd.get("network_source") == "declared" and nd["runtime_present"] is False
+            and nd["provenance"] == "unclassified", "nd lost its declared Dev network or acquired runtime trust")
+    record = registry_record("nd", "dev", "permanent")
+    for domains in (None, [{"name": "nd", "state": "unknown"}]):
+        row = product_row(record, domains)
+        require(row["networks"] is None and row["network"] is None and row.get("network_source") != "declared",
+                "a registry declaration replaced an unknown runtime network")
 
 
 def disposable_rows() -> list[dict]:
@@ -533,6 +686,31 @@ def matrix_captions() -> dict[str, str]:
             and (cells := [cell.strip() for cell in line.strip("|").split("|")])[-1] in captions}
 
 
+NOT_CREATED = r'''
+            sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true,
+                machines: sharedState.machines.filter(row => row.runtime_present)}));
+            for (const [name, count] of [["clean", "no machines"], ["dirty", "no machines"], ["lab", "no machines"],
+                    ["dev", "5 machines · 2 running"], ["services", "1 machine · 1 running"]]) {
+                const card = find(stage, "band-entry-" + name);
+                const outline = find(card, "network-outline");
+                const core = find(card, "network-core");
+                const empty = count === "no machines";
+                check(visibleText(card, count) && outline.visible === empty && core.visible === !empty
+                      && (empty ? Qt.colorEqual(outline.border.color, sharedTheme.provenanceColor(name)) : core.lit === 1),
+                      "declared Machine fixture lost an exact count or network colour");
+            }
+            const nd = tile("nd");
+            check(visibleText(nd, "Not created") && !visibleText(nd, "Provisioning unknown")
+                  && !nodes(nd, item => /privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(item.text || "")).length
+                  && !/privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(nd.Accessible.name)
+                  && visibleText(nd, "Declared network") && visibleText(nd, "dev"),
+                  "nd must show its declared state and network without exposing a command");
+            const label = nodes(nd, item => item.text === "Declared network")[0];
+            check(label && !label.truncated && label.contentWidth <= label.parent.width
+                  && label.contentHeight <= label.height, "declared heading exceeds its column");
+'''
+
+
 LIFECYCLE = r'''
             for (const observed of @@DISPOSABLE@@) {
                 update([observed]);
@@ -565,7 +743,7 @@ ATTACHMENTS = r'''
                 const dev = find(stage, "band-entry-dev");
                 dev.activate();
                 check(!stage.filtered.length && !stage.filteredOutside.length && visibleText(dev, "machines unknown")
-                      && !find(dev, "network-outline").visible, "malformed attachment produced a match or empty outline");
+                      && find(dev, "network-outline").visible, "malformed attachment changed the filter, count or outline");
                 dev.activate();
             }
             update([Object.assign({}, @@ROW@@, {networks: []})]);
@@ -588,8 +766,11 @@ BRIDGES = r'''
             for (const pair of @@UNRESOLVED@@) {
                 update([pair[0]]);
                 sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true, machines: pair}));
-                check(sharedState.outsideDomains[0].networks === null && visibleText(dev, "machines unknown") && !find(dev, "network-outline").visible,
-                      "an unreadable or ambiguous bridge map became an empty network");
+                const outline = find(dev, "network-outline");
+                check(sharedState.outsideDomains[0].networks === null && visibleText(dev, "machines unknown")
+                      && outline.visible && outline.border.width > 0
+                      && Qt.colorEqual(outline.border.color, sharedTheme.provenanceColor("dev")),
+                      "an unresolved bridge must keep the outline and unknown count");
             }
 '''
 
@@ -601,7 +782,7 @@ RUNNING = r'''
                     const entry = find(stage, "band-entry-" + name);
                     const ball = find(entry, "network-core");
                     check(visibleText(entry, "≥" + count + " machines · " + (active ? "unknown" : "0") + " running")
-                          && ball.visible === !active && ball.lit === 0 && !find(entry, "network-outline").visible,
+                          && ball.visible === !active && ball.lit === 0 && find(entry, "network-outline").visible === active,
                           "an unplaced stopped Machine cannot make the running count unknown");
                 }
             }
@@ -661,7 +842,7 @@ def native(output: Path | None) -> None:
     runner = shutil.which("qmlscene6") or shutil.which("qmlscene")
     require(runner is not None, "Qt QML runner is required")
     root = (runtime.QML / "shell.qml").read_text()
-    binding = re.search(r"networksMachinesVisible:\s*(.*?)\n\s*networksMapVisible:", root, re.S)
+    binding = re.search(r"(networksMachinesVisible:.*?networksMapVisible:.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing Machines network visibility binding")
     setup = SETUP.replace("@@NETWORKS@@", json.dumps(seal.network_rows()))
 
@@ -671,13 +852,65 @@ def native(output: Path | None) -> None:
             gpu={"text": owner, "class": "", "known": True, "owner": owner, "bound": bool(owner)})
         source = source.replace("import QtQuick.Window", "import QtQuick.Window\nimport QtTest")
         source = source.replace("ShellState { id: sharedState }", "ShellState { id: sharedState\n"
-                                "networksMachinesVisible: " + binding[1] + "\n}\nTestCase { id: keyEvents; when: false }")
+                                + binding[1] + "\n}\nTestCase { id: keyEvents; when: false }")
         runtime.run(runner, directory, f"showcase {width}x{height}", source, messages)
         if destination:
             require(len(set(png_pixels(Path(destination), (width, height)))) > 32, "native render is blank")
 
     directory = runtime.stage()
     try:
+        rows = not_created_rows()
+        scenario(1920, 1080, rows, NOT_CREATED, str(output / "machines-not-created.png") if output else "", "")
+        scenario(1440, 900, rows, NOT_CREATED + r'''
+            sharedSurfaces.openWorkspace("sfere");
+            if (sharedState.networksInFlight)
+                sharedState.networkFixtureComplete(JSON.stringify(networks), 0);
+            keyEvents.wait(30);
+            const view = find(workspaceSurface, "sfere-view");
+            check(nodes(view, item => item.objectName.startsWith("sfere-ring-dev-")).length === 4
+                  && visibleText(find(view, "sfere-outside"), "nd · managed · on no listed network"),
+                  "Sfere must draw four Dev rings and list nd outside");
+        ''', "", "")
+        scenario(1920, 1080, not_created_rows(projection_cases=True), r'''
+            const projected = tile("nd");
+            const creation = detailsFor(projected);
+            check(creation.command === "cd <checkout> && privatestack-machine-provision nd"
+                  && creation.text.includes(creation.command) && visibleText(stage, creation.text),
+                  "matching projection must retain its reviewed provision command");
+            const missing = tile("unprojected");
+            const project = detailsFor(missing);
+            check(project.command === "hyperlabctl machine project unprojected"
+                  && project.text.includes(project.command) && visibleText(stage, project.text)
+                  && !visibleText(missing, "hyperlabctl machine project unprojected"),
+                  "unprojected Machine must show its project command first");
+            check(tile("dev-01").machine.state === "running", "invalid projection hid a healthy Machine");
+            for (const name of ["bad-key", "bad-date", "bad-tag"])
+                check(tile(name).machine.projection === "unavailable", "malformed spec must be unavailable");
+            for (const name of ["conflicting", "unreadable", "bad-key", "bad-date", "bad-tag"]) {
+                const card = tile(name);
+                const details = detailsFor(card);
+                check(details.text.includes("Check generated spec") && visibleText(stage, details.text)
+                      && details.command === "",
+                      "an invalid projection must refuse creation guidance");
+            }
+        ''', "", "")
+        for receipt, locked in (("finished", False), ("failed", False), ("running", True), ("failed", True)):
+            history = not_created_rows(receipt=receipt, locked=locked)
+            scenario(1920, 1080, history, r'''
+                const nd = tile("nd");
+                const history = nd.machine.provisioning;
+                check(history.receipt === @@RECEIPT@@, "absent domain lost receipt history");
+                const details = detailsFor(nd);
+                if (@@LOCKED@@)
+                    check(details.command === "", "active run offered a competing command");
+                else
+                    check(details.command === "cd <checkout> && privatestack-machine-provision nd"
+                          && details.text.includes(details.command) && visibleText(stage, details.text),
+                          "absent domain must start at the create step");
+            '''.replace("@@RECEIPT@@", json.dumps(receipt)).replace("@@LOCKED@@", json.dumps(locked)), "", "")
+        for case in ("missing", "idle", "fifo", "public-lock", "foreign-owner", "public-directory", "redirected"):
+            check_inventory_lock(case)
+        check_declared_network(rows)
         definitions = seal.definitions()
         ambiguous = dict(definitions, lab=definitions["lab"].replace("virbr-lab", "virbr-dev"))
         thirty = next(case for case in json.loads(seal.FIXTURE.read_text())["cases"] if case["id"] == "thirty")

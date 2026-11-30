@@ -152,7 +152,15 @@ coordinated by this mechanism. These remain physical acceptance concerns.
 
 An operation already dispatched by `privatestack-operation` runs in its own
 `hyperlab-operation-<id>` user unit. An operation bridge still in the
-shell's cgroup counts as busy. Operation rediscovery is not verified here.
+shell's cgroup counts as busy. So does every Machine connection opened
+from the shell: the console, SSH and Looking Glass clients replace the
+machine bridge as direct shell children. The host apply at `ddb4bd9` was
+refused for two SSH terminals, a console and a Looking Glass client, which
+is this decision working. The refusal names each busy child by PID and
+sanitized kernel command name, never its arguments. Each refresh task
+evaluates the script's answer only after a zero exit, so a refusal fails
+on its own message with nothing reported as changed, instead of as a
+`from_json` error on its empty output. Operation rediscovery is not verified here.
 The GTK quit action ends its process; its children are not inspected. Only
 `admin_user`'s managed shell and recovery owner are covered. No compositor,
 session target or Machine lifecycle command is sent.

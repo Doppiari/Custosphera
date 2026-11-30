@@ -31,7 +31,6 @@ import json
 import os
 import re
 import select
-import shlex
 import signal
 import stat
 import subprocess
@@ -556,9 +555,8 @@ def arguments(args: list[str]) -> tuple[str, int]:
     return args[0], int(args[2]) if len(args) == 3 else 1
 
 
-def resume_hint(repo: Path, machine: str, number: int) -> str:
-    command = f"privatestack-machine-provision {machine}" + (f" --from {number}" if number > 1 else "")
-    return f"cd {shlex.quote(str(repo))} && {command}"
+def resume_hint(machine: str, number: int) -> str:
+    return f"privatestack-machine-provision {machine}" + (f" --from {number}" if number > 1 else "")
 
 
 def main(args: list[str]) -> int:
@@ -626,7 +624,7 @@ def provision(repo: Path, machine: str, spec: str, runtime: Path, steps: list[di
                 receipt.write()
                 log.say(f"\nStep {number} failed (exit {rc}): {step['label']}.")
                 log.say(f"The Machine record and {spec} stay. Provisioning is incomplete; resume it with:")
-                log.say(f"  {resume_hint(repo, machine, number)}")
+                log.say(f"  {resume_hint(machine, number)}")
                 return rc
             receipt.step(number, "ok", 0)
             # The last step's result and "finished" are one write.
@@ -639,12 +637,12 @@ def provision(repo: Path, machine: str, spec: str, runtime: Path, steps: list[di
                   else f"stopped by {signal.Signals(signum).name}")
         receipt.stop(number, "interrupted", reason)
         log.say(f"\nProvisioning interrupted at step {number}: {reason}. Resume it with:")
-        log.say(f"  {resume_hint(repo, machine, number)}")
+        log.say(f"  {resume_hint(machine, number)}")
         raise
     except BaseException as exc:
         receipt.stop(number, "failed", str(exc) or type(exc).__name__)
         log.say(f"\nProvisioning failed at step {number}: {exc}. Resume it with:")
-        log.say(f"  {resume_hint(repo, machine, number)}")
+        log.say(f"  {resume_hint(machine, number)}")
         raise
     finally:
         remove_access_file(access)

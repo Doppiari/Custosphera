@@ -590,9 +590,10 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [ ] external visibility and running counts accepted on Nitro and Predator
 
 - [x] native Machines showcase with a keyboard-filterable network band,
-      observed attachment groups, sphere-free Machine cards and a read-only
-      external group. Polls preserve keyboard focus, bridge-backed attachments
-      follow the observed owner, and discard wording requires runtime agreement
+      network groups that include Machines awaiting creation on their declared
+      network, sphere-free Machine cards and a read-only external group. Polls
+      preserve keyboard focus, bridge-backed attachments follow the observed
+      owner, and discard wording requires runtime agreement
       (software-verified, [ADR 0071](adr/0071-machines-network-band.md),
       `tests/machine_showcase_contract.py`)
 - [ ] Machines showcase accepted on Nitro: compare band values with network

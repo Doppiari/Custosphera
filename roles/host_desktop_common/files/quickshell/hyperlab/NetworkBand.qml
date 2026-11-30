@@ -189,6 +189,7 @@ Column {
                             height: width
                             anchors.verticalCenter: parent.verticalCenter
                             NetworkSphere {
+                                id: core
                                 objectName: "network-core"
                                 anchors.fill: parent
                                 visible: band.current && entry.attached.length > 0
@@ -202,7 +203,7 @@ Column {
                             Rectangle {
                                 objectName: "network-outline"
                                 anchors.centerIn: parent
-                                visible: entry.empty
+                                visible: band.current && !core.visible
                                 width: parent.width * 0.8
                                 height: width
                                 radius: width / 2

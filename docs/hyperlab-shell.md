@@ -60,11 +60,16 @@ may remain. The provenance observer is recognized in both its bridge form
 and its exact post-exec resolver form, validated against the checkout
 pointer. Workspace and focus watches are included.
 
-Any other child, such as an operation bridge or application still in the
-unit, is busy. If it remains after the live wait, the task refuses with its
-PIDs without pausing. If a busy child appears only after the pause, the task
-refuses and resumes immediately without waiting or killing those children.
-Finish or close them and reapply. Otherwise it sends `SIGKILL` to the pinned
+Any other child is busy. That includes an operation bridge, an application
+started from the launcher and every Machine connection opened from the
+shell: the console, SSH and Looking Glass clients are the shell's own
+children. If a busy child remains after the live wait, the task refuses
+without pausing. If one appears only after the pause, the task refuses and
+resumes immediately without waiting or killing those children. The refusal
+names each busy child by PID and kernel command name (for example
+`2575426 ssh`), never its arguments, and the failed task reports
+`changed: false`. Close them or let them finish, then reapply. Otherwise it
+sends `SIGKILL` to the pinned
 main process without resuming it, then waits for the existing `Restart=on-failure`
 policy to produce a different active process before recording success.
 A normal whole-unit restart could resume the old shell during shutdown and
@@ -349,9 +354,9 @@ and Nitro/Predator acceptance remain open.
 
 ## Machines
 
-The network band sits above the registry Machines, grouped by observed
-network attachment. Other libvirt domains appear in the final **Not managed
-· outside Sfere** group. Both layouts give them a neutral outline and
+The network band sits above the registry Machines, grouped by network.
+Other libvirt domains appear in the final **Not managed · outside Sfere**
+group. Both layouts give them a neutral outline and
 read-only facts. Diagnostics uses the same raw domain inventory.
 [External Machine visibility](adr/0060-external-machine-visibility.md)
 
@@ -412,10 +417,22 @@ A network absent from the matrix or a mode that conflicts with it shows
 **Outbound unknown**. The card still shows the reported mode.
 
 A lit sphere means a registry Machine attached to that network is running.
-A dark sphere means it has Machines and none are running. An outline means
-the network has no Machines. Each state has a count in words. Stale and
-unavailable inventories show **machines unknown**. An unreadable attachment
-limits the total to confirmed Machines and prevents an empty outline.
+A dark sphere means it has Machines and none are running. A Machine whose
+domain has yet to be created counts once on its declared network and adds
+zero to the running count. Its tile reads **Not created**, labels the
+declared network and keeps command text in Details. Details show `hyperlabctl machine project <id>` if the
+generated spec is missing. With a matching spec and an idle provisioner,
+the command starts at domain creation, even if a previous receipt recorded
+that step as complete. An unsafe provisioning directory or lock suppresses
+the creation command. A conflicting or unreadable spec shows
+**Check generated spec**.
+Sfere keeps the Machine outside the seal until an attachment is observed.
+
+A current card uses its network-coloured outline whenever it has no core.
+**No machines** confirms an empty network. If a Machine's interfaces are
+unreadable, a card with no known members says **machines unknown**, and an
+occupied card shows its known total as a lower bound. Stale and unavailable
+inventories show **machines unknown**.
 If all unplaced Machines are known to be stopped, the running count on
 an occupied network is still exact. The focused card follows its network
 through refreshes, including changes to its DHCP range.
@@ -423,11 +440,11 @@ Arrow keys move between networks. Enter or a click filters to a network.
 Activate the same card again or press Escape to clear the filter. On wide
 outputs the band spans the inventory and the selected Machine pane.
 
-Managed cards are grouped by observed attachment. Each nonempty group shows
+Managed cards are grouped by network. Each nonempty group shows
 its subnet, mode and count. A Machine with several interfaces can appear
 in several groups. The mark and subtle wash on a card still follow its
 reviewed provenance. The card shows the name, manifest OS, runtime state,
-allocated memory, vCPUs, observed networks and lifecycle or passthrough
+allocated memory, vCPUs, networks and lifecycle or passthrough
 facts. The context header uses the same small mark. Unknown values are
 labelled. An observed empty interface list reads **none**. An interface
 backed by a bridge uses the network whose libvirt definition names that

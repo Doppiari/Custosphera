@@ -168,28 +168,85 @@ read the receipt:
 | Receipt | Reads |
 | --- | --- |
 | `finished`, for this record and its Template's steps | `Provisioned` |
+| `verified`, for this record and all its verification checks | `Provisioning verified YYYY-MM-DD` (Details; nothing on the card) |
+| `verification-failed` at check N | `Provisioning incomplete: step N of M (label)` |
 | `failed` at step N | `Provisioning incomplete: step N of M (label)` |
 | `interrupted` (Ctrl-C, a stopped operation, a closed terminal) | the same, at the step that was cut short |
 | `running`, while its lock is held | the same, `running now`, with no resume command |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
 | missing, unreadable, linked, of another record or other steps | `Provisioning unknown` |
 
-An incomplete Machine shows the command that resumes it, run in the
-checkout:
+The card shows one status line and never a command: `Provisioning
+unknown`, `Provisioning incomplete: step N of M (label)`, `Not created`, or
+nothing for a finished or verified Machine. The command that goes on lives
+in the pane's Details and in `machine show`. A stopped run is resumed in the
+checkout, which Details writes as `<checkout>` rather than printing its
+path:
 
 ```bash
-privatestack-machine-provision dev-01 --from 6
+cd <checkout> && privatestack-machine-provision dev-01 --from 6
 ```
 
+The terminal prints the bare retry command for use inside the checkout.
 `--from N` continues only a failed or interrupted receipt of the same
 steps, at or before its first step that did not end with 0, and runs every
-step from N on. A Machine without a receipt (provisioned before receipts
-existed) offers the whole run, `privatestack-machine-provision dev-01`. That
-works while its `close-access` has not run (`vm-create.yml` validates an
-existing domain instead of recreating it). After `close-access` the profile
-passes need `-K` and the account's password, so the run fails there and the
-Machine keeps reading `Provisioning unknown`: commands run by hand never
-write a receipt.
+step from N on.
+
+For a running Machine that predates receipts, select **Verify provisioning**
+in its pane or run the same check by hand:
+
+```bash
+hyperlabctl machine verify-existing dev-01
+```
+
+It runs only the read-only checks a provisioning run ends with, in this
+order, and stops at the first that fails:
+
+| Check | Passes when |
+| --- | --- |
+| Domain matches spec | the generated spec is exactly the record's projection and strict XML comparison in `vm-validate.yml` accepts the domain (the operation window asks for the become password) |
+| Publish strict inventory | `vm-guest-inventory.yml` publishes the host-side inventory again |
+| SSH with the pinned key | SSH answers at the published address and account using the managed identity and known-hosts file |
+| Guest execution disabled | `guest-info` enables exactly the RPCs in `guest_access_close_agent_rpcs` and lists `guest-exec` once as disabled. Only then does the verifier ask the agent to confirm that refusal |
+| Passwordless sudo closed | workstation only: `sudo -n true` asks for a password |
+| Server account sudo policy | `passwd -S` confirms a locked or passwordless account, or confirms a usable password and `sudo -n true` asks for it. An unreadable status fails the check |
+| Looking Glass capture | VFIO with Linux Looking Glass only: the sender reports Capture Start or resumed frames; open the client and log in first, the check reads its health and never restarts it |
+
+A server has five checks, ending with its account sudo policy. Verification never runs a
+step that changes the guest and never writes `finished`: all checks green write a `verified` receipt, and the pane
+reads `Provisioning verified YYYY-MM-DD`. A red check writes
+`verification-failed` at that check, and the card reads `Provisioning
+incomplete: step N of M (label)`. After correcting it, repeat **Verify
+provisioning**. Only a missing receipt or an earlier failed verification can
+be replaced this way; a run's own receipt keeps its evidence and its
+`--from`.
+
+### Recovering from a failed verification
+
+Read the first failed label and reason with `hyperlabctl machine show dev-01`.
+Run the correction from the checkout, substituting the affected Machine's name.
+
+| Failed check | What to do before verifying again |
+| --- | --- |
+| Domain matches spec | If the become prompt failed, retry with the host password. Otherwise inspect the validation output. For a missing generated spec, run `hyperlabctl machine project dev-01`. Resolve a conflicting spec or domain difference before retrying. |
+| Publish strict inventory | Check that the Machine is running and the agent can report its address and host key. Resolve the reported inventory or pin conflict, then republish with `hyperlabctl vm inventory vm-specs/.generated/dev-01.yml`. |
+| SSH with the pinned key | Check the Machine's address and host key against its console. Correct the reachability, login key or inventory problem and confirm `hyperlabctl open ssh dev-01` connects with strict checking. |
+| Guest execution disabled | Apply the close-access playbook below to install the reviewed agent configuration. |
+| Passwordless sudo closed | Confirm the workstation account has a usable password, then apply the same close-access playbook to remove its provisioning sudo rule. |
+| Server account sudo policy | Check `LC_ALL=C passwd -S` over pinned SSH as the Machine account. For a usable password and open sudo, run the same close-access playbook. Resolve an unreadable account status before retrying. |
+| Looking Glass capture | Open the Looking Glass client, sign in to the graphical session and complete source selection. Check the sender with `hyperlabctl looking-glass health dev-01`. |
+
+For example, after an agent failure on the server, use its published inventory:
+
+```bash
+ansible-playbook -i inventory.ini -i "$XDG_RUNTIME_DIR/srv-tz-01.ini" playbooks/guest-close-access.yml
+hyperlabctl machine verify-existing srv-tz-01
+```
+
+On the workstation use `$XDG_RUNTIME_DIR/dev-01.ini` and verify `dev-01`.
+If guest sudo already requires a password, add `-K` to the playbook command
+and enter the Machine account's password. Applying close-access changes the
+guest. The pane's **Verify provisioning** action only checks the result.
 
 ## A server Machine
 

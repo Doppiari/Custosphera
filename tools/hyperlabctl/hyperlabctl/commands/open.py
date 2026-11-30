@@ -190,7 +190,7 @@ def _runtime_inventory(ctx, domain):
 
     return _validate_runtime_inventory(inventory, domain)
 
-def _ssh_argv(ctx, domain):
+def _ssh_argv(ctx, domain, *, validate=None):
     repo_root = ctx.config.repo_root
     if repo_root is None:
         raise Unavailable("no HyperLab checkout is available for SSH resolution")
@@ -225,6 +225,9 @@ def _ssh_argv(ctx, domain):
     except json.JSONDecodeError as exc:
         raise Unavailable("SSH inventory returned invalid JSON") from exc
 
+    if not isinstance(hostvars, dict):
+        raise Unavailable("SSH inventory returned invalid host variables")
+
     host = str(hostvars.get("ansible_host") or domain)
     user = str(hostvars.get("ansible_user") or os.environ.get("USER") or "")
     if not user:
@@ -234,7 +237,10 @@ def _ssh_argv(ctx, domain):
     for key in ("ansible_ssh_common_args", "ansible_ssh_extra_args"):
         raw = hostvars.get(key)
         if raw:
-            argv.extend(shlex.split(str(raw)))
+            try:
+                argv.extend(shlex.split(str(raw)))
+            except ValueError as exc:
+                raise Unavailable("SSH inventory contains malformed options") from exc
 
     private_key = hostvars.get("ansible_ssh_private_key_file")
     if private_key:
@@ -243,6 +249,8 @@ def _ssh_argv(ctx, domain):
     if port:
         argv.extend(["-p", str(port)])
     argv.append("%s@%s" % (user, host))
+    if validate is not None:
+        validate(hostvars, argv)
     return argv
 
 

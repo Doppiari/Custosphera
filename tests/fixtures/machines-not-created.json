@@ -1,0 +1,8 @@
+[
+  {"name": "dev-01", "template": "server-arch", "network_profile": "dev", "runtime_state": "running"},
+  {"name": "riri", "template": "server-arch", "network_profile": "dev", "runtime_state": "shut off"},
+  {"name": "sid", "template": "server-arch", "network_profile": "dev", "runtime_state": "shut off"},
+  {"name": "srv-01", "template": "server-arch", "network_profile": "dev", "runtime_state": "running"},
+  {"name": "srv-tz-01", "template": "server-arch", "network_profile": "services", "runtime_state": "running"},
+  {"name": "nd", "template": "workstation-dev", "network_profile": "dev", "runtime_state": null}
+]

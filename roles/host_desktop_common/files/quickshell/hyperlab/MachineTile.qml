@@ -1,7 +1,5 @@
 // One inventory Machine, with its host-confirmed identity, attachments and allocation.
 // Selection opens its existing pane; this tile performs no Machine action.
-// A product Machine whose provisioning receipt does not say "finished" says
-// so, with the command that resumes it; it never reads as ready.
 import QtQuick
 
 ShellCard {
@@ -25,7 +23,7 @@ ShellCard {
     readonly property var facts: [
         ["Memory", tile.memoryText],
         ["vCPU", typeof tile.machine.vcpus === "number" ? String(tile.machine.vcpus) : "unknown"],
-        ["Network", tile.networkText]
+        [tile.machine.network_source === "declared" ? "Declared network" : "Network", tile.networkText]
     ]
     readonly property string hardwareText:
         tile.relation === "held" ? "Holds the GPU"
@@ -39,19 +37,17 @@ ShellCard {
     // Only a product Machine has a provisioning; without a reading, or with
     // one that is not hyperlabctl's, it is unknown, never provisioned.
     readonly property var provisioning: tile.machine.provisioning
-    readonly property bool provisioningShown:
-        tile.machine.product_managed === true
-        && !(tile.provisioning && tile.provisioning.status === "finished")
-    readonly property bool provisioningRead:
-        !!tile.provisioning
-        && ["incomplete", "unknown"].indexOf(tile.provisioning.status) >= 0
-        && typeof tile.provisioning.text === "string"
-        && tile.provisioning.text.indexOf("Provisioning ") === 0
-    readonly property string provisioningText: !tile.provisioningShown ? ""
-        : tile.provisioningRead ? tile.provisioning.text : "Provisioning unknown"
-    readonly property string resumeText:
-        tile.provisioningShown && tile.provisioningRead && typeof tile.provisioning.resume === "string"
-        ? tile.provisioning.resume : ""
+    readonly property string provisioningText: {
+        if (tile.machine.product_managed !== true) return "";
+        const absent = tile.machine.state === "not-created";
+        const reading = tile.provisioning;
+        if (!absent && (reading?.status === "finished" || reading?.status === "verified")) return "";
+        if (reading?.status === "incomplete" && typeof reading.text === "string"
+            && reading.text.startsWith("Provisioning incomplete: step ")
+            && !/[\r\n/]|\bcd\s/.test(reading.text))
+            return reading.text.replace(/, running now$/, "");
+        return absent ? "" : "Provisioning unknown";
+    }
     readonly property color wash: tile.theme.knownProvenance(tile.machine.provenance)
         ? tile.theme.mix(tile.theme.provenanceColor(tile.machine.provenance), tile.theme.raised, 0.07)
         : tile.theme.raised
@@ -70,7 +66,6 @@ ShellCard {
         + ", " + tile.facts.map(fact => fact.join(" ")).join(", ") + ", " + tile.footer
         + (tile.footer.includes(tile.hardwareText) ? "" : ", " + tile.hardwareText)
         + (tile.provisioningText ? ", " + tile.provisioningText : "")
-        + (tile.resumeText ? ", resume with " + tile.resumeText : "")
 
     Column {
         id: content
@@ -134,6 +129,8 @@ ShellCard {
                     ShellLabel {
                         tokens: tile.tokens
                         role: "meta"
+                        width: parent.width
+                        wrapMode: Text.WordWrap
                         text: modelData[0]
                         color: tile.theme.textQuiet
                     }
@@ -168,18 +165,10 @@ ShellCard {
             visible: tile.provisioningText.length > 0
             tokens: tile.tokens
             role: "meta"
-            wrapMode: Text.WordWrap
+            elide: Text.ElideRight
+            maximumLineCount: 1
             text: tile.provisioningText
             color: tile.theme.semanticStatusColor("warn")
-        }
-        ShellLabel {
-            width: parent.width
-            visible: tile.resumeText.length > 0
-            tokens: tile.tokens
-            role: "mono"
-            wrapMode: Text.WrapAnywhere
-            text: tile.resumeText
-            color: tile.theme.textSecondary
         }
     }
 

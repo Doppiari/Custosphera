@@ -242,11 +242,14 @@ entered the pipeline.
 
 71. [`0071-machines-network-band.md`](0071-machines-network-band.md) —
     proposed: show network activity over Machine cards and group the
-    registry by observed interfaces.
+    registry by observed interfaces or a not-created Machine's declared network.
 
 72. [`0072-navigation-ipc-for-captures.md`](0072-navigation-ipc-for-captures.md)
     — proposed: one navigation-only IPC route per section of the shell, so
     documentation captures need no input simulation and no running Machine.
+
+73. [`0073-existing-machine-verification.md`](0073-existing-machine-verification.md)
+    — proposed: verify the current provisioning of an existing Machine.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
@@ -826,3 +829,11 @@ remain.
     [`documentation_capture_contract.py`](../../tests/documentation_capture_contract.py)
   - Prerequisites: acceptance of the record; on Nitro, one live capture run
     on an empty slot that leaves the shell where it was.
+
+- [ADR 0073](0073-existing-machine-verification.md)
+  - Decision: proposed.
+  - Built: built — dated verification receipts and the reviewed Machine action.
+  - Activation: on request — select Verify provisioning or run the CLI command.
+  - Source: [`machine.py`](../../tools/hyperlabctl/hyperlabctl/commands/machine.py),
+    [`host_machine_provision_contract.py`](../../tests/host_machine_provision_contract.py)
+  - Prerequisites: verify an existing workstation and server on Nitro.

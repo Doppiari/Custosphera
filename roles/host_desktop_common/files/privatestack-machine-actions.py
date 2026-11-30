@@ -78,6 +78,7 @@ VERBS = (
     "ssh",
     "looking-glass",
     "restart-capture",
+    "verify-existing",
     "force-stop",
     "diagnostics",
 )
@@ -92,7 +93,7 @@ CONNECTION_VERBS = ("console", "ssh", "looking-glass")
 
 # Actions that are launched in their own terminal and outlive this process.
 DETACHED_PREFIXES = ("vm.managed-",)
-DETACHED_ACTIONS = ("vm.force-stop",)
+DETACHED_ACTIONS = ("vm.force-stop", "machine.verify-existing")
 
 # libvirt states from which a start is meaningful. Anything else -- paused,
 # in shutdown, pmsuspended, unknown -- is reported as such, never as
@@ -268,6 +269,13 @@ def choose_action(
 ) -> str:
     state = str(machine.get("state") or "unknown").lower()
     running = state == "running"
+
+    if verb == "verify-existing":
+        if (not running or machine.get("product_managed") is not True
+                or not managed_identity(machine, spec_row)
+                or spec_row.get("path") != f"vm-specs/.generated/{name}.yml"):
+            raise Refused("verification requires a running product Machine with its generated spec")
+        return "machine.verify-existing"
 
     if verb == "diagnostics":
         return diagnostics_action(name, machine, spec_row)

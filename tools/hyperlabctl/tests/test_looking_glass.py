@@ -85,7 +85,7 @@ def test_the_silence_is_measured_on_the_guest_clock_from_the_warning():
 def test_the_probe_answer_is_parsed_strictly():
     parsed = lg.parse_probe("sender=running\nlog_age=12\n" + "".join("line=%s\n" % line for line in FROZEN + [WARN]))
     equals("probe", parsed, {"sender": "running", "log_age_seconds": 12, "log": True, "stream": "streaming",
-                             "no_frame_seconds": None})
+                             "no_frame_seconds": None, "capture_started": True})
     equals("no_log", lg.parse_probe("sender=absent\nlog=absent\n")["stream"], "unknown")
     try:
         lg.parse_probe("sender=maybe\n")
@@ -230,9 +230,9 @@ def test_health_reports_each_fact_from_its_own_authority():
     finally:
         _restore(saved)
     equals("health", {key: report[key] for key in ("machine", "agent", "sender", "stream", "health",
-                                                   "no_frame_seconds")},
+                                                   "no_frame_seconds", "capture_started")},
            {"machine": "dev-01", "agent": "yes", "sender": "running", "stream": "streaming", "health": "ok",
-            "no_frame_seconds": 133})
+            "no_frame_seconds": 133, "capture_started": True})
     check("agent_asked_from_the_host",
           any(call[:1] == ["virsh"] and "guest-ping" in call[5] for call in fakes.calls if len(call) > 5))
     check("timeout_is_a_no", timed_out is False)

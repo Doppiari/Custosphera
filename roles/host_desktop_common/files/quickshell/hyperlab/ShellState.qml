@@ -1596,6 +1596,7 @@ Scope {
         "ssh",
         "looking-glass",
         "restart-capture",
+        "verify-existing",
         "force-stop",
         "diagnostics"
     ]
