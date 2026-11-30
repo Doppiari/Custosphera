@@ -571,8 +571,8 @@ proof.
 - Updating the shared network inventory could trigger a QML binding loop in
   the seal panel's rule label. [Rule label height](seal-rule-height-bound-to-layout.md)
 - [`sfere-seal-host-name-has-no-source.md`](sfere-seal-host-name-has-no-source.md):
-  the seal's blades should read the host's name, but no read the shell makes
-  carries it; they carry only words true of every host until one does.
+  the seal's host label should read the host's name, but no read the shell
+  makes carries it; it carries only words true of every host until one does.
 - [`sfere-seal-clock-under-session-lock.md`](sfere-seal-clock-under-session-lock.md):
   the seal's clock stops on a hidden tab or window but not behind the locker,
   because the shell keeps no locked state and hears no unlock.
