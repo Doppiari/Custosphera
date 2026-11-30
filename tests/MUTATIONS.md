@@ -7196,8 +7196,8 @@ check, copy the saved bytes back, compare them and rerun the check.
 | --- | --- | --- | --- |
 | `transient-local` | `ShellIpc.qml`: `current()` names its route list `transient` again. | ShellIpc.qml:314 uses `transient`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
 | `long-tick` | `SealAmbient.qml`: the major tick flag is `long` again. | SealAmbient.qml:166 uses `long`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
-| `signal-parameter-name` | `WorkspaceStrip.qml`: `signal workspaceRequested(int final)`. | WorkspaceStrip.qml:26 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
-| `property-name-final` | `WorkspaceStrip.qml`: a root `property bool final: false`. | WorkspaceStrip.qml:27 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `signal-parameter-name` | `WorkspaceStrip.qml`: `signal workspaceRequested(int final)`. | WorkspaceStrip.qml:34 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
+| `property-name-final` | `WorkspaceStrip.qml`: a root `property bool final: false`. | WorkspaceStrip.qml:35 uses `final`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
 | `signal-types-dropped` | `tests/host_quickshell_qml_identifier_contract.py`: `type_positions()` scans no signal declaration. | hyperlab-workspace/DeskCard.qml:23 uses `int`, which Qt 6.10 reserves, as a name | Exit 0, OK. |
 
 Every break exited 1 with the diagnostic listed, and every restored copy
