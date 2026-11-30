@@ -134,6 +134,16 @@ def stream_state(lines):
     return state
 
 
+def capture_started(lines: list[str]) -> bool:
+    for line in reversed(lines):
+        if "Capture Start" in line or "Frames resumed" in line:
+            return True
+        if ("Capture Stop" in line or "restarting the capture" in line or " -> unconnected" in line
+                or "unconnected -> connecting" in line or line.startswith("HyperLab: sender ")):
+            return False
+    return False
+
+
 def silent_since(lines):
     """Seconds after the sender's start when its stream last went silent, or
     None when a frame, a new capture or a restart came after that."""
@@ -186,6 +196,7 @@ def parse_probe(text):
         raise Unavailable("the guest did not report its sender")
     return {"sender": sender, "log_age_seconds": age, "log": log,
             "stream": stream_state(lines) if log else "unknown",
+            "capture_started": log and capture_started(lines),
             "no_frame_seconds": no_frame_seconds(lines, started, now) if log else None}
 
 
@@ -225,8 +236,9 @@ def _require_linux_stream(ctx, domain):
         raise Unavailable("stream health covers Linux Looking Glass guests only")
 
 
-def _remote(ctx, domain, script, timeout, run=subprocess.run):
-    ssh_argv = _ssh_argv(ctx, domain)
+def _remote(ctx, domain, script, timeout, run=subprocess.run, *, ssh_argv=None):
+    if ssh_argv is None:
+        ssh_argv = _ssh_argv(ctx, domain)
     _wait_for_ssh_ready(ssh_argv, domain)
     try:
         return run([*ssh_argv, "bash", "-s"], input=script, text=True,
@@ -235,10 +247,10 @@ def _remote(ctx, domain, script, timeout, run=subprocess.run):
         raise Unavailable("%s did not answer in time" % domain) from exc
 
 
-def health(ctx, domain, run=subprocess.run):
+def health(ctx, domain, run=subprocess.run, *, ssh_argv=None):
     _require_linux_stream(ctx, domain)
     agent = agent_answers(domain, run)
-    result = _remote(ctx, domain, PROBE, 15, run)
+    result = _remote(ctx, domain, PROBE, 15, run, ssh_argv=ssh_argv)
     if result.returncode != 0:
         raise Unavailable("%s did not report its sender: %s"
                           % (domain, (result.stderr.strip() or "exit %d" % result.returncode)[-300:]))
@@ -247,6 +259,7 @@ def health(ctx, domain, run=subprocess.run):
         "machine": domain,
         "agent": "yes" if agent else "no",
         "sender": probe["sender"],
+        "capture_started": probe["capture_started"],
         "stream": probe["stream"],
         "log_age_seconds": probe["log_age_seconds"],
         "no_frame_seconds": probe["no_frame_seconds"],

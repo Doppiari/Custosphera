@@ -20,16 +20,19 @@ receipt by running only the read-only checks a provisioning run ends with,
 in order, stopping at the first that fails:
 
 1. `domain`: the generated spec is exactly the record's projection and
-   `playbooks/vm-validate.yml` accepts the domain;
+   `playbooks/vm-validate.yml` requires strict XML equality, including playback-only audio;
 2. `inventory`: the strict host-side inventory publishes again;
 3. `ssh`: SSH answers with the published, strictly checked host key;
 4. `agent`: the enabled calls in `guest-info` match the full close-access
    allow-list, and `guest-exec` appears exactly once as disabled. Only then
    does the verifier probe `guest-exec` and require its specific refusal.
    The provisioner contract compares the enabled set against the role defaults;
-5. `sudo` (workstation): `sudo -n true` asks for a password;
+5. `sudo`: workstations require `sudo -n true` to ask for a password.
+   Servers read their account status with `passwd -S` over the pinned channel.
+   A locked or passwordless account may retain passwordless sudo. A usable
+   password requires sudo refusal, and an unknown status fails verification;
 6. `capture` (VFIO with Linux Looking Glass): the sender's health reports
-   capture. The sender is observed, never restarted.
+   Capture Start or resumed frames in the current capture. The sender is observed, never restarted.
 
 It holds the provisioner's per-Machine lock and writes the receipt through
 the same private directory, atomically, bound to the record's SHA-256, with
@@ -72,7 +75,7 @@ that established its status.
 A verification records what was true at the time of the check, not what
 a run did: the receipt says `verified`, never `finished`, and a later run
 replaces it. A Machine that fails `close-access` (open passwordless sudo on
-a workstation, an agent whose enabled calls differ from the reviewed list) never reads verified.
+a workstation or a password-bearing server, an agent whose enabled calls differ from the reviewed list) never reads verified.
 The domain check needs the become password, so verification is a
 privileged, non-destructive operation. Whether the checks are enough on
 real hardware is the operator's verification of `dev-01` and `srv-tz-01` on

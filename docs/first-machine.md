@@ -204,16 +204,16 @@ order, and stops at the first that fails:
 
 | Check | Passes when |
 | --- | --- |
-| Domain matches spec | the generated spec is exactly the record's projection and `vm-validate.yml` accepts the domain (the operation window asks for the become password) |
+| Domain matches spec | the generated spec is exactly the record's projection and strict XML comparison in `vm-validate.yml` accepts the domain (the operation window asks for the become password) |
 | Publish strict inventory | `vm-guest-inventory.yml` publishes the host-side inventory again |
-| SSH with the pinned key | SSH answers with the published, strictly checked host key |
+| SSH with the pinned key | SSH answers at the published address and account using the managed identity and known-hosts file |
 | Guest execution disabled | `guest-info` enables exactly the RPCs in `guest_access_close_agent_rpcs` and lists `guest-exec` once as disabled. Only then does the verifier ask the agent to confirm that refusal |
 | Passwordless sudo closed | workstation only: `sudo -n true` asks for a password |
-| Looking Glass capture | VFIO with Linux Looking Glass only: the sender reports capture; open the client and log in first, the check reads its health and never restarts it |
+| Server account sudo policy | `passwd -S` confirms a locked or passwordless account, or confirms a usable password and `sudo -n true` asks for it. An unreadable status fails the check |
+| Looking Glass capture | VFIO with Linux Looking Glass only: the sender reports Capture Start or resumed frames; open the client and log in first, the check reads its health and never restarts it |
 
-A server keeps passwordless sudo and has no capture, so it has the first
-four checks. Verification never runs a step that changes the guest and never
-writes `finished`: all checks green write a `verified` receipt, and the pane
+A server has five checks, ending with its account sudo policy. Verification never runs a
+step that changes the guest and never writes `finished`: all checks green write a `verified` receipt, and the pane
 reads `Provisioning verified YYYY-MM-DD`. A red check writes
 `verification-failed` at that check, and the card reads `Provisioning
 incomplete: step N of M (label)`. After correcting it, repeat **Verify
@@ -233,6 +233,7 @@ Run the correction from the checkout, substituting the affected Machine's name.
 | SSH with the pinned key | Check the Machine's address and host key against its console. Correct the reachability, login key or inventory problem and confirm `hyperlabctl open ssh dev-01` connects with strict checking. |
 | Guest execution disabled | Apply the close-access playbook below to install the reviewed agent configuration. |
 | Passwordless sudo closed | Confirm the workstation account has a usable password, then apply the same close-access playbook to remove its provisioning sudo rule. |
+| Server account sudo policy | Check `LC_ALL=C passwd -S` over pinned SSH as the Machine account. For a usable password and open sudo, run the same close-access playbook. Resolve an unreadable account status before retrying. |
 | Looking Glass capture | Open the Looking Glass client, sign in to the graphical session and complete source selection. Check the sender with `hyperlabctl looking-glass health dev-01`. |
 
 For example, after an agent failure on the server, use its published inventory:

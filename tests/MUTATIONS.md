@@ -6989,6 +6989,11 @@ check, restore the copy byte-for-byte and run it again.
 
 | Mutation | Break | Observed red diagnostic | After restoration |
 | --- | --- | --- | --- |
+| `server-password-bearing` | Accept P as a server password exception. | `sudo: unexpected exit 0` | Restored, OK. |
+| `server-status-unreadable` | Return success when passwd cannot confirm account status. | `sudo-unreadable: unexpected exit 0` | Restored, OK. |
+| `legacy-duplex-receipt` | Remove the validator's strict-mode assertion. | `domain-duplex: unexpected exit 0` | Restored, OK. |
+| `connection-as-capture` | Drop capture evidence from the provisioning predicate. | `capture-connecting: unexpected exit 0` | Restored, OK. |
+| `unchecked-ssh-options` | Accept resolved SSH arguments that differ from the published pin settings. | `connected before verifying the resolved SSH settings` | Restored, OK. |
 | `failed-as-verified` | `check_existing_provisioning` in `machine_provision.py` writes `"verified"` whatever the checks said. | `sudo: wrong failed check: {'status': 'unknown', 'receipt': 'unreadable', ...}` (the reader refuses a verified receipt with a failed step) | Exit 0, contract OK. |
 | `verified-as-finished` | The same line writes `"finished"` for an all-green verification. | `: unexpected exit 1` | Exit 0, contract OK. |
 | `ignore-open-sudo` | `_verify_existing` in `commands/machine.py` ignores the sudo verdict. | `sudo: unexpected exit 0` | Exit 0, contract OK. |

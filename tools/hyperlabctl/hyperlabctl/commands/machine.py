@@ -30,6 +30,7 @@ from ..machine_factory import (
 )
 from ..machine_provision import (
     PROVISIONER,
+    SERVER_WORKSPACE,
     agent_matches_close_access,
     capture_reached,
     check_existing_provisioning,
@@ -39,6 +40,7 @@ from ..machine_provision import (
     provisioning_status,
     same_document,
     sudo_verdict,
+    validate_pinned_ssh,
     verification_lock,
     verify_provisioning,
     write_verification,
@@ -1416,7 +1418,8 @@ class MachineCommand(Command):
                 play = Path("playbooks/vm-validate.yml")
                 if not (root / play).is_file() or (root / play).resolve() != root / play:
                     raise ContractError("the domain validation playbook is redirected")
-                result = subprocess.run(["/usr/bin/ansible-playbook", str(play), "-K", "-e", f"guest_spec={spec}"],
+                result = subprocess.run(["/usr/bin/ansible-playbook", str(play), "-K", "-e", f"guest_spec={spec}",
+                                         "-e", "guest_require_strict_xml=true"],
                                         cwd=root, stdout=sys.stderr, check=False)
                 if result.returncode != 0:
                     raise Unavailable(
@@ -1433,7 +1436,8 @@ class MachineCommand(Command):
             ssh: list[str] = []
 
             def pinned_ssh() -> None:
-                ssh.extend(_ssh_argv(ctx, name))
+                resolved = _ssh_argv(ctx, name, validate=validate_pinned_ssh)
+                ssh.extend([resolved[0], "-F", "/dev/null", "-o", "GlobalKnownHostsFile=/dev/null", *resolved[1:]])
                 _wait_for_ssh_ready(ssh, name)
 
             def agent() -> None:
@@ -1448,12 +1452,21 @@ class MachineCommand(Command):
                     raise Unavailable("the agent did not refuse guest-exec as disabled")
 
             def sudo() -> None:
+                if record["presentation"]["workspace_profile"] == SERVER_WORKSPACE:
+                    status = subprocess.run([*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "passwd", "-S"],
+                                            capture_output=True, text=True, timeout=30, check=False)
+                    fields = status.stdout.split()
+                    if (status.returncode or len(status.stdout.splitlines()) != 1 or len(fields) < 2
+                            or fields[0] != ssh[-1].split("@")[0] or fields[1] not in ("L", "LK", "NP", "P", "PS")):
+                        raise Unavailable("passwd -S did not confirm the server account password status")
+                    if fields[1] in ("L", "LK", "NP"):
+                        return
                 result = _guest_sudo_probe(ssh)
                 if sudo_verdict(result.returncode, result.stderr) != "refused":
                     raise Unavailable("sudo did not require a password")
 
             def capture() -> None:
-                if not capture_reached(looking_glass.health(ctx, name)):
+                if not capture_reached(looking_glass.health(ctx, name, ssh_argv=ssh)):
                     raise Unavailable("the sender has not reached capture")
 
             probes = {"domain": domain, "inventory": inventory, "ssh": pinned_ssh,

@@ -335,6 +335,7 @@
     - name: Say how to remove a legacy capture device
       when:
         - guest_has_legacy_duplex_codec
+        - not (guest_require_strict_xml | default(false) | bool)
         - not (guest_operation == 'create' and guest_domain_state == 'shut off')
       ansible.builtin.debug:
         msg: >-
@@ -362,6 +363,7 @@
     - name: Refuse domain drift or an unsafe managed XML migration context
       ansible.builtin.assert:
         that:
+          - not (guest_require_strict_xml | default(false) | bool) or guest_xml_contract_strict.rc == 0
           - >-
             guest_xml_contract_strict.rc == 0 or
             (guest_needs_dac_relabel_migration and

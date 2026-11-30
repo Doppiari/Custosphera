@@ -1389,7 +1389,11 @@ log_age=4
 started=1764000000
 line=HyperLab: sender started 2025-11-24T16:00:00+00:00
 """
-CAPTURED = STUCK + "line=00:00:06.120 [I]   app.c:891 | captureStart | ==== [ Capture Start ] ====\n"
+CONNECTING = STUCK + (
+    "line=00:00:00.043 [I] pipewire.c:231 | streamStateChangedCallback | PipeWire stream state change: unconnected -> connecting\n"
+    "line=00:00:00.044 [I] pipewire.c:231 | streamStateChangedCallback | PipeWire stream state change: connecting -> paused\n"
+)
+CAPTURED = CONNECTING + "line=00:00:00.052 [I] app.c:451 | captureStart | ==== [ Capture Start ] ====\n"
 NO_CLIENT = STUCK + "line=00:00:03.002 [I]   app.c:933 | captureStop | ==== [ Capture Stop ] ====\n"
 
 
@@ -1403,6 +1407,7 @@ def health_from(text: str) -> dict:
     """What `looking-glass health` reports for a guest whose probe printed `text`."""
     probe = looking_glass.parse_probe(text)
     return {"machine": "dev-v", "agent": "yes", "sender": probe["sender"], "stream": probe["stream"],
+            "capture_started": probe["capture_started"],
             "health": looking_glass.verdict(True, probe["sender"], probe["stream"])}
 
 
@@ -1500,6 +1505,11 @@ def check_existing() -> None:
                    '{"return": []}', '{"return": {"supported_commands": {}}}', "[]", "", "not json",
                    '{"return": {"supported_commands": []}, "return": {}}'):
         require(not agent_matches_close_access(answer), f"guest-info {answer!r} was read as a closed agent")
+    for failure in ("sudo", "sudo-unreadable", "sudo-unknown", "ssh-strict", "ssh-path",
+                    "ssh-conflict", "ssh-account", "ssh-host", "domain-duplex"):
+        check_existing_case(True, failure)
+    check_existing_case(True, "", server_status="PS")
+    check_existing_case(False, "capture-connecting")
     for server, failure in ((False, ""), (False, "sudo"), (False, "capture"),
                             (True, ""), (True, "ssh"), (True, "agent"), (True, "agent-open"),
                             (True, "agent-transport"), (True, "agent-extra"), (True, "record-race"),
@@ -1507,7 +1517,36 @@ def check_existing() -> None:
         check_existing_case(server, failure)
 
 
-def check_existing_case(server: bool, failure: str) -> None:
+def verification_codec_result(base: Path, codec: str, run) -> int:
+    """Evaluate the validator's drift assertion with its strict and legacy comparator results."""
+    from jinja2 import Environment, StrictUndefined
+
+    xml = ("<domain><devices><sound model='ich9'><codec type='output'/><audio id='1'/></sound>"
+           "<audio id='1' type='spice'/></devices></domain>")
+    (base / "expected.xml").write_text(xml)
+    (base / "actual.xml").write_text(xml.replace("output", codec))
+    compare = [sys.executable, str(ROOT / "tools/guest_xml_contract.py"), "--expected", str(base / "expected.xml"),
+               "--actual", str(base / "actual.xml")]
+    strict = run(compare, capture_output=True).returncode
+    legacy = run([*compare, "--allow-legacy-duplex-codec"], capture_output=True).returncode
+    tasks = yaml.safe_load((ROOT / "roles/guest/tasks/validate.yml").read_text())
+    assertion = next(task["ansible.builtin.assert"] for group in tasks for task in group.get("block", [])
+                     if task["name"] == "Refuse domain drift or an unsafe managed XML migration context")
+    env = Environment(undefined=StrictUndefined)
+    env.filters["bool"] = bool
+    facts = {
+        "guest_require_strict_xml": True, "guest_xml_contract_strict": {"rc": strict},
+        "guest_has_legacy_duplex_codec": legacy == 0 and strict != 0, "guest_operation": "validate",
+        "guest_needs_dac_relabel_migration": False, "guest_needs_spice_sound_migration": False,
+        "guest_needs_identity_label_migration": False,
+    }
+    conditions = [env.compile_expression(condition) for condition in assertion["that"]]
+    require(all(check(**{**facts, "guest_require_strict_xml": False}) for check in conditions),
+            "ordinary domain validation lost the legacy codec migration")
+    return int(not all(check(**facts) for check in conditions))
+
+
+def check_existing_case(server: bool, failure: str, *, server_status: str = "L") -> None:
     from types import SimpleNamespace
 
     from hyperlabctl.cli import main as cli_main
@@ -1531,15 +1570,43 @@ def check_existing_case(server: bool, failure: str) -> None:
         mock(connections, "_runtime_inventory_path", return_value=base / "guest.ini")
         publish = mock(connections, "_publish_runtime_inventory",
                        side_effect=Unavailable("publication failed") if failure == "inventory" else None)
-        ssh = ["ssh", "-o", "StrictHostKeyChecking=yes", "test@guest"]
-        mock(connections, "_ssh_argv", return_value=ssh)
-        health = mock(looking_glass, "health", return_value=health_from(STUCK if failure == "capture" else CAPTURED))
+        (base / "inventory.ini").touch()
+        mock(connections, "_runtime_inventory", return_value=base / "guest.ini")
+        mock(connections, "_executable", return_value="ansible-inventory")
+        key = str(Path.home() / ".ssh/hyperlab_ed25519")
+        hosts = str(Path.home() / ".ssh/known_hosts")
+        options = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                   "-o", f"UserKnownHostsFile={hosts}", "-o", "IdentitiesOnly=yes"]
+        ssh = ["ssh", "-F", "/dev/null", "-o", "GlobalKnownHostsFile=/dev/null", *options, "-i", key, "test@192.0.2.1"]
+        run_local = subprocess.run
+        health = mock(looking_glass, "health", return_value=health_from({"capture": STUCK, "capture-connecting": CONNECTING}.get(failure, CAPTURED)))
         mock(looking_glass, "restart_capture", side_effect=AssertionError("restarted capture"))
 
         def run_probe(argv, **kwargs):
-            if argv == ["/usr/bin/ansible-playbook", "playbooks/vm-validate.yml", "-K",
-                        "-e", f"guest_spec=vm-specs/.generated/{name}.yml"]:
-                return subprocess.CompletedProcess(argv, 5 if failure == "domain-refusal" else int(failure == "domain"))
+            if argv[:2] == ["/usr/bin/ansible-playbook", "playbooks/vm-validate.yml"]:
+                require(argv[2:] == ["-K", "-e", f"guest_spec=vm-specs/.generated/{name}.yml",
+                                     "-e", "guest_require_strict_xml=true"], "verification omitted strict XML mode")
+                if failure == "domain-duplex" or not failure:
+                    rc = verification_codec_result(base, "duplex" if failure else "output", run_local)
+                else:
+                    rc = 5 if failure == "domain-refusal" else int(failure == "domain")
+                return subprocess.CompletedProcess(argv, rc)
+            if argv == ["ansible-inventory", "-i", str(base / "inventory.ini"), "-i", str(base / "guest.ini"),
+                        "--host", name]:
+                args = options.copy()
+                if failure == "ssh-strict":
+                    del args[2:4]
+                if failure == "ssh-path":
+                    del args[4:6]
+                vars_ = {"ansible_host": "192.0.2.1", "ansible_user": "test", "ansible_ssh_private_key_file": key,
+                         "ansible_ssh_common_args": shlex.join(args)}
+                if failure == "ssh-conflict":
+                    vars_["ansible_ssh_extra_args"] = "-o StrictHostKeyChecking=no"
+                if failure in ("ssh-account", "ssh-host"):
+                    del vars_["ansible_user" if failure == "ssh-account" else "ansible_host"]
+                return subprocess.CompletedProcess(argv, 0, json.dumps(vars_), "")
+            if failure.startswith("ssh-") and argv[0] == "ssh":
+                return subprocess.CompletedProcess(argv, 0, "", "")
             if argv == [*ssh[:-1], "-T", "-o", "ConnectTimeout=1", "-o", "ConnectionAttempts=1", ssh[-1], "true"]:
                 return subprocess.CompletedProcess(argv, 255 if failure == "ssh" else 0, "", "Host key verification failed")
             if argv[:-1] == ["virsh", "-c", "qemu:///system", "qemu-agent-command", name] and json.loads(argv[-1]) == {
@@ -1557,7 +1624,12 @@ def check_existing_case(server: bool, failure: str) -> None:
                 require(failure != "agent-extra", "guest-exec reached an agent outside the close-access allow-list")
                 detail = "agent transport disabled" if failure == "agent-transport" else "guest-exec has been disabled"
                 return subprocess.CompletedProcess(argv, int(failure != "agent"), "", detail)
-            if argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "sudo", "-n", "true"] and not server:
+            if server and argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "passwd", "-S"]:
+                state = {"sudo": "P", "sudo-unknown": "?"}.get(failure, server_status)
+                return subprocess.CompletedProcess(argv, int(failure == "sudo-unreadable"),
+                                                   f"test {state} 2026-01-01 0 99999 7 -1", "")
+            if argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "sudo", "-n", "true"]:
+                require(not server or failure == "sudo" or server_status == "PS", "probed sudo without a usable server password")
                 return subprocess.CompletedProcess(argv, int(failure != "sudo"), "", "sudo: a password is required")
             raise AssertionError(f"unexpected verification command: {argv}")
 
@@ -1584,12 +1656,17 @@ def check_existing_case(server: bool, failure: str) -> None:
             return
         result = verify()
         verdict = provisioning_status(value, record_sha256=DIGEST)
+        if failure.startswith("ssh-"):
+            require(all(call.args[0][0] != "ssh" for call in commands.call_args_list),
+                    "connected before verifying the resolved SSH settings")
         require((result == 0) == (not failure), f"{failure}: unexpected exit {result}")
         if failure:
             require(verdict["status"] == "incomplete" and verdict["receipt"] == "verification-failed"
                     and verdict["step_ids"][verdict["step"] - 1] == failure.split("-")[0]
                     and verdict["resume"] == f"hyperlabctl machine verify-existing {name}",
                     f"{failure}: wrong failed check: {verdict}")
+            if failure.startswith("domain"):
+                require(not publish.called and commands.call_count == 1, "continued after a domain refusal")
             if failure == "domain-refusal":
                 require("exit 5" in verdict["reason"], "domain validation hid the playbook exit")
             # Retrying after correcting the failed condition performs all checks anew.
@@ -1602,11 +1679,13 @@ def check_existing_case(server: bool, failure: str) -> None:
             require(verdict["status"] == "verified" and verdict["text"].startswith("Provisioning verified ")
                     and publish.called and health.called == (not server),
                     f"missing verification proof: {verdict}")
+            if not server:
+                require(health.call_args.kwargs.get("ssh_argv") == ssh, "capture lost the verified SSH settings")
             receipt = (receipt_directory() / f"{name}.json").read_bytes()
             with contextlib.redirect_stderr(io.StringIO()):
                 require(verify() != 0 and (receipt_directory() / f"{name}.json").read_bytes() == receipt,
                         "a second verification replaced a successful receipt")
-            require(commands.call_count == (4 if server else 5), "verification skipped or repeated a command")
+            require(commands.call_count == (7 if server_status == "PS" else 6), "verification skipped or repeated a command")
 
 
 

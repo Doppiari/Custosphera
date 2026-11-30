@@ -39,6 +39,11 @@ Two things, both in the reading of a receipt:
   first. Blocking `guest-exec` alone can leave other calls such as
   `guest-file-write` enabled. The verifier compares all enabled calls with
   the role's allow-list before probing the explicitly disabled `guest-exec`.
+- Verification uses strict domain comparison because the general validator
+  can accept a legacy duplex codec for migration. It checks the resolved
+  SSH identity and pin settings before connecting. A server's sudo exception
+  requires a confirmed locked or passwordless account. Looking Glass
+  connection setup alone cannot establish that capture started.
 - The reading carries a checkout-relative command. The card shows one line
   and no command; the pane's Details show the command, with the checkout
   written as `<checkout>`.

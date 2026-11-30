@@ -20,6 +20,7 @@ import binascii
 import contextlib
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -429,10 +430,10 @@ def provisioning_running(machine_id: str, *, state_home: Path | None = None) -> 
 def verification_checks(record: dict[str, Any]) -> dict[str, str]:
     checks = {"domain": "Domain matches spec", "inventory": "Publish strict inventory",
               "ssh": "SSH with the pinned key", "agent": "Guest execution disabled"}
-    if record["presentation"]["workspace_profile"] != SERVER_WORKSPACE:
-        checks["sudo"] = "Passwordless sudo closed"
-        if looking_glass_proof(record):
-            checks["capture"] = "Looking Glass capture"
+    server = record["presentation"]["workspace_profile"] == SERVER_WORKSPACE
+    checks["sudo"] = "Server account sudo policy" if server else "Passwordless sudo closed"
+    if not server and looking_glass_proof(record):
+        checks["capture"] = "Looking Glass capture"
     return checks
 
 
@@ -578,6 +579,23 @@ VERIFY_DEADLINE = 300.0
 VERIFY_POLL = 3.0
 
 
+def validate_pinned_ssh(hostvars: dict[str, Any], argv: list[str]) -> None:
+    """Require the resolved target and options published by vm-guest-inventory.yml."""
+    try:
+        host = str(ipaddress.IPv4Address(str(hostvars["ansible_host"])))
+    except (KeyError, ValueError) as exc:
+        raise Unavailable("SSH inventory lacks the managed address") from exc
+    user = hostvars.get("ansible_user")
+    if not isinstance(user, str) or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", user):
+        raise Unavailable("SSH inventory lacks the Machine account")
+    key_dir = Path.home() / ".ssh"
+    expected = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                "-o", f"UserKnownHostsFile={key_dir / 'known_hosts'}", "-o", "IdentitiesOnly=yes",
+                "-i", str(key_dir / "hyperlab_ed25519"), f"{user}@{host}"]
+    if argv != expected:
+        raise Unavailable("SSH inventory differs from the managed identity or host-key settings")
+
+
 def sudo_verdict(returncode: int, stderr: str) -> str:
     """`sudo -n true` in the guest: "refused" only when sudo itself asked
     for a password; "passwordless" when it ran; anything else is unproven."""
@@ -591,6 +609,7 @@ def sudo_verdict(returncode: int, stderr: str) -> str:
 def capture_reached(report: Any) -> bool:
     """A `looking-glass health` report whose sender has started a capture."""
     return (isinstance(report, dict) and report.get("agent") == "yes"
+            and report.get("capture_started") is True
             and report.get("sender") == "running" and report.get("stream") in CAPTURED_STREAMS)
 
 
