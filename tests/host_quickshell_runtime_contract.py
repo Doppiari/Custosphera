@@ -1349,7 +1349,8 @@ NITRO_STATUS = {
     },
 }
 
-# The exact bytes the common role installs (host_desktop_common_contract).
+# The exact bytes the common role installs with Networks switched off
+# (host_desktop_common_contract); the shipped default turns Networks on.
 NITRO_FEATURES_OFF = r"'{\"networks_view_enabled\": false, \"nitro_view_enabled\": false}\n'"
 NITRO_FEATURES_ON = r"'{\"networks_view_enabled\": false, \"nitro_view_enabled\": true}\n'"
 
@@ -1401,7 +1402,7 @@ NITRO_DISABLED = r"""
                   "disabled Nitro page launched a request");
             sharedState.networkFixtureLoad(@@OFF@@);
             check(!sharedState.nitroViewEnabled && !sharedState.networksViewEnabled,
-                  "default generated feature document enabled a page");
+                  "all-off generated feature document enabled a page");
             sharedState.networkFixtureLoad(@@ON@@);
             check(sharedState.nitroViewEnabled && !sharedState.networksViewEnabled,
                   "generated Nitro opt-in did not enable only Nitro");
@@ -1440,7 +1441,7 @@ NITRO_DISABLED = r"""
             check(sharedState.nitroViewEnabled, "unchanged feature reload did not restore Nitro");
             sharedState.networkFixtureLoad(@@OFF@@);
             sharedSurfaces.openWorkspacePage("controls", "nitro", false);
-            check(sharedSurfaces.subpage === "session", "restored default kept Nitro reachable");
+            check(sharedSurfaces.subpage === "session", "restored all-off document kept Nitro reachable");
             check(sharedState.nitroFixtureLaunches.length === 0,
                   "invalid or disabled features launched a Nitro read");
 """

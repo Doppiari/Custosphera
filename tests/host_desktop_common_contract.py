@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -28,15 +30,28 @@ FEATURE_FLAGS = {
     "host_desktop_common_networks_view_enabled": ("networks_view_enabled", "Networks"),
     "host_desktop_common_nitro_view_enabled": ("nitro_view_enabled", "Nitro"),
 }
+# The shipped defaults: the declared networks are on, the Nitro page is off.
+FEATURE_DEFAULTS = {
+    "host_desktop_common_networks_view_enabled": True,
+    "host_desktop_common_nitro_view_enabled": False,
+}
+SHELL_DOC = "docs/hyperlab-shell.md"
+NETWORKS_SECTION = "### Declared networks (on by default)"
 
 
-def check_feature_deployment(shared: dict) -> None:
+def feature_bytes(values: dict) -> bytes:
+    """The exact document the shell parses (host_quickshell_runtime_contract)."""
+    return ('{"networks_view_enabled": %s, "nitro_view_enabled": %s}\n' % tuple(
+        json.dumps(values[flag]) for flag in FEATURE_FLAGS)).encode()
+
+
+def feature_tasks() -> tuple[list[dict], dict]:
+    """The role's flag assertions and its feature document copy."""
     tasks = yaml.safe_load(text("roles/host_desktop_common/tasks/main.yml"))
     first_install = next(i for i, task in enumerate(tasks)
                          if "community.general.pacman" in task)
     assertions = []
     for flag, (_, label) in FEATURE_FLAGS.items():
-        require(shared.get(flag) is False, f"{label} feature must default to boolean false")
         found = [task for task in tasks if flag + " is boolean" in
                  task.get("ansible.builtin.assert", {}).get("that", [])]
         require(len(found) == 1, f"{label} flag needs one boolean validation")
@@ -50,20 +65,65 @@ def check_feature_deployment(shared: dict) -> None:
     require(copy["dest"] == "{{ host_desktop_common_shell_stage.config_root }}/features.json"
             and copy["owner"] == "root" and copy["group"] == "root"
             and copy["mode"] == "0644", "feature document deployment changed")
-    # Execute the actual assertions and copy content in a disposable local
-    # play. Only destination and ownership are adapted; no role is applied.
-    with tempfile.TemporaryDirectory(prefix="hyperlab-features-") as raw:
+    return assertions, copy
+
+
+def stage_feature_play(directory: Path, assertions: list[dict], copy: dict) -> tuple[Path, Path]:
+    """A disposable local play running the actual assertions and copy content.
+
+    Only destination and ownership are adapted; no role is applied.
+    """
+    output = directory / "features.json"
+    task_copy = {key: value for key, value in copy.items()
+                 if key not in ("owner", "group")}
+    task_copy["dest"] = str(output)
+    play = directory / "features.yml"
+    play.write_text(yaml.safe_dump([{
+        "name": "Check feature document", "hosts": "localhost",
+        "gather_facts": False, "tasks": [*assertions, {
+            "name": "Stage feature JSON", "ansible.builtin.copy": task_copy}]
+    }]))
+    return play, output
+
+
+def run_feature_play(play: Path, extra_vars: dict | None) -> subprocess.CompletedProcess:
+    argv = ["ansible-playbook", "-i", "localhost,", "-c", "local", str(play)]
+    if extra_vars is not None:
+        argv += ["--extra-vars", json.dumps(extra_vars)]
+    return subprocess.run(argv, env={**os.environ, "ANSIBLE_NOCOLOR": "1"},
+                          capture_output=True, text=True, timeout=60, check=False)
+
+
+def shipped_features() -> str:
+    """Render the feature document from the shipped group_vars, no extra-vars.
+
+    The shipped variables file sits beside the disposable play, so Ansible
+    resolves the flags exactly as a play without overrides does.
+    """
+    assertions, copy = feature_tasks()
+    with tempfile.TemporaryDirectory(prefix="hyperlab-features-default-") as raw:
         directory = Path(raw)
-        output = directory / "features.json"
-        task_copy = {key: value for key, value in copy.items()
-                     if key not in ("owner", "group")}
-        task_copy["dest"] = str(output)
-        play = directory / "features.yml"
-        play.write_text(yaml.safe_dump([{
-            "name": "Check feature document", "hosts": "localhost",
-            "gather_facts": False, "tasks": [*assertions, {
-                "name": "Stage feature JSON", "ansible.builtin.copy": task_copy}]
-        }]))
+        play, output = stage_feature_play(directory, assertions, copy)
+        group_vars = directory / "group_vars" / "all"
+        group_vars.mkdir(parents=True)
+        shutil.copyfile(ROOT / "group_vars/all/host-desktop.yml",
+                        group_vars / "host-desktop.yml")
+        result = run_feature_play(play, None)
+        require(result.returncode == 0 and output.is_file(),
+                f"the shipped defaults did not render: {result.stdout}")
+        require(output.stat().st_mode & 0o777 == 0o644,
+                "the shipped feature document mode differs")
+        return output.read_text(encoding="utf-8")
+
+
+def check_feature_deployment(shared: dict) -> None:
+    for flag, (_, label) in FEATURE_FLAGS.items():
+        default = FEATURE_DEFAULTS[flag]
+        require(shared.get(flag) is default,
+                f"{label} feature must default to boolean {json.dumps(default)}")
+    assertions, copy = feature_tasks()
+    with tempfile.TemporaryDirectory(prefix="hyperlab-features-") as raw:
+        play, output = stage_feature_play(Path(raw), assertions, copy)
         cases = [(flag, value) for flag in FEATURE_FLAGS
                  for value in (False, True, "false", "true", 0, 1, None, [], {})]
         cases.append((None, True))
@@ -72,11 +132,7 @@ def check_feature_deployment(shared: dict) -> None:
                       for flag in FEATURE_FLAGS}
             label = "both flags" if varied is None else FEATURE_FLAGS[varied][1]
             output.unlink(missing_ok=True)
-            result = subprocess.run([
-                "ansible-playbook", "-i", "localhost,", "-c", "local", str(play),
-                "--extra-vars", json.dumps(values)],
-                env={**os.environ, "ANSIBLE_NOCOLOR": "1"}, capture_output=True,
-                text=True, timeout=60, check=False)
+            result = run_feature_play(play, values)
             if type(value) is bool:
                 require(result.returncode == 0 and output.is_file(),
                         f"{label} boolean did not render: {value}: {result.stdout}")
@@ -86,11 +142,8 @@ def check_feature_deployment(shared: dict) -> None:
                         and all(type(item) is bool for item in document.values())
                         and output.stat().st_mode & 0o777 == 0o644,
                         f"{label} generated document differs: {document}")
-                # The shell parses these exact bytes (host_quickshell_runtime_contract).
-                require(output.read_bytes() == (
-                    '{"networks_view_enabled": %s, "nitro_view_enabled": %s}\n' % tuple(
-                        json.dumps(expected[key]) for key, _ in FEATURE_FLAGS.values())
-                ).encode(), f"{label} written bytes differ: {output.read_bytes()!r}")
+                require(output.read_bytes() == feature_bytes(values),
+                        f"{label} written bytes differ: {output.read_bytes()!r}")
             else:
                 require(result.returncode != 0 and not output.exists(),
                         f"{label} nonboolean reached installation: {value!r}")
@@ -101,6 +154,60 @@ def check_feature_deployment(shared: dict) -> None:
                 require(failure.get("assertion") == varied + " is boolean"
                         and failure.get("evaluated_to") is False,
                         f"{label} refusal failed for an unrelated reason: {failure}")
+    shipped = shipped_features()
+    require(shipped.encode() == feature_bytes(FEATURE_DEFAULTS),
+            f"the shipped defaults render a different document: {shipped!r}")
+    check_feature_docs(json.loads(shipped))
+
+
+def fences(section: str) -> list[tuple[str, str]]:
+    """The fenced blocks of a Markdown section, as (language, body)."""
+    found = []
+    lines = section.splitlines()
+    index = 0
+    while index < len(lines):
+        opening = lines[index]
+        if opening.startswith("```"):
+            closing = next((i for i in range(index + 1, len(lines))
+                            if lines[i] == "```"), None)
+            require(closing is not None, f"unclosed fence in {SHELL_DOC}")
+            found.append((opening[3:].strip(), "\n".join(lines[index + 1:closing])))
+            index = closing
+        index += 1
+    return found
+
+
+def check_feature_docs(shipped: dict) -> None:
+    """The documented default, example and switch agree with the render."""
+    doc = text(SHELL_DOC)
+    headings = [line for line in doc.splitlines() if line.startswith("#")]
+    require(headings.count(NETWORKS_SECTION) == 1,
+            f"{SHELL_DOC} needs one section {NETWORKS_SECTION!r}")
+    start = doc.index(NETWORKS_SECTION + "\n")
+    rest = doc[start + len(NETWORKS_SECTION) + 1:]
+    following = [i for i in (rest.find("\n## "), rest.find("\n### ")) if i >= 0]
+    section = rest[:min(following)] if following else rest
+    blocks = fences(section)
+    examples = [json.loads(body) for language, body in blocks if language == "json"]
+    require(examples == [shipped],
+            f"{SHELL_DOC} shows a feature document other than the shipped one: {examples}")
+    flag = "host_desktop_common_networks_view_enabled"
+    switches = []
+    for language, body in blocks:
+        if language != "bash":
+            continue
+        for line in body.splitlines():
+            argv = shlex.split(line, comments=True)
+            if argv[:1] != ["ansible-playbook"]:
+                continue
+            require(argv.count("--extra-vars") <= 1,
+                    f"{SHELL_DOC} deployment command repeats --extra-vars: {line}")
+            switches.append(json.loads(argv[argv.index("--extra-vars") + 1])
+                            if "--extra-vars" in argv else {})
+    # Turning the view off needs the one override; the shipped default needs
+    # none, so restoring it is the same command without extra-vars.
+    require(switches == [{flag: not FEATURE_DEFAULTS[flag]}, {}],
+            f"{SHELL_DOC} must switch the shipped default off and restore it: {switches}")
 
 
 def main() -> int:

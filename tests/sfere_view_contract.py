@@ -32,6 +32,7 @@ from unittest.mock import patch
 import jinja2
 import yaml
 
+import host_desktop_common_contract as common
 import host_quickshell_runtime_contract as runtime
 from host_quickshell_qml_wiring_contract import blocks, strip_noise
 from machine_sphere_contract import string_literals
@@ -555,6 +556,25 @@ def rows_for(case: dict) -> list[dict]:
             for row in case["machines"]]
 
 
+# The shared setup enables the network read by hand for the contracts that
+# reuse it; this one feeds it the document the role renders from the shipped
+# defaults, so a default that hides the networks leaves the seal empty.
+HAND_ENABLED = """sharedState.applyFeatures('{"networks_view_enabled":true}');"""
+
+
+SHIPPED_ENABLED = """sharedState.applyFeatures(@@FEATURES@@);
+            check(sharedState.networksViewEnabled && !sharedState.nitroViewEnabled,
+                  "the shipped feature document does not show the declared networks alone");
+            // Without the read nothing below can hold: report this, not a later error.
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }"""
+
+
+def shipped_setup() -> str:
+    require(SETUP.count(HAND_ENABLED) == 1, "the setup no longer enables the network read once")
+    return SETUP.replace(HAND_ENABLED, SHIPPED_ENABLED.replace(
+        "@@FEATURES@@", json.dumps(common.shipped_features())))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--renders", type=Path)
@@ -579,10 +599,11 @@ def main() -> int:
     root = (runtime.QML / "shell.qml").read_text()
     binding = re.search(r"networksMapVisible:\s*(.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing map visibility binding")
+    shipped = shipped_setup()
     directory = runtime.stage()
     try:
         for case, rows in [(case, networks) for case in cases] + [(unknown, unknown_rows)]:
-            setup = (SETUP.replace("@@CASE@@", json.dumps(case)).replace("@@NETWORKS@@", json.dumps(rows))
+            setup = (shipped.replace("@@CASE@@", json.dumps(case)).replace("@@NETWORKS@@", json.dumps(rows))
                      .replace("@@PALETTE@@", json.dumps(palette)).replace("@@LADDER@@", json.dumps(ladder))
                      .replace("@@GEOMETRY@@", json.dumps(GEOMETRY_B)))
             enter = ""

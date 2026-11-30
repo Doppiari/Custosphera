@@ -2566,7 +2566,7 @@ assertions, with no syntax error or missing tool.
 
 | Mutation | Check | Observed red assertion |
 | --- | --- | --- |
-| M1: Default on | `host_desktop_common_contract.py` | Networks feature must default to boolean false |
+| M1: Default off (the default was off until it was turned on; the current form is N1 below) | `host_desktop_common_contract.py` | Networks feature must default to boolean true |
 | M2: Accept string false as enabled | QML Networks disabled-page | invalid feature document enabled Networks |
 | M3: Remove navigation gate | QML Networks disabled-page | disabled direct Networks navigation succeeded |
 | M4: Normalize inactive to active | QML Networks rows/small viewport | inactive network normalized to active |
@@ -7172,3 +7172,35 @@ the accepted type positions: without it the tree's own `int` signal
 parameters are refused, so the allowance is in use and no wider than the
 types the shell declares. The contract reads source text only; whether
 Qt 6.10.2 parses the shell is checked by CI, which runs that Qt.
+
+## The network inventory is on by default
+
+The checks are `python tests/host_desktop_common_contract.py`,
+`python tests/sfere_view_contract.py` and
+`python tests/machine_showcase_contract.py`. The first runs the role's
+own flag assertions and feature-document copy in a disposable local play:
+once per value with extra-vars, and once with no extra-vars beside a copy
+of `group_vars/all/host-desktop.yml`, so the shipped defaults are
+rendered the way a play without overrides resolves them. It then parses the
+section "Declared networks (on by default)" of `docs/hyperlab-shell.md`:
+its JSON fence must equal that render, and its `ansible-playbook` commands
+must turn the view off once and restore it with no override. The two QML
+contracts feed the rendered shipped document to the real shell state before
+opening Sfere and Machines. Each file was copied to a separate backup before
+the break, restored from it, compared byte for byte and the check rerun.
+
+| Mutation | File and break | Check | Observed red diagnostic | Restored |
+| --- | --- | --- | --- | --- |
+| N1 | `group_vars/all/host-desktop.yml`: the default back to `false`. | all three | `Networks feature must default to boolean true`; Sfere `no-machines checks` and Machines `showcase 1920x1080`: `the shipped feature document does not show the declared networks alone` | Exit 0, OK. |
+| N2 | `roles/host_desktop_common/tasks/main.yml`: the Networks boolean assertion removed. | `host_desktop_common_contract.py` | `Networks flag needs one boolean validation` | Exit 0, OK. |
+| N3 | Same file: the copy writes a literal `true` for Networks instead of the validated variable. | `host_desktop_common_contract.py` | `Networks generated document differs: {'networks_view_enabled': True, 'nitro_view_enabled': False}` (the `false` case) | Exit 0, OK. |
+| N4 | `docs/hyperlab-shell.md`: the JSON example keeps `"networks_view_enabled": false`. | `host_desktop_common_contract.py` | `docs/hyperlab-shell.md shows a feature document other than the shipped one: [{'networks_view_enabled': False, 'nitro_view_enabled': False}]` | Exit 0, OK. |
+| N5 | Same file: the command passes `true` instead of turning the view off. | `host_desktop_common_contract.py` | `docs/hyperlab-shell.md must switch the shipped default off and restore it: [{'host_desktop_common_networks_view_enabled': True}, {}]` | Exit 0, OK. |
+| N6 | Same file: the section keeps its old title `Declared networks (opt-in)`. | `host_desktop_common_contract.py` | `docs/hyperlab-shell.md needs one section '### Declared networks (on by default)'` | Exit 0, OK. |
+
+Before the Sfere setup stopped at its first failure, N1 surfaced there only
+as `no-machines checks never completed`: the failed check let the scenario
+run on into an error. The setup now exits with the check's own code, so the
+diagnostic names the missing networks. The shell's parsing of the feature
+document is unchanged: an unreadable or malformed document still disables
+both views (the runtime contract's all-off and malformed cases).

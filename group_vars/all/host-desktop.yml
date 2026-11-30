@@ -294,9 +294,10 @@ host_desktop_common_shell_stage:
     hyprland: quickshell
     sway: recovery
 
-# Read-only declared networks in Control Center. Installation never activates
-# the shell; the runtime document is watched by the existing session.
-host_desktop_common_networks_view_enabled: false
+# Read-only declared networks in Control Center, the Sfere seal and the
+# Machines band, on by default; false turns the view off. Installation never
+# activates the shell; the runtime document is watched by the existing session.
+host_desktop_common_networks_view_enabled: true
 
 # Read-only Nitro driver readbacks in Control Center through the unprivileged
 # Nitro client. Enabling it installs no driver, client or broker and grants

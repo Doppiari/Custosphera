@@ -405,8 +405,8 @@ guest-initiated access to the host requires a rule. The current shell
 sources supply no host name, so the line reads **Host name unknown**.
 [Allowed network flows](network-flows.md)
 
-With the Networks opt-in enabled, the band shows one card per declared
-network in palette order, with its subnet, live gateway and DHCP range,
+With the Networks view enabled (the default), the band shows one card per
+declared network in palette order, with its subnet, live gateway and DHCP range,
 forwarding mode, configured GPU level and outbound policy. Lab can serve
 DHCP at its gateway while having **No route out**. Known NAT networks read
 **Internet via NAT** when the reported mode agrees with the flow matrix.
@@ -692,15 +692,17 @@ on a captured target. They stay on `SUPER + F` / `SUPER + O` until a
 target-bound operation is reviewed, and the shell's action allowlist does not
 contain them.
 
-### Declared networks (opt-in)
+### Declared networks (on by default)
 
 `host_desktop_common_networks_view_enabled` is a standalone boolean, default
-`false`. The common desktop role rejects any other type before installing
+`true`: a fresh install shows the declared networks, and `false` turns the
+view off. The common desktop role rejects any other type before installing
 anything and generates `/etc/xdg/quickshell/hyperlab/features.json`, owned by
-root:root with mode 0644, beneath the existing root-owned config directory:
+root:root with mode 0644, beneath the existing root-owned config directory.
+With the shipped defaults it reads:
 
 ```json
-{"networks_view_enabled": false, "nitro_view_enabled": false}
+{"networks_view_enabled": true, "nitro_view_enabled": false}
 ```
 
 This small document contains only the two view booleans, each at most once;
@@ -731,7 +733,7 @@ physical acceptance.
 `privatestack-hyperlab network-inventory`, whose fixed command is exactly
 `hyperlabctl --json net list`. It reads on opening and on the existing
 30-second slow cadence while the enabled Networks page, Sfere workspace or Machines workspace is
-open. All three share the same reader and opt-in. Only one
+open. All three share the same reader and switch. Only one
 bridge process may be in flight. Opening or reopening shows **Reading declared
 networks** until the first reply or completion deadline, regardless of shell
 uptime. A 15-second completion deadline marks an unanswered or failed start
@@ -754,20 +756,27 @@ scrolls the focused card into view on a small window.
 
 Deploy the accepted candidate through the host deployment first, including
 the Sway-owned shared status bridge. Applying only `host-desktop-common.yml`
-updates the feature document and QML but does not install that bridge. Then
-explicit opt-in and restoration use the common role without changing the
-shell's activation policy:
+updates the feature document and QML but does not install that bridge. The
+default needs no extra variable:
 
 ```bash
-ansible-playbook -K playbooks/host-desktop-common.yml --extra-vars '{"host_desktop_common_networks_view_enabled": true}'
-# Repeat the same command: changed=0 is required on the second pass.
 cat /etc/xdg/quickshell/hyperlab/features.json
 privatestack-hyperlab network-inventory
 hyperlabctl --json net list
 qs -c hyperlab ipc call workspace controls
 # Select Networks, compare the observations, use Tab and a small window.
+```
+
+Turning the view off and back on uses the common role without changing the
+shell's activation policy:
+
+```bash
 ansible-playbook -K playbooks/host-desktop-common.yml --extra-vars '{"host_desktop_common_networks_view_enabled": false}'
-# Repeat: changed=0; the Networks tab must disappear, including while open.
+# Repeat the same command: changed=0 is required on the second pass.
+# The Networks tab must disappear, including while open, and the seal says
+# the network inventory is off.
+ansible-playbook -K playbooks/host-desktop-common.yml
+# Repeat: changed=0; the shipped default shows the declared networks again.
 ```
 
 Software checks are discovered normally in
@@ -783,7 +792,11 @@ malformed and duplicate rows, opening after long shell uptime, failed starts,
 deadlines, late replies, bridge cancellation on hiding or disabling,
 disabling/reopening, keyboard focus and a small viewport. They do not prove
 installed Quickshell process ordering, compositor focus or network isolation.
-Nested default/opt-in convergence and physical acceptance on Nitro, then
+`tests/host_desktop_common_contract.py` also renders the shipped defaults with
+no extra variable and holds this section's JSON example and commands to that
+render; `tests/sfere_view_contract.py` and `tests/machine_showcase_contract.py`
+open the seal and the Machines band from the rendered document.
+Nested default/off convergence and physical acceptance on Nitro, then
 Predator with the same frozen commits, remain required.
 
 ### Nitro hardware readbacks (opt-in)
@@ -1175,7 +1188,7 @@ section of the navigation model by a fixed route id:
 | `sfere`, `machines`, `workbench`, `devices` | the destination |
 | `create` | the Create form inside Machines |
 | `controls-session`, `controls-audio`, `controls-appearance` | Control Center sections |
-| `controls-networks`, `controls-nitro` | the opt-in pages, `unavailable` while switched off |
+| `controls-networks`, `controls-nitro` | the switchable pages, `unavailable` while switched off |
 | `diagnostics-overview`, `diagnostics-isolation`, `diagnostics-inventory`, `diagnostics-session` | Diagnostics sections |
 | `launcher`, `clipboard`, `keys` | the palette, the clipboard chooser, the host key sheet |
 | `panel` | the system panel |

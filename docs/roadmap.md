@@ -877,6 +877,15 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       device per running Machine, SPICE kept as recovery only; Windows needs
       a GPU for its capture ([`study-looking-glass-without-gpu.md`](study-looking-glass-without-gpu.md);
       written; its Nitro experiment decides it)
+- [x] the seal shows the declared networks on a fresh install:
+      `host_desktop_common_networks_view_enabled` defaults to `true`, still a
+      validated boolean that `false` turns off; the shipped defaults render
+      `{"networks_view_enabled": true, "nitro_view_enabled": false}` and the
+      guide's example and commands agree with that render
+      (software-verified; `tests/host_desktop_common_contract.py`,
+      `tests/sfere_view_contract.py`, `tests/machine_showcase_contract.py`)
+- [ ] after the host apply with no extra variables, Nitro's seal and
+      Machines band show the declared networks
 
 ### 12. Security plane
 
