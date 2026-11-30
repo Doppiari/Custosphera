@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -283,11 +284,23 @@ def check_qml_presentation_boundary() -> None:
           "hyperlab/ShellState.qml"
     ).read_text(encoding="utf-8")
 
+    # The managed class keeps exactly its reviewed kinds and reason; the
+    # detected class is a separate entry and lends neither to it.
+    managed = re.search(
+        r'"managed-guest": \{\s*"code": "([a-z-]+)",\s*"kinds": \[([^\]]*)\]',
+        shell,
+    )
     require(
-        '["looking-glass", "spice-console", "ssh"]'
-        '.indexOf(value.surface_kind) < 0'
-        in shell,
+        managed is not None
+        and managed.group(1) == "managed-surface-resolved"
+        and re.findall(r'"([a-z-]+)"', managed.group(2))
+        == ["looking-glass", "spice-console", "ssh"],
         "ShellState rejects the reviewed SSH managed-surface kind",
+    )
+    require(
+        "guestClass.kinds.indexOf(value.surface_kind) < 0" in shell
+        and "code !== guestClass.code" in shell,
+        "ShellState no longer checks the kind and reason of its class",
     )
 
     require(
@@ -296,11 +309,6 @@ def check_qml_presentation_boundary() -> None:
         "ShellState lost host-owned VM spec authority validation",
     )
 
-    require(
-        'code !== "managed-surface-resolved"'
-        in shell,
-        "ShellState lost managed-surface reason validation",
-    )
 
 def main() -> int:
     check_source_binding()

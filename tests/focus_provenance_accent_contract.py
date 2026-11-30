@@ -776,6 +776,105 @@ def check_generations(accent) -> None:
             actuator.shutdown()
 
 
+def check_refresh(accent) -> None:
+    """An unchanged focused window is re-resolved; an ended session drops its colour."""
+    detected = {"resolved": True, "trust": "dev", "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "guest_metadata_authoritative": False}
+    unverified = {"resolved": False, "trust": None, "surface_class": "unverified-window",
+                  "reason": "unregistered-window", "guest_metadata_authoritative": False}
+    registered = {"resolved": True, "trust": "dev", "surface_class": "managed-guest",
+                  "reason": "managed-surface-resolved", "guest_metadata_authoritative": False}
+    require(accent.refresh_period({"pid": 7}, detected) == 2.0
+            and accent.refresh_period({"pid": 7}, unverified) == 3.0
+            and accent.refresh_period({"pid": 7}, registered) is None
+            and accent.refresh_period({"pid": None}, unverified) is None
+            and accent.refresh_period({"pid": 7}, None) is None
+            and accent.refresh_period({"pid": 7}, {**detected, "resolved": False}) is None,
+            "the refresh periods are not 2 s for a detected window, 3 s for an "
+            "unregistered one and never otherwise")
+
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name)
+        config = root / "config"
+        config.mkdir()
+        (config / "rgb-mode").write_text("focus-trust")
+        (config / "theme").write_text("trust-model")
+        writes: list[list[str]] = []
+        live = ["123456", "234567", "345678", "456789", "42"]
+        answers = [detected]
+        calls: list[int] = []
+        clock = [1000.0]
+
+        def command(argv):
+            snapshot = live_fixture(argv)
+            if snapshot is not None:
+                return snapshot
+            writes.append(argv)
+            return type("Result", (), {"returncode": 0})()
+
+        def nitro(argv):
+            if argv[0] == "status":
+                return {"ok": True, "status": {"capabilities": {"per_zone": True},
+                        "runtime": {"per_zone": ",".join(live)}}}
+            live[:] = [*argv[2:6], argv[1]]
+            return {"ok": True}
+
+        def resolve(_resolver, _repo, surface, _registry):
+            calls.append(surface["pid"])
+            return answers[0]
+
+        with patch.object(accent, "run_command", command), \
+             patch.object(accent, "nitro", nitro), \
+             patch.object(accent, "resolve_focus", resolve), \
+             patch.object(accent.time, "monotonic", lambda: clock[0]):
+            actuator = accent.Actuator(ROOT, config, root / "runtime" / "registry.json",
+                                       config / "state")
+            actuator.read_settings()
+            actuator.on_focus(json.dumps({"pid": 7, "window_id": "0x7"}))
+            actuator.apply()
+            colour = "#" + actuator.colours["dev"]
+            require(calls == [7] and any(argv[1] == "focus-accent-set" and argv[3] == colour
+                                         for argv in writes),
+                    f"the detected window did not get its network colour: {writes}")
+            require(actuator.refresh_wait() == 2.0, "the detected window is not due in 2 s")
+
+            clock[0] += 1.0
+            actuator.apply()
+            require(calls == [7], "the window was re-resolved before its period")
+
+            # The ssh session ended: the next resolution names nobody.
+            answers[0] = unverified
+            clock[0] += 1.0
+            index = len(writes)
+            actuator.apply()
+            require(calls == [7, 7] and actuator.provenance == unverified,
+                    "the unchanged window was not re-resolved after 2 s")
+            require(any(argv[1] == "focus-accent-clear" for argv in writes[index:])
+                    and actuator.state.window is None,
+                    f"the ended session kept its colour on the window: {writes[index:]}")
+            require(live[:4] == ["123456", "234567", "345678", "456789"],
+                    f"the keyboard kept the ended session's colour: {live}")
+            require(actuator.refresh_wait() == 3.0,
+                    "a window nobody registered is not due again in 3 s")
+
+            # The same answer again is not a new decision.
+            clock[0] += 3.0
+            revision = actuator.decision_revision
+            actuator.apply()
+            require(calls == [7, 7, 7] and actuator.decision_revision == revision,
+                    "an unchanged answer invalidated the decision")
+
+            # A registered managed surface keeps its focus-only path.
+            answers[0] = registered
+            actuator.on_focus(json.dumps({"pid": 8, "window_id": "0x8"}))
+            actuator.apply()
+            clock[0] += 60.0
+            actuator.apply()
+            require(calls == [7, 7, 7, 8] and actuator.refresh_wait() is None,
+                    "a registered managed surface was polled")
+            actuator.shutdown()
+
+
 def check_service_shutdown(accent) -> None:
     """Exercise run's finally through the actual installed signal callbacks."""
     for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -1372,6 +1471,7 @@ def run_checks() -> int:
     check_actuator(accent)
     check_sessions(accent)
     check_generations(accent)
+    check_refresh(accent)
     check_service_shutdown(accent)
     check_hardening(accent)
     check_border_fallback()

@@ -13,18 +13,36 @@ content are never trust authority.
 
 A process running on the host does not establish the provenance of the
 content in its window either: a terminal may hold an SSH session, a viewer
-may show any machine. Every actual window without a verified registration is
-therefore an unverified window, with no identity and no permission to drive
-trust presentation. Only the genuinely empty snapshot (no PID, app id or
-window id: nothing has focus) is the host desktop.
+may show any machine. A window without a verified registration therefore
+has no identity and no permission to drive trust presentation, unless the
+host proves from passive evidence which product Machine it reaches:
+
+* the transport is recognised by its real executable (/proc/PID/exe),
+  never by its name, title or app id;
+* a terminal transport belongs to the window only through the window
+  process's one controlling-terminal session; a viewer only when it is the
+  focused process itself;
+* the destination is proven without running anything: the established TCP
+  peer of an SSH session against the Machine's runtime inventory address,
+  its network's subnet and the bridge neighbour entry carrying the
+  Machine's MAC; the domain of a strictly parsed viewer or console command
+  on the system libvirt; the SPICE socket of the domain that holds the
+  Looking Glass device.
+
+Anything not proven (an unmatched or ambiguous destination, a proxy, a
+multiplexer, a process the host cannot inspect, two sessions in one window
+process) keeps the unverified answer. Only the genuinely empty snapshot (no
+PID, app id or window id: nothing has focus) is the host desktop.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -102,8 +120,63 @@ STREAM_LINE_LIMIT = 16384
 STREAM_REASON_LIMIT = 240
 
 
+# Transports recognised in a window nobody registered, by the real path of
+# the process executable. A process named like one of them, with another
+# executable, is not one of them.
+DETECTED_EXECUTABLES = {
+    "/usr/bin/ssh": "ssh",
+    "/usr/bin/virsh": "virsh",
+    "/usr/bin/virt-viewer": "virt-viewer",
+    "/usr/bin/remote-viewer": "remote-viewer",
+    "/usr/local/bin/looking-glass-client": "looking-glass-client",
+    "/usr/bin/tmux": "multiplexer",
+    "/usr/bin/screen": "multiplexer",
+}
+
+# Arch installs screen as a versioned binary behind /usr/bin/screen.
+VERSIONED_MULTIPLEXER = re.compile(r"/usr/bin/screen-[0-9][0-9.]*")
+
+# Transports that draw in the terminal of the session that runs them.
+TERMINAL_TRANSPORTS = ("ssh", "virsh")
+
+# Viewers map a surface of their own: they count only for that surface.
+VIEWER_TRANSPORTS = ("virt-viewer", "remote-viewer", "looking-glass-client")
+
+DETECTED_SURFACE_KINDS = {
+    "ssh": "ssh",
+    "virsh": "serial-console",
+    "virt-viewer": "spice-console",
+    "remote-viewer": "spice-console",
+    "looking-glass-client": "looking-glass",
+}
+
+SYSTEM_LIBVIRT = "qemu:///system"
+
+MACHINE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+
+NETWORKS_FILE = "group_vars/all/networks.yml"
+LOOKING_GLASS_FILE = "group_vars/all/looking-glass.yml"
+
+# /proc/net/tcp state of an established connection.
+TCP_ESTABLISHED = "01"
+
+# /proc/net/arp flag of a complete neighbour entry.
+ARP_COMPLETE = 0x2
+
+# /proc/net/unix flag of a listening socket (__SO_ACCEPTCON).
+UNIX_LISTENING = 0x10000
+
+
 class ProvenanceError(ValueError):
     pass
+
+
+class TransportRefused(ProvenanceError):
+    """A transport was found but its destination could not be proven."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 def require(condition: bool, message: str) -> None:
@@ -555,12 +628,765 @@ def host_native(
     }
 
 
+# ------------------------------------------------------ detected transports
+
+
+def derive_mac(name: str) -> str:
+    """The MAC the guest lifecycle gives a Machine (tools/guest_plan.py)."""
+    digest = hashlib.sha256(f"hyperlab:{name}".encode()).digest()
+    return "52:54:00:" + ":".join(f"{byte:02x}" for byte in digest[:3])
+
+
+def default_runtime_dir() -> Path:
+    value = os.environ.get("XDG_RUNTIME_DIR")
+    return Path(value) if value else Path(f"/run/user/{os.getuid()}")
+
+
+def read_process(
+    proc_root: Path,
+    pid: int,
+) -> tuple[int, int, int] | None:
+    """(ppid, session, tty_nr) of one process; None once it has exited."""
+    try:
+        text = (proc_root / str(pid) / "stat").read_text(encoding="utf-8")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TransportRefused("process-table-unreadable") from exc
+
+    close = text.rfind(")")
+    fields = text[close + 2:].split() if close >= 0 else []
+
+    # fields[0] is field 3 (state): ppid, pgrp, session, tty_nr follow.
+    if len(fields) < 5 or not all(
+        re.fullmatch(r"-?[0-9]+", value) for value in fields[1:5]
+    ):
+        raise TransportRefused("process-table-unreadable")
+
+    return int(fields[1]), int(fields[3]), int(fields[4])
+
+
+def process_table(
+    proc_root: Path,
+) -> dict[int, tuple[int, int, int]]:
+    try:
+        names = [entry.name for entry in proc_root.iterdir()]
+    except OSError as exc:
+        raise TransportRefused("process-table-unreadable") from exc
+
+    table: dict[int, tuple[int, int, int]] = {}
+
+    for name in names:
+        if not name.isdigit():
+            continue
+        row = read_process(proc_root, int(name))
+        if row is not None:
+            table[int(name)] = row
+
+    return table
+
+
+def transport_kind(executable: str) -> str | None:
+    if VERSIONED_MULTIPLEXER.fullmatch(executable):
+        return "multiplexer"
+    return DETECTED_EXECUTABLES.get(executable)
+
+
+def inspect_process(
+    proc_root: Path,
+    pid: int,
+) -> str | None:
+    """The transport kind of one process the operator owns.
+
+    A process of another user, or one whose executable cannot be read
+    (another uid, a setuid helper such as sudo, a deleted binary), could be
+    any transport: it refuses the window rather than being skipped.
+    """
+    try:
+        status = (proc_root / str(pid) / "status").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TransportRefused("descendant-not-inspectable") from exc
+
+    uids = [
+        line.split()[1:]
+        for line in status.splitlines()
+        if line.startswith("Uid:")
+    ]
+
+    if len(uids) != 1 or uids[0] != [str(os.getuid())] * 4:
+        raise TransportRefused("descendant-not-inspectable")
+
+    try:
+        executable = proc_executable(proc_root, pid)
+    except ProvenanceError as exc:
+        raise TransportRefused("descendant-not-inspectable") from exc
+
+    return transport_kind(executable)
+
+
+def process_argv(
+    proc_root: Path,
+    pid: int,
+) -> list[str]:
+    try:
+        raw = (proc_root / str(pid) / "cmdline").read_bytes()
+    except OSError as exc:
+        raise TransportRefused("arguments-unreadable") from exc
+
+    try:
+        argv = raw.decode("utf-8").split("\0")
+    except UnicodeDecodeError as exc:
+        raise TransportRefused("arguments-unreadable") from exc
+
+    if argv and argv[-1] == "":
+        argv.pop()
+
+    return argv
+
+
+def socket_inodes(
+    proc_root: Path,
+    pid: int,
+) -> list[str]:
+    """Targets of every open descriptor of one process."""
+    directory = proc_root / str(pid) / "fd"
+
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError as exc:
+        raise TransportRefused("descriptors-unreadable") from exc
+
+    targets: list[str] = []
+
+    for entry in entries:
+        try:
+            targets.append(os.readlink(entry))
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise TransportRefused("descriptors-unreadable") from exc
+
+    return targets
+
+
+def proc_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """An address column of /proc/net/tcp{,6}, in host byte order words."""
+    raw = bytes.fromhex(value)
+
+    if len(raw) not in (4, 16):
+        raise ValueError("address length")
+
+    words = b"".join(
+        int.from_bytes(raw[index:index + 4], sys.byteorder).to_bytes(4, "big")
+        for index in range(0, len(raw), 4)
+    )
+
+    if len(words) == 4:
+        return ipaddress.IPv4Address(words)
+
+    address = ipaddress.IPv6Address(words)
+    return address.ipv4_mapped or address
+
+
+def established_peers(
+    proc_root: Path,
+    pid: int,
+) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Remote addresses of the established TCP sockets one process holds."""
+    inodes = {
+        target[len("socket:["):-1]
+        for target in socket_inodes(proc_root, pid)
+        if target.startswith("socket:[") and target.endswith("]")
+    }
+
+    peers: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+
+    for table in ("tcp", "tcp6"):
+        path = proc_root / str(pid) / "net" / table
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()[1:]
+        except FileNotFoundError:
+            if table == "tcp6":
+                continue
+            raise TransportRefused("sockets-unreadable") from None
+        except (OSError, UnicodeDecodeError) as exc:
+            raise TransportRefused("sockets-unreadable") from exc
+
+        for line in lines:
+            fields = line.split()
+            if len(fields) < 10 or fields[9] not in inodes:
+                continue
+            if fields[3] != TCP_ESTABLISHED:
+                continue
+            try:
+                peers.append(proc_address(fields[2].split(":")[0]))
+            except ValueError as exc:
+                raise TransportRefused("sockets-unreadable") from exc
+
+    return peers
+
+
+def listening_unix_paths(
+    proc_root: Path,
+    pid: int,
+) -> set[str]:
+    path = proc_root / str(pid) / "net" / "unix"
+
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()[1:]
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TransportRefused("sockets-unreadable") from exc
+
+    paths: set[str] = set()
+
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 8:
+            continue
+        try:
+            flags = int(fields[3], 16)
+        except ValueError:
+            continue
+        if flags & UNIX_LISTENING:
+            paths.add(fields[7])
+
+    return paths
+
+
+class DetectionContext:
+    """Host-owned facts one request reads at most once."""
+
+    def __init__(
+        self,
+        *,
+        repo: Path,
+        proc_root: Path,
+        runtime_dir: Path,
+    ) -> None:
+        self.repo = repo
+        self.proc_root = proc_root
+        self.runtime_dir = runtime_dir
+        self._machines: dict[str, list[tuple[Path, dict[str, Any]]]] | None = None
+        self._networks: dict[str, tuple[Any, str]] | None = None
+        self._looking_glass: tuple[str, Path] | None = None
+
+    def machines(self) -> dict[str, list[tuple[Path, dict[str, Any]]]]:
+        """Every reviewed specification by name, as spec_for_domain reads them."""
+        if self._machines is not None:
+            return self._machines
+
+        vm_specs = self.repo / "vm-specs"
+        if not vm_specs.is_dir():
+            raise TransportRefused("machine-table-unavailable")
+
+        candidates = [(path, False) for path in sorted(vm_specs.glob("*.yml"))]
+        generated = vm_specs / GENERATED_SPECS
+        if generated.is_dir() and not generated.is_symlink():
+            candidates += [(path, True) for path in sorted(generated.glob("*.yml"))]
+
+        machines: dict[str, list[tuple[Path, dict[str, Any]]]] = {}
+
+        for path, projected in candidates:
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                spec = load_yaml(path)
+            except ProvenanceError as exc:
+                raise TransportRefused("machine-table-unavailable") from exc
+            name = spec.get("name")
+            tags = spec.get("tags")
+            if projected and not (isinstance(tags, list) and MANAGED_MACHINE_TAG in tags):
+                continue
+            if isinstance(name, str) and name:
+                machines.setdefault(name, []).append((path, spec))
+
+        self._machines = machines
+        return machines
+
+    def machine(self, name: str) -> tuple[Path, dict[str, Any]]:
+        matches = self.machines().get(name, [])
+        if not matches:
+            raise TransportRefused("destination-unmatched")
+        if len(matches) != 1:
+            raise TransportRefused("destination-ambiguous")
+        return matches[0]
+
+    def networks(self) -> dict[str, tuple[Any, str]]:
+        """network name -> (subnet, bridge) from the reviewed network file."""
+        if self._networks is not None:
+            return self._networks
+
+        try:
+            document = load_yaml(self.repo / NETWORKS_FILE)
+        except ProvenanceError as exc:
+            raise TransportRefused("network-table-unavailable") from exc
+
+        rows = document.get("network_domains")
+        if not isinstance(rows, list):
+            raise TransportRefused("network-table-unavailable")
+
+        networks: dict[str, tuple[Any, str]] = {}
+
+        for row in rows:
+            if not isinstance(row, dict):
+                raise TransportRefused("network-table-unavailable")
+            name, bridge = row.get("name"), row.get("bridge")
+            try:
+                subnet = ipaddress.ip_network(str(row.get("subnet")))
+            except ValueError as exc:
+                raise TransportRefused("network-table-unavailable") from exc
+            if not isinstance(name, str) or not isinstance(bridge, str) or name in networks:
+                raise TransportRefused("network-table-unavailable")
+            networks[name] = (subnet, bridge)
+
+        self._networks = networks
+        return networks
+
+    def looking_glass(self) -> tuple[str, Path]:
+        """(shared-memory device, SPICE socket root) of the host transport."""
+        if self._looking_glass is not None:
+            return self._looking_glass
+
+        try:
+            document = load_yaml(self.repo / LOOKING_GLASS_FILE)
+        except ProvenanceError as exc:
+            raise TransportRefused("looking-glass-contract-unavailable") from exc
+
+        device = document.get("hyperlab_looking_glass_device")
+        root = document.get("hyperlab_looking_glass_spice_socket_dir")
+
+        if not (
+            isinstance(device, str) and device.startswith("/")
+            and isinstance(root, str) and root.startswith("/")
+        ):
+            raise TransportRefused("looking-glass-contract-unavailable")
+
+        self._looking_glass = (device, Path(root))
+        return self._looking_glass
+
+    def inventory_address(self, name: str) -> ipaddress.IPv4Address | None:
+        """The address a Machine's runtime SSH inventory publishes, if any.
+
+        `playbooks/vm-guest-inventory.yml` writes it for the current boot as
+        `[workstations]` and one `<name> ansible_host=<address> ...` line.
+        """
+        if MACHINE_NAME.fullmatch(name) is None:
+            return None
+
+        try:
+            root = self.runtime_dir.lstat()
+        except OSError as exc:
+            raise TransportRefused("runtime-directory-unsafe") from exc
+
+        if (
+            not stat.S_ISDIR(root.st_mode)
+            or root.st_uid != os.getuid()
+        ):
+            raise TransportRefused("runtime-directory-unsafe")
+
+        path = self.runtime_dir / f"{name}.ini"
+
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise TransportRefused("inventory-unsafe") from exc
+
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+        ):
+            raise TransportRefused("inventory-unsafe")
+
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise TransportRefused("inventory-unsafe") from exc
+
+        if len(lines) != 2 or lines[0] != "[workstations]":
+            raise TransportRefused("inventory-unsafe")
+
+        tokens = lines[1].split()
+        hosts = [token for token in tokens if token.startswith("ansible_host=")]
+
+        if not tokens or tokens[0] != name or len(hosts) != 1:
+            raise TransportRefused("inventory-unsafe")
+
+        try:
+            return ipaddress.IPv4Address(hosts[0][len("ansible_host="):])
+        except ValueError as exc:
+            raise TransportRefused("inventory-unsafe") from exc
+
+
+def destination(
+    context: DetectionContext,
+    name: str,
+    kind: str,
+) -> tuple[str, str, Path, str]:
+    """(network, domain, spec path, transport) of one proven Machine."""
+    path, spec = context.machine(name)
+    network = spec.get("network_profile")
+
+    if network not in TRUST_IDENTITIES:
+        raise TransportRefused("unsupported-network-profile")
+
+    if kind == "looking-glass-client" and (
+        spec.get("device_profile") != "vfio"
+        or spec.get("looking_glass") is not True
+    ):
+        raise TransportRefused("looking-glass-spec-policy-mismatch")
+
+    return network, name, path, kind
+
+
+def ssh_destination(
+    context: DetectionContext,
+    pid: int,
+) -> tuple[str, str, Path, str]:
+    """The Machine at the far end of one SSH client's own TCP connection.
+
+    Nothing the client was told is used: neither its arguments nor any SSH
+    configuration. A client without exactly one established connection
+    (still connecting, a ProxyCommand or ProxyJump pipe, a multiplexed
+    ControlMaster client, an active forward) proves nothing.
+    """
+    peers = established_peers(context.proc_root, pid)
+
+    if len(peers) != 1:
+        raise TransportRefused("ssh-peer-unproven")
+
+    peer = peers[0]
+
+    if not isinstance(peer, ipaddress.IPv4Address):
+        raise TransportRefused("destination-unmatched")
+
+    matches = sorted(
+        name
+        for name in context.machines()
+        if context.inventory_address(name) == peer
+    )
+
+    if not matches:
+        raise TransportRefused("destination-unmatched")
+
+    if len(matches) != 1:
+        raise TransportRefused("destination-ambiguous")
+
+    network, name, path, kind = destination(context, matches[0], "ssh")
+    subnet, bridge = context.networks().get(network, (None, ""))
+
+    if subnet is None or peer not in subnet:
+        raise TransportRefused("peer-outside-network")
+
+    # The neighbour the connection reaches right now, on that network's
+    # bridge, must carry this Machine's MAC: an inventory address left over
+    # from an earlier boot names nobody.
+    try:
+        lines = (context.proc_root / str(pid) / "net" / "arp").read_text(
+            encoding="utf-8"
+        ).splitlines()[1:]
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TransportRefused("neighbour-table-unreadable") from exc
+
+    entries = [line.split() for line in lines if line.split()[:1] == [str(peer)]]
+
+    if (
+        len(entries) != 1
+        or len(entries[0]) != 6
+        or not re.fullmatch(r"0x[0-9a-fA-F]+", entries[0][2])
+        or not int(entries[0][2], 16) & ARP_COMPLETE
+        or entries[0][3].lower() != derive_mac(name)
+        or entries[0][5] != bridge
+    ):
+        raise TransportRefused("peer-not-current")
+
+    return network, name, path, kind
+
+
+def libvirt_domain(
+    argv: list[str],
+    *,
+    flags: tuple[str, ...],
+    subcommand: str | None,
+) -> str:
+    """The one domain of a strictly parsed viewer or console command line.
+
+    Only the system libvirt, named explicitly, holds product Machines; an
+    option outside the reviewed set, a second domain or another URI is
+    refused rather than interpreted.
+    """
+    uri: str | None = None
+    domains: list[str] = []
+    seen_subcommand = subcommand is None
+    index = 1
+
+    while index < len(argv):
+        value = argv[index]
+        index += 1
+
+        if not seen_subcommand:
+            if value in ("-c", "--connect") and index < len(argv):
+                uri = argv[index]
+                index += 1
+            elif value.startswith("--connect="):
+                uri = value[len("--connect="):]
+            elif value == subcommand:
+                seen_subcommand = True
+            else:
+                raise TransportRefused("arguments-unproven")
+            continue
+
+        if subcommand is None and value in ("-c", "--connect") and index < len(argv):
+            uri = argv[index]
+            index += 1
+        elif subcommand is None and value.startswith("--connect="):
+            uri = value[len("--connect="):]
+        elif subcommand is not None and value == "--domain" and index < len(argv):
+            domains.append(argv[index])
+            index += 1
+        elif subcommand is not None and value.startswith("--domain="):
+            domains.append(value[len("--domain="):])
+        elif value in flags:
+            continue
+        elif value.startswith("-"):
+            raise TransportRefused("arguments-unproven")
+        else:
+            domains.append(value)
+
+    if not seen_subcommand or uri != SYSTEM_LIBVIRT or len(domains) != 1:
+        raise TransportRefused("arguments-unproven")
+
+    return domains[0]
+
+
+def spice_socket_domain(
+    context: DetectionContext,
+    socket_path: str,
+    listening: set[str],
+) -> str | None:
+    """The domain whose SPICE socket this is, by the host's socket layout.
+
+    `<root>/<domain>/<domain>.sock` (per-Machine QEMU identity) or
+    `<root>/<domain>.sock` (shared identity), and only while a socket is
+    listening there.
+    """
+    _, root = context.looking_glass()
+    path = Path(socket_path)
+
+    if socket_path not in listening or not path.name.endswith(".sock"):
+        return None
+
+    name = path.name[:-len(".sock")]
+
+    if MACHINE_NAME.fullmatch(name) is None:
+        return None
+
+    if path in (root / name / f"{name}.sock", root / f"{name}.sock"):
+        return name
+
+    return None
+
+
+def viewer_destination(
+    context: DetectionContext,
+    pid: int,
+    kind: str,
+) -> tuple[str, str, Path, str]:
+    if kind == "virt-viewer":
+        name = libvirt_domain(
+            process_argv(context.proc_root, pid),
+            flags=("-w", "--wait", "-r", "--reconnect", "-f", "--full-screen",
+                   "-a", "--attach"),
+            subcommand=None,
+        )
+        return destination(context, name, kind)
+
+    listening = listening_unix_paths(context.proc_root, pid)
+
+    if kind == "remote-viewer":
+        argv = process_argv(context.proc_root, pid)
+        uris = [value for value in argv[1:] if value not in ("-f", "--full-screen")]
+        prefix = "spice+unix://"
+        if len(uris) != 1 or not uris[0].startswith(prefix):
+            # A TCP display port names no domain: every QEMU listens as the
+            # same identity, so no host record maps a port to a Machine.
+            raise TransportRefused("display-uri-unproven")
+        name = spice_socket_domain(context, uris[0][len(prefix):], listening)
+        if name is None:
+            raise TransportRefused("display-uri-unproven")
+        return destination(context, name, kind)
+
+    # Looking Glass: the client must hold the shared-memory device, and the
+    # domain that holds it is the one Looking Glass Machine whose SPICE
+    # socket is live. Two live ones share no device the host can tell apart.
+    device, root = context.looking_glass()
+
+    if device not in socket_inodes(context.proc_root, pid):
+        raise TransportRefused("looking-glass-device-not-held")
+
+    holders = sorted(
+        name
+        for name, specs in context.machines().items()
+        if MACHINE_NAME.fullmatch(name)
+        and any(
+            spec.get("device_profile") == "vfio" and spec.get("looking_glass") is True
+            for _, spec in specs
+        )
+        and any(
+            spice_socket_domain(context, str(candidate), listening) == name
+            for candidate in (root / name / f"{name}.sock", root / f"{name}.sock")
+        )
+    )
+
+    if len(holders) != 1:
+        raise TransportRefused("looking-glass-holder-unproven")
+
+    return destination(context, holders[0], kind)
+
+
+def least_trusted(
+    destinations: list[tuple[str, str, Path, str]],
+) -> tuple[str, str, Path, str]:
+    """The least trusted Machine, in the canonical network order."""
+    return sorted(
+        destinations,
+        key=lambda item: (-TRUST_IDENTITIES.index(item[0]), item[1]),
+    )[0]
+
+
+def detect_transport(
+    *,
+    repo: Path,
+    proc_root: Path,
+    pid: int,
+    runtime_dir: Path,
+) -> list[tuple[str, str, Path, str]]:
+    """Every Machine the window of `pid` provably reaches; [] for none.
+
+    Raises TransportRefused when the window holds, or may hold, a transport
+    whose destination is not proven.
+    """
+    context = DetectionContext(
+        repo=repo,
+        proc_root=proc_root,
+        runtime_dir=runtime_dir,
+    )
+    table = process_table(proc_root)
+
+    if pid not in table:
+        return []
+
+    try:
+        own = transport_kind(proc_executable(proc_root, pid))
+    except ProvenanceError:
+        own = None
+
+    # A viewer speaks for its own surface only.
+    if own in VIEWER_TRANSPORTS:
+        return [viewer_destination(context, pid, own)]
+
+    children: dict[int, list[int]] = {}
+    for child, (parent, _, _) in table.items():
+        children.setdefault(parent, []).append(child)
+
+    # The window's terminal sessions: a direct child of the window process
+    # that leads its own session on a controlling terminal. The shell's
+    # background queries run without one, and a viewer or a terminal the
+    # window process started maps a surface of its own.
+    sessions = sorted(
+        child
+        for child in children.get(pid, [])
+        if child != pid
+        and table[child][1] == child
+        and table[child][2] != 0
+    )
+
+    members: list[int] = []
+    pending = list(sessions)
+    while pending:
+        current = pending.pop()
+        if current in members:
+            continue
+        members.append(current)
+        pending.extend(children.get(current, []))
+
+    transports: list[tuple[int, str]] = []
+    multiplexed = False
+
+    for member in sorted(members):
+        kind = inspect_process(proc_root, member)
+        if kind == "multiplexer":
+            multiplexed = True
+        elif kind in TERMINAL_TRANSPORTS:
+            transports.append((member, kind))
+
+    # Sessions inside a multiplexer belong to its server, not to the window.
+    if multiplexed:
+        raise TransportRefused("multiplexer-client")
+
+    if not transports:
+        return []
+
+    # Two terminal sessions under one window process: the process draws more
+    # than one surface (a terminal server), so none of them can be bound.
+    if len(sessions) != 1:
+        raise TransportRefused("shared-process")
+
+    found: list[tuple[str, str, Path, str]] = []
+
+    for member, kind in transports:
+        if table[member][1] != sessions[0]:
+            raise TransportRefused("unattributable-session")
+        if kind == "ssh":
+            found.append(ssh_destination(context, member))
+        else:
+            name = libvirt_domain(
+                process_argv(proc_root, member),
+                flags=("--force", "--safe"),
+                subcommand="console",
+            )
+            found.append(destination(context, name, kind))
+
+    return found
+
+
+def detected(
+    *,
+    surface: dict[str, Any],
+    destinations: list[tuple[str, str, Path, str]],
+) -> dict[str, Any]:
+    network, domain, spec_path, kind = least_trusted(destinations)
+
+    return {
+        "schema": SCHEMA_VERSION,
+        "resolved": True,
+        "presentation_identity": network,
+        "trust": network,
+        "trust_source": "host-owned-vm-spec",
+        "surface_class": "detected-guest",
+        "surface_kind": DETECTED_SURFACE_KINDS[kind],
+        "reason": "detected-transport-resolved",
+        "pid": surface["pid"],
+        "domain": domain,
+        "machines": sorted({item[1] for item in destinations}),
+        "network_profile": network,
+        "spec": str(spec_path.resolve()),
+        "spec_sha256": sha256(spec_path),
+        "guest_metadata_authoritative": False,
+        "wallpaper_allowed": True,
+        "rgb_allowed": True,
+    }
+
+
 def resolve(
     *,
     repo: Path,
     surface: dict[str, Any],
     registry: dict[str, Any],
     proc_root: Path,
+    runtime_dir: Path | None = None,
 ) -> dict[str, Any]:
     surface = validate_surface(surface)
 
@@ -594,18 +1420,51 @@ def resolve(
     )
 
     if entry is None:
+        # Nobody registered this process. It may still provably reach one
+        # product Machine; that proof, never its app id, can name one.
+        refusal: str | None = None
+
+        try:
+            destinations = detect_transport(
+                repo=repo,
+                proc_root=proc_root,
+                pid=pid,
+                runtime_dir=(
+                    runtime_dir
+                    if runtime_dir is not None
+                    else default_runtime_dir()
+                ),
+            )
+        except TransportRefused as exc:
+            destinations, refusal = [], exc.code
+        except (OSError, ValueError, TypeError, KeyError, IndexError):
+            destinations, refusal = [], "detection-failed"
+
+        if destinations:
+            return detected(
+                surface=surface,
+                destinations=destinations,
+            )
+
         if managed_hint(surface["app_id"]):
-            return unresolved(
+            answer = unresolved(
                 surface=surface,
                 reason="managed-surface-not-registered",
             )
+        else:
+            # The hints only sharpen the reason. An app id no list
+            # anticipates is unverified exactly the same way.
+            answer = unverified(
+                surface=surface,
+                reason="unregistered-window",
+            )
 
-        # The hints only sharpen the reason. An app id no list anticipates
-        # is unverified exactly the same way.
-        return unverified(
-            surface=surface,
-            reason="unregistered-window",
-        )
+        # A transport whose destination is not proven changes nothing but
+        # the diagnostic: the window stays exactly as unverified.
+        if refusal is not None:
+            answer["transport_refusal"] = refusal
+
+        return answer
 
     try:
         observed_start = proc_start_ticks(

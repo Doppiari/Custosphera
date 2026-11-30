@@ -95,3 +95,67 @@ by `tests/surface_provenance_contract.py`, and for the keyboard by
 fullscreen host terminal without a ring accepted the old rule and does not
 accept this one: group 12 now asks for the warning ring around a fullscreen
 plain terminal, and must be run again on Nitro and replayed on Predator.
+
+## Amendment: a window that reaches a Machine takes its network (2026-11-30)
+
+Operator rule of 2026-11-25: the host knows every open window and marks it
+with the colour of the network it gives access to; SSH and any software
+that reaches a VM take that VM's network, however the window was opened.
+The amendment above made every unregistered window unverified; this one
+lets such a window be named, but only from passive evidence the host
+reads itself, never from a name, a title, an app id or a command it runs.
+
+For a focused PID with no registration, the resolver inspects the window's
+process in `/proc` (same user only) before it answers `unverified-window`:
+
+- Transports are recognised by the real executable (`/proc/PID/exe`):
+  `/usr/bin/ssh`, `/usr/bin/virsh`, `/usr/bin/virt-viewer`,
+  `/usr/bin/remote-viewer`, `/usr/local/bin/looking-glass-client`. A
+  process called `ssh` with another executable is no transport.
+- A terminal transport (ssh, `virsh console`) belongs to the window only
+  through the one session the window process leads on a controlling
+  terminal: a direct child that is a session leader with a terminal. The
+  shell's own status queries run without one; a viewer or terminal the
+  window process starts maps a surface of its own. A viewer counts only
+  for its own surface.
+- SSH: the client must hold exactly one established TCP connection. Its
+  peer must be the `ansible_host` of exactly one Machine's runtime
+  inventory (`$XDG_RUNTIME_DIR/<name>.ini`, private to the operator), lie in
+  that Machine's network subnet, and appear in the neighbour table on that
+  network's bridge with the Machine's MAC. Neither arguments nor SSH
+  configuration are read, so an alias resolves and a ProxyCommand,
+  ProxyJump, ControlMaster client or active forward does not.
+- `virt-viewer` and `virsh console`: a strictly parsed command line on
+  `qemu:///system`, named explicitly, with one domain that is one product
+  Machine. `remote-viewer`: a `spice+unix://` socket in the SPICE root
+  that is listening; a TCP display port names no domain, since every QEMU
+  listens as one shared identity. Looking Glass: the client holds the
+  kvmfr device, and exactly one Looking Glass Machine has a live SPICE
+  socket.
+
+A proven window answers `surface_class: detected-guest`, reason
+`detected-transport-resolved`, the transport in `surface_kind` (`ssh`,
+`serial-console`, `spice-console`, `looking-glass`) and that Machine's
+network. Sessions to several Machines read the least trusted network, in
+the canonical order clean, dev, services, dirty, lab. Anything unproven
+keeps the unverified answer, with only a diagnostic `transport_refusal`:
+an unmatched or ambiguous destination, an unconnected session, a
+multiplexer client (`tmux`, `screen`), a descendant the host cannot inspect
+(another user, `sudo`, a deleted binary), two terminal sessions under one
+window process (a terminal server). None of them reads HOST.
+
+The shell and the accent service re-ask about the unchanged focused window
+every 2 s while it reaches a Machine and every 3 s while nobody registered
+it, keeping the shown answer until the fresh one arrives; a registered
+surface and the empty desktop are not polled. One resolution reads the
+process table (13 ms for 301 processes on the development host), so an
+ended session drops the colour within 2 s plus one resolution. Registered
+transports keep their path and answers.
+
+Software-verified by `tests/surface_provenance_contract.py` (fake `/proc`
+trees for every case above), the `provenance` scenario of
+`tests/host_quickshell_runtime_contract.py`,
+`tests/focus_provenance_accent_contract.py` and
+`tests/surface_provenance_live_binding_contract.py`. It has not been seen on
+Nitro: a plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
+Every other window nobody registered remains unverified.

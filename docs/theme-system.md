@@ -204,7 +204,13 @@ verified registration is an unverified window (`unregistered-window`): no
 trust identity, no wallpaper or keyboard RGB, whatever its app id or title.
 No list of app ids could decide otherwise. A surface that looks like a managed
 transport but lacks valid host registration is `unresolved` as well; neither
-may drive wallpaper or keyboard RGB until host provenance is recovered.
+may drive wallpaper or keyboard RGB until host provenance is recovered. The
+one exception is proof, not a name: a window nobody registered whose process
+provably reaches one product Machine (an SSH session, a viewer or console on
+the system libvirt, a Looking Glass client) resolves as `detected-guest` with
+that Machine's network, and drives wallpaper and keyboard RGB like a
+registered guest ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-11-30).
 
 The resolver remains read-only. Its `stream` mode answers one correlated
 request per line for the shell; see the live chain in

@@ -459,6 +459,28 @@ def check_shell() -> None:
     ):
         require(marker in state, f"ShellState provenance wiring lost: {marker}")
 
+    # The unchanged focused surface is re-asked on a bounded period: one
+    # Timer, driven by provenanceRefreshMs, idle while a request is out.
+    timers = re.findall(r"(?ms)^    Timer \{\n(.*?)^    \}\n", state)
+    refresh = [block for block in timers if "id: provenanceRefresh\n" in block]
+    require(
+        len(refresh) == 1
+        and "interval: Math.max(state.provenanceRefreshMs, "
+            "state.provenanceRefreshDetectedMs)" in refresh[0]
+        and "repeat: true" in refresh[0]
+        and "running: state.provenanceRefreshMs > 0 && !state.provenancePending"
+            in refresh[0]
+        and "onTriggered: state.refreshProvenance()" in refresh[0],
+        "ShellState no longer re-asks about the focused surface on a bounded period",
+    )
+    periods = dict(re.findall(
+        r"readonly property int (provenanceRefresh(?:Detected|Unverified)Ms): (\d+)", state))
+    require(
+        periods == {"provenanceRefreshDetectedMs": "2000",
+                    "provenanceRefreshUnverifiedMs": "3000"},
+        f"the shell's refresh periods changed: {periods}",
+    )
+
     require(
         "No reviewed focused-surface provenance resolver is deployed"
         not in state,

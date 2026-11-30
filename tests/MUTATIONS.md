@@ -7206,3 +7206,33 @@ run on into an error. The setup now exits with the check's own code, so the
 diagnostic names the missing networks. The shell's parsing of the feature
 document is unchanged: an unreadable or malformed document still disables
 both views (the runtime contract's all-off and malformed cases).
+
+## Windows that reach a Machine take its network
+
+A window nobody registered takes a Machine's network only from passive
+host evidence: the real executable, the window's one terminal session and
+a destination proven without running anything
+([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-11-30). Each break changes one file. Save a copy, apply
+the break, run the listed check, restore the copy byte for byte and run it
+again. "Runtime `provenance`" is that scenario of
+`tests/host_quickshell_runtime_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `transport-by-name` | `surface_provenance.inspect_process()` recognises a transport by the `Name:` line of `/proc/PID/status` instead of `/proc/PID/exe`. | `python tests/surface_provenance_contract.py` | `a fake ssh gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `most-trusted-network` | `least_trusted()` sorts by `TRUST_IDENTITIES.index()` ascending, so a mixed window reads its most trusted Machine. | `python tests/surface_provenance_contract.py` | `dev and lab in one window did not read lab (lab-01, ssh): {... 'trust': 'dev', ...}` |
+| `unmatched-is-host` | `resolve()` answers host-native HOST for a `destination-unmatched` refusal. | `python tests/surface_provenance_contract.py` | `an unmatched destination gained a trusted identity or presentation: {... 'trust': 'host', ...}` |
+| `session-without-terminal` | `detect_transport()` counts a session leader without a controlling terminal as a terminal session of the window. | `python tests/surface_provenance_contract.py` | `the Machines panel: refusal 'shared-process', not None` |
+| `stale-inventory-address` | `ssh_destination()` stops comparing the neighbour entry's MAC with the Machine's derived MAC. | `python tests/surface_provenance_contract.py` | `another NIC on the address gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `multiplexer-ignored` | `detect_transport()` drops its `multiplexer-client` refusal. | `python tests/surface_provenance_contract.py` | `a tmux client gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `uninspectable-skipped` | `inspect_process()` skips a descendant whose executable it cannot read instead of refusing the window. | `python tests/surface_provenance_contract.py` | `an unreadable sudo gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `shell-refresh-dropped` | `ShellState.provenanceRefreshMs` loses its `detected-guest` period. | runtime `provenance` | `provenance: "a detected window is not re-asked every 2 s"` |
+| `shell-refresh-clears-answer` | `ShellState.refreshProvenance()` replaces the shown answer with a resolving one before sending. | runtime `provenance` | `provenance: "a refresh dropped the shown answer before the fresh one"` |
+| `shell-detected-takes-managed-reason` | The `detected-guest` entry of `validProvenance()` expects `managed-surface-resolved`. | runtime `provenance` | `provenance: "a detected SSH window did not present its Machine's network"` |
+| `shell-refresh-timer-removed` | The `provenanceRefresh` Timer loses `onTriggered: state.refreshProvenance()`. | `python tests/surface_provenance_live_binding_contract.py` | `ShellState no longer re-asks about the focused surface on a bounded period` |
+| `accent-no-refresh` | `focus_accent.Actuator.apply()` never re-resolves the unchanged focused surface. | `python tests/focus_provenance_accent_contract.py` | `the unchanged window was not re-resolved after 2 s` |
+
+Every break exited 1 with the diagnostic listed. Each restored copy was
+byte-identical to the original, and every listed check exited 0 after the
+restoration.

@@ -1136,6 +1136,39 @@ including the HOST terminal, do not accept it; the plain terminal beside
 managed Looking Glass and managed SSH, and acceptance group 12, must be
 observed again on Nitro and replayed on Predator.
 
+### Windows that reach a Machine take its network — pending Nitro
+
+A window nobody registered still takes a Machine's network when the
+resolver proves, without running anything, that it reaches that Machine
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
+2026-11-30): `ssh` in a plain Foot (peer matched against the Machine's
+runtime inventory, subnet and bridge neighbour, so an alias works),
+`virsh -c qemu:///system console NAME`, `virt-viewer -c qemu:///system
+NAME`, `remote-viewer` on a live SPICE socket, and an unregistered Looking
+Glass client holding the kvmfr device. The answer is
+`surface_class: detected-guest` with reason `detected-transport-resolved`;
+`ShellState.validProvenance()` accepts it like a registered guest, with its
+own reason and transport kinds (`ssh`, `serial-console`, `spice-console`,
+`looking-glass`), so the bar core, the focus item, the window border, the
+fullscreen ring and `focus-trust` keyboard RGB show that network. Several
+Machines in one window read the least trusted network; anything unproven
+reads `Unknown` as before, with a `transport_refusal` diagnostic in the
+resolver answer (for example `destination-unmatched`, `ssh-peer-unproven`,
+`multiplexer-client`, `descendant-not-inspectable`, `shared-process`).
+
+Because a session can end while its window keeps focus, the shell re-asks
+about the unchanged focused surface (`provenanceRefresh`: every 2 s while
+it reaches a Machine, every 3 s while nobody registered it), keeping the
+shown answer until the fresh one; `focus_accent.py` re-resolves on the
+same periods. Registered surfaces and the empty desktop are not polled. A
+resolution reads the process table once (13 ms for 301 processes on the
+development host): the colour leaves within about 2 s of `exit`. This is
+software-verified (`tests/surface_provenance_contract.py`, the `provenance`
+scenario of `tests/host_quickshell_runtime_contract.py`,
+`tests/focus_provenance_accent_contract.py`,
+`tests/surface_provenance_live_binding_contract.py`); the Nitro check is a
+plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
+
 ## Launcher
 
 Results are grouped **Destinations**, **Machines**, **Applications**, **Commands**. An empty
