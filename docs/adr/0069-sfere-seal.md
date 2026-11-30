@@ -29,6 +29,12 @@ core at the core's radius. The ring carries **one port per network the
 network inventory lists**, at the angle of that network's spoke, and no
 other. Each blade is engraved with one line of words true of every host.
 
+*Amended 2026-11-30 (operator):* the blades and their engraving are gone
+from the seal; the glyph draws its ring only (`IsolationGlyph.blades:
+false`, every measure unchanged). The core is lit in a luminous grey derived
+from the host's provenance grey, over a glow that follows the host's light:
+bright while every source is fresh, dim when any is stale.
+
 **The networks.** Every listed network, in the source's order, is a
 `NetworkSphere` in its `dom_<name>` palette colour and its character (clean
 calm, dev swirling, services banded, dirty flickering, lab lattice). The

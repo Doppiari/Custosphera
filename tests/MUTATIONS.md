@@ -6654,7 +6654,9 @@ measured heights.
 | `spoke-colour-literal` | `SealSpoke.qml`: add `property color inventedTone: "red"`. | colour literal in SealSpoke.qml | Exit 0, OK. |
 | `second-timer` | `SealAmbient.qml`: add a running 16 ms `Timer`. | the seal must have exactly one timer, at 33 ms | Exit 0, OK. |
 | `panel-gateway` | `SfereView.qml`: `gatewayWords` always returns `unknown`. | no-machines checks: "the panel's gateway, DHCP or GPU level differ from net list" | Exit 0, OK. |
-| `engraving-in-cut` | `HostKeystone.qml`: centre the left blade's words at 0.62 pi instead of pi. | no-machines checks: "an engraved letter sits in the cut between the blades" | Exit 0, OK. |
+| `host-blades-back` | `HostKeystone.qml`: `blades: false` becomes `blades: true` on the glyph. | no-machines checks: "the host keystone draws blades or engraving" | Exit 0, OK. |
+| `host-core-provenance-grey` | `HostKeystone.qml`: the core's `colour` becomes `keystone.metal`. | no-machines checks: "the host core is not the luminous grey sphere in the glyph's core" | Exit 0, OK. |
+| `host-glow-ignores-light` | `HostKeystone.qml`: the glow's `opacity` becomes `1`. | no-machines checks: "the host glow does not follow the host's light" | Exit 0, OK. |
 | `no-fallback-cards` | `SfereView.qml`: the panel's Machines become `[]` when no network is shown. | five-networks checks: "with no network shown, a managed Machine is no longer one card away"; focus navigation: grid-focus: "selectable seal card missing" | Exit 0, OK. |
 | `ambient-absent-off` | `ShellState.qml`: an absent `ambient-motion` file sets `ambientMotion` false. | ambient-motion: "ambient-motion file content read wrongly" | Exit 0, OK. |
 | `ambient-unknown-on` | `ShellState.qml`: any content but `0` or `false` reads as on. | ambient-motion: "ambient-motion file content read wrongly" | Exit 0, OK. |

@@ -291,16 +291,27 @@ CHECKS = r'''
                   && Math.abs(keystone.coreRadius / outer - geometry.coreRadiusRatio) < 0.002,
                   "keystone geometry differs from ADR 0056");
             const core = find(keystone, "sfere-host-core");
+            // The host core: character 0 in the glyph's core, in a luminous
+            // grey lifted from the host's provenance grey (operator,
+            // 2026-11-30): still a grey, lighter than the provenance grey.
+            const hostGrey = Qt.color(sharedTheme.provenanceColor("host"));
+            const coreTone = Qt.color(core.colour);
             check(core.character === 0 && Math.abs(core.width * core.radiusShare / 2 - keystone.coreRadius) < 0.01
-                  && Qt.colorEqual(core.colour, sharedTheme.provenanceColor("host")),
-                  "the host core is not the silver sphere in the glyph's core");
-            // The engraving stays on the blades, never in the cut between them.
+                  && Qt.colorEqual(core.colour, sharedTheme.mix(hostGrey, sharedTheme.textPrimary, 0.45))
+                  && Math.max(coreTone.r, coreTone.g, coreTone.b) - Math.min(coreTone.r, coreTone.g, coreTone.b) < 0.06
+                  && coreTone.hslLightness > hostGrey.hslLightness + 0.1,
+                  "the host core is not the luminous grey sphere in the glyph's core");
+            // No arcs around the host: the glyph draws its ring only, and no
+            // words are engraved anywhere on the keystone.
+            const glyph = find(keystone, "sfere-host-glyph");
             const letters = nodes(keystone, item => item.modelData !== undefined && item.modelData !== null
                                                   && item.modelData.letter !== undefined);
-            check(letters.length === keystone.engravings.join("").length
-                  && letters.every(item => Math.abs(item.x + item.width / 2 - keystone.width / 2)
-                                           > keystone.cutOffset + item.width / 2),
-                  "an engraved letter sits in the cut between the blades");
+            check(glyph.blades === false && letters.length === 0 && keystone.engravings === undefined,
+                  "the host keystone draws blades or engraving");
+            // The glow follows the host's light and sits under the core.
+            const glow = find(keystone, "sfere-host-glow");
+            check(glow !== null && Math.abs(glow.opacity - Math.min(1, keystone.beat)) < 0.001 && glow.z < core.z,
+                  "the host glow does not follow the host's light");
             for (const port of ports) {
                 const centre = port.mapToItem(keystone, port.width / 2, port.height / 2);
                 check(Math.abs(Math.hypot(centre.x - keystone.width / 2, centre.y - keystone.height / 2)

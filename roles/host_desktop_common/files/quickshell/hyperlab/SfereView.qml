@@ -580,10 +580,10 @@ Item {
             view.beat = 0;
     }
 
-    // The host's light: a beat over a steady glow while every source is
-    // fresh, dim and still when any is not.
+    // The host's light: lit and luminous, with a gentle beat on each refresh,
+    // while every source is fresh; dim and still when any is not.
     readonly property real hostLight: !view.fresh ? 0.12
-        : (view.reduced ? 0.8 : 0.55 + 0.45 * view.beat)
+        : (view.reduced ? 0.92 : 0.85 + 0.15 * view.beat)
 
     Timer {
         id: clock
@@ -1185,10 +1185,6 @@ Item {
                 radius: view.hostRadius
                 ports: view.ports
                 beat: view.hostLight
-                // The shell has no source for the host's name yet
-                // (problems/sfere-seal-host-name-has-no-source.md): the
-                // blades read only words true of every host.
-                engravings: ["EVERY PATH PASSES", "HOST"]
                 textureScale: view.textureScale
             }
 

@@ -245,12 +245,12 @@ The view is the seal ([ADR 0069](adr/0069-sfere-seal.md)). An engraved seal
 lies on the floor in perspective: rings, ticks, a faint chord between every
 pair of network places, a pool of light under each network (stronger under
 a lit one) and each network's name, subnet and mode along the outer ring.
-The host stands above its centre: geometry B drawn by `IsolationGlyph`
-itself, its core a silver glass `NetworkSphere` (character 0), and on its
-ring one port per network of `hyperlabctl --json net list`, no more and no
-fewer. Each blade is engraved with words true of every host; the shell has
-no source for the host's name yet
-([`../problems/sfere-seal-host-name-has-no-source.md`](../problems/sfere-seal-host-name-has-no-source.md)).
+The host stands above its centre: the containment ring of geometry B, drawn
+by `IsolationGlyph` without its blades, its core a glass `NetworkSphere`
+(character 0) lit in a luminous grey lifted from the host's provenance grey,
+over a glow of the same grey that follows the host's light, and on its ring
+one port per network of `hyperlabctl --json net list`, no more and no fewer.
+No arcs and no engraved words surround the host (operator, 2026-11-30).
 
 Every listed network is a `NetworkSphere` floating over its place, in its
 `dom_<name>` colour and character: clean calm, dev swirling, services
