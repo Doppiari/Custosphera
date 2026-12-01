@@ -13,31 +13,47 @@ had not changed since `d00d050` (2026-11-16).
 ## Cause
 
 The first download is the Nerd Fonts v3.5.1 `JetBrainsMono.tar.xz` release
-asset. GitHub redirects it to a signed release asset address, and that
-server answered once with status 618. The step used
+asset, and its single request was answered with status 618. The CI log does
+not name the host that answered. GitHub redirects this address to
+`release-assets.githubusercontent.com` (one redirect, seen in the probe
+below), so that host is the likely origin, not an observed one. The step used
 `curl --fail --location --retry 3`. In curl 8.22, `--retry` counts only a
 timeout, an FTP 4xx answer and the HTTP statuses 408, 429, 500, 502, 503,
 504, 522 and 524 as transient. 618 is none of them, so curl gave up after
 the first answer and `--retry 3` never retried. The Quickshell source
 download used the same options and had the same gap.
 
-Later on 2026-12-01 both addresses served the expected archives: each
-download matched the SHA-256 the workflow pins. The answer was transient;
-the retry policy was not written for it.
+Both addresses were then fetched again by hand on 2026-12-01, last at
+13:52 UTC, with `curl -sS --fail --location <address> | sha256sum`:
+
+| Address | Answer | SHA-256 |
+| --- | --- | --- |
+| Nerd Fonts v3.5.1 `JetBrainsMono.tar.xz` | 200 after one redirect to `release-assets.githubusercontent.com` | `04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf` |
+| Quickshell `v0.3.2.tar.gz` | 200 after one redirect to `codeload.github.com` | `946a27e2a276917a03c1079e5c60971af84ece73088c3661dee455d92eb420f7` |
+
+Both digests are the ones the workflow pins, so the archives had not
+changed: the answer was transient, and the retry policy was not written for
+it.
 
 ## Correction
 
 Both downloads now also pass `--retry-all-errors`, so any failed attempt
-is retried, up to three times with curl's backoff. They write with
+is retried, up to five times with curl's doubling backoff (1, 2, 4, 8 and
+16 seconds, about half a minute in all). They write with
 `--output`, which curl resets before a retry, so a partial attempt cannot
 leave its bytes in front of the next one. Nothing else decides whether the
 bytes are used: the SHA-256 check that follows each download is unchanged.
+That check decides only because a failed command stops the step: GitHub
+starts the default shell, `bash` and `sh` with `-e`.
 
 `tests/ci_download_retry_contract.py` holds every curl command in the
 workflow to that form: `--fail`, `--retry` of at least 1,
 `--retry-all-errors`, one https address, an `--output` file under
 `${RUNNER_TEMP}`, no pipe or redirection, and the next command checks that
-same file against a SHA-256 digest. It then runs each command's real
+same file against a SHA-256 digest. A step that downloads must keep
+errexit: its shell is unset, `bash` or `sh`, it holds no `set +...`, and
+neither the step, its job nor the workflow sets `continue-on-error` or
+`defaults`. It then runs each command's real
 arguments against a local server that redirects like the release host and
 answers 618 once before serving the file. curl must exit 0 with exactly the
 bytes served.
@@ -52,5 +68,6 @@ contract also requires that reproduction: without `--retry-all-errors`, each
 command must still fail with 22, or the fixture is not testing the runner's
 failure. The mutations are listed in `tests/MUTATIONS.md`.
 
-Not proved here: a hosted CI run with the new options, and the release
-host's reason for status 618, which it did not explain.
+Not proved here: a hosted CI run with the new options, which host sent
+status 618 and why, and an outage longer than the backoff, which would still
+stop CI, as it should, after the last retry.

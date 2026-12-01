@@ -147,9 +147,10 @@ fallback font would give a verdict about a different rail.
 
 Both downloads retry any failed answer (`--retry-all-errors`), not only
 the statuses curl counts as transient, and the SHA-256 check that follows
-each one decides whether its bytes are used.
-`tests/ci_download_retry_contract.py` holds every curl command in the
-workflow to that form and runs it against a local server that refuses
+each one decides whether its bytes are used, which holds only while the
+step stops on a failed command.
+`tests/ci_download_retry_contract.py` holds every curl command and its step
+to that form and runs it against a local server that refuses
 once ([problem](problems/ci-download-gave-up-on-an-unlisted-status.md)).
 
 The battery is not guaranteed to run offline either. Level 0i calls plain

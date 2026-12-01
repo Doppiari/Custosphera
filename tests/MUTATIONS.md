@@ -7422,6 +7422,11 @@ check, restore the copy byte for byte and run it again.
 | `test_wrapped_curl` | Start a download with `command curl`. | `curl must be the first and only command on its line` |
 | `test_wget_download` | Add a `wget` line. | `wget is not a modelled download; use the curl form` |
 | `test_workflow_without_downloads` | A workflow with no curl command. | `holds no curl download in the modelled form; nothing was checked` |
+| `test_download_step_without_errexit` | `shell: bash {0}` on the toolchain step: a failed SHA-256 check would no longer stop it. | `downloads under shell 'bash {0}'; a failed SHA-256 check must stop the step` |
+| `test_download_step_continues_on_error` | `continue-on-error: true` on the toolchain step. | `('Install the fixed toolchain') sets 'continue-on-error'` |
+| `test_download_job_continues_on_error` | `continue-on-error: true` on the `validate` job. | `job 'validate' sets 'continue-on-error'` |
+| `test_download_job_default_shell` | Job `defaults` with `run.shell: bash {0}`. | `job 'validate' sets 'defaults'` |
+| `test_download_step_turns_errexit_off` | `set +e` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
 | `test_duplicate_yaml_key` | Repeat `id: toolchain`. | `duplicate YAML key` |
 | `test_redirected_workflow` | Replace the workflow with a symlink. | `must be a regular, unredirected file` |
 
@@ -7431,3 +7436,7 @@ was byte-identical and exited 0. Run with the arguments of `d90f679` against
 the local server, both downloads printed
 `curl: (22) The requested URL returned error: 618` and exited 22, the
 runner's line.
+
+The five errexit rows came later: each of them passed the
+first version of the contract (`mutation unexpectedly passed`) and is red
+with the diagnostic listed on the current one.

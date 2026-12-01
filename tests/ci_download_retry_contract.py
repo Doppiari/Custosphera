@@ -10,7 +10,11 @@ This contract parses .github/workflows/ci.yml and holds every curl command
 in every run block to one modelled form: `--fail`, `--retry N` (N >= 1),
 `--retry-all-errors`, one https URL and an `--output` file under
 `${RUNNER_TEMP}`, alone on its line, followed at once by a SHA-256 check of
-that file. Then it runs each real argv against a local server that redirects
+that file. The pin decides only while a failed command stops the step, so
+a step that downloads must run under a shell that GitHub starts with `-e`
+(the default, `bash` or `sh`), must not turn errexit off with `set +...`,
+and neither it, its job nor the workflow may set `continue-on-error` or
+`defaults`. Then it runs each real argv against a local server that redirects
 like the release host and answers 618 once: curl must exit 0 with exactly
 the bytes served. The same argv without `--retry-all-errors` must fail with
 22, which shows the fixture reproduces the runner's failure.
@@ -49,6 +53,8 @@ VALUED = frozenset({"--retry", "--output"})
 OPERATORS = frozenset("|&;()<>")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 PLAIN_NAME = re.compile(r"[A-Za-z0-9._-]+")
+# GitHub starts a run block in these with -e (jobs.<id>.steps[*].shell).
+ERREXIT_SHELLS = (None, "bash", "sh")
 
 
 @dataclass(frozen=True)
@@ -184,6 +190,29 @@ def downloads_in(script: str, label: str, errors: list[str]) -> list[Download]:
     return found
 
 
+def errexit_errors(script: str, step: dict[str, Any], containers: list[tuple[str, Any]], label: str) -> list[str]:
+    """Refuse what would let a step go on after a failed SHA-256 check."""
+    errors: list[str] = []
+    shell = step.get("shell")
+    if not (shell is None or (isinstance(shell, str) and shell in ERREXIT_SHELLS)):
+        errors.append(
+            f"{label} downloads under shell {shell!r}; a failed SHA-256 check must stop the step "
+            "(leave shell unset, or use bash or sh)"
+        )
+    for where, mapping in [(label, step), *containers]:
+        for key in ("continue-on-error", "defaults"):
+            if isinstance(mapping, dict) and key in mapping:
+                errors.append(f"{where} sets {key!r}, which could let a failed SHA-256 check pass")
+    for number, line in enumerate(logical_lines(script), start=1):
+        try:
+            words = tokens(line)
+        except ValueError:
+            continue
+        if words and words[0] == "set" and any(word.startswith("+") for word in words[1:]):
+            errors.append(f"{label} line {number}: `set +...` in a download step could turn errexit off")
+    return errors
+
+
 def load_downloads(root: Path, errors: list[str]) -> list[Download]:
     path = root / WORKFLOW
     try:
@@ -220,7 +249,17 @@ def load_downloads(root: Path, errors: list[str]) -> list[Download]:
             if not isinstance(step["run"], str):
                 errors.append(f"{label} run block must be a string")
                 continue
-            found.extend(downloads_in(step["run"], label, errors))
+            step_downloads = downloads_in(step["run"], label, errors)
+            if step_downloads:
+                errors.extend(
+                    errexit_errors(
+                        step["run"],
+                        step,
+                        [(f"job {job_name!r}", job), ("the workflow", workflow)],
+                        label,
+                    )
+                )
+            found.extend(step_downloads)
     if not found and not errors:
         errors.append(f"{WORKFLOW} holds no curl download in the modelled form; nothing was checked")
     return found

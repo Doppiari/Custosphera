@@ -863,7 +863,7 @@ class CiDownloadRetryMutationTests(unittest.TestCase):
 
     FONTS = "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz"
     QUICKSHELL = "https://github.com/quickshell-mirror/quickshell/archive/refs/tags/v0.3.2.tar.gz"
-    FLAGS = "curl --fail --location --retry 3 --retry-all-errors \\\n            "
+    FLAGS = "curl --fail --location --retry 5 --retry-all-errors \\\n            "
 
     def assert_download_fails(self, old: str, new: str, expected: str) -> None:
         def mutation(root: Path) -> None:
@@ -897,7 +897,7 @@ class CiDownloadRetryMutationTests(unittest.TestCase):
     def test_quickshell_without_retries(self) -> None:
         self.assert_download_fails(
             self.FLAGS + self.QUICKSHELL,
-            self.FLAGS.replace("--retry 3", "--retry 0") + self.QUICKSHELL,
+            self.FLAGS.replace("--retry 5", "--retry 0") + self.QUICKSHELL,
             "curl --retry must be at least 1, not '0'",
         )
 
@@ -963,6 +963,41 @@ class CiDownloadRetryMutationTests(unittest.TestCase):
             (root / CI).write_text("jobs:\n  validate:\n    steps:\n      - run: 'true'\n", encoding="utf-8")
 
         self.assert_mutation_fails(mutation, "holds no curl download in the modelled form")
+
+    def test_download_step_without_errexit(self) -> None:
+        self.assert_download_fails(
+            "        id: toolchain\n",
+            "        id: toolchain\n        shell: bash {0}\n",
+            "downloads under shell 'bash {0}'; a failed SHA-256 check must stop the step",
+        )
+
+    def test_download_step_continues_on_error(self) -> None:
+        self.assert_download_fails(
+            "        id: toolchain\n",
+            "        id: toolchain\n        continue-on-error: true\n",
+            "('Install the fixed toolchain') sets 'continue-on-error'",
+        )
+
+    def test_download_job_continues_on_error(self) -> None:
+        self.assert_download_fails(
+            "    runs-on: ubuntu-26.04\n",
+            "    runs-on: ubuntu-26.04\n    continue-on-error: true\n",
+            "job 'validate' sets 'continue-on-error'",
+        )
+
+    def test_download_job_default_shell(self) -> None:
+        self.assert_download_fails(
+            "    runs-on: ubuntu-26.04\n",
+            "    runs-on: ubuntu-26.04\n    defaults:\n      run:\n        shell: bash {0}\n",
+            "job 'validate' sets 'defaults'",
+        )
+
+    def test_download_step_turns_errexit_off(self) -> None:
+        self.assert_download_fails(
+            "          sudo apt-get update -qq\n",
+            "          set +e\n          sudo apt-get update -qq\n",
+            "`set +...` in a download step could turn errexit off",
+        )
 
     def test_duplicate_yaml_key(self) -> None:
         self.assert_download_fails(
