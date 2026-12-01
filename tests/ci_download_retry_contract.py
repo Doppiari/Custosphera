@@ -13,8 +13,13 @@ in every run block to one modelled form: `--fail`, `--retry N` (N >= 1),
 that file. The pin decides only while a failed command stops the step, so
 a step that downloads must run under a shell that GitHub starts with `-e`
 (the default, `bash` or `sh`), must not turn errexit off with `set +...`
-anywhere on a line, must define no shell function, and neither it, its job nor the workflow may set `continue-on-error` or
-`defaults`. Then it runs each real argv against a local server that redirects
+anywhere on a line, must define no shell function, and must hold no group,
+subshell, command substitution, negation, `||` list or compound command
+(`if`, `while`, `until`, `for`, `case`, `select`, `coproc`), where Bash
+ignores errexit or runs the check apart from the step. Neither it, its job nor the workflow may set
+`continue-on-error`, `defaults`, an `env` that is not a mapping, or the
+`env` keys `BASH_ENV`, `ENV` or `SHELLOPTS`, which the shell reads as it
+starts. Then it runs each real argv against a local server that redirects
 like the release host and answers 618 once: curl must exit 0 with exactly
 the bytes served. The same argv without `--retry-all-errors` must fail with
 22, which shows the fixture reproduces the runner's failure.
@@ -55,6 +60,14 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 PLAIN_NAME = re.compile(r"[A-Za-z0-9._-]+")
 # GitHub starts a run block in these with -e (jobs.<id>.steps[*].shell).
 ERREXIT_SHELLS = (None, "bash", "sh")
+# Bash ignores errexit inside a group, subshell, negation, `||` list or
+# condition whose status is tested, and in a command substitution; a
+# coproc runs apart from the step.
+ERREXIT_ESCAPE_WORDS = frozenset({"{", "}", "!"})
+ERREXIT_ESCAPE_OPERATORS = ("(", ")", "||")
+COMPOUND_WORDS = frozenset({"if", "while", "until", "for", "case", "select", "coproc"})
+# Read by the shell GitHub starts before the run block (bash, and sh as dash).
+SHELL_STARTUP_ENV = frozenset({"BASH_ENV", "ENV", "SHELLOPTS"})
 
 
 @dataclass(frozen=True)
@@ -200,9 +213,21 @@ def errexit_errors(script: str, step: dict[str, Any], containers: list[tuple[str
             "(leave shell unset, or use bash or sh)"
         )
     for where, mapping in [(label, step), *containers]:
+        if not isinstance(mapping, dict):
+            continue
         for key in ("continue-on-error", "defaults"):
-            if isinstance(mapping, dict) and key in mapping:
+            if key in mapping:
                 errors.append(f"{where} sets {key!r}, which could let a failed SHA-256 check pass")
+        if "env" in mapping:
+            env = mapping["env"]
+            if not isinstance(env, dict):
+                errors.append(f"{where} sets an env that is not a mapping; its keys cannot be checked")
+                continue
+            for key in sorted(str(name) for name in env if str(name) in SHELL_STARTUP_ENV):
+                errors.append(
+                    f"{where} sets env {key!r}, which the step's shell reads as it starts; "
+                    "a failed SHA-256 check must stop the step"
+                )
     for number, line in enumerate(logical_lines(script), start=1):
         try:
             words = tokens(line)
@@ -214,6 +239,18 @@ def errexit_errors(script: str, step: dict[str, Any], containers: list[tuple[str
             for index, word in enumerate(words)
         ):
             errors.append(f"{label} line {number}: `set +...` in a download step could turn errexit off")
+        for index, word in enumerate(words):
+            command_position = index == 0 or is_operator(words[index - 1])
+            if (
+                word in ERREXIT_ESCAPE_WORDS
+                or "`" in word
+                or (is_operator(word) and any(part in word for part in ERREXIT_ESCAPE_OPERATORS))
+                or (command_position and word in COMPOUND_WORDS)
+            ):
+                errors.append(
+                    f"{label} line {number}: {word!r} in a download step could run a failed check "
+                    "with errexit ignored"
+                )
         # A function called as `f || true` runs its body with errexit ignored.
         if "()" in words or "function" in words or any(
             first == "(" and second == ")" for first, second in zip(words, words[1:])

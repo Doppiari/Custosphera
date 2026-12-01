@@ -1027,6 +1027,101 @@ class CiDownloadRetryMutationTests(unittest.TestCase):
             "defines a shell function",
         )
 
+    ESCAPE = "could run a failed check with errexit ignored"
+    # Anchors around the Nerd Fonts download (its pin, `tar`, `fc-cache`)
+    # and around the Quickshell download and its pin.
+    FONTS_START = "          # Downloads retry any failed answer"
+    FONTS_END = "          fc-cache --force\n"
+    QUICKSHELL_START = "          " + FLAGS + QUICKSHELL
+    QUICKSHELL_END = '  ${RUNNER_TEMP}/quickshell.tar.gz" | sha256sum --check\n'
+
+    def assert_wrapped_fails(self, start: str, before: str, end: str, after: str, expected: str) -> None:
+        def mutation(root: Path) -> None:
+            path = root / CI
+            CiVerifyParityMutationTests.replace_once(path, start, before + start)
+            CiVerifyParityMutationTests.replace_once(path, end, end + after)
+
+        self.assert_mutation_fails(mutation, expected)
+
+    def test_download_step_group_ignores_errexit(self) -> None:
+        self.assert_wrapped_fails(
+            self.FONTS_START, "          {\n", self.FONTS_END, "          } || true\n",
+            f"'{{' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_subshell_ignores_errexit(self) -> None:
+        self.assert_wrapped_fails(
+            self.FONTS_START, "          (\n", self.FONTS_END, "          ) || true\n",
+            f"'(' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_check_in_condition(self) -> None:
+        self.assert_wrapped_fails(
+            self.QUICKSHELL_START, "          if\n", self.QUICKSHELL_END, "          then :; fi\n",
+            f"'if' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_check_in_loop_list(self) -> None:
+        self.assert_wrapped_fails(
+            self.QUICKSHELL_START, "          for attempt in 1; do\n", self.QUICKSHELL_END,
+            "          done && true\n",
+            f"'for' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_check_in_command_substitution(self) -> None:
+        self.assert_wrapped_fails(
+            self.QUICKSHELL_START, "          fetched=$(\n", self.QUICKSHELL_END, "          )\n",
+            f"'(' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_check_in_backticks(self) -> None:
+        self.assert_wrapped_fails(
+            self.QUICKSHELL_START, "          fetched=`\n", self.QUICKSHELL_END, "          `\n",
+            f"'fetched=`' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_negates_a_command(self) -> None:
+        self.assert_download_fails(
+            "          fc-cache --force\n",
+            "          ! fc-cache --force\n",
+            f"'!' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_or_list(self) -> None:
+        self.assert_download_fails(
+            "          fc-cache --force\n",
+            "          fc-cache --force || true\n",
+            f"'||' in a download step {self.ESCAPE}",
+        )
+
+    def test_download_step_sets_bash_env(self) -> None:
+        self.assert_download_fails(
+            "        id: toolchain\n",
+            "        id: toolchain\n        env:\n          BASH_ENV: /tmp/errexit-off\n",
+            "('Install the fixed toolchain') sets env 'BASH_ENV'",
+        )
+
+    def test_download_job_sets_shellopts(self) -> None:
+        self.assert_download_fails(
+            "    runs-on: ubuntu-26.04\n",
+            "    runs-on: ubuntu-26.04\n    env:\n      SHELLOPTS: braceexpand\n",
+            "job 'validate' sets env 'SHELLOPTS'",
+        )
+
+    def test_download_workflow_sets_env(self) -> None:
+        self.assert_download_fails(
+            "\njobs:\n",
+            "\nenv:\n  ENV: /tmp/errexit-off\n\njobs:\n",
+            "the workflow sets env 'ENV'",
+        )
+
+    def test_download_step_env_expression(self) -> None:
+        self.assert_download_fails(
+            "        id: toolchain\n",
+            "        id: toolchain\n        env: ${{ fromJSON('{}') }}\n",
+            "('Install the fixed toolchain') sets an env that is not a mapping",
+        )
+
     def test_duplicate_yaml_key(self) -> None:
         self.assert_download_fails(
             "        id: toolchain\n",

@@ -7431,6 +7431,18 @@ check, restore the copy byte for byte and run it again.
 | `test_download_step_turns_errexit_off_through_builtin` | `builtin set +o errexit` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
 | `test_download_step_defines_a_function` | `fetch() { true; }` and `fetch \|\| true` in the toolchain step. | `a download step defines a shell function, whose failures a caller could ignore` |
 | `test_download_step_defines_a_function_by_keyword` | `function fetch { true; }` in the toolchain step. | `a download step defines a shell function, whose failures a caller could ignore` |
+| `test_download_step_group_ignores_errexit` | `{` before the Nerd Fonts download, `} \|\| true` after `fc-cache --force`. | `'{' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_subshell_ignores_errexit` | `(` before the Nerd Fonts download, `) \|\| true` after `fc-cache --force`. | `'(' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_condition` | `if` before the Quickshell download, `then :; fi` after its pin. | `'if' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_loop_list` | `for attempt in 1; do` before the Quickshell download, `done && true` after its pin. | `'for' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_command_substitution` | `fetched=$(` before the Quickshell download, `)` after its pin. | `'(' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_backticks` | `` fetched=` `` before the Quickshell download, a backtick after its pin. | ``'fetched=`' in a download step could run a failed check with errexit ignored`` |
+| `test_download_step_negates_a_command` | `! fc-cache --force`. | `'!' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_or_list` | `fc-cache --force \|\| true`. | `'\|\|' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_sets_bash_env` | `env: {BASH_ENV: ...}` on the toolchain step. | `('Install the fixed toolchain') sets env 'BASH_ENV'` |
+| `test_download_job_sets_shellopts` | `env: {SHELLOPTS: braceexpand}` on the `validate` job. | `job 'validate' sets env 'SHELLOPTS'` |
+| `test_download_workflow_sets_env` | `env: {ENV: ...}` on the workflow. | `the workflow sets env 'ENV'` |
+| `test_download_step_env_expression` | `env: ${{ fromJSON('{}') }}` on the toolchain step. | `('Install the fixed toolchain') sets an env that is not a mapping` |
 | `test_duplicate_yaml_key` | Repeat `id: toolchain`. | `duplicate YAML key` |
 | `test_redirected_workflow` | Replace the workflow with a symlink. | `must be a regular, unredirected file` |
 
@@ -7448,3 +7460,9 @@ operator or `builtin` and the two function rows came after that, and passed
 the contract that only read `set` at the start of a line; they are red on
 the current one. A manual replay of `true && set +e` on the real workflow
 exited 1, and the restored copy was byte-identical and exited 0.
+
+The twelve rows from the group to the `env` expression came last: each of
+them passed the contract that refused only `set +...` and functions
+(`mutation unexpectedly passed`), and is red with the diagnostic listed on
+the current one. A manual replay of the group with `} || true` on the real
+workflow exited 1, and the restored copy was byte-identical and exited 0.

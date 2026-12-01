@@ -57,11 +57,22 @@ same file against a SHA-256 digest. A step that downloads must keep
 errexit: its shell is unset, `bash` or `sh`, no `set` on any of its lines
 turns an option off (`set +e`, `true && set +e`, `builtin set +e`), it
 defines no shell function (whose body a call such as `f || true` would run
-with errexit ignored), and neither the step, its job nor the workflow sets `continue-on-error` or
-`defaults`. It then runs each command's real
-arguments against a local server that redirects like the release host and
-answers 618 once before serving the file. curl must exit 0 with exactly the
-bytes served.
+with errexit ignored), and it holds no group, subshell, command
+substitution, negation, `||` list or compound command (`if`, `while`,
+`until`, `for`, `case`, `select`, `coproc`). Run with `bash -eo pipefail`,
+as GitHub starts the default shell, a `false` wrapped as `{ ... } || true`,
+`( ... ) || true`, the condition of an `if`, a `for` body followed by
+`&& true`, `$( ... )`, backticks or `!` let the next line run, and the shell
+exited 0. Neither the step, its job nor the workflow sets
+`continue-on-error`, `defaults`, an `env` that is not a mapping, or the
+`env` keys `BASH_ENV`, `ENV` or `SHELLOPTS`, which the shell reads as it
+starts. A `BASH_ENV` file that defines `sha256sum() { return 0; }` made a
+wrong digest pass under `bash -eo pipefail`; `ENV` and `SHELLOPTS` are
+refused for the same reason, without an observed bypass. Bash runs a
+`coproc` asynchronously, as with `&`, so its status does not stop the step.
+The contract then runs each command's real arguments against a local server
+that redirects like the release host and answers 618 once before serving
+the file. curl must exit 0 with exactly the bytes served.
 
 ## Regression proof
 
