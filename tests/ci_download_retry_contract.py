@@ -12,8 +12,8 @@ in every run block to one modelled form: `--fail`, `--retry N` (N >= 1),
 `${RUNNER_TEMP}`, alone on its line, followed at once by a SHA-256 check of
 that file. The pin decides only while a failed command stops the step, so
 a step that downloads must run under a shell that GitHub starts with `-e`
-(the default, `bash` or `sh`), must not turn errexit off with `set +...`,
-and neither it, its job nor the workflow may set `continue-on-error` or
+(the default, `bash` or `sh`), must not turn errexit off with `set +...`
+anywhere on a line, must define no shell function, and neither it, its job nor the workflow may set `continue-on-error` or
 `defaults`. Then it runs each real argv against a local server that redirects
 like the release host and answers 618 once: curl must exit 0 with exactly
 the bytes served. The same argv without `--retry-all-errors` must fail with
@@ -208,8 +208,20 @@ def errexit_errors(script: str, step: dict[str, Any], containers: list[tuple[str
             words = tokens(line)
         except ValueError:
             continue
-        if words and words[0] == "set" and any(word.startswith("+") for word in words[1:]):
+        # Anywhere on the line: `true && set +e` and `builtin set +e` act like `set +e`.
+        if any(
+            program(word) == "set" and any(later.startswith("+") for later in words[index + 1:])
+            for index, word in enumerate(words)
+        ):
             errors.append(f"{label} line {number}: `set +...` in a download step could turn errexit off")
+        # A function called as `f || true` runs its body with errexit ignored.
+        if "()" in words or "function" in words or any(
+            first == "(" and second == ")" for first, second in zip(words, words[1:])
+        ):
+            errors.append(
+                f"{label} line {number}: a download step defines a shell function, "
+                "whose failures a caller could ignore"
+            )
     return errors
 
 

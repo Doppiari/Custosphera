@@ -999,6 +999,34 @@ class CiDownloadRetryMutationTests(unittest.TestCase):
             "`set +...` in a download step could turn errexit off",
         )
 
+    def test_download_step_turns_errexit_off_after_operator(self) -> None:
+        self.assert_download_fails(
+            "          sudo apt-get update -qq\n",
+            "          true && set +e\n          sudo apt-get update -qq\n",
+            "`set +...` in a download step could turn errexit off",
+        )
+
+    def test_download_step_turns_errexit_off_through_builtin(self) -> None:
+        self.assert_download_fails(
+            "          sudo apt-get update -qq\n",
+            "          builtin set +o errexit\n          sudo apt-get update -qq\n",
+            "`set +...` in a download step could turn errexit off",
+        )
+
+    def test_download_step_defines_a_function(self) -> None:
+        self.assert_download_fails(
+            "          sudo apt-get update -qq\n",
+            "          fetch() { true; }\n          fetch || true\n          sudo apt-get update -qq\n",
+            "defines a shell function",
+        )
+
+    def test_download_step_defines_a_function_by_keyword(self) -> None:
+        self.assert_download_fails(
+            "          sudo apt-get update -qq\n",
+            "          function fetch { true; }\n          sudo apt-get update -qq\n",
+            "defines a shell function",
+        )
+
     def test_duplicate_yaml_key(self) -> None:
         self.assert_download_fails(
             "        id: toolchain\n",

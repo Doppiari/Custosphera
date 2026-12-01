@@ -7427,6 +7427,10 @@ check, restore the copy byte for byte and run it again.
 | `test_download_job_continues_on_error` | `continue-on-error: true` on the `validate` job. | `job 'validate' sets 'continue-on-error'` |
 | `test_download_job_default_shell` | Job `defaults` with `run.shell: bash {0}`. | `job 'validate' sets 'defaults'` |
 | `test_download_step_turns_errexit_off` | `set +e` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
+| `test_download_step_turns_errexit_off_after_operator` | `true && set +e` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
+| `test_download_step_turns_errexit_off_through_builtin` | `builtin set +o errexit` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
+| `test_download_step_defines_a_function` | `fetch() { true; }` and `fetch \|\| true` in the toolchain step. | `a download step defines a shell function, whose failures a caller could ignore` |
+| `test_download_step_defines_a_function_by_keyword` | `function fetch { true; }` in the toolchain step. | `a download step defines a shell function, whose failures a caller could ignore` |
 | `test_duplicate_yaml_key` | Repeat `id: toolchain`. | `duplicate YAML key` |
 | `test_redirected_workflow` | Replace the workflow with a symlink. | `must be a regular, unredirected file` |
 
@@ -7439,4 +7443,8 @@ runner's line.
 
 The five errexit rows came later: each of them passed the
 first version of the contract (`mutation unexpectedly passed`) and is red
-with the diagnostic listed on the current one.
+with the diagnostic listed on the current one. The two `set` rows after an
+operator or `builtin` and the two function rows came after that, and passed
+the contract that only read `set` at the start of a line; they are red on
+the current one. A manual replay of `true && set +e` on the real workflow
+exited 1, and the restored copy was byte-identical and exited 0.

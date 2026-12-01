@@ -24,7 +24,10 @@ the first answer and `--retry 3` never retried. The Quickshell source
 download used the same options and had the same gap.
 
 Both addresses were then fetched again by hand on 2026-12-01, last at
-13:52 UTC, with `curl -sS --fail --location <address> | sha256sum`:
+13:52 UTC, twice each. The answer and the redirect come from
+`curl -sS --fail --location -o /dev/null -w 'status %{http_code} redirects %{num_redirects} final-host %{url_effective}' <address>`,
+with the final address cut to its host; the digest comes from a second
+request, `curl -sS --fail --location <address> | sha256sum`:
 
 | Address | Answer | SHA-256 |
 | --- | --- | --- |
@@ -51,8 +54,10 @@ workflow to that form: `--fail`, `--retry` of at least 1,
 `--retry-all-errors`, one https address, an `--output` file under
 `${RUNNER_TEMP}`, no pipe or redirection, and the next command checks that
 same file against a SHA-256 digest. A step that downloads must keep
-errexit: its shell is unset, `bash` or `sh`, it holds no `set +...`, and
-neither the step, its job nor the workflow sets `continue-on-error` or
+errexit: its shell is unset, `bash` or `sh`, no `set` on any of its lines
+turns an option off (`set +e`, `true && set +e`, `builtin set +e`), it
+defines no shell function (whose body a call such as `f || true` would run
+with errexit ignored), and neither the step, its job nor the workflow sets `continue-on-error` or
 `defaults`. It then runs each command's real
 arguments against a local server that redirects like the release host and
 answers 618 once before serving the file. curl must exit 0 with exactly the
