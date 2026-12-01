@@ -182,9 +182,11 @@
 # 0061), so its code must not change under it either. Predict, writing
 # nothing, whether this apply replaces any shell source or bridge, and
 # refuse before the first change with the refresh's own busy test and
-# words. The list equals every shell-code copy below (contract-checked).
+# words. The list equals every shell-code copy below plus the status
+# bridge the Sway role installs later (contract-checked). Most bridge
+# copies are untagged, so no tag selection may skip these two tasks.
 - name: Predict whether this apply changes the running shell's code
-  tags: [hyperlab_provenance]
+  tags: [always, hyperlab_provenance]
   check_mode: true
   # The copies below show their own differences under --diff.
   diff: false
@@ -237,11 +239,14 @@
     - src: privatestack-session-lifecycle.sh
       dest: /usr/local/bin/privatestack-session-lifecycle
       mode: "0755"
+    - src: "{{ role_path }}/../host_desktop_sway/files/privatestack-hyperlab.sh"
+      dest: /usr/local/bin/privatestack-hyperlab
+      mode: "0755"
   loop_control:
     label: "{{ item.dest }}"
 
 - name: Refuse a shell code change while the shell has busy children
-  tags: [hyperlab_provenance]
+  tags: [always, hyperlab_provenance]
   become: true
   become_user: "{{ admin_user }}"
   ansible.builtin.script:

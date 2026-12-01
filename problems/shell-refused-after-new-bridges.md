@@ -39,10 +39,11 @@ invalid-data message.
 
 [ADR 0074](../docs/adr/0074-refuse-before-shell-code-changes.md):
 
-- the role now starts with a check-mode copy of all its shell-code copies
-  and, when that predicts a change, the refresh script's
-  `quickshell-preflight` runs the same busy test and refuses with the same
-  words before any file is copied;
+- the role now starts with a check-mode copy of all its shell-code copies,
+  plus the status bridge the Sway role installs later, and, when that
+  predicts a change, the refresh script's `quickshell-preflight` runs the
+  same busy test and refuses with the same words before any file is
+  copied; both tasks are tagged `always`;
 - an unknown verb name is skipped (never offered, never shown), while a
   malformed known verb, another Machine or another phase still refuses the
   answer;
@@ -54,11 +55,16 @@ invalid-data message.
 `tests/shell_reload_after_apply_contract.py` applies the role's own
 prediction, preflight and copies with real Ansible into a temporary tree.
 The real busy test reads a fixture control group that holds a real child.
-A stale bridge, QML file or `product.yml` is refused with every installed
-hash unchanged. `tests/host_quickshell_runtime_contract.py` feeds an answer
-with every known verb plus an unknown one and requires the same adopted
-answer and offers as without it. Mutations V79 to V88 in
-`tests/MUTATIONS.md` were each red and green after restoration.
+A stale bridge (the machine-action or the Sway status bridge), QML file or
+`product.yml` is refused with every installed hash unchanged.
+`tests/host_quickshell_runtime_contract.py` feeds an answer with every
+known verb plus an unknown one and requires the same adopted answer and
+offers as without it. Mutations V79 to V91 in `tests/MUTATIONS.md` were
+each red and green after restoration.
+
+The notice is not universal: after a login or a reboot, or when an apply
+fails after its copies for another reason, the shell says nothing about
+its age (ADR 0074 lists these cases).
 
 The running Nitro shell predates this code: it is fixed only once it has
 been replaced. These are software checks. On the Nitro, an apply that

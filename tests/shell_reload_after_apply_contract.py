@@ -157,7 +157,7 @@ def deployment_contract() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     require(deployed == observer_paths, "observer executable lacks a deployment copy")
     with tempfile.TemporaryDirectory(prefix="observer-generation-") as temporary:
         observer_generation_contract(module, Path(temporary))
-    plan, check = preflight_contract_tasks(common)
+    plan, check = preflight_contract_tasks(common, sway, hyprland)
     require(common.index(check) < common.index(reconcilers[0]), "the preflight follows the refresh")
     return [copies[0], helpers, unit_copies[0], *observer_copies], [*reconcilers, task]
 
@@ -177,7 +177,66 @@ def shell_code_copies(common: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return copies
 
 
-def preflight_contract_tasks(common: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+def resolved_source(role: Path, source: str) -> str:
+    for prefix, base in (("{{ playbook_dir }}/..", ROOT), ("{{ role_path }}/..", role.parent)):
+        if source.startswith(prefix):
+            return str(Path(str(base) + source[len(prefix):]).resolve())
+    return str((role / "files" / source).resolve())
+
+
+def copy_entries(role: Path, task: dict[str, Any]) -> list[tuple[str, str, Any, Any]]:
+    """(source file, destination, mode, directory mode) for every item a copy installs."""
+    action = task["ansible.builtin.copy"]
+    entries = []
+    loop = task.get("loop", [{}])
+    # A templated loop or plain items leave "{{ item }}" unresolved.
+    items = loop if isinstance(loop, list) and all(isinstance(item, dict) for item in loop) else [{}]
+    for item in items:
+        def expand(value: Any, item: dict[str, Any] = item) -> Any:
+            if not isinstance(value, str):
+                return value
+            value = value.replace("{{ item.directory_mode | default(omit) }}", item.get("directory_mode", ""))
+            for key, replacement in item.items():
+                value = value.replace("{{ item." + key + " }}", str(replacement))
+            return value
+
+        # A content copy has no source file the prediction could compare.
+        source = resolved_source(role, expand(action["src"])) if "src" in action else ""
+        entries.append((source, expand(action["dest"]),
+                        expand(action["mode"]), expand(action.get("directory_mode")) or None))
+    return entries
+
+
+def foreign_shell_code_entries(common: list[dict[str, Any]], sway: list[dict[str, Any]],
+                               hyprland: list[dict[str, Any]]) -> set[tuple[str, str, Any, Any]]:
+    """Copies other roles make of executables the running shell runs.
+
+    These are the refresh script's resident observers and the bridges the
+    common role installs; another role installing one of them changes the
+    shell's code just the same.
+    """
+    executables = {command[0] for command in load_refresh().RESIDENT_OBSERVERS}
+    executables |= {entry[1] for task in shell_code_copies(common) for entry in copy_entries(COMMON, task)
+                    if entry[1].startswith(BRIDGES)}
+    entries = set()
+    for role, tasks in ((SWAY, sway), (HYPRLAND, hyprland)):
+        for task in tasks:
+            if "ansible.builtin.copy" not in task or task.get("check_mode") is True:
+                continue
+            for entry in copy_entries(role, task):
+                require(not (entry[1].startswith(BRIDGES) and "{{" in entry[1]),
+                        "cannot tell which executable a templated copy installs: " + task["name"])
+                if entry[1] in executables:
+                    require(entry[0] != "", "a shell executable is installed from content: " + entry[1])
+                    require(task["ansible.builtin.copy"].get("owner") == "root"
+                            and task["ansible.builtin.copy"].get("group") == "root",
+                            "a shell executable is not root-owned like the prediction: " + entry[1])
+                    entries.add(entry)
+    return entries
+
+
+def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, Any]],
+                             hyprland: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     """The busy-shell refusal precedes every change the role makes."""
     plans = [task for task in common if task.get("name") == PLAN_NOTICE]
     checks = [task for task in common if task.get("name") == PREFLIGHT_NOTICE]
@@ -192,12 +251,11 @@ def preflight_contract_tasks(common: list[dict[str, Any]]) -> tuple[dict[str, An
         "mode": "{{ item.mode }}", "directory_mode": "{{ item.directory_mode | default(omit) }}"},
         "the prediction must compare exactly what the copies install")
     copies = shell_code_copies(common)
-    expected = sorted((task["ansible.builtin.copy"]["src"], task["ansible.builtin.copy"]["dest"],
-                       task["ansible.builtin.copy"]["mode"],
-                       task["ansible.builtin.copy"].get("directory_mode"))
-                      for task in copies)
-    predicted = sorted((item["src"], item["dest"], item["mode"], item.get("directory_mode"))
-                       for item in plan.get("loop", []))
+    # The role's own shell-code copies, and every copy a later role makes of
+    # an executable the shell runs (the Sway role's status bridge).
+    expected = sorted({entry for task in copies for entry in copy_entries(COMMON, task)}
+                      | foreign_shell_code_entries(common, sway, hyprland), key=str)
+    predicted = sorted(copy_entries(COMMON, plan), key=str)
     require(predicted == expected, "the prediction does not cover exactly the shell-code copies: "
             + json.dumps({"missing": [e for e in expected if e not in predicted],
                           "extra": [p for p in predicted if p not in expected]}))
@@ -221,6 +279,10 @@ def preflight_contract_tasks(common: list[dict[str, Any]]) -> tuple[dict[str, An
     tags = set().union(*(set(task.get("tags", [])) for task in copies))
     for task in (plan, check):
         require(tags <= set(task.get("tags", [])), "a tagged apply can copy shell code without the preflight")
+        # Most bridge copies are untagged: skipping a tag must never skip
+        # the refusal while those copies still run.
+        require("always" in task.get("tags", []),
+                "a tag selection can copy shell code without the preflight: " + task["name"])
     # Nothing before the preflight may change the host: only validation and
     # the prediction itself.
     for task in common[:common.index(check)]:
@@ -1079,7 +1141,8 @@ def tree_hashes(root: Path) -> dict[str, str]:
 def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) -> None:
     """The role's own prediction, preflight and copies, in role order.
 
-    The role's shell directory task is kept too. Only destinations move into a
+    The role's shell directory task is kept too, and the Sway role's copy of
+    the status bridge runs after it as a second role. Only destinations move into a
     temporary tree, ownership is dropped and the preflight's script transport
     becomes a local command. The source tree holds every real bridge and three
     real QML files: copying all QML once per apply would only add minutes.
@@ -1107,6 +1170,16 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         source = task["ansible.builtin.copy"]["src"]
         if not source.startswith(("{{", "quickshell/")):
             shutil.copy(COMMON / "files" / source, files / source)
+    # The Sway role runs after this one and installs the status bridge the
+    # shell reads: its own copy task, reduced to that item, as a later role.
+    helpers = next(task for task in read_tasks(SWAY) if task.get("name") == "Deploy the cockpit helpers")
+    status = [item for item in helpers["loop"] if item["dest"] == "privatestack-hyperlab"]
+    require(len(status) == 1, "the Sway role no longer installs the status bridge")
+    sway_role = root / "roles/host_desktop_sway"
+    (sway_role / "tasks").mkdir(parents=True)
+    (sway_role / "files").mkdir()
+    shutil.copy(SWAY / "files" / status[0]["src"], sway_role / "files" / status[0]["src"])
+    (sway_role / "tasks/main.yml").write_text(yaml.safe_dump([rewrite(dict(helpers, loop=status), replacements)]))
     child = subprocess.Popen(["sleep", "300"])
     try:
         probe = root / "probe.py"
@@ -1135,7 +1208,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         playbook = root / "apply.yml"
         playbook.write_text(yaml.safe_dump([{"name": "Isolated shell-code apply", "hosts": "localhost",
                                              "gather_facts": False, "become": False,
-                                             "roles": ["common_fixture"]}]))
+                                             "roles": ["common_fixture", "host_desktop_sway"]}]))
         env = dict(os.environ, ANSIBLE_LOCAL_TEMP=str(root / "local"), ANSIBLE_REMOTE_TEMP=str(root / "remote"),
                    ANSIBLE_NOCOLOR="1", ANSIBLE_ROLES_PATH=str(root / "roles"))
 
@@ -1150,7 +1223,8 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         succeeded, output = apply(busy=False)
         require(succeeded, "isolated fresh shell-code apply failed: " + output)
         shipped = tree_hashes(installed)
-        require({"shell/ShellState.qml", "shell/product.yml", "bin/privatestack-machine-actions"} <= set(shipped),
+        require({"shell/ShellState.qml", "shell/product.yml", "bin/privatestack-machine-actions",
+                 "bin/privatestack-hyperlab"} <= set(shipped),
                 "the fixture installed no shell code")
         # Nothing would change: an open connection does not block the apply.
         succeeded, output = apply(busy=True)
@@ -1160,6 +1234,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         # One stale file of each kind; the refusal must come before any copy.
         # The first two are put back by hand, product.yml by the idle apply.
         stale = {"bin/privatestack-machine-actions": files / "privatestack-machine-actions.py",
+                 "bin/privatestack-hyperlab": sway_role / "files" / status[0]["src"],
                  "shell/ShellState.qml": shell_sources / "ShellState.qml", "shell/product.yml": None}
         for name, source in stale.items():
             (installed / name).write_text("previous release\n")

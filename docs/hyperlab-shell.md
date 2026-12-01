@@ -94,11 +94,14 @@ A refusal must not leave new code under the old shell
 ([ADR 0074](adr/0074-refuse-before-shell-code-changes.md)). Before its first
 package, directory or file task, `host_desktop_common` predicts in check
 mode whether any of its shell-code copies would change: the shell tree,
-`product.yml` and every bridge it installs under `/usr/local/bin`. If one
-would, the refresh script's `quickshell-preflight` runs the same busy test
-and wait as the refresh and fails the apply with the same refusal before
-anything is copied. An unchanged apply does not inspect the shell, check
-mode runs no preflight, and an inactive shell or absent session passes.
+`product.yml`, every bridge it installs under `/usr/local/bin` and the
+status bridge `privatestack-hyperlab` that `host_desktop_sway` installs
+later. If one would, the refresh script's `quickshell-preflight` runs the
+same busy test and wait as the refresh and fails the apply with the same
+refusal before anything is copied. An unchanged apply does not inspect the
+shell, check mode runs no preflight, and an inactive shell or absent
+session passes. Both tasks are tagged `always`, so no tag selection skips
+them while untagged bridge copies run.
 
 The refresh after the copies still refuses a child that appeared later.
 When it refuses the exact resident its checkpoint recorded for an older
@@ -110,7 +113,10 @@ baseline; a different record later means the installed desktop is newer
 than the running code. Diagnostics then says so in its subtitle and an
 Overview row, and the Machine pane's Connect header gives the same advice,
 until the shell is replaced. A process without that checkpoint identity is
-not judged.
+not judged: after a login or a reboot a refused refresh leaves no record.
+An apply that fails after its copies for another reason, before any
+refresh ran, leaves none either. In those cases the shell says nothing
+about its age and the Machine pane shows the bridge's own failure text.
 
 These tasks refresh presentation only. Open surfaces, selection and
 unsaved forms are lost; a visible recovery UI closes. They send no

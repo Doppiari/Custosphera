@@ -29,14 +29,19 @@ Proposed:
    with a check-mode copy of every shell-code copy in the role: the shell
    tree, `product.yml` and every bridge it installs under
    `/usr/local/bin` (`features.json` stays out: it has its own live
-   observer). It writes nothing. When it reports a change, the refresh
+   observer). It also covers every copy a later role makes of an
+   executable the shell runs: today the status bridge
+   `/usr/local/bin/privatestack-hyperlab`, which `host_desktop_sway`
+   installs. It writes nothing. When it reports a change, the refresh
    script's new `quickshell-preflight` surface runs as the desktop user
    with the same busy test, the same ten-second wait and the same
    refusal text as the refresh ("Shell refresh refused: shell children
    [...]"). A refusal stays fatal and reports nothing changed. An
    unchanged apply never inspects the shell, so an open connection does
    not block it. Check mode runs no preflight. Both tasks carry the
-   copies' `hyperlab_provenance` tag; a tagged run predicts every bridge,
+   `always` tag besides the copies' `hyperlab_provenance`: most bridge
+   copies are untagged, so `--skip-tags hyperlab_provenance` must not skip
+   the refusal while they still run. A tagged run predicts every bridge,
    so it may refuse for a bridge it would not copy.
 2. **Forward-compatible capability answers.** `validCapabilityAnswer`
    skips a verb name it does not know: it is never stored, offered or
@@ -58,18 +63,35 @@ Proposed:
    message. A refusal the bridge reports keeps its own cause.
 
 The refresh after the copies is unchanged and still refuses a child that
-appeared after the preflight; item 3 covers that window and skews left by
-other roles (the service unit, the Sway status bridge).
+appeared after the preflight. Item 3 reports that window, and a refusal by
+the final refresh after the Hyprland role's service unit, only when the
+running shell is the checkpoint's recorded resident.
+
+Item 3 does not cover, and the shell then says nothing about its age:
+
+- a refused refresh of a shell without that identity: the first apply
+  after a login or a reboot, which recreate the runtime directory;
+- an apply that fails after the copies for another reason (a failed
+  assertion in this role, a failure in a later role) before any refresh
+  ran: nothing writes the record.
+
+In both cases the Machine pane shows the bridge's own failure text, as
+before this decision. Item 1 makes the first case rare (a child must
+appear between the preflight and the refresh); the second needs an apply
+failure that is not a refusal.
 
 ## Ruled out
 
 - Downgrading the refusal to a warning, or killing the children: the
   connections are the operator's work. ADR 0061 stands.
-- Comparing the installed generation inside the preflight: the generation
-  covers files other roles install later in the same apply (the unit and
-  the Sway status bridge), so it cannot predict this role's copies. A
-  check-mode copy of exactly the role's own copies can; the contract keeps
-  both lists equal.
+- Comparing the installed generation inside the preflight: before the
+  copies it describes the code already installed, not what this apply
+  will install. A check-mode copy of exactly those copies can predict
+  it; the contract keeps both lists equal.
+- Writing the outdated record at the preflight, before any copy: an apply
+  that then fails before copying (a package or directory task) would
+  leave a shell that runs the installed code saying it is older, a false
+  claim that lasts until the next successful refresh.
 - Ignoring malformed known verbs as well: a malformed answer for a verb
   this shell offers is a real bridge fault and must stay visible.
 - Judging age from a process without a checkpoint identity: after a login
@@ -89,10 +111,12 @@ not helped until it is replaced once.
 
 `tests/shell_reload_after_apply_contract.py` checks the order (nothing but
 validations before the preflight), the prediction list against the role's
-copies, the tags, the `when` and the fatal refusal. It applies the role's
-own prediction, preflight and copies with real Ansible into a temporary
-tree, with the real busy-child test reading a fixture control group that
-holds a real child: a stale bridge, QML file or `product.yml` is refused
+copies and every Sway or Hyprland copy of an executable the shell runs,
+the `always` tag, the `when` and the fatal refusal. It applies the role's
+own prediction, preflight and copies, then the Sway role's status-bridge
+copy, with real Ansible into a temporary tree, with the real busy-child
+test reading a fixture control group that holds a real child: a stale
+bridge (including the status bridge), QML file or `product.yml` is refused
 with installed hashes unchanged, an unchanged apply passes while busy and
 an idle shell receives the code. It also checks when the outdated record
 is written, removed and refused. `tests/host_quickshell_runtime_contract.py`

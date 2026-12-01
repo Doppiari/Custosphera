@@ -4711,13 +4711,31 @@ one shell-code prediction and one busy-shell preflight`.
 | V83 | Do not call `clear_outdated` after a successful refresh | outdated | `known: a successful refresh left the outdated record` |
 | V84 | `older` accepts any recorded resident instead of the exact PID and start ticks | outdated | `another process inherited the resident's age` |
 | V85 | `preflight_quickshell` skips `require_idle_cgroup` | preflight | `Expected 'require_idle_cgroup' to be called once. Called 0 times.` |
-| V86 | Remove the machine-action bridge from the prediction loop | deployment; preflight-ansible | `the prediction does not cover exactly the shell-code copies: {"missing": [["privatestack-machine-actions.py", …]]}`; `a refused apply replaced shell code before refusing: bin/privatestack-machine-actions` |
+| V86 | Remove the machine-action bridge from the prediction loop | deployment; preflight-ansible | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/roles/host_desktop_common/files/privatestack-machine-actions.py", …]]}`; `a refused apply replaced shell code before refusing: bin/privatestack-machine-actions` |
 | V87 | Drop `host_desktop_common_shell_code_plan is changed` from the preflight's `when` | deployment; preflight-ansible | `the preflight must run exactly when shell code would change`; `an unchanged apply inspected the busy shell: …` |
 | V88 | Move the preflight after the last copy task | deployment; preflight-ansible | `a task runs before the busy-shell preflight: Install the reviewed shared Quickshell runtime`; `a refused apply replaced shell code before refusing: bin/privatestack-machine-actions` |
 
 The `preflight-ansible` stage finds both tasks by name only, so V86 to V88
 fail there on their effect (installed hashes changed or a busy shell
 inspected), independently of the order and list checks.
+
+Review follow-up. The status bridge `privatestack-hyperlab`, which the
+Sway role installs after this one, was outside the prediction: a change to
+it alone with a busy shell skipped the preflight and the later refresh
+refused after the copy. The prediction now covers it, the `deployment`
+stage requires the predicted set to equal the role's shell-code copies
+plus every Sway or Hyprland copy of an executable the shell runs, and
+`preflight-ansible` runs the Sway role's own copy as a second role with a
+stale status bridge. Both stages were red with the V89 results before the
+fix. Both tasks also carry `always`, so `--skip-tags hyperlab_provenance`
+cannot skip them while untagged bridge copies run. V86 to V88 were
+replayed red and green on the `deployment` stage after this change.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V89 | Remove the status bridge item from the prediction loop | deployment; preflight-ansible | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/roles/host_desktop_sway/files/privatestack-hyperlab.sh", "/usr/local/bin/privatestack-hyperlab", "0755", null]], …}`; `a refused apply replaced shell code before refusing: bin/privatestack-hyperlab` |
+| V90 | Drop `always` from the preflight's tags | deployment | `a tag selection can copy shell code without the preflight: Refuse a shell code change while the shell has busy children` |
+| V91 | Drop `always` from the prediction's tags | deployment | `a tag selection can copy shell code without the preflight: Predict whether this apply changes the running shell's code` |
 
 ## Disposable boot access and SSH identity (ADR 0018)
 
