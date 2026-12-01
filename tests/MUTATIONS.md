@@ -7398,3 +7398,36 @@ byte-identical and its check exited 0. `zellij-unlisted` turns red on the
 check of the product's own table: the process fixtures replace that table
 with their own, so the `zellij` client fixture proves the refusal, and the
 table check proves the real path is listed.
+
+## CI downloads retry any failed answer
+
+`problems/ci-download-gave-up-on-an-unlisted-status.md`.
+`python tests/ci_download_retry_contract.py` is the red check below. Run
+`python tests/contract_mutations.py CiDownloadRetryMutationTests` to replay
+every break on a temporary copy of `.github/workflows/ci.yml`; each test
+requires the diagnostic listed, and the unmodified workflow must be green.
+For a manual replay, copy the workflow first, apply the break, run the
+check, restore the copy byte for byte and run it again.
+
+| Mutation (test method) | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `test_fonts_without_retry_all_errors` | Drop `--retry-all-errors` from the Nerd Fonts download (the workflow at `d90f679`). | `curl lacks --retry-all-errors` |
+| `test_quickshell_without_retries` | `--retry 0` on the Quickshell download. | `curl --retry must be at least 1, not '0'` |
+| `test_download_without_fail` | Drop `--fail`. | `curl lacks --fail` |
+| `test_download_without_location_keeps_the_redirect_body` | Drop `--location`: the form is accepted, the behaviour is not. | `curl exited 0 without exactly the served bytes` |
+| `test_unmodelled_curl_option` | Add `--insecure`. | `curl option '--insecure' is not one this contract models` |
+| `test_unpinned_download` | Delete the Quickshell `sha256sum --check` line. | `the download is not followed by a SHA-256 check of its output` |
+| `test_pin_of_another_file` | The Nerd Fonts pin names `quickshell.tar.gz`. | `the download is not followed by a SHA-256 check of its output` |
+| `test_redirected_download` | Append `2>/dev/null` to a download. | `a curl line must hold no shell operator, pipe or redirection` |
+| `test_wrapped_curl` | Start a download with `command curl`. | `curl must be the first and only command on its line` |
+| `test_wget_download` | Add a `wget` line. | `wget is not a modelled download; use the curl form` |
+| `test_workflow_without_downloads` | A workflow with no curl command. | `holds no curl download in the modelled form; nothing was checked` |
+| `test_duplicate_yaml_key` | Repeat `id: toolchain`. | `duplicate YAML key` |
+| `test_redirected_workflow` | Replace the workflow with a symlink. | `must be a regular, unredirected file` |
+
+Every break turned the contract red with the diagnostic listed. The manual
+replay of the first row on the real workflow exited 1, and the restored copy
+was byte-identical and exited 0. Run with the arguments of `d90f679` against
+the local server, both downloads printed
+`curl: (22) The requested URL returned error: 618` and exited 22, the
+runner's line.

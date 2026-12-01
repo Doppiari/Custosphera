@@ -13,6 +13,7 @@ from typing import Callable
 import yaml
 
 import guest_access_close_contract as access
+from ci_download_retry_contract import collect_errors as download_errors
 from ci_verify_parity_contract import collect_errors as parity_errors
 from static_contract import collect_errors
 from verify_render_selection_contract import collect_errors as render_selection_errors
@@ -855,6 +856,129 @@ class VerifyRenderSelectionMutationTests(unittest.TestCase):
             "supplied file missing (pipe): render suite ran "
             "['ansible-playbook -i inventory.ini tests/render.yml --skip-tags privileged",
         )
+
+
+class CiDownloadRetryMutationTests(unittest.TestCase):
+    """Each break edits a copy of ci.yml and must turn the download retry contract red."""
+
+    FONTS = "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz"
+    QUICKSHELL = "https://github.com/quickshell-mirror/quickshell/archive/refs/tags/v0.3.2.tar.gz"
+    FLAGS = "curl --fail --location --retry 3 --retry-all-errors \\\n            "
+
+    def assert_download_fails(self, old: str, new: str, expected: str) -> None:
+        def mutation(root: Path) -> None:
+            CiVerifyParityMutationTests.replace_once(root / CI, old, new)
+
+        self.assert_mutation_fails(mutation, expected)
+
+    def assert_mutation_fails(self, mutation: Callable[[Path], None], expected: str) -> None:
+        with tempfile.TemporaryDirectory(prefix="privatestack-download-") as tmp:
+            copy = Path(tmp)
+            (copy / CI).parent.mkdir(parents=True)
+            shutil.copy2(ROOT / CI, copy / CI)
+            mutation(copy)
+            errors = download_errors(copy)
+        self.assertTrue(errors, "mutation unexpectedly passed")
+        self.assertTrue(
+            any(expected in error for error in errors),
+            f"expected {expected!r}; got:\n" + "\n".join(errors),
+        )
+
+    def test_baseline_is_green(self) -> None:
+        self.assertEqual([], download_errors(ROOT))
+
+    def test_fonts_without_retry_all_errors(self) -> None:
+        self.assert_download_fails(
+            self.FLAGS + self.FONTS,
+            self.FLAGS.replace(" --retry-all-errors", "") + self.FONTS,
+            "curl lacks --retry-all-errors",
+        )
+
+    def test_quickshell_without_retries(self) -> None:
+        self.assert_download_fails(
+            self.FLAGS + self.QUICKSHELL,
+            self.FLAGS.replace("--retry 3", "--retry 0") + self.QUICKSHELL,
+            "curl --retry must be at least 1, not '0'",
+        )
+
+    def test_download_without_fail(self) -> None:
+        self.assert_download_fails(
+            self.FLAGS + self.FONTS,
+            self.FLAGS.replace("--fail ", "") + self.FONTS,
+            "curl lacks --fail",
+        )
+
+    def test_download_without_location_keeps_the_redirect_body(self) -> None:
+        self.assert_download_fails(
+            self.FLAGS + self.QUICKSHELL,
+            self.FLAGS.replace("--location ", "") + self.QUICKSHELL,
+            "curl exited 0 without exactly the served bytes",
+        )
+
+    def test_unmodelled_curl_option(self) -> None:
+        self.assert_download_fails(
+            self.FLAGS + self.FONTS,
+            self.FLAGS.replace("--fail ", "--fail --insecure ") + self.FONTS,
+            "curl option '--insecure' is not one this contract models",
+        )
+
+    def test_unpinned_download(self) -> None:
+        self.assert_download_fails(
+            '          echo "946a27e2a276917a03c1079e5c60971af84ece73088c3661dee455d92eb420f7'
+            '  ${RUNNER_TEMP}/quickshell.tar.gz" | sha256sum --check\n',
+            "",
+            "the download is not followed by a SHA-256 check of its output",
+        )
+
+    def test_pin_of_another_file(self) -> None:
+        self.assert_download_fails(
+            '  ${RUNNER_TEMP}/JetBrainsMono.tar.xz" | sha256sum --check\n',
+            '  ${RUNNER_TEMP}/quickshell.tar.gz" | sha256sum --check\n',
+            "the download is not followed by a SHA-256 check of its output",
+        )
+
+    def test_redirected_download(self) -> None:
+        self.assert_download_fails(
+            '--output "${RUNNER_TEMP}/quickshell.tar.gz"\n',
+            '--output "${RUNNER_TEMP}/quickshell.tar.gz" 2>/dev/null\n',
+            "a curl line must hold no shell operator, pipe or redirection",
+        )
+
+    def test_wrapped_curl(self) -> None:
+        self.assert_download_fails(
+            self.FLAGS + self.FONTS,
+            "command " + self.FLAGS + self.FONTS,
+            "curl must be the first and only command on its line",
+        )
+
+    def test_wget_download(self) -> None:
+        self.assert_download_fails(
+            "          fc-cache --force\n",
+            "          wget https://example.org/font.tar.xz\n          fc-cache --force\n",
+            "wget is not a modelled download",
+        )
+
+    def test_workflow_without_downloads(self) -> None:
+        def mutation(root: Path) -> None:
+            (root / CI).write_text("jobs:\n  validate:\n    steps:\n      - run: 'true'\n", encoding="utf-8")
+
+        self.assert_mutation_fails(mutation, "holds no curl download in the modelled form")
+
+    def test_duplicate_yaml_key(self) -> None:
+        self.assert_download_fails(
+            "        id: toolchain\n",
+            "        id: toolchain\n        id: toolchain\n",
+            "duplicate YAML key",
+        )
+
+    def test_redirected_workflow(self) -> None:
+        def mutation(root: Path) -> None:
+            path = root / CI
+            target = path.with_suffix(".original")
+            path.rename(target)
+            path.symlink_to(target.name)
+
+        self.assert_mutation_fails(mutation, "must be a regular, unredirected file")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
+  the release asset server answered a CI download with status 618, which
+  `curl --retry` does not count as transient, and the toolchain step stopped;
+  the downloads now retry any failed answer and stay pinned by SHA-256.
 - [`unattached-transport-colour.md`](unattached-transport-colour.md):
   a viewer still waiting for its Machine, a background SSH query and a
   Looking Glass client took a Machine's colour from arguments or a listener;

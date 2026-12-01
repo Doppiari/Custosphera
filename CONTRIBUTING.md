@@ -145,6 +145,13 @@ archive, checked against its published SHA-256, and requires `fc-match` to
 resolve both families. Without them the contract refuses to measure: a
 fallback font would give a verdict about a different rail.
 
+Both downloads retry any failed answer (`--retry-all-errors`), not only
+the statuses curl counts as transient, and the SHA-256 check that follows
+each one decides whether its bytes are used.
+`tests/ci_download_retry_contract.py` holds every curl command in the
+workflow to that form and runs it against a local server that refuses
+once ([problem](problems/ci-download-gave-up-on-an-unlisted-status.md)).
+
 The battery is not guaranteed to run offline either. Level 0i calls plain
 `ansible-lint`, and `.ansible-lint` sets only its profile. Unless it runs
 in offline mode, ansible-lint installs the `requirements.yml` files it
