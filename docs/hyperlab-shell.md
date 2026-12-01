@@ -1207,7 +1207,10 @@ fullscreen ring and `focus-trust` keyboard RGB show that network. Several
 Machines in one window read the least trusted network; anything unproven
 reads `Unknown` as before, with a `transport_refusal` diagnostic in the
 resolver answer (for example `destination-unmatched`, `ssh-peer-unproven`,
-`multiplexer-client`, `descendant-not-inspectable`, `shared-process`).
+`multiplexer-client`, `relayed-session`, `session-outside-window`,
+`descendant-not-inspectable`, `shared-process`). Finding no transport is
+not proof that a window is the host's own: the recognised programs are a
+list (ADR 0039).
 
 The focus snapshot carries `xwayland`, from Hyprland's `xwayland` field or
 Sway's `shell`; only a compositor that says the surface is a Wayland one
@@ -1227,7 +1230,10 @@ the SSH child is removed right after the detected answer, focus stays
 unchanged, and the shell's own refresh timer asks the resolver's `stream`
 command. The bar dropped the identity after 1.98 s and the accent service
 issued its clear after 2.00 s (target 3 s); a resolution itself takes about
-14 ms. This is software-verified (`tests/surface_provenance_contract.py`,
+14 ms. Within that bound, `exit` from one session followed at once by
+`ssh` to another Machine in the same Foot can show the earlier colour,
+which may be the more trusted one. This is software-verified
+(`tests/surface_provenance_contract.py`,
 the `provenance` scenario of `tests/host_quickshell_runtime_contract.py`
 with that fixture,
 `tests/focus_provenance_accent_contract.py`,

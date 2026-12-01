@@ -129,14 +129,18 @@ registered transports are unchanged. A background query with all its
 streams redirected does not hide a proven foreground SSH session.
 Two sessions to Machines on different networks read the least trusted of
 them, in the order clean, dev, services, dirty, lab. Anything unproven (an
-unmatched or ambiguous destination, a proxy, a multiplexer client, a
-process the host cannot inspect, a terminal server drawing several
-windows) stays an unverified window, never `HOST`. An XWayland window's
-PID is declared by the X11 client itself, so neither a registration nor a
-detected transport names an X11 surface: it reads `Unknown`. The answer is
-refreshed
+unmatched or ambiguous destination, a proxy, a multiplexer client, a relay
+such as `mosh-client` or `systemd-run`, a session member outside the
+window's process tree, a process the host cannot inspect, a terminal server
+drawing several windows) stays an unverified window, never `HOST`. Finding
+no transport is not proof of `HOST` either: the recognised programs are a
+list. An XWayland window's PID is declared by the X11 client itself, so
+neither a registration nor a detected transport names an X11 surface: it
+reads `Unknown`. The answer is refreshed
 while the window keeps focus, so the colour leaves within about 2 s of the
-session ending (measured 1.98 s in the bar, 2.00 s for the accent).
+session ending (measured 1.98 s in the bar, 2.00 s for the accent). Within
+that bound a new session in the same Foot can still show the previous,
+possibly more trusted, colour.
 
 The canonical visual identities remain:
 

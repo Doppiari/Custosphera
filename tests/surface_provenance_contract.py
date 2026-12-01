@@ -430,7 +430,8 @@ class ProcTree:
         self.exe = {}
         for name in ("ssh", "virsh", "virt-viewer", "remote-viewer",
                      "looking-glass-client", "tmux", "screen-5.0.3", "foot",
-                     "bash", "qs", "hyperlabctl", "sudo"):
+                     "bash", "qs", "hyperlabctl", "sudo", "zellij", "abduco",
+                     "mosh-client", "systemd-run", "podman"):
             path = self.bin / name
             path.write_text("#!/bin/sh\n", encoding="utf-8")
             self.exe[name] = path
@@ -446,6 +447,11 @@ class ProcTree:
             str(self.exe["remote-viewer"].resolve()): "remote-viewer",
             str(self.exe["looking-glass-client"].resolve()): "looking-glass-client",
             str(self.exe["tmux"].resolve()): "multiplexer",
+            str(self.exe["zellij"].resolve()): "multiplexer",
+            str(self.exe["abduco"].resolve()): "multiplexer",
+            str(self.exe["mosh-client"].resolve()): "relay",
+            str(self.exe["systemd-run"].resolve()): "relay",
+            str(self.exe["podman"].resolve()): "relay",
         }
         resolver.DETECTED_EXECUTABLES.clear()
         resolver.DETECTED_EXECUTABLES.update(table)
@@ -951,6 +957,83 @@ def check_detected_terminals(resolver) -> None:
         require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot before the exit")
         tree.remove(102)
         require_refused(tree.resolve(100), None, "foot after ssh exited")
+
+
+def check_cannot_tell(resolver) -> None:
+    """No proven Machine is not proof of no transport.
+
+    detect_transport() returns [] only for a window whose terminal sessions
+    it fully accounts for; whatever it cannot see through refuses, so a
+    later rule that makes other windows HOST cannot build on a blind spot.
+    """
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-cannot-tell-") as name:
+        tree = ProcTree(Path(name), resolver)
+
+        def detect(pid: int) -> list:
+            return resolver.detect_transport(repo=tree.repo, proc_root=tree.proc, pid=pid,
+                                             runtime_dir=tree.runtime)
+
+        # A plain foot: no transport, nothing hidden.
+        tree.terminal(400, 401)
+        require(detect(400) == [], "a plain foot is not an accounted, empty window")
+        require_refused(tree.resolve(400), None, "a plain foot")
+
+        # A member of the window's session outside its tree: an ssh
+        # disowned by the shell and reparented to the user manager, then a
+        # local job the same way. Either may draw in the window.
+        tree.ssh(402, 1, 401, "sid")
+        require_refused(tree.resolve(400), "session-outside-window",
+                        "a session member reparented out of the window")
+        tree.remove(402)
+        tree.process(403, 1, "bash", session=401, tty=PTS_A)
+        require_refused(tree.resolve(400), "session-outside-window",
+                        "a local job reparented out of the window")
+        tree.remove(403)
+        require(detect(400) == [], "the foot stayed refused after the stray job ended")
+
+        # Multiplexer clients beyond tmux and screen.
+        for pid, exe in ((410, "zellij"), (415, "abduco")):
+            tree.terminal(pid, pid + 1)
+            tree.process(pid + 2, pid + 1, exe, session=pid + 1, tty=PTS_A,
+                         argv=(exe, "attach", "work"))
+            require_refused(tree.resolve(pid), "multiplexer-client", f"a {exe} client")
+
+        # Relays: the session they show runs, or reaches its peer, outside
+        # the window's tree.
+        for pid, exe, argv in (
+            (420, "mosh-client", ("mosh-client", "10.10.3.153", "60001")),
+            (425, "systemd-run", ("systemd-run", "--user", "--pty", "ssh", "sid")),
+            (430, "podman", ("podman", "exec", "-it", "box", "ssh", "sid")),
+        ):
+            tree.terminal(pid, pid + 1)
+            tree.process(pid + 2, pid + 1, exe, session=pid + 1, tty=PTS_A, argv=argv)
+            require_refused(tree.resolve(pid), "relayed-session", f"a {exe} session")
+
+        # The window's process is gone, or hidden, by the time it is read.
+        require_refused(tree.resolve(499), "window-process-gone", "a vanished window process")
+
+        # An ssh holding its Machine connection and a second established
+        # one, such as a connection accepted on an active local forward.
+        tree.terminal(440, 441)
+        tree.process(442, 441, "ssh", session=441, tty=PTS_A,
+                     argv=("ssh", "-L", "8080:localhost:80", "sid"),
+                     tcp=(("10.10.3.153", "01"), ("127.0.0.1", "01")),
+                     arp=(("10.10.3.153", resolver.derive_mac("sid"), "virbr-dev"),))
+        require_refused(tree.resolve(440), "ssh-peer-unproven",
+                        "an ssh with a second established connection")
+
+    # The product's own table names the real executables.
+    product = load_module()
+    expected = {
+        "/usr/bin/zellij": "multiplexer",
+        "/usr/bin/abduco": "multiplexer",
+        "/usr/bin/mosh-client": "relay",
+        "/usr/bin/systemd-run": "relay",
+        "/usr/bin/podman": "relay",
+    }
+    require(all(product.DETECTED_EXECUTABLES.get(path) == kind
+                for path, kind in expected.items()),
+            f"the detector does not know every blind spot: {product.DETECTED_EXECUTABLES}")
 
 
 def disconnect(tree: ProcTree, pid: int) -> None:
@@ -1722,6 +1805,7 @@ def main() -> int:
     check_projected_machine(load_module())
     check_unregistered_windows(load_module())
     check_detected_terminals(load_module())
+    check_cannot_tell(load_module())
     check_display_connections(load_module())
     check_detected_shell_and_viewers(load_module())
     check_kernel_socket_table()

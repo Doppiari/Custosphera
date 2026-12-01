@@ -207,7 +207,7 @@ kernel's socket table), the `provenance` scenario of
 Nitro: a plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
 Every other window nobody registered remains unverified.
 
-### X11 surfaces (2026-12-01)
+### X11 surfaces and what an empty detection means (2026-12-01)
 
 - An X11 client sets its own `_NET_WM_PID`, and that is the PID the
   compositor reports for an XWayland window; a Wayland client's PID comes
@@ -221,3 +221,22 @@ Every other window nobody registered remains unverified.
   uses neither the registry nor detection: it answers Unknown with
   `transport_refusal: x11-pid-unverifiable` (reason
   `registered-process-not-verifiable` when the PID is registered).
+- Detection has three outcomes: the proven Machines; a refusal when it
+  cannot tell; `[]` when it found no transport it recognises in a window
+  whose terminal sessions it fully accounts for. Cannot tell now also
+  covers a window process that is gone (`window-process-gone`), a member of
+  the window's terminal session outside its process tree, such as a job the
+  shell disowned (`session-outside-window`; a pseudo-terminal is the
+  controlling terminal of one session only), the multiplexer clients
+  `zellij` and `abduco` besides `tmux` and `screen`, and the relays
+  `mosh-client`, `systemd-run` and `podman`, whose session runs or reaches
+  its peer outside the window's tree (`relayed-session`).
+- `[]` is not evidence that a window is the host's own. The table of
+  recognised programs is a list, and a program it does not name can still
+  reach a Machine. A rule that makes such windows HOST needs its own
+  positive proof and may not read `[]` as one.
+- Switching sessions inside one Foot (`exit` from a dev session, then
+  `ssh` to a dirty Machine) can keep the earlier, more trusted colour until
+  the next 2 s refresh. Re-asking on a foreground process group change
+  would need an event the kernel does not send for `/proc` state, that is a
+  faster poll than the bound above; it is left to a later change.

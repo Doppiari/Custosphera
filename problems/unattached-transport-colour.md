@@ -66,3 +66,17 @@ root-owned record and rewrites the process arguments to match, with both
 writable and QEMU-owned record directories. A terminal regression puts a
 proven foreground SSH session beside a redirected background query and
 then makes that query unreadable to confirm that refusal still applies.
+
+## Finding nothing is not proving nothing
+
+A later review noted that an empty detection and a refusal both read
+Unknown, so nothing was wrong yet, but a window whose process had
+vanished, a disowned SSH session reparented out of the Foot's tree, a
+`zellij` client and a `mosh-client` all returned "no transport". A rule
+that turns such windows into HOST would have read them grey. Each now
+refuses (`window-process-gone`, `session-outside-window`,
+`multiplexer-client`, `relayed-session`), and ADR 0039 states that an
+empty result is not evidence of HOST. `check_cannot_tell` in
+`tests/surface_provenance_contract.py` covers every case, together with an
+SSH client holding a second established connection, which reads
+`ssh-peer-unproven`.

@@ -7362,10 +7362,11 @@ fixtures keep their records below the sticky `/tmp`, in a private
 directory, which is the case `writable-directory-accepted` leaves apart
 from a plainly writable ancestor.
 
-### X11 surfaces
+### X11 surfaces and windows the detector cannot account for
 
 An XWayland window's PID is the one its X11 client declares, so an X11
-surface takes neither a registered nor a detected identity
+surface takes neither a registered nor a detected identity, and detection
+refuses whatever it cannot follow instead of answering "no transport"
 ([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
 amendment of 2026-12-01). Same procedure as above: save a copy, apply the
 break, run the check, restore the copy byte for byte, run it again.
@@ -7380,6 +7381,11 @@ break, run the check, restore the copy byte for byte, run it again.
 | --- | --- | --- | --- |
 | `x11-flag-ignored` | Resolver: `resolve()` never takes its X11 branch. | Contract | `an X11 window naming a registered PID gained an identity: {... 'trust': 'dev', ...}` |
 | `resolver-missing-is-wayland` | Resolver: `validate_surface()` takes a surface without the flag as Wayland. | Contract | `a registered PID without the flag gained an identity: {... 'trust': 'dev', ...}` |
+| `cannot-tell-collapsed` | Resolver: a session member outside the window's tree returns `[]` instead of refusing. | Contract | `a session member reparented out of the window: refusal None, not 'session-outside-window'` |
+| `vanished-window-is-empty` | Resolver: a window PID missing from the process table returns `[]`. | Contract | `a vanished window process: refusal None, not 'window-process-gone'` |
+| `relay-ignored` | Resolver: `detect_transport()` drops its `relayed-session` refusal. | Contract | `a mosh-client session: refusal None, not 'relayed-session'` |
+| `zellij-unlisted` | Resolver: `/usr/bin/zellij` leaves the table of recognised executables. | Contract | `the detector does not know every blind spot: {...}` |
+| `single-peer-loosened` | Resolver: an ssh client is refused only with no established peer, not with more than one. | Contract | `an ssh with a second established connection gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
 | `adapter-hyprland-missing-is-wayland` | Adapter: only Hyprland's `"xwayland": true` sets the flag. | Binding | `Hyprland PID-bearing snapshot changed` |
 | `adapter-sway-shell-ignored` | Adapter: only Sway's `"shell": "xwayland"` sets the flag. | Binding | `Sway PID-bearing snapshot changed` |
 | `shell-missing-is-wayland` | `ShellState.applyFocusPayload()` keeps the flag only when it is `true`. | Bar | `sway: "the X11 flag " + flag + " did not reach the resolver as " + expected` |
@@ -7388,4 +7394,7 @@ break, run the check, restore the copy byte for byte, run it again.
 | `accent-missing-is-wayland` | `tools/focus_accent.py`: `resolve_focus()` forwards the flag only when it is `true`. | Accent | `focus {'pid': 7} reached the resolver as [{... 'xwayland': False}]` |
 
 Every break exited 1 with the diagnostic listed; each restored copy was
-byte-identical and its check exited 0.
+byte-identical and its check exited 0. `zellij-unlisted` turns red on the
+check of the product's own table: the process fixtures replace that table
+with their own, so the `zellij` client fixture proves the refusal, and the
+table check proves the real path is listed.

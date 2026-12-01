@@ -133,6 +133,13 @@ DETECTED_EXECUTABLES = {
     "/usr/local/bin/looking-glass-client": "looking-glass-client",
     "/usr/bin/tmux": "multiplexer",
     "/usr/bin/screen": "multiplexer",
+    "/usr/bin/zellij": "multiplexer",
+    "/usr/bin/abduco": "multiplexer",
+    # Relays: the session they show runs, or reaches its peer, outside the
+    # window's process tree, where nothing here can follow it.
+    "/usr/bin/mosh-client": "relay",
+    "/usr/bin/systemd-run": "relay",
+    "/usr/bin/podman": "relay",
 }
 
 # Arch installs screen as a versioned binary behind /usr/bin/screen.
@@ -1636,10 +1643,16 @@ def detect_transport(
     pid: int,
     runtime_dir: Path,
 ) -> list[Destination]:
-    """Every Machine the window of `pid` provably reaches; [] for none.
+    """Every Machine the window of `pid` provably reaches.
 
-    Raises TransportRefused when the window holds, or may hold, a transport
-    whose destination is not proven.
+    Three outcomes. Proven Machines: a list naming them. Cannot tell: a
+    TransportRefused, whenever the window holds, or may hold, a transport
+    whose destination is not proven, or shows a session this function cannot
+    follow. No recognised transport: [], only for a window whose terminal
+    sessions are wholly inside its process tree and contain no transport,
+    multiplexer or relay the reviewed table names. [] is not evidence that
+    the window is the host's own: a program the table does not know can
+    still reach a Machine.
     """
     context = DetectionContext(
         repo=repo,
@@ -1648,8 +1661,10 @@ def detect_transport(
     )
     table = process_table(proc_root)
 
+    # A window process that is gone, or hidden, by the time it is read
+    # leaves nothing to account for: that is not an empty window.
     if pid not in table:
-        return []
+        raise TransportRefused("window-process-gone")
 
     children: dict[int, list[int]] = {}
     for child, row in table.items():
@@ -1684,6 +1699,16 @@ def detect_transport(
         and table[child].tty != 0
     )
 
+    # A member of one of those sessions outside the window's tree (a job
+    # the shell disowned, reparented to the user manager) may still draw on
+    # the window's terminal. A pseudo-terminal is the controlling terminal
+    # of one session only, so the session id finds every such process.
+    if any(
+        row.session in sessions and process not in kinds
+        for process, row in table.items()
+    ):
+        raise TransportRefused("session-outside-window")
+
     members: list[int] = []
     pending = list(sessions)
     while pending:
@@ -1694,18 +1719,25 @@ def detect_transport(
         pending.extend(children.get(current, []))
 
     transports: list[tuple[int, str]] = []
-    multiplexed = False
+    multiplexed = relayed = False
 
     for member in sorted(members):
         kind = kinds[member]
         if kind == "multiplexer":
             multiplexed = True
+        elif kind == "relay":
+            relayed = True
         elif kind in TERMINAL_TRANSPORTS:
             transports.append((member, kind))
 
     # Sessions inside a multiplexer belong to its server, not to the window.
     if multiplexed:
         raise TransportRefused("multiplexer-client")
+
+    # A relay shows a session that runs, or reaches its peer, where this
+    # tree does not go.
+    if relayed:
+        raise TransportRefused("relayed-session")
 
     if not transports:
         return []
