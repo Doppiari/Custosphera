@@ -32,6 +32,7 @@ from unittest.mock import patch
 import jinja2
 import yaml
 
+import host_desktop_common_contract as common
 import host_quickshell_runtime_contract as runtime
 from host_quickshell_qml_wiring_contract import blocks, strip_noise
 from machine_sphere_contract import string_literals
@@ -290,16 +291,27 @@ CHECKS = r'''
                   && Math.abs(keystone.coreRadius / outer - geometry.coreRadiusRatio) < 0.002,
                   "keystone geometry differs from ADR 0056");
             const core = find(keystone, "sfere-host-core");
+            // The host core: character 0 in the glyph's core, in a luminous
+            // grey lifted from the host's provenance grey (operator,
+            // 2026-11-30): still a grey, lighter than the provenance grey.
+            const hostGrey = Qt.color(sharedTheme.provenanceColor("host"));
+            const coreTone = Qt.color(core.colour);
             check(core.character === 0 && Math.abs(core.width * core.radiusShare / 2 - keystone.coreRadius) < 0.01
-                  && Qt.colorEqual(core.colour, sharedTheme.provenanceColor("host")),
-                  "the host core is not the silver sphere in the glyph's core");
-            // The engraving stays on the blades, never in the cut between them.
+                  && Qt.colorEqual(core.colour, sharedTheme.mix(hostGrey, sharedTheme.textPrimary, 0.45))
+                  && Math.max(coreTone.r, coreTone.g, coreTone.b) - Math.min(coreTone.r, coreTone.g, coreTone.b) < 0.06
+                  && coreTone.hslLightness > hostGrey.hslLightness + 0.1,
+                  "the host core is not the luminous grey sphere in the glyph's core");
+            // No arcs around the host: the glyph draws its ring only, and no
+            // words are engraved anywhere on the keystone.
+            const glyph = find(keystone, "sfere-host-glyph");
             const letters = nodes(keystone, item => item.modelData !== undefined && item.modelData !== null
                                                   && item.modelData.letter !== undefined);
-            check(letters.length === keystone.engravings.join("").length
-                  && letters.every(item => Math.abs(item.x + item.width / 2 - keystone.width / 2)
-                                           > keystone.cutOffset + item.width / 2),
-                  "an engraved letter sits in the cut between the blades");
+            check(glyph.blades === false && letters.length === 0 && keystone.engravings === undefined,
+                  "the host keystone draws blades or engraving");
+            // The glow follows the host's light and sits under the core.
+            const glow = find(keystone, "sfere-host-glow");
+            check(glow !== null && Math.abs(glow.opacity - Math.min(1, keystone.beat)) < 0.001 && glow.z < core.z,
+                  "the host glow does not follow the host's light");
             for (const port of ports) {
                 const centre = port.mapToItem(keystone, port.width / 2, port.height / 2);
                 check(Math.abs(Math.hypot(centre.x - keystone.width / 2, centre.y - keystone.height / 2)
@@ -555,6 +567,25 @@ def rows_for(case: dict) -> list[dict]:
             for row in case["machines"]]
 
 
+# The shared setup enables the network read by hand for the contracts that
+# reuse it; this one feeds it the document the role renders from the shipped
+# defaults, so a default that hides the networks leaves the seal empty.
+HAND_ENABLED = """sharedState.applyFeatures('{"networks_view_enabled":true}');"""
+
+
+SHIPPED_ENABLED = """sharedState.applyFeatures(@@FEATURES@@);
+            check(sharedState.networksViewEnabled && !sharedState.nitroViewEnabled,
+                  "the shipped feature document does not show the declared networks alone");
+            // Without the read nothing below can hold: report this, not a later error.
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }"""
+
+
+def shipped_setup() -> str:
+    require(SETUP.count(HAND_ENABLED) == 1, "the setup no longer enables the network read once")
+    return SETUP.replace(HAND_ENABLED, SHIPPED_ENABLED.replace(
+        "@@FEATURES@@", json.dumps(common.shipped_features())))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--renders", type=Path)
@@ -579,10 +610,11 @@ def main() -> int:
     root = (runtime.QML / "shell.qml").read_text()
     binding = re.search(r"networksMapVisible:\s*(.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing map visibility binding")
+    shipped = shipped_setup()
     directory = runtime.stage()
     try:
         for case, rows in [(case, networks) for case in cases] + [(unknown, unknown_rows)]:
-            setup = (SETUP.replace("@@CASE@@", json.dumps(case)).replace("@@NETWORKS@@", json.dumps(rows))
+            setup = (shipped.replace("@@CASE@@", json.dumps(case)).replace("@@NETWORKS@@", json.dumps(rows))
                      .replace("@@PALETTE@@", json.dumps(palette)).replace("@@LADDER@@", json.dumps(ladder))
                      .replace("@@GEOMETRY@@", json.dumps(GEOMETRY_B)))
             enter = ""

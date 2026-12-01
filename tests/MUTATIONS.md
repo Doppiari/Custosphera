@@ -2566,7 +2566,7 @@ assertions, with no syntax error or missing tool.
 
 | Mutation | Check | Observed red assertion |
 | --- | --- | --- |
-| M1: Default on | `host_desktop_common_contract.py` | Networks feature must default to boolean false |
+| M1: Default off (the default was off until it was turned on; the current form is N1 below) | `host_desktop_common_contract.py` | Networks feature must default to boolean true |
 | M2: Accept string false as enabled | QML Networks disabled-page | invalid feature document enabled Networks |
 | M3: Remove navigation gate | QML Networks disabled-page | disabled direct Networks navigation succeeded |
 | M4: Normalize inactive to active | QML Networks rows/small viewport | inactive network normalized to active |
@@ -4675,6 +4675,68 @@ failed result. Before the fix, the `deployment`, `ansible`, `state` and
 | V77 | Drop the `[:NAME_LIMIT]` bound | state | `busy child names are not sanitized, bounded and marked unreadable` |
 | V78 | Put bare `{busy}` in the paused refusal | inert | `busy-child fixture refused before its paused cgroup inspection` |
 
+### A refused refresh leaves the shell usable (ADR 0074)
+
+The Nitro apply of `2385e0b` installed new bridges and QML, then refused
+the refresh for an open Looking Glass client; the old shell rejected every
+capability answer with an unknown verb. `host_desktop_common` now predicts
+its shell-code copies in check mode and runs `refresh.py
+quickshell-preflight` before its first change. Unknown verbs are skipped.
+A refused refresh of the known resident leaves an outdated record that the
+shell reports.
+
+Stages of `tests/shell_reload_after_apply_contract.py`, loaded with
+`runpy.run_path()` and a fresh `TemporaryDirectory` each: `preflight` is
+`preflight_contract(load_refresh())`; `outdated` is
+`outdated_record_contract(load_refresh(), directory)`; `deployment` is
+`deployment_contract()`; `preflight-ansible` is
+`preflight_ansible_contract(read_tasks(COMMON), directory)`, real Ansible
+with a real busy child, about 70 seconds. Runtime scenarios of
+`tests/host_quickshell_runtime_contract.py` (`capabilities`,
+`shell-outdated`) run alone through `stage()`, `scenario_source(1920, 1080,
+machines(6), SCENARIO, out="")` and `run(...)`. Copy `tasks/main.yml`,
+`refresh.py` and `ShellState.qml` before each case, restore the saved bytes,
+compare them and rerun the same stage. Each case was red with the stated
+result and green after restoration; none survived. Before the change, the
+`preflight`, `outdated` and `deployment` stages were red with a missing
+`preflight_quickshell`, a missing `Checkpoint.older` and `the role needs
+one shell-code prediction and one busy-shell preflight`.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V79 | `validCapabilityAnswer` returns `null` on an unknown verb name instead of skipping it | capabilities | `an unknown verb rejected the whole answer: …` |
+| V80 | Drop `typeof entry.available !== "boolean"` | capabilities | `a malformed capability answer was adopted: …` |
+| V81 | `applyShellRecord` takes `""` as baseline instead of the first reading | shell-outdated | `the record present at start marked the shell older` |
+| V82 | Do not call `mark_outdated` after a refused replacement | outdated | `known: the outdated record does not follow the checkpoint's knowledge` |
+| V83 | Do not call `clear_outdated` after a successful refresh | outdated | `known: a successful refresh left the outdated record` |
+| V84 | `older` accepts any recorded resident instead of the exact PID and start ticks | outdated | `another process inherited the resident's age` |
+| V85 | `preflight_quickshell` skips `require_idle_cgroup` | preflight | `Expected 'require_idle_cgroup' to be called once. Called 0 times.` |
+| V86 | Remove the machine-action bridge from the prediction loop | deployment; preflight-ansible | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/roles/host_desktop_common/files/privatestack-machine-actions.py", …]]}`; `a refused apply replaced shell code before refusing: bin/privatestack-machine-actions` |
+| V87 | Drop `host_desktop_common_shell_code_plan is changed` from the preflight's `when` | deployment; preflight-ansible | `the preflight must run exactly when shell code would change`; `an unchanged apply inspected the busy shell: …` |
+| V88 | Move the preflight after the last copy task | deployment; preflight-ansible | `a task runs before the busy-shell preflight: Install the reviewed shared Quickshell runtime`; `a refused apply replaced shell code before refusing: bin/privatestack-machine-actions` |
+
+The `preflight-ansible` stage finds both tasks by name only, so V86 to V88
+fail there on their effect (installed hashes changed or a busy shell
+inspected), independently of the order and list checks.
+
+Review follow-up. The status bridge `privatestack-hyperlab`, which the
+Sway role installs after this one, was outside the prediction: a change to
+it alone with a busy shell skipped the preflight and the later refresh
+refused after the copy. The prediction now covers it, the `deployment`
+stage requires the predicted set to equal the role's shell-code copies
+plus every Sway or Hyprland copy of an executable the shell runs, and
+`preflight-ansible` runs the Sway role's own copy as a second role with a
+stale status bridge. Both stages were red with the V89 results before the
+fix. Both tasks also carry `always`, so `--skip-tags hyperlab_provenance`
+cannot skip them while untagged bridge copies run. V86 to V88 were
+replayed red and green on the `deployment` stage after this change.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V89 | Remove the status bridge item from the prediction loop | deployment; preflight-ansible | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/roles/host_desktop_sway/files/privatestack-hyperlab.sh", "/usr/local/bin/privatestack-hyperlab", "0755", null]], …}`; `a refused apply replaced shell code before refusing: bin/privatestack-hyperlab` |
+| V90 | Drop `always` from the preflight's tags | deployment | `a tag selection can copy shell code without the preflight: Refuse a shell code change while the shell has busy children` |
+| V91 | Drop `always` from the prediction's tags | deployment | `a tag selection can copy shell code without the preflight: Predict whether this apply changes the running shell's code` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from
@@ -6654,7 +6716,9 @@ measured heights.
 | `spoke-colour-literal` | `SealSpoke.qml`: add `property color inventedTone: "red"`. | colour literal in SealSpoke.qml | Exit 0, OK. |
 | `second-timer` | `SealAmbient.qml`: add a running 16 ms `Timer`. | the seal must have exactly one timer, at 33 ms | Exit 0, OK. |
 | `panel-gateway` | `SfereView.qml`: `gatewayWords` always returns `unknown`. | no-machines checks: "the panel's gateway, DHCP or GPU level differ from net list" | Exit 0, OK. |
-| `engraving-in-cut` | `HostKeystone.qml`: centre the left blade's words at 0.62 pi instead of pi. | no-machines checks: "an engraved letter sits in the cut between the blades" | Exit 0, OK. |
+| `host-blades-back` | `HostKeystone.qml`: `blades: false` becomes `blades: true` on the glyph. | no-machines checks: "the host keystone draws blades or engraving" | Exit 0, OK. |
+| `host-core-provenance-grey` | `HostKeystone.qml`: the core's `colour` becomes `keystone.metal`. | no-machines checks: "the host core is not the luminous grey sphere in the glyph's core" | Exit 0, OK. |
+| `host-glow-ignores-light` | `HostKeystone.qml`: the glow's `opacity` becomes `1`. | no-machines checks: "the host glow does not follow the host's light" | Exit 0, OK. |
 | `no-fallback-cards` | `SfereView.qml`: the panel's Machines become `[]` when no network is shown. | five-networks checks: "with no network shown, a managed Machine is no longer one card away"; focus navigation: grid-focus: "selectable seal card missing" | Exit 0, OK. |
 | `ambient-absent-off` | `ShellState.qml`: an absent `ambient-motion` file sets `ambientMotion` false. | ambient-motion: "ambient-motion file content read wrongly" | Exit 0, OK. |
 | `ambient-unknown-on` | `ShellState.qml`: any content but `0` or `false` reads as on. | ambient-motion: "ambient-motion file content read wrongly" | Exit 0, OK. |
@@ -7173,6 +7237,168 @@ parameters are refused, so the allowance is in use and no wider than the
 types the shell declares. The contract reads source text only; whether
 Qt 6.10.2 parses the shell is checked by CI, which runs that Qt.
 
+## The network inventory is on by default
+
+The checks are `python tests/host_desktop_common_contract.py`,
+`python tests/sfere_view_contract.py` and
+`python tests/machine_showcase_contract.py`. The first runs the role's
+own flag assertions and feature-document copy in a disposable local play:
+once per value with extra-vars, and once with no extra-vars beside a copy
+of `group_vars/all/host-desktop.yml`, so the shipped defaults are
+rendered the way a play without overrides resolves them. It then parses the
+section "Declared networks (on by default)" of `docs/hyperlab-shell.md`:
+its JSON fence must equal that render, and its `ansible-playbook` commands
+must turn the view off once and restore it with no override. The two QML
+contracts feed the rendered shipped document to the real shell state before
+opening Sfere and Machines. Each file was copied to a separate backup before
+the break, restored from it, compared byte for byte and the check rerun.
+
+| Mutation | File and break | Check | Observed red diagnostic | Restored |
+| --- | --- | --- | --- | --- |
+| N1 | `group_vars/all/host-desktop.yml`: the default back to `false`. | all three | `Networks feature must default to boolean true`; Sfere `no-machines checks` and Machines `showcase 1920x1080`: `the shipped feature document does not show the declared networks alone` | Exit 0, OK. |
+| N2 | `roles/host_desktop_common/tasks/main.yml`: the Networks boolean assertion removed. | `host_desktop_common_contract.py` | `Networks flag needs one boolean validation` | Exit 0, OK. |
+| N3 | Same file: the copy writes a literal `true` for Networks instead of the validated variable. | `host_desktop_common_contract.py` | `Networks generated document differs: {'networks_view_enabled': True, 'nitro_view_enabled': False}` (the `false` case) | Exit 0, OK. |
+| N4 | `docs/hyperlab-shell.md`: the JSON example keeps `"networks_view_enabled": false`. | `host_desktop_common_contract.py` | `docs/hyperlab-shell.md shows a feature document other than the shipped one: [{'networks_view_enabled': False, 'nitro_view_enabled': False}]` | Exit 0, OK. |
+| N5 | Same file: the command passes `true` instead of turning the view off. | `host_desktop_common_contract.py` | `docs/hyperlab-shell.md must switch the shipped default off and restore it: [{'host_desktop_common_networks_view_enabled': True}, {}]` | Exit 0, OK. |
+| N6 | Same file: the section keeps its old title `Declared networks (opt-in)`. | `host_desktop_common_contract.py` | `docs/hyperlab-shell.md needs one section '### Declared networks (on by default)'` | Exit 0, OK. |
+
+Before the Sfere setup stopped at its first failure, N1 surfaced there only
+as `no-machines checks never completed`: the failed check let the scenario
+run on into an error. The setup now exits with the check's own code, so the
+diagnostic names the missing networks. The shell's parsing of the feature
+document is unchanged: an unreadable or malformed document still disables
+both views (the runtime contract's all-off and malformed cases).
+
+## Windows that reach a Machine take its network
+
+A window nobody registered takes a Machine's network only from passive
+host evidence: the real executable, the window's one terminal session and
+a destination proven without running anything
+([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-11-30). Each break changes one file. Save a copy, apply
+the break, run the listed check, restore the copy byte for byte and run it
+again. "Runtime `provenance`" is that scenario of
+`tests/host_quickshell_runtime_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `transport-by-name` | `surface_provenance.inspect_process()` recognises a transport by the `Name:` line of `/proc/PID/status` instead of `/proc/PID/exe`. | `python tests/surface_provenance_contract.py` | `a fake ssh gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `most-trusted-network` | `least_trusted()` sorts by `TRUST_IDENTITIES.index()` ascending, so a mixed window reads its most trusted Machine. | `python tests/surface_provenance_contract.py` | `dev and lab in one window did not read lab (lab-01, ssh): {... 'trust': 'dev', ...}` |
+| `unmatched-is-host` | `resolve()` answers host-native HOST for a `destination-unmatched` refusal. | `python tests/surface_provenance_contract.py` | `an unmatched destination gained a trusted identity or presentation: {... 'trust': 'host', ...}` |
+| `session-without-terminal` | `detect_transport()` counts a session leader without a controlling terminal as a terminal session of the window. | `python tests/surface_provenance_contract.py` | `a shell without a controlling terminal: refusal 'shared-process', not None` |
+| `stale-inventory-address` | `ssh_destination()` stops comparing the neighbour entry's MAC with the Machine's derived MAC. | `python tests/surface_provenance_contract.py` | `another NIC on the address gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `multiplexer-ignored` | `detect_transport()` drops its `multiplexer-client` refusal. | `python tests/surface_provenance_contract.py` | `a tmux client gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `uninspectable-skipped` | `inspect_process()` skips a descendant whose executable it cannot read instead of refusing the window. | `python tests/surface_provenance_contract.py` | `an unreadable sudo gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `shell-refresh-dropped` | `ShellState.provenanceRefreshMs` loses its `detected-guest` period. | runtime `provenance` | `provenance: "a detected window is not re-asked every 2 s"` |
+| `shell-refresh-clears-answer` | `ShellState.refreshProvenance()` replaces the shown answer with a resolving one before sending. | runtime `provenance` | `provenance: "a refresh dropped the shown answer before the fresh one"` |
+| `shell-detected-takes-managed-reason` | The `detected-guest` entry of `validProvenance()` expects `managed-surface-resolved`. | runtime `provenance` | `provenance: "a detected SSH window did not present its Machine's network"` |
+| `shell-refresh-timer-removed` | The `provenanceRefresh` Timer loses `onTriggered: state.refreshProvenance()`. | `python tests/surface_provenance_live_binding_contract.py` | `ShellState no longer re-asks about the focused surface on a bounded period` |
+| `accent-no-refresh` | `focus_accent.Actuator.apply()` never re-resolves the unchanged focused surface. | `python tests/focus_provenance_accent_contract.py` | `the unchanged window was not re-resolved after 2 s` |
+
+Every break exited 1 with the diagnostic listed. Each restored copy was
+byte-identical to the original, and every listed check exited 0 after the
+restoration.
+
+### Live connections, foreground terminals and policy inputs
+
+The second set binds a window to what it shows now, not to what it was
+asked to reach. Same procedure as above; every break below is in
+`tools/surface_provenance.py` unless named, and its check is
+`python tests/surface_provenance_contract.py` unless named. "Latency" is
+`python tests/fixtures/surface_exit_latency.py /usr/bin/qmlscene6`, which
+the Quickshell runtime contract runs.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `waiting-viewer-by-argv` | `viewer_destination()` falls back to the domain virt-viewer was asked for when it has no display connection. | `viewer before attachment gained an identity: {... 'trust': 'services', ...}` |
+| `accepted-by-anyone` | `display_domain()` drops the check that the accepted end of a loopback display belongs to that domain's QEMU user. | `virt-viewer on a port another user accepted gained an identity` |
+| `record-name-unchecked` | `running_domain()` stops requiring `-name guest=<name>` from the process a domain record names. | `a record naming the QEMU of another domain gained an identity: {... 'trust': 'services', ...}` |
+| `looking-glass-spice-ignored` | `viewer_destination()` ignores a Looking Glass client's SPICE connection to another domain than the device holder. | `SPICE on one Machine, the device on another gained an identity` |
+| `first-device-holder` | Looking Glass accepts any non-empty list of device holders. | `two domains started with the device gained an identity: {... 'trust': 'dev', ...}` |
+| `console-by-argv` | `detect_transport()` names the domain at the end of a `virsh console` command line. | `opaque libvirt stream gained a trusted identity or presentation` |
+| `background-job-attributed` | A terminal transport no longer has to be in the terminal's foreground process group. | `background process group gained a trusted identity or presentation` |
+| `redirected-streams` | A terminal transport no longer needs its standard streams on the terminal. | `redirected ssh gained a trusted identity or presentation` |
+| `second-master-ignored` | The terminal's master check accepts the session's index among several masters. | `window 0x64 of a two-surface foot gained a trusted identity or presentation` |
+| `any-process-is-terminal` | `detect_transport()` drops the reviewed terminal executable check. | `a non-terminal holding one session gained a trusted identity or presentation` |
+| `window-process-skipped` | The subtree inspection skips the window process itself. | `viewer before attachment: refusal None, not 'display-connection-unproven'` |
+| `duplicate-key-accepted` | `PolicyLoader` lets a repeated YAML key overwrite the earlier one. | `conflicting network_profile keys: refusal 'peer-outside-network', not 'machine-table-unavailable'` |
+| `policy-follows-links` | `policy_bytes()` follows a link when it opens and re-checks the file. | `redirected network policy gained a trusted identity or presentation` |
+| `inventory-replacement` | `policy_bytes()` drops its after-read identity and change-time check. | `replaced inventory gained a trusted identity or presentation` |
+| `refresh-timer-silent` | `ShellState.qml`: the `provenanceRefresh` Timer's trigger does nothing. Check: latency. | `Command '['/usr/bin/qmlscene6', ...]' returned non-zero exit status 2` (the bar kept the identity past the scene's 5 s limit) |
+| `accent-refresh-dropped` | `tools/focus_accent.py`: `Actuator.apply()` never re-resolves the unchanged focused surface. Check: latency. | `AssertionError` (no accent clear within 3 s of the exit) |
+
+Every break exited 1 and every restored copy was byte-identical and exited
+0. `record-name-unchecked` first stayed green: its fixture pointed the
+record at a QEMU on another endpoint, which the endpoint check refused on
+its own; the fixture now points it at a QEMU started for another domain on
+the same port. `duplicate-key-accepted` turns red through the network
+check rather than through a granted identity: the last key read is
+`clean`, and the session's peer lies outside the clean subnet.
+`window-process-skipped` turns red on the first fixture whose window
+process is a viewer: skipping it hides that the window is a transport.
+
+### Protected domain records and connected server processes
+
+Each break is in `tools/surface_provenance.py`; run
+`python tests/surface_provenance_contract.py`. Copies were restored byte
+for byte after each break. Every mutation exited 1 and each restored run
+exited 0.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `server-inode-ignored` | Accept an endpoint without finding its accepted socket inode in the domain process's fd table. | `same-UID replacement TCP server gained an identity` |
+| `unix-server-inode-ignored` | Bypass that inode check only for Unix peers. | `same-path replacement Unix server gained an identity` |
+| `record-directories-unchecked` | Read domain records without requiring protected directory descriptors throughout their path. | `renamed record with rewritten argv gained an identity` |
+| `record-directory-owner-unchecked` | Check directory write bits but omit owner checks. | `QEMU-owned record directory gained an identity` |
+| `writable-directory-accepted` | Accept a group- or other-writable directory on a record's path even when it is not sticky. | `renamed record with rewritten argv gained an identity` |
+| `background-query-veto` | Disable exclusion of a same-session background query with all streams redirected. | `foreground SSH beside a redirected background query did not read services` |
+
+After these checks were added, `record-name-unchecked` (previous table)
+stayed green once more: the decoy QEMU named by the record did not hold
+the viewer's accepted socket, so the socket check refused it alone. The
+decoy now holds that socket as well, and the break turns red again with
+`a record naming the QEMU of another domain gained an identity`. The
+fixtures keep their records below the sticky `/tmp`, in a private
+directory, which is the case `writable-directory-accepted` leaves apart
+from a plainly writable ancestor.
+
+### X11 surfaces and windows the detector cannot account for
+
+An XWayland window's PID is the one its X11 client declares, so an X11
+surface takes neither a registered nor a detected identity, and detection
+refuses whatever it cannot follow instead of answering "no transport"
+([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-12-01). Same procedure as above: save a copy, apply the
+break, run the check, restore the copy byte for byte, run it again.
+"Resolver" is `tools/surface_provenance.py`, "adapter"
+`roles/host_desktop_common/files/privatestack-compositor-adapter.sh`;
+"Contract" is `python tests/surface_provenance_contract.py`, "Binding"
+`python tests/surface_provenance_runtime_binding_contract.py`, "Bar"
+`python tests/bar_core_focus_contract.py` and "Accent"
+`python tests/focus_provenance_accent_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `x11-flag-ignored` | Resolver: `resolve()` never takes its X11 branch. | Contract | `an X11 window naming a registered PID gained an identity: {... 'trust': 'dev', ...}` |
+| `resolver-missing-is-wayland` | Resolver: `validate_surface()` takes a surface without the flag as Wayland. | Contract | `a registered PID without the flag gained an identity: {... 'trust': 'dev', ...}` |
+| `cannot-tell-collapsed` | Resolver: a session member outside the window's tree returns `[]` instead of refusing. | Contract | `a session member reparented out of the window: refusal None, not 'session-outside-window'` |
+| `vanished-window-is-empty` | Resolver: a window PID missing from the process table returns `[]`. | Contract | `a vanished window process: refusal None, not 'window-process-gone'` |
+| `relay-ignored` | Resolver: `detect_transport()` drops its `relayed-session` refusal. | Contract | `a mosh-client session: refusal None, not 'relayed-session'` |
+| `zellij-unlisted` | Resolver: `/usr/bin/zellij` leaves the table of recognised executables. | Contract | `the detector does not know every blind spot: {...}` |
+| `single-peer-loosened` | Resolver: an ssh client is refused only with no established peer, not with more than one. | Contract | `an ssh with a second established connection gained a trusted identity or presentation: {... 'trust': 'dev', ...}` |
+| `adapter-hyprland-missing-is-wayland` | Adapter: only Hyprland's `"xwayland": true` sets the flag. | Binding | `Hyprland PID-bearing snapshot changed` |
+| `adapter-sway-shell-ignored` | Adapter: only Sway's `"shell": "xwayland"` sets the flag. | Binding | `Sway PID-bearing snapshot changed` |
+| `shell-missing-is-wayland` | `ShellState.applyFocusPayload()` keeps the flag only when it is `true`. | Bar | `sway: "the X11 flag " + flag + " did not reach the resolver as " + expected` |
+| `shell-flag-not-forwarded` | `ShellState.provenanceRequestSurface()` drops the flag. | Bar | `sway: "the resolver was asked about something other than the focused process"` |
+| `shell-flag-unvalidated` | `ShellState.applyFocusPayload()` accepts a non-boolean flag. | Bar | `sway: "a snapshot with a non-boolean X11 flag was accepted"` |
+| `accent-missing-is-wayland` | `tools/focus_accent.py`: `resolve_focus()` forwards the flag only when it is `true`. | Accent | `focus {'pid': 7} reached the resolver as [{... 'xwayland': False}]` |
+
+Every break exited 1 with the diagnostic listed; each restored copy was
+byte-identical and its check exited 0. `zellij-unlisted` turns red on the
+check of the product's own table: the process fixtures replace that table
+with their own, so the `zellij` client fixture proves the refusal, and the
+table check proves the real path is listed.
+
 ## The qemu hook records its ladder refusal
 
 `roles/gpu_handoff/files/qemu` writes `/run/gpu-handoff/refused` when the
@@ -7198,4 +7424,3 @@ write" test and stayed green: the rename of the empty temporary file had
 already emptied the first record, so the byte copy taken before the failed
 write was empty too. The whole file turns it red, and the honest in-place
 break (`hook-in-place-no-rename`) is red on the atomicity test itself.
-

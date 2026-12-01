@@ -39,6 +39,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -1349,7 +1350,8 @@ NITRO_STATUS = {
     },
 }
 
-# The exact bytes the common role installs (host_desktop_common_contract).
+# The exact bytes the common role installs with Networks switched off
+# (host_desktop_common_contract); the shipped default turns Networks on.
 NITRO_FEATURES_OFF = r"'{\"networks_view_enabled\": false, \"nitro_view_enabled\": false}\n'"
 NITRO_FEATURES_ON = r"'{\"networks_view_enabled\": false, \"nitro_view_enabled\": true}\n'"
 
@@ -1401,7 +1403,7 @@ NITRO_DISABLED = r"""
                   "disabled Nitro page launched a request");
             sharedState.networkFixtureLoad(@@OFF@@);
             check(!sharedState.nitroViewEnabled && !sharedState.networksViewEnabled,
-                  "default generated feature document enabled a page");
+                  "all-off generated feature document enabled a page");
             sharedState.networkFixtureLoad(@@ON@@);
             check(sharedState.nitroViewEnabled && !sharedState.networksViewEnabled,
                   "generated Nitro opt-in did not enable only Nitro");
@@ -1440,7 +1442,7 @@ NITRO_DISABLED = r"""
             check(sharedState.nitroViewEnabled, "unchanged feature reload did not restore Nitro");
             sharedState.networkFixtureLoad(@@OFF@@);
             sharedSurfaces.openWorkspacePage("controls", "nitro", false);
-            check(sharedSurfaces.subpage === "session", "restored default kept Nitro reachable");
+            check(sharedSurfaces.subpage === "session", "restored all-off document kept Nitro reachable");
             check(sharedState.nitroFixtureLaunches.length === 0,
                   "invalid or disabled features launched a Nitro read");
 """
@@ -1821,6 +1823,83 @@ CAPABILITY_CAUSE = SELECTION + """
                   && header.description.indexOf("fixture inventory refused") >= 0
                   && header.description.indexOf("did not answer") < 0,
                   "the Connect header replaced a known refusal with a generic message");
+"""
+
+# A refresh the apply could not perform leaves a record behind. The record a
+# shell finds when it starts is its baseline: that shell already loaded the
+# installed desktop. A record written later means the installed desktop is
+# newer than the running shell, and the shell says so in words.
+SHELL_OUTDATED_NOTICE = ("The shell is older than the installed desktop: close the "
+                         "Machine connections opened from the shell, then reapply")
+
+SHELL_OUTDATED = SELECTION + """
+            const notice = @@NOTICE@@;
+            check(sharedState.shellOutdatedNotice === notice,
+                  "the outdated-shell notice changed its words");
+            for (const [baseline, current, newer] of [
+                    ["", "", false], ["one", "one", false], ["one", "", false],
+                    ["", "one", true], ["one", "two", true], [null, null, false],
+                    ["", null, true], ["one", null, true], [null, "one", true]]) {
+                check(sharedState.shellRecordNewer(baseline, current) === newer,
+                      "record " + JSON.stringify([baseline, current])
+                      + " judged " + !newer);
+            }
+
+            const header = window.find(workspaceSurface, "machine-connect-header");
+            check(header !== null && header.visible,
+                  "the Connect header is not shown for the selection");
+            check(!sharedState.shellOutdated, "a shell with no reading is older");
+            sharedState.applyShellRecord('{"generation":"one"}');
+            sharedState.applyShellRecord('{"generation":"one"}');
+            sharedState.applyShellRecord("");
+            check(!sharedState.shellOutdated,
+                  "the record present at start marked the shell older");
+            sharedState.beginCapabilityRequest(95, "fixture-001", 1);
+            sharedState.applyCapabilityAnswer(95, "fixture-001", "not json", 0, "");
+            check(header !== null
+                  && header.description.indexOf("invalid capability data") >= 0
+                  && header.description.indexOf(notice) < 0,
+                  "a current shell blamed its age: " + (header && header.description));
+
+            sharedState.applyShellRecord('{"generation":"two"}');
+            check(sharedState.shellOutdated, "a later record did not mark the shell older");
+            check(header !== null && header.description.indexOf(notice) >= 0
+                  && header.description.indexOf("invalid capability data") < 0,
+                  "the Machine pane did not say the shell is older: "
+                  + (header && header.description));
+            sharedState.beginCapabilityRequest(96, "fixture-001", 1);
+            sharedState.applyCapabilityAnswer(96, "fixture-001", "not json", 0, "");
+            check(sharedState.capabilityFor("fixture-001", "shutdown").reason === notice,
+                  "an older shell called a newer answer invalid data");
+            sharedState.beginCapabilityRequest(97, "fixture-001", 1);
+            sharedState.applyCapabilityAnswer(97, "fixture-001", JSON.stringify({
+                phase: "refused", reason: "fixture inventory refused"
+            }), 2, "");
+            check(sharedState.capabilityFor("fixture-001", "shutdown").reason
+                  === "fixture inventory refused",
+                  "the notice replaced a cause the bridge reported");
+            sharedState.applyShellRecord("");
+            check(sharedState.shellOutdated, "the older shell forgot that it is older");
+
+            sharedSurfaces.openWorkspacePage("diagnostics", "overview");
+            const frame = window.find(workspaceSurface, "diagnostics-frame");
+            check(frame !== null && frame.subtitle === notice,
+                  "Diagnostics did not say the shell is older: " + (frame && frame.subtitle));
+            const row = window.find(workspaceSurface, "diagnostics-shell-outdated");
+            check(row !== null && row.visible && row.hint === notice,
+                  "the Diagnostics overview has no outdated-shell row");
+""".replace("@@NOTICE@@", json.dumps(SHELL_OUTDATED_NOTICE))
+
+# A current shell shows neither notice.
+SHELL_CURRENT = SELECTION + """
+            sharedState.applyShellRecord("");
+            sharedSurfaces.openWorkspacePage("diagnostics", "overview");
+            const row = window.find(workspaceSurface, "diagnostics-shell-outdated");
+            check(row !== null && !row.visible,
+                  "a current shell shows the outdated-shell row");
+            const frame = window.find(workspaceSurface, "diagnostics-frame");
+            check(frame !== null && frame.subtitle.indexOf("older") < 0,
+                  "a current shell says it is older");
 """
 
 CONFIRMATION = """
@@ -2387,6 +2466,57 @@ CAPABILITIES = """
             check(!sharedState.capabilityFor("fixture-001", "force-stop").available,
                   "an unreported operation was treated as available");
 
+            let serial = 12;
+
+            // A newer bridge may answer a verb this shell does not know. The
+            // known verbs are adopted exactly as without it; the unknown one
+            // is never offered and never shown.
+            const every = {};
+            for (const name of sharedState.capabilityVerbNames)
+                every[name] = { available: name !== "start",
+                                reason: name === "start" ? "already running" : "" };
+            const answer = verbs => JSON.stringify({ phase: "capabilities",
+                machine: { name: "fixture-001", state: "running",
+                           managed: true, vfio: true },
+                verbs: verbs });
+            sharedState.beginCapabilityRequest(13, "fixture-001",
+                                               sharedState.machinesGeneration);
+            check(sharedState.applyCapabilityAnswer(13, "fixture-001", answer(every), 0, ""),
+                  "an answer with every known verb was refused");
+            const knownOnly = JSON.stringify(sharedState.machineCapabilities.verbs);
+            const knownFacts = JSON.stringify(sharedState.machineCapabilities.facts);
+            const knownOffers = sharedState.capabilityVerbNames.map(name =>
+                JSON.stringify(sharedState.capabilityFor("fixture-001", name)));
+            const futures = [
+                answer(Object.assign({}, every,
+                    { "future-verb": { available: true, reason: "" } })),
+                answer(Object.assign({}, every, { "future-verb": "yes" })),
+                answer(Object.assign({}, every, { "future-verb": null })),
+                answer(every).replace('"verbs":{',
+                    '"verbs":{"__proto__":{"available":true,"reason":""},')
+            ];
+            serial = 13;
+            for (const raw of futures) {
+                serial += 1;
+                sharedState.beginCapabilityRequest(serial, "fixture-001",
+                                                   sharedState.machinesGeneration);
+                check(sharedState.applyCapabilityAnswer(serial, "fixture-001", raw, 0, ""),
+                      "an unknown verb rejected the whole answer: " + raw);
+                check(sharedState.machineCapabilities.state === "ok"
+                      && JSON.stringify(sharedState.machineCapabilities.verbs) === knownOnly
+                      && JSON.stringify(sharedState.machineCapabilities.facts) === knownFacts,
+                      "an unknown verb changed the adopted answer: " + raw);
+                check(Object.keys(sharedState.machineCapabilities.verbs).every(name =>
+                          sharedState.capabilityVerbNames.indexOf(name) >= 0),
+                      "an unknown verb was kept: " + raw);
+                check(JSON.stringify(sharedState.capabilityVerbNames.map(name =>
+                          JSON.stringify(sharedState.capabilityFor("fixture-001", name))))
+                      === JSON.stringify(knownOffers),
+                      "an unknown verb changed what is offered: " + raw);
+                check(!sharedState.capabilityFor("fixture-001", "future-verb").available,
+                      "an unknown verb was offered: " + raw);
+            }
+
             // Malformed answers to the current request.
             const malformed = [
                 JSON.stringify({ phase: "capabilities",
@@ -2396,14 +2526,26 @@ CAPABILITIES = """
                 JSON.stringify({ phase: "capabilities",
                     machine: { name: "fixture-001" },
                     verbs: { shutdown: { available: "yes", reason: "" } } }),
+                // An unknown verb never rescues a malformed known one.
                 JSON.stringify({ phase: "capabilities",
                     machine: { name: "fixture-001" },
-                    verbs: { "rm -rf": { available: true, reason: "" } } }),
+                    verbs: { "rm -rf": { available: true, reason: "" },
+                             shutdown: { available: "yes", reason: "" } } }),
+                JSON.stringify({ phase: "capabilities",
+                    machine: { name: "fixture-001" },
+                    verbs: { "future-verb": { available: true, reason: "" },
+                             shutdown: { available: true } } }),
+                JSON.stringify({ phase: "capabilities",
+                    machine: { name: "fixture-002" },
+                    verbs: { "future-verb": { available: true, reason: "" } } }),
+                JSON.stringify({ phase: "operation",
+                    machine: { name: "fixture-001" },
+                    verbs: { "future-verb": { available: true, reason: "" } } }),
                 JSON.stringify({ phase: "operation",
                     machine: { name: "fixture-001" }, verbs: {} }),
                 "not json"
             ];
-            let serial = 20;
+            serial = 20;
             for (const raw of malformed) {
                 serial += 1;
                 sharedState.beginCapabilityRequest(serial, "fixture-001",
@@ -2772,9 +2914,9 @@ def resolver_answers() -> dict[str, dict]:
             )
 
         def answer(pid: int, app_id: str) -> dict:
-            return direct({"pid": pid, "app_id": app_id, "window_id": "0x1"})
+            return direct({"pid": pid, "app_id": app_id, "window_id": "0x1", "xwayland": False})
 
-        surfaces = {label: {"pid": pid, "app_id": app_id, "window_id": "0x1"}
+        surfaces = {label: {"pid": pid, "app_id": app_id, "window_id": "0x1", "xwayland": False}
                     for label, (pid, app_id) in UNREGISTERED_WINDOWS.items()}
         surfaces["pidless"] = {"pid": None, "app_id": "foot", "window_id": "0x1f"}
         surfaces["desktop"] = {"pid": None, "app_id": "", "window_id": ""}
@@ -3128,6 +3270,102 @@ PROVENANCE = """
             focus(910, "foot", "0x10");
             answer(real.windows.foot);
             unverified("unregistered-window", "Foot after a resolver restart");
+
+            // A window nobody registered whose transport the resolver proved
+            // reaches one Machine takes its network, and is re-asked while it
+            // keeps focus: the shown answer stays until the fresh one lands.
+            const detected = forgedFrom(real.dev, v => {
+                v.pid = 910; v.surface_class = "detected-guest";
+                v.reason = "detected-transport-resolved"; v.surface_kind = "ssh";
+                v.domain = "sid"; v.machines = ["sid"]; });
+            focus(910, "foot", "0x10");
+            check(sharedState.provenanceRefreshMs === 0,
+                  "a surface still resolving was scheduled for refresh");
+            answer(detected);
+            check(sharedState.focusedProvenance.state === "resolved"
+                  && sharedState.focusedProvenance.identity === "dev"
+                  && sharedState.focusedProvenance.domain === "sid"
+                  && sharedState.focusedProvenance.source === "host-owned-vm-spec"
+                  && sharedState.focusedMachine.kind === "machine"
+                  && badge.identity === "dev",
+                  "a detected SSH window did not present its Machine's network");
+            check(sharedState.provenanceRefreshMs === 2000
+                  && sharedState.provenanceRefreshDetectedMs === 2000,
+                  "a detected window is not re-asked every 2 s");
+            const beforeRefresh = sharedState.provenanceRequest;
+            check(sharedState.refreshProvenance() === true
+                  && sharedState.provenanceRequest === beforeRefresh + 1
+                  && sharedState.provenancePending
+                  && JSON.parse(sharedState.provenanceRequestLine).surface.pid === 910,
+                  "the refresh did not re-ask about the focused surface");
+            check(sharedState.focusedProvenance.identity === "dev"
+                  && sharedState.focusedProvenance.state === "resolved",
+                  "a refresh dropped the shown answer before the fresh one");
+            check(sharedState.refreshProvenance() === false
+                  && sharedState.provenanceRequest === beforeRefresh + 1,
+                  "a second refresh overlapped an outstanding one");
+            // The session ended: the fresh answer no longer names the Machine.
+            answer(real.windows.foot);
+            unverified("unregistered-window", "Foot after its ssh session ended");
+            check(sharedState.provenanceRefreshMs === 3000
+                  && sharedState.provenanceRefreshUnverifiedMs === 3000,
+                  "a window nobody registered is not re-asked every 3 s");
+            check(sharedState.refreshProvenance() === true,
+                  "a window nobody registered was not re-asked");
+            answer(detected);
+            check(sharedState.focusedProvenance.identity === "dev",
+                  "a session started in a plain terminal was not picked up");
+            // A refresh answer that fails validation stops the polling.
+            check(sharedState.refreshProvenance() === true, "the detected window was not re-asked");
+            answer(forgedFrom(detected, v => { v.surface_kind = "guest"; }));
+            check(sharedState.focusedProvenance.state === "unavailable"
+                  && sharedState.provenanceRefreshMs === 0
+                  && sharedState.refreshProvenance() === false,
+                  "a rejected refresh answer kept the window polled");
+            // A refresh in flight never lands on the window focused next.
+            focus(910, "foot", "0x10");
+            answer(detected);
+            sharedState.refreshProvenance();
+            const staleRefresh = sharedState.provenanceRequest;
+            focus(902, "looking-glass-client", "0x12");
+            answer(detected, staleRefresh);
+            check(sharedState.focusedProvenance.state === "resolving"
+                  && sharedState.focusedProvenance.identity === "",
+                  "a refresh answer landed on the next window");
+            answer(real.unresolved);
+            check(sharedState.provenanceRefreshMs === 3000,
+                  "an unregistered managed-looking window is not re-asked");
+            // Each class keeps its own reason and transport kinds.
+            const crossed = [
+                forgedFrom(detected, v => { v.reason = "managed-surface-resolved"; }),
+                forgedFrom(real.dev, v => { v.reason = "detected-transport-resolved"; }),
+                forgedFrom(real.dev, v => { v.surface_kind = "serial-console"; }),
+                forgedFrom(detected, v => { v.trust_source = "detected"; }),
+                forgedFrom(detected, v => { v.network_profile = "lab"; }),
+                forgedFrom(real.windows.foot, v => { v.reason = "detected-transport-resolved"; })
+            ];
+            for (let index = 0; index < crossed.length; index++) {
+                focus(910, "foot", "0x10");
+                answer(crossed[index]);
+                check(sharedState.focusedProvenance.state === "unavailable"
+                      && sharedState.focusedProvenance.identity === ""
+                      && sharedState.provenanceRefreshMs === 0,
+                      "a crossed detected answer was presented (case " + index + ")");
+            }
+            focus(910, "foot", "0x10");
+            answer(forgedFrom(detected, v => { v.surface_kind = "serial-console"; }));
+            check(sharedState.focusedProvenance.identity === "dev",
+                  "a detected serial console was refused");
+            // Never polled: a registered managed surface and the empty desktop.
+            focus(901, "looking-glass-client", "0x11");
+            answer(real.dev);
+            check(sharedState.provenanceRefreshMs === 0
+                  && sharedState.refreshProvenance() === false,
+                  "a registered managed surface was polled");
+            focus(null, "", "");
+            answer(real.desktop);
+            check(sharedState.provenanceRefreshMs === 0,
+                  "the empty desktop was polled");
 
             // A failed focus source makes provenance unavailable.
             sharedState.applyFocusPayload("not json");
@@ -4014,6 +4252,11 @@ def main() -> int:
         )
         return 0
 
+    subprocess.run(
+        [sys.executable, str(ROOT / "tests/fixtures/surface_exit_latency.py"), runner],
+        check=True, timeout=30,
+    )
+
     if OUT:
         Path(OUT).mkdir(parents=True, exist_ok=True)
 
@@ -4061,6 +4304,8 @@ def main() -> int:
             ("transients", 1920, 1080, populated, TRANSIENTS),
             ("truth", 1920, 1080, populated, TRUTH),
             ("capabilities", 1920, 1080, populated, CAPABILITIES),
+            ("shell-outdated", 1920, 1080, populated, SHELL_OUTDATED),
+            ("shell-current", 1920, 1080, populated, SHELL_CURRENT),
             ("trust-provider-path", 1920, 1080, populated,
              TRUST_PROVIDER_PATH.replace(
                  "@@TRUST_PAYLOADS@@",

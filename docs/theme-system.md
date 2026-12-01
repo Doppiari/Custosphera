@@ -199,12 +199,19 @@ never assign trust.
 
 Only the empty desktop (a focus snapshot with no PID, app id or window id)
 resolves to neutral `HOST`. A process running on the host does not establish
-the provenance of what its window shows, so every actual window without a
-verified registration is an unverified window (`unregistered-window`): no
+the provenance of what its window shows, so a window with neither a verified
+registration nor a proven active transport is an unverified window (`unregistered-window`): no
 trust identity, no wallpaper or keyboard RGB, whatever its app id or title.
 No list of app ids could decide otherwise. A surface that looks like a managed
 transport but lacks valid host registration is `unresolved` as well; neither
-may drive wallpaper or keyboard RGB until host provenance is recovered.
+may drive wallpaper or keyboard RGB until host provenance is recovered. The
+one exception is proof, not a name: a window nobody registered whose process
+provably reaches one product Machine (an SSH session in the foreground of
+its terminal, a viewer connected to the Machine's display, a Looking Glass
+client on the device one running domain holds) resolves as `detected-guest` with
+that Machine's network, and drives wallpaper and keyboard RGB like a
+registered guest ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-11-30).
 
 The resolver remains read-only. Its `stream` mode answers one correlated
 request per line for the shell; see the live chain in
@@ -233,9 +240,11 @@ The shared compositor adapter exposes additive `focused-window-json` and
 `focused-window-watch` primitives. The original `focused-window` API remains
 unchanged.
 
-The compositor provides the focused host PID. The host-owned provenance
-resolver remains the authority that maps this to VM specification,
-`network_profile` and trust identity.
+The compositor provides the focused host PID, and whether the surface is an
+XWayland one. A Wayland client's PID comes from its connection; an X11
+client declares its own, so the resolver gives an X11 surface no identity.
+The host-owned provenance resolver remains the authority that maps a PID to
+VM specification, `network_profile` and trust identity.
 
 ## Read-only trust presentation coordinator
 

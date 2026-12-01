@@ -65,20 +65,24 @@ Item {
     WorkspaceFrame {
         id: frame
 
+        objectName: "diagnostics-frame"
         anchors.fill: parent
         tokens: view.tokens
         theme: view.theme
 
         title: "Diagnostics"
         subtitle:
-            view.degraded === 0
+            view.shellState.shellOutdated
+            ? view.shellState.shellOutdatedNotice
+            : view.degraded === 0
             ? "Every reviewed source is reporting"
             : (
                 view.degraded === 1
                 ? "1 source is not reporting"
                 : view.degraded + " sources are not reporting"
               )
-        subtitleClass: view.degraded === 0 ? "" : "warn"
+        subtitleClass:
+            view.shellState.shellOutdated || view.degraded > 0 ? "warn" : ""
 
         sections: view.sections
         currentSection: view.section
@@ -141,6 +145,20 @@ Item {
                                     + view.shellState.observedAge(modelData.at)
                                 : "never observed"
                         }
+                    }
+
+                    // Shown only when an apply recorded newer shell code
+                    // than this process runs; no record is not a claim.
+                    PanelRow {
+                        objectName: "diagnostics-shell-outdated"
+                        width: parent.width
+                        visible: view.shellState.shellOutdated
+                        tokens: view.tokens
+                        theme: view.theme
+                        title: "Shell code"
+                        value: "Older than installed"
+                        valueColor: view.theme.semanticStatusColor("warn")
+                        hint: view.shellState.shellOutdatedNotice
                     }
                 }
             }

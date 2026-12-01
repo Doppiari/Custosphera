@@ -5,7 +5,9 @@
 // Presentation only. The arcs and the ring carry no state or trust claim;
 // the core is whatever its caller passes: `core` fills it, and `coreHollow`
 // draws it as an outline in that colour instead (ADR 0064: the host bar's
-// core follows focus, hollow when focus cannot be placed).
+// core follows focus, hollow when focus cannot be placed). `blades: false`
+// leaves the two blades out and keeps every measure, for a caller that draws
+// only the ring and the core (the Sfere host, operator 2026-11-30).
 
 import QtQuick
 import QtQuick.Shapes
@@ -17,6 +19,7 @@ Item {
     property color stroke: "white"
     property color core: glyph.stroke
     property bool coreHollow: false
+    property bool blades: true
     property real strokeScale: 1.0
 
     readonly property real radiusRatio: 0.46
@@ -61,7 +64,7 @@ Item {
         ShapePath {
             strokeColor: "transparent"
             strokeWidth: -1
-            fillColor: glyph.stroke
+            fillColor: glyph.blades ? glyph.stroke : "transparent"
             startX: glyph.size / 2 - glyph.cutOffset
             startY: glyph.size / 2 - glyph.outerY
 
@@ -93,7 +96,7 @@ Item {
         ShapePath {
             strokeColor: "transparent"
             strokeWidth: -1
-            fillColor: glyph.stroke
+            fillColor: glyph.blades ? glyph.stroke : "transparent"
             startX: glyph.size / 2 + glyph.cutOffset
             startY: glyph.size / 2 - glyph.outerY
 

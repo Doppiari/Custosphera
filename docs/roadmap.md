@@ -874,8 +874,10 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [x] a window nobody registered never reads HOST: a plain terminal,
       virt-manager, spicy or an unknown app id is an unverified window with
       no identity, wallpaper or trust keyboard colour, `Unknown` in the bar and the
-      warning ring when fullscreen; only the empty desktop is HOST
-      (ADR 0039 amendment; `tests/surface_provenance_contract.py`,
+      warning ring when fullscreen, unless the host proves it reaches a
+      Machine (then that Machine's network, ADR 0039 amendment of
+      2026-11-30); only the empty desktop is HOST
+      (ADR 0039 amendments; `tests/surface_provenance_contract.py`,
       `tests/host_quickshell_runtime_contract.py`, software-verified)
 - [ ] the unverified plain terminal beside managed Looking Glass and
       managed SSH, and group 12's warning ring around it, accepted on Nitro
@@ -886,6 +888,15 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       device per running Machine, SPICE kept as recovery only; Windows needs
       a GPU for its capture ([`study-looking-glass-without-gpu.md`](study-looking-glass-without-gpu.md);
       written; its Nitro experiment decides it)
+- [x] the seal shows the declared networks on a fresh install:
+      `host_desktop_common_networks_view_enabled` defaults to `true`, still a
+      validated boolean that `false` turns off; the shipped defaults render
+      `{"networks_view_enabled": true, "nitro_view_enabled": false}` and the
+      guide's example and commands agree with that render
+      (software-verified; `tests/host_desktop_common_contract.py`,
+      `tests/sfere_view_contract.py`, `tests/machine_showcase_contract.py`)
+- [ ] after the host apply with no extra variables, Nitro's seal and
+      Machines band show the declared networks
 
 ### 12. Security plane
 

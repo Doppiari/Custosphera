@@ -2,7 +2,7 @@
 
 Author: [importriri](https://github.com/importriri).
 
-Status: deferred; the blades carry words true of every host
+Status: deferred; the host's label carries words true of every host
 ([ADR 0069](../docs/adr/0069-sfere-seal.md)).
 
 ## Symptom
@@ -22,9 +22,10 @@ view, or one read from a new file, would be neither.
 
 ## What the seal does instead
 
-The left blade reads "EVERY PATH PASSES" and the right one "HOST"; the label
-above the keystone says "Host" and "every path passes here". Both are true
-of every host, so nothing pretends to know a name it was not given.
+The label above the keystone says "Host" and "every path passes here",
+true of every host, so nothing pretends to know a name it was not given.
+The blades, and the words once engraved on them, are no longer drawn
+(operator, 2026-11-30), so the label is the only place the name would go.
 
 The Machines band labels the same gap **Host name unknown**. Its reachability
 sentence comes from the flow matrix.
@@ -33,5 +34,5 @@ sentence comes from the flow matrix.
 
 Add the host's name to a read the shell already makes (the status bridge's
 document is the natural place), validate it there like every other field,
-and pass it to `HostKeystone.engravings` and the host's label. The Sfere
-contract should then compare the engraving with the fixture's name.
+and pass it to the host's label. The Sfere contract should then compare
+the label with the fixture's name.

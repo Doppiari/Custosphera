@@ -1,17 +1,17 @@
 // The host at the centre of the Sfere seal (ADR 0056, ADR 0069).
 //
-// Geometry B, drawn by IsolationGlyph itself: the two blades and the
-// containment ring keep their named proportions, nothing here retypes them.
-// The glyph's core is left empty and a glass NetworkSphere of character 0
-// (the host's silver core) sits in its place, at the core's radius. The ring
+// The containment ring and the core keep geometry B's named proportions,
+// read from IsolationGlyph, which draws the ring; its blades are left out
+// (operator, 2026-11-30: no arcs around the host). A glass NetworkSphere of
+// character 0 sits at the core's radius, lit in a luminous grey derived from
+// the host's provenance grey, over a soft glow of the same grey. The ring
 // carries one port per network the caller passes, at the angle of that
 // network's spoke: an open port, or a sealed one (a circle with a slash) for
-// an isolated network. Each blade is engraved with one line of words that
-// are true of the host, read clockwise and centred on the blade; letters
-// that would reach the cut are left out.
+// an isolated network.
 //
 // `beat` is the core's light, 0..1, which the caller derives from the
-// freshness of its sources; the core itself never moves on its own.
+// freshness of its sources; the core itself never moves on its own, and the
+// glow follows the same light, so stale data still reads as a dim host.
 
 import QtQuick
 import QtQuick.Shapes
@@ -26,11 +26,12 @@ Item {
     // name, angle (radians, screen coordinates), sealed, colour, lit
     required property var ports
     required property real beat
-    // The left blade's words, then the right blade's.
-    required property var engravings
     property real textureScale: 1
 
     readonly property color metal: keystone.theme.provenanceColor("host")
+    // The host's grey lifted toward the primary text tone: still grey, never
+    // a new hue, and bright enough to read as lit against the floor.
+    readonly property color luminous: keystone.theme.mix(keystone.metal, keystone.theme.textPrimary, 0.45)
     readonly property color clear: keystone.theme.alpha(keystone.theme.textPrimary, 0)
 
     // The glyph's own measures, for the ports, the core and the contract.
@@ -54,61 +55,40 @@ Item {
         size: Math.round(keystone.radius / glyph.radiusRatio)
         stroke: keystone.metal
         core: keystone.clear
+        blades: false
     }
 
-    // The engraving: one letter at a time along the middle of the annulus,
-    // centred on its blade (the left one at 180 degrees, the right at 0).
-    // A blade's words close up to fit its arc, so no letter reaches the cut.
-    readonly property real engravingRadius: (glyph.innerRadius + glyph.outerRadius) / 2
-    readonly property real letterStep:
-        Math.max(letterProbe.width, glyph.outerRadius * 0.08) / keystone.engravingRadius
-    readonly property real bladeArc: 2 * Math.acos(Math.min(1,
-        (glyph.cutOffset + letterProbe.height * 0.6) / keystone.engravingRadius))
-    readonly property var letters: {
-        const out = [];
+    // The glow under the core: the luminous grey, as bright as the host is
+    // lit, fading to nothing just past the ring.
+    Shape {
+        id: glow
 
-        for (let blade = 0; blade < 2; blade++) {
-            const words = String(keystone.engravings[blade] || "");
-            const middle = blade === 0 ? Math.PI : 0;
-            const step = Math.min(keystone.letterStep, keystone.bladeArc / Math.max(1, words.length));
-
-            for (let index = 0; index < words.length; index++)
-                out.push({
-                    "letter": words.charAt(index),
-                    "angle": middle + (index - (words.length - 1) / 2) * step
-                });
-        }
-
-        return out;
-    }
-
-    ShellLabel {
-        id: letterProbe
-
-        opacity: 0
-        tokens: keystone.tokens
-        role: "label"
-        text: "M"
+        objectName: "sfere-host-glow"
+        anchors.centerIn: parent
+        z: -1
+        width: keystone.ringRadius * 2.6
+        height: width
+        opacity: Math.max(0, Math.min(1, keystone.beat))
+        antialiasing: true
         Accessible.ignored: true
-    }
 
-    Repeater {
-        objectName: "sfere-host-engraving"
-        model: keystone.letters
+        ShapePath {
+            strokeWidth: -1
+            strokeColor: keystone.clear
+            fillGradient: RadialGradient {
+                centerX: glow.width / 2; centerY: glow.height / 2
+                centerRadius: glow.width / 2
+                focalX: glow.width / 2; focalY: glow.height / 2
+                GradientStop { position: 0; color: keystone.theme.alpha(keystone.luminous, 0.55) }
+                GradientStop { position: 0.42; color: keystone.theme.alpha(keystone.luminous, 0.22) }
+                GradientStop { position: 1; color: keystone.theme.alpha(keystone.luminous, 0) }
+            }
 
-        ShellLabel {
-            required property var modelData
-
-            readonly property real along: Math.cos(modelData.angle) * keystone.engravingRadius
-
-            x: keystone.width / 2 + along - width / 2
-            y: keystone.height / 2 + Math.sin(modelData.angle) * keystone.engravingRadius - height / 2
-            rotation: modelData.angle * 180 / Math.PI + 90
-            tokens: keystone.tokens
-            role: "label"
-            text: modelData.letter
-            color: keystone.theme.alpha(keystone.theme.textPrimary, 0.35)
-            Accessible.ignored: true
+            PathAngleArc {
+                centerX: glow.width / 2; centerY: glow.height / 2
+                radiusX: glow.width / 2; radiusY: glow.width / 2
+                startAngle: 0; sweepAngle: 360
+            }
         }
     }
 
@@ -119,7 +99,7 @@ Item {
         anchors.centerIn: parent
         width: glyph.coreRadius * 2 / core.radiusShare
         height: width
-        colour: keystone.metal
+        colour: keystone.luminous
         character: 0
         lit: keystone.beat
         time: 0
