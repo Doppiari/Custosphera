@@ -352,7 +352,8 @@ Item {
 
             // Connect.
             // An unavailable answer always carries its cause (ShellState):
-            // show it here, never a generic substitute.
+            // show it here, never a generic substitute. A shell older than
+            // the installed desktop says so first: that is the cause to fix.
             SectionHeader {
                 objectName: "machine-connect-header"
                 width: parent.width
@@ -361,7 +362,9 @@ Item {
                 theme: pane.theme
                 label: "Connect"
                 description:
-                    pane.capabilitiesReady
+                    pane.shellState.shellOutdated
+                    ? pane.shellState.shellOutdatedNotice
+                    : pane.capabilitiesReady
                     ? "Transports this machine currently supports"
                     : (
                         pane.capabilitiesUnavailable
