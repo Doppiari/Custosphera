@@ -2388,6 +2388,57 @@ CAPABILITIES = """
             check(!sharedState.capabilityFor("fixture-001", "force-stop").available,
                   "an unreported operation was treated as available");
 
+            let serial = 12;
+
+            // A newer bridge may answer a verb this shell does not know. The
+            // known verbs are adopted exactly as without it; the unknown one
+            // is never offered and never shown.
+            const every = {};
+            for (const name of sharedState.capabilityVerbNames)
+                every[name] = { available: name !== "start",
+                                reason: name === "start" ? "already running" : "" };
+            const answer = verbs => JSON.stringify({ phase: "capabilities",
+                machine: { name: "fixture-001", state: "running",
+                           managed: true, vfio: true },
+                verbs: verbs });
+            sharedState.beginCapabilityRequest(13, "fixture-001",
+                                               sharedState.machinesGeneration);
+            check(sharedState.applyCapabilityAnswer(13, "fixture-001", answer(every), 0, ""),
+                  "an answer with every known verb was refused");
+            const knownOnly = JSON.stringify(sharedState.machineCapabilities.verbs);
+            const knownFacts = JSON.stringify(sharedState.machineCapabilities.facts);
+            const knownOffers = sharedState.capabilityVerbNames.map(name =>
+                JSON.stringify(sharedState.capabilityFor("fixture-001", name)));
+            const futures = [
+                answer(Object.assign({}, every,
+                    { "future-verb": { available: true, reason: "" } })),
+                answer(Object.assign({}, every, { "future-verb": "yes" })),
+                answer(Object.assign({}, every, { "future-verb": null })),
+                answer(every).replace('"verbs":{',
+                    '"verbs":{"__proto__":{"available":true,"reason":""},')
+            ];
+            serial = 13;
+            for (const raw of futures) {
+                serial += 1;
+                sharedState.beginCapabilityRequest(serial, "fixture-001",
+                                                   sharedState.machinesGeneration);
+                check(sharedState.applyCapabilityAnswer(serial, "fixture-001", raw, 0, ""),
+                      "an unknown verb rejected the whole answer: " + raw);
+                check(sharedState.machineCapabilities.state === "ok"
+                      && JSON.stringify(sharedState.machineCapabilities.verbs) === knownOnly
+                      && JSON.stringify(sharedState.machineCapabilities.facts) === knownFacts,
+                      "an unknown verb changed the adopted answer: " + raw);
+                check(Object.keys(sharedState.machineCapabilities.verbs).every(name =>
+                          sharedState.capabilityVerbNames.indexOf(name) >= 0),
+                      "an unknown verb was kept: " + raw);
+                check(JSON.stringify(sharedState.capabilityVerbNames.map(name =>
+                          JSON.stringify(sharedState.capabilityFor("fixture-001", name))))
+                      === JSON.stringify(knownOffers),
+                      "an unknown verb changed what is offered: " + raw);
+                check(!sharedState.capabilityFor("fixture-001", "future-verb").available,
+                      "an unknown verb was offered: " + raw);
+            }
+
             // Malformed answers to the current request.
             const malformed = [
                 JSON.stringify({ phase: "capabilities",
@@ -2397,14 +2448,26 @@ CAPABILITIES = """
                 JSON.stringify({ phase: "capabilities",
                     machine: { name: "fixture-001" },
                     verbs: { shutdown: { available: "yes", reason: "" } } }),
+                // An unknown verb never rescues a malformed known one.
                 JSON.stringify({ phase: "capabilities",
                     machine: { name: "fixture-001" },
-                    verbs: { "rm -rf": { available: true, reason: "" } } }),
+                    verbs: { "rm -rf": { available: true, reason: "" },
+                             shutdown: { available: "yes", reason: "" } } }),
+                JSON.stringify({ phase: "capabilities",
+                    machine: { name: "fixture-001" },
+                    verbs: { "future-verb": { available: true, reason: "" },
+                             shutdown: { available: true } } }),
+                JSON.stringify({ phase: "capabilities",
+                    machine: { name: "fixture-002" },
+                    verbs: { "future-verb": { available: true, reason: "" } } }),
+                JSON.stringify({ phase: "operation",
+                    machine: { name: "fixture-001" },
+                    verbs: { "future-verb": { available: true, reason: "" } } }),
                 JSON.stringify({ phase: "operation",
                     machine: { name: "fixture-001" }, verbs: {} }),
                 "not json"
             ];
-            let serial = 20;
+            serial = 20;
             for (const raw of malformed) {
                 serial += 1;
                 sharedState.beginCapabilityRequest(serial, "fixture-001",

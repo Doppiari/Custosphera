@@ -1660,6 +1660,9 @@ Scope {
     }
 
     // Pure schema check. Returns clean verbs and facts, or null.
+    // A newer bridge may answer verbs this shell does not know: they are
+    // skipped, never offered and never shown. A known verb with another
+    // shape, another machine or another phase still refuses the answer.
     function validCapabilityAnswer(parsed, machine) {
         if (
             parsed === null
@@ -1679,11 +1682,13 @@ Scope {
         const verbs = {};
 
         for (const key of Object.keys(parsed.verbs)) {
+            if (state.capabilityVerbNames.indexOf(key) < 0)
+                continue;
+
             const entry = parsed.verbs[key];
 
             if (
-                state.capabilityVerbNames.indexOf(key) < 0
-                || entry === null
+                entry === null
                 || typeof entry !== "object"
                 || typeof entry.available !== "boolean"
                 || typeof entry.reason !== "string"
