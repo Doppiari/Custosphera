@@ -7466,3 +7466,40 @@ them passed the contract that refused only `set +...` and functions
 (`mutation unexpectedly passed`), and is red with the diagnostic listed on
 the current one. A manual replay of the group with `} || true` on the real
 workflow exited 1, and the restored copy was byte-identical and exited 0.
+
+## Shell launches run in their own scopes
+
+`tests/shell_launch_scope_contract.py` loads the real application and
+Machine bridges with inert transport, runs the real output redirects in
+child processes, the real refresh busy rule on a fixture control-group
+tree and the real `MachineActions.qml` offscreen with inert processes. See
+[ADR 0075](../docs/adr/0075-shell-launches-in-their-own-scopes.md) and
+[the problem note](../problems/shell-connections-held-host-applies.md).
+
+Replay one at a time from a saved copy of the named file, run the contract,
+restore the copy byte-for-byte and run it again.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `scope-dropped` | Remove `--scope` from `SCOPE_FORM` in `privatestack-shell-actions.py`. | `not the reviewed systemd-run scope form: [...]` | Exit 0, contract OK. |
+| `expansion-on` | Remove `--expand-environment=no` from `SCOPE_FORM` in `privatestack-machine-actions.py`. | `not the reviewed systemd-run scope form: [...]` | Exit 0, contract OK. |
+| `unit-not-canonical` | `parse_connection_unit` drops its one-spelling check. | `a foreign unit name was read: 'hyperlab-conn-_73id-ssh-0123abcd.scope'` | Exit 0, contract OK. |
+| `underscore-plain` | `UNIT_PLAIN` also keeps `_` unencoded. | `console 'a_b': the unit name does not give back the Machine and verb` | Exit 0, contract OK. |
+| `unit-after-accept` | A connection client missing from `PATH` is accepted and passed on as named. | `console: a missing client was accepted before it could start` | Exit 0, contract OK. |
+| `listing-keeps-closing` | `connections()` keeps units that are not loaded and active. | `the listing lost a Machine or kept a closing connection` | Exit 0, contract OK. |
+| `listing-skips-foreign` | `connections()` skips a unit name it did not write instead of refusing. | `a foreign unit was accepted` | Exit 0, contract OK. |
+| `ssh-stderr-to-pipe` | `_send_output_to` in `commands/open.py` leaves standard error on the caller's pipe. | `ssh: the client stopped when the process holding its pipes died (5 -> 6)` | Exit 0, contract OK. |
+| `app-log-follows-link` | The application log is opened without `O_NOFOLLOW`. | `a redirected application log was followed` | Exit 0, contract OK. |
+| `adopt-own-unit` | `applyConnections` in `MachineActions.qml` adopts every listed unit. | `the shell's own unit was adopted as an earlier shell's` | Exit 0, contract OK. |
+| `closure-unreported` | An adopted connection that leaves the listing is not settled. | `an adopted connection's closure was not reported once` | Exit 0, contract OK. |
+| `refused-listing-clears` | A malformed listing empties the adopted connections. | `a refused listing changed what the shell knows` | Exit 0, contract OK. |
+| `limit-ignores-adopted` | The connection limit counts only this shell's runners. | `the connection limit ignores adopted connections` | Exit 0, contract OK. |
+| `probe-ignores-scope` | `probe` offers `app-launch` from `gio` alone, without a trusted `systemd-run`. | `app-launch was offered without a trusted systemd-run` | Exit 0, contract OK. |
+| `refresh-reads-user-manager` | `control_group_members` in `refresh.py` reads two levels above the shell's group. | `a connection in its own scope blocks the refresh` | Exit 0, contract OK. |
+
+Each break turned the contract red with the diagnostic shown; restoring the
+saved file byte-for-byte made it pass again. The first replay of
+`refresh-reads-user-manager` failed on a missing `cgroup.procs` in a parent
+group, and an early run read a half-written heartbeat; the fixture now gives
+every group its member list and the stand-in client replaces its count
+whole, and the replay above is the corrected one.
