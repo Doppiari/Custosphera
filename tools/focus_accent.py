@@ -383,6 +383,9 @@ def resolve_focus(
                 "pid": surface.get("pid"),
                 "app_id": surface.get("app_id"),
                 "window_id": surface.get("window_id"),
+                # An X11 client declares its own PID: unless the compositor
+                # said the surface is a Wayland one, the PID proves nothing.
+                "xwayland": surface.get("xwayland") is not False,
             },
             registry=resolver.optional_registry(registry),
             proc_root=Path("/proc"),

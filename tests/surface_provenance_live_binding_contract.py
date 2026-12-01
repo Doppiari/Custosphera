@@ -177,11 +177,12 @@ def check_stream() -> None:
         registry = runtime / "surface-provenance.json"
         stream = Stream(repo, proc, registry)
 
-        host = {"pid": 51002, "app_id": "firefox", "window_id": "0x1"}
+        host = {"pid": 51002, "app_id": "firefox", "window_id": "0x1", "xwayland": False}
         managed = {
             "pid": 51001,
             "app_id": "looking-glass-client",
             "window_id": "0x2",
+            "xwayland": False,
         }
 
         # No registry yet: a host application's window is unverified, never
@@ -318,7 +319,7 @@ def check_stream() -> None:
         answer = resolver.stream_answer(
             repo=repo,
             raw=request(12, {"pid": 51003, "app_id": "looking-glass-client",
-                             "window_id": "0x4"}).strip(),
+                             "window_id": "0x4", "xwayland": False}).strip(),
             registry_path=registry,
             proc_root=proc,
         )
@@ -343,7 +344,8 @@ def check_stream() -> None:
             answer = resolver.stream_answer(
                 repo=repo,
                 raw=request(number, {"pid": 51003, "app_id": "fake-dev",
-                                     "title": "DIRTY", "window_id": "0x4"}),
+                                     "title": "DIRTY", "window_id": "0x4",
+                                     "xwayland": False}),
                 registry_path=registry, proc_root=proc,
             )
             require(answer["provenance"]["trust"] == profile,
@@ -351,7 +353,7 @@ def check_stream() -> None:
 
         spec.write_text(spec.read_text() + "# drift\n", encoding="utf-8")
         answer = resolver.stream_answer(
-            repo=repo, raw=request(22, {"pid": 51003}),
+            repo=repo, raw=request(22, {"pid": 51003, "xwayland": False}),
             registry_path=registry, proc_root=proc,
         )
         require(answer["provenance"]["reason"] == "registered-domain-spec-drift",
@@ -365,7 +367,7 @@ def check_stream() -> None:
         answer = resolver.stream_answer(
             repo=repo,
             raw=request(13, {"pid": 51003, "app_id": "looking-glass-client",
-                             "window_id": "0x4"}).strip(),
+                             "window_id": "0x4", "xwayland": False}).strip(),
             registry_path=registry,
             proc_root=proc,
         )

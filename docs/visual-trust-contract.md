@@ -131,7 +131,10 @@ Two sessions to Machines on different networks read the least trusted of
 them, in the order clean, dev, services, dirty, lab. Anything unproven (an
 unmatched or ambiguous destination, a proxy, a multiplexer client, a
 process the host cannot inspect, a terminal server drawing several
-windows) stays an unverified window, never `HOST`. The answer is refreshed
+windows) stays an unverified window, never `HOST`. An XWayland window's
+PID is declared by the X11 client itself, so neither a registration nor a
+detected transport names an X11 surface: it reads `Unknown`. The answer is
+refreshed
 while the window keeps focus, so the colour leaves within about 2 s of the
 session ending (measured 1.98 s in the bar, 2.00 s for the accent).
 

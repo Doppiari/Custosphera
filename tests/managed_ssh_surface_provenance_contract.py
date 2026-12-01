@@ -137,6 +137,7 @@ def check_resolver() -> None:
         "app_id": "hyperlab-managed-ssh",
         "window_id": "0xabc",
         "title": "SSH · arch-dev-vfio",
+        "xwayland": False,
     }
 
     originals = {
@@ -254,6 +255,7 @@ def check_resolver() -> None:
                     "app_id": app_id,
                     "window_id": "0x5551",
                     "title": title,
+                    "xwayland": False,
                 },
                 registry=registry,
                 proc_root=Path("/proc-fixture"),

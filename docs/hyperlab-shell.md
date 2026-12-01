@@ -1209,6 +1209,14 @@ reads `Unknown` as before, with a `transport_refusal` diagnostic in the
 resolver answer (for example `destination-unmatched`, `ssh-peer-unproven`,
 `multiplexer-client`, `descendant-not-inspectable`, `shared-process`).
 
+The focus snapshot carries `xwayland`, from Hyprland's `xwayland` field or
+Sway's `shell`; only a compositor that says the surface is a Wayland one
+clears it, and `ShellState`, `focus_accent.py` and the resolver take a
+surface without the flag as X11. An X11 client declares its own PID
+(`_NET_WM_PID`), so the resolver uses neither the registry nor detection
+for an X11 surface and answers `Unknown` with
+`transport_refusal: x11-pid-unverifiable`.
+
 Because a session can end while its window keeps focus, the shell re-asks
 about the unchanged focused surface (`provenanceRefresh`: every 2 s while
 it reaches a Machine, every 3 s while nobody registered it), keeping the

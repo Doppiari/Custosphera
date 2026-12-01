@@ -240,9 +240,11 @@ The shared compositor adapter exposes additive `focused-window-json` and
 `focused-window-watch` primitives. The original `focused-window` API remains
 unchanged.
 
-The compositor provides the focused host PID. The host-owned provenance
-resolver remains the authority that maps this to VM specification,
-`network_profile` and trust identity.
+The compositor provides the focused host PID, and whether the surface is an
+XWayland one. A Wayland client's PID comes from its connection; an X11
+client declares its own, so the resolver gives an X11 surface no identity.
+The host-owned provenance resolver remains the authority that maps a PID to
+VM specification, `network_profile` and trust identity.
 
 ## Read-only trust presentation coordinator
 

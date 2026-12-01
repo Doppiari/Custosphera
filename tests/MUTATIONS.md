@@ -7361,3 +7361,31 @@ decoy now holds that socket as well, and the break turns red again with
 fixtures keep their records below the sticky `/tmp`, in a private
 directory, which is the case `writable-directory-accepted` leaves apart
 from a plainly writable ancestor.
+
+### X11 surfaces
+
+An XWayland window's PID is the one its X11 client declares, so an X11
+surface takes neither a registered nor a detected identity
+([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-12-01). Same procedure as above: save a copy, apply the
+break, run the check, restore the copy byte for byte, run it again.
+"Resolver" is `tools/surface_provenance.py`, "adapter"
+`roles/host_desktop_common/files/privatestack-compositor-adapter.sh`;
+"Contract" is `python tests/surface_provenance_contract.py`, "Binding"
+`python tests/surface_provenance_runtime_binding_contract.py`, "Bar"
+`python tests/bar_core_focus_contract.py` and "Accent"
+`python tests/focus_provenance_accent_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `x11-flag-ignored` | Resolver: `resolve()` never takes its X11 branch. | Contract | `an X11 window naming a registered PID gained an identity: {... 'trust': 'dev', ...}` |
+| `resolver-missing-is-wayland` | Resolver: `validate_surface()` takes a surface without the flag as Wayland. | Contract | `a registered PID without the flag gained an identity: {... 'trust': 'dev', ...}` |
+| `adapter-hyprland-missing-is-wayland` | Adapter: only Hyprland's `"xwayland": true` sets the flag. | Binding | `Hyprland PID-bearing snapshot changed` |
+| `adapter-sway-shell-ignored` | Adapter: only Sway's `"shell": "xwayland"` sets the flag. | Binding | `Sway PID-bearing snapshot changed` |
+| `shell-missing-is-wayland` | `ShellState.applyFocusPayload()` keeps the flag only when it is `true`. | Bar | `sway: "the X11 flag " + flag + " did not reach the resolver as " + expected` |
+| `shell-flag-not-forwarded` | `ShellState.provenanceRequestSurface()` drops the flag. | Bar | `sway: "the resolver was asked about something other than the focused process"` |
+| `shell-flag-unvalidated` | `ShellState.applyFocusPayload()` accepts a non-boolean flag. | Bar | `sway: "a snapshot with a non-boolean X11 flag was accepted"` |
+| `accent-missing-is-wayland` | `tools/focus_accent.py`: `resolve_focus()` forwards the flag only when it is `true`. | Accent | `focus {'pid': 7} reached the resolver as [{... 'xwayland': False}]` |
+
+Every break exited 1 with the diagnostic listed; each restored copy was
+byte-identical and its check exited 0.

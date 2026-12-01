@@ -106,6 +106,7 @@ SURFACE_KEYS = {
     "app_id",
     "window_id",
     "title",
+    "xwayland",
 }
 
 
@@ -367,12 +368,22 @@ def validate_surface(
             f"surface {key} must be string or null",
         )
 
+    xwayland = value.get("xwayland")
+
+    require(
+        xwayland is None or isinstance(xwayland, bool),
+        "surface xwayland must be a boolean or null",
+    )
+
     return {
         "pid": pid,
         "app_id": value.get("app_id") or "",
         "window_id": value.get("window_id") or "",
         # Intentionally retained only for diagnostics.
         "title": value.get("title") or "",
+        # Only the compositor's word that the surface is a Wayland one
+        # clears this: a caller that does not say is treated as X11.
+        "xwayland": xwayland is not False,
     }
 
 
@@ -1820,6 +1831,30 @@ def resolve(
         registry,
         pid,
     )
+
+    if surface["xwayland"]:
+        # An X11 client names its own PID (_NET_WM_PID): the compositor
+        # reports what the client declared, not what the kernel says about
+        # its connection. A window forwarded from a guest can name the PID
+        # of a host process that runs a proven transport, so neither a
+        # registration nor a detected transport may speak for it.
+        if entry is not None:
+            answer = unresolved(
+                surface=surface,
+                reason="registered-process-not-verifiable",
+            )
+        elif managed_hint(surface["app_id"]):
+            answer = unresolved(
+                surface=surface,
+                reason="managed-surface-not-registered",
+            )
+        else:
+            answer = unverified(
+                surface=surface,
+                reason="unregistered-window",
+            )
+        answer["transport_refusal"] = "x11-pid-unverifiable"
+        return answer
 
     if entry is None:
         # Nobody registered this process. It may still provably reach one

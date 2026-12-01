@@ -619,12 +619,15 @@ Scope {
     // The compositor's own identity for the focused surface. This is host
     // metadata about a host process: it names a window, and it is never a
     // provenance or trust decision. The PID is only a lookup key for the
-    // resolver; the window title is never retained.
+    // resolver; the window title is never retained. An X11 client declares
+    // its own PID, so a snapshot that does not say the surface is a Wayland
+    // one is taken as X11, and the resolver refuses its PID.
     property var focusPayload: ({
         "pid": null,
         "app_id": "",
         "window_id": "",
-        "fullscreen": false
+        "fullscreen": false,
+        "xwayland": false
     })
 
     readonly property string focusedSurface:
@@ -889,6 +892,17 @@ Scope {
         return JSON.stringify([surface.pid, surface.app_id, surface.window_id]);
     }
 
+    // What the resolver is asked about: the lookup key and the X11 flag,
+    // never the title.
+    function provenanceRequestSurface(surface) {
+        return {
+            "pid": surface.pid,
+            "app_id": surface.app_id,
+            "window_id": surface.window_id,
+            "xwayland": surface.xwayland
+        };
+    }
+
     function requestProvenance() {
         const surface = state.focusPayload;
         const key = state.provenanceSurfaceKeyFor(surface);
@@ -907,11 +921,7 @@ Scope {
         state.provenancePending = true;
         state.provenanceRequestLine = JSON.stringify({
             "request": state.provenanceRequest,
-            "surface": {
-                "pid": surface.pid,
-                "app_id": surface.app_id,
-                "window_id": surface.window_id
-            }
+            "surface": state.provenanceRequestSurface(surface)
         });
     }
 
@@ -930,11 +940,7 @@ Scope {
         state.provenancePending = true;
         state.provenanceRequestLine = JSON.stringify({
             "request": state.provenanceRequest,
-            "surface": {
-                "pid": surface.pid,
-                "app_id": surface.app_id,
-                "window_id": surface.window_id
-            }
+            "surface": state.provenanceRequestSurface(surface)
         });
 
         return true;
@@ -2848,7 +2854,8 @@ Scope {
             || (parsed.pid !== null && (!Number.isInteger(parsed.pid) || parsed.pid <= 0))
             || typeof parsed.app_id !== "string"
             || typeof parsed.window_id !== "string"
-            || (parsed.fullscreen !== undefined && typeof parsed.fullscreen !== "boolean")) {
+            || (parsed.fullscreen !== undefined && typeof parsed.fullscreen !== "boolean")
+            || (parsed.xwayland !== undefined && typeof parsed.xwayland !== "boolean")) {
             state.focusSourceState = "unavailable";
             state.provenanceStopped();
             return;
@@ -2863,7 +2870,8 @@ Scope {
                 typeof parsed.app_id === "string" ? parsed.app_id : "",
             "window_id":
                 typeof parsed.window_id === "string" ? parsed.window_id : "",
-            "fullscreen": parsed.fullscreen === true
+            "fullscreen": parsed.fullscreen === true,
+            "xwayland": parsed.xwayland !== false
         };
 
         state.focusSourceState = "ok";

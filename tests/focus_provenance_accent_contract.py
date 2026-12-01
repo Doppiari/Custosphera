@@ -776,6 +776,32 @@ def check_generations(accent) -> None:
             actuator.shutdown()
 
 
+def check_x11_flag(accent) -> None:
+    """The resolver hears X11 unless the compositor snapshot said otherwise."""
+    asked: list[dict] = []
+
+    class Resolver:
+        @staticmethod
+        def optional_registry(path):
+            return {"version": 1, "entries": []}
+
+        @staticmethod
+        def resolve(*, repo, surface, registry, proc_root):
+            asked.append(surface)
+            return {}
+
+    for focus, expected in (({"pid": 7, "xwayland": False}, False),
+                            ({"pid": 7, "xwayland": True}, True),
+                            ({"pid": 7}, True),
+                            ({"pid": 7, "xwayland": 0}, True)):
+        asked.clear()
+        accent.resolve_focus(Resolver, ROOT, {"app_id": "foot", "window_id": "0x7", **focus},
+                             Path("/nonexistent"))
+        require(len(asked) == 1 and asked[0].get("xwayland") is expected
+                and set(asked[0]) == {"pid", "app_id", "window_id", "xwayland"},
+                f"focus {focus} reached the resolver as {asked}")
+
+
 def check_refresh(accent) -> None:
     """An unchanged focused window is re-resolved; an ended session drops its colour."""
     detected = {"resolved": True, "trust": "dev", "surface_class": "detected-guest",
@@ -1471,6 +1497,7 @@ def run_checks() -> int:
     check_actuator(accent)
     check_sessions(accent)
     check_generations(accent)
+    check_x11_flag(accent)
     check_refresh(accent)
     check_service_shutdown(accent)
     check_hardening(accent)

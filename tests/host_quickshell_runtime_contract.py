@@ -2914,9 +2914,9 @@ def resolver_answers() -> dict[str, dict]:
             )
 
         def answer(pid: int, app_id: str) -> dict:
-            return direct({"pid": pid, "app_id": app_id, "window_id": "0x1"})
+            return direct({"pid": pid, "app_id": app_id, "window_id": "0x1", "xwayland": False})
 
-        surfaces = {label: {"pid": pid, "app_id": app_id, "window_id": "0x1"}
+        surfaces = {label: {"pid": pid, "app_id": app_id, "window_id": "0x1", "xwayland": False}
                     for label, (pid, app_id) in UNREGISTERED_WINDOWS.items()}
         surfaces["pidless"] = {"pid": None, "app_id": "foot", "window_id": "0x1f"}
         surfaces["desktop"] = {"pid": None, "app_id": "", "window_id": ""}

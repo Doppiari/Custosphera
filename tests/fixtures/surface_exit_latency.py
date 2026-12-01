@@ -26,7 +26,7 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
     source = source.replace(
         "Qt.exit(window.firstFailure < 0 ? 0 : 40 + window.firstFailure);",
         """
-        sharedState.applyFocusPayload(JSON.stringify({pid: 7, window_id: "0x7", app_id: "foot"}));
+        sharedState.applyFocusPayload(JSON.stringify({pid: 7, window_id: "0x7", app_id: "foot", xwayland: false}));
     """,
     )
     source = source.replace(
@@ -163,7 +163,7 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             self.stdout = os.fdopen(r, "rb", buffering=0)
             self.writer = os.fdopen(w, "wb", buffering=0)
             if argv[1] == "focused-window-watch":
-                self.writer.write(b'{"pid":7,"app_id":"foot","window_id":"0x7"}\n')
+                self.writer.write(b'{"pid":7,"app_id":"foot","window_id":"0x7","xwayland":false}\n')
 
         def terminate(self):
             self.writer.close()

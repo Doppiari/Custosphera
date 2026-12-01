@@ -114,7 +114,8 @@ entered the pipeline.
 39. [`0039-host-frame-around-fullscreen-guests.md`](0039-host-frame-around-fullscreen-guests.md)
     — accepted: a host-drawn provenance ring on the overlay layer around a
     fullscreen guest window; the 2026-11-30 amendment binds detected
-    transports to foreground sessions and protected domain/socket evidence.
+    transports to foreground sessions and protected domain/socket evidence;
+    the 2026-12-01 one refuses the client-declared PID of an X11 surface.
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an

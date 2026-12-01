@@ -226,7 +226,8 @@ def check_unregistered_windows(resolver) -> None:
             # The process is real and running on the host: that alone does
             # not establish the provenance of what its window shows.
             write_proc(proc, pid=pid, start_ticks="9", executable=foot)
-            surface = {"pid": pid, "app_id": app_id, "window_id": f"0x{pid:x}", "title": title}
+            surface = {"pid": pid, "app_id": app_id, "window_id": f"0x{pid:x}", "title": title,
+                       "xwayland": False}
             managed = (label, app_id, title) in MANAGED_LOOKING
             reason = "managed-surface-not-registered" if managed else "unregistered-window"
             cases.append((label, surface, reason, managed))
@@ -252,7 +253,7 @@ def check_unregistered_windows(resolver) -> None:
                 else:
                     require_unverified(answer, reason, f"{where}: {label}")
             stream_lines.append(json.dumps({"request": number, "surface": {
-                key: surface[key] for key in ("pid", "app_id", "window_id")}}))
+                key: surface[key] for key in ("pid", "app_id", "window_id", "xwayland")}}))
 
         pidless = {"pid": None, "app_id": "foot", "window_id": "0x77"}
         empty = {"pid": None, "app_id": "", "window_id": ""}
@@ -310,7 +311,8 @@ def check_projected_machine(resolver) -> None:
         spec = generated / "dev-01.yml"
         spec.write_text(yaml.safe_dump(machine, sort_keys=False), encoding="utf-8")
         write_proc(proc, pid=45001, start_ticks="1234", executable=lg_real)
-        surface = {"pid": 45001, "app_id": "looking-glass", "window_id": "0xdef", "title": "dev-01"}
+        surface = {"pid": 45001, "app_id": "looking-glass", "window_id": "0xdef", "title": "dev-01",
+                   "xwayland": False}
 
         def answer():
             registry = {"version": 1, "entries": [registry_entry(
@@ -625,10 +627,11 @@ class ProcTree:
                 path.unlink()
         directory.rmdir()
 
-    def resolve(self, pid: int | None, app_id: str = "foot") -> dict:
+    def resolve(self, pid: int | None, app_id: str = "foot", *, xwayland: bool = False) -> dict:
         return self.resolver.resolve(
             repo=self.repo,
-            surface={"pid": pid, "app_id": app_id, "window_id": f"0x{pid or 0:x}"},
+            surface={"pid": pid, "app_id": app_id, "window_id": f"0x{pid or 0:x}",
+                     "xwayland": xwayland},
             registry={"version": 1, "entries": []},
             proc_root=self.proc,
             runtime_dir=self.runtime,
@@ -685,12 +688,21 @@ def check_detected_terminals(resolver) -> None:
         tree.ssh(102, 101, 101, "sid")
         require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot running ssh to sid")
 
+        # An X11 client declares its own PID: an XWayland window naming the
+        # PID of this very foot proves nothing about what it shows.
+        require_refused(tree.resolve(100, "org.example.forwarded", xwayland=True),
+                        "x11-pid-unverifiable", "an X11 window declaring a foot's PID")
+        require_refused(tree.resolve(100, "hyperlab-managed-ssh", xwayland=True),
+                        "x11-pid-unverifiable", "an X11 window with a managed app id",
+                        reason="managed-surface-not-registered")
+
         # One process drawing two surfaces, one of them with no attributable
         # session: a second pseudo-terminal master. Neither window is bound.
         tree.master(100, 9, PTS_B)
         for window in ("0x64", "0x999"):
             ambiguous = resolver.resolve(
-                repo=tree.repo, surface={"pid": 100, "app_id": "foot", "window_id": window},
+                repo=tree.repo,
+                surface={"pid": 100, "app_id": "foot", "window_id": window, "xwayland": False},
                 registry={"version": 1, "entries": []}, runtime_dir=tree.runtime,
                 proc_root=tree.proc)
             require_refused(ambiguous, "shared-process", f"window {window} of a two-surface foot")
@@ -1194,7 +1206,7 @@ def check_detected_shell_and_viewers(resolver) -> None:
             tree.exe["looking-glass-client"].resolve())
         registered = resolver.resolve(
             repo=tree.repo,
-            surface={"pid": 340, "app_id": "looking-glass", "window_id": "0x340"},
+            surface={"pid": 340, "app_id": "looking-glass", "window_id": "0x340", "xwayland": False},
             registry={"version": 1, "entries": [registry_entry(
                 pid=340, start="4242", executable=str(tree.exe["looking-glass-client"].resolve()),
                 kind="looking-glass", domain="arch-dev-vfio", spec_sha=spec_hash(spec))]},
@@ -1230,7 +1242,7 @@ def check_detected_shell_and_viewers(resolver) -> None:
         registry_path.write_text(json.dumps({"version": 1, "entries": []}), encoding="utf-8")
         registry_path.chmod(0o600)
         lines = "".join(json.dumps({"request": number, "surface": {
-            "pid": pid, "app_id": app, "window_id": "0x1"}}) + "\n"
+            "pid": pid, "app_id": app, "window_id": "0x1", "xwayland": False}}) + "\n"
             for number, (pid, app) in enumerate(((350, "foot"), (330, "looking-glass-client"),
                                                  (300, "org.quickshell")), start=1))
         completed = subprocess.run(
@@ -1405,6 +1417,7 @@ def main() -> int:
             "app_id": "looking-glass",
             "window_id": "0xabc",
             "title": "GUEST MAY CONTROL THIS TITLE",
+            "xwayland": False,
         }
 
         result = resolver.resolve(
@@ -1461,6 +1474,40 @@ def main() -> int:
             "guest metadata changed resolved trust",
         )
 
+        # An X11 client declares its own PID (_NET_WM_PID): the PID of a
+        # registered viewer, named by an XWayland window, proves nothing.
+        x11 = resolver.resolve(
+            repo=repo,
+            surface={**dev_surface, "xwayland": True},
+            registry=registry,
+            proc_root=proc,
+        )
+        require_refused(x11, "x11-pid-unverifiable", "an X11 window naming a registered PID",
+                        reason="registered-process-not-verifiable")
+        require(
+            resolver.resolve(repo=repo, surface={**dev_surface, "xwayland": False},
+                             registry=registry, proc_root=proc)["trust"] == "dev",
+            "a Wayland surface of the registered viewer lost its identity",
+        )
+        # A caller that does not say the surface is a Wayland one is not
+        # taken at its word either: no flag, or null, is X11.
+        unsaid = {key: value for key, value in dev_surface.items() if key != "xwayland"}
+        for label, surface in (("without the flag", unsaid),
+                               ("with a null flag", {**unsaid, "xwayland": None})):
+            require_refused(
+                resolver.resolve(repo=repo, surface=surface, registry=registry,
+                                 proc_root=proc),
+                "x11-pid-unverifiable", f"a registered PID {label}",
+                reason="registered-process-not-verifiable")
+        for bad in ("true", 1, [], {}):
+            try:
+                resolver.resolve(repo=repo, surface={**dev_surface, "xwayland": bad},
+                                 registry=registry, proc_root=proc)
+            except resolver.ProvenanceError:
+                continue
+            raise SystemExit(
+                f"HyperLab surface provenance contract: xwayland {bad!r} was accepted")
+
         # A host application whose title names a VM is not thereby HOST:
         # no registration, so it is an unverified window.
         host_surface = {
@@ -1468,6 +1515,7 @@ def main() -> int:
             "app_id": "firefox",
             "window_id": "0xdef",
             "title": "arch-dev-vfio CLEAN",
+            "xwayland": False,
         }
 
         host = resolver.resolve(
@@ -1491,6 +1539,7 @@ def main() -> int:
                 "app_id": "looking-glass",
                 "window_id": "0x123",
                 "title": "arch-dev-vfio",
+                "xwayland": False,
             },
             registry={"version": 1, "entries": []},
             proc_root=proc,

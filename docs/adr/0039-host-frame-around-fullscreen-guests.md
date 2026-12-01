@@ -206,3 +206,18 @@ kernel's socket table), the `provenance` scenario of
 `tests/surface_provenance_live_binding_contract.py`. It has not been seen on
 Nitro: a plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
 Every other window nobody registered remains unverified.
+
+### X11 surfaces (2026-12-01)
+
+- An X11 client sets its own `_NET_WM_PID`, and that is the PID the
+  compositor reports for an XWayland window; a Wayland client's PID comes
+  from its connection. A window forwarded from a guest (`ssh -X`) could
+  name the PID of a host Foot that runs a proven session, or of a
+  registered viewer. The compositor adapter therefore adds `xwayland` to
+  the focus snapshot: Hyprland's own `xwayland` field, or Sway's `shell`,
+  and only `false` from Hyprland or `xdg_shell` from Sway clears it. The
+  shell, the accent service and the resolver itself take a surface without
+  the flag, or with a null one, as X11. For an X11 surface the resolver
+  uses neither the registry nor detection: it answers Unknown with
+  `transport_refusal: x11-pid-unverifiable` (reason
+  `registered-process-not-verifiable` when the PID is registered).

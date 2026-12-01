@@ -9,6 +9,10 @@ proof.
   Looking Glass client took a Machine's colour from arguments or a listener;
   only a live display connection, the terminal's foreground job and the
   domain started with the device now bind a window to a Machine.
+- [`x11-window-declared-a-host-pid.md`](x11-window-declared-a-host-pid.md):
+  an XWayland window's PID is the one its X11 client declares, so a window
+  forwarded from a guest could name a host terminal's PID and take its
+  Machine's colour; an X11 surface now reads Unknown.
 - [`looking-glass-sender-capture-harness-invoke-after-free.md`](looking-glass-sender-capture-harness-invoke-after-free.md):
   the capture contract's failure thread could still be inside the PipeWire
   loop that initialization had just destroyed, and crashed; the failure is
