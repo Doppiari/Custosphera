@@ -17,7 +17,10 @@
 //                  process and lives as long as the connection does, so each
 //                  open connection has its own runner and never blocks
 //                  lifecycle, capability reads or a connection to another
-//                  machine.
+//                  machine. The bridge starts each client in a scope of its
+//                  own (ADR 0075), so a restarted shell finds the ones an
+//                  earlier shell opened by asking the bridge, never by
+//                  reading window titles.
 //
 // Managed lifecycle is recovered from private operation records. The terminal
 // belongs to a separate user unit. Inventory alone verifies machine state.
@@ -1245,8 +1248,20 @@ Scope {
 
     // -------------------------------------------------------- connections
 
-    // One entry per open connection: "<verb>\n<machine>".
+    // One entry per connection this shell's runners hold: "<verb>\n<machine>".
     property var connections: []
+
+    // Connections an earlier shell opened, as the bridge lists them:
+    // [{unit, verb, machine}]. This shell has no runner for them, so their
+    // end is seen only when the bridge stops listing them.
+    property var adoptedConnections: []
+    // Units this shell's runners started, and those still running. A unit
+    // stays here until the bridge no longer lists it, so a listing taken
+    // just before a runner ended never adopts that runner's own unit.
+    property var startedUnits: []
+    property var liveUnits: []
+    property bool connectionsKnown: false
+    readonly property int connectionPollMs: 5000
 
     function connectionKey(verb, machine) {
         return String(verb) + "\n" + String(machine);
@@ -1255,17 +1270,24 @@ Scope {
     function connectionActive(machine, verb) {
         return machineActions.connections.indexOf(
             machineActions.connectionKey(verb, machine)
-        ) >= 0;
+        ) >= 0
+            || machineActions.adoptedConnections.some(entry =>
+                entry.verb === String(verb) && entry.machine === String(machine));
     }
 
     function openConnection(verb, machine) {
         const key = machineActions.connectionKey(verb, machine);
 
-        // The same transport to the same machine is already open.
-        if (machineActions.connections.indexOf(key) >= 0)
+        // The same transport to the same machine is already open, by this
+        // shell or by an earlier one.
+        if (machineActions.connectionActive(machine, verb))
             return false;
 
-        if (machineActions.connections.length >= machineActions.connectionLimit)
+        if (
+            machineActions.connections.length
+            + machineActions.adoptedConnections.length
+            >= machineActions.connectionLimit
+        )
             return false;
 
         const runner = connectionComponent.createObject(machineActions, {
@@ -1289,6 +1311,116 @@ Scope {
             machineActions.connections.filter(entry => entry !== key);
     }
 
+    readonly property var connectionUnitPattern:
+        /^hyperlab-conn-[a-z0-9_-]+-(console|ssh|looking-glass)-[0-9a-f]{8}\.scope$/
+
+    // A runner's accepted line names the scope its client runs in.
+    function claimUnit(unit) {
+        if (!machineActions.connectionUnitPattern.test(unit))
+            return;
+
+        if (machineActions.startedUnits.indexOf(unit) < 0)
+            machineActions.startedUnits = machineActions.startedUnits.concat([unit]);
+        if (machineActions.liveUnits.indexOf(unit) < 0)
+            machineActions.liveUnits = machineActions.liveUnits.concat([unit]);
+        // A listing read before the accepted line may have adopted it.
+        machineActions.adoptedConnections =
+            machineActions.adoptedConnections.filter(entry => entry.unit !== unit);
+    }
+
+    function releaseUnit(unit) {
+        machineActions.liveUnits =
+            machineActions.liveUnits.filter(entry => entry !== unit);
+    }
+
+    // The bridge's listing of open connection scopes. Anything malformed
+    // leaves what the shell knows unchanged: no closure is ever inferred
+    // from an answer that could not be read.
+    function applyConnections(text) {
+        const parsed = machineActions.parseLine(text);
+
+        if (
+            parsed === null
+            || parsed.phase !== "connections"
+            || !Array.isArray(parsed.connections)
+        )
+            return false;
+
+        const listed = [];
+
+        for (const entry of parsed.connections) {
+            if (
+                entry === null
+                || typeof entry !== "object"
+                || typeof entry.unit !== "string"
+                || !machineActions.connectionUnitPattern.test(entry.unit)
+                || machineActions.connectVerbs.indexOf(entry.verb) < 0
+                || typeof entry.machine !== "string"
+                || entry.machine.length === 0
+                || entry.machine.length > 255
+            )
+                return false;
+
+            listed.push({
+                "unit": entry.unit,
+                "verb": entry.verb,
+                "machine": entry.machine
+            });
+        }
+
+        const units = listed.map(entry => entry.unit);
+
+        machineActions.startedUnits = machineActions.startedUnits.filter(unit =>
+            units.indexOf(unit) >= 0 || machineActions.liveUnits.indexOf(unit) >= 0);
+
+        const previous = machineActions.adoptedConnections;
+        const next = listed.filter(entry =>
+            machineActions.startedUnits.indexOf(entry.unit) < 0);
+
+        machineActions.adoptedConnections = next;
+        machineActions.connectionsKnown = true;
+
+        for (const entry of next) {
+            if (!previous.some(old => old.unit === entry.unit))
+                machineActions.accepted(entry.verb, entry.machine);
+        }
+
+        for (const old of previous) {
+            if (
+                !next.some(entry => entry.unit === old.unit)
+                && machineActions.startedUnits.indexOf(old.unit) < 0
+            )
+                machineActions.settled(old.verb, old.machine, "closed", "Connection closed");
+        }
+
+        return true;
+    }
+
+    // Read once at start, then only while an earlier shell's connection is
+    // open: closing it is the only change this shell cannot see itself.
+    Timer {
+        interval: machineActions.connectionPollMs
+        running:
+            !machineActions.connectionsKnown
+            || machineActions.adoptedConnections.length > 0
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!connectionInventory.running)
+                connectionInventory.running = true;
+        }
+    }
+
+    Process {
+        id: connectionInventory
+
+        command: [machineActions.bridge, "connections"]
+
+        stdout: StdioCollector {
+            onStreamFinished: machineActions.applyConnections(this.text)
+        }
+    }
+
     Component {
         id: connectionComponent
 
@@ -1301,6 +1433,7 @@ Scope {
 
             property string phase: ""
             property string failureDetail: ""
+            property string unit: ""
 
             stdout: SplitParser {
                 onRead: data => {
@@ -1311,6 +1444,10 @@ Scope {
 
                     if (parsed.phase === "accepted") {
                         connectionRunner.phase = "accepted";
+                        if (typeof parsed.unit === "string") {
+                            connectionRunner.unit = parsed.unit;
+                            machineActions.claimUnit(parsed.unit);
+                        }
                         machineActions.accepted(
                             connectionRunner.verb,
                             connectionRunner.machine
@@ -1353,6 +1490,7 @@ Scope {
                     connectionRunner.verb,
                     connectionRunner.machine
                 );
+                machineActions.releaseUnit(connectionRunner.unit);
                 machineActions.settled(
                     connectionRunner.verb,
                     connectionRunner.machine,

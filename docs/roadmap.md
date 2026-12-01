@@ -669,6 +669,14 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [ ] the same installed on Nitro: changed symbol visible after apply
       without a manual shell restart, recovery manager running the new code,
       then Predator replay
+- [x] applications and Machine connections opened from the shell run in
+      their own user scopes, so a refresh neither waits for nor ends them;
+      a restarted shell lists the open connections with their Machine and
+      kind ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md),
+      proposed; `tests/shell_launch_scope_contract.py`, software-verified)
+- [ ] the same on Nitro: a host apply restarts the shell while a Looking
+      Glass window opened from it keeps running and the bar still names
+      its Machine
 - [x] Looking Glass stream health in the host shell: the guest agent's
       answer, the sender and the stream state on the selected Machine's pane,
       and a capture restart (sender and portals, the guest keeps running)

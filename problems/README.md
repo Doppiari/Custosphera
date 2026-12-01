@@ -553,6 +553,11 @@ proof.
 - [`shell-refresh-refused-on-first-incomplete-stop.md`](shell-refresh-refused-on-first-incomplete-stop.md):
   the installed shell refresh failed the host apply on one incomplete
   SIGSTOP sample; it now resumes the shell and retries for ten seconds.
+- [`shell-connections-held-host-applies.md`](shell-connections-held-host-applies.md):
+  Machine connections and applications opened from the shell were in its
+  control group, so every apply that changed shell code waited for them to
+  close; each now runs in a user scope of its own and a restarted shell
+  lists the open connections.
 - [`shell-refresh-refusal-hidden-by-changed-when.md`](shell-refresh-refusal-hidden-by-changed-when.md):
   open Machine connections correctly blocked the shell refresh, but the
   task's `changed_when` turned the refusal into a `from_json` error; it now
