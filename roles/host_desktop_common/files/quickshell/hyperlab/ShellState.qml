@@ -1747,6 +1747,7 @@ Scope {
                     : refusal.length > 0 ? refusal
                     : exitCode !== 0 ? "The machine bridge exited with code " + exitCode
                     : String(raw).trim().length === 0 ? "The machine bridge returned no capability data"
+                    : state.shellOutdated ? state.shellOutdatedNotice
                     : "The machine bridge returned invalid capability data",
                 "observedAt": 0
             };
@@ -1763,6 +1764,43 @@ Scope {
             "observedAt": Date.now()
         };
         return true;
+    }
+
+    // ------------------------------------------------------ shell currency
+    //
+    // An apply that installs newer shell code but cannot replace this shell
+    // (ADR 0061 refuses while a Machine connection opened from the shell is
+    // its child) leaves a record in the user's runtime directory (ADR 0074).
+    // The first reading is the baseline: a record that already existed was
+    // written before this process loaded the installed desktop. A different
+    // reading later means the installed desktop is newer than the code
+    // running here. That cannot change until the shell is replaced, so the
+    // state never clears. An unreadable record (null) counts as different;
+    // an absent one ("") never does.
+
+    readonly property string shellOutdatedNotice:
+        "The shell is older than the installed desktop: close the Machine "
+        + "connections opened from the shell, then reapply"
+
+    property bool shellOutdated: false
+    property bool shellRecordRead: false
+    property var shellRecordBaseline: null
+
+    function shellRecordNewer(baseline, current) {
+        return current !== baseline && current !== "";
+    }
+
+    function applyShellRecord(text) {
+        const current = text === null ? null : String(text);
+
+        if (!state.shellRecordRead) {
+            state.shellRecordRead = true;
+            state.shellRecordBaseline = current;
+            return;
+        }
+
+        if (state.shellRecordNewer(state.shellRecordBaseline, current))
+            state.shellOutdated = true;
     }
 
     // --------------------------------------------------------- diagnostics
@@ -2995,6 +3033,28 @@ Scope {
         }
         onLoadFailed: state.applyFeatures("")
         onLoaded: state.applyFeatures(this.text())
+    }
+
+    // Read like features.json, but polled on the slow cadence instead of
+    // watched: the record may not exist when the shell starts.
+    FileView {
+        id: shellRecordFile
+        path:
+            Quickshell.env("XDG_RUNTIME_DIR")
+            + "/hyperlab-resident-quickshell-outdated.json"
+        printErrors: false
+        onLoaded: state.applyShellRecord(this.text())
+        onLoadFailed: error => {
+            state.applyShellRecord(error === FileViewError.FileNotFound ? "" : null);
+        }
+    }
+
+    Timer {
+        id: shellRecordPoll
+        interval: state.slowPollSeconds * 1000
+        running: true
+        repeat: true
+        onTriggered: shellRecordFile.reload()
     }
 
     Process {

@@ -90,6 +90,28 @@ next `hyperlabctl open manager` loads the installed code; `--reload-theme`
 only changes the existing interpreter's appearance. Unrelated helper
 changes do not retire it. The GTK task does not inspect its children.
 
+A refusal must not leave new code under the old shell
+([ADR 0074](adr/0074-refuse-before-shell-code-changes.md)). Before its first
+package, directory or file task, `host_desktop_common` predicts in check
+mode whether any of its shell-code copies would change: the shell tree,
+`product.yml` and every bridge it installs under `/usr/local/bin`. If one
+would, the refresh script's `quickshell-preflight` runs the same busy test
+and wait as the refresh and fails the apply with the same refusal before
+anything is copied. An unchanged apply does not inspect the shell, check
+mode runs no preflight, and an inactive shell or absent session passes.
+
+The refresh after the copies still refuses a child that appeared later.
+When it refuses the exact resident its checkpoint recorded for an older
+generation, it writes the private record
+`$XDG_RUNTIME_DIR/hyperlab-resident-quickshell-outdated.json` (mode 0600,
+never through a link) before failing; a successful refresh removes it. The
+shell reads that record every 30 seconds. The reading at start is its
+baseline; a different record later means the installed desktop is newer
+than the running code. Diagnostics then says so in its subtitle and an
+Overview row, and the Machine pane's Connect header gives the same advice,
+until the shell is replaced. A process without that checkpoint identity is
+not judged.
+
 These tasks refresh presentation only. Open surfaces, selection and
 unsaved forms are lost; a visible recovery UI closes. They send no
 compositor reload, session logout or Machine lifecycle operation.
@@ -519,6 +541,17 @@ callback cannot replace the result. Cancellation does not promise
 termination of the bridge's CLI descendants. The installed Nitro failure
 observed on 2026-11-02 still needs a readback; these software cases do not
 identify its original cause.
+
+A bridge newer than the running shell may answer verbs the shell does not
+know. Those verb names are skipped: never stored, offered or shown, and the
+known verbs are adopted exactly as without them. A known verb with a
+malformed entry, or an answer for another Machine or another phase, still
+refuses the whole answer. When the shell knows it is older than the
+installed desktop (see [Installed updates and resident
+code](#installed-updates-and-resident-code)), the Connect header says *"The
+shell is older than the installed desktop: close the Machine connections
+opened from the shell, then reapply"* instead of the invalid-data sentence;
+a cause the bridge reported is still shown as it is.
 
 For a VFIO guest the bridge reports the console as its *emulated* display,
 and the pane labels it **Recovery console**: it is real and useful for boot

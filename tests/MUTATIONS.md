@@ -4675,6 +4675,50 @@ failed result. Before the fix, the `deployment`, `ansible`, `state` and
 | V77 | Drop the `[:NAME_LIMIT]` bound | state | `busy child names are not sanitized, bounded and marked unreadable` |
 | V78 | Put bare `{busy}` in the paused refusal | inert | `busy-child fixture refused before its paused cgroup inspection` |
 
+### A refused refresh leaves the shell usable (ADR 0074)
+
+The Nitro apply of `2385e0b` installed new bridges and QML, then refused
+the refresh for an open Looking Glass client; the old shell rejected every
+capability answer with an unknown verb. `host_desktop_common` now predicts
+its shell-code copies in check mode and runs `refresh.py
+quickshell-preflight` before its first change. Unknown verbs are skipped.
+A refused refresh of the known resident leaves an outdated record that the
+shell reports.
+
+Stages of `tests/shell_reload_after_apply_contract.py`, loaded with
+`runpy.run_path()` and a fresh `TemporaryDirectory` each: `preflight` is
+`preflight_contract(load_refresh())`; `outdated` is
+`outdated_record_contract(load_refresh(), directory)`; `deployment` is
+`deployment_contract()`; `preflight-ansible` is
+`preflight_ansible_contract(read_tasks(COMMON), directory)`, real Ansible
+with a real busy child, about 70 seconds. Runtime scenarios of
+`tests/host_quickshell_runtime_contract.py` (`capabilities`,
+`shell-outdated`) run alone through `stage()`, `scenario_source(1920, 1080,
+machines(6), SCENARIO, out="")` and `run(...)`. Copy `tasks/main.yml`,
+`refresh.py` and `ShellState.qml` before each case, restore the saved bytes,
+compare them and rerun the same stage. Each case was red with the stated
+result and green after restoration; none survived. Before the change, the
+`preflight`, `outdated` and `deployment` stages were red with a missing
+`preflight_quickshell`, a missing `Checkpoint.older` and `the role needs
+one shell-code prediction and one busy-shell preflight`.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V79 | `validCapabilityAnswer` returns `null` on an unknown verb name instead of skipping it | capabilities | `an unknown verb rejected the whole answer: …` |
+| V80 | Drop `typeof entry.available !== "boolean"` | capabilities | `a malformed capability answer was adopted: …` |
+| V81 | `applyShellRecord` takes `""` as baseline instead of the first reading | shell-outdated | `the record present at start marked the shell older` |
+| V82 | Do not call `mark_outdated` after a refused replacement | outdated | `known: the outdated record does not follow the checkpoint's knowledge` |
+| V83 | Do not call `clear_outdated` after a successful refresh | outdated | `known: a successful refresh left the outdated record` |
+| V84 | `older` accepts any recorded resident instead of the exact PID and start ticks | outdated | `another process inherited the resident's age` |
+| V85 | `preflight_quickshell` skips `require_idle_cgroup` | preflight | `Expected 'require_idle_cgroup' to be called once. Called 0 times.` |
+| V86 | Remove the machine-action bridge from the prediction loop | deployment; preflight-ansible | `the prediction does not cover exactly the shell-code copies: {"missing": [["privatestack-machine-actions.py", …]]}`; `a refused apply replaced shell code before refusing: bin/privatestack-machine-actions` |
+| V87 | Drop `host_desktop_common_shell_code_plan is changed` from the preflight's `when` | deployment; preflight-ansible | `the preflight must run exactly when shell code would change`; `an unchanged apply inspected the busy shell: …` |
+| V88 | Move the preflight after the last copy task | deployment; preflight-ansible | `a task runs before the busy-shell preflight: Install the reviewed shared Quickshell runtime`; `a refused apply replaced shell code before refusing: bin/privatestack-machine-actions` |
+
+The `preflight-ansible` stage finds both tasks by name only, so V86 to V88
+fail there on their effect (installed hashes changed or a busy shell
+inspected), independently of the order and list checks.
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from

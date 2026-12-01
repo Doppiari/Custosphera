@@ -161,8 +161,10 @@ def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 class Checkpoint:
-    def __init__(self, descriptor: int) -> None:
+    def __init__(self, descriptor: int, outdated: Path | None = None) -> None:
         self.descriptor = descriptor
+        # Where a refused refresh tells the known resident it is older.
+        self.outdated = outdated
         boot = PROC_ROOT / "sys/kernel/random/boot_id"
         require_regular_file(boot)
         self.boot_id = str(uuid.UUID(boot.read_text().strip()))
@@ -195,6 +197,42 @@ class Checkpoint:
                     and state["generation"] == generation
                     and (state["resident"] == identity or identity[1] > state["boundary"]))
 
+    def older(self, generation: str, pid: int) -> bool:
+        # Proven only for the exact resident this checkpoint recorded in this
+        # boot: a boundary alone says nothing about which code a process runs.
+        state = self.state
+        return bool(state and state["boot_id"] == self.boot_id
+                    and state["generation"] != generation
+                    and state["resident"] == [pid, process_ticks(pid)])
+
+    def mark_outdated(self, generation: str, pid: int) -> None:
+        if self.outdated is None:
+            raise RuntimeError("Missing outdated shell record path")
+        raw = json.dumps({"generation": generation, "resident": [pid, process_ticks(pid)]}).encode()
+        descriptor = os.open(self.outdated, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(descriptor)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise RuntimeError("Unsafe outdated shell record")
+            os.ftruncate(descriptor, 0)
+            if os.write(descriptor, raw) != len(raw):
+                raise RuntimeError("Incomplete outdated shell record write")
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+    def clear_outdated(self) -> None:
+        if self.outdated is None:
+            raise RuntimeError("Missing outdated shell record path")
+        try:
+            info = self.outdated.lstat()
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise RuntimeError("Unsafe outdated shell record")
+        self.outdated.unlink()
+
     def record(self, generation: str, boundary: int, pid: int | None = None) -> None:
         state = {"boot_id": self.boot_id, "generation": generation, "boundary": boundary,
                  "resident": [pid, process_ticks(pid)] if pid is not None else None}
@@ -219,7 +257,7 @@ def checkpoint(env: dict[str, str], surface: str) -> Iterator[Checkpoint]:
             raise RuntimeError("Unsafe resident checkpoint")
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
-            saved = Checkpoint(descriptor)
+            saved = Checkpoint(descriptor, path.with_name("hyperlab-resident-" + surface + "-outdated.json"))
         except (ValueError, TypeError) as exc:
             raise RuntimeError("Invalid resident checkpoint") from exc
         yield saved
@@ -506,19 +544,39 @@ def replace_shell(env: dict[str, str], properties: dict[str, str]) -> int:
         time.sleep(0.1)
 
 
+def preflight_quickshell(env: dict[str, str]) -> dict[str, bool | str]:
+    # Runs before an apply replaces shell code or bridges: the same busy test,
+    # wait and refusal as the refresh, while nothing has been installed yet.
+    properties = shell_properties(env)
+    if not active_shell(properties):
+        return {"changed": False, "status": "shell-inactive"}
+    require_idle_cgroup(properties)
+    return {"changed": False, "status": "shell-idle"}
+
+
 def refresh_quickshell(env: dict[str, str]) -> dict[str, bool | str]:
     with checkpoint(env, "quickshell") as saved:
         properties = shell_properties(env)
         if not active_shell(properties):
             return {"changed": False, "status": "shell-inactive"}
         generation = source_generation("quickshell")
-        if saved.current(generation, int(properties["MainPID"])) and properties["NeedDaemonReload"] == "no":
+        pid = int(properties["MainPID"])
+        if saved.current(generation, pid) and properties["NeedDaemonReload"] == "no":
             return {"changed": False, "status": "shell-current"}
         boundary = boot_ticks()
-        new_pid = replace_shell(env, properties)
+        older = saved.older(generation, pid)
+        try:
+            new_pid = replace_shell(env, properties)
+        except RuntimeError:
+            # The refusal stays fatal. A resident known to run older code is
+            # told so; an unknown one is not judged.
+            if older:
+                saved.mark_outdated(generation, pid)
+            raise
         if source_generation("quickshell") != generation:
             raise RuntimeError("Installed shell changed during refresh; reapply")
         saved.record(generation, boundary, new_pid)
+        saved.clear_outdated()
         return {"changed": True, "status": "shell-refreshed"}
 
 
@@ -594,13 +652,15 @@ def refresh_control_center(env: dict[str, str]) -> dict[str, bool | str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("surface", choices=("quickshell", "control-center"))
+    parser.add_argument("surface", choices=("quickshell", "quickshell-preflight", "control-center"))
     args = parser.parse_args()
     env = session_environment()
     result: dict[str, bool | str] = {"changed": False, "status": "no-desktop-session"}
     if env is not None:
         if args.surface == "quickshell":
             result = refresh_quickshell(env)
+        elif args.surface == "quickshell-preflight":
+            result = preflight_quickshell(env)
         else:
             result = refresh_control_center(env)
     print(json.dumps(result))

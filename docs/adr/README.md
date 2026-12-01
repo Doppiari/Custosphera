@@ -251,6 +251,10 @@ entered the pipeline.
 73. [`0073-existing-machine-verification.md`](0073-existing-machine-verification.md)
     — proposed: verify the current provisioning of an existing Machine.
 
+74. [`0074-refuse-before-shell-code-changes.md`](0074-refuse-before-shell-code-changes.md)
+    — proposed: refuse a busy shell before its code changes, skip unknown
+    capability verbs and say when the shell is older than the installed desktop.
+
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
 not current implementation documentation.
@@ -837,3 +841,18 @@ remain.
   - Source: [`machine.py`](../../tools/hyperlabctl/hyperlabctl/commands/machine.py),
     [`host_machine_provision_contract.py`](../../tests/host_machine_provision_contract.py)
   - Prerequisites: verify an existing workstation and server on Nitro.
+
+- [ADR 0074](0074-refuse-before-shell-code-changes.md)
+  - Decision: proposed.
+  - Built: built — the busy-shell preflight before the first copy, unknown
+    capability verbs skipped, and the older-shell notice.
+  - Activation: default — every `host_desktop_common` apply that would
+    change shell code runs the preflight; the notice shows only after a
+    refused refresh of a known resident.
+  - Source: [`main.yml`](../../roles/host_desktop_common/tasks/main.yml),
+    [`refresh.py`](../../roles/host_desktop_common/handlers/refresh.py),
+    [`ShellState.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml),
+    [`shell_reload_after_apply_contract.py`](../../tests/shell_reload_after_apply_contract.py)
+  - Prerequisites: on Nitro, a changing apply with a Looking Glass window
+    opened from the shell refuses before copying and every Machine action
+    stays usable.

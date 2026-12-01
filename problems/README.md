@@ -544,6 +544,10 @@ proof.
   open Machine connections correctly blocked the shell refresh, but the
   task's `changed_when` turned the refusal into a `from_json` error; it now
   fails on the exit status and names each busy child.
+- [`shell-refused-after-new-bridges.md`](shell-refused-after-new-bridges.md):
+  a refusal after the copies left new bridges under an old shell, which
+  rejected every capability answer with an unknown verb; the role now
+  refuses before copying, unknown verbs are skipped and an older shell says so.
 
 - [`sfere-orbit-clearance.md`](sfere-orbit-clearance.md):
   tangential spacing left adjacent tilted orbits too close in a small window;

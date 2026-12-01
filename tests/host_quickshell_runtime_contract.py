@@ -1824,6 +1824,83 @@ CAPABILITY_CAUSE = SELECTION + """
                   "the Connect header replaced a known refusal with a generic message");
 """
 
+# A refresh the apply could not perform leaves a record behind. The record a
+# shell finds when it starts is its baseline: that shell already loaded the
+# installed desktop. A record written later means the installed desktop is
+# newer than the running shell, and the shell says so in words.
+SHELL_OUTDATED_NOTICE = ("The shell is older than the installed desktop: close the "
+                         "Machine connections opened from the shell, then reapply")
+
+SHELL_OUTDATED = SELECTION + """
+            const notice = @@NOTICE@@;
+            check(sharedState.shellOutdatedNotice === notice,
+                  "the outdated-shell notice changed its words");
+            for (const [baseline, current, newer] of [
+                    ["", "", false], ["one", "one", false], ["one", "", false],
+                    ["", "one", true], ["one", "two", true], [null, null, false],
+                    ["", null, true], ["one", null, true], [null, "one", true]]) {
+                check(sharedState.shellRecordNewer(baseline, current) === newer,
+                      "record " + JSON.stringify([baseline, current])
+                      + " judged " + !newer);
+            }
+
+            const header = window.find(workspaceSurface, "machine-connect-header");
+            check(header !== null && header.visible,
+                  "the Connect header is not shown for the selection");
+            check(!sharedState.shellOutdated, "a shell with no reading is older");
+            sharedState.applyShellRecord('{"generation":"one"}');
+            sharedState.applyShellRecord('{"generation":"one"}');
+            sharedState.applyShellRecord("");
+            check(!sharedState.shellOutdated,
+                  "the record present at start marked the shell older");
+            sharedState.beginCapabilityRequest(95, "fixture-001", 1);
+            sharedState.applyCapabilityAnswer(95, "fixture-001", "not json", 0, "");
+            check(header !== null
+                  && header.description.indexOf("invalid capability data") >= 0
+                  && header.description.indexOf(notice) < 0,
+                  "a current shell blamed its age: " + (header && header.description));
+
+            sharedState.applyShellRecord('{"generation":"two"}');
+            check(sharedState.shellOutdated, "a later record did not mark the shell older");
+            check(header !== null && header.description.indexOf(notice) >= 0
+                  && header.description.indexOf("invalid capability data") < 0,
+                  "the Machine pane did not say the shell is older: "
+                  + (header && header.description));
+            sharedState.beginCapabilityRequest(96, "fixture-001", 1);
+            sharedState.applyCapabilityAnswer(96, "fixture-001", "not json", 0, "");
+            check(sharedState.capabilityFor("fixture-001", "shutdown").reason === notice,
+                  "an older shell called a newer answer invalid data");
+            sharedState.beginCapabilityRequest(97, "fixture-001", 1);
+            sharedState.applyCapabilityAnswer(97, "fixture-001", JSON.stringify({
+                phase: "refused", reason: "fixture inventory refused"
+            }), 2, "");
+            check(sharedState.capabilityFor("fixture-001", "shutdown").reason
+                  === "fixture inventory refused",
+                  "the notice replaced a cause the bridge reported");
+            sharedState.applyShellRecord("");
+            check(sharedState.shellOutdated, "the older shell forgot that it is older");
+
+            sharedSurfaces.openWorkspacePage("diagnostics", "overview");
+            const frame = window.find(workspaceSurface, "diagnostics-frame");
+            check(frame !== null && frame.subtitle === notice,
+                  "Diagnostics did not say the shell is older: " + (frame && frame.subtitle));
+            const row = window.find(workspaceSurface, "diagnostics-shell-outdated");
+            check(row !== null && row.visible && row.hint === notice,
+                  "the Diagnostics overview has no outdated-shell row");
+""".replace("@@NOTICE@@", json.dumps(SHELL_OUTDATED_NOTICE))
+
+# A current shell shows neither notice.
+SHELL_CURRENT = SELECTION + """
+            sharedState.applyShellRecord("");
+            sharedSurfaces.openWorkspacePage("diagnostics", "overview");
+            const row = window.find(workspaceSurface, "diagnostics-shell-outdated");
+            check(row !== null && !row.visible,
+                  "a current shell shows the outdated-shell row");
+            const frame = window.find(workspaceSurface, "diagnostics-frame");
+            check(frame !== null && frame.subtitle.indexOf("older") < 0,
+                  "a current shell says it is older");
+"""
+
 CONFIRMATION = """
             sharedSurfaces.openWorkspace("machines");
             sharedSurfaces.selectMachine("fixture-001", 1);
@@ -4125,6 +4202,8 @@ def main() -> int:
             ("transients", 1920, 1080, populated, TRANSIENTS),
             ("truth", 1920, 1080, populated, TRUTH),
             ("capabilities", 1920, 1080, populated, CAPABILITIES),
+            ("shell-outdated", 1920, 1080, populated, SHELL_OUTDATED),
+            ("shell-current", 1920, 1080, populated, SHELL_CURRENT),
             ("trust-provider-path", 1920, 1080, populated,
              TRUST_PROVIDER_PATH.replace(
                  "@@TRUST_PAYLOADS@@",
