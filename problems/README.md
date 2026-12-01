@@ -5,7 +5,7 @@ symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
 - [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
-  the release asset server answered a CI download with status 618, which
+  a CI release download was answered with status 618, which
   `curl --retry` does not count as transient, and the toolchain step stopped;
   the downloads now retry any failed answer and stay pinned by SHA-256.
 - [`unattached-transport-colour.md`](unattached-transport-colour.md):

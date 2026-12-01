@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """CI downloads survive one failed answer and use only pinned bytes.
 
-The toolchain step downloads release archives with curl. On 2026-12-01 the
-release asset server answered one request with status 618, which curl's
-`--retry` does not count as transient, and CI stopped
+The toolchain step downloads release archives with curl. On 2026-12-01 one
+release download was answered with status 618, which curl's `--retry` does
+not count as transient, and CI stopped
 (problems/ci-download-gave-up-on-an-unlisted-status.md).
 
 This contract parses .github/workflows/ci.yml and holds every curl command
@@ -44,7 +44,7 @@ from ci_verify_parity_contract import UniqueKeyLoader
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = Path(".github/workflows/ci.yml")
 
-# The status the release asset server sent on 2026-12-01.
+# The status one release download was answered with on 2026-12-01.
 UNLISTED_STATUS = 618
 CURL_HTTP_ERROR = 22
 RUNNER_TEMP = "${RUNNER_TEMP}/"
