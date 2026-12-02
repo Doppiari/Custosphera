@@ -178,6 +178,86 @@
       - host_desktop_common_nitro_view_enabled is boolean
     fail_msg: The native Nitro feature flag must be a boolean.
 
+# ADR 0074: a running shell with busy children cannot be replaced (ADR
+# 0061), so its code must not change under it either. Predict, writing
+# nothing, whether this apply replaces any shell source or bridge, and
+# refuse before the first change with the refresh's own busy test and
+# words. The list equals every shell-code copy below plus the status
+# bridge the Sway role installs later (contract-checked). Most bridge
+# copies are untagged, so no tag selection may skip these two tasks.
+- name: Predict whether this apply changes the running shell's code
+  tags: [always, hyperlab_provenance]
+  check_mode: true
+  # The copies below show their own differences under --diff.
+  diff: false
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+    directory_mode: "{{ item.directory_mode | default(omit) }}"
+  register: host_desktop_common_shell_code_plan
+  loop:
+    - src: "{{ playbook_dir }}/../tools/product.yml"
+      dest: "{{ host_desktop_common_shell_stage.config_root }}/product.yml"
+      mode: "0644"
+    - src: quickshell/hyperlab/
+      dest: "{{ host_desktop_common_shell_stage.config_root }}/"
+      mode: "0644"
+      directory_mode: "0755"
+    - src: privatestack-compositor-adapter.sh
+      dest: /usr/local/bin/privatestack-compositor-adapter
+      mode: "0755"
+    - src: privatestack-surface-provenance.sh
+      dest: /usr/local/bin/privatestack-surface-provenance
+      mode: "0755"
+    - src: privatestack-focus-accent.sh
+      dest: /usr/local/bin/privatestack-focus-accent
+      mode: "0755"
+    - src: privatestack-lock.sh
+      dest: /usr/local/bin/privatestack-lock
+      mode: "0755"
+    - src: privatestack-opacity-toggle.sh
+      dest: /usr/local/bin/privatestack-opacity-toggle
+      mode: "0755"
+    - src: privatestack-telemetry.py
+      dest: /usr/local/bin/privatestack-telemetry
+      mode: "0755"
+    - src: privatestack-shell-actions.py
+      dest: /usr/local/bin/privatestack-shell-actions
+      mode: "0755"
+    - src: privatestack-machine-actions.py
+      dest: /usr/local/bin/privatestack-machine-actions
+      mode: "0755"
+    - src: privatestack-operation.py
+      dest: /usr/local/bin/privatestack-operation
+      mode: "0755"
+    - src: privatestack-machine-provision.py
+      dest: /usr/local/bin/privatestack-machine-provision
+      mode: "0755"
+    - src: privatestack-session-lifecycle.sh
+      dest: /usr/local/bin/privatestack-session-lifecycle
+      mode: "0755"
+    - src: "{{ role_path }}/../host_desktop_sway/files/privatestack-hyperlab.sh"
+      dest: /usr/local/bin/privatestack-hyperlab
+      mode: "0755"
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Refuse a shell code change while the shell has busy children
+  tags: [always, hyperlab_provenance]
+  become: true
+  become_user: "{{ admin_user }}"
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/handlers/refresh.py quickshell-preflight"
+    executable: /usr/bin/python
+  # A refusal fails on its exit status; an answer never changes anything.
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - host_desktop_common_shell_code_plan is changed
+
 - name: Install the reviewed shared Quickshell runtime
   community.general.pacman:
     name: "{{ host_desktop_common_shell_stage.package }}"

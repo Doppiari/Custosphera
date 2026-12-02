@@ -526,6 +526,8 @@ exit 0
                 "title": "guest controlled title",
                 "window_id": "42",
                 "fullscreen": False,
+                # Sway did not name the window's shell: X11 until it does.
+                "xwayland": True,
             },
             "Sway PID-bearing snapshot changed",
         )
@@ -555,6 +557,8 @@ exit 0
                 "title": "guest controlled title",
                 "window_id": "0xabc",
                 "fullscreen": False,
+                # Hyprland did not say xwayland false: X11 until it does.
+                "xwayland": True,
             },
             "Hyprland PID-bearing snapshot changed",
         )
@@ -657,6 +661,68 @@ def verify_snapshots_reach_resolver() -> None:
                         f"{backend} snapshot {raw} gained trust: {answer}")
 
 
+def verify_x11_flag() -> None:
+    """The snapshot says X11 unless the compositor itself says otherwise.
+
+    An X11 client declares its own PID (_NET_WM_PID), so the resolver
+    refuses any PID that comes with an X11 surface; only Hyprland's
+    `"xwayland": false` or Sway's `"shell": "xdg_shell"` clears the flag.
+    """
+    def sway(node: dict | None) -> dict:
+        nodes = [dict(node, focused=True)] if node is not None else []
+        return {"focused": False, "nodes": [{"focused": False, "id": 3, "nodes": nodes}]}
+
+    window = {"id": 9, "pid": 4100, "app_id": "foot", "name": "HOST"}
+    client = {"address": "0x9", "pid": 4100, "class": "foot", "title": "HOST"}
+    cases = (
+        ("hyprland", dict(client, xwayland=False), False),
+        ("hyprland", dict(client, xwayland=True), True),
+        ("hyprland", client, True),
+        ("hyprland", dict(client, xwayland=0), True),
+        ("hyprland", dict(client, xwayland="false"), True),
+        ("hyprland", {}, False),
+        ("sway", sway(dict(window, shell="xdg_shell")), False),
+        ("sway", sway(dict(window, shell="xwayland")), True),
+        ("sway", sway(window), True),
+        ("sway", sway(dict(window, shell="XDG_SHELL")), True),
+        ("sway", sway(None), False),
+    )
+
+    spec = importlib.util.spec_from_file_location(
+        "x11_flag_resolver", ROOT / "tools/surface_provenance.py")
+    require(spec is not None and spec.loader is not None, "resolver cannot be loaded")
+    resolver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resolver)
+
+    with tempfile.TemporaryDirectory(prefix="hyperlab-x11-flag-") as temp_name:
+        temp = Path(temp_name)
+        (temp / "repo/vm-specs").mkdir(parents=True)
+        bin_dir = temp / "bin"
+        bin_dir.mkdir()
+        snapshot = temp / "snapshot.json"
+        write_fake_command(bin_dir / "swaymsg", f'cat "{snapshot}"\n')
+        write_fake_command(bin_dir / "hyprctl", f'cat "{snapshot}"\n')
+
+        for backend, node, expected in cases:
+            snapshot.write_text(json.dumps(node) + "\n", encoding="utf-8")
+            completed = run_adapter(backend=backend, operation="focused-window-json",
+                                    bin_dir=bin_dir)
+            require(completed.returncode == 0,
+                    f"{backend} focused-window-json failed: {completed.stderr}")
+            surface = json.loads(completed.stdout)
+            require(surface.get("xwayland") is expected,
+                    f"{backend} snapshot {node} reported xwayland "
+                    f"{surface.get('xwayland')!r}, not {expected}")
+            surface.pop("fullscreen")
+            answer = resolver.resolve(repo=temp / "repo", surface=surface,
+                                      registry={"version": 1, "entries": []},
+                                      proc_root=temp / "proc")
+            if expected and surface["pid"] is not None:
+                require(answer.get("transport_refusal") == "x11-pid-unverifiable"
+                        and answer["trust"] is None,
+                        f"{backend}: an X11 snapshot reached detection: {answer}")
+
+
 def main() -> int:
     require(
         OPEN.is_file(),
@@ -672,6 +738,7 @@ def main() -> int:
     verify_registry()
     verify_compositor_snapshot()
     verify_snapshots_reach_resolver()
+    verify_x11_flag()
 
     print(
         "HyperLab launcher/compositor provenance binding contract: OK"

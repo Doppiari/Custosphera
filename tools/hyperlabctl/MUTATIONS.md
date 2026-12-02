@@ -46,7 +46,24 @@ green with the reason, not quietly dropped.
 | 38 | `commands/net.py` | a definition that names another network is accepted | red, after a test was added | `lab_gateway_unknown` expected None, got '10.10.3.1' |
 | 39 | `commands/net.py` | the gateway is copied from `group_vars` instead of `net-dumpxml` | red, after a test was added | `lab_gateway` expected '10.10.4.1', got None |
 | 40 | `commands/net.py` | an unparseable definition reads as declaring no gateway or DHCP | red, after a test was added | `services_gateway_unknown` expected None, got False |
+| 41 | `commands/watch.py` | the event is dropped from the payload (`events` always `[]`) | red, after a test was added | `summary_reboot_event`, `trust_reboot_event`, `ram_reboot_event`, `gpu_reboot_event` (the first four failures shown) |
+| 42 | `commands/watch.py` | a heartbeat timeout is reported as an event | red, after a test was added | `summary_heartbeat_wake` expected 'heartbeat', got 'event' |
+| 43 | `providers/gpu.py` | `lent` names the inventory's GPU holder instead of the event's domain | red, after a test was added | `no_lent_for_a_non_holder` |
+| 44 | `providers/gpu.py` | a missing refusal record reads as a recorded refusal | red, after a test was added | `refused_none` |
+| 45 | `providers/gpu.py` | `lent` is inferred when two GPU reads name different holders | red, after a test was added | `no_fact_inferred` |
+| 46 | `events.py` | the first `': ` ends a lifecycle domain name instead of the last | red, after a test was added | `quoted_name_is_data` |
+| 47 | `events.py` | the `events received: N` trailer is parsed as an event | red, after a test was added | `summary_reboot_event` (an extra unknown event) |
+| 48 | `providers/gpu.py` | the refusal record is opened without `O_NOFOLLOW` | red, after a test was added | `redirected_record_unknown` expected 'unknown', got 'recorded' |
 
+
+## What woke `watch`
+
+Mutations 41-48 pin `tests/test_watch_events.py`: the libvirt event that woke
+the stream, never a difference between two reads, and the qemu hook's
+refusal record read fail-closed. Each was applied from a saved copy, the
+suite run with `PYTHONDONTWRITEBYTECODE=1`, the copy restored and the suite
+run green again. See
+[the problem note](../../problems/watch-event-read-as-heartbeat.md).
 
 ## Cockpit/M3 integration mutations
 

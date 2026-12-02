@@ -23,6 +23,7 @@ import tempfile
 from unittest.mock import patch
 
 from c10_machine_cli_product_inventory_contract import run_cli, runtime_domain
+import host_desktop_common_contract as common
 import host_quickshell_runtime_contract as runtime
 import sfere_view_contract as seal
 from host_quickshell_qml_wiring_contract import blocks, components, resolve, strip_noise
@@ -95,12 +96,17 @@ def source_contract() -> None:
 SETUP = r'''
             sharedTokens.reducedMotion = true;
             const networks = @@NETWORKS@@;
-            sharedState.applyFeatures('{"networks_view_enabled":true}');
+            // The document the role renders from the shipped defaults.
+            sharedState.applyFeatures(@@FEATURES@@);
+            check(sharedState.networksViewEnabled && !sharedState.nitroViewEnabled,
+                  "the shipped feature document does not show the declared networks alone");
+            // Without the read nothing below can hold: report this, not a later error.
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
             sharedState.applyOutsideDomainsPayload(JSON.stringify({
                 machines_available: true, machines: sharedState.machines.concat([@@EXTERNAL@@]) }));
             sharedSurfaces.openWorkspace("machines");
             check(sharedState.networkFixtureLaunches.length === 1, "Machines must issue one network read");
-            check(sharedState.networksInFlight, "Machines did not request the opt-in network inventory");
+            check(sharedState.networksInFlight, "Machines did not request the network inventory");
             sharedState.networkFixtureComplete(JSON.stringify(networks), 0);
             const stage = find(workspaceSurface, "machine-stage");
             function nodes(root, predicate) {
@@ -844,7 +850,8 @@ def native(output: Path | None) -> None:
     root = (runtime.QML / "shell.qml").read_text()
     binding = re.search(r"(networksMachinesVisible:.*?networksMapVisible:.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing Machines network visibility binding")
-    setup = SETUP.replace("@@NETWORKS@@", json.dumps(seal.network_rows()))
+    setup = (SETUP.replace("@@NETWORKS@@", json.dumps(seal.network_rows()))
+             .replace("@@FEATURES@@", json.dumps(common.shipped_features())))
 
     def scenario(width: int, height: int, rows: list[dict], body: str, destination: str,
                  owner: str = "dev-desk") -> None:

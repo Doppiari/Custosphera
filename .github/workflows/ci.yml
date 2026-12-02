@@ -40,7 +40,9 @@ jobs:
           # The shell names Adwaita Sans and JetBrainsMono Nerd Font (Tokens.qml),
           # and rendered geometry depends on their advances. Install the same
           # families the host has; the Nerd Font is not packaged for Ubuntu.
-          curl --fail --location --retry 3 \
+          # Downloads retry any failed answer, not only the statuses curl calls
+          # transient; the SHA-256 pin decides which bytes are used.
+          curl --fail --location --retry 5 --retry-all-errors \
             https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz \
             --output "${RUNNER_TEMP}/JetBrainsMono.tar.xz"
           echo "04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf  ${RUNNER_TEMP}/JetBrainsMono.tar.xz" | sha256sum --check
@@ -52,7 +54,7 @@ jobs:
           test "$(fc-match --format '%{family[0]}' 'JetBrainsMono Nerd Font')" = 'JetBrainsMono Nerd Font'
           # Ubuntu 26.04 has no Quickshell package. Build the process runtime
           # against this runner's Qt private ABI, without desktop services.
-          curl --fail --location --retry 3 \
+          curl --fail --location --retry 5 --retry-all-errors \
             https://github.com/quickshell-mirror/quickshell/archive/refs/tags/v0.3.2.tar.gz \
             --output "${RUNNER_TEMP}/quickshell.tar.gz"
           echo "946a27e2a276917a03c1079e5c60971af84ece73088c3661dee455d92eb420f7  ${RUNNER_TEMP}/quickshell.tar.gz" | sha256sum --check

@@ -60,10 +60,15 @@ may remain. The provenance observer is recognized in both its bridge form
 and its exact post-exec resolver form, validated against the checkout
 pointer. Workspace and focus watches are included.
 
-Any other child is busy. That includes an operation bridge, an application
-started from the launcher and every Machine connection opened from the
-shell: the console, SSH and Looking Glass clients are the shell's own
-children. If a busy child remains after the live wait, the task refuses
+Any other child is busy. That includes an operation bridge in flight and a
+connection still being checked by the Machine bridge. Applications started
+from the launcher and the console, SSH and Looking Glass clients are not
+children of the shell's control group: each runs in a user scope of its own
+(`hyperlab-app-*.scope`, `hyperlab-conn-*.scope`), so the refresh neither
+waits for them nor ends them, and the restarted shell lists the open
+connections again ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)).
+A connection a shell started before that decision is still its child and
+still refused. If a busy child remains after the live wait, the task refuses
 without pausing. If one appears only after the pause, the task refuses and
 resumes immediately without waiting or killing those children. The refusal
 names each busy child by PID and kernel command name (for example
@@ -89,6 +94,34 @@ wait for the bus name to leave. An absent application is not launched. The
 next `hyperlabctl open manager` loads the installed code; `--reload-theme`
 only changes the existing interpreter's appearance. Unrelated helper
 changes do not retire it. The GTK task does not inspect its children.
+
+A refusal must not leave new code under the old shell
+([ADR 0074](adr/0074-refuse-before-shell-code-changes.md)). Before its first
+package, directory or file task, `host_desktop_common` predicts in check
+mode whether any of its shell-code copies would change: the shell tree,
+`product.yml`, every bridge it installs under `/usr/local/bin` and the
+status bridge `privatestack-hyperlab` that `host_desktop_sway` installs
+later. If one would, the refresh script's `quickshell-preflight` runs the
+same busy test and wait as the refresh and fails the apply with the same
+refusal before anything is copied. An unchanged apply does not inspect the
+shell, check mode runs no preflight, and an inactive shell or absent
+session passes. Both tasks are tagged `always`, so no tag selection skips
+them while untagged bridge copies run.
+
+The refresh after the copies still refuses a child that appeared later.
+When it refuses the exact resident its checkpoint recorded for an older
+generation, it writes the private record
+`$XDG_RUNTIME_DIR/hyperlab-resident-quickshell-outdated.json` (mode 0600,
+never through a link) before failing; a successful refresh removes it. The
+shell reads that record every 30 seconds. The reading at start is its
+baseline; a different record later means the installed desktop is newer
+than the running code. Diagnostics then says so in its subtitle and an
+Overview row, and the Machine pane's Connect header gives the same advice,
+until the shell is replaced. A process without that checkpoint identity is
+not judged: after a login or a reboot a refused refresh leaves no record.
+An apply that fails after its copies for another reason, before any
+refresh ran, leaves none either. In those cases the shell says nothing
+about its age and the Machine pane shows the bridge's own failure text.
 
 These tasks refresh presentation only. Open surfaces, selection and
 unsaved forms are lost; a visible recovery UI closes. They send no
@@ -248,12 +281,12 @@ The view is the seal ([ADR 0069](adr/0069-sfere-seal.md)). An engraved seal
 lies on the floor in perspective: rings, ticks, a faint chord between every
 pair of network places, a pool of light under each network (stronger under
 a lit one) and each network's name, subnet and mode along the outer ring.
-The host stands above its centre: geometry B drawn by `IsolationGlyph`
-itself, its core a silver glass `NetworkSphere` (character 0), and on its
-ring one port per network of `hyperlabctl --json net list`, no more and no
-fewer. Each blade is engraved with words true of every host; the shell has
-no source for the host's name yet
-([`../problems/sfere-seal-host-name-has-no-source.md`](../problems/sfere-seal-host-name-has-no-source.md)).
+The host stands above its centre: the containment ring of geometry B, drawn
+by `IsolationGlyph` without its blades, its core a glass `NetworkSphere`
+(character 0) lit in a luminous grey lifted from the host's provenance grey,
+over a glow of the same grey that follows the host's light, and on its ring
+one port per network of `hyperlabctl --json net list`, no more and no fewer.
+No arcs and no engraved words surround the host (operator, 2026-11-30).
 
 Every listed network is a `NetworkSphere` floating over its place, in its
 `dom_<name>` colour and character: clean calm, dev swirling, services
@@ -408,8 +441,8 @@ guest-initiated access to the host requires a rule. The current shell
 sources supply no host name, so the line reads **Host name unknown**.
 [Allowed network flows](network-flows.md)
 
-With the Networks opt-in enabled, the band shows one card per declared
-network in palette order, with its subnet, live gateway and DHCP range,
+With the Networks view enabled (the default), the band shows one card per
+declared network in palette order, with its subnet, live gateway and DHCP range,
 forwarding mode, configured GPU level and outbound policy. Lab can serve
 DHCP at its gateway while having **No route out**. Known NAT networks read
 **Internet via NAT** when the reported mode agrees with the flow matrix.
@@ -523,6 +556,17 @@ termination of the bridge's CLI descendants. The installed Nitro failure
 observed on 2026-11-02 still needs a readback; these software cases do not
 identify its original cause.
 
+A bridge newer than the running shell may answer verbs the shell does not
+know. Those verb names are skipped: never stored, offered or shown, and the
+known verbs are adopted exactly as without them. A known verb with a
+malformed entry, or an answer for another Machine or another phase, still
+refuses the whole answer. When the shell knows it is older than the
+installed desktop (see [Installed updates and resident
+code](#installed-updates-and-resident-code)), the Connect header says *"The
+shell is older than the installed desktop: close the Machine connections
+opened from the shell, then reapply"* instead of the invalid-data sentence;
+a cause the bridge reported is still shown as it is.
+
 For a VFIO guest the bridge reports the console as its *emulated* display,
 and the pane labels it **Recovery console**: it is real and useful for boot
 and login, but the guest desktop is on its passed-through GPU — Looking Glass
@@ -543,6 +587,18 @@ is current. Console, SSH and Looking Glass each run in their own runner for
 the life of the connection, so an open guest display never blocks power
 operations or a connection to another machine; a connection that ends is
 recorded as *closed*, not *completed*.
+
+Each connection's client runs in its own user scope,
+`hyperlab-conn-<Machine>-<verb>-<token>.scope`, and writes its output to
+`~/.local/state/hyperlab/<kind>-client-<Machine>.log` rather than to the
+shell ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)). A
+restarted shell asks the bridge (`privatestack-machine-actions connections`)
+which scopes are open and reads the Machine and the verb from each unit
+name: the pane shows them connected, refuses a second one and records each
+as *closed* when it ends. Only the refresh, which ends the shell with
+`SIGKILL`, is covered: a graceful stop or restart of the shell by hand
+(`systemctl --user restart hyperlab-quickshell.service`) may still end the
+clients its runners started.
 
 For a running Linux Looking Glass guest the bridge also offers **Restart
 capture**, and the pane adds a **Stream** section
@@ -695,15 +751,17 @@ on a captured target. They stay on `SUPER + F` / `SUPER + O` until a
 target-bound operation is reviewed, and the shell's action allowlist does not
 contain them.
 
-### Declared networks (opt-in)
+### Declared networks (on by default)
 
 `host_desktop_common_networks_view_enabled` is a standalone boolean, default
-`false`. The common desktop role rejects any other type before installing
+`true`: a fresh install shows the declared networks, and `false` turns the
+view off. The common desktop role rejects any other type before installing
 anything and generates `/etc/xdg/quickshell/hyperlab/features.json`, owned by
-root:root with mode 0644, beneath the existing root-owned config directory:
+root:root with mode 0644, beneath the existing root-owned config directory.
+With the shipped defaults it reads:
 
 ```json
-{"networks_view_enabled": false, "nitro_view_enabled": false}
+{"networks_view_enabled": true, "nitro_view_enabled": false}
 ```
 
 This small document contains only the two view booleans, each at most once;
@@ -734,7 +792,7 @@ physical acceptance.
 `privatestack-hyperlab network-inventory`, whose fixed command is exactly
 `hyperlabctl --json net list`. It reads on opening and on the existing
 30-second slow cadence while the enabled Networks page, Sfere workspace or Machines workspace is
-open. All three share the same reader and opt-in. Only one
+open. All three share the same reader and switch. Only one
 bridge process may be in flight. Opening or reopening shows **Reading declared
 networks** until the first reply or completion deadline, regardless of shell
 uptime. A 15-second completion deadline marks an unanswered or failed start
@@ -757,20 +815,27 @@ scrolls the focused card into view on a small window.
 
 Deploy the accepted candidate through the host deployment first, including
 the Sway-owned shared status bridge. Applying only `host-desktop-common.yml`
-updates the feature document and QML but does not install that bridge. Then
-explicit opt-in and restoration use the common role without changing the
-shell's activation policy:
+updates the feature document and QML but does not install that bridge. The
+default needs no extra variable:
 
 ```bash
-ansible-playbook -K playbooks/host-desktop-common.yml --extra-vars '{"host_desktop_common_networks_view_enabled": true}'
-# Repeat the same command: changed=0 is required on the second pass.
 cat /etc/xdg/quickshell/hyperlab/features.json
 privatestack-hyperlab network-inventory
 hyperlabctl --json net list
 qs -c hyperlab ipc call workspace controls
 # Select Networks, compare the observations, use Tab and a small window.
+```
+
+Turning the view off and back on uses the common role without changing the
+shell's activation policy:
+
+```bash
 ansible-playbook -K playbooks/host-desktop-common.yml --extra-vars '{"host_desktop_common_networks_view_enabled": false}'
-# Repeat: changed=0; the Networks tab must disappear, including while open.
+# Repeat the same command: changed=0 is required on the second pass.
+# The Networks tab must disappear, including while open, and the seal says
+# the network inventory is off.
+ansible-playbook -K playbooks/host-desktop-common.yml
+# Repeat: changed=0; the shipped default shows the declared networks again.
 ```
 
 Software checks are discovered normally in
@@ -786,7 +851,11 @@ malformed and duplicate rows, opening after long shell uptime, failed starts,
 deadlines, late replies, bridge cancellation on hiding or disabling,
 disabling/reopening, keyboard focus and a small viewport. They do not prove
 installed Quickshell process ordering, compositor focus or network isolation.
-Nested default/opt-in convergence and physical acceptance on Nitro, then
+`tests/host_desktop_common_contract.py` also renders the shipped defaults with
+no extra variable and holds this section's JSON example and commands to that
+render; `tests/sfere_view_contract.py` and `tests/machine_showcase_contract.py`
+open the seal and the Machines band from the rendered document.
+Nested default/off convergence and physical acceptance on Nitro, then
 Predator with the same frozen commits, remain required.
 
 ### Nitro hardware readbacks (opt-in)
@@ -1043,9 +1112,9 @@ window title never leaves the adapter.
   domain and answer for the focused PID; a reason outside the resolver's
   vocabulary invalidates the answer.
 - Only the empty snapshot (no PID, app id or window id: nothing has focus)
-  is `HOST`. Every actual window without a verified registration is an
-  unverified window (`unregistered-window`, or `window-without-pid` when the
-  compositor gives no PID): no identity, no wallpaper or trust keyboard
+  is `HOST`. A window with neither a verified registration nor a proven
+  active transport is an unverified window (`unregistered-window`, or
+  `window-without-pid` when the compositor gives no PID): no identity, no wallpaper or trust keyboard
   colour (`focus-trust` restores the operator's own colours),
   `Focus: unrecognised` with the word `unresolved` in the bar. A process running on the
   host does not establish what its window shows: a terminal can hold an ssh
@@ -1126,6 +1195,71 @@ including the HOST terminal, do not accept it; the plain terminal beside
 managed Looking Glass and managed SSH, and acceptance group 12, must be
 observed again on Nitro and replayed on Predator.
 
+### Windows that reach a Machine take its network — pending Nitro
+
+A window nobody registered still takes a Machine's network when the
+resolver proves, without running anything, that it reaches that Machine
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
+2026-11-30): `ssh` in the foreground of a one-window Foot (peer matched
+against the Machine's runtime inventory, subnet and bridge neighbour, so
+an alias works), a `virt-viewer` or `remote-viewer` while it is connected
+to a running Machine's SPICE display (the socket peer or loopback port
+libvirt gave that domain's QEMU, never the Machine named in its
+arguments), and a Looking Glass client holding the device that exactly one
+running domain was started with. Both need evidence no QEMU can forge: a
+libvirt PID record on a path only root may rename entries in, and, for a
+viewer, the accepted display socket in that domain's own QEMU descriptor
+table. With libvirt's layout (`/run/libvirt/qemu` owned by the QEMU user,
+QEMU descriptors unreadable by the operator) neither is available, so on
+such a host an unregistered viewer or Looking Glass client reads `Focus: unrecognised`
+today and only the registered `hyperlabctl open` path colours them. A
+background SSH query with all its streams redirected is left out, so it
+does not hide the foreground session. A viewer still waiting, or detached, reads
+`Focus: unrecognised`. An unregistered `virsh console` also reads `Focus: unrecognised`: its stream
+travels inside the libvirt daemon's socket, which says nothing the host
+can read about the domain. A proven transport answers
+`surface_class: detected-guest` with reason `detected-transport-resolved`;
+`ShellState.validProvenance()` accepts it like a registered guest, with its
+own reason and transport kinds (`ssh`, `spice-console`, `looking-glass`;
+`serial-console` stays accepted for the class but no detection produces
+it), so the bar core, the focus item, the window border, the
+fullscreen ring and `focus-trust` keyboard RGB show that network. Several
+Machines in one window read the least trusted network; anything unproven
+reads `Focus: unrecognised` as before, with a `transport_refusal` diagnostic in the
+resolver answer (for example `destination-unmatched`, `ssh-peer-unproven`,
+`multiplexer-client`, `relayed-session`, `session-outside-window`,
+`descendant-not-inspectable`, `shared-process`). Finding no transport is
+not proof that a window is the host's own: the recognised programs are a
+list (ADR 0039).
+
+The focus snapshot carries `xwayland`, from Hyprland's `xwayland` field or
+Sway's `shell`; only a compositor that says the surface is a Wayland one
+clears it, and `ShellState`, `focus_accent.py` and the resolver take a
+surface without the flag as X11. An X11 client declares its own PID
+(`_NET_WM_PID`), so the resolver uses neither the registry nor detection
+for an X11 surface and answers as an unverified window, with
+`transport_refusal: x11-pid-unverifiable`.
+
+Because a session can end while its window keeps focus, the shell re-asks
+about the unchanged focused surface (`provenanceRefresh`: every 2 s while
+it reaches a Machine, every 3 s while nobody registered it), keeping the
+shown answer until the fresh one; `focus_accent.py` re-resolves on the
+same periods. Registered surfaces and the empty desktop are not polled.
+`tests/fixtures/surface_exit_latency.py` measures the delay end to end:
+the SSH child is removed right after the detected answer, focus stays
+unchanged, and the shell's own refresh timer asks the resolver's `stream`
+command. The bar dropped the identity after 1.98 s and the accent service
+issued its clear after 2.00 s (target 3 s); a resolution itself takes about
+14 ms. Within that bound, `exit` from one session followed at once by
+`ssh` to another Machine in the same Foot can show the earlier colour,
+which may be the more trusted one. This is software-verified
+(`tests/surface_provenance_contract.py`,
+the `provenance` scenario of `tests/host_quickshell_runtime_contract.py`
+with that fixture,
+`tests/focus_provenance_accent_contract.py`,
+`tests/surface_provenance_live_binding_contract.py`); the Nitro check is a
+plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
+
 ## Launcher
 
 Results are grouped **Destinations**, **Machines**, **Applications**, **Commands**. An empty
@@ -1160,9 +1294,16 @@ answer lists the ones installed by a package, as regular root-owned files
 the session cannot change, with their name and icon; once a query is typed
 the launcher shows them under **Applications**. Choosing one sends only its
 id; the bridge checks it against the catalogue again and runs `gio launch`
-on the desktop entry's path. Adding an application is a reviewed edit of
-that list. Rofi stays on `SUPER + D` as a transitional launcher for
-anything outside the catalogue, with no Sfere route.
+on the desktop entry's path in a user scope of its own
+(`hyperlab-app-<id>-<token>.scope`), outside the shell's control group: the
+application stays in that scope, or, for a D-Bus activatable entry or one
+already running, wherever the session bus or the running instance placed
+it. The output of what `gio` starts goes to
+`~/.local/state/hyperlab/application-<id>.log`
+([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)). Adding an
+application is a reviewed edit of that list. Rofi stays on `SUPER + D` as a
+transitional launcher for anything outside the catalogue, with no Sfere
+route.
 
 ## Documentation captures
 
@@ -1178,7 +1319,7 @@ section of the navigation model by a fixed route id:
 | `sfere`, `machines`, `workbench`, `devices` | the destination |
 | `create` | the Create form inside Machines |
 | `controls-session`, `controls-audio`, `controls-appearance` | Control Center sections |
-| `controls-networks`, `controls-nitro` | the opt-in pages, `unavailable` while switched off |
+| `controls-networks`, `controls-nitro` | the switchable pages, `unavailable` while switched off |
 | `diagnostics-overview`, `diagnostics-isolation`, `diagnostics-inventory`, `diagnostics-session` | Diagnostics sections |
 | `launcher`, `clipboard`, `keys` | the palette, the clipboard chooser, the host key sheet |
 | `panel` | the system panel |
@@ -1517,6 +1658,50 @@ provenance for Host, the 31-character Machine and a refused viewer. The
 unresolved marker is absent while each request is pending.
 Software-verified; Nitro acceptance under both
 compositors stays open.
+
+## The status stream: what woke it
+
+The shell's trust source is `hyperlabctl watch --field trust`, one JSON line
+per wake-up. Every line keeps the pill payload of `hyperlabctl waybar` and
+adds three keys, for every field (`summary`, `trust`, `ram`, `gpu`, `vms`):
+
+- `wake`: `start` for the first line, `heartbeat` when `virsh event`
+  timed out with no event, `event` when it returned one.
+- `events`: what that same `virsh event --all` call printed, in order;
+  empty on `start` and `heartbeat`. Each entry is
+  `{"kind", "domain", "event", "detail"}`. `kind` is `started`, `stopped`
+  (shut off, including destroyed: libvirt's detail, such as `Destroyed`
+  or `Shutdown`, stays in `detail`), `rebooted`, `other` or `unknown`.
+  `domain` is the name the libvirt line delimits, as data; it is null for
+  `unknown` and for `other` events whose free text cannot delimit a name.
+  A line that matches no virsh format is `unknown`, with no guessed kind
+  or domain.
+- `gpu_transaction`: `facts`, a list of `lent`
+  (`{"fact", "domain", "devices"}`) and `returned`
+  (`{"fact", "domain", "detail", "drivers"}`), and `refused`.
+  A start lends the GPU only when the read after its event finds that
+  domain holding the passthrough functions; a stop returns it only when
+  the read before its event found that domain holding them, and `drivers`
+  are the host drivers read after it. `refused` is `{"state": "none"}`,
+  `{"state": "recorded", "domain", "at", "reason"}` with the line the qemu
+  hook printed when it refused a start on the trust ladder, or
+  `{"state": "unknown", "message"}` when that record cannot be trusted.
+
+Real lines from `tools/hyperlabctl/tests/test_watch_events.py`, trimmed to
+the added keys:
+
+```json
+{"wake": "event", "events": [{"kind": "rebooted", "domain": "win11clean-valley", "event": "reboot", "detail": null}], "gpu_transaction": {"facts": [], "refused": {"state": "none"}}}
+{"wake": "heartbeat", "events": [], "gpu_transaction": {"facts": [], "refused": {"state": "none"}}}
+```
+
+No fact is inferred from two reads that differ: a heartbeat whose read
+finds a new GPU owner still carries no event and no fact. The stream stays
+blocking: a refused start wakes nothing by itself, and its record is read
+at the next wake-up. Events that occur while a line is being built, between
+two `virsh event` calls, are not reported; the next read still shows their
+effect, without an event. The current QML reads only the pill keys and the
+trust projection; the new keys are there for the seal's lifecycle motion.
 
 ## Security boundaries
 

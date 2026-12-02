@@ -640,6 +640,15 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       the wave follows focus from a Machine window to the host, every mark
       matching `hyperlabctl` and `virsh domstats`, and a low, steady
       integrated GPU load with the GPU lent; then Predator replay
+- [x] `hyperlabctl watch` says what woke it: `wake`, the libvirt `events`
+      of the same `virsh event` call (started, stopped with libvirt's
+      detail, rebooted, unknown without a domain) and the GPU transaction
+      facts `lent`, `returned` and the qemu hook's recorded ladder refusal,
+      never inferred from two reads (software-verified;
+      `tools/hyperlabctl/tests/test_watch_events.py`, `tests/hook.bats`,
+      [the problem note](../problems/watch-event-read-as-heartbeat.md))
+- [ ] the stream on Nitro: a reboot, a destroy and a refused GPU start each
+      give their line, and a quiet minute gives only heartbeats
 
 ### 8a. Test infrastructure
 
@@ -669,6 +678,14 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [ ] the same installed on Nitro: changed symbol visible after apply
       without a manual shell restart, recovery manager running the new code,
       then Predator replay
+- [x] applications and Machine connections opened from the shell run in
+      their own user scopes, so a refresh neither waits for nor ends them;
+      a restarted shell lists the open connections with their Machine and
+      kind ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md),
+      proposed; `tests/shell_launch_scope_contract.py`, software-verified)
+- [ ] the same on Nitro: a host apply restarts the shell while a Looking
+      Glass window opened from it keeps running and the bar still names
+      its Machine
 - [x] Looking Glass stream health in the host shell: the guest agent's
       answer, the sender and the stream state on the selected Machine's pane,
       and a capture restart (sender and portals, the guest keeps running)
@@ -867,9 +884,10 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [x] a window nobody registered never reads HOST: a plain terminal,
       virt-manager, spicy or an unknown app id is an unverified window with
       no identity, wallpaper or trust keyboard colour, `Focus: unrecognised`
-      in the bar and the
-      warning ring when fullscreen; only the empty desktop is HOST
-      (ADR 0039 amendment; `tests/surface_provenance_contract.py`,
+      in the bar and the warning ring when fullscreen, unless the host proves it reaches a
+      Machine (then that Machine's network, ADR 0039 amendment of
+      2026-11-30); only the empty desktop is HOST
+      (ADR 0039 amendments; `tests/surface_provenance_contract.py`,
       `tests/host_quickshell_runtime_contract.py`, software-verified)
 - [ ] the unverified plain terminal beside managed Looking Glass and
       managed SSH, and group 12's warning ring around it, accepted on Nitro
@@ -880,6 +898,15 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       device per running Machine, SPICE kept as recovery only; Windows needs
       a GPU for its capture ([`study-looking-glass-without-gpu.md`](study-looking-glass-without-gpu.md);
       written; its Nitro experiment decides it)
+- [x] the seal shows the declared networks on a fresh install:
+      `host_desktop_common_networks_view_enabled` defaults to `true`, still a
+      validated boolean that `false` turns off; the shipped defaults render
+      `{"networks_view_enabled": true, "nitro_view_enabled": false}` and the
+      guide's example and commands agree with that render
+      (software-verified; `tests/host_desktop_common_contract.py`,
+      `tests/sfere_view_contract.py`, `tests/machine_showcase_contract.py`)
+- [ ] after the host apply with no extra variables, Nitro's seal and
+      Machines band show the declared networks
 
 ### 12. Security plane
 

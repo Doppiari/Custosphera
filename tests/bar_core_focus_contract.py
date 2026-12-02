@@ -167,7 +167,8 @@ SCENARIO = r"""
                 const asked = JSON.parse(sharedState.provenanceRequestLine).surface;
                 check(asked.pid === event.request.pid && asked.app_id === event.request.app_id
                       && asked.window_id === event.request.window_id
-                      && Object.keys(asked).length === 3,
+                      && asked.xwayland === event.request.xwayland
+                      && Object.keys(asked).length === 4,
                       "the resolver was asked about something other than the focused process");
                 check(sharedState.focusedMachine.kind === "unknown" && glyph.coreHollow
                       && visibleWords() === "Focus: unrecognised",
@@ -335,6 +336,26 @@ SCENARIO = r"""
                           && badge.Accessible.name === "Focus: unrecognised",
                           "an incomplete palette left the core and the focus item disagreeing");
                 }
+
+                // An X11 client declares its own PID: a snapshot that does
+                // not say Wayland asks about an X11 surface, and a flag that
+                // is not a boolean is no snapshot at all.
+                for (const [flag, expected] of [[undefined, true], [true, true], [false, false]]) {
+                    const line = JSON.parse(dev.line);
+                    delete line.xwayland;
+                    if (flag !== undefined)
+                        line.xwayland = flag;
+                    sharedState.applyFocusPayload(JSON.stringify(line));
+                    check(JSON.parse(sharedState.provenanceRequestLine).surface.xwayland === expected,
+                          "the X11 flag " + flag + " did not reach the resolver as " + expected);
+                }
+                const malformed = JSON.parse(dev.line);
+                malformed.xwayland = "false";
+                sharedState.applyFocusPayload(JSON.stringify(malformed));
+                check(sharedState.focusSourceState === "unavailable",
+                      "a snapshot with a non-boolean X11 flag was accepted");
+                focus(dev);
+                answer(dev);
 
                 // With reduced motion a colour change is instant.
                 sharedTokens.reducedMotion = true;
@@ -593,7 +614,7 @@ def scene(fixture: dict, lines: list[str], resolve, out: Path, width: int) -> tu
     for state, line in zip(focus_states(fixture), lines, strict=True):
         surface = json.loads(line)
         request = {"pid": surface["pid"], "app_id": surface["app_id"],
-                   "window_id": surface["window_id"]}
+                   "window_id": surface["window_id"], "xwayland": surface["xwayland"]}
         answer = resolve(request)
         machines = [dict(row, state=state["machine_state"])
                     if "machine_state" in state and state.get("inventory_mode") != "stale"

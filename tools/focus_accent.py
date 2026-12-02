@@ -18,7 +18,10 @@ answers onto presentation and never originates one.
 Accent: the colour is bound to the window it was resolved for, so an
 identity can never follow focus onto another window. A surface without a
 resolved identity carries no trust colour. Compositors that cannot bind a
-colour to one window (Sway) get no accent rather than a global one.
+colour to one window (Sway) get no accent rather than a global one. A
+focused window that reaches a Machine, or that nobody registered, is
+re-resolved while it keeps focus (2 s and 3 s), so an ended SSH session
+takes its colour with it.
 
 Keyboard RGB modes, read from ~/.config/hyperlab/rgb-mode:
 
@@ -92,6 +95,11 @@ NITRO_CONTROL = "/usr/local/bin/hyperlab-nitro-control"
 ACCENT_UNSUPPORTED_EXIT = 3
 
 TICK_SECONDS = 2.0
+# The focused window is re-resolved while it keeps focus, so an ended SSH
+# session drops its colour within one period plus one resolution; the same
+# periods as the shell's.
+REFRESH_DETECTED_SECONDS = 2.0
+REFRESH_UNVERIFIED_SECONDS = 3.0
 RGB_RETRY_SECONDS = 0.3
 RGB_UNAVAILABLE_BACKOFF_SECONDS = 60.0
 COMMAND_TIMEOUT_SECONDS = 5.0
@@ -242,6 +250,34 @@ def unregistered_window(provenance: Any) -> str | None:
     return surface_class
 
 
+def refresh_period(surface: Any, provenance: Any) -> float | None:
+    """How often an unchanged focused surface is re-resolved; None for never.
+
+    A window that reaches a Machine, and a window nobody registered, can
+    change answer while it keeps focus. The empty desktop, a registered
+    managed surface and a failed resolution are never polled.
+    """
+    if (
+        not isinstance(surface, dict)
+        or surface.get("pid") is None
+        or not isinstance(provenance, dict)
+    ):
+        return None
+
+    surface_class = provenance.get("surface_class")
+
+    if surface_class == "detected-guest" and provenance.get("resolved") is True:
+        return REFRESH_DETECTED_SECONDS
+
+    if (surface_class, provenance.get("reason")) in (
+        ("unverified-window", "unregistered-window"),
+        ("managed-unresolved", "managed-surface-not-registered"),
+    ):
+        return REFRESH_UNVERIFIED_SECONDS
+
+    return None
+
+
 # -------------------------------------------------------------------- plan
 
 
@@ -347,6 +383,9 @@ def resolve_focus(
                 "pid": surface.get("pid"),
                 "app_id": surface.get("app_id"),
                 "window_id": surface.get("window_id"),
+                # An X11 client declares its own PID: unless the compositor
+                # said the surface is a Wayland one, the PID proves nothing.
+                "xwayland": surface.get("xwayland") is not False,
             },
             registry=resolver.optional_registry(registry),
             proc_root=Path("/proc"),
@@ -634,6 +673,7 @@ class Actuator:
         self.refresh_inputs = self.read_settings
         self.surface: dict[str, Any] | None = None
         self.provenance: Any = None
+        self.resolved_at = 0.0
         self.system_trust: Any = None
         self.rgb_mode = DEFAULT_RGB_MODE
         self.theme = ""
@@ -739,10 +779,23 @@ class Actuator:
             surface = dict(self.surface)
             self.ensure_current_resolver()
             answer = resolve_focus(self.resolver, self.repo, surface, self.registry)
+            self.resolved_at = time.monotonic()
             if not self.current(token):
                 return
             self.provenance = answer
             self.focus_pending = False
+        elif self.refresh_wait() == 0.0:
+            # Same window, same focus: only a changed answer is a new decision.
+            surface = dict(self.surface or {})
+            self.ensure_current_resolver()
+            answer = resolve_focus(self.resolver, self.repo, surface, self.registry)
+            self.resolved_at = time.monotonic()
+            if not self.current(token):
+                return
+            if answer != self.provenance:
+                self.provenance = answer
+                self.invalidate_intent()
+                token = self.correlation()
         decided = plan(
             surface=self.surface,
             provenance=self.provenance,
@@ -1024,6 +1077,15 @@ class Actuator:
         self.rgb_unavailable_until = now + RGB_UNAVAILABLE_BACKOFF_SECONDS
         emit("rgb-failed", {"identity": rgb["identity"]})
 
+    def refresh_wait(self) -> float | None:
+        """Seconds until the focused surface is due again; None for never."""
+        if self.focus_pending:
+            return None
+        period = refresh_period(self.surface, self.provenance)
+        if period is None:
+            return None
+        return max(0.0, self.resolved_at + period - time.monotonic())
+
     def pending(self) -> bool:
         return (self.focus_pending or self.rgb_retry_at > 0.0
                 or bool(self.repaint_pending and self.palette_colour is not None
@@ -1100,6 +1162,9 @@ def run(repo: Path) -> int:
         actuator.refresh_inputs = InputPump(streams, actuator).drain
         while True:
             timeout = RGB_RETRY_SECONDS if actuator.pending() else TICK_SECONDS
+            refresh = actuator.refresh_wait()
+            if refresh is not None:
+                timeout = min(timeout, refresh)
             selector.select(timeout)
             # apply drains all queued focus lines before resolving or retrying.
             actuator.apply()

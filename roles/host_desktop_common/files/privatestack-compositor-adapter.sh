@@ -274,6 +274,7 @@ if node is None:
         "window_id": "",
         "title": "",
         "fullscreen": False,
+        "xwayland": False,
     }
 else:
     raw_pid = node.get("pid")
@@ -296,6 +297,9 @@ else:
         "title": node.get("name") or "",
         # 1 is workspace fullscreen, 2 global fullscreen.
         "fullscreen": node.get("fullscreen_mode") in (1, 2),
+        # An X11 client declares its own PID (_NET_WM_PID). Only Sway
+        # naming the Wayland shell clears the flag.
+        "xwayland": node.get("shell") != "xdg_shell",
     }
 
 print(
@@ -341,6 +345,9 @@ payload = {
     # Hyprland 0.56 FSMODE_FULLSCREEN; 1 is maximized, which keeps the
     # border and the bar.
     "fullscreen": node.get("fullscreen") == 2,
+    # An X11 client declares its own PID (_NET_WM_PID). Only Hyprland
+    # saying false clears the flag; nothing focused is no client at all.
+    "xwayland": bool(node) and node.get("xwayland") is not False,
 }
 
 print(

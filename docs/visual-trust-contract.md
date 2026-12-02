@@ -108,6 +108,40 @@ is an unverified window: no trust identity, no domain colour,
 2026-11-25). `HOST` is not a sixth network domain and must not be
 represented as `clean`.
 
+A window nobody registered that gives access to a Machine takes that
+Machine's network, however it was opened (same ADR, amendment of
+2026-11-30): an `ssh` in the foreground of a plain terminal, a viewer
+connected to a Machine's display, an unregistered Looking Glass client.
+The host proves it from passive evidence only: the real executable of the
+process, the one surface the window's terminal draws and the terminal's
+foreground job, and a destination matched without running anything (the
+SSH client's established peer against the Machine's runtime inventory
+address, subnet and bridge neighbour; the display endpoint libvirt gave
+the running domain, for a viewer that is connected to it; the domain
+started with the shared-memory device, for Looking Glass). A viewer that
+is waiting or detached, and `virsh console`, read `Focus: unrecognised`. A shared QEMU
+user, a socket path or a port cannot establish a domain: display proof
+needs the accepted socket in that domain's QEMU descriptor table and a
+libvirt PID record on a path only root may rename entries in. Where libvirt
+keeps its records in a directory the QEMU user owns, as it does today, an
+unregistered viewer or Looking Glass client therefore reads `Focus: unrecognised`;
+registered transports are unchanged. A background query with all its
+streams redirected does not hide a proven foreground SSH session.
+Two sessions to Machines on different networks read the least trusted of
+them, in the order clean, dev, services, dirty, lab. Anything unproven (an
+unmatched or ambiguous destination, a proxy, a multiplexer client, a relay
+such as `mosh-client` or `systemd-run`, a session member outside the
+window's process tree, a process the host cannot inspect, a terminal server
+drawing several windows) stays an unverified window, never `HOST`. Finding
+no transport is not proof of `HOST` either: the recognised programs are a
+list. An XWayland window's PID is declared by the X11 client itself, so
+neither a registration nor a detected transport names an X11 surface: it
+reads `Focus: unrecognised`. The answer is refreshed
+while the window keeps focus, so the colour leaves within about 2 s of the
+session ending (measured 1.98 s in the bar, 2.00 s for the accent). Within
+that bound a new session in the same Foot can still show the previous,
+possibly more trusted, colour.
+
 The canonical visual identities remain:
 
 - `clean`: green;

@@ -4,6 +4,24 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
+  a CI release download was answered with status 618, which
+  `curl --retry` does not count as transient, and the toolchain step stopped;
+  the downloads now retry any failed answer and stay pinned by SHA-256.
+- [`unattached-transport-colour.md`](unattached-transport-colour.md):
+  a viewer still waiting for its Machine, a background SSH query and a
+  Looking Glass client took a Machine's colour from arguments or a listener;
+  only a live display connection, the terminal's foreground job and the
+  domain started with the device now bind a window to a Machine.
+- [`x11-window-declared-a-host-pid.md`](x11-window-declared-a-host-pid.md):
+  an XWayland window's PID is the one its X11 client declares, so a window
+  forwarded from a guest could name a host terminal's PID and take its
+  Machine's colour; an X11 surface now reads Unknown.
+- [`watch-event-read-as-heartbeat.md`](watch-event-read-as-heartbeat.md):
+  a confirmed domain reboot and a heartbeat timeout gave the same
+  `hyperlabctl watch` line; each line now carries the libvirt event that
+  woke it and the GPU facts that event confirms, and the qemu hook records
+  its ladder refusal.
 - [`looking-glass-sender-capture-harness-invoke-after-free.md`](looking-glass-sender-capture-harness-invoke-after-free.md):
   the capture contract's failure thread could still be inside the PipeWire
   loop that initialization had just destroyed, and crashed; the failure is
@@ -544,10 +562,19 @@ proof.
 - [`shell-refresh-refused-on-first-incomplete-stop.md`](shell-refresh-refused-on-first-incomplete-stop.md):
   the installed shell refresh failed the host apply on one incomplete
   SIGSTOP sample; it now resumes the shell and retries for ten seconds.
+- [`shell-connections-held-host-applies.md`](shell-connections-held-host-applies.md):
+  Machine connections and applications opened from the shell were in its
+  control group, so every apply that changed shell code waited for them to
+  close; each now runs in a user scope of its own and a restarted shell
+  lists the open connections.
 - [`shell-refresh-refusal-hidden-by-changed-when.md`](shell-refresh-refusal-hidden-by-changed-when.md):
   open Machine connections correctly blocked the shell refresh, but the
   task's `changed_when` turned the refusal into a `from_json` error; it now
   fails on the exit status and names each busy child.
+- [`shell-refused-after-new-bridges.md`](shell-refused-after-new-bridges.md):
+  a refusal after the copies left new bridges under an old shell, which
+  rejected every capability answer with an unknown verb; the role now
+  refuses before copying, unknown verbs are skipped and an older shell says so.
 
 - [`sfere-orbit-clearance.md`](sfere-orbit-clearance.md):
   tangential spacing left adjacent tilted orbits too close in a small window;
@@ -575,8 +602,8 @@ proof.
 - Updating the shared network inventory could trigger a QML binding loop in
   the seal panel's rule label. [Rule label height](seal-rule-height-bound-to-layout.md)
 - [`sfere-seal-host-name-has-no-source.md`](sfere-seal-host-name-has-no-source.md):
-  the seal's blades should read the host's name, but no read the shell makes
-  carries it; they carry only words true of every host until one does.
+  the seal's host label should read the host's name, but no read the shell
+  makes carries it; it carries only words true of every host until one does.
 - [`sfere-seal-clock-under-session-lock.md`](sfere-seal-clock-under-session-lock.md):
   the seal's clock stops on a hidden tab or window but not behind the locker,
   because the shell keeps no locked state and hears no unlock.

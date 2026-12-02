@@ -138,6 +138,14 @@ checkout. Repository code is not copied into `/usr/local`.
 slow-polling drawer fields also accept the managed real-time signal after a state
 change so UI refresh does not require aggressive polling.
 
+Each `watch` line also says what woke it: `wake` (`start`, `heartbeat` or
+`event`), `events` (kind, domain, libvirt event name and detail, parsed from
+the output of the same `virsh event` call by `hyperlabctl/events.py`) and
+`gpu_transaction` (`lent` and `returned` facts confirmed by an event and the
+GPU read beside it, and the qemu hook's last recorded refusal, also published
+as `gpu.refused` in `status`). The payload is documented in
+[`docs/hyperlab-shell.md`](../../docs/hyperlab-shell.md#the-status-stream-what-woke-it).
+
 ## Verification
 
 Run the isolated component suite and the repository integration contract:

@@ -41,37 +41,37 @@
       "name": "dev",
       "expect": "dev",
       "words": "Focus: dev-01 · Dev",
-      "sway": {"id": 12, "pid": 901, "app_id": "looking-glass-client", "name": "dirty-01", "fullscreen_mode": 0},
-      "hyprland": {"pid": 901, "class": "looking-glass-client", "address": "0x5a12", "title": "dirty-01", "fullscreen": 0}
+      "sway": {"id": 12, "pid": 901, "app_id": "looking-glass-client", "name": "dirty-01", "fullscreen_mode": 0, "shell": "xdg_shell"},
+      "hyprland": {"pid": 901, "class": "looking-glass-client", "address": "0x5a12", "title": "dirty-01", "fullscreen": 0, "xwayland": false}
     },
     {
       "name": "dirty",
       "expect": "dirty",
       "words": "Focus: dirty-01 · Dirty",
-      "sway": {"id": 13, "pid": 902, "app_id": "virt-viewer", "name": "host - Virt Viewer", "fullscreen_mode": 0},
-      "hyprland": {"pid": 902, "class": "virt-viewer", "address": "0x5a13", "title": "host - Virt Viewer", "fullscreen": 0}
+      "sway": {"id": 13, "pid": 902, "app_id": "virt-viewer", "name": "host - Virt Viewer", "fullscreen_mode": 0, "shell": "xdg_shell"},
+      "hyprland": {"pid": 902, "class": "virt-viewer", "address": "0x5a13", "title": "host - Virt Viewer", "fullscreen": 0, "xwayland": false}
     },
     {
       "name": "unmapped",
       "expect": "unknown",
       "words": "Focus: unrecognised",
-      "sway": {"id": 14, "pid": 903, "app_id": "looking-glass-client", "name": "dev-01", "fullscreen_mode": 0},
-      "hyprland": {"pid": 903, "class": "looking-glass-client", "address": "0x5a14", "title": "dev-01", "fullscreen": 0}
+      "sway": {"id": 14, "pid": 903, "app_id": "looking-glass-client", "name": "dev-01", "fullscreen_mode": 0, "shell": "xdg_shell"},
+      "hyprland": {"pid": 903, "class": "looking-glass-client", "address": "0x5a14", "title": "dev-01", "fullscreen": 0, "xwayland": false}
     },
     {
       "name": "terminal",
       "expect": "unknown",
       "words": "Focus: unrecognised",
-      "sway": {"id": 11, "pid": 900, "app_id": "foot", "name": "ssh dirty-01 (dev-01)", "fullscreen_mode": 0},
-      "hyprland": {"pid": 900, "class": "foot", "address": "0x5a11", "title": "ssh dirty-01 (dev-01)", "fullscreen": 0}
+      "sway": {"id": 11, "pid": 900, "app_id": "foot", "name": "ssh dirty-01 (dev-01)", "fullscreen_mode": 0, "shell": "xdg_shell"},
+      "hyprland": {"pid": 900, "class": "foot", "address": "0x5a11", "title": "ssh dirty-01 (dev-01)", "fullscreen": 0, "xwayland": false}
     },
     {
       "name": "stale",
       "expect": "unknown",
       "words": "Focus: unrecognised",
       "stale_seconds": 600,
-      "sway": {"id": 12, "pid": 901, "app_id": "looking-glass-client", "name": "dirty-01", "fullscreen_mode": 0},
-      "hyprland": {"pid": 901, "class": "looking-glass-client", "address": "0x5a12", "title": "dirty-01", "fullscreen": 0}
+      "sway": {"id": 12, "pid": 901, "app_id": "looking-glass-client", "name": "dirty-01", "fullscreen_mode": 0, "shell": "xdg_shell"},
+      "hyprland": {"pid": 901, "class": "looking-glass-client", "address": "0x5a12", "title": "dirty-01", "fullscreen": 0, "xwayland": false}
     }
   ],
   "long_name_focus": {
@@ -82,14 +82,16 @@
       "pid": 904,
       "app_id": "looking-glass-client",
       "name": "dev-01",
-      "fullscreen_mode": 0
+      "fullscreen_mode": 0,
+      "shell": "xdg_shell"
     },
     "hyprland": {
       "pid": 904,
       "class": "looking-glass-client",
       "address": "0x5a15",
       "title": "dev-01",
-      "fullscreen": 0
+      "fullscreen": 0,
+      "xwayland": false
     }
   },
   "long_name_inventory": [

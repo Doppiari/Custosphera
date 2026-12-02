@@ -16,17 +16,25 @@ installed; the argument vector carries that path, never the id or anything
 else the caller sent. `applications` lists the catalogue entries present on
 this host.
 
+A launched application outlives the shell (ADR 0075): `gio launch` runs in a
+transient user scope of its own, `hyperlab-app-<id>-<token>.scope`, so a
+shell refresh never ends it, and its output goes to a private log under the
+user's state directory instead of a pipe to the shell.
+
 Nothing the shell collects from a user -- a query, a name, a path -- can reach
 either shape, and every target is re-checked for root ownership before exec.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
+import secrets
 import stat
 import sys
+import time
 from pathlib import Path
 
 
@@ -111,6 +119,19 @@ APPLICATIONS: tuple[str, ...] = (
 APPLICATIONS_DIR = Path("/usr/share/applications")
 TRUSTED_UID = 0
 
+# Everything the shell launches for the operator runs in a scope of its own,
+# outside the shell's control group (ADR 0075). Expansion is off: systemd-run
+# would otherwise expand "${...}" in the command it runs.
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+SCOPE_FORM: tuple[str, ...] = (
+    SYSTEMD_RUN,
+    "--user",
+    "--scope",
+    "--quiet",
+    "--collect",
+    "--expand-environment=no",
+)
+
 
 # The reviewed operations that accept a value. The pattern is the whole
 # contract for workspace-select, which the compositor adapter validates
@@ -181,6 +202,63 @@ def applications() -> int:
     return 0
 
 
+def application_scope(identifier: str, argv: tuple[str, ...]) -> tuple[str, ...]:
+    """Run a launch in its own transient scope, named after the catalogue id."""
+    unit = f"hyperlab-app-{identifier}-{secrets.token_hex(4)}.scope"
+    return (
+        *SCOPE_FORM,
+        "--unit=" + unit,
+        "--description=Application " + identifier + " opened from the shell",
+        "--",
+        *argv,
+    )
+
+
+def application_log(identifier: str) -> Path:
+    state_home = os.environ.get("XDG_STATE_HOME", "")
+    base = Path(state_home) if state_home.startswith("/") else Path.home() / ".local" / "state"
+    return base / "hyperlab" / f"application-{identifier}.log"
+
+
+def detach_output(identifier: str) -> bool:
+    """Send this process's output, and the application's after the exec, to
+    a private log replaced at each launch. The shell's pipe dies with the
+    shell; an application still writing to it would fail or be killed.
+    """
+    path = application_log(identifier)
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # O_NONBLOCK: a FIFO left in its place fails here instead of waiting.
+        # O_APPEND: an earlier instance keeps writing at the end, not over it.
+        descriptor = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+            0o600,
+        )
+    except OSError as exc:
+        print(f"Launch rejected: unusable application log {path}: {exc.strerror}", file=sys.stderr)
+        return False
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            print(f"Launch rejected: the application log is not this user's file: {path}",
+                  file=sys.stderr)
+            return False
+        fcntl.fcntl(descriptor, fcntl.F_SETFL, fcntl.fcntl(descriptor, fcntl.F_GETFL) & ~os.O_NONBLOCK)
+        os.ftruncate(descriptor, 0)
+        os.fchmod(descriptor, 0o600)
+        os.write(descriptor, (f"Application {identifier} started "
+                              f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n").encode())
+        # The shell shows this line if the launch then fails.
+        print(f"Application output: {path}", file=sys.stderr, flush=True)
+        sys.stdout.flush()
+        os.dup2(descriptor, 1)
+        os.dup2(descriptor, 2)
+    finally:
+        os.close(descriptor)
+    return True
+
+
 def trusted_target(path: Path) -> bool:
     """Require one executable target immutable by the desktop session."""
     try:
@@ -209,6 +287,10 @@ def probe() -> int:
         action: trusted_target(Path(argv[0]))
         for action, (argv, _pattern) in PARAMETERIZED.items()
     })
+    # A launch also needs the scope it runs in.
+    availability["app-launch"] = (
+        availability["app-launch"] and trusted_target(Path(SYSTEMD_RUN))
+    )
 
     print(
         json.dumps(
@@ -264,7 +346,7 @@ def resolve(argument: list[str]) -> tuple[str, ...] | None:
                 file=sys.stderr,
             )
             return None
-        return (*argv, str(path))
+        return application_scope(argument[1], (*argv, str(path)))
 
     return (*argv, argument[1])
 
@@ -303,14 +385,23 @@ def main() -> int:
     if argv is None:
         return 2
 
-    executable = Path(argv[0])
+    # A scoped launch is checked twice: systemd-run, then what it runs.
+    targets = [argv[0]]
+    if argv[0] == SYSTEMD_RUN:
+        targets.append(argv[argv.index("--") + 1])
 
-    if not trusted_target(executable):
-        print(
-            "HyperLab: rejected unavailable or untrusted target: "
-            f"{executable}",
-            file=sys.stderr,
-        )
+    for target in targets:
+        executable = Path(target)
+
+        if not trusted_target(executable):
+            print(
+                "HyperLab: rejected unavailable or untrusted target: "
+                f"{executable}",
+                file=sys.stderr,
+            )
+            return 126
+
+    if sys.argv[1] == "app-launch" and not detach_output(sys.argv[2]):
         return 126
 
     os.execv(argv[0], list(argv))

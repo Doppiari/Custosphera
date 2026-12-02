@@ -5,11 +5,13 @@ from __future__ import annotations
 import ast
 from contextlib import ExitStack, contextmanager
 import configparser
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -28,6 +30,11 @@ SWAY = ROOT / "roles/host_desktop_sway"
 HYPRLAND = ROOT / "roles/host_desktop_hyprland"
 SCRIPT = COMMON / "handlers/refresh.py"
 SHELL_NOTICE = "Refresh the running HyperLab shell"
+PLAN_NOTICE = "Predict whether this apply changes the running shell's code"
+PREFLIGHT_NOTICE = "Refuse a shell code change while the shell has busy children"
+CONFIG_ROOT = "{{ host_desktop_common_shell_stage.config_root }}"
+FEATURES = CONFIG_ROOT + "/features.json"
+BRIDGES = "/usr/local/bin/"
 GTK_NOTICE = "Retire the resident HyperLab Control Center"
 UNIT = "hyperlab-quickshell.service"
 APP_ID = "io.github.importriri.HyperlabControlCenter"
@@ -129,6 +136,8 @@ def deployment_contract() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     pipeline = [*common, *sway, *hyprland, task]
     for role_tasks in (common, sway, hyprland):
         for copy in role_tasks:
+            if copy.get("check_mode") is True:
+                continue  # A prediction writes nothing.
             action = copy.get("ansible.builtin.copy", {})
             for item in copy.get("loop", [{}]):
                 if not isinstance(item, dict):
@@ -148,7 +157,274 @@ def deployment_contract() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     require(deployed == observer_paths, "observer executable lacks a deployment copy")
     with tempfile.TemporaryDirectory(prefix="observer-generation-") as temporary:
         observer_generation_contract(module, Path(temporary))
+    plan, check = preflight_contract_tasks(common, sway, hyprland)
+    require(common.index(check) < common.index(reconcilers[0]), "the preflight follows the refresh")
     return [copies[0], helpers, unit_copies[0], *observer_copies], [*reconcilers, task]
+
+
+def shell_code_copies(common: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every copy that changes code the running shell loads or executes."""
+    copies = []
+    for task in common:
+        action = task.get("ansible.builtin.copy")
+        if action is None or task.get("check_mode") is True:
+            continue
+        dest = action.get("dest", "")
+        if dest == FEATURES:
+            continue  # Runtime data with its own live observer.
+        if dest.startswith(CONFIG_ROOT) or dest.startswith(BRIDGES):
+            copies.append(task)
+    return copies
+
+
+def resolved_source(role: Path, source: str) -> str:
+    for prefix, base in (("{{ playbook_dir }}/..", ROOT), ("{{ role_path }}/..", role.parent)):
+        if source.startswith(prefix):
+            return str(Path(str(base) + source[len(prefix):]).resolve())
+    return str((role / "files" / source).resolve())
+
+
+def copy_entries(role: Path, task: dict[str, Any]) -> list[tuple[str, str, Any, Any]]:
+    """(source file, destination, mode, directory mode) for every item a copy installs."""
+    action = task["ansible.builtin.copy"]
+    entries = []
+    loop = task.get("loop", [{}])
+    # A templated loop or plain items leave "{{ item }}" unresolved.
+    items = loop if isinstance(loop, list) and all(isinstance(item, dict) for item in loop) else [{}]
+    for item in items:
+        def expand(value: Any, item: dict[str, Any] = item) -> Any:
+            if not isinstance(value, str):
+                return value
+            value = value.replace("{{ item.directory_mode | default(omit) }}", item.get("directory_mode", ""))
+            for key, replacement in item.items():
+                value = value.replace("{{ item." + key + " }}", str(replacement))
+            return value
+
+        # A content copy has no source file the prediction could compare.
+        source = resolved_source(role, expand(action["src"])) if "src" in action else ""
+        entries.append((source, expand(action["dest"]),
+                        expand(action["mode"]), expand(action.get("directory_mode")) or None))
+    return entries
+
+
+def foreign_shell_code_entries(common: list[dict[str, Any]], sway: list[dict[str, Any]],
+                               hyprland: list[dict[str, Any]]) -> set[tuple[str, str, Any, Any]]:
+    """Copies other roles make of executables the running shell runs.
+
+    These are the refresh script's resident observers and the bridges the
+    common role installs; another role installing one of them changes the
+    shell's code just the same.
+    """
+    executables = {command[0] for command in load_refresh().RESIDENT_OBSERVERS}
+    executables |= {entry[1] for task in shell_code_copies(common) for entry in copy_entries(COMMON, task)
+                    if entry[1].startswith(BRIDGES)}
+    entries = set()
+    for role, tasks in ((SWAY, sway), (HYPRLAND, hyprland)):
+        for task in tasks:
+            if "ansible.builtin.copy" not in task or task.get("check_mode") is True:
+                continue
+            for entry in copy_entries(role, task):
+                require(not (entry[1].startswith(BRIDGES) and "{{" in entry[1]),
+                        "cannot tell which executable a templated copy installs: " + task["name"])
+                if entry[1] in executables:
+                    require(entry[0] != "", "a shell executable is installed from content: " + entry[1])
+                    require(task["ansible.builtin.copy"].get("owner") == "root"
+                            and task["ansible.builtin.copy"].get("group") == "root",
+                            "a shell executable is not root-owned like the prediction: " + entry[1])
+                    entries.add(entry)
+    return entries
+
+
+def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, Any]],
+                             hyprland: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The busy-shell refusal precedes every change the role makes."""
+    plans = [task for task in common if task.get("name") == PLAN_NOTICE]
+    checks = [task for task in common if task.get("name") == PREFLIGHT_NOTICE]
+    require(len(plans) == 1 and len(checks) == 1,
+            "the role needs one shell-code prediction and one busy-shell preflight")
+    plan, check = plans[0], checks[0]
+    require(plan.get("check_mode") is True and plan.get("diff") is False and "when" not in plan
+            and not any(key in plan for key in ("ignore_errors", "failed_when", "changed_when")),
+            "the shell-code prediction must be an unconditional check-mode copy")
+    require(plan.get("ansible.builtin.copy") == {
+        "src": "{{ item.src }}", "dest": "{{ item.dest }}", "owner": "root", "group": "root",
+        "mode": "{{ item.mode }}", "directory_mode": "{{ item.directory_mode | default(omit) }}"},
+        "the prediction must compare exactly what the copies install")
+    copies = shell_code_copies(common)
+    # The role's own shell-code copies, and every copy a later role makes of
+    # an executable the shell runs (the Sway role's status bridge).
+    expected = sorted({entry for task in copies for entry in copy_entries(COMMON, task)}
+                      | foreign_shell_code_entries(common, sway, hyprland), key=str)
+    predicted = sorted(copy_entries(COMMON, plan), key=str)
+    require(predicted == expected, "the prediction does not cover exactly the shell-code copies: "
+            + json.dumps({"missing": [e for e in expected if e not in predicted],
+                          "extra": [p for p in predicted if p not in expected]}))
+    require(all(task.get("owner", "root") == "root" for task in copies)
+            and all(task["ansible.builtin.copy"].get("owner") == "root"
+                    and task["ansible.builtin.copy"].get("group") == "root" for task in copies),
+            "a shell-code copy is not root-owned like the prediction")
+    plan_result = plan.get("register")
+    require(isinstance(plan_result, str), "the prediction must be registered")
+    require(check.get("become") is True and check.get("become_user") == "{{ admin_user }}",
+            "the preflight must inspect the configured desktop user's shell")
+    argv = shlex.split(check["ansible.builtin.script"]["cmd"].replace("{{ role_path }}", str(COMMON)))
+    require(len(argv) == 2 and Path(argv[0]).resolve() == SCRIPT and argv[1] == "quickshell-preflight"
+            and check["ansible.builtin.script"].get("executable") == "/usr/bin/python",
+            "the preflight must use the reviewed refresh script")
+    require(check.get("when") == ["not ansible_check_mode", plan_result + " is changed"],
+            "the preflight must run exactly when shell code would change")
+    require(check.get("changed_when") is False
+            and not any(key in check for key in ("ignore_errors", "failed_when", "check_mode")),
+            "a busy-shell refusal must stay fatal and report nothing changed")
+    tags = set().union(*(set(task.get("tags", [])) for task in copies))
+    for task in (plan, check):
+        require(tags <= set(task.get("tags", [])), "a tagged apply can copy shell code without the preflight")
+        # Most bridge copies are untagged: skipping a tag must never skip
+        # the refusal while those copies still run.
+        require("always" in task.get("tags", []),
+                "a tag selection can copy shell code without the preflight: " + task["name"])
+    # Nothing before the preflight may change the host: only validation and
+    # the prediction itself.
+    for task in common[:common.index(check)]:
+        require(task is plan or set(task) - {"name", "tags"} == {"ansible.builtin.assert"}
+                or set(task) - {"name", "tags", "when"} == {"ansible.builtin.assert"},
+                "a task runs before the busy-shell preflight: " + str(task.get("name")))
+    require(common.index(plan) < common.index(check), "the preflight precedes its prediction")
+    return plan, check
+
+
+def preflight_contract(module: Any) -> None:
+    env = {"XDG_RUNTIME_DIR": "/private/runtime"}
+    unread = AssertionError("the preflight read state it does not need")
+    for state in ("inactive", "failed"):
+        with patch.object(module, "shell_properties", return_value=properties(ActiveState=state)), \
+                patch.object(module, "require_idle_cgroup") as idle, \
+                patch.object(module, "checkpoint", side_effect=unread), \
+                patch.object(module, "source_generation", side_effect=unread):
+            require(module.preflight_quickshell(env) == {"changed": False, "status": "shell-inactive"},
+                    "an inactive shell was inspected for busy children")
+            idle.assert_not_called()
+    with patch.object(module, "shell_properties", return_value=properties(ActiveState="activating")), \
+            patch.object(module, "require_idle_cgroup") as idle:
+        refused(lambda: module.preflight_quickshell(env), "a transitional shell passed the preflight")
+        idle.assert_not_called()
+    with patch.object(module, "shell_properties", return_value=properties()), \
+            patch.object(module, "require_idle_cgroup") as idle, \
+            patch.object(module, "checkpoint", side_effect=unread), \
+            patch.object(module, "source_generation", side_effect=unread):
+        require(module.preflight_quickshell(env) == {"changed": False, "status": "shell-idle"},
+                "an idle shell did not pass the preflight")
+        idle.assert_called_once_with(properties())
+    with patch.object(module, "shell_properties", return_value=properties()), \
+            patch.object(module, "busy_members", return_value=[7]), \
+            patch.object(module, "describe_children", return_value="[7 looking-glass-c]"), \
+            patch.object(module, "IDLE_WAIT_SECONDS", 0), patch.object(module.time, "sleep"):
+        try:
+            module.preflight_quickshell(env)
+        except RuntimeError as error:
+            require(str(error) == "Shell refresh refused: shell children [7 looking-glass-c] are not "
+                    "read-only observers. " + module.BUSY_ADVICE,
+                    "the preflight refusal differs from the refresh refusal: " + str(error))
+        else:
+            raise AssertionError("a busy shell passed the preflight")
+    for session in (None, env):
+        with patch.object(sys, "argv", ["refresh.py", "quickshell-preflight"]), \
+                patch.object(module, "session_environment", return_value=session), \
+                patch.object(module, "preflight_quickshell",
+                             return_value={"changed": False, "status": "shell-idle"}) as check, \
+                patch.object(module, "refresh_quickshell", side_effect=unread), \
+                patch.object(module, "refresh_control_center", side_effect=unread), \
+                patch("builtins.print") as report:
+            require(module.main() == 0, "preflight entrypoint failed")
+            answer = json.loads(report.call_args.args[0])
+            require(answer["changed"] is False, "the preflight reported a change")
+            if session is None:
+                check.assert_not_called()
+                require(answer["status"] == "no-desktop-session", "absent session was inspected")
+            else:
+                check.assert_called_once_with(env)
+
+
+def outdated_record_contract(module: Any, directory: Path) -> None:
+    """A refresh the apply could not perform tells a known older shell so."""
+    runtime = directory / "outdated-runtime"
+    runtime.mkdir(mode=0o700)
+    env = {"XDG_RUNTIME_DIR": str(runtime)}
+    record = runtime / "hyperlab-resident-quickshell-outdated.json"
+    ticks = [50]
+    with patch.object(module, "boot_ticks", return_value=200), \
+            patch.object(module, "process_ticks", side_effect=lambda _: ticks[0]), \
+            module.checkpoint(env, "quickshell") as saved:
+        require(not saved.older("b" * 64, 41), "a shell with no checkpoint was judged older")
+        saved.record("a" * 64, 100)
+        ticks[0] = 110
+        require(not saved.older("b" * 64, 41),
+                "a shell started after the boundary was judged older without its identity")
+        saved.record("a" * 64, 100, 41)
+        require(saved.older("b" * 64, 41), "the recorded resident of an older generation is not older")
+        require(not saved.older("a" * 64, 41), "the recorded resident of this generation is older")
+        require(not saved.older("b" * 64, 42), "another process inherited the resident's age")
+        ticks[0] = 120
+        require(not saved.older("b" * 64, 41), "a reused PID inherited the resident's age")
+        ticks[0] = 110
+        saved.state["boot_id"] = "00000000-0000-0000-0000-000000000000"
+        require(not saved.older("b" * 64, 41), "another boot's resident was judged older")
+        saved.state["boot_id"] = saved.boot_id
+        saved.mark_outdated("b" * 64, 41)
+        first = record.read_bytes()
+        require(json.loads(first) == {"generation": "b" * 64, "resident": [41, 110]}
+                and record.stat().st_mode & 0o777 == 0o600,
+                "the outdated record is not the private generation answer")
+        saved.mark_outdated("c" * 64, 4)
+        require(json.loads(record.read_bytes()) == {"generation": "c" * 64, "resident": [4, 110]},
+                "a newer outdated record was not rewritten whole")
+        saved.clear_outdated()
+        require(not record.exists(), "a successful refresh left the outdated record")
+        saved.clear_outdated()
+        target = directory / "outdated-target"
+        target.write_bytes(b"untouched")
+        record.symlink_to(target)
+        refused(lambda: saved.mark_outdated("b" * 64, 41), "a redirected outdated record was written")
+        require(target.read_bytes() == b"untouched", "a redirected outdated record wrote its target")
+        record.unlink()
+        os.link(target, record)
+        refused(lambda: saved.mark_outdated("b" * 64, 41), "a hard-linked outdated record was written")
+        record.unlink()
+        record.write_bytes(b"x")
+        record.chmod(0o644)
+        refused(lambda: saved.mark_outdated("b" * 64, 41), "a public outdated record was written")
+        record.unlink()
+        record.mkdir()
+        refused(saved.clear_outdated, "a redirected outdated record was cleared")
+        record.rmdir()
+    # Through the real refresh: only a refused replacement of the known
+    # resident leaves the record, and success removes it.
+    pid = [41]
+    shell = properties(MainPID="41")
+    for case in ("known", "unknown-identity", "no-checkpoint"):
+        case_runtime = directory / ("outdated-" + case)
+        case_runtime.mkdir(mode=0o700)
+        case_env = {"XDG_RUNTIME_DIR": str(case_runtime)}
+        case_record = case_runtime / record.name
+        ticks[0] = 50
+        with patch.object(module, "boot_ticks", return_value=200), \
+                patch.object(module, "process_ticks", side_effect=lambda _: ticks[0]):
+            if case != "no-checkpoint":
+                with module.checkpoint(case_env, "quickshell") as saved:
+                    saved.record("a" * 64, 40, 41 if case == "known" else None)
+            with patch.object(module, "shell_properties", return_value=shell), \
+                    patch.object(module, "source_generation", return_value="b" * 64), \
+                    patch.object(module, "replace_shell",
+                                 side_effect=RuntimeError("Shell refresh refused: fixture")):
+                refused(lambda case_env=case_env: module.refresh_quickshell(case_env),
+                        "a refused refresh succeeded")
+            require(case_record.exists() is (case == "known"),
+                    f"{case}: the outdated record does not follow the checkpoint's knowledge")
+            with patch.object(module, "shell_properties", return_value=shell), \
+                    patch.object(module, "source_generation", return_value="b" * 64), \
+                    patch.object(module, "replace_shell", side_effect=lambda *_: pid[0] + 1):
+                require(module.refresh_quickshell(case_env)["changed"] is True, "refresh did not run")
+            require(not case_record.exists(), f"{case}: a successful refresh left the outdated record")
 
 
 def load_refresh() -> Any:
@@ -585,9 +861,11 @@ def cgroup_contract(module: Any, directory: Path) -> None:
             clock[0] = 0.0
             refused(lambda: module.require_idle_cgroup(properties), "shell cgroup child would be killed")
             require(clock[0] >= 5, "busy shell refused without waiting for short work to finish")
-        # Machine connections the shell opened (console, SSH, Looking Glass)
-        # stay its children. The refusal names each one so the operator knows
-        # what to close; names are sanitized and an unknown name is not guessed.
+        # Machine connections (console, SSH, Looking Glass) still inside the
+        # shell's control group, such as those a shell started before ADR 0075
+        # gave each its own scope, would be killed and stay refused. The
+        # refusal names each one so the operator knows what to close; names
+        # are sanitized and an unknown name is not guessed.
         process(60, 41, ("foot", "ssh", "guest"), b"foot")
         process(61, 60, ("ssh", "guest"), b"ssh")
         process(62, 41, ("virt-viewer", "guest"), b"virt-viewer")
@@ -842,6 +1120,141 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
     running.write_text(json.dumps({"quickshell": 1, "control-center": 1}))
     apply(["quickshell", "control-center"])
     apply([], changed=False)
+
+
+def rewrite(value: Any, replacements: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        for old, new in replacements.items():
+            value = value.replace(old, new)
+        return value
+    if isinstance(value, list):
+        return [rewrite(item, replacements) for item in value]
+    if isinstance(value, dict):
+        return {key: rewrite(item, replacements) for key, item in value.items()
+                if key not in ("owner", "group", "become", "become_user")}
+    return value
+
+
+def tree_hashes(root: Path) -> dict[str, str]:
+    return {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) -> None:
+    """The role's own prediction, preflight and copies, in role order.
+
+    The role's shell directory task is kept too, and the Sway role's copy of
+    the status bridge runs after it as a second role. Only destinations move into a
+    temporary tree, ownership is dropped and the preflight's script transport
+    becomes a local command. The source tree holds every real bridge and three
+    real QML files: copying all QML once per apply would only add minutes.
+    The refresh script's real busy-child test reads a fixture control group
+    holding a real child. Tasks are found by name only, so a misplaced
+    preflight fails here on its effect, not on the order check.
+    """
+    plan = next(task for task in common if task.get("name") == PLAN_NOTICE)
+    check = next(task for task in common if task.get("name") == PREFLIGHT_NOTICE)
+    copies = shell_code_copies(common)
+    root = directory / "preflight"
+    installed, bins, cgroup = root / "installed", root / "installed/bin", root / "cgroup/shell"
+    for path in (bins, cgroup):
+        path.mkdir(parents=True)
+    replacements = {"{{ playbook_dir }}/..": str(ROOT), CONFIG_ROOT: str(installed / "shell"),
+                    BRIDGES: str(bins) + "/"}
+    role = root / "roles/common_fixture"
+    (role / "tasks").mkdir(parents=True)
+    files = role / "files"
+    shell_sources = files / "quickshell/hyperlab"
+    shell_sources.mkdir(parents=True)
+    for name in ("shell.qml", "ShellState.qml", "MachineContextPane.qml"):
+        shutil.copy(COMMON / "files/quickshell/hyperlab" / name, shell_sources / name)
+    for task in copies:
+        source = task["ansible.builtin.copy"]["src"]
+        if not source.startswith(("{{", "quickshell/")):
+            shutil.copy(COMMON / "files" / source, files / source)
+    # The Sway role runs after this one and installs the status bridge the
+    # shell reads: its own copy task, reduced to that item, as a later role.
+    helpers = next(task for task in read_tasks(SWAY) if task.get("name") == "Deploy the cockpit helpers")
+    status = [item for item in helpers["loop"] if item["dest"] == "privatestack-hyperlab"]
+    require(len(status) == 1, "the Sway role no longer installs the status bridge")
+    sway_role = root / "roles/host_desktop_sway"
+    (sway_role / "tasks").mkdir(parents=True)
+    (sway_role / "files").mkdir()
+    shutil.copy(SWAY / "files" / status[0]["src"], sway_role / "files" / status[0]["src"])
+    (sway_role / "tasks/main.yml").write_text(yaml.safe_dump([rewrite(dict(helpers, loop=status), replacements)]))
+    child = subprocess.Popen(["sleep", "300"])
+    try:
+        probe = root / "probe.py"
+        probe.write_text("import pathlib, runpy, sys\n"
+                         f"m = runpy.run_path({str(SCRIPT)!r})\n"
+                         f"m.update(CGROUP_ROOT=pathlib.Path({str(root / 'cgroup')!r}), IDLE_WAIT_SECONDS=0,\n"
+                         f"         session_environment=lambda: {{'XDG_RUNTIME_DIR': {str(root)!r}}},\n"
+                         "         shell_properties=lambda env: dict(LoadState='loaded', ActiveState='active',\n"
+                         f"             MainPID='{os.getpid()}', ControlGroup='/shell', NeedDaemonReload='no'))\n"
+                         "for name, value in m.items():\n"
+                         "    if callable(value) and hasattr(value, '__globals__'): value.__globals__.update(m)\n"
+                         "sys.argv = ['refresh.py', sys.argv[1]]\n"
+                         "raise SystemExit(m['main']())\n")
+        tasks = []
+        for task in common:
+            if task is check:
+                argv = shlex.split(task["ansible.builtin.script"]["cmd"].replace("{{ role_path }}", str(COMMON)))
+                fixture = {key: value for key, value in task.items()
+                           if key not in ("ansible.builtin.script", "become", "become_user")}
+                fixture["ansible.builtin.command"] = {"argv": [sys.executable, str(probe), argv[-1]]}
+                tasks.append(fixture)
+            elif (task is plan or any(task is copy for copy in copies)
+                  or task.get("ansible.builtin.file", {}).get("path") == CONFIG_ROOT):
+                tasks.append(rewrite(task, replacements))
+        (role / "tasks/main.yml").write_text(yaml.safe_dump(tasks))
+        playbook = root / "apply.yml"
+        playbook.write_text(yaml.safe_dump([{"name": "Isolated shell-code apply", "hosts": "localhost",
+                                             "gather_facts": False, "become": False,
+                                             "roles": ["common_fixture", "host_desktop_sway"]}]))
+        env = dict(os.environ, ANSIBLE_LOCAL_TEMP=str(root / "local"), ANSIBLE_REMOTE_TEMP=str(root / "remote"),
+                   ANSIBLE_NOCOLOR="1", ANSIBLE_ROLES_PATH=str(root / "roles"))
+
+        def apply(busy: bool) -> tuple[bool, str]:
+            members = [os.getpid(), child.pid] if busy else [os.getpid()]
+            (cgroup / "cgroup.procs").write_text("".join(f"{pid}\n" for pid in members))
+            result = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
+                                    env=env, capture_output=True, text=True, check=False, timeout=300)
+            return result.returncode == 0, result.stdout + result.stderr
+
+        # A fresh install with an idle shell copies everything.
+        succeeded, output = apply(busy=False)
+        require(succeeded, "isolated fresh shell-code apply failed: " + output)
+        shipped = tree_hashes(installed)
+        require({"shell/ShellState.qml", "shell/product.yml", "bin/privatestack-machine-actions",
+                 "bin/privatestack-hyperlab"} <= set(shipped),
+                "the fixture installed no shell code")
+        # Nothing would change: an open connection does not block the apply.
+        succeeded, output = apply(busy=True)
+        require(succeeded and PREFLIGHT_NOTICE in output
+                and "skipping" in output.split(PREFLIGHT_NOTICE, 1)[1].split("TASK", 1)[0],
+                "an unchanged apply inspected the busy shell: " + output)
+        # One stale file of each kind; the refusal must come before any copy.
+        # The first two are put back by hand, product.yml by the idle apply.
+        stale = {"bin/privatestack-machine-actions": files / "privatestack-machine-actions.py",
+                 "bin/privatestack-hyperlab": sway_role / "files" / status[0]["src"],
+                 "shell/ShellState.qml": shell_sources / "ShellState.qml", "shell/product.yml": None}
+        for name, source in stale.items():
+            (installed / name).write_text("previous release\n")
+            before = tree_hashes(installed)
+            succeeded, output = apply(busy=True)
+            require(tree_hashes(installed) == before, "a refused apply replaced shell code before refusing: " + name)
+            require(not succeeded and f"Shell refresh refused: shell children [{child.pid} sleep] are not "
+                    "read-only observers" in output,
+                    "the busy preflight did not refuse with the refresh's words: " + output)
+            if source is not None:
+                shutil.copy(source, installed / name)
+        # The same stale state with an idle shell is brought up to date.
+        succeeded, output = apply(busy=False)
+        require(succeeded and tree_hashes(installed) == shipped,
+                "an idle shell did not receive the new shell code: " + output)
+    finally:
+        child.kill()
+        child.wait()
 
 
 def clock_step_contract(module: Any, directory: Path) -> None:
@@ -1366,6 +1779,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="shell-refresh-") as temporary:
         directory = Path(temporary)
         review_regressions(module, directory)
+        preflight_contract(module)
+        outdated_record_contract(module, directory)
         symlinked_checkout_contract(module, directory / "symlinked-checkouts")
         runtime_contract(module, directory)
         refresh_contract(module)
@@ -1380,6 +1795,7 @@ def main() -> int:
         delayed_stop_contract(module, delayed)
         gtk_transport_contract(module)
         ansible_contract(tasks, handlers, directory)
+        preflight_ansible_contract(read_tasks(COMMON), directory)
     print("Shell reload after apply contract: OK")
     return 0
 

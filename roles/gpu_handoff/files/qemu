@@ -16,6 +16,7 @@ DOMAINS_FILE="${GPU_HANDOFF_DOMAINS:-/etc/gpu-handoff/domains}"
 MANAGED_DIR="${GPU_HANDOFF_MANAGED_DIR:-/etc/gpu-handoff/domains.d}"
 STATE_DIR="${GPU_HANDOFF_STATE_DIR:-/run/gpu-handoff}"
 STATE_FILE="${STATE_DIR}/trust"
+REFUSAL_FILE="${STATE_DIR}/refused"
 
 domain="${1:-}"
 phase="${2:-}"
@@ -212,6 +213,43 @@ if [[ -L "${STATE_FILE}" || ( -e "${STATE_FILE}" && ! -f "${STATE_FILE}" ) ]]; t
     exit 1
 fi
 
+# A ladder refusal leaves its reason where the desktop can read it, with the
+# care the rung gets: under the lock, never written through a symlinked or
+# non-regular record, published complete by rename with mode 0644, or not at
+# all. The hook never reads it back, and the refusal stands either way.
+record_refusal() {
+    local reason="$1"
+    local now=""
+    local record=""
+
+    if [[ -L "${REFUSAL_FILE}" || ( -e "${REFUSAL_FILE}" && ! -f "${REFUSAL_FILE}" ) ]]; then
+        return 1
+    fi
+    printf -v now '%(%s)T' -1 || return 1
+
+    pending_signal=""
+    trap 'pending_signal=1' HUP INT TERM
+    if ! record="$(mktemp -- "${STATE_DIR}/refused.XXXXXXXXXX")"; then
+        trap 'exit 1' HUP INT TERM
+        return 1
+    fi
+    if [[ "${record%/*}" != "${STATE_DIR}" ||
+          ! "${record##*/}" =~ ^refused\.[A-Za-z0-9]{10}$ ||
+          -L "${record}" || ! -f "${record}" ]]; then
+        trap 'exit 1' HUP INT TERM
+        return 1
+    fi
+    owned_temp="${record}"
+    trap 'exit 1' HUP INT TERM
+    [[ -z "${pending_signal}" ]] || return 1
+
+    printf 'domain %s\nat %s\nreason %s\n' "${domain}" "${now}" "${reason}" > "${record}" || return 1
+    chmod 0644 -- "${record}" || return 1
+    mv -f -T -- "${record}" "${REFUSAL_FILE}" || return 1
+    owned_temp=""
+    return 0
+}
+
 if [[ -e "${STATE_FILE}" ]]; then
     if ! current="$(cat -- "${STATE_FILE}")"; then
         echo "gpu-handoff: cannot read ${STATE_FILE}: refusing (fail closed)" >&2
@@ -224,7 +262,11 @@ if [[ -e "${STATE_FILE}" ]]; then
     fi
 
     if (( trust > current )); then
-        echo "gpu-handoff: REFUSING ${domain} (${profile}/${trust}): GPU held at trust ${current}; trust only rises through a reboot" >&2
+        refusal="gpu-handoff: REFUSING ${domain} (${profile}/${trust}): GPU held at trust ${current}; trust only rises through a reboot"
+        echo "${refusal}" >&2
+        if ! record_refusal "${refusal}"; then
+            echo "gpu-handoff: the refusal could not be recorded in ${REFUSAL_FILE}" >&2
+        fi
         exit 1
     fi
 fi

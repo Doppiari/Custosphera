@@ -619,12 +619,15 @@ Scope {
     // The compositor's own identity for the focused surface. This is host
     // metadata about a host process: it names a window, and it is never a
     // provenance or trust decision. The PID is only a lookup key for the
-    // resolver; the window title is never retained.
+    // resolver; the window title is never retained. An X11 client declares
+    // its own PID, so a snapshot that does not say the surface is a Wayland
+    // one is taken as X11, and the resolver refuses its PID.
     property var focusPayload: ({
         "pid": null,
         "app_id": "",
         "window_id": "",
-        "fullscreen": false
+        "fullscreen": false,
+        "xwayland": false
     })
 
     readonly property string focusedSurface:
@@ -659,6 +662,8 @@ Scope {
         "unregistered-window": "Window without a host registration",
         "window-without-pid": "Window without a process identity",
         "managed-surface-resolved": "Registered managed surface",
+        "detected-transport-resolved":
+            "Window that provably reaches one managed machine",
         "managed-surface-not-registered":
             "Managed transport without a host registration",
         "managed-surface-without-pid":
@@ -689,6 +694,40 @@ Scope {
 
     // The surface the current observation belongs to, as pid/app/window.
     property string provenanceSurfaceKey: ""
+
+    // The class and reason of the accepted answer for that surface; empty
+    // while nothing valid has been accepted for it.
+    property string provenanceAnswerClass: ""
+    property string provenanceAnswerReason: ""
+
+    // A window's answer can change while it keeps focus: an SSH session
+    // ends, or one starts in a plain terminal. The shell re-asks about the
+    // unchanged surface on a bounded period, keeping the shown answer until
+    // the fresh one arrives. A window that reaches a Machine is re-asked
+    // every 2 s, so the identity is dropped within one period and one
+    // resolver round trip after the session ends; a window nobody
+    // registered every 3 s. The empty desktop, a registered managed
+    // surface and an answer that is not in yet are never polled.
+    readonly property int provenanceRefreshDetectedMs: 2000
+    readonly property int provenanceRefreshUnverifiedMs: 3000
+
+    readonly property int provenanceRefreshMs: {
+        if (state.focusSourceState !== "ok" || state.focusPayload.pid === null
+            || state.provenanceSurfaceKey === ""
+            || state.provenanceSurfaceKey !== state.provenanceSurfaceKeyFor(state.focusPayload))
+            return 0;
+
+        if (state.provenanceAnswerClass === "detected-guest")
+            return state.provenanceRefreshDetectedMs;
+
+        if ((state.provenanceAnswerClass === "unverified-window"
+             && state.provenanceAnswerReason === "unregistered-window")
+            || (state.provenanceAnswerClass === "managed-unresolved"
+                && state.provenanceAnswerReason === "managed-surface-not-registered"))
+            return state.provenanceRefreshUnverifiedMs;
+
+        return 0;
+    }
 
     property var provenanceObservation: state.provenanceResult(
         "loading", "", "", "", "resolver-loading",
@@ -853,6 +892,17 @@ Scope {
         return JSON.stringify([surface.pid, surface.app_id, surface.window_id]);
     }
 
+    // What the resolver is asked about: the lookup key and the X11 flag,
+    // never the title.
+    function provenanceRequestSurface(surface) {
+        return {
+            "pid": surface.pid,
+            "app_id": surface.app_id,
+            "window_id": surface.window_id,
+            "xwayland": surface.xwayland
+        };
+    }
+
     function requestProvenance() {
         const surface = state.focusPayload;
         const key = state.provenanceSurfaceKeyFor(surface);
@@ -866,15 +916,34 @@ Scope {
         );
 
         state.provenanceSurfaceKey = key;
+        state.provenanceAnswerClass = "";
+        state.provenanceAnswerReason = "";
         state.provenancePending = true;
         state.provenanceRequestLine = JSON.stringify({
             "request": state.provenanceRequest,
-            "surface": {
-                "pid": surface.pid,
-                "app_id": surface.app_id,
-                "window_id": surface.window_id
-            }
+            "surface": state.provenanceRequestSurface(surface)
         });
+    }
+
+    // Re-ask about the focused surface the current answer belongs to. The
+    // shown answer stays until the fresh one replaces it; a new focus
+    // snapshot, a stopped resolver or a timeout still drop it at once.
+    // Returns true when a request was sent.
+    function refreshProvenance() {
+        const surface = state.focusPayload;
+
+        if (state.provenancePending || state.provenanceRefreshMs === 0
+            || state.provenanceSurfaceKeyFor(surface) !== state.provenanceSurfaceKey)
+            return false;
+
+        state.provenanceRequest += 1;
+        state.provenancePending = true;
+        state.provenanceRequestLine = JSON.stringify({
+            "request": state.provenanceRequest,
+            "surface": state.provenanceRequestSurface(surface)
+        });
+
+        return true;
     }
 
     // The resolver process ended. Whatever it was answering is unknown.
@@ -882,6 +951,8 @@ Scope {
         state.provenanceRequest += 1;
         state.provenancePending = false;
         state.provenanceSurfaceKey = "";
+        state.provenanceAnswerClass = "";
+        state.provenanceAnswerReason = "";
         state.provenanceObservation = state.provenanceUnavailable(
             "resolver-stopped",
             "The provenance resolver is not running"
@@ -897,6 +968,8 @@ Scope {
         state.provenanceRequest += 1;
         state.provenancePending = false;
         state.provenanceSurfaceKey = "";
+        state.provenanceAnswerClass = "";
+        state.provenanceAnswerReason = "";
         state.provenanceObservation = state.provenanceUnavailable(
             "resolver-timeout",
             "The provenance resolver did not answer in time"
@@ -942,6 +1015,7 @@ Scope {
                 || value.network_profile !== null
                 || value.wallpaper_allowed !== false || value.rgb_allowed !== false
                 || code === "managed-surface-resolved" || code === "no-focused-client"
+                || code === "detected-transport-resolved"
                 || (unverified && (code === "window-without-pid") !== (value.pid === null)))
                 return invalid;
 
@@ -969,8 +1043,23 @@ Scope {
             );
         }
 
-        if (value.surface_class === "managed-guest") {
+        // A registered managed surface, or a window nobody registered whose
+        // transport the resolver proved reaches one Machine. Each class
+        // carries only its own reason and transport kinds.
+        const guestClasses = {
+            "managed-guest": {
+                "code": "managed-surface-resolved",
+                "kinds": ["looking-glass", "spice-console", "ssh"]
+            },
+            "detected-guest": {
+                "code": "detected-transport-resolved",
+                "kinds": ["looking-glass", "spice-console", "ssh", "serial-console"]
+            }
+        };
+
+        if (Object.prototype.hasOwnProperty.call(guestClasses, value.surface_class)) {
             const identity = value.trust;
+            const guestClass = guestClasses[value.surface_class];
 
             if (state.guestProvenanceIdentities.indexOf(identity) < 0
                 || value.presentation_identity !== identity
@@ -979,8 +1068,8 @@ Scope {
                 || typeof value.domain !== "string"
                 || value.domain.length === 0
                 || value.domain.length > 128
-                || value.pid === null || code !== "managed-surface-resolved"
-                || ["looking-glass", "spice-console", "ssh"].indexOf(value.surface_kind) < 0
+                || value.pid === null || code !== guestClass.code
+                || guestClass.kinds.indexOf(value.surface_kind) < 0
                 || typeof value.spec !== "string" || value.spec.length === 0
                 || typeof value.spec_sha256 !== "string"
                 || !/^[0-9a-f]{64}$/.test(value.spec_sha256)
@@ -1005,6 +1094,8 @@ Scope {
 
         if (parsed === null || !Number.isInteger(parsed.request)) {
             state.provenancePending = false;
+            state.provenanceAnswerClass = "";
+            state.provenanceAnswerReason = "";
             state.provenanceObservation = state.provenanceUnavailable(
                 "resolver-invalid", "The provenance answer failed validation"
             );
@@ -1015,6 +1106,10 @@ Scope {
             return;
 
         state.provenancePending = false;
+
+        // Only a valid answer can keep the surface re-asked.
+        state.provenanceAnswerClass = "";
+        state.provenanceAnswerReason = "";
 
         if (parsed.schema !== 1) {
             state.provenanceObservation = state.provenanceUnavailable(
@@ -1041,6 +1136,14 @@ Scope {
         }
 
         state.provenanceObservation = state.validProvenance(parsed.provenance);
+
+        const accepted = state.provenanceObservation.state === "resolved"
+            || state.provenanceObservation.state === "unresolved";
+
+        state.provenanceAnswerClass = accepted
+            ? String(parsed.provenance.surface_class) : "";
+        state.provenanceAnswerReason = accepted
+            ? String(parsed.provenance.reason) : "";
     }
 
     // --------------------------------------------------------------- trust
@@ -1660,6 +1763,9 @@ Scope {
     }
 
     // Pure schema check. Returns clean verbs and facts, or null.
+    // A newer bridge may answer verbs this shell does not know: they are
+    // skipped, never offered and never shown. A known verb with another
+    // shape, another machine or another phase still refuses the answer.
     function validCapabilityAnswer(parsed, machine) {
         if (
             parsed === null
@@ -1679,11 +1785,13 @@ Scope {
         const verbs = {};
 
         for (const key of Object.keys(parsed.verbs)) {
+            if (state.capabilityVerbNames.indexOf(key) < 0)
+                continue;
+
             const entry = parsed.verbs[key];
 
             if (
-                state.capabilityVerbNames.indexOf(key) < 0
-                || entry === null
+                entry === null
                 || typeof entry !== "object"
                 || typeof entry.available !== "boolean"
                 || typeof entry.reason !== "string"
@@ -1742,6 +1850,7 @@ Scope {
                     : refusal.length > 0 ? refusal
                     : exitCode !== 0 ? "The machine bridge exited with code " + exitCode
                     : String(raw).trim().length === 0 ? "The machine bridge returned no capability data"
+                    : state.shellOutdated ? state.shellOutdatedNotice
                     : "The machine bridge returned invalid capability data",
                 "observedAt": 0
             };
@@ -1758,6 +1867,43 @@ Scope {
             "observedAt": Date.now()
         };
         return true;
+    }
+
+    // ------------------------------------------------------ shell currency
+    //
+    // An apply that installs newer shell code but cannot replace this shell
+    // (ADR 0061 refuses while a Machine connection opened from the shell is
+    // its child) leaves a record in the user's runtime directory (ADR 0074).
+    // The first reading is the baseline: a record that already existed was
+    // written before this process loaded the installed desktop. A different
+    // reading later means the installed desktop is newer than the code
+    // running here. That cannot change until the shell is replaced, so the
+    // state never clears. An unreadable record (null) counts as different;
+    // an absent one ("") never does.
+
+    readonly property string shellOutdatedNotice:
+        "The shell is older than the installed desktop: close the Machine "
+        + "connections opened from the shell, then reapply"
+
+    property bool shellOutdated: false
+    property bool shellRecordRead: false
+    property var shellRecordBaseline: null
+
+    function shellRecordNewer(baseline, current) {
+        return current !== baseline && current !== "";
+    }
+
+    function applyShellRecord(text) {
+        const current = text === null ? null : String(text);
+
+        if (!state.shellRecordRead) {
+            state.shellRecordRead = true;
+            state.shellRecordBaseline = current;
+            return;
+        }
+
+        if (state.shellRecordNewer(state.shellRecordBaseline, current))
+            state.shellOutdated = true;
     }
 
     // --------------------------------------------------------- diagnostics
@@ -2708,7 +2854,8 @@ Scope {
             || (parsed.pid !== null && (!Number.isInteger(parsed.pid) || parsed.pid <= 0))
             || typeof parsed.app_id !== "string"
             || typeof parsed.window_id !== "string"
-            || (parsed.fullscreen !== undefined && typeof parsed.fullscreen !== "boolean")) {
+            || (parsed.fullscreen !== undefined && typeof parsed.fullscreen !== "boolean")
+            || (parsed.xwayland !== undefined && typeof parsed.xwayland !== "boolean")) {
             state.focusSourceState = "unavailable";
             state.provenanceStopped();
             return;
@@ -2723,7 +2870,8 @@ Scope {
                 typeof parsed.app_id === "string" ? parsed.app_id : "",
             "window_id":
                 typeof parsed.window_id === "string" ? parsed.window_id : "",
-            "fullscreen": parsed.fullscreen === true
+            "fullscreen": parsed.fullscreen === true,
+            "xwayland": parsed.xwayland !== false
         };
 
         state.focusSourceState = "ok";
@@ -2990,6 +3138,28 @@ Scope {
         }
         onLoadFailed: state.applyFeatures("")
         onLoaded: state.applyFeatures(this.text())
+    }
+
+    // Read like features.json, but polled on the slow cadence instead of
+    // watched: the record may not exist when the shell starts.
+    FileView {
+        id: shellRecordFile
+        path:
+            Quickshell.env("XDG_RUNTIME_DIR")
+            + "/hyperlab-resident-quickshell-outdated.json"
+        printErrors: false
+        onLoaded: state.applyShellRecord(this.text())
+        onLoadFailed: error => {
+            state.applyShellRecord(error === FileViewError.FileNotFound ? "" : null);
+        }
+    }
+
+    Timer {
+        id: shellRecordPoll
+        interval: state.slowPollSeconds * 1000
+        running: true
+        repeat: true
+        onTriggered: shellRecordFile.reload()
     }
 
     Process {
@@ -3310,6 +3480,17 @@ Scope {
             if (!provenanceProcess.running)
                 provenanceProcess.running = true;
         }
+    }
+
+    // Bounded re-resolution of the unchanged focused surface. It restarts
+    // after every answer, so requests are never closer than its period.
+    Timer {
+        id: provenanceRefresh
+        interval: Math.max(state.provenanceRefreshMs, state.provenanceRefreshDetectedMs)
+        repeat: true
+        running: state.provenanceRefreshMs > 0 && !state.provenancePending
+
+        onTriggered: state.refreshProvenance()
     }
 
     Timer {

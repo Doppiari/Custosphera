@@ -4,8 +4,8 @@
 The shell names an application id; the shell action bridge accepts it only
 if it is in APPLICATIONS, its desktop entry is a regular file the session
 cannot change, and then hands `gio launch` that entry's path, never the id
-or anything else the caller sent. `applications` lists only what is present
-and trusted.
+or anything else the caller sent, inside a scope of its own (ADR 0075).
+`applications` lists only what is present and trusted.
 """
 
 from __future__ import annotations
@@ -59,7 +59,10 @@ def check(bridge) -> None:
         (directory / "firefox.desktop").write_text("[Desktop Entry]\nName=Firefox\n")
 
         argv = bridge.resolve(["app-launch", "foot"])
-        require(argv == ("/usr/bin/gio", "launch", str(directory / "foot.desktop")),
+        # In its own scope (ADR 0075); tests/shell_launch_scope_contract.py
+        # checks the scope form itself.
+        require(argv is not None and argv[0] == "/usr/bin/systemd-run" and "--scope" in argv
+                and argv[argv.index("--") + 1:] == ("/usr/bin/gio", "launch", str(directory / "foot.desktop")),
                 f"a catalogue application did not resolve to its entry: {argv!r}")
         for refused in ("nemo", "firefox", "../foot", "Foot", "foot extra", "", "-foot"):
             require(bridge.resolve(["app-launch", refused]) is None, f"app-launch {refused!r} was accepted")

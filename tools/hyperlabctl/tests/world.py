@@ -67,6 +67,43 @@ HOSTDEV = """<hostdev mode='subsystem' type='pci'>
     </hostdev>"""
 
 
+HEARTBEAT_TIMEOUT = "event loop timed out\nevents received: 0\n"
+
+VIRSH = ["/usr/bin/virsh", "-c", "qemu:///system", "-q"]
+
+
+def event_output(*lines):
+    """What `virsh event --all` prints for events it received: rc 0."""
+    return (0, "".join(line + "\n" for line in lines)
+            + "events received: %d\n" % len(lines))
+
+
+def after_events(ctx, *changes):
+    """Replay `changes` one per `virsh event` call: the host the next read sees.
+
+    Each change is a dict argv-tail -> recorded value, registered right after
+    the event call returns, so the read that follows a wake-up sees the new
+    state and the read before it saw the old one. The key "then" holds a
+    callable that changes the fixture tree at the same moment.
+    """
+    runner = ctx.runner
+    pending = list(changes)
+    original = runner.run
+
+    def run(argv, **kwargs):
+        result = original(argv, **kwargs)
+        if "event" in argv and pending:
+            for tail, value in pending.pop(0).items():
+                if tail == "then":
+                    value()
+                else:
+                    runner.register(VIRSH + list(tail), value)
+        return result
+
+    runner.run = run
+    return ctx
+
+
 def managed_metadata(
     network,
     device="standard",
@@ -180,8 +217,11 @@ def build(domains=None, trust=None, memtotal_kb=7948000, drivers=None,
     active = declared if networks_active is None else networks_active
     runner.register(virsh + ["net-list", "--all", "--name"], "\n".join(declared) + "\n")
     runner.register(virsh + ["net-list", "--name"], "\n".join(active) + "\n")
+    # What `virsh event` prints under the C locale when the heartbeat passes
+    # with no event: rc 1 and the two status lines.
     for heartbeat in ("60", "5"):
-        runner.register(virsh + ["event", "--all", "--timeout", heartbeat], "")
+        runner.register(virsh + ["event", "--all", "--timeout", heartbeat],
+                        (1, HEARTBEAT_TIMEOUT))
     for domain in domains:
         runner.register(virsh + ["domstate", domain["name"]], domain["state"] + "\n")
         runner.register(virsh + ["dumpxml", domain["name"]], DOMAIN_XML.format(
@@ -195,6 +235,7 @@ def build(domains=None, trust=None, memtotal_kb=7948000, drivers=None,
     config = Config(repo_root=repo, overrides={
         "hardware_profile_report": str(report),
         "gpu_handoff_state": str(trust_file),
+        "gpu_handoff_refusal": str(root / "refused"),
         "proc_meminfo": str(meminfo),
         "sysfs_pci": str(sysfs),
         "gpu_handoff_domains_file": str(static_file),

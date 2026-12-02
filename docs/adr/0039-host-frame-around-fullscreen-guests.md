@@ -95,3 +95,148 @@ by `tests/surface_provenance_contract.py`, and for the keyboard by
 fullscreen host terminal without a ring accepted the old rule and does not
 accept this one: group 12 now asks for the warning ring around a fullscreen
 plain terminal, and must be run again on Nitro and replayed on Predator.
+
+## Amendment: a window that reaches a Machine takes its network (2026-11-30)
+
+Operator rule of 2026-11-25: the host knows every open window and marks it
+with the colour of the network it gives access to; SSH and any software
+that reaches a VM take that VM's network, however the window was opened.
+The amendment above made every unregistered window unverified; this one
+lets such a window be named, but only from passive evidence the host
+reads itself, never from a name, a title, an app id or a command it runs.
+
+For a focused PID with no registration, the resolver inspects the window's
+process in `/proc` (same user only) before it answers `unverified-window`:
+
+- Transports are recognised by the real executable (`/proc/PID/exe`):
+  `/usr/bin/ssh`, `/usr/bin/virsh`, `/usr/bin/virt-viewer`,
+  `/usr/bin/remote-viewer`, `/usr/local/bin/looking-glass-client`. A
+  process called `ssh` with another executable is no transport. The
+  window process and every process below it must be readable and the
+  operator's own; one that is not (another user, `sudo`) could be any
+  transport and refuses the window.
+- A terminal transport belongs to the window only when all of this holds:
+  the window process is Foot (`/usr/bin/foot`); it holds exactly one
+  pseudo-terminal master, the one whose slave is the controlling terminal
+  of its one session (the kernel names it in the master's fdinfo,
+  `tty-index`), so it draws one surface; the transport runs in that
+  terminal's foreground process group with its standard streams on that
+  terminal. A background job or a status query with redirected I/O shows
+  nothing in the window. A same-session background query with all three
+  streams redirected is excluded, so it cannot veto a proven foreground
+  session; unreadable siblings and ambiguous attribution still refuse.
+  A terminal server or a second master makes the surface ambiguous. A viewer the terminal started maps its own
+  surface and is not looked at for the terminal.
+- SSH: the client must hold exactly one established TCP connection. Its
+  peer must be the `ansible_host` of exactly one Machine's runtime
+  inventory (`$XDG_RUNTIME_DIR/<name>.ini`, private to the operator), lie in
+  that Machine's network subnet, and appear in the neighbour table on that
+  network's bridge with the Machine's MAC. Neither arguments nor SSH
+  configuration are read, so an alias resolves and a ProxyCommand,
+  ProxyJump, ControlMaster client or active forward does not.
+- Viewers (`virt-viewer`, `remote-viewer`) are bound by their live display
+  connection, never by the Machine they were asked for: the arguments give
+  at most a candidate that must agree. The running domains come from
+  libvirt's root-owned PID records (`/run/libvirt/qemu/<name>.pid`), and
+  only when no one but root may rename entries anywhere on the record's
+  path: every directory from `/` down is root-owned and not writable by
+  group or others (or sticky). A root-owned record in a directory the QEMU
+  user owns proves nothing, since a compromised QEMU could rename another
+  domain's record into place and rewrite its own arguments to match. The
+  process a record names must still be the QEMU started for that domain
+  (`-name guest=<name>`), and its SPICE endpoint is the one libvirt passed
+  it. The viewer's connection is read from the kernel: for a Unix display,
+  the peer of a socket the viewer holds is bound at that domain's SPICE
+  path (sock_diag, as `ss -x` reads it); for a loopback display, the
+  viewer's established connection reaches that domain's SPICE port and its
+  accepted end is owned by that QEMU's user. In both cases the accepted
+  socket itself must be in that QEMU's descriptor table: a path, a port or
+  the shared QEMU user cannot tell the domain from a replacement server.
+  Descriptors that cannot be read refuse. A viewer still waiting for its
+  Machine, or whose connection closed while it runs, reads Unknown; so do
+  displays of two Machines in one viewer.
+- With libvirt's own layout this evidence is not available to the
+  operator: `/run/libvirt/qemu` belongs to the QEMU user and every QEMU's
+  descriptors belong to it too (checked on the development host on
+  2026-11-30). An unregistered viewer and an unregistered Looking Glass
+  client therefore read Unknown (`domain-record-unsafe`) on such a host;
+  the registered `hyperlabctl open` path is unchanged and keeps colouring
+  them. No permission or privilege is changed to make detection work.
+- Looking Glass: the client holds the shared-memory device, and exactly one
+  running domain was started with that device as its memory backend
+  (`mem-path` in its QEMU arguments, from the same records). The QEMU's own
+  mappings belong to another user and cannot be read. A SPICE connection
+  the client holds must reach that same domain.
+- `virsh console` reads Unknown: its console stream travels inside the
+  libvirt daemon's own socket, and nothing the host can read without
+  privilege says which domain it is attached to, or whether it is.
+- Every policy input that can grant an identity (Machine specifications,
+  the network and Looking Glass files, the runtime inventory, the domain
+  records) is read through a descriptor opened without following links,
+  checked on that descriptor and re-checked after the read; YAML with a
+  duplicated key is refused, and the reported spec digest is of the bytes
+  read.
+
+A proven window answers `surface_class: detected-guest`, reason
+`detected-transport-resolved`, the transport in `surface_kind` (`ssh`,
+`spice-console`, `looking-glass`) and that Machine's network. Sessions to
+several Machines read the least trusted network, in the canonical order
+clean, dev, services, dirty, lab. Anything unproven keeps the unverified
+answer, with only a diagnostic `transport_refusal`: an unmatched or
+ambiguous destination, an unconnected session or display, a multiplexer
+client (`tmux`, `screen`), a process the host cannot inspect, an ambiguous
+surface. None of them reads HOST.
+
+The shell and the accent service re-ask about the unchanged focused window
+every 2 s while it reaches a Machine and every 3 s while nobody registered
+it, keeping the shown answer until the fresh one arrives; a registered
+surface and the empty desktop are not polled. Measured end to end in
+`tests/fixtures/surface_exit_latency.py` (run by the Quickshell runtime
+contract): with focus unchanged and the shell's own refresh timer running
+against the resolver's `stream` command, the bar dropped the identity
+1.98 s after the SSH client exited, and the accent service issued its clear
+2.00 s after; one resolution itself takes about 14 ms on the development
+host. Registered transports keep their path and answers.
+
+Software-verified by `tests/surface_provenance_contract.py` (fake `/proc`
+trees, socket tables and domain records for every case above, and the live
+kernel's socket table), the `provenance` scenario of
+`tests/host_quickshell_runtime_contract.py` with the exit-latency fixture,
+`tests/focus_provenance_accent_contract.py` and
+`tests/surface_provenance_live_binding_contract.py`. It has not been seen on
+Nitro: a plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
+Every other window nobody registered remains unverified.
+
+### X11 surfaces and what an empty detection means (2026-12-01)
+
+- An X11 client sets its own `_NET_WM_PID`, and that is the PID the
+  compositor reports for an XWayland window; a Wayland client's PID comes
+  from its connection. A window forwarded from a guest (`ssh -X`) could
+  name the PID of a host Foot that runs a proven session, or of a
+  registered viewer. The compositor adapter therefore adds `xwayland` to
+  the focus snapshot: Hyprland's own `xwayland` field, or Sway's `shell`,
+  and only `false` from Hyprland or `xdg_shell` from Sway clears it. The
+  shell, the accent service and the resolver itself take a surface without
+  the flag, or with a null one, as X11. For an X11 surface the resolver
+  uses neither the registry nor detection: it answers Unknown with
+  `transport_refusal: x11-pid-unverifiable` (reason
+  `registered-process-not-verifiable` when the PID is registered).
+- Detection has three outcomes: the proven Machines; a refusal when it
+  cannot tell; `[]` when it found no transport it recognises in a window
+  whose terminal sessions it fully accounts for. Cannot tell now also
+  covers a window process that is gone (`window-process-gone`), a member of
+  the window's terminal session outside its process tree, such as a job the
+  shell disowned (`session-outside-window`; a pseudo-terminal is the
+  controlling terminal of one session only), the multiplexer clients
+  `zellij` and `abduco` besides `tmux` and `screen`, and the relays
+  `mosh-client`, `systemd-run` and `podman`, whose session runs or reaches
+  its peer outside the window's tree (`relayed-session`).
+- `[]` is not evidence that a window is the host's own. The table of
+  recognised programs is a list, and a program it does not name can still
+  reach a Machine. A rule that makes such windows HOST needs its own
+  positive proof and may not read `[]` as one.
+- Switching sessions inside one Foot (`exit` from a dev session, then
+  `ssh` to a dirty Machine) can keep the earlier, more trusted colour until
+  the next 2 s refresh. Re-asking on a foreground process group change
+  would need an event the kernel does not send for `/proc` state, that is a
+  faster poll than the bound above; it is left to a later change.
