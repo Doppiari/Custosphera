@@ -1312,20 +1312,64 @@ Scope {
     }
 
     readonly property var connectionUnitPattern:
-        /^hyperlab-conn-[a-z0-9_-]+-(console|ssh|looking-glass)-[0-9a-f]{8}\.scope$/
+        /^hyperlab-conn-([a-z0-9_-]+)-(console|ssh|looking-glass)-[0-9a-f]{8}\.scope$/
 
-    // A runner's accepted line names the scope its client runs in.
+    // The bridge's spelling of a Machine name in a unit name: a character
+    // outside [a-z0-9-] becomes "_" and two hex digits per UTF-8 byte.
+    function unitMachine(name) {
+        let encoded = "";
+
+        for (const character of String(name)) {
+            if (/^[a-z0-9-]$/.test(character)) {
+                encoded += character;
+                continue;
+            }
+
+            const escaped = encodeURIComponent(character);
+            const bytes = escaped.indexOf("%") === 0
+                ? escaped.split("%").slice(1)
+                : [character.charCodeAt(0).toString(16)];
+
+            for (const hex of bytes)
+                encoded += "_" + hex.toLowerCase().padStart(2, "0");
+        }
+
+        return encoded;
+    }
+
+    // The unit name is the record: a listed verb and Machine must be the
+    // ones the unit encodes.
+    function unitRecords(unit, verb, machine) {
+        const match = machineActions.connectionUnitPattern.exec(unit);
+
+        if (match === null || match[2] !== verb)
+            return false;
+
+        try {
+            return match[1] === machineActions.unitMachine(machine);
+        } catch (error) {
+            // A name encodeURIComponent cannot spell (a lone surrogate).
+            return false;
+        }
+    }
+
+    // A runner's accepted line names the scope its client runs in. True
+    // when a listing had already adopted that unit and so recorded the
+    // connection as accepted.
     function claimUnit(unit) {
         if (!machineActions.connectionUnitPattern.test(unit))
-            return;
+            return false;
 
         if (machineActions.startedUnits.indexOf(unit) < 0)
             machineActions.startedUnits = machineActions.startedUnits.concat([unit]);
         if (machineActions.liveUnits.indexOf(unit) < 0)
             machineActions.liveUnits = machineActions.liveUnits.concat([unit]);
         // A listing read before the accepted line may have adopted it.
+        const adopted = machineActions.adoptedConnections.some(entry => entry.unit === unit);
+
         machineActions.adoptedConnections =
             machineActions.adoptedConnections.filter(entry => entry.unit !== unit);
+        return adopted;
     }
 
     function releaseUnit(unit) {
@@ -1353,11 +1397,11 @@ Scope {
                 entry === null
                 || typeof entry !== "object"
                 || typeof entry.unit !== "string"
-                || !machineActions.connectionUnitPattern.test(entry.unit)
-                || machineActions.connectVerbs.indexOf(entry.verb) < 0
+                || typeof entry.verb !== "string"
                 || typeof entry.machine !== "string"
                 || entry.machine.length === 0
                 || entry.machine.length > 255
+                || !machineActions.unitRecords(entry.unit, entry.verb, entry.machine)
             )
                 return false;
 
@@ -1445,15 +1489,19 @@ Scope {
                         return;
 
                     if (parsed.phase === "accepted") {
+                        let adopted = false;
+
                         connectionRunner.phase = "accepted";
                         if (typeof parsed.unit === "string") {
                             connectionRunner.unit = parsed.unit;
-                            machineActions.claimUnit(parsed.unit);
+                            adopted = machineActions.claimUnit(parsed.unit);
                         }
-                        machineActions.accepted(
-                            connectionRunner.verb,
-                            connectionRunner.machine
-                        );
+                        // Already recorded as accepted when it was adopted.
+                        if (!adopted)
+                            machineActions.accepted(
+                                connectionRunner.verb,
+                                connectionRunner.machine
+                            );
                     } else if (parsed.phase === "refused") {
                         connectionRunner.phase = "refused";
                         connectionRunner.failureDetail = String(parsed.reason);

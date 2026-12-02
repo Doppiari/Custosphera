@@ -7506,6 +7506,11 @@ restore the copy byte-for-byte and run it again.
 | `machine-run-owner-ignored` | `trusted_executable` in `privatestack-machine-actions.py` drops `metadata.st_uid == 0`. | `a systemd-run not owned by root was trusted` | Exit 0, contract OK. |
 | `machine-run-follows-link` | `trusted_executable` drops its `is_symlink()` refusal. | `a linked systemd-run was trusted` | Exit 0, contract OK. |
 | `machine-run-mode-ignored` | `trusted_executable` drops `metadata.st_mode & 0o022 == 0`. | Run with uid 0, as in the nested lab: `a systemd-run writable by group or others (775) was trusted`. Run unprivileged it stays green: the fixture's files are then owned by the caller, and the owner rule refuses them first. | Exit 0, contract OK. |
+| `listing-verb-unbound` | `unitRecords` in `MachineActions.qml` no longer compares the listed verb with the unit's. | `a malformed listing was accepted` | Exit 0, contract OK. |
+| `listing-machine-unbound` | `unitRecords` accepts any Machine for a matching unit. | `a malformed listing was accepted` | Exit 0, contract OK. |
+| `unit-machine-raw` | `unitMachine` in `MachineActions.qml` returns the Machine name unencoded. | `a unit the bridge wrote was not adopted with its Machine and verb` | Exit 0, contract OK. |
+| `accept-twice` | The connection runner emits `accepted` even when `claimUnit` took the unit back from the adopted connections. | `the shell's own connection was recorded as accepted twice` | Exit 0, contract OK. |
+| `claim-keeps-adopted` | `claimUnit` leaves the runner's unit among the adopted connections. | `the shell's own connection was recorded as accepted twice` | Exit 0, contract OK. |
 | `broken-pipe-uncaught` | `_send_output_to` in `commands/open.py` no longer catches `BrokenPipeError` on the notice naming the log. | `ssh: the client stopped when the process holding its pipes died before the redirect (0 -> 0)` | Exit 0, contract OK. |
 
 Each break turned the contract red with the diagnostic shown; restoring the

@@ -22,8 +22,9 @@ systemd or libvirt call:
   4. the refresh rule: a connection in its scope is not a shell child, the
      same process inside the shell's control group is still refused;
   5. the shell's own bookkeeping, run offscreen: a restarted shell adopts
-     the listed connections, refuses duplicates and reports each closure
-     once.
+     the listed connections whose verb and Machine their unit encodes,
+     refuses duplicates and records each connection accepted once and its
+     closure once.
 """
 
 from __future__ import annotations
@@ -548,6 +549,9 @@ QML_MESSAGES = [
     "the connection limit ignores adopted connections",
     "the shell does not keep listing while it holds an earlier shell's connection",
     "the shell keeps listing with no earlier shell's connection",
+    "a listed unit of this shell's runner was not adopted before its accepted line",
+    "the shell's own connection was recorded as accepted twice",
+    "a unit the bridge wrote was not adopted with its Machine and verb",
 ]
 
 QML_SCENARIO = r"""import QtQuick
@@ -599,6 +603,11 @@ Item {
             for (const bad of ["", "{}", "not json", JSON.stringify({phase: "refused", reason: "x"}),
                                listing([{unit: "hyperlab-conn-sid-telnet-0123abcd.scope", verb: "telnet", machine: "sid"}]),
                                listing([{unit: lg.unit, verb: "ssh", machine: ""}]),
+                               // The unit name is the record: verb and Machine must be the ones it encodes.
+                               listing([{unit: lg.unit, verb: "telnet", machine: "sid"}]),
+                               listing([{unit: lg.unit, verb: "ssh", machine: "sid"}]),
+                               listing([{unit: lg.unit, verb: "looking-glass", machine: "dev-01"}]),
+                               listing([{unit: lg.unit, verb: "looking-glass", machine: "Sid"}]),
                                listing([{unit: "../x", verb: "ssh", machine: "sid"}])])
                 check(!actions.applyConnections(bad) && actions.adoptedConnections.length === 0, 1);
             check(actions.applyConnections(listing([lg])), 2);
@@ -612,8 +621,15 @@ Item {
             const runner = child([actions.bridge, "ssh", "dev-01"]);
             check(runner !== null, 7);
             const own = "hyperlab-conn-dev-01-ssh-89abcdef.scope";
+            // A listing read after the runner's scope exists but before its
+            // accepted line: adopted once, then claimed by the runner.
+            check(actions.applyConnections(listing([lg, {unit: own, verb: "ssh", machine: "dev-01"}]))
+                  && actions.adoptedConnections.length === 2
+                  && root.events.filter(e => e === "accepted ssh dev-01").length === 1, 15);
             runner.stdout.read(JSON.stringify({phase: "accepted", mode: "connection", verb: "ssh",
                                                machine: "dev-01", unit: own}));
+            check(root.events.filter(e => e === "accepted ssh dev-01").length === 1
+                  && actions.adoptedConnections.length === 1, 16);
             check(actions.applyConnections(listing([lg, {unit: own, verb: "ssh", machine: "dev-01"}]))
                   && actions.adoptedConnections.length === 1, 8);
             check(!actions.applyConnections("{}") && actions.connectionActive("sid", "looking-glass"), 10);
@@ -632,6 +648,12 @@ Item {
             for (let i = 0; i < actions.connectionLimit; ++i)
                 many.push({unit: "hyperlab-conn-m" + i + "-ssh-0123abcd.scope", verb: "ssh", machine: "m" + i});
             check(actions.applyConnections(listing(many)) && !actions.openConnection("console", "other"), 12);
+            // Units the real bridge wrote, hostile Machine names included.
+            for (const written of __BRIDGE_UNITS__)
+                check(actions.applyConnections(listing([written]))
+                      && actions.adoptedConnections.length === 1
+                      && actions.adoptedConnections[0].machine === written.machine
+                      && actions.adoptedConnections[0].verb === written.verb, 17);
             Qt.exit(0);
         }
     }
@@ -668,6 +690,18 @@ def adapt(source: str) -> str:
     return source
 
 
+def bridge_units() -> str:
+    """Listing entries for units the real Machine bridge names, as JSON."""
+    bridge = load(FILES / "privatestack-machine-actions.py", "machine_actions_units")
+    entries = []
+    for verb in ("console", "ssh", "looking-glass"):
+        for name in HOSTILE_NAMES:
+            unit = bridge.connection_unit(verb, name)
+            require(bridge.parse_connection_unit(unit) == (name, verb), f"{verb} {name!r}: no round trip")
+            entries.append({"unit": unit, "verb": verb, "machine": name})
+    return json.dumps(entries)
+
+
 def qml_case() -> None:
     runner = shutil.which("qmlscene", path="/usr/lib/qt6/bin") or shutil.which("qmlscene6")
     require(runner is not None, "Qt runtime required for the connection adoption scenario")
@@ -678,7 +712,7 @@ def qml_case() -> None:
         (directory / "FixtureProcess.qml").write_text(FIXTURE_PROCESS)
         (directory / "FixtureCollector.qml").write_text(FIXTURE_COLLECTOR)
         (directory / "FixtureParser.qml").write_text(FIXTURE_PARSER)
-        (directory / "scenario.qml").write_text(QML_SCENARIO)
+        (directory / "scenario.qml").write_text(QML_SCENARIO.replace("__BRIDGE_UNITS__", bridge_units()))
         try:
             result = subprocess.run([runner, str(directory / "scenario.qml")], capture_output=True, text=True,
                                     timeout=90, check=False,

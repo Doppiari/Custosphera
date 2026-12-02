@@ -77,9 +77,14 @@ Proposed:
    one of the same verb and Machine is refused, it counts towards the limit
    of six, and the shell records it as accepted. When the listing stops
    naming it, it is recorded as closed, once. A runner's own unit is never
-   adopted, even from a listing read just before the runner ended. A
-   malformed or refused answer changes nothing: no closure is inferred
-   from an answer that could not be read. The QML never names systemd.
+   adopted, even from a listing read just before the runner ended; one
+   adopted from a listing read before the runner's `accepted` line is
+   handed back to the runner and still recorded as accepted once. The
+   shell holds the listing to the unit name too: an entry whose verb or
+   Machine is not the one its unit encodes, in the bridge's spelling,
+   refuses the whole answer. A malformed or refused answer changes
+   nothing: no closure is inferred from an answer that could not be read.
+   The QML never names systemd.
 6. **What does not change.** The refresh and the ADR 0074 preflight keep
    their busy-child rule: a scope is not part of the service's control
    group, so it is not inspected, and any child still inside it (an
@@ -145,6 +150,9 @@ client still the shell's child by PID but in its own scope (not busy) and in
 the shell's group (refused), and the shell offscreen: it asks for the
 listing at start, keeps asking only while it holds an adopted connection,
 and adopts, refuses a duplicate, counts the limit and records each closure
+once, refuses a listed verb or Machine its unit does not encode, reads
+every unit the real bridge names for the hostile names above, and records
+a connection adopted just before its runner's `accepted` line as accepted
 once. `tests/host_app_launch_contract.py`
 checks the catalogue inside the scope; `tests/shell_reload_after_apply_contract.py`
 still refuses every busy child of the shell's group. This is software
