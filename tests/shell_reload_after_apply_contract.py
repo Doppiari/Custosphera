@@ -861,9 +861,11 @@ def cgroup_contract(module: Any, directory: Path) -> None:
             clock[0] = 0.0
             refused(lambda: module.require_idle_cgroup(properties), "shell cgroup child would be killed")
             require(clock[0] >= 5, "busy shell refused without waiting for short work to finish")
-        # Machine connections the shell opened (console, SSH, Looking Glass)
-        # stay its children. The refusal names each one so the operator knows
-        # what to close; names are sanitized and an unknown name is not guessed.
+        # Machine connections (console, SSH, Looking Glass) still inside the
+        # shell's control group, such as those a shell started before ADR 0075
+        # gave each its own scope, would be killed and stay refused. The
+        # refusal names each one so the operator knows what to close; names
+        # are sanitized and an unknown name is not guessed.
         process(60, 41, ("foot", "ssh", "guest"), b"foot")
         process(61, 60, ("ssh", "guest"), b"ssh")
         process(62, 41, ("virt-viewer", "guest"), b"virt-viewer")

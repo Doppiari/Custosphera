@@ -258,6 +258,10 @@ entered the pipeline.
     — proposed: refuse a busy shell before its code changes, skip unknown
     capability verbs and say when the shell is older than the installed desktop.
 
+75. [`0075-shell-launches-in-their-own-scopes.md`](0075-shell-launches-in-their-own-scopes.md)
+    — proposed: run launcher applications and Machine connections in their
+    own user scopes, so a shell refresh neither waits for them nor ends them.
+
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
 not current implementation documentation.
@@ -859,3 +863,19 @@ remain.
   - Prerequisites: on Nitro, a changing apply with a Looking Glass window
     opened from the shell refuses before copying and every Machine action
     stays usable.
+
+- [ADR 0075](0075-shell-launches-in-their-own-scopes.md)
+  - Decision: proposed.
+  - Built: built — scoped application and connection launches, the
+    `connections` listing, private console and SSH client logs, and the
+    shell's adoption of connections an earlier shell opened.
+  - Activation: default — every launcher application and every console,
+    SSH or Looking Glass connection opened from the shell.
+  - Source: [`privatestack-shell-actions.py`](../../roles/host_desktop_common/files/privatestack-shell-actions.py),
+    [`privatestack-machine-actions.py`](../../roles/host_desktop_common/files/privatestack-machine-actions.py),
+    [`open.py`](../../tools/hyperlabctl/hyperlabctl/commands/open.py),
+    [`MachineActions.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/MachineActions.qml),
+    [`shell_launch_scope_contract.py`](../../tests/shell_launch_scope_contract.py)
+  - Prerequisites: on Nitro, the host apply restarts the shell while a
+    Looking Glass window opened from it keeps running and the bar still
+    names its Machine.

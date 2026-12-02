@@ -60,10 +60,15 @@ may remain. The provenance observer is recognized in both its bridge form
 and its exact post-exec resolver form, validated against the checkout
 pointer. Workspace and focus watches are included.
 
-Any other child is busy. That includes an operation bridge, an application
-started from the launcher and every Machine connection opened from the
-shell: the console, SSH and Looking Glass clients are the shell's own
-children. If a busy child remains after the live wait, the task refuses
+Any other child is busy. That includes an operation bridge in flight and a
+connection still being checked by the Machine bridge. Applications started
+from the launcher and the console, SSH and Looking Glass clients are not
+children of the shell's control group: each runs in a user scope of its own
+(`hyperlab-app-*.scope`, `hyperlab-conn-*.scope`), so the refresh neither
+waits for them nor ends them, and the restarted shell lists the open
+connections again ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)).
+A connection a shell started before that decision is still its child and
+still refused. If a busy child remains after the live wait, the task refuses
 without pausing. If one appears only after the pause, the task refuses and
 resumes immediately without waiting or killing those children. The refusal
 names each busy child by PID and kernel command name (for example
@@ -579,6 +584,18 @@ is current. Console, SSH and Looking Glass each run in their own runner for
 the life of the connection, so an open guest display never blocks power
 operations or a connection to another machine; a connection that ends is
 recorded as *closed*, not *completed*.
+
+Each connection's client runs in its own user scope,
+`hyperlab-conn-<Machine>-<verb>-<token>.scope`, and writes its output to
+`~/.local/state/hyperlab/<kind>-client-<Machine>.log` rather than to the
+shell ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)). A
+restarted shell asks the bridge (`privatestack-machine-actions connections`)
+which scopes are open and reads the Machine and the verb from each unit
+name: the pane shows them connected, refuses a second one and records each
+as *closed* when it ends. Only the refresh, which ends the shell with
+`SIGKILL`, is covered: a graceful stop or restart of the shell by hand
+(`systemctl --user restart hyperlab-quickshell.service`) may still end the
+clients its runners started.
 
 For a running Linux Looking Glass guest the bridge also offers **Restart
 capture**, and the pane adds a **Stream** section
@@ -1274,9 +1291,16 @@ answer lists the ones installed by a package, as regular root-owned files
 the session cannot change, with their name and icon; once a query is typed
 the launcher shows them under **Applications**. Choosing one sends only its
 id; the bridge checks it against the catalogue again and runs `gio launch`
-on the desktop entry's path. Adding an application is a reviewed edit of
-that list. Rofi stays on `SUPER + D` as a transitional launcher for
-anything outside the catalogue, with no Sfere route.
+on the desktop entry's path in a user scope of its own
+(`hyperlab-app-<id>-<token>.scope`), outside the shell's control group: the
+application stays in that scope, or, for a D-Bus activatable entry or one
+already running, wherever the session bus or the running instance placed
+it. The output of what `gio` starts goes to
+`~/.local/state/hyperlab/application-<id>.log`
+([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)). Adding an
+application is a reviewed edit of that list. Rofi stays on `SUPER + D` as a
+transitional launcher for anything outside the catalogue, with no Sfere
+route.
 
 ## Documentation captures
 

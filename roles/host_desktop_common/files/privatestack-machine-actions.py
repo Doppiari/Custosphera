@@ -46,6 +46,12 @@ Creation crosses it as two more questions (ADR 0017):
   create TEMPLATE NAME LIFECYCLE NETWORK PROFILE [MEMORY VCPUS DISK]
                                                 record, project, then provision
 
+A connection (console, SSH, Looking Glass) runs in a transient user scope of
+its own, `hyperlab-conn-<machine>-<verb>-<token>.scope`, so a shell refresh
+never ends it (ADR 0075). A restarted shell asks which are open:
+
+  connections        the open connection scopes, with their Machine and verb
+
 Every response is one JSON object on stdout so the shell reads structure
 instead of prose. Managed lifecycle reports correlated durable operation records, never spawn success.
 """
@@ -55,6 +61,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
+import shutil
 import signal
 import stat
 import subprocess
@@ -90,6 +98,29 @@ DESTRUCTIVE_VERBS = ("force-stop",)
 # Transports. Each one becomes the client process it opens, so the shell owns
 # one runner per open connection and never serializes lifecycle behind them.
 CONNECTION_VERBS = ("console", "ssh", "looking-glass")
+
+# Each connection runs in its own transient scope, outside the shell's
+# control group, so restarting the shell does not end it (ADR 0075).
+# Expansion is off: systemd-run would otherwise expand "${...}" in a
+# Machine name. The unit name alone gives back the Machine and the verb: a
+# name character outside [a-z0-9-] is written as "_" and two hex digits per
+# UTF-8 byte, so the encoding has one spelling and no slash, backslash or "$".
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+SYSTEMCTL = "/usr/bin/systemctl"
+SCOPE_FORM = (
+    SYSTEMD_RUN,
+    "--user",
+    "--scope",
+    "--quiet",
+    "--collect",
+    "--expand-environment=no",
+)
+CONNECTION_UNIT = re.compile(
+    r"hyperlab-conn-(?P<machine>[a-z0-9_-]+)-(?P<verb>console|ssh|looking-glass)"
+    r"-(?P<token>[0-9a-f]{8})\.scope"
+)
+UNIT_PLAIN = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
+UNIT_NAME_LIMIT = 255
 
 # Actions that are launched in their own terminal and outlive this process.
 DETACHED_PREFIXES = ("vm.managed-",)
@@ -541,6 +572,105 @@ def collect_diagnostics(name: str, request_id: str) -> dict[str, Any]:
                 signal.signal(sig, handler)
 
 
+def unit_machine(name: str) -> str:
+    return "".join(
+        character if character in UNIT_PLAIN
+        else "".join(f"_{byte:02x}" for byte in character.encode("utf-8"))
+        for character in name
+    )
+
+
+def trusted_executable(path: Path) -> bool:
+    """A regular, root-owned executable the desktop session cannot change.
+
+    The same rule the application bridge applies to systemd-run.
+    """
+    try:
+        if path.is_symlink():
+            return False
+        metadata = path.stat()
+    except OSError:
+        return False
+
+    return (
+        stat.S_ISREG(metadata.st_mode)
+        and metadata.st_uid == 0
+        and metadata.st_mode & 0o022 == 0
+        and os.access(path, os.X_OK)
+    )
+
+
+def connection_unit(verb: str, name: str) -> str:
+    if verb not in CONNECTION_VERBS:
+        raise Refused("unsupported connection")
+    unit = f"hyperlab-conn-{unit_machine(name)}-{verb}-{secrets.token_hex(4)}.scope"
+    if len(unit) > UNIT_NAME_LIMIT:
+        raise Refused("machine name is too long for a connection scope")
+    return unit
+
+
+def parse_connection_unit(unit: str) -> tuple[str, str] | None:
+    """The Machine and verb a connection scope was created for, or None."""
+    match = CONNECTION_UNIT.fullmatch(unit)
+    if match is None:
+        return None
+    encoded = match.group("machine")
+    raw = bytearray()
+    index = 0
+    while index < len(encoded):
+        if encoded[index] == "_":
+            pair = encoded[index + 1:index + 3]
+            if len(pair) != 2 or any(digit not in "0123456789abcdef" for digit in pair):
+                return None
+            raw.append(int(pair, 16))
+            index += 3
+        else:
+            raw.append(ord(encoded[index]))
+            index += 1
+    try:
+        name = raw.decode("utf-8")
+        valid_name(name)
+    except (UnicodeDecodeError, Refused):
+        return None
+    # One spelling per name: anything else was not written by this bridge.
+    if unit_machine(name) != encoded:
+        return None
+    return name, match.group("verb")
+
+
+def connections() -> dict[str, Any]:
+    """The connection scopes open now, as a restarted shell needs them."""
+    result = subprocess.run(
+        [SYSTEMCTL, "--user", "list-units", "--plain", "--no-legend", "--no-pager",
+         "hyperlab-conn-*.scope"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=10,
+    )
+    if result.returncode:
+        raise Refused("open connections could not be listed")
+    listed = []
+    seen = set()
+    for line in result.stdout.splitlines():
+        if not line.strip():
+            continue
+        fields = line.split(None, 4)
+        if len(fields) < 4:
+            raise Refused("invalid connection unit inventory")
+        unit, load, active = fields[:3]
+        parsed = parse_connection_unit(unit)
+        if parsed is None or unit in seen:
+            raise Refused("invalid or duplicated connection unit")
+        seen.add(unit)
+        # A closing or failed scope is not an open connection.
+        if load != "loaded" or active != "active":
+            continue
+        listed.append({"unit": unit, "machine": parsed[0], "verb": parsed[1]})
+    return {"phase": "connections", "connections": listed}
+
+
 def detached(action_id: str) -> bool:
     return action_id in DETACHED_ACTIONS or action_id.startswith(
         DETACHED_PREFIXES
@@ -898,6 +1028,9 @@ def main() -> int:
     if len(sys.argv) == 5 and sys.argv[1] == "usb-allow":
         usb_allow(sys.argv[2], sys.argv[3], sys.argv[4])
         return 127
+    if sys.argv[1:] == ["connections"]:
+        emit(connections())
+        return 0
     if sys.argv[1:] == ["create-plan"]:
         emit({"phase": "create-plan", "plan": create_plan()})
         return 0
@@ -960,13 +1093,42 @@ def main() -> int:
         privileged(action_id, name)
         return 127
 
-    emit({
+    unit = None
+    client = None
+    if verb in CONNECTION_VERBS:
+        # Refused before acceptance: a name too long for a unit, a
+        # systemd-run the session could have replaced, a client that is not
+        # installed.
+        unit = connection_unit(verb, name)
+        if not trusted_executable(Path(SYSTEMD_RUN)):
+            raise Refused("systemd-run is unavailable or untrusted")
+        client = shutil.which(argv[0])
+        if client is None:
+            raise Refused("connection client is not installed")
+
+    accepted = {
         "phase": "accepted",
         "mode": "connection" if verb in CONNECTION_VERBS else "foreground",
         "verb": verb,
         "machine": name,
         "action_id": action_id,
-    })
+    }
+    if unit is not None:
+        accepted["unit"] = unit
+    emit(accepted)
+
+    if unit is not None and client is not None:
+        # The client keeps this process and its pipes until `hyperlabctl
+        # open` sends its output to a private log, just before its exec.
+        os.execv(SYSTEMD_RUN, [
+            *SCOPE_FORM,
+            "--unit=" + unit,
+            f"--description={verb} connection opened from the shell",
+            "--",
+            client,
+            *argv[1:],
+        ])
+        return 127
 
     os.execvp(argv[0], argv)
     return 127

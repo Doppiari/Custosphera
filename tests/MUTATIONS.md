@@ -7399,6 +7399,127 @@ check of the product's own table: the process fixtures replace that table
 with their own, so the `zellij` client fixture proves the refusal, and the
 table check proves the real path is listed.
 
+## CI downloads retry any failed answer
+
+`problems/ci-download-gave-up-on-an-unlisted-status.md`.
+`python tests/ci_download_retry_contract.py` is the red check below. Run
+`python tests/contract_mutations.py CiDownloadRetryMutationTests` to replay
+every break on a temporary copy of `.github/workflows/ci.yml`; each test
+requires the diagnostic listed, and the unmodified workflow must be green.
+For a manual replay, copy the workflow first, apply the break, run the
+check, restore the copy byte for byte and run it again.
+
+| Mutation (test method) | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `test_fonts_without_retry_all_errors` | Drop `--retry-all-errors` from the Nerd Fonts download (the workflow at `d90f679`). | `curl lacks --retry-all-errors` |
+| `test_quickshell_without_retries` | `--retry 0` on the Quickshell download. | `curl --retry must be at least 1, not '0'` |
+| `test_download_without_fail` | Drop `--fail`. | `curl lacks --fail` |
+| `test_download_without_location_keeps_the_redirect_body` | Drop `--location`: the form is accepted, the behaviour is not. | `curl exited 0 without exactly the served bytes` |
+| `test_unmodelled_curl_option` | Add `--insecure`. | `curl option '--insecure' is not one this contract models` |
+| `test_unpinned_download` | Delete the Quickshell `sha256sum --check` line. | `the download is not followed by a SHA-256 check of its output` |
+| `test_pin_of_another_file` | The Nerd Fonts pin names `quickshell.tar.gz`. | `the download is not followed by a SHA-256 check of its output` |
+| `test_redirected_download` | Append `2>/dev/null` to a download. | `a curl line must hold no shell operator, pipe or redirection` |
+| `test_wrapped_curl` | Start a download with `command curl`. | `curl must be the first and only command on its line` |
+| `test_wget_download` | Add a `wget` line. | `wget is not a modelled download; use the curl form` |
+| `test_workflow_without_downloads` | A workflow with no curl command. | `holds no curl download in the modelled form; nothing was checked` |
+| `test_download_step_without_errexit` | `shell: bash {0}` on the toolchain step: a failed SHA-256 check would no longer stop it. | `downloads under shell 'bash {0}'; a failed SHA-256 check must stop the step` |
+| `test_download_step_continues_on_error` | `continue-on-error: true` on the toolchain step. | `('Install the fixed toolchain') sets 'continue-on-error'` |
+| `test_download_job_continues_on_error` | `continue-on-error: true` on the `validate` job. | `job 'validate' sets 'continue-on-error'` |
+| `test_download_job_default_shell` | Job `defaults` with `run.shell: bash {0}`. | `job 'validate' sets 'defaults'` |
+| `test_download_step_turns_errexit_off` | `set +e` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
+| `test_download_step_turns_errexit_off_after_operator` | `true && set +e` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
+| `test_download_step_turns_errexit_off_through_builtin` | `builtin set +o errexit` at the top of the toolchain step. | `` `set +...` in a download step could turn errexit off `` |
+| `test_download_step_defines_a_function` | `fetch() { true; }` and `fetch \|\| true` in the toolchain step. | `a download step defines a shell function, whose failures a caller could ignore` |
+| `test_download_step_defines_a_function_by_keyword` | `function fetch { true; }` in the toolchain step. | `a download step defines a shell function, whose failures a caller could ignore` |
+| `test_download_step_group_ignores_errexit` | `{` before the Nerd Fonts download, `} \|\| true` after `fc-cache --force`. | `'{' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_subshell_ignores_errexit` | `(` before the Nerd Fonts download, `) \|\| true` after `fc-cache --force`. | `'(' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_condition` | `if` before the Quickshell download, `then :; fi` after its pin. | `'if' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_loop_list` | `for attempt in 1; do` before the Quickshell download, `done && true` after its pin. | `'for' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_command_substitution` | `fetched=$(` before the Quickshell download, `)` after its pin. | `'(' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_check_in_backticks` | `` fetched=` `` before the Quickshell download, a backtick after its pin. | ``'fetched=`' in a download step could run a failed check with errexit ignored`` |
+| `test_download_step_negates_a_command` | `! fc-cache --force`. | `'!' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_or_list` | `fc-cache --force \|\| true`. | `'\|\|' in a download step could run a failed check with errexit ignored` |
+| `test_download_step_sets_bash_env` | `env: {BASH_ENV: ...}` on the toolchain step. | `('Install the fixed toolchain') sets env 'BASH_ENV'` |
+| `test_download_job_sets_shellopts` | `env: {SHELLOPTS: braceexpand}` on the `validate` job. | `job 'validate' sets env 'SHELLOPTS'` |
+| `test_download_workflow_sets_env` | `env: {ENV: ...}` on the workflow. | `the workflow sets env 'ENV'` |
+| `test_download_step_env_expression` | `env: ${{ fromJSON('{}') }}` on the toolchain step. | `('Install the fixed toolchain') sets an env that is not a mapping` |
+| `test_duplicate_yaml_key` | Repeat `id: toolchain`. | `duplicate YAML key` |
+| `test_redirected_workflow` | Replace the workflow with a symlink. | `must be a regular, unredirected file` |
+
+Every break turned the contract red with the diagnostic listed. The manual
+replay of the first row on the real workflow exited 1, and the restored copy
+was byte-identical and exited 0. Run with the arguments of `d90f679` against
+the local server, both downloads printed
+`curl: (22) The requested URL returned error: 618` and exited 22, the
+runner's line.
+
+The five errexit rows came later: each of them passed the
+first version of the contract (`mutation unexpectedly passed`) and is red
+with the diagnostic listed on the current one. The two `set` rows after an
+operator or `builtin` and the two function rows came after that, and passed
+the contract that only read `set` at the start of a line; they are red on
+the current one. A manual replay of `true && set +e` on the real workflow
+exited 1, and the restored copy was byte-identical and exited 0.
+
+The twelve rows from the group to the `env` expression came last: each of
+them passed the contract that refused only `set +...` and functions
+(`mutation unexpectedly passed`), and is red with the diagnostic listed on
+the current one. A manual replay of the group with `} || true` on the real
+workflow exited 1, and the restored copy was byte-identical and exited 0.
+
+## Shell launches run in their own scopes
+
+`tests/shell_launch_scope_contract.py` loads the real application and
+Machine bridges with inert transport, runs the real output redirects in
+child processes, the real refresh busy rule on a fixture control-group
+tree and the real `MachineActions.qml` offscreen with inert processes. See
+[ADR 0075](../docs/adr/0075-shell-launches-in-their-own-scopes.md) and
+[the problem note](../problems/shell-connections-held-host-applies.md).
+
+Replay one at a time from a saved copy of the named file, run the contract,
+restore the copy byte-for-byte and run it again.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `scope-dropped` | Remove `--scope` from `SCOPE_FORM` in `privatestack-shell-actions.py`. | `not the reviewed systemd-run scope form: [...]` | Exit 0, contract OK. |
+| `expansion-on` | Remove `--expand-environment=no` from `SCOPE_FORM` in `privatestack-machine-actions.py`. | `not the reviewed systemd-run scope form: [...]` | Exit 0, contract OK. |
+| `unit-not-canonical` | `parse_connection_unit` drops its one-spelling check. | `a foreign unit name was read: 'hyperlab-conn-_73id-ssh-0123abcd.scope'` | Exit 0, contract OK. |
+| `underscore-plain` | `UNIT_PLAIN` also keeps `_` unencoded. | `console 'a_b': the unit name does not give back the Machine and verb` | Exit 0, contract OK. |
+| `unit-after-accept` | A connection client missing from `PATH` is accepted and passed on as named. | `console: a missing client was accepted before it could start` | Exit 0, contract OK. |
+| `listing-keeps-closing` | `connections()` keeps units that are not loaded and active. | `the listing lost a Machine or kept a closing connection` | Exit 0, contract OK. |
+| `listing-skips-foreign` | `connections()` skips a unit name it did not write instead of refusing. | `a foreign unit was accepted` | Exit 0, contract OK. |
+| `ssh-stderr-to-pipe` | `_send_output_to` in `commands/open.py` leaves standard error on the caller's pipe. | `ssh: the client stopped when the process holding its pipes died after the redirect (5 -> 6)` | Exit 0, contract OK. |
+| `app-log-follows-link` | The application log is opened without `O_NOFOLLOW`. | `a redirected application log was followed` | Exit 0, contract OK. |
+| `adopt-own-unit` | `applyConnections` in `MachineActions.qml` adopts every listed unit. | `the shell's own unit was adopted as an earlier shell's` | Exit 0, contract OK. |
+| `closure-unreported` | An adopted connection that leaves the listing is not settled. | `an adopted connection's closure was not reported once` | Exit 0, contract OK. |
+| `refused-listing-clears` | A malformed listing empties the adopted connections. | `a refused listing changed what the shell knows` | Exit 0, contract OK. |
+| `limit-ignores-adopted` | The connection limit counts only this shell's runners. | `the connection limit ignores adopted connections` | Exit 0, contract OK. |
+| `probe-ignores-scope` | `probe` offers `app-launch` from `gio` alone, without a trusted `systemd-run`. | `app-launch was offered without a trusted systemd-run` | Exit 0, contract OK. |
+| `refresh-reads-user-manager` | `control_group_members` in `refresh.py` reads two levels above the shell's group. | `a connection in its own scope blocks the refresh` | Exit 0, contract OK. |
+| `poll-never-runs` | The listing `Timer` in `MachineActions.qml` is `running: false`. | `the listing poll does not ask the bridge for connections` | Exit 0, contract OK. |
+| `poll-stops-after-first` | The listing `Timer` runs only until the first answer (`running: !machineActions.connectionsKnown`). | `the shell does not keep listing while it holds an earlier shell's connection` | Exit 0, contract OK. |
+| `poll-never-stops` | The listing `Timer` is `running: true`. | `the shell keeps listing with no earlier shell's connection` | Exit 0, contract OK. |
+| `inner-target-unchecked` | `main()` in `privatestack-shell-actions.py` no longer adds the command after `--` to the targets it checks before the exec. | `an untrusted /usr/bin/gio was not refused before the exec: 0 ...` | Exit 0, contract OK. |
+| `machine-run-unchecked` | `main()` in `privatestack-machine-actions.py` drops the `trusted_executable(SYSTEMD_RUN)` check. | `console: an untrusted systemd-run was accepted: [...]` | Exit 0, contract OK. |
+| `redirect-after-exec` | `_redirect_connection_output` in `OpenCommand.run` moves after `os.execv`. | `console and SSH output is not sent to a private log between provenance and the exec: [966, 974, 978, 976]` | Exit 0, contract OK. |
+| `redirect-after-exec-commented` | The same, with a comment naming `_redirect_connection_output(` left before the exec. | the same diagnostic: the order is read from the syntax tree, not the text | Exit 0, contract OK. |
+| `machine-run-owner-ignored` | `trusted_executable` in `privatestack-machine-actions.py` drops `metadata.st_uid == 0`. | `a systemd-run not owned by root was trusted` | Exit 0, contract OK. |
+| `machine-run-follows-link` | `trusted_executable` drops its `is_symlink()` refusal. | `a linked systemd-run was trusted` | Exit 0, contract OK. |
+| `machine-run-mode-ignored` | `trusted_executable` drops `metadata.st_mode & 0o022 == 0`. | Run with uid 0, as in the nested lab: `a systemd-run writable by group or others (775) was trusted`. Run unprivileged it stays green: the fixture's files are then owned by the caller, and the owner rule refuses them first. | Exit 0, contract OK. |
+| `listing-verb-unbound` | `unitRecords` in `MachineActions.qml` no longer compares the listed verb with the unit's. | `a malformed listing was accepted` | Exit 0, contract OK. |
+| `listing-machine-unbound` | `unitRecords` accepts any Machine for a matching unit. | `a malformed listing was accepted` | Exit 0, contract OK. |
+| `unit-machine-raw` | `unitMachine` in `MachineActions.qml` returns the Machine name unencoded. | `a unit the bridge wrote was not adopted with its Machine and verb` | Exit 0, contract OK. |
+| `accept-twice` | The connection runner emits `accepted` even when `claimUnit` took the unit back from the adopted connections. | `the shell's own connection was recorded as accepted twice` | Exit 0, contract OK. |
+| `claim-keeps-adopted` | `claimUnit` leaves the runner's unit among the adopted connections. | `the shell's own connection was recorded as accepted twice` | Exit 0, contract OK. |
+| `broken-pipe-uncaught` | `_send_output_to` in `commands/open.py` no longer catches `BrokenPipeError` on the notice naming the log. | `ssh: the client stopped when the process holding its pipes died before the redirect (0 -> 0)` | Exit 0, contract OK. |
+
+Each break turned the contract red with the diagnostic shown; restoring the
+saved file byte-for-byte made it pass again. The first replay of
+`refresh-reads-user-manager` failed on a missing `cgroup.procs` in a parent
+group, and an early run read a half-written heartbeat; the fixture now gives
+every group its member list and the stand-in client replaces its count
+whole, and the replay above is the corrected one.
+
 ## The qemu hook records its ladder refusal
 
 `roles/gpu_handoff/files/qemu` writes `/run/gpu-handoff/refused` when the
