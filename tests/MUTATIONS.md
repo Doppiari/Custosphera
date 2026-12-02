@@ -7503,6 +7503,9 @@ restore the copy byte-for-byte and run it again.
 | `machine-run-unchecked` | `main()` in `privatestack-machine-actions.py` drops the `trusted_executable(SYSTEMD_RUN)` check. | `console: an untrusted systemd-run was accepted: [...]` | Exit 0, contract OK. |
 | `redirect-after-exec` | `_redirect_connection_output` in `OpenCommand.run` moves after `os.execv`. | `console and SSH output is not sent to a private log between provenance and the exec: [966, 974, 978, 976]` | Exit 0, contract OK. |
 | `redirect-after-exec-commented` | The same, with a comment naming `_redirect_connection_output(` left before the exec. | the same diagnostic: the order is read from the syntax tree, not the text | Exit 0, contract OK. |
+| `machine-run-owner-ignored` | `trusted_executable` in `privatestack-machine-actions.py` drops `metadata.st_uid == 0`. | `a systemd-run not owned by root was trusted` | Exit 0, contract OK. |
+| `machine-run-follows-link` | `trusted_executable` drops its `is_symlink()` refusal. | `a linked systemd-run was trusted` | Exit 0, contract OK. |
+| `machine-run-mode-ignored` | `trusted_executable` drops `metadata.st_mode & 0o022 == 0`. | Run with uid 0, as in the nested lab: `a systemd-run writable by group or others (775) was trusted`. Run unprivileged it stays green: the fixture's files are then owned by the caller, and the owner rule refuses them first. | Exit 0, contract OK. |
 
 Each break turned the contract red with the diagnostic shown; restoring the
 saved file byte-for-byte made it pass again. The first replay of

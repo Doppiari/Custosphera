@@ -264,18 +264,33 @@ def connection_cases() -> None:
         require(lines == [] and exec_call is not None and exec_call[0] == "refused",
                 f"{verb}: an untrusted systemd-run was accepted: {lines!r} {exec_call!r}")
 
-    # The real ownership check: root-owned, not writable by others, no link.
+    # The real ownership check: root-owned, not writable by group or others,
+    # no link. Each case holds whoever runs the contract, root included.
     with tempfile.TemporaryDirectory() as temporary:
-        own = Path(temporary) / "systemd-run"
-        own.write_text("#!/bin/sh\n")
-        own.chmod(0o755)
+        def executable(name: str, mode: int) -> Path:
+            path = Path(temporary) / name
+            path.write_text("#!/bin/sh\n")
+            path.chmod(mode)
+            return path
+
+        # Run as root (the nested lab), these files are root-owned, so only
+        # the mode rule can refuse them.
+        for mode in (0o775, 0o757):
+            require(not bridge.trusted_executable(executable(f"writable-{mode:o}", mode)),
+                    f"a systemd-run writable by group or others ({mode:o}) was trusted")
+        system = Path("/bin/sh").resolve()
+        root_owned = executable("root-owned", 0o755) if os.getuid() == 0 else system
+        require(root_owned.stat().st_uid == 0, f"no root-owned executable for the fixture: {root_owned}")
+        require(bridge.trusted_executable(root_owned), "a root-owned executable was refused")
         link = Path(temporary) / "link"
-        link.symlink_to(own)
-        require(not bridge.trusted_executable(own) and not bridge.trusted_executable(link)
-                and not bridge.trusted_executable(Path(temporary) / "absent"),
-                "a session-owned, linked or absent systemd-run was trusted")
-        if os.getuid() != 0 and Path("/bin/sh").resolve().stat().st_uid == 0:
-            require(bridge.trusted_executable(Path("/bin/sh").resolve()), "a root-owned executable was refused")
+        link.symlink_to(root_owned)
+        require(not bridge.trusted_executable(link), "a linked systemd-run was trusted")
+        require(not bridge.trusted_executable(Path(temporary) / "absent"), "an absent systemd-run was trusted")
+        session = executable("session-owned", 0o755)
+        if os.getuid() == 0:
+            os.chown(session, 65534, 65534)
+        require(session.stat().st_uid != 0, "the fixture could not make a file owned by someone else")
+        require(not bridge.trusted_executable(session), "a systemd-run not owned by root was trusted")
 
     # A foreground verb ends with its work: it is not a scope.
     lines, exec_call = run("restart-capture", "sid")
