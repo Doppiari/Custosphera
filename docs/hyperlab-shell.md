@@ -592,7 +592,10 @@ shell ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)). A
 restarted shell asks the bridge (`privatestack-machine-actions connections`)
 which scopes are open and reads the Machine and the verb from each unit
 name: the pane shows them connected, refuses a second one and records each
-as *closed* when it ends.
+as *closed* when it ends. Only the refresh, which ends the shell with
+`SIGKILL`, is covered: a graceful stop or restart of the shell by hand
+(`systemctl --user restart hyperlab-quickshell.service`) may still end the
+clients its runners started.
 
 For a running Linux Looking Glass guest the bridge also offers **Restart
 capture**, and the pane adds a **Stream** section

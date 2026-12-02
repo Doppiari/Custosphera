@@ -127,6 +127,16 @@ makes the refresh wait, then refuse after ten seconds. A shell running code
 older than this decision keeps its connections as children until it is
 replaced once with none open.
 
+Only the refresh is covered. It ends the shell with `SIGKILL`, so no QML
+runs and the shell's process objects are never destroyed. A graceful stop
+or restart of the shell, such as `systemctl --user restart
+hyperlab-quickshell.service` by hand, may still end the clients its
+runners track: a connection's client keeps the runner's process, through
+`systemd-run --scope` and the exec, and a process object destroyed while
+its process runs can kill that process by PID, whatever its scope. This
+was not observed here; the Nitro check below does not use a manual
+restart.
+
 The shell can also die while `hyperlabctl open` is still preparing a
 connection inside its scope: waiting for the guest's SSH, or preparing
 the Looking Glass sender and the login of a Linux guest, which can take

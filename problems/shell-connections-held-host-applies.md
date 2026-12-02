@@ -56,7 +56,8 @@ redirect and the exec go on.
 The shell holds each listed entry to its unit name: a verb or Machine the
 unit does not encode refuses the listing. A connection a listing adopted
 just before its runner's `accepted` line is handed back to the runner
-without a second `accepted`.
+without a second `accepted`. A graceful stop of the shell by hand is not
+covered: only the refresh, which ends the shell with `SIGKILL`.
 
 `tests/shell_launch_scope_contract.py` covers the argument vectors, the
 unit names, the listing, a stand-in client that keeps running with its
