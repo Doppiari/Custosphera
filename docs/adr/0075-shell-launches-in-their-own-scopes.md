@@ -27,17 +27,24 @@ Proposed:
    --expand-environment=no --unit=hyperlab-app-ID-TOKEN.scope
    --description=... -- /usr/bin/gio launch ENTRY`, where TOKEN is eight
    random hex digits. Both `systemd-run` and `gio` must pass the bridge's
-   ownership check. The application inherits the scope, so it is never in
-   the shell's control group.
+   ownership check, at the probe and again just before the exec. What `gio`
+   spawns inherits the scope. An entry marked `DBusActivatable`, which the
+   installed GLib (2.88) supports, is started by the session bus instead,
+   and an application already running may only be asked to open a window:
+   either way the application is outside the shell's control group, but
+   not necessarily in the `hyperlab-app` scope.
 2. **Connections.** After its usual checks, `privatestack-machine-actions
    VERB MACHINE` for `console`, `ssh` and `looking-glass` execs the same
    form with `--unit=hyperlab-conn-MACHINE-VERB-TOKEN.scope` and the
    resolved command (`hyperlabctl open VERB MACHINE`, with `hyperlabctl`
-   found on `PATH` before the bridge answers). Every value is one argument;
+   found on `PATH` before the bridge answers, and `/usr/bin/systemd-run`
+   held to the same ownership check as in the application bridge). Every
+   value is one argument;
    expansion is off because systemd-run expands `${...}` in the command of
    a scope by default (`systemd-run(1)`, `--expand-environment`). The
    `accepted` line now carries `unit`. A name too long for a unit (255
-   characters) or a client that is not installed is refused before
+   characters), an untrusted `systemd-run` or a client that is not
+   installed is refused before
    acceptance. Lifecycle and other foreground verbs are unchanged.
 3. **Rediscovery.** The unit name is the record: a Machine name character
    outside `[a-z0-9-]` is written as `_` and two lowercase hex digits per
@@ -128,10 +135,15 @@ refusals, the application log (private, told to the caller, a symlink
 refused), a stand-in client that keeps writing to its log after the process
 holding its pipes is killed with `SIGKILL`, the refresh rule with the
 client still the shell's child by PID but in its own scope (not busy) and in
-the shell's group (refused), and the shell's adoption, duplicate refusal,
-limit and single closure offscreen. `tests/host_app_launch_contract.py`
+the shell's group (refused), and the shell offscreen: it asks for the
+listing at start, keeps asking only while it holds an adopted connection,
+and adopts, refuses a duplicate, counts the limit and records each closure
+once. `tests/host_app_launch_contract.py`
 checks the catalogue inside the scope; `tests/shell_reload_after_apply_contract.py`
 still refuses every busy child of the shell's group. This is software
-verification. Nitro: open Looking Glass on a Machine from the shell, run
+verification. That the bar still names the Machine of a window after a
+restart is argued from the provenance registry above, not tested here.
+Which scope a launched application finally sits in is not tested either.
+Nitro: open Looking Glass on a Machine from the shell, run
 the host apply, and see the shell restart while Looking Glass keeps running
 and the bar still names the Machine.

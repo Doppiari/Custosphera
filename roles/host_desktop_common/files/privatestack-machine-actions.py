@@ -580,6 +580,26 @@ def unit_machine(name: str) -> str:
     )
 
 
+def trusted_executable(path: Path) -> bool:
+    """A regular, root-owned executable the desktop session cannot change.
+
+    The same rule the application bridge applies to systemd-run.
+    """
+    try:
+        if path.is_symlink():
+            return False
+        metadata = path.stat()
+    except OSError:
+        return False
+
+    return (
+        stat.S_ISREG(metadata.st_mode)
+        and metadata.st_uid == 0
+        and metadata.st_mode & 0o022 == 0
+        and os.access(path, os.X_OK)
+    )
+
+
 def connection_unit(verb: str, name: str) -> str:
     if verb not in CONNECTION_VERBS:
         raise Refused("unsupported connection")
@@ -1076,9 +1096,12 @@ def main() -> int:
     unit = None
     client = None
     if verb in CONNECTION_VERBS:
-        # Refused before acceptance: a name too long for a unit, a client
-        # that is not installed.
+        # Refused before acceptance: a name too long for a unit, a
+        # systemd-run the session could have replaced, a client that is not
+        # installed.
         unit = connection_unit(verb, name)
+        if not trusted_executable(Path(SYSTEMD_RUN)):
+            raise Refused("systemd-run is unavailable or untrusted")
         client = shutil.which(argv[0])
         if client is None:
             raise Refused("connection client is not installed")

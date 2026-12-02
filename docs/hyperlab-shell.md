@@ -1288,12 +1288,16 @@ answer lists the ones installed by a package, as regular root-owned files
 the session cannot change, with their name and icon; once a query is typed
 the launcher shows them under **Applications**. Choosing one sends only its
 id; the bridge checks it against the catalogue again and runs `gio launch`
-on the desktop entry's path, in a user scope of its own
-(`hyperlab-app-<id>-<token>.scope`), with its output in
+on the desktop entry's path in a user scope of its own
+(`hyperlab-app-<id>-<token>.scope`), outside the shell's control group: the
+application stays in that scope, or, for a D-Bus activatable entry or one
+already running, wherever the session bus or the running instance placed
+it. The output of what `gio` starts goes to
 `~/.local/state/hyperlab/application-<id>.log`
 ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)). Adding an
-application is a reviewed edit of that list. Rofi stays on `SUPER + D` as a transitional launcher for
-anything outside the catalogue, with no Sfere route.
+application is a reviewed edit of that list. Rofi stays on `SUPER + D` as a
+transitional launcher for anything outside the catalogue, with no Sfere
+route.
 
 ## Documentation captures
 

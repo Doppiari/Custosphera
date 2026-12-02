@@ -1399,6 +1399,8 @@ Scope {
     // Read once at start, then only while an earlier shell's connection is
     // open: closing it is the only change this shell cannot see itself.
     Timer {
+        id: connectionPoll
+
         interval: machineActions.connectionPollMs
         running:
             !machineActions.connectionsKnown

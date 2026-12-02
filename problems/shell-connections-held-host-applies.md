@@ -45,7 +45,7 @@ in the shell's group is still refused.
 unit names, the listing, a stand-in client that keeps running with its
 output in its log after the process holding its pipes is killed, the
 refresh rule for a client in its scope and in the shell's group, and the
-shell's adoption, offscreen. `tests/MUTATIONS.md` lists the mutations that
+shell's listing poll and adoption, offscreen. `tests/MUTATIONS.md` lists the mutations that
 turned it red.
 
 These are software checks. The next host apply that changes shell code

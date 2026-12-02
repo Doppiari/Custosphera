@@ -28,6 +28,7 @@ systemd or libvirt call:
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import io
 import json
@@ -103,7 +104,8 @@ bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 bridge.APPLICATIONS_DIR = Path(sys.argv[2])
 bridge.TRUSTED_UID = os.getuid()
-bridge.trusted_target = lambda path: True
+refused_target = sys.argv[4] if len(sys.argv) > 4 else None
+bridge.trusted_target = lambda path: str(path) != refused_target
 record = sys.argv[3]
 real_execv = os.execv
 def execv(executable, argv):
@@ -177,6 +179,19 @@ def application_cases() -> None:
                 and "rejected" in refused.stderr,
                 f"a redirected application log was followed: {refused.returncode} {refused.stderr!r}")
 
+        # Both targets are checked again just before the exec: systemd-run,
+        # and what it runs inside the scope.
+        log.unlink()
+        record.unlink()
+        for target in (SCOPE_FORM[0], "/usr/bin/gio"):
+            untrusted = subprocess.run([sys.executable, "-I", "-c", APP_CHILD,
+                                        str(FILES / "privatestack-shell-actions.py"), str(directory), str(record),
+                                        target], env=env, capture_output=True, text=True, timeout=30, check=False)
+            require(untrusted.returncode == 126 and not record.exists() and not log.exists()
+                    and untrusted.stderr.endswith(f"{target}\n"),
+                    f"an untrusted {target} was not refused before the exec: "
+                    f"{untrusted.returncode} {untrusted.stderr!r}")
+
 
 # ------------------------------------------------------------- connections
 
@@ -184,7 +199,8 @@ def connection_cases() -> None:
     bridge = load(FILES / "privatestack-machine-actions.py", "machine_actions_scope")
     hyperlabctl = "/usr/local/bin/hyperlabctl"
 
-    def run(verb: str, name: str, which: str | None = hyperlabctl) -> tuple[list[dict[str, Any]], Any]:
+    def run(verb: str, name: str, which: str | None = hyperlabctl,
+            trusted_run: bool = True) -> tuple[list[dict[str, Any]], Any]:
         observed: list[Any] = []
 
         def execv(executable: str, argv: list[str]) -> None:
@@ -201,6 +217,8 @@ def connection_cases() -> None:
                 patch.object(bridge, "resolve", lambda action_id, machine, row:
                              ["hyperlabctl", "open", verb, machine]), \
                 patch.object(bridge.shutil, "which", lambda command: which if command == "hyperlabctl" else None), \
+                patch.object(bridge, "trusted_executable",
+                             lambda path: trusted_run if str(path) == SCOPE_FORM[0] else True), \
                 patch.object(bridge.os, "execv", execv), \
                 patch.object(bridge.os, "execvp", lambda *args: observed.append(("execvp", args))
                              or (_ for _ in ()).throw(ExecObserved())), \
@@ -242,6 +260,22 @@ def connection_cases() -> None:
         lines, exec_call = run(verb, "sid", which=None)
         require(lines == [] and exec_call is not None and exec_call[0] == "refused",
                 f"{verb}: a missing client was accepted before it could start: {lines!r}")
+        lines, exec_call = run(verb, "sid", trusted_run=False)
+        require(lines == [] and exec_call is not None and exec_call[0] == "refused",
+                f"{verb}: an untrusted systemd-run was accepted: {lines!r} {exec_call!r}")
+
+    # The real ownership check: root-owned, not writable by others, no link.
+    with tempfile.TemporaryDirectory() as temporary:
+        own = Path(temporary) / "systemd-run"
+        own.write_text("#!/bin/sh\n")
+        own.chmod(0o755)
+        link = Path(temporary) / "link"
+        link.symlink_to(own)
+        require(not bridge.trusted_executable(own) and not bridge.trusted_executable(link)
+                and not bridge.trusted_executable(Path(temporary) / "absent"),
+                "a session-owned, linked or absent systemd-run was trusted")
+        if os.getuid() != 0 and Path("/bin/sh").resolve().stat().st_uid == 0:
+            require(bridge.trusted_executable(Path("/bin/sh").resolve()), "a root-owned executable was refused")
 
     # A foreground verb ends with its work: it is not a scope.
     lines, exec_call = run("restart-capture", "sid")
@@ -397,12 +431,28 @@ def log_name_cases() -> None:
             pass
         else:
             raise SystemExit("Shell launch scope contract: an unknown connection kind got a log")
-    source = (CLI / "hyperlabctl/commands/open.py").read_text(encoding="utf-8")
-    run = source.split("    def run(self, args, ctx):", 1)[1]
-    lg = run.index('_redirect_looking_glass_output(managed_surface_domain)')
-    other = run.index('_redirect_connection_output(')
-    require(run.index("_register_surface_provenance(") < lg < other < run.index("os.execv(executable"),
-            "console and SSH output is not sent to a private log between provenance and the exec")
+    order = call_lines(CLI / "hyperlabctl/commands/open.py", "OpenCommand", "run")
+    steps = ("_register_surface_provenance", "_redirect_looking_glass_output", "_redirect_connection_output",
+             "os.execv")
+    require(all(len(order.get(step, [])) == 1 for step in steps),
+            f"open does not call each step exactly once: { {step: order.get(step) for step in steps} }")
+    lines = [order[step][0] for step in steps]
+    require(lines == sorted(lines) and len(set(lines)) == len(lines),
+            f"console and SSH output is not sent to a private log between provenance and the exec: {lines}")
+
+
+def call_lines(path: Path, cls: str, method: str) -> dict[str, list[int]]:
+    """Line of every call in one method, keyed by the called name."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found = [node for top in tree.body if isinstance(top, ast.ClassDef) and top.name == cls
+             for node in top.body if isinstance(node, ast.FunctionDef) and node.name == method]
+    require(len(found) == 1, f"{path.name}: no single {cls}.{method}")
+    calls: dict[str, list[int]] = {}
+    for node in ast.walk(found[0]):
+        if isinstance(node, ast.Call):
+            name = ast.unparse(node.func)
+            calls.setdefault(name, []).append(node.lineno)
+    return calls
 
 
 # ----------------------------------------------------------------- refresh
@@ -459,7 +509,7 @@ QML_MESSAGES = [
     "a listed connection of an earlier shell was not adopted",
     "an adopted connection was not reported open",
     "a duplicate of an adopted connection was opened",
-    "the bar names a different Machine than the listing",
+    "an adopted connection was not recorded as accepted once",
     "a new connection to another Machine was refused",
     "the runner's command is not the bridge's verb and Machine",
     "the shell's own unit was adopted as an earlier shell's",
@@ -467,6 +517,8 @@ QML_MESSAGES = [
     "a refused listing changed what the shell knows",
     "the shell's own connection was reported closed twice",
     "the connection limit ignores adopted connections",
+    "the shell does not keep listing while it holds an earlier shell's connection",
+    "the shell keeps listing with no earlier shell's connection",
 ]
 
 QML_SCENARIO = r"""import QtQuick
@@ -499,6 +551,11 @@ Item {
         return null;
     }
 
+    // The Timer that asks the bridge for the listing, by its id.
+    function poll() {
+        return actions.connectionPollTimer;
+    }
+
     function listing(entries) {
         return JSON.stringify({phase: "connections", connections: entries});
     }
@@ -508,13 +565,15 @@ Item {
         running: true
         onTriggered: {
             const lg = {unit: "hyperlab-conn-sid-looking-glass-0123abcd.scope", verb: "looking-glass", machine: "sid"};
-            check(child([actions.bridge, "connections"]) !== null, 0);
+            const inventory = child([actions.bridge, "connections"]);
+            check(inventory !== null && inventory.running === true && poll() !== null && poll().running, 0);
             for (const bad of ["", "{}", "not json", JSON.stringify({phase: "refused", reason: "x"}),
                                listing([{unit: "hyperlab-conn-sid-telnet-0123abcd.scope", verb: "telnet", machine: "sid"}]),
                                listing([{unit: lg.unit, verb: "ssh", machine: ""}]),
                                listing([{unit: "../x", verb: "ssh", machine: "sid"}])])
                 check(!actions.applyConnections(bad) && actions.adoptedConnections.length === 0, 1);
             check(actions.applyConnections(listing([lg])), 2);
+            check(poll().running, 13);
             check(actions.connectionActive("sid", "looking-glass") && !actions.connectionActive("sid", "ssh"), 3);
             check(!actions.openConnection("looking-glass", "sid"), 4);
             check(root.events.length === 1 && root.events[0] === "accepted looking-glass sid", 5);
@@ -533,6 +592,7 @@ Item {
                   && !actions.connectionActive("sid", "looking-glass")
                   && actions.applyConnections(listing([{unit: own, verb: "ssh", machine: "dev-01"}]))
                   && root.events.filter(e => e === "settled looking-glass sid closed").length === 1, 9);
+            check(!poll().running, 14);
             runner.running = false;
             runner.exited(0, 0);
             check(actions.applyConnections(listing([{unit: own, verb: "ssh", machine: "dev-01"}]))
@@ -567,6 +627,11 @@ FIXTURE_PARSER = "import QtQuick\nQtObject { signal read(string data) }\n"
 def adapt(source: str) -> str:
     source = source.replace("import Quickshell\nimport Quickshell.Io\n", "")
     source = source.replace("Scope {", "Item {", 1)
+    # The scenario reads the listing Timer through its id.
+    require(source.count("    id: machineActions\n") == 1 and source.count("        id: connectionPoll\n") == 1,
+            "MachineActions.qml has no single listing Timer id")
+    source = source.replace("    id: machineActions\n",
+                            "    id: machineActions\n    property alias connectionPollTimer: connectionPoll\n", 1)
     for real, fixture in (("Process", "FixtureProcess"), ("StdioCollector", "FixtureCollector"),
                           ("SplitParser", "FixtureParser")):
         source = re.sub(r"\b" + real + r"(\s*\{)", fixture + r"\1", source)
