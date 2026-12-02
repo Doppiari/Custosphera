@@ -122,9 +122,15 @@ makes the refresh wait, then refuse after ten seconds. A shell running code
 older than this decision keeps its connections as children until it is
 replaced once with none open.
 
-If the shell dies while `hyperlabctl open ssh` is still waiting for the
-guest's SSH, that wait fails on its next write to the dead pipe and the
-connection does not open; the operator opens it again.
+The shell can also die while `hyperlabctl open` is still preparing a
+connection inside its scope: waiting for the guest's SSH, or preparing
+the Looking Glass sender and the login of a Linux guest, which can take
+about two minutes. That preparation writes nothing to the shell's pipes.
+The one write left, the notice naming the log, fails on the dead pipe; the
+failure is written to the log instead, and the client starts as usual. A
+preparation that fails while no shell is listening loses its reason: the
+restarted shell adopts the scope and records it closed, and the operator
+opens it again.
 
 `tests/shell_launch_scope_contract.py` checks the real bridges' argument
 vectors for applications and for each connection verb with hostile Machine
@@ -133,7 +139,8 @@ that every unit name is a valid systemd unit name and gives back its
 Machine and verb, the refusals before acceptance, the listing and its
 refusals, the application log (private, told to the caller, a symlink
 refused), a stand-in client that keeps writing to its log after the process
-holding its pipes is killed with `SIGKILL`, the refresh rule with the
+holding its pipes is killed with `SIGKILL`, before the output is redirected
+(the connection still being prepared) or after, the refresh rule with the
 client still the shell's child by PID but in its own scope (not busy) and in
 the shell's group (refused), and the shell offscreen: it asks for the
 listing at start, keeps asking only while it holds an adopted connection,

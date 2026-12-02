@@ -29,6 +29,15 @@ and error, pipes whose reader is the shell. Out of the shell's group, a
 client would outlive the shell and then write to pipes with no reader, and
 fail or be killed by `SIGPIPE`. Only Looking Glass already wrote to a file.
 
+The same dependency had a narrower window, found in review: `hyperlabctl
+open` prepares the connection inside the scope (SSH readiness, the Looking
+Glass sender and a Linux guest's login, up to about two minutes) and only
+then prints the notice naming the log and redirects. Python ignores
+`SIGPIPE`, so a shell that died during the preparation turned that notice
+into a `BrokenPipeError`, and a connection whose preparation had succeeded
+never started. The restarted shell would adopt the scope and record it
+closed, with nothing to say why.
+
 ## Fix and verification
 
 [ADR 0075](../docs/adr/0075-shell-launches-in-their-own-scopes.md):
@@ -41,12 +50,16 @@ its exec. `MachineActions.qml` adopts the connections an earlier shell
 opened. The refresh and the ADR 0074 preflight are unchanged: what is still
 in the shell's group is still refused.
 
+A notice the dead pipe refuses is now written to the log instead, and the
+redirect and the exec go on.
+
 `tests/shell_launch_scope_contract.py` covers the argument vectors, the
 unit names, the listing, a stand-in client that keeps running with its
-output in its log after the process holding its pipes is killed, the
-refresh rule for a client in its scope and in the shell's group, and the
-shell's listing poll and adoption, offscreen. `tests/MUTATIONS.md` lists the mutations that
-turned it red.
+output in its log after the process holding its pipes is killed, before
+the redirect (still preparing) or after it, the refresh rule for a client
+in its scope and in the shell's group, and the shell's listing poll and
+adoption, offscreen. `tests/MUTATIONS.md` lists the mutations that turned
+it red.
 
 These are software checks. The next host apply that changes shell code
 with a Looking Glass window open should restart the shell, keep the window

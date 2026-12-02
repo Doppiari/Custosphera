@@ -644,8 +644,14 @@ def _send_output_to(path, name, first_line, notice):
         os.ftruncate(fd, 0)
         os.fchmod(fd, 0o600)
         os.write(fd, ("%s started %s\n" % (first_line, time.strftime("%Y-%m-%dT%H:%M:%S%z"))).encode())
-        print(notice, file=sys.stderr, flush=True)
-        sys.stdout.flush()
+        try:
+            print(notice, file=sys.stderr, flush=True)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            # The caller (the shell) died while the connection was being
+            # prepared: nobody reads the notice, but the client still starts
+            # in its own scope with its output in this file.
+            os.write(fd, b"HyperLab: the caller's pipe closed before the client started\n")
         os.dup2(fd, 1)
         os.dup2(fd, 2)
     finally:

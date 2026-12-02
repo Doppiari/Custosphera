@@ -354,7 +354,14 @@ SURVIVAL_CHILD = r"""
 import os, sys
 sys.path.insert(0, sys.argv[1])
 from hyperlabctl.commands import open as opener
-opener._redirect_connection_output(sys.argv[2], sys.argv[3])
+if sys.argv[6] == "early":
+    # Still preparing (SSH readiness, the Looking Glass sender) when the
+    # shell dies: this read ends only when the shell's end of stdin closes.
+    sys.stdin.read()
+if sys.argv[2] == "looking-glass":
+    opener._redirect_looking_glass_output(sys.argv[3])
+else:
+    opener._redirect_connection_output(sys.argv[2], sys.argv[3])
 os.execv(sys.executable, [sys.executable, "-I", "-c", sys.argv[4], sys.argv[5]])
 """
 CLIENT = r"""
@@ -372,7 +379,7 @@ while True:
 """
 SHELL = r"""
 import subprocess, sys, time
-child = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+child = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 print(child.pid, flush=True)
 time.sleep(600)
 """
@@ -385,21 +392,25 @@ def beats(path: Path) -> int:
         return 0
 
 
-def survival_case(kind: str, domain: str) -> None:
+def survival_case(kind: str, domain: str, shell_dies: str) -> None:
+    """The client keeps running with its output in its log when the process
+    holding its pipes dies after the redirect ("late") or before it, while
+    the connection is still being prepared ("early")."""
     with tempfile.TemporaryDirectory() as temporary:
         heartbeat = Path(temporary) / "beat"
         state = Path(temporary) / "state"
         env = {"PATH": "/usr/bin:/bin", "HOME": temporary, "XDG_STATE_HOME": str(state)}
         shell = subprocess.Popen([sys.executable, "-I", "-c", SHELL, sys.executable, "-I", "-c", SURVIVAL_CHILD,
-                                  str(CLI), kind, domain, CLIENT, str(heartbeat)],
+                                  str(CLI), kind, domain, CLIENT, str(heartbeat), shell_dies],
                                  env=env, stdout=subprocess.PIPE, text=True)
         client = 0
         try:
             client = int(shell.stdout.readline())
-            deadline = time.monotonic() + 15
-            while beats(heartbeat) < 5 and time.monotonic() < deadline:
-                time.sleep(0.02)
-            require(beats(heartbeat) >= 5, f"{kind}: the stand-in client never ran")
+            if shell_dies == "late":
+                deadline = time.monotonic() + 15
+                while beats(heartbeat) < 5 and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                require(beats(heartbeat) >= 5, f"{kind}: the stand-in client never ran")
             shell.kill()
             shell.wait(timeout=10)
             at_kill = beats(heartbeat)
@@ -411,13 +422,16 @@ def survival_case(kind: str, domain: str) -> None:
             time.sleep(0.1)
             after = beats(heartbeat)
             require(after > at_kill + 5,
-                    f"{kind}: the client stopped when the process holding its pipes died ({at_kill} -> {after})")
+                    f"{kind}: the client stopped when the process holding its pipes died "
+                    f"{'before' if shell_dies == 'early' else 'after'} the redirect ({at_kill} -> {after})")
             logs = list((state / "hyperlab").glob(f"{kind}-client-*.log"))
             require(len(logs) == 1, f"{kind}: no single private client log: {logs!r}")
             text = logs[0].read_text()
             require(f"beat {after - 1}\n" in text and f"err {after - 1}\n" in text,
                     f"{kind}: output written after the shell died is not in the log")
             require(stat.S_IMODE(logs[0].stat().st_mode) == 0o600, f"{kind}: the client log is not 0600")
+            require(("the caller's pipe closed before the client started\n" in text) == (shell_dies == "early"),
+                    f"{kind}: the log does not say whether the caller's pipe was gone before the client")
         finally:
             if shell.poll() is None:
                 shell.kill()
@@ -683,8 +697,9 @@ def main() -> int:
     connection_cases()
     listing_cases()
     log_name_cases()
-    for kind, domain in (("ssh", "dev-01"), ("console", "Win 11")):
-        survival_case(kind, domain)
+    for kind, domain, shell_dies in (("ssh", "dev-01", "late"), ("console", "Win 11", "late"),
+                                     ("ssh", "dev-01", "early"), ("looking-glass", "dev-01", "early")):
+        survival_case(kind, domain, shell_dies)
     refresh_case()
     qml_case()
     print("Shell launch scope contract: OK")

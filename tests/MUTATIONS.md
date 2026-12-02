@@ -7488,7 +7488,7 @@ restore the copy byte-for-byte and run it again.
 | `unit-after-accept` | A connection client missing from `PATH` is accepted and passed on as named. | `console: a missing client was accepted before it could start` | Exit 0, contract OK. |
 | `listing-keeps-closing` | `connections()` keeps units that are not loaded and active. | `the listing lost a Machine or kept a closing connection` | Exit 0, contract OK. |
 | `listing-skips-foreign` | `connections()` skips a unit name it did not write instead of refusing. | `a foreign unit was accepted` | Exit 0, contract OK. |
-| `ssh-stderr-to-pipe` | `_send_output_to` in `commands/open.py` leaves standard error on the caller's pipe. | `ssh: the client stopped when the process holding its pipes died (5 -> 6)` | Exit 0, contract OK. |
+| `ssh-stderr-to-pipe` | `_send_output_to` in `commands/open.py` leaves standard error on the caller's pipe. | `ssh: the client stopped when the process holding its pipes died after the redirect (5 -> 6)` | Exit 0, contract OK. |
 | `app-log-follows-link` | The application log is opened without `O_NOFOLLOW`. | `a redirected application log was followed` | Exit 0, contract OK. |
 | `adopt-own-unit` | `applyConnections` in `MachineActions.qml` adopts every listed unit. | `the shell's own unit was adopted as an earlier shell's` | Exit 0, contract OK. |
 | `closure-unreported` | An adopted connection that leaves the listing is not settled. | `an adopted connection's closure was not reported once` | Exit 0, contract OK. |
@@ -7506,6 +7506,7 @@ restore the copy byte-for-byte and run it again.
 | `machine-run-owner-ignored` | `trusted_executable` in `privatestack-machine-actions.py` drops `metadata.st_uid == 0`. | `a systemd-run not owned by root was trusted` | Exit 0, contract OK. |
 | `machine-run-follows-link` | `trusted_executable` drops its `is_symlink()` refusal. | `a linked systemd-run was trusted` | Exit 0, contract OK. |
 | `machine-run-mode-ignored` | `trusted_executable` drops `metadata.st_mode & 0o022 == 0`. | Run with uid 0, as in the nested lab: `a systemd-run writable by group or others (775) was trusted`. Run unprivileged it stays green: the fixture's files are then owned by the caller, and the owner rule refuses them first. | Exit 0, contract OK. |
+| `broken-pipe-uncaught` | `_send_output_to` in `commands/open.py` no longer catches `BrokenPipeError` on the notice naming the log. | `ssh: the client stopped when the process holding its pipes died before the redirect (0 -> 0)` | Exit 0, contract OK. |
 
 Each break turned the contract red with the diagnostic shown; restoring the
 saved file byte-for-byte made it pass again. The first replay of
