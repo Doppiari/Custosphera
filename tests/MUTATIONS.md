@@ -7496,6 +7496,13 @@ restore the copy byte-for-byte and run it again.
 | `limit-ignores-adopted` | The connection limit counts only this shell's runners. | `the connection limit ignores adopted connections` | Exit 0, contract OK. |
 | `probe-ignores-scope` | `probe` offers `app-launch` from `gio` alone, without a trusted `systemd-run`. | `app-launch was offered without a trusted systemd-run` | Exit 0, contract OK. |
 | `refresh-reads-user-manager` | `control_group_members` in `refresh.py` reads two levels above the shell's group. | `a connection in its own scope blocks the refresh` | Exit 0, contract OK. |
+| `poll-never-runs` | The listing `Timer` in `MachineActions.qml` is `running: false`. | `the listing poll does not ask the bridge for connections` | Exit 0, contract OK. |
+| `poll-stops-after-first` | The listing `Timer` runs only until the first answer (`running: !machineActions.connectionsKnown`). | `the shell does not keep listing while it holds an earlier shell's connection` | Exit 0, contract OK. |
+| `poll-never-stops` | The listing `Timer` is `running: true`. | `the shell keeps listing with no earlier shell's connection` | Exit 0, contract OK. |
+| `inner-target-unchecked` | `main()` in `privatestack-shell-actions.py` no longer adds the command after `--` to the targets it checks before the exec. | `an untrusted /usr/bin/gio was not refused before the exec: 0 ...` | Exit 0, contract OK. |
+| `machine-run-unchecked` | `main()` in `privatestack-machine-actions.py` drops the `trusted_executable(SYSTEMD_RUN)` check. | `console: an untrusted systemd-run was accepted: [...]` | Exit 0, contract OK. |
+| `redirect-after-exec` | `_redirect_connection_output` in `OpenCommand.run` moves after `os.execv`. | `console and SSH output is not sent to a private log between provenance and the exec: [966, 974, 978, 976]` | Exit 0, contract OK. |
+| `redirect-after-exec-commented` | The same, with a comment naming `_redirect_connection_output(` left before the exec. | the same diagnostic: the order is read from the syntax tree, not the text | Exit 0, contract OK. |
 
 Each break turned the contract red with the diagnostic shown; restoring the
 saved file byte-for-byte made it pass again. The first replay of
