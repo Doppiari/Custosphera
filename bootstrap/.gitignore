@@ -1,0 +1,21 @@
+# fake disks and images used by the test suite
+*.img
+fakedisk-*
+
+# key material — never commit secrets (LUKS test keyfiles etc.)
+*.key
+*.keyfile
+
+# editor / misc
+*.swp
+*~
+
+# local image builds, package caches, records and throwaway signing fixtures
+*.iso
+*.qcow2
+iso/out/
+iso/work/
+iso/cache/
+iso/local/
+iso/keys/
+__pycache__/

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+source "$(dirname "$0")/_stub_lib.sh"
+_log "$@"
+case "$1" in
+  --help)
+    # default: argon2id present. STUB_NO_ARGON2ID=1 simulates an old cryptsetup
+    # build (grep -w argon2id must MISS: "argon2i" is a different word).
+    if [[ -n ${STUB_NO_ARGON2ID:-} ]]; then
+      echo "supported PBKDF: pbkdf2, argon2i"
+    elif [[ -n ${STUB_LONG_HELP_AFTER_ARGON2ID:-} ]]; then
+      # A real cryptsetup help page continues well beyond the PBKDF line. This
+      # catches grep -q probes which falsely fail under pipefail when the
+      # producer receives SIGPIPE after grep exits on the early match.
+      echo "supported PBKDF: pbkdf2, argon2i, argon2id"
+      # seq exits non-zero on the closed pipe, making the historical false
+      # negative deterministic instead of depending on stdio buffering.
+      seq 1 100000
+      exit $?
+    else
+      echo "supported PBKDF: pbkdf2, argon2i, argon2id"
+    fi
+    ;;
+  isLuks)   exit "${STUB_ISLUKS:-1}" ;;                            # default: not a luks device
+  luksUUID) echo "${STUB_LUKS_UUID:-11111111-2222-3333-4444-555555555555}" ;;
+  luksFormat|open) : ;;                                            # succeed, header not really touched
+  close)    exit "${STUB_CLOSE_RC:-0}" ;;                          # STUB_CLOSE_RC: a mapper still busy
+  *) : ;;
+esac
+exit 0

@@ -1,0 +1,295 @@
+# arch-bootstrap
+
+![lint](https://github.com/Doppiari/arch-bootstrap/actions/workflows/ci.yml/badge.svg)
+
+A minimal, test-driven Arch Linux bootstrap written in Bash.
+
+**Target stack:** LUKS2/argon2id · Btrfs subvolumes · systemd-boot ·
+`sd-encrypt` mkinitcpio hooks · Secure Boot keys through `sbctl` ·
+`linux-hardened` · zram, with no swap partition.
+
+**The host it produces:** TTY only: no GPU driver, Bluetooth or desktop. Its
+first job is to fetch
+[`hyperlab-ansible`](https://github.com/Doppiari/hyperlab-ansible)
+and become the hypervisor lab. `iwd`, `systemd-networkd`,
+`systemd-resolved`, Git and Ansible are installed and enabled before hand-off.
+
+> **Status: Nitro host path validated; release evidence still pending.** The
+> complete local verifier, disposable two-loop-device storage gate and
+> bootstrap-to-stage-2 host path have been exercised on the Nitro 5. A stable
+> release still requires frozen clean-install evidence on Nitro and Predator.
+
+## Entrypoints
+
+`bootstrap` is the complete public entrypoint. It runs the tested `installer`
+engine and then verifies the mounted VM store and writes the versioned stage-2
+contract. Invoke it explicitly with Bash so the command is independent of the
+checkout's executable-bit preservation. `installer` remains an internal,
+sourceable engine for fine-grained unit tests; using it directly omits the final
+Ansible hand-off contract.
+
+## Safety principles
+
+- `DRY_RUN=1` is the default. Partitioning uses `sgdisk --pretend` and writes
+  nothing until the operator explicitly sets `DRY_RUN=0`.
+- Every selected disk requires the full device path to be retyped. The live
+  Archiso medium is refused.
+- The primary disk is removed from the optional VM-disk menu; it cannot be
+  selected twice.
+- Partitions are resolved through GPT partlabels, never by concatenating
+  `sda1`/`nvme0n1p1` names.
+- A two-disk installation is accepted only after `cryptvm` is mounted at the
+  libvirt image path, Btrfs filesystem root `/` is observed and the empty
+  directory carries `+C`.
+- The stage-2 contract is written only after those post-conditions pass.
+- The disposable two-loop gate reaps stale state only after proving that a
+  mapper belongs to one of its `/tmp/bootstrap-{root,vm}.*` sparse fixtures.
+  Any other existing `cryptroot` or `cryptvm` is refused and never closed.
+- A teardown failure is visible and fails the gate; cleanup is part of the
+  release contract rather than a best-effort courtesy.
+
+## Primary disk layout
+
+```text
+ARCH_ESP    1 GiB       EFI System Partition → /boot
+ARCH_ROOT   remainder   LUKS2 cryptroot → Btrfs
+```
+
+Inside `cryptroot`:
+
+```text
+@             /                         root and pacman database
+@home         /home                     user data
+@snapshots    /.snapshots               snapshot namespace
+@var_log      /var/log                  survives root rollback
+@var_cache    /var/cache                package and application cache
+@var_tmp      /var/tmp                  persistent temporary data
+@vm           /var/lib/libvirt/images   empty +C inheritance source
+```
+
+Btrfs mount options are filesystem-wide, so the project does not claim a
+per-subvolume `nodatacow` option. The enforceable VM-image contract is `chattr
++C` while the target is empty, before any qcow2 exists.
+
+## Optional dedicated VM disk
+
+With two disks, the second selected disk is completely dedicated to VM state:
+
+1. GPT is replaced by one `ARCH_VM` partition;
+2. the partition becomes LUKS2 mapper `cryptvm`;
+3. a random key is stored inside encrypted root at
+   `/etc/cryptsetup-keys.d/cryptvm.key`, mode `0400`;
+4. `/etc/crypttab` binds `cryptvm` to the LUKS UUID and keyfile;
+5. a fresh Btrfs filesystem is mounted at `/var/lib/libvirt/images`;
+6. the root-side `@vm` fstab line is removed and replaced by `cryptvm`;
+7. mapper, filesystem root, Btrfs, `+C` and emptiness are verified;
+8. `/etc/privatestack/bootstrap-storage.yml` records the hand-off.
+
+The root-side `@vm` remains empty and unmounted as a fallback. All HyperLab
+content created later below `/var/lib/libvirt/images/hyperlab` therefore lives
+on the dedicated encrypted disk: bases, permanent/disposable VM disks,
+cloud-init, NVRAM, TPM state, snapshots, exports and service backups.
+
+The contract is deliberately small and non-secret:
+
+```yaml
+schema_version: 1
+vm_store:
+  topology: dedicated-disk
+  mountpoint: /var/lib/libvirt/images
+  mapper: /dev/mapper/cryptvm
+  fstype: btrfs
+  subvolume: null
+  require_nocow: true
+  root_partlabel: ARCH_ROOT
+  vm_partlabel: ARCH_VM
+```
+
+A single-disk installation writes the same schema with `topology: single-disk`,
+mapper `/dev/mapper/cryptroot`, `subvolume: "@vm"` and `vm_partlabel: null`.
+
+## Usage
+
+```bash
+# Inspect the complete installation plan without writing partition tables.
+sudo bash bootstrap
+
+# Apply the printed plan; this erases every explicitly confirmed target disk.
+sudo env DRY_RUN=0 bash bootstrap
+```
+
+The dry run is interactive too. It asks which disk to use, for the disk
+path typed back, for the root LUKS passphrase twice and, when another disk
+exists, whether to dedicate it to VM storage, so that the
+matching check, the one step a rehearsal can prove, is proven before a slow
+real format. It never uses the passphrase and writes nothing: the only
+external commands it runs are `sgdisk --pretend` and `cryptsetup --help`
+(plus `cryptsetup isLuks` on an existing partition), besides read-only
+probes such as `lsblk`, `findmnt` and `ping`. At its exit, the installer
+and the wrapper unmount, one mount point at a time, and close only what the
+same run mounted or opened, and say what they could not release; a dry run
+unmounts and closes nothing. Any run, the dry run included, refuses to
+start while `/mnt` or a `cryptroot`/`cryptvm` mapper is already in use, and
+names the commands that release them. `sgdisk --pretend` cannot
+simulate `--zap-all`, so on a disk that already holds a partition table
+the printed plan shows the old partitions, sgdisk ends with "Error
+encountered; not saving changes", and the dry run stops there with
+"sgdisk (pretend) failed" and a non-zero exit; on a blank disk it shows the
+new layout.
+
+The real run asks, in this order (`main` in `installer`):
+
+1. the target disk (`check_disk`);
+2. the disk path typed back (`confirm_wipe`);
+3. the root LUKS passphrase, twice (`encrypt_root`);
+4. when another disk exists, whether to dedicate it to VM storage
+   (`check_disk` again, `0` skips), and for a chosen disk its path typed
+   back (`confirm_wipe`);
+5. the root password of the new system, twice (`passwd` in
+   `configure_system`).
+
+The dry run asks 1 to 4 and only announces 5. Secure Boot key enrollment
+remains a manual firmware step after the generated assets are reviewed.
+
+## First boot
+
+```bash
+# Connect the new host to Wi-Fi; wired DHCP needs no iwctl command.
+iwctl station wlan0 connect "YOUR-SSID"
+
+# Verify local networking, DNS resolution and internet reachability.
+ping -c1 archlinux.org
+
+# Fetch the stage-2 automation.
+git clone https://github.com/Doppiari/hyperlab-ansible
+
+# Enter the repository root so every relative contract path resolves correctly.
+cd hyperlab-ansible
+
+# Install the exact Ansible collections declared by stage 2.
+ansible-galaxy collection install -r collections/requirements.yml
+
+# Detect the matching hardware profile without changing the host.
+ansible-playbook -K playbooks/preflight.yml
+
+# Preview the complete host target and show the managed diff.
+ansible-playbook -K playbooks/lab.yml --check --diff
+
+# Reconcile the complete host target.
+ansible-playbook -K playbooks/lab.yml
+
+# Prove idempotence; this pass must report changed=0.
+ansible-playbook -K playbooks/lab.yml
+
+# Run the complete Stage 2 software verifier.
+./verify.sh
+```
+
+The preflight validates the bootstrap contract before any HyperLab image or VM
+state is created. `lab.yml` then reconciles the headless foundation, Sway, VFIO
+and the Looking Glass host side. The second real apply must report `changed=0`.
+Image import and VM lifecycle operations remain explicit because they create or
+destroy private workload state.
+
+## Verification
+
+Hosted CI and local verification use the same entrypoint:
+
+```bash
+# Run syntax, lint, Bats and real sparse-file LUKS2 verification, as a
+# normal user: nothing in it needs root or calls sudo.
+bash verify.sh
+```
+
+That command discovers every shipped shell path and runs Bash syntax,
+ShellCheck, all Bats contracts and the real sparse-file LUKS2 header gate.
+
+The remaining storage test deliberately needs an Arch-capable throwaway VM with
+device-mapper, udev and mount support:
+
+```bash
+# Exercise the destructive storage path only on two disposable loop devices.
+sudo VM_TEST=1 bash tests/vm-pipeline-test
+```
+
+It uses two sparse loop devices and proves:
+
+- root and VM LUKS2 headers;
+- GPT partlabels and mapper identities;
+- Btrfs root subvolumes and ESP mount;
+- `+C` inheritance without a false `nodatacow` mount-option claim;
+- VM-key mode `0400`;
+- crypttab/fstab adoption of `cryptvm`;
+- exact mounted source `/dev/mapper/cryptvm` and filesystem root `/`;
+- safe reruns after a verified stale test fixture;
+- final stage-2 storage contract;
+- complete teardown with no mapper or loop state hidden behind ignored errors.
+
+`test-installer` remains a narrower disposable-loop partitioning harness; it is
+not a substitute for the complete two-disk gate.
+
+Release procedure: [`docs/release-gates.md`](docs/release-gates.md).
+The installer image design remains Proposed:
+[`docs/adr/0001-iso-build-and-distribution.md`](docs/adr/0001-iso-build-and-distribution.md)
+defines its payload, admission and signing gates. The [development profile
+and interfaces](iso/README.md) are software-verified; the explicit two-build
+and UEFI VM gate is separate from CI. No package is admitted and no
+production key or public download exists. Physical qualification remains
+pending, and the upstream live-medium route above remains available.
+The local development gate produced two real images at
+`a68529ba116eff385c8a545e88e72ba6e3f3284e`: their package manifests match,
+their [image mismatch is diagnosed](problems/iso-build-cache-and-timestamps.md),
+and the first passed a no-write UEFI VM smoke test. This is software-verified
+only; both images remain unsigned and ineligible for release.
+Offline regression checks also cover the exact live root shell, boot paths,
+permissions and build refusals; comparison binds notices and tool versions,
+and signing requires successful verification and signature-policy records.
+Interesting tooling failures are indexed under
+[`problems/README.md`](problems/README.md).
+
+## Roadmap
+
+- [x] preflight, destructive gates and stable disk selection;
+- [x] LUKS2 root and Btrfs subvolume layout;
+- [x] headless base, networking, systemd-boot, hardened kernel and zram;
+- [x] Secure Boot key generation/signing with manual enrollment;
+- [x] optional encrypted dedicated VM disk;
+- [x] verified stage-2 storage contract for single- and two-disk layouts;
+- [x] one local/hosted verification entrypoint;
+- [x] unsigned development image interfaces and real build/UEFI VM gate, software-verified;
+- [ ] physical installer-image boot on Nitro and Predator;
+- [x] two-loop-device release gate implemented;
+- [x] safe rerun and visible teardown contract implemented;
+- [x] complete two-loop-device PASS evidence from the disposable Arch VM;
+- [x] Nitro bootstrap-to-stage-2 host-path evidence;
+- [ ] Nitro clean-install evidence on the frozen release candidate;
+- [ ] Predator clean-install and portability evidence on the same candidate.
+
+## Project context
+
+`arch-bootstrap` builds the encrypted base host → `hyperlab-ansible`
+reconciles the hypervisor host and manages guest and service lifecycle →
+[`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab)
+records architecture and sanitized hardware evidence.
+
+## Security and contributing
+
+- [`SECURITY.md`](SECURITY.md): how to report a vulnerability privately,
+  and what never to send.
+- [`docs/threat-model.md`](docs/threat-model.md): what the installer
+  protects, what it trusts and what it does not do; Secure Boot enrollment
+  is manual and the initramfs is not signed.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): set-up, verification, the
+  throwaway-VM rule for the destructive gates, and source and rights
+  information.
+
+## Author
+
+[importriri](https://github.com/importriri) is the author and maintainer.
+
+## License
+
+MIT
+
+The origin of every tracked file and the licences of everything the
+installer fetches: [`docs/third-party-licences.md`](docs/third-party-licences.md).
