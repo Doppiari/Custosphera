@@ -8,6 +8,6 @@ archiso:
 archlinux_keyring: 20260909-1
 archive_date: '2026-10-25'
 stage2:
-  repository: https://github.com/Doppiari/hyperlab-ansible
+  repository: https://github.com/Doppiari/Custosphera
   commit: 96ad3ad257a1ed4b24214e98868ce076e87d3a40
 release_key_fingerprint: null
