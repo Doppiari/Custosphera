@@ -1215,16 +1215,27 @@ def installed_version(name: str) -> str:
 
 
 def archive_tree(root: Path, commit: str, dest: Path) -> None:
+    repository = git(root, "rev-parse", "--show-toplevel")
+    prefix = git(root, "rev-parse", "--show-prefix")
+    command = ["git", "-C", repository, "archive", "--format=tar", commit]
+    if prefix:
+        command.extend(["--", prefix])
     dest.mkdir(parents=True)
-    archive = subprocess.run(
-        ["git", "-C", str(root), "archive", "--format=tar", commit],
-        capture_output=True,
-        check=False,
-    )
+    archive = subprocess.run(command, capture_output=True, check=False)
     if archive.returncode != 0:
         raise Refusal(f"git archive {commit} failed")
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        tar.extractall(dest, filter="tar")
+        if not prefix:
+            tar.extractall(dest, filter="tar")
+            return
+        members = []
+        for member in tar.getmembers():
+            if member.isdir() and member.name.rstrip("/") == prefix.rstrip("/"):
+                continue
+            if not member.name.startswith(prefix):
+                raise Refusal(f"archive includes a member outside {prefix}")
+            members.append(member.replace(name=member.name[len(prefix):]))
+        tar.extractall(dest, members=members, filter="tar")
 
 
 def read_local_db(airootfs: Path) -> list[dict[str, Any]]:
@@ -1393,24 +1404,17 @@ def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
         )
 
     verify_src = work / "verify-src"
-    must(["git", "clone", "-q", "--no-checkout", str(root), str(verify_src)])
+    repository = git(root, "rev-parse", "--show-toplevel")
+    prefix = git(root, "rev-parse", "--show-prefix")
+    must(["git", "clone", "-q", "--no-checkout", repository, str(verify_src)])
     must(["git", "-C", str(verify_src), "checkout", "-q", "--detach", commit])
     must(["chown", "-R", f"{verify_user}:", str(verify_src)])
+    verify_env = ["env", "-u", "HYPERLAB_ANSIBLE_REPO", "-u", "CROSS_REPO_STORAGE_REQUIRED"]
+    if prefix:
+        verify_env.extend([f"HYPERLAB_ANSIBLE_REPO={verify_src}", "CROSS_REPO_STORAGE_REQUIRED=1"])
     verify = run(
-        [
-            "runuser",
-            "-u",
-            verify_user,
-            "--",
-            "env",
-            "-u",
-            "HYPERLAB_ANSIBLE_REPO",
-            "-u",
-            "CROSS_REPO_STORAGE_REQUIRED",
-            "bash",
-            "verify.sh",
-        ],
-        cwd=verify_src,
+        ["runuser", "-u", verify_user, "--", *verify_env, "bash", "verify.sh"],
+        cwd=verify_src / prefix,
     )
     (logs / "verify.log").write_text(verify.stdout + verify.stderr)
     if verify.returncode != 0:

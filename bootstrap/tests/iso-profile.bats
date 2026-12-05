@@ -332,3 +332,51 @@ PY
 	run python3 "$REPO/iso/build" --check-profile --root "$FIXTURE" --mode release-candidate
 	[ "$status" -eq 2 ]
 }
+
+@test "bootstrap archives preserve their layout inside a monorepo and exclude all siblings" {
+    python3 - "$REPO" "$BATS_TEST_TMPDIR" <<'PYTHON'
+import importlib.machinery
+import importlib.util
+from pathlib import Path
+import subprocess
+import sys
+
+repo, tmp = map(Path, sys.argv[1:])
+builder = repo / "iso/build"
+loader = importlib.machinery.SourceFileLoader("iso_builder_archive", str(builder))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+sys.modules[loader.name] = module
+loader.exec_module(module)
+
+
+def fixture(name, nested):
+    checkout = tmp / name
+    checkout.mkdir()
+    component = checkout / "bootstrap" if nested else checkout
+    (component / "iso/profile").mkdir(parents=True)
+    (component / "iso/profile/fixture").write_text("expected")
+    (component / "installer").write_text("bootstrap-only")
+    if nested:
+        (checkout / "evidence").mkdir()
+        (checkout / "evidence/preserved").write_text("do not embed")
+        (checkout / "inventory.ini").write_text("platform only")
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(["git", "-C", str(checkout), "add", "."], check=True)
+    subprocess.run(
+        ["git", "-C", str(checkout), "-c", "user.name=Fixture",
+         "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Fixture"],
+        check=True,
+    )
+    output = tmp / (name + "-archive")
+    commit = module.clean_commit(component)
+    module.archive_tree(component, commit, output)
+    assert (output / "iso/profile/fixture").read_text() == "expected"
+    assert (output / "installer").read_text() == "bootstrap-only"
+    assert sorted(p.name for p in output.iterdir()) == ["installer", "iso"]
+
+
+fixture("standalone", False)
+fixture("monorepo", True)
+PYTHON
+}
