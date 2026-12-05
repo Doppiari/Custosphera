@@ -3,6 +3,13 @@
 
 setup() {
 	REPO=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
+	BOOTSTRAP_CI="$REPO/.github/workflows/ci.yml"
+	BOOTSTRAP_LAYOUT=standalone
+	if [[ -f "$REPO/../.github/workflows/bootstrap-component.yml" ]] &&
+	   [[ $(git -C "$REPO" rev-parse --show-prefix) == bootstrap/ ]]; then
+		BOOTSTRAP_CI="$REPO/../.github/workflows/bootstrap-component.yml"
+		BOOTSTRAP_LAYOUT=monorepo
+	fi
 	SANDBOX="$BATS_TEST_TMPDIR/repo"
 	mkdir -p "$SANDBOX"
 	sed -e "s|\"/mnt\"|\"$BATS_TEST_TMPDIR/mnt\"|g" \
@@ -327,10 +334,10 @@ CASES
 	#with every `sudo apt-get` taken out, no sudo may remain anywhere, whatever
 	#the key (run:, shell:), the layout (one line or a run: | block) or what
 	#it follows (&&, ;)
-	run bash -c "sed -E 's/(^|[^[:alnum:]_-])sudo apt-get([[:space:]]|$)/\\1\\2/g' '$REPO/.github/workflows/ci.yml' | grep -nE '(^|[^[:alnum:]_-])sudo([^[:alnum:]_-]|$)'"
+	run bash -c "sed -E 's/(^|[^[:alnum:]_-])sudo apt-get([[:space:]]|$)/\\1\\2/g' '$BOOTSTRAP_CI' | grep -nE '(^|[^[:alnum:]_-])sudo([^[:alnum:]_-]|$)'"
 	[ "$status" -eq 1 ]
 	[ -z "$output" ]
-	run grep -nE '^[[:space:]]*(-[[:space:]]*)?run:[[:space:]]*bash verify\.sh[[:space:]]*$' "$REPO/.github/workflows/ci.yml"
+	run grep -nE '^[[:space:]]*(-[[:space:]]*)?run:[[:space:]]*bash verify\.sh[[:space:]]*$' "$BOOTSTRAP_CI"
 	[ "$status" -eq 0 ]
 	run grep -nE '^bash tests/luks-header-verify\.sh$' "$REPO/verify.sh"
 	[ "$status" -eq 0 ]
@@ -700,7 +707,7 @@ _bootstrap_keeps() {
 # failing verifier leaves no observation of its own.
 _storage_workflow_case() {
 	local workflow="$1" parent="$2" recording="$3"
-	python3 - "$workflow" "$BATS_TEST_TMPDIR/workflow-$parent" "$parent" "$recording" <<'PY' || return 1
+	python3 - "$workflow" "$BATS_TEST_TMPDIR/workflow-$parent" "$parent" "$recording" "$BOOTSTRAP_LAYOUT" <<'PY' || return 1
 import json
 import os
 from pathlib import Path
@@ -711,6 +718,7 @@ import yaml
 
 workflow_path, box = map(Path, sys.argv[1:3])
 recording = sys.argv[4]
+monorepo = sys.argv[5] == "monorepo"
 if recording not in {"always", "success-only"}:
     raise ValueError(f"unknown recording mode: {recording}")
 workflow = yaml.safe_load(workflow_path.read_text())
@@ -737,7 +745,8 @@ for step in job["steps"]:
         target.mkdir(parents=True, exist_ok=True)
         checkouts.append(options)
         if options.get("repository"):
-            assert options["repository"] == "Doppiari/hyperlab-ansible"
+            assert not monorepo
+            assert options["repository"] == "Doppiari/Custosphera"
             assert options["ref"] == "main"
         else:
             # A recording verifier stands in for the complete battery. Execute
@@ -754,16 +763,20 @@ RECORD
 '''
             if recording == "success-only":
                 observe = f'if [[ "${{VERIFY_RC}}" == 0 ]]; then\n{observe}fi\n'
-            (target / "verify.sh").write_text(
+            component = target / "bootstrap" if monorepo else target
+            component.mkdir(exist_ok=True)
+            (component / "verify.sh").write_text(
                 f'#!/usr/bin/env bash\n{observe}exit "${{VERIFY_RC}}"\n')
     elif "run" in step:
         # Provisioning is not executed: only the verifier run body is under test.
         if "verify.sh" in step["run"]:
             verifiers.append(step)
-assert len(checkouts) == 2 and len(verifiers) == 1, (checkouts, verifiers)
+assert len(checkouts) == (1 if monorepo else 2) and len(verifiers) == 1, (checkouts, verifiers)
 step = verifiers[0]
 assert step.get("shell", "bash") == "bash"
-expected = box / next(item["path"] for item in checkouts if item.get("repository"))
+expected = box if monorepo else box / next(item["path"] for item in checkouts if item.get("repository"))
+if monorepo:
+    assert step.get("working-directory") == "bootstrap", step
 parent = sys.argv[3]
 if parent == "absent":
     os.environ.pop("CROSS_REPO_STORAGE_REQUIRED", None)
@@ -802,18 +815,18 @@ print("required workflow body: path, required mode and exit 23 preserved")
 PY
 }
 
-@test "required storage CI executes both checkouts and propagates verifier failure" {
-	run _storage_workflow_case "$REPO/.github/workflows/ci.yml" absent always
+@test "required storage CI verifies both component boundaries and propagates verifier failure" {
+	run _storage_workflow_case "$BOOTSTRAP_CI" absent always
 	[ "$status" -eq 0 ]
 }
 
 @test "required storage CI supplies both inputs with matching parent values" {
-	run _storage_workflow_case "$REPO/.github/workflows/ci.yml" matching always
+	run _storage_workflow_case "$BOOTSTRAP_CI" matching always
 	[ "$status" -eq 0 ]
 }
 
 @test "required storage CI supplies both inputs with conflicting parent values" {
-	run _storage_workflow_case "$REPO/.github/workflows/ci.yml" conflicting always
+	run _storage_workflow_case "$BOOTSTRAP_CI" conflicting always
 	[ "$status" -eq 0 ]
 }
 
@@ -821,7 +834,7 @@ PY
 # as the clean control. Only the named missing-input assertion proves refusal.
 _storage_workflow_refuses_input() {
 	local setting="$1" parent="$2" workflow="$BATS_TEST_TMPDIR/without-input.yml"
-	python3 - "$REPO/.github/workflows/ci.yml" "$workflow" "$setting" <<'PY' || return 1
+	python3 - "$BOOTSTRAP_CI" "$workflow" "$setting" <<'PY' || return 1
 from pathlib import Path
 import sys
 
@@ -865,7 +878,7 @@ PY
 # missing fresh observation and the record must be gone.
 _storage_workflow_refuses_stale_record() {
 	local parent="$1" line
-	run _storage_workflow_case "$REPO/.github/workflows/ci.yml" "$parent" success-only
+	run _storage_workflow_case "$BOOTSTRAP_CI" "$parent" success-only
 	[ "$status" -eq 1 ]
 	[ "${lines[0]}" = "valid observation for exit 0" ]
 	for line in "${lines[@]}"; do

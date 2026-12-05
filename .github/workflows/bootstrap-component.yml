@@ -1,0 +1,30 @@
+name: Bootstrap and storage
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the bootstrap verification tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck bats cryptsetup-bin python3-yaml gnupg
+      - name: Run the standalone component verification
+        working-directory: bootstrap
+        run: bash verify.sh
+  storage-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the bootstrap verification tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck bats cryptsetup-bin python3-yaml gnupg
+      - name: Verify the two storage contract sides from this checkout
+        working-directory: bootstrap
+        env:
+          HYPERLAB_ANSIBLE_REPO: ${{ github.workspace }}
+          CROSS_REPO_STORAGE_REQUIRED: "1"
+        run: bash verify.sh
