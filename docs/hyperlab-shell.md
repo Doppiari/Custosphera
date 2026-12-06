@@ -1327,7 +1327,11 @@ own Machine's network. `ShellState` presents the answer as `Focus: Host`,
 polls it every 2 s, and draws no fullscreen ring around it;
 `focus_accent.py` gives it the HOST accent and keyboard colour and polls it
 on the same period. Unconnected datagram sockets name no peer, so a `ping`
-to a Machine is not seen.
+to a Machine is not seen, and a session that runs outside the window's
+processes and reaches it through a Unix socket is not seen either: the
+operation terminal's `privatestack-operation attach` shows an operation
+that runs in its own unit, so it reads Host as the operator rule asks,
+while the relays detection knows stay refused.
 
 Software-verified by `check_host_windows` in
 `tests/surface_provenance_contract.py`, the `provenance` and

@@ -484,11 +484,13 @@ def main() -> int:
             "orphan surface received RGB values",
         )
 
-        # Windows nobody registered whose processes the host cannot inspect
-        # (no status, no descriptors): a terminal, virt-manager, spicy, an
-        # app id no list knows, a spoof of the managed ssh id, and a
-        # PID-less window. Any of them may reach a Machine, so none of them
-        # may plan wallpaper or RGB, and none of them is HOST.
+        # Windows nobody registered that the host cannot read through: their
+        # snapshots do not say they are Wayland surfaces (so the PID is the
+        # client's own claim) and their processes cannot be inspected (no
+        # status, no descriptors). A terminal, virt-manager, spicy, an app id
+        # no list knows, a spoof of the managed ssh id, and a PID-less
+        # window. Any of them may reach a Machine, so none of them may plan
+        # wallpaper or RGB, and none of them is HOST.
         host_binary = temp / "foot"
         host_binary.write_text("#!/bin/sh\n", encoding="utf-8")
         windows = (

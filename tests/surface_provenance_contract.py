@@ -1474,12 +1474,19 @@ def check_host_windows(resolver) -> None:
         tree.remove(611)
 
         # A plain foot, and the reviewed-operation terminal asking for the
-        # become password before anything runs.
+        # become password: its session runs privatestack-operation attach,
+        # connected over a private Unix socket to the operation, which runs
+        # in its own unit outside the window.
         tree.terminal(620, 621)
         require_host(tree.resolve(620), 620, "a plain foot")
-        tree.terminal(625, 626)
-        tree.process(627, 626, "hyperlabctl", session=626, tty=PTS_A,
-                     argv=("hyperlab-operation", "start", "sid"))
+        tree.process(625, 1, "foot", session=1, fds=("/dev/ptmx",),
+                     argv=("foot", "--app-id=hyperlab-operation"))
+        tree.master(625, 3, PTS_A)
+        tree.process(626, 625, "python3", tty=PTS_A,
+                     argv=("python3", "/usr/local/bin/privatestack-operation", "attach",
+                           "0123456789abcdef0123456789abcdef"))
+        tree.connect_unix(626, "/run/user/1000/hyperlab/operations/"
+                               "0123456789abcdef0123456789abcdef.sock")
         require_host(tree.resolve(625, "hyperlab-operation"), 625,
                      "the operation terminal asking for the become password")
 
@@ -1530,7 +1537,7 @@ def check_host_windows(resolver) -> None:
         require_refused(tree.resolve(699), "window-process-gone", "a gone window process")
         tree.process(628, 626, "sudo", session=626, tty=PTS_A, readable=False)
         require_refused(tree.resolve(625, "hyperlab-operation"), "descendant-not-inspectable",
-                        "the operation terminal once sudo runs")
+                        "a terminal running sudo in its own session")
         tree.remove(628)
         tree.process(628, 626, "bash", session=626, tty=PTS_A, uid=OWN_UID + 1)
         require_refused(tree.resolve(625, "hyperlab-operation"), "descendant-not-inspectable",

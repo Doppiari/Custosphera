@@ -305,7 +305,14 @@ skipped; a window process that ends reads `window-process-gone`. Unknown
 stays for what the host cannot read: no PID, a process that is gone or
 unreadable, an X11 surface, and every refusal above and of detection.
 Unconnected datagram sockets name no peer: a `ping` or an unconnected UDP
-send to a Machine is not seen. An SSH status query, a relay or `virsh
+send to a Machine is not seen. The proof reads the window's own processes:
+a session that runs outside them and reaches the window only through a
+Unix socket one of them connected to is not seen either. The
+reviewed-operation terminal is such a window, as the operator rule wants:
+its `privatestack-operation attach` shows an operation that runs, with
+Ansible and any `sudo` it starts, in its own `hyperlab-operation-*` unit;
+a `dtach` or `socat` client would be another. The relays detection knows
+(`systemd-run`, `podman`, `mosh-client`, the multiplexers) are refused. An SSH status query, a relay or `virsh
 console` started by the Machines panel make the panel Unknown while they
 run; the shell's own status bridge uses neither.
 
