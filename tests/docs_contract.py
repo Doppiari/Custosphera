@@ -12,6 +12,9 @@ Nitro", or calls itself physical) names its evidence: an `evidence:` link
 to an acceptance receipt in docs/, or the words "operator-observed,
 unpublished". An entry is the checkbox line with its indented continuation
 paragraphs, including those separated by blank lines.
+No two checkbox entries of the roadmap have the same text once whitespace
+is collapsed and case folded, whatever their marks: a gate is listed once,
+and a new section names an existing gate instead of repeating it.
 The v1 host target, playbooks/v1-host.yml, is what README's first run and
 fast path, the playbook map and the release host-convergence runbook use
 for check/diff, first apply and second apply. Their bash blocks are parsed
@@ -152,6 +155,58 @@ def check_roadmap_evidence(root: Path) -> None:
                 f"roadmap line {number}: checked hardware claim names neither an "
                 f"evidence: receipt nor {UNPUBLISHED!r}",
             )
+
+
+def entry_key(text: str) -> str:
+    """A checkbox entry's text with whitespace collapsed and case folded."""
+    return " ".join(text.split()).casefold()
+
+
+def check_roadmap_unique_entries(root: Path) -> None:
+    """No two checkbox entries of the roadmap say the same thing."""
+    roadmap = root / "docs" / "roadmap.md"
+    first: dict[str, int] = {}
+    for number, _checked, text in checkbox_entries(roadmap.read_text(encoding="utf-8")):
+        key = entry_key(text)
+        require(
+            key not in first,
+            f"roadmap line {number}: duplicate roadmap entry of line {first.get(key)}",
+        )
+        first[key] = number
+
+
+def check_unique_entry_fixtures() -> None:
+    """A repeated entry is refused whatever its mark, wrapping or case."""
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        roadmap = root / "docs" / "roadmap.md"
+        roadmap.parent.mkdir()
+        base = (
+            "- [ ] the gate seen on the bench\n"
+            "      with its second line\n"
+            "- [ ] the gate seen on the bench, then replayed\n"
+            "  - [ ] the same\n"
+            "- [ ] the same, on the other machine\n"
+        )
+        roadmap.write_text(base, encoding="utf-8")
+        check_roadmap_unique_entries(root)
+        for label, repeated in (
+            ("verbatim", "- [ ] the gate seen on the bench\n      with its second line\n"),
+            ("checked", "- [x] the gate seen on the bench\n      with its second line\n"),
+            ("rewrapped", "- [ ] the gate seen\n      on the bench with its second line\n"),
+            ("case", "- [ ] The gate seen on the bench\n      With its second line\n"),
+            ("nested", "  - [ ] the same\n"),
+        ):
+            roadmap.write_text(base + repeated, encoding="utf-8")
+            try:
+                check_roadmap_unique_entries(root)
+            except AssertionError as error:
+                require(
+                    "duplicate roadmap entry" in str(error),
+                    f"duplicate entry fixture {label} failed for another reason: {error}",
+                )
+            else:
+                raise AssertionError(f"duplicate entry fixture {label} was accepted")
 
 
 def check_checkbox_paragraphs() -> None:
@@ -900,6 +955,8 @@ def main() -> int:
     check_proposal_inventory(ROOT)
     check_inventory_fixtures()
     check_roadmap_evidence(ROOT)
+    check_unique_entry_fixtures()
+    check_roadmap_unique_entries(ROOT)
 
     for path in MARKDOWN:
         text = path.read_text(encoding="utf-8")

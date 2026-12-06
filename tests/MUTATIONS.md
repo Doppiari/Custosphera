@@ -1682,6 +1682,25 @@ restoring each file from its saved copy, checking identical bytes, and
 rerunning the contract was green. Neither mutation stayed green. These
 formatting checks add no observation or hardware evidence.
 
+A gate is listed once. No two checkbox entries of the roadmap may have the
+same text once whitespace is collapsed and case folded, whatever their
+marks; a new section names an existing gate instead of repeating it. The
+contract's own fixtures refuse a verbatim, checked, rewrapped, recased and
+nested repetition. Each break below was made after saving a copy of the file outside the
+tracked tree, observed red, then the copy was put back byte-for-byte and
+the contract was green again.
+
+| # | Break | Required red diagnostic |
+| --- | --- | --- |
+| D16 | Insert a second `- [ ] external visual state accepted on Nitro and Predator` just before `### 12. Security plane`. | `roadmap line N: duplicate roadmap entry of line M`, M being the milestone 11 entry (914 and 822 when it was added) |
+| D17 | Append the V1 Interactive Map `**Acceptance.**` entry again before `### Later`, joined on one line. | The same message for the joined copy (1215 and 1198 when it was added): wrapping is not a difference |
+| D18 | In `check_roadmap_unique_entries`, replace `key not in first` with `True`. | `duplicate entry fixture verbatim was accepted` |
+| D19 | In `entry_key`, drop `.casefold()`. | `duplicate entry fixture case was accepted` |
+
+A first attempt at D17 also added `(operator-observed, unpublished)` to
+the copy and stayed green: the copy then said something else, so it was
+not a repetition. Repeated without that edit, it was red as shown.
+
 ### Rollback keeps a replacement spec with identical bytes
 
 `tests/c10_machine_create_plan_contract.py` runs the real staged creation
