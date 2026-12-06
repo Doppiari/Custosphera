@@ -41,7 +41,7 @@
       "keys": [
         { "keys": "ALT+L", "does": "Lock" },
         { "keys": "ALT+SHIFT+T", "does": "Next theme" },
-        { "keys": "ALT+SHIFT+W", "does": "Next wallpaper" },
+        { "keys": "ALT+SHIFT+W", "does": "Wallpaper" },
         { "keys": "ALT+volume keys", "does": "Volume and mute" }
       ]
     },

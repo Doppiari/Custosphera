@@ -1,5 +1,5 @@
-# A development pin is not a frozen release-campaign pair.
-schema_version: 1
+# The development image resolves both stages to its reviewed product commit.
+schema_version: 2
 mode: development
 archiso:
   package_version: 91-1
@@ -9,5 +9,5 @@ archlinux_keyring: 20260909-1
 archive_date: '2026-10-25'
 stage2:
   repository: https://github.com/Doppiari/Custosphera
-  commit: 96ad3ad257a1ed4b24214e98868ce076e87d3a40
+  commit: product-revision
 release_key_fingerprint: null

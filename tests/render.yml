@@ -659,7 +659,8 @@
           - "'public_wallpaper_count=20' in render_theme_helper"
           - "'personal_wallpaper_count' in render_theme_helper"
           - "'active_wallpaper_count' in render_theme_helper"
-          - "'lock_index=$(( (desktop_index + 3) % count ))' in render_theme_helper"
+          - "'/usr/share/backgrounds/hyperlab/lock.png' in render_theme_helper"
+          - "'lock_index=' not in render_theme_helper"
           - "'privatestack-lock' in render_swaylock_helper"
           - "'click_events\": True' in render_swaybar_status"
           - "'fuzzel' not in render_sway"
@@ -997,10 +998,10 @@
           - "'hyprctl' not in render_host_hypr_idle"
           # The lock background is a dedicated static product asset: never a
           # rotated theme wallpaper and never a blurred desktop screenshot.
-          - "'path = /usr/share/backgrounds/hyperlab/lock.png' in render_host_hypr_lock"
+          - "'path = /usr/share/backgrounds/hyperlab/guardian-lock-symbol.png' in render_host_hypr_lock"
           - "'blur_passes = 0' in render_host_hypr_lock"
-          - "'text = HyperLab' in render_host_hypr_lock"
-          - "'text = Platform' in render_host_hypr_lock"
+          - "'color = rgb(17, 19, 25)' in render_host_hypr_lock"
+          - "'input-field {' in render_host_hypr_lock"
           - "'splash = false' in render_host_hypr_paper"
           - "'ipc = true' in render_host_hypr_paper"
           - "'wallpaper {' not in render_host_hypr_paper"

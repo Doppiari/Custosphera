@@ -6,9 +6,11 @@ DRY_RUN="${DRY_RUN:-1}" #dry-run always on default (1)
 
 readonly ESP_LABEL="ARCH_ESP"
 readonly ROOT_LABEL="ARCH_ROOT"
+readonly ESP_SIZE_MIB=1024
 
-readonly ESP_PART="/dev/disk/by-partlabel/${ESP_LABEL}"
-readonly ROOT_PART="/dev/disk/by-partlabel/${ROOT_LABEL}"
+# A real run replaces these defaults with the UUID links of the selected disk.
+ESP_PART="/dev/disk/by-partlabel/${ESP_LABEL}"
+ROOT_PART="/dev/disk/by-partlabel/${ROOT_LABEL}"
 
 # ---- LUKS2 -------------------------------------------------------------------
 # argon2id + aes-xts-plain64 + 512-bit key. one place, so the dry-run message
@@ -70,7 +72,7 @@ readonly TARGET_KEYMAP="${TARGET_KEYMAP:-us}"
 # a second disk becomes a separate LUKS2 container dedicated to @vm, unlocked at
 # boot by a keyfile that lives on the already-decrypted root (via /etc/crypttab).
 readonly VM_LABEL="ARCH_VM"
-readonly VM_PART="/dev/disk/by-partlabel/${VM_LABEL}"
+VM_PART="/dev/disk/by-partlabel/${VM_LABEL}"
 readonly VM_LUKS_NAME="cryptvm"
 readonly VM_LUKS_MAPPER="/dev/mapper/${VM_LUKS_NAME}"
 readonly VM_KEYFILE="/etc/cryptsetup-keys.d/${VM_LUKS_NAME}.key"
@@ -345,6 +347,29 @@ confirm_wipe() {
 	return 0
 }
 
+target_partition() {
+	local disk="$1" expected_label="$2" records parent kind label uuid device selected="" link
+	records=$(lsblk --raw --paths --noheadings --output PKNAME,TYPE,PARTLABEL,PARTUUID,NAME -- "$disk") || return 1
+	while read -r parent kind label uuid device; do
+		[[ $parent == "$disk" && $kind == part && $label == "$expected_label" ]] || continue
+		if [[ -n $selected || ! $uuid =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+			echo "Ambiguous $expected_label partition on $disk" >&2
+			return 1
+		fi
+		link="/dev/disk/by-partuuid/$uuid"
+		if [[ ! -b $link || ! $link -ef $device ]]; then
+			echo "The UUID of $expected_label does not resolve to $device" >&2
+			return 1
+		fi
+		selected="$link"
+	done <<< "$records"
+	if [[ -z $selected ]]; then
+		echo "The expected $expected_label partition was not found on $disk" >&2
+		return 1
+	fi
+	printf '%s\n' "$selected"
+}
+
 #============================================================================================
 # partition_disk: sgdisk ====================================================================
 #============================================================================================
@@ -354,7 +379,7 @@ partition_disk() {
 	#single source of truth for the layout: both branches use the same array
 	local -a sgdisk_args=(
 		--zap-all
-		-n "1:0:+1G" -t "1:ef00" -c "1:${ESP_LABEL}"
+		-n "1:0:+${ESP_SIZE_MIB}M" -t "1:ef00" -c "1:${ESP_LABEL}"
 		-n "2:0:0"   -t "2:8309" -c "2:${ROOT_LABEL}"
 	)
 
@@ -377,11 +402,8 @@ partition_disk() {
 	partprobe "$disk" || { echo "partprobe failed on $disk" >&2; return 1; }
 	udevadm settle || { echo "udevadm settle failed" >&2; return 1; }
 
-	#guard: the by-partlabel symlinks must exist before wipefs uses them
-	if [[ ! -e $ESP_PART || ! -e $ROOT_PART ]]; then
-		echo "Partition symlinks did not appear after settle" >&2
-		return 1
-	fi
+	ESP_PART=$(target_partition "$disk" "$ESP_LABEL") || return 1
+	ROOT_PART=$(target_partition "$disk" "$ROOT_LABEL") || return 1
 
 	#kill old filesystem signatures surviving inside the new partitions
 	wipefs -a "$ESP_PART" "$ROOT_PART" >&2 \
@@ -1006,7 +1028,7 @@ encrypt_vm_disk() {
 		|| { echo "sgdisk failed on $disk" >&2; return 1; }
 	partprobe "$disk" || { echo "partprobe failed on $disk" >&2; return 1; }
 	udevadm settle || { echo "udevadm settle failed" >&2; return 1; }
-	[[ -e $VM_PART ]] || { echo "$VM_PART did not appear" >&2; return 1; }
+	VM_PART=$(target_partition "$disk" "$VM_LABEL") || return 1
 
 	#kill old filesystem signatures surviving inside the new partition, same as
 	#partition_disk does for the root disk
@@ -1075,16 +1097,66 @@ encrypt_vm_disk() {
 #============================================================================================
 # main function =============================================================================
 #============================================================================================
+emit_install_stage() {
+	if [[ ${CUSTOSPHERA_INSTALL_EVENTS:-0} == 1 ]]; then
+		# A closed progress pipe must return an error to the caller, so any
+		# active EXIT cleanup still runs. Commands and their arguments stay
+		# off the event stream.
+		(
+			trap '' PIPE
+			printf '{"version":1,"stage":"%s","state":"%s","exit_code":%d}\n' "$1" "$2" "$3" >&3
+		)
+	fi
+}
+
+install_stage() {
+	local stage="$1" code
+	shift
+	emit_install_stage "$stage" started 0 || return 1
+	if "$@"; then
+		emit_install_stage "$stage" completed 0
+	else
+		code=$?
+		emit_install_stage "$stage" failed "$code" || true
+		return "$code"
+	fi
+}
+
+reviewed_target() {
+	local plan_path="$1" installer_dir
+	if [[ ! -f $plan_path || ! -r $plan_path ]]; then
+		echo "The installation plan must be a readable regular file." >&2
+		return 1
+	fi
+	installer_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || return 1
+	python3 -B "$installer_dir/tools/installation_plan.py" --review-bootstrap-target < "$plan_path"
+}
+
 main() {
+	local review_plan=
+	if (( $# != 0 )); then
+		if (( $# != 2 )) || [[ $1 != --reviewed-plan ]]; then
+			echo "Usage: installer [--reviewed-plan FILE]" >&2
+			return 2
+		fi
+		review_plan="$2"
+		[[ -n $review_plan ]] || return 2
+	fi
+
 	#non interactive guards
-	check_root || exit 1
-	check_uefi || exit 1
-	check_network || exit 1
-	refuse_busy_target || exit 1
+	install_stage check-privileges check_root || exit 1
+	install_stage check-firmware check_uefi || exit 1
+	install_stage check-network check_network || exit 1
+	install_stage check-storage refuse_busy_target || exit 1
 
 	#capturing selected disk
-	local disk # declaration and assignment separate
-	disk=$(check_disk) || exit 1  #so "local" can't mask disk failure
+	local disk attachment refreshed
+	if [[ -n $review_plan ]]; then
+		attachment=$(install_stage select-target reviewed_target "$review_plan") || exit 1
+		disk="${attachment%:*}"
+	else
+		disk=$(install_stage select-target check_disk) || exit 1
+	fi
 
 	#check for empty string in disk
 	if [[ -z $disk ]]; then
@@ -1095,20 +1167,27 @@ main() {
 	echo "Target disk: $disk" >&2
 
 	#destructive steps
-	confirm_wipe "$disk"   || exit 1
-	partition_disk "$disk" || exit 1
+	install_stage authorize-target confirm_wipe "$disk" || exit 1
+	if [[ -n $review_plan ]]; then
+		refreshed=$(install_stage recheck-target reviewed_target "$review_plan") || exit 1
+		if [[ $attachment != "$refreshed" ]]; then
+			echo "The authorized disk attachment changed. Rescan the storage before installing." >&2
+			exit 1
+		fi
+	fi
+	install_stage partition-target partition_disk "$disk" || exit 1
 
 	#encryption
-	encrypt_root "$ROOT_PART" || exit 1
+	install_stage encrypt-target encrypt_root "$ROOT_PART" || exit 1
 
 	#filesystems + layout
-	make_filesystems  || exit 1
-	create_subvolumes || exit 1
-	mount_layout      || exit 1
+	install_stage create-filesystems make_filesystems || exit 1
+	install_stage create-subvolumes create_subvolumes || exit 1
+	install_stage mount-filesystems mount_layout || exit 1
 
 	#base system
-	pacstrap_base  || exit 1
-	generate_fstab || exit 1
+	install_stage install-packages pacstrap_base || exit 1
+	install_stage write-mount-config generate_fstab || exit 1
 
 	# Optional storage is finalized before system configuration and boot assets:
 	# the target tree is complete before we generate initramfs and sign it.
@@ -1116,18 +1195,18 @@ main() {
 	echo "Optional: dedicate a second disk to the VM images (own LUKS2 container)." >&2
 	local second
 	if second=$(check_disk "Skip — no second disk" "$disk") && [[ -n $second ]]; then
-		confirm_wipe "$second"    || exit 1
-		encrypt_vm_disk "$second" || exit 1
+		install_stage authorize-vm-disk confirm_wipe "$second" || exit 1
+		install_stage configure-vm-disk encrypt_vm_disk "$second" || exit 1
 	fi
 
-	configure_system || exit 1
+	install_stage configure-system configure_system || exit 1
 
 	#boot + memory
-	install_bootloader || exit 1
-	configure_zram     || exit 1
+	install_stage install-bootloader install_bootloader || exit 1
+	install_stage configure-zram configure_zram || exit 1
 
 	#secure boot (keys + signing; enrollment is manual)
-	setup_secureboot || exit 1
+	install_stage sign-boot-files setup_secureboot || exit 1
 
 	echo "[OK] installation complete — review, then reboot" >&2
 
@@ -1142,6 +1221,28 @@ main() {
 # available for tests without starting the installer.
 # ===========================================================================================
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+	if [[ ${1:-} == --describe-storage ]]; then
+		if (( $# != 1 )); then
+			echo 'Usage: installer --describe-storage' >&2
+			exit 2
+		fi
+		printf '{"version":1,"efi_partition_bytes":%d}\n' "$((ESP_SIZE_MIB * 1024 * 1024))"
+		exit 0
+	fi
+	if [[ ${1:-} == --preview-partitions ]]; then
+		if (( $# != 3 )) || [[ ! $2 =~ ^/dev/[a-zA-Z0-9._-]+$ || ! $3 =~ ^[0-9]+$ || ! -b $2 ]]; then
+			echo 'Usage: installer --preview-partitions DISK ATTACHMENT_SEQUENCE' >&2
+			exit 2
+		fi
+		if [[ $(cat "/sys/class/block/${2##*/}/diskseq" 2>/dev/null) != "$3" ]]; then
+			echo 'The reviewed disk attachment changed. Scan the hardware again.' >&2
+			exit 2
+		fi
+		# This entrypoint previews only the shared partition command. It
+		# never invokes the interactive installer or any write stages.
+		DRY_RUN=1 partition_disk "$2"
+		exit $?
+	fi
 	# Strict mode is enabled only here, so sourcing the script does not
 	# change the caller's shell options.
 	set -euo pipefail

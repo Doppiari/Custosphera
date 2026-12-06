@@ -45,7 +45,7 @@ what the playbooks own; the ADR index is
 3. Clone and enter the repository, then install the two Ansible collections:
 
    ```bash
-   git clone https://github.com/Doppiari/hyperlab-ansible.git
+   git clone https://github.com/Doppiari/Custosphera.git hyperlab-ansible
    cd hyperlab-ansible
    ansible-galaxy collection install -r collections/requirements.yml
    ```
@@ -516,3 +516,12 @@ GitHub's documentation on
 [reporting privately](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)
 suggests opening an issue that only asks the maintainer for a security
 contact; put no detail of the vulnerability in it.
+
+
+## Contributions and provenance
+
+Submit material you are entitled to contribute. Identify third-party sources,
+versions, licences and notices. Follow the [licensing policy](LICENSING.md)
+and [code of conduct](CODE_OF_CONDUCT.md). An optional Developer Certificate
+of Origin sign-off attests to the right to submit a contribution. It does
+not transfer copyright or grant proprietary relicensing rights.

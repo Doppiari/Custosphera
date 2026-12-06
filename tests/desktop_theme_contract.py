@@ -21,7 +21,7 @@ def main() -> int:
         "personal_wallpaper_count", "active_wallpaper_count",
         "public_wallpaper_root", "personal_wallpaper_root", "wallpaper_mode_file",
         "mode-toggle", "mode-json", "hyperlab-palette-swaylock.conf",
-        "lock_index=$(( (desktop_index + 3) % count ))",
+        "/usr/share/backgrounds/hyperlab/lock.png",
     ): require(marker in theme, f"theme controller missing: {marker}")
     palette_tasks = text("roles/host_desktop_sway/tasks/palette.yml")
     host_tasks = text("roles/host_desktop_sway/tasks/main.yml")

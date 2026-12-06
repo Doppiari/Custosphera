@@ -66,17 +66,23 @@ class RepositoryValidator:
         return data
 
     def domains(self) -> list[str]:
-        data = self.load_yaml(self.root / "group_vars/all/networks.yml")
+        path = self.root / "group_vars/all/networks.yml"
+        where = self.relative(path)
+        data = self.load_yaml(path)
         domains = data.get("network_domains", [])
         if not isinstance(domains, list):
-            self.fail("group_vars/all/networks.yml", "network_domains must be a list")
+            self.fail(where, "network_domains must be a list")
             return []
         names: list[str] = []
         for index, domain in enumerate(domains):
             if not isinstance(domain, dict) or not isinstance(domain.get("name"), str):
-                self.fail("group_vars/all/networks.yml", f"network_domains[{index}] needs a string name")
+                self.fail(where, f"network_domains[{index}] needs a string name")
                 continue
             names.append(domain["name"])
+            if "visual_color" in domain:
+                color = domain["visual_color"]
+                if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                    self.fail(where, f"network_domains[{index}].visual_color must be a six-digit RGB color")
         return names
 
     @staticmethod

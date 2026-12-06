@@ -185,7 +185,8 @@ LIVE_SETUP = r'''
             }
             answerInventory(counterSamples[0]);
             check(Object.keys(sharedState.machineLoad).length === 0
-                  && Object.keys(sharedState.networkTraffic).length === 0,
+                  && Object.keys(sharedState.networkTraffic).length === 0
+                  && Object.keys(sharedState.networkInterfaceRates).length === 0,
                   "the first poll gave a load or a traffic rate");
             const generation = sharedState.machinesGeneration;
             answerInventory(counterSamples[1]);
@@ -220,6 +221,13 @@ LIVE_CHECKS = r'''
                       ? Math.abs(sharedState.networkTraffic[name] - live.traffic[name]) < 1e-3
                       : !Object.prototype.hasOwnProperty.call(sharedState.networkTraffic, name)),
                   "a network's traffic differs from its two counter samples");
+            check(listed.every(name => {
+                const expected = live.traffic[name];
+                const rate = sharedState.networkInterfaceRates[name];
+                return expected === undefined ? rate === undefined
+                    : Math.abs(rate.rx - expected * 0.75) < 1e-3
+                      && Math.abs(rate.tx - expected * 0.25) < 1e-3;
+            }), "an interface's received and sent rates differ from its verified sample pair");
             // Every electron on a ring, with its ring item.
             const rings = nodes(view, item => item.objectName.indexOf("sfere-ring-") === 0 && !item.more)
                 .map(item => ({ item: item, row: managed.find(row => row.name === item.modelData.name) }));
@@ -519,6 +527,7 @@ RATES = r'''
             sharedState.observationNow = Date.now();
             keyEvents.wait(30);
             check(Object.keys(sharedState.machineLoad).length === 0 && Object.keys(sharedState.networkTraffic).length === 0
+                  && Object.keys(sharedState.networkInterfaceRates).length === 0
                   && nodes(view, item => item.objectName.indexOf("sfere-particle-") === 0 && item.visible).length === 0
                   && nodes(view, item => item.objectName.indexOf("sfere-ring-") === 0 && item.trailSpan > 0).length === 0,
                   "a stale inventory kept a load, a trail or traffic");

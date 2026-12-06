@@ -371,6 +371,8 @@ Scope {
             names.push(row.name);
             rows.push({"name": row.name, "state": row.state,
                        "subnet": row.subnet, "forward": row.forward,
+                       "visual_color": typeof row.visual_color === "string"
+                           && /^#[0-9a-fA-F]{6}$/.test(row.visual_color) ? row.visual_color.toLowerCase() : null,
                        "gpuLevel": row.trust === null ? "none"
                            : Number.isInteger(row.trust) && row.trust >= 0 && row.trust <= 3
                                ? String(row.trust) : "unknown",
@@ -1589,7 +1591,13 @@ Scope {
     readonly property bool countersCurrent:
         state.sourceState(state.machinesSourceState, state.machinesObservedAt) === "ok"
     readonly property var machineLoad: state.countersCurrent ? state.machineLoadObserved : ({})
-    readonly property var networkTraffic: state.countersCurrent ? state.networkTrafficObserved : ({})
+    readonly property var networkInterfaceRates: state.countersCurrent ? state.networkTrafficObserved : ({})
+    readonly property var networkTraffic: {
+        const totals = {};
+        for (const [name, rates] of Object.entries(state.networkInterfaceRates))
+            totals[name] = rates.rx + rates.tx;
+        return totals;
+    }
 
     function counterValue(value) {
         return typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -1660,7 +1668,10 @@ Scope {
                     || now.rx_bytes < then.rx_bytes || now.tx_bytes < then.tx_bytes)
                     continue;
 
-                traffic[name] = (now.rx_bytes - then.rx_bytes + now.tx_bytes - then.tx_bytes) / seconds;
+                traffic[name] = {
+                    "rx": (now.rx_bytes - then.rx_bytes) / seconds,
+                    "tx": (now.tx_bytes - then.tx_bytes) / seconds
+                };
             }
         }
 

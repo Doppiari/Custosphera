@@ -1,0 +1,159 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+window.custosphera-planner,
+.custosphera-planner headerbar,
+.custosphera-planner .planner-viewport {
+    background: #10141b;
+    color: #eef2f8;
+    font-family: "Adwaita Sans", sans-serif;
+    font-size: 15px;
+}
+
+.custosphera-planner headerbar {
+    background-image: none;
+    border-bottom: 1px solid #354354;
+    box-shadow: none;
+}
+
+.custosphera-planner headerbar windowcontrols button {
+    color: #eef2f8;
+}
+
+.custosphera-planner .planner-title {
+    color: #f5f7fb;
+    font-size: 32px;
+    font-weight: 700;
+}
+
+.custosphera-planner .planner-description,
+.custosphera-planner .planner-hint {
+    color: #b7c3d5;
+}
+
+.custosphera-planner .planner-card {
+    background: #181f2a;
+    border: 1px solid #354354;
+    border-radius: 16px;
+    padding: 18px 22px;
+}
+
+.custosphera-planner .planner-section-title {
+    color: #f5f7fb;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.custosphera-planner .planner-field {
+    color: #eef2f8;
+    font-weight: 600;
+}
+
+.custosphera-planner .planner-actions button,
+.custosphera-planner dropdown > button {
+    background: #273344;
+    color: #f2f6fc;
+    border: 1px solid #71829a;
+    border-radius: 9px;
+    box-shadow: none;
+    min-height: 28px;
+    padding: 4px 12px;
+}
+
+.custosphera-planner .planner-actions button:hover,
+.custosphera-planner dropdown > button:hover {
+    background: #35465e;
+}
+
+.custosphera-planner dropdown > button:disabled {
+    background: #1d2735;
+    color: #99a8bd;
+    border-color: #44546b;
+    opacity: 1;
+}
+
+.custosphera-planner dropdown > button label,
+.custosphera-planner dropdown > button arrow {
+    color: inherit;
+    background: transparent;
+}
+
+.custosphera-planner dropdown popover contents,
+.custosphera-planner dropdown popover listview,
+.custosphera-planner dropdown popover row {
+    background: #202b3a;
+    color: #f2f6fc;
+}
+
+.custosphera-planner dropdown popover row label {
+    color: #f2f6fc;
+}
+
+.custosphera-planner dropdown popover row:hover,
+.custosphera-planner dropdown popover row:selected {
+    background: #435d7e;
+    color: #ffffff;
+}
+
+.custosphera-planner .planner-actions .planner-primary {
+    background: #bed6fb;
+    color: #101b2c;
+    border-color: #bed6fb;
+    font-weight: 700;
+}
+
+.custosphera-planner .planner-actions .planner-primary:hover {
+    background: #d7e7ff;
+    border-color: #d7e7ff;
+}
+
+.custosphera-planner button:focus-visible,
+.custosphera-planner dropdown:focus-within > button {
+    outline: 2px solid #a9cbff;
+    outline-offset: 3px;
+}
+
+.custosphera-planner .planner-result {
+    border-bottom: 1px solid #354354;
+    padding: 7px 0;
+}
+
+.custosphera-planner .planner-status {
+    color: #b7c3d5;
+}
+
+.custosphera-planner .planner-status.supported {
+    color: #a7e7c7;
+}
+
+.custosphera-planner .planner-status.configuration-required,
+.custosphera-planner .planner-status.experimental {
+    color: #f5d399;
+}
+
+.custosphera-planner .planner-status.unsupported {
+    color: #ffb1b1;
+}
+
+.custosphera-planner .planner-warning {
+    color: #f5d399;
+}
+
+.custosphera-planner button.planner-secondary {
+    background: #273344;
+    color: #f2f6fc;
+    border: 1px solid #71829a;
+    border-radius: 9px;
+    box-shadow: none;
+    min-height: 28px;
+    padding: 4px 12px;
+}
+
+.custosphera-planner button.planner-secondary:hover {
+    background: #35465e;
+}
+
+.custosphera-planner .planner-footer {
+    background: #10141b;
+    border-top: 1px solid #354354;
+    padding: 12px 24px 16px;
+}

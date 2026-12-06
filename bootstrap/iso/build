@@ -194,6 +194,7 @@ FORBIDDEN_PARTS = (
     "bin",
 )
 ARTWORK = re.compile(r"\.(png|jpe?g|gif|bmp|svg|ico|xpm|tga)$", re.IGNORECASE)
+PLANNER_ARTWORK = "tools/assets/custosphera.svg"
 STAGE2_TOP = (
     "roles",
     "playbooks",
@@ -297,8 +298,9 @@ def check_inputs(inputs: Any, errors: list[str]) -> None:
     }
     if not exact_keys("build-inputs.yml", inputs, top, errors):
         return
-    if inputs["schema_version"] != 1:
-        errors.append("build-inputs.yml: schema_version must be 1")
+    schema = inputs["schema_version"]
+    if type(schema) is not int or schema not in {1, 2}:
+        errors.append("build-inputs.yml: schema_version must be 1 or 2")
     if inputs["mode"] not in MODE_TEXT:
         errors.append(f"build-inputs.yml: mode must be one of {sorted(MODE_TEXT)}")
     if exact_keys(
@@ -343,7 +345,10 @@ def check_inputs(inputs: Any, errors: list[str]) -> None:
         "build-inputs.yml stage2", inputs["stage2"], {"repository", "commit"}, errors
     ):
         stage2 = inputs["stage2"]
-        if not isinstance(stage2["commit"], str) or not HEX40.fullmatch(
+        if schema == 2:
+            if stage2 != {"repository": "https://github.com/Doppiari/Custosphera", "commit": "product-revision"}:
+                errors.append("build-inputs.yml: version 2 requires the canonical Custosphera product revision")
+        elif not isinstance(stage2["commit"], str) or not HEX40.fullmatch(
             stage2["commit"]
         ):
             errors.append(
@@ -781,6 +786,20 @@ def tracked_files(root: Path) -> list[str]:
     return found
 
 
+def planner_artwork_is_excluded(root: Path) -> bool:
+    tracked = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "--error-unmatch", "--", PLANNER_ARTWORK],
+        capture_output=True, check=False,
+    )
+    if tracked.returncode:
+        return False
+    result = subprocess.run(
+        ["git", "-C", str(root), "check-attr", "--cached", "export-ignore", "--", PLANNER_ARTWORK],
+        capture_output=True, check=False, text=True,
+    )
+    return result.returncode == 0 and result.stdout.strip() == f"{PLANNER_ARTWORK}: export-ignore: set"
+
+
 def check_profile(root: Path) -> list[str]:
     errors: list[str] = []
     iso = root / "iso"
@@ -875,7 +894,7 @@ def check_profile(root: Path) -> list[str]:
             errors.append(
                 f"repository: {rel} is stage-2 content; the embedded archive carries none"
             )
-        if ARTWORK.search(rel):
+        if ARTWORK.search(rel) and not (rel == PLANNER_ARTWORK and planner_artwork_is_excluded(root)):
             errors.append(
                 f"repository: {rel} is artwork; the embedded archive carries none"
             )
@@ -1225,16 +1244,16 @@ def archive_tree(root: Path, commit: str, dest: Path) -> None:
     if archive.returncode != 0:
         raise Refusal(f"git archive {commit} failed")
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        if not prefix:
-            tar.extractall(dest, filter="tar")
-            return
         members = []
         for member in tar.getmembers():
-            if member.isdir() and member.name.rstrip("/") == prefix.rstrip("/"):
+            if prefix and member.isdir() and member.name.rstrip("/") == prefix.rstrip("/"):
                 continue
             if not member.name.startswith(prefix):
                 raise Refusal(f"archive includes a member outside {prefix}")
-            members.append(member.replace(name=member.name[len(prefix):]))
+            name = member.name[len(prefix):]
+            if ARTWORK.search(name):
+                raise Refusal("the embedded headless source archive contains artwork")
+            members.append(member.replace(name=name))
         tar.extractall(dest, members=members, filter="tar")
 
 
@@ -1350,6 +1369,14 @@ def render_profile(profile: Path, mode: str, commit: str, s_commit: str) -> None
         )
 
 
+def stage2_identity(inputs: dict[str, Any], commit: str, prefix: str) -> dict[str, str]:
+    if inputs["schema_version"] == 1:
+        return inputs["stage2"]
+    if prefix != "bootstrap/":
+        raise Refusal("build the monorepo ISO from the canonical bootstrap component")
+    return {**inputs["stage2"], "commit": commit}
+
+
 def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
     os.umask(0o022)
     os.environ.update({"LC_ALL": "C.UTF-8", "TZ": "UTC"})
@@ -1360,6 +1387,9 @@ def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
         raise Refusal("static validation failed:\n" + "\n".join(errors))
     inputs = load_yaml(root / "iso/build-inputs.yml")
     mode = inputs["mode"]
+    repository = Path(git(root, "rev-parse", "--show-toplevel"))
+    prefix = git(root, "rev-parse", "--show-prefix")
+    stage2 = stage2_identity(inputs, commit, prefix)
     if mode == "release-candidate":
         raise Refusal(
             "release-candidate refused: no frozen release-campaign pair (C, S) is recorded; "
@@ -1367,7 +1397,7 @@ def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
         )
     for path in (output, work):
         resolved = path.resolve()
-        if resolved == root.resolve() or root.resolve() in resolved.parents:
+        if resolved.is_relative_to(repository):
             raise Refusal(f"{path} is inside the repository")
         if path.exists() and any(path.iterdir()):
             raise Refusal(
@@ -1404,9 +1434,7 @@ def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
         )
 
     verify_src = work / "verify-src"
-    repository = git(root, "rev-parse", "--show-toplevel")
-    prefix = git(root, "rev-parse", "--show-prefix")
-    must(["git", "clone", "-q", "--no-checkout", repository, str(verify_src)])
+    must(["git", "clone", "-q", "--no-checkout", str(repository), str(verify_src)])
     must(["git", "-C", str(verify_src), "checkout", "-q", "--detach", commit])
     must(["chown", "-R", f"{verify_user}:", str(verify_src)])
     verify_env = ["env", "-u", "HYPERLAB_ANSIBLE_REPO", "-u", "CROSS_REPO_STORAGE_REQUIRED"]
@@ -1434,7 +1462,7 @@ def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
         .replace("[options]\n", f"[options]\nCacheDir = {cache}/\n", 1)
     )
     (profile / "pacman.conf").write_text(conf)
-    s_commit = inputs["stage2"]["commit"]
+    s_commit = stage2["commit"]
     render_profile(profile, mode, commit, s_commit)
     embedded = profile / "airootfs/root/arch-bootstrap"
     archive_tree(root, commit, embedded)
@@ -1444,7 +1472,7 @@ def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
         "mode": mode,
         "signed": False,
         "arch_bootstrap": {"commit": commit, "path": "/root/arch-bootstrap"},
-        "stage2": {"repository": inputs["stage2"]["repository"], "commit": s_commit},
+        "stage2": stage2,
         "archive_date": inputs["archive_date"],
         "source_date_epoch": epoch,
         "archiso": inputs["archiso"]["package_version"],
@@ -1558,7 +1586,7 @@ def build(root: Path, output: Path, work: Path, verify_user: str) -> int:
         "release_eligible": False,
         "stem": stem,
         "arch_bootstrap": {"commit": commit, "source_date_epoch": epoch},
-        "stage2": inputs["stage2"],
+        "stage2": stage2,
         "inputs": inputs,
         "environment": {
             "LC_ALL": "C.UTF-8",

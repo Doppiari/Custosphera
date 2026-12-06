@@ -1,24 +1,28 @@
-# Sfere — host automation
+# Custosphera by Doppiari — Secure Computing Platform
 
-The product was called HyperLab before 2026-11.
+[Licensing](LICENSING.md) · [Names and logos](TRADEMARKS.md)
 
-[![ci](https://github.com/Doppiari/hyperlab-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/Doppiari/hyperlab-ansible/actions/workflows/ci.yml)
+[Development entry point](DEVELOPMENT.md)
 
-Stage 2 of Sfere. `arch-bootstrap` installs the encrypted Arch host; this
-repository turns that host into the KVM/VFIO laptop lab and owns explicit image,
-VM and service transactions. `arch-hypervisor-lab` records architecture, failure
-writeups and hardware evidence.
+[![ci](https://github.com/Doppiari/Custosphera/actions/workflows/ci.yml/badge.svg)](https://github.com/Doppiari/Custosphera/actions/workflows/ci.yml)
+
+Custosphera is an open-source compartmentalized workstation platform.
+The [bootstrap](bootstrap/README.md) installs the encrypted Arch host.
+The platform at the repository root configures the KVM/VFIO host and
+manages image, Machine and service transactions. The independent
+[evidence component](evidence/README.md) records hardware results and troubleshooting.
 
 The physical host stays small. Sway runs on the iGPU, the NVIDIA dGPU is reserved
 for VFIO workloads, and services live in VMs rather than on the hypervisor.
 
 ## Start here
 
-Use a clean `arch-bootstrap` install, then run stage 2 from its repository root:
+Use the [bootstrap instructions](bootstrap/README.md) to prepare a clean
+encrypted host. Run stage 2 from the product root:
 
 ```bash
-git clone https://github.com/Doppiari/hyperlab-ansible.git
-cd hyperlab-ansible
+git clone https://github.com/Doppiari/Custosphera.git
+cd Custosphera
 ansible-galaxy collection install -r collections/requirements.yml
 ./verify.sh
 ansible-playbook -K playbooks/preflight.yml
@@ -29,7 +33,7 @@ ansible-playbook -K playbooks/v1-host.yml
 
 The last run must report `changed=0`, `failed=0` and `unreachable=0` for every
 host. A successful CI run is a software result;
-hardware support is recorded separately in `arch-hypervisor-lab`.
+hardware support is recorded separately in [the compatibility matrix](evidence/hardware/compatibility.yml).
 
 Level 2b of `./verify.sh` runs `tests/render.yml` with a sudo credential:
 `PRIVATESTACK_BECOME_PASSWORD_FILE` (passed by filename; an unreadable file is
@@ -53,7 +57,7 @@ needs no package installation, network or sudo; the actual suites still run
 separately in CI and `./verify.sh`.
 
 For a complete Nitro walkthrough, including images, workloads, VFIO and Looking
-Glass, follow the `arch-hypervisor-lab/SETUP.md` guide.
+Glass, follow the [setup guide](evidence/SETUP.md).
 
 ### Fast path after the first boot
 
@@ -145,12 +149,12 @@ The Acer Predator Helios 300 with RTX 3070 Mobile has a reviewed profile, but it
 does not become a full compatibility claim until the same frozen repository
 commits that pass Nitro are replayed on Predator.
 
-Current evidence belongs in `arch-hypervisor-lab`, not in role defaults.
+Current hardware evidence belongs in the [evidence component](evidence/README.md).
 
 ## Release status
 
 No version has been released. [`CHANGELOG.md`](CHANGELOG.md) lists the
-unreleased changes across the three repositories, and the
+unreleased changes across the product components, and the
 [draft v1 release notes](docs/release-notes-v1.md) say what v1 is meant to
 include, what can be installed today and what must happen before a release.
 

@@ -16,11 +16,13 @@ fi
 
 case ${backend} in
     sway)
-        image=$(/usr/local/bin/privatestack-theme lock-image)
+        backdrop=(--color 111319)
+        if image=$(/usr/local/bin/privatestack-theme lock-image) && [[ -n ${image} ]]; then
+            backdrop+=(--image "${image}" --scaling fit)
+        fi
         exec swaylock \
             --config "${XDG_CONFIG_HOME:-${HOME}/.config}/swaylock/config" \
-            --image "${image}" \
-            --scaling fill \
+            "${backdrop[@]}" \
             "$@"
         ;;
 

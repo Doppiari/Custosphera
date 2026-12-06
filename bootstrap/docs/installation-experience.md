@@ -1,0 +1,134 @@
+# Custosphera installation experience
+
+## Vertical slice
+
+Use Linux with Python 3 and util-linux. The graphical preview uses GTK 4.10+ and PyGObject
+and runs directly on Wayland or on an X11 desktop. The CLI works without them. From this checkout:
+
+```bash
+python3 -B tools/installation_plan.py --observe
+python3 -B tools/installation_plan.py --source iso --profile standard-workstation
+python3 -B tools/installation_plan.py --diagnostics
+python3 -B tools/installation_plan.py --validate-plan < /path/to/preview.json
+bash bootstrap --preflight-plan < /path/to/preview.json
+bash bootstrap --preview-partitions < /path/to/preview.json
+python3 -B tools/installation_plan.py --gui
+python3 -B -m unittest discover -s tests -p test_installation_plan.py
+```
+
+Discovery uses read-only EFI variables, sysfs and the lsblk device tree. It
+keeps observed CPU, memory, PCI and IOMMU membership, firmware, KVM, peripheral
+presence and disk layout facts separate from decisions. The JSON manifest and
+plan are versioned at 3. Exported observations omit serial numbers, UUIDs, mount
+names, MAC addresses and credentials. Current missing sources include actual
+GPU display ownership and reset validation, individual firmware guidance,
+Windows installation identification and boot trust. Treat even a disk with an
+empty observed layout as unverified. Plans cannot authorize execution.
+
+Both frontends use the same plan function. The GUI adds Italian/English
+labels, profile and detected disk choices, a readable plan and explicit JSON
+export to a new file. Selecting a disk exposes its observed partitions, sizes,
+filesystem types and EFI markers. Active mounts, device mappings and encryption
+are called out when observed. RAM disks are omitted from the dedicated disk
+list. Where available, the kernel attachment sequence helps detect replacement
+behind the same device path during the same boot.
+
+The planner reads the EFI partition size from `bash installer --describe-storage`.
+That read-only command uses the same value as the actual partition operation.
+A disk that cannot hold the EFI partition and leave space for the system is
+reported as unsupported. For a vacant disk with no observed storage findings,
+the graphical preview shows the proposed EFI allocation and the encrypted
+Btrfs system partition. Larger disks still need the complete storage and
+installation checks.
+
+The GUI re-scans after the destination is chosen and validates the displayed plan
+before writing. On drift it updates the preview, clears a changed disk selection
+and asks for another review. The previous report stays on disk. Earlier plan
+versions need a fresh scan and export. The same check is available through
+`--validate-plan`. Export Diagnostics includes the fresh sanitized observation
+and plan for local review. The two paths, a clean ISO and existing Arch conversion,
+have separate storage boundaries. Advanced isolation, safe graphics, keyboard
+layout, network setup, onboarding, checkpoints, diagnostics and recovery
+remain implementation gates. Preserve the existing bootstrap runtime.
+A future authorized executor must validate the exact disk and refreshed layout
+before an irreversible stage and use the existing bootstrap and stage-2 guards.
+Start VM-based acceptance with disposable disks. No run through this preview
+modifies a target or tries a firmware operation.
+
+**Check bootstrap target** reviews the chosen disk against a fresh scan. The
+bootstrap also accepts the exported plan through `--preflight-plan`. Its
+entrypoint verifies 64-bit UEFI, then returns a JSON review for an unchanged
+dedicated disk with a verified attachment and sufficient space for the
+partition layout. The report keeps execution authorization off.
+`--preview-partitions` then calls the bootstrap's actual GPT command with
+`sgdisk --pretend`, after checking that the attachment sequence still matches.
+The result includes the proposed EFI and root partitions. Use an account with
+read access to the selected block device for this optional check.
+
+The bootstrap and installer can report progress to a supervising application
+through a separate file descriptor. Set `CUSTOSPHERA_INSTALL_EVENTS=1` and
+give the process writable descriptor 3. Each JSON line records a stage,
+`started`, `completed` or `failed`, and its exit code. The channel omits
+arguments and credential input. The existing terminal confirmation and
+default dry run still govern execution. A successful `sign-boot-files` stage
+describes the boot file operation. Firmware key enrollment remains separate.
+
+The preview also ran under Cage and Wayland as an unprivileged user in a UEFI
+guest. The retained development ISO supplied the boot environment and a separate
+read-only CD supplied the candidate and packages from the pinned Arch snapshot.
+Pacman required valid signatures for all packages. Adding the packages to the
+live overlay required more space than the retained media provides by default.
+The single-image graphical boot path, execution with explicit disk authorization,
+stage-2 provisioning and a boot into the installed desktop remain open.
+
+## Predator evidence and requirements
+
+The evidence repository records verified component behavior for the RTX 3070
+power-management quirk and leaves the full pipeline pending. Use
+`arch-hypervisor-lab/hardware/compatibility.yml` and
+`problems/gpu-freeze-power-management.md` there. The latter records display
+freezes after guest exit and the verified `pcie_port_pm=off` workaround for
+that configuration. Preserve the effective kernel-command-line check and
+require a recovered host display after guest shutdown. Do not copy all the
+historic boot parameters into generic profiles.
+
+[Release gates](release-gates.md) require the same frozen pair as Nitro and
+the separately encrypted dedicated VM store. Check both device identities
+and keyfile unlock order, measure mount identity and refuse stage-2 writes if
+the handoff differs. The existing Bats producer/consumer mutation tests cover
+drift. The new planner tests protect observed partitions, encrypted volumes,
+unobserved disk paths and unknown firmware facts. Inspect a preservation path
+and BitLocker recovery prerequisites separately before any dual-boot claim.
+
+No sanitized record from the inspected sources proves a complete Predator
+install or independently reproduces a package download, driver initialization,
+or Secure Boot failure from the recent installation attempt. Keep the
+reference gates pending. Future diagnostic exports should capture the failed
+stage, package-verification status and available recovery path without uploading.
+
+## Upstream reuse matrix
+
+The listed trees were cloned for source inspection. Commit dates are the last
+commit in the examined revision, not a maintenance guarantee. Upstream code
+was not executed. No new upstream code is copied into the preview.
+
+| Source and examined commit | Licence and inspected behavior | Decision and verification |
+| --- | --- | --- |
+| [archinstall](https://github.com/archlinux/archinstall) `2c25540ad56b23922b9bbf44320b3154c0ecfd15` (2026-10-03) | GPLv3 text. `archinstall/lib/disk/device_handler.py`, disk menu and partitioning classes inspect block devices and tie partition commands to layouts. These also own actual execution. | Use as reference for disk-tree and installer interaction. Keep the existing bootstrap's destructive boundary. Test mounted/live disk and layout drift against virtual fixtures. |
+| [archiso](https://github.com/archlinux/archiso) `8e3ead17e1e5cfde503534d23be918b8787d3dd3` (2026-10-31) | GPLv3 text. `archiso/mkarchiso` and releng provide image assembly, boot modes and live defaults. | Retain the already vendored, origin-tracked profile and pinned pipeline. Verify reproducibility, admission, signing and physical UEFI boot. |
+| [Calamares](https://github.com/calamares/calamares) `95aa33fd2f0ea6f081fe604fb84eb829fc806d86` (2025-05-06) | Per-file licensing. The reviewed GPL-3.0-or-later partition view presents the actual partition jobs. Framework contains native partition and job execution. | Reuse the preview and job-sequencing pattern. Compare a future native Qt/QML client with an adapter before choosing distribution UI. The native GTK preview uses the same planner as the CLI. |
+| [quickpassthrough](https://github.com/HikariKnight/quickpassthrough) `f8e0ae3a59c8ea34e223afbcbf3289be5a4e073e` (2026-07-11) | MIT, HikariKnight. Go IOMMU helper and asset downloader use release discovery and checksum assets. Its configuration path governs its own GPU binding. | Retain current Custosphera policy. Compare device/topology summaries against read-only source evidence. Avoid new release-time executable downloads in discovery. |
+| [AutoVirt](https://github.com/Scrut1ny/AutoVirt) `1721292cfb1a3f729cfde2ff07838d6fada64f04` (2026-11-11) | GPLv3 text. `modules/vfio.sh` inspects IOMMU group membership and rewrites modprobe and bootloader config. | Useful examples for group refusal and recovery tests. Keep the existing reviewed role and selected physical device plan. |
+| [single-gpu-passthrough](https://github.com/joeknock90/single-gpu-passthrough) `1be6d0c16e0b160bacb5264178afe1178bd960fc` (2024-01-18) | No root redistribution licence found in the examined tree. Example start/revert scripts detach the host display stack. | Design reference only. Keep host management available, require separate single-GPU acceptance. |
+| [risingprism](https://gitlab.com/risingprismtv/single-gpu-passthrough) `fa22cf6c0a5f5aba0c2fbb8c888a6821ad7154d3` (2023-07-07) | GPLv3 text. Startup/teardown hooks stop the display manager, unload drivers and rebind devices. | Treat forced display teardown as a separate risk scenario. No import or default binding. |
+| [EndeavourOS development overview](https://github.com/endeavouros-team/EndeavourOS-Development) `e4d43eeef5337fd7122a8a6a4e954de9868bc1d7` (2026-11-26) | Overview and images, no root redistribution licence found in the reviewed tree. Covers live session and online/offline installer choice. | Workflow reference only. Use consistent user-visible installation entry points while preserving independent storage and validation boundaries. |
+
+[Libvirt domain capabilities](https://libvirt.org/formatdomaincaps.html#guest-firmware)
+show a firmware implementation and enrolled keys separately. An OVMF loader
+being available is insufficient evidence of an enforced guest boot chain.
+[Libvirt hostdev configuration](https://libvirt.org/formatdomain.html#host-device-assignment)
+addresses physical PCI devices and can detach them when managed. Keep
+Custosphera's reviewed physical device selection and ownership checks before
+emitting hostdev XML. Confirm real reset and host recovery on qualified hardware.
+Before copying any upstream source, verify the exact file notices, copyright
+and compatibility.

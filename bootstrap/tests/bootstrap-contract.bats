@@ -290,10 +290,10 @@ CASES
 @test "the official entrypoint runs the engine then observed post-conditions" {
 	text=$(cat "$REPO/bootstrap")
 	[[ "$text" == *'bash "$BOOTSTRAP_DIR/installer" "$@"'* ]]
-	[[ "$text" == *'topology=$(detect_vm_storage_topology)'* ]]
-	[[ "$text" == *'finalize_vm_storage_key "$topology"'* ]]
-	[[ "$text" == *'verify_vm_storage "$topology"'* ]]
-	[[ "$text" == *'write_storage_contract "$topology"'* ]]
+	[[ "$text" == *'topology=$(install_stage detect-vm-storage detect_vm_storage_topology)'* ]]
+	[[ "$text" == *'install_stage finalize-vm-storage-key finalize_vm_storage_key "$topology"'* ]]
+	[[ "$text" == *'install_stage verify-vm-storage verify_vm_storage "$topology"'* ]]
+	[[ "$text" == *'install_stage publish-storage-contract write_storage_contract "$topology"'* ]]
 	[[ "$text" == *'arch-bootstrap complete'* ]]
 }
 

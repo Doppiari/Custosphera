@@ -1,0 +1,462 @@
+{
+  "version": 1,
+  "routes": {
+    "orientation": {
+      "summary": "Identify repository ownership and workflow",
+      "inputs": [
+        "bootstrap:README.md",
+        "platform:CONTRIBUTING.md",
+        "evidence:README.md"
+      ],
+      "sources": [
+        "bootstrap:bootstrap",
+        "platform:playbooks/v1-host.yml",
+        "evidence:hardware/compatibility.yml"
+      ],
+      "contracts": [
+        "platform:docs/adr/0013-cross-repository-storage-and-evidence-freeze.md"
+      ],
+      "checks": [
+        "bootstrap:verify.sh",
+        "platform:verify.sh",
+        "evidence:scripts/verify_repo.py"
+      ],
+      "gates": [],
+      "evidence": []
+    },
+    "secure-boot": {
+      "summary": "Trace Secure Boot setup, installation safeguards and physical proof",
+      "inputs": [
+        "bootstrap:SECURITY.md",
+        "bootstrap:docs/threat-model.md",
+        "bootstrap:docs/release-gates.md"
+      ],
+      "sources": [
+        "bootstrap:installer",
+        "platform:roles/measured_boot/tasks/main.yml"
+      ],
+      "contracts": [
+        "platform:docs/adr/0044-measured-boot.md",
+        "platform:docs/nitro-secure-boot-acceptance.md"
+      ],
+      "checks": [
+        "bootstrap:tests/unit.bats",
+        "platform:tests/measured_boot_contract.py"
+      ],
+      "gates": [
+        "platform:release/acceptance.v3.yml",
+        "platform:tools/acceptance/10-apparmor-boot.sh"
+      ],
+      "evidence": [
+        "evidence:hardware/compatibility.yml"
+      ]
+    },
+    "predator-install": {
+      "summary": "Diagnose Predator installation and portability",
+      "inputs": [
+        "evidence:SETUP.md",
+        "evidence:TROUBLESHOOTING.md",
+        "bootstrap:docs/release-gates.md"
+      ],
+      "sources": [
+        "bootstrap:bootstrap",
+        "bootstrap:installer",
+        "platform:group_vars/all/hardware.yml"
+      ],
+      "contracts": [
+        "platform:docs/adr/0006-hardware-profile-source-of-truth.md",
+        "platform:docs/hardware-profiles.md"
+      ],
+      "checks": [
+        "bootstrap:tests/bootstrap-contract.bats",
+        "platform:tests/cross_repo_contract.py"
+      ],
+      "gates": [
+        "platform:release/acceptance.v3.yml",
+        "platform:docs/release-evidence.md"
+      ],
+      "evidence": [
+        "evidence:hardware/compatibility.yml",
+        "evidence:problems/gpu-freeze-power-management.md"
+      ]
+    },
+    "storage-handoff": {
+      "summary": "Trace the encrypted store handoff from bootstrap to stage 2",
+      "inputs": [
+        "bootstrap:docs/release-gates.md",
+        "platform:docs/adr/0013-cross-repository-storage-and-evidence-freeze.md"
+      ],
+      "sources": [
+        "bootstrap:bootstrap",
+        "platform:tools/bootstrap_storage_guard.py",
+        "platform:roles/bootstrap_storage/tasks/main.yml"
+      ],
+      "contracts": [
+        "platform:playbooks/bootstrap-storage-adopt.yml"
+      ],
+      "checks": [
+        "bootstrap:tests/bootstrap-contract.bats",
+        "platform:tests/bootstrap_storage_contract.py"
+      ],
+      "gates": [
+        "platform:release/acceptance.v3.yml",
+        "platform:docs/release-evidence.md"
+      ],
+      "evidence": []
+    },
+    "schemas": {
+      "summary": "Trace Machine, VM spec and image-manifest schema changes",
+      "inputs": [
+        "platform:docs/c10-machine-factory-contract.md",
+        "platform:docs/adr/0003-manifest-and-spec-schemas.md"
+      ],
+      "sources": [
+        "platform:tools/schema_select.py",
+        "platform:tools/guest_plan.py",
+        "platform:tools/image_plan.py",
+        "platform:tools/hyperlabctl/hyperlabctl/commands/machine.py"
+      ],
+      "contracts": [
+        "platform:schemas/vm-spec.v1.yml",
+        "platform:schemas/template.v1.yml",
+        "platform:schemas/machine-record.v1.yml",
+        "platform:schemas/image-manifest.v1.yml",
+        "platform:schemas/service-spec.v1.yml"
+      ],
+      "checks": [
+        "platform:tests/schema_validate.py",
+        "platform:tests/schema_mutations.py",
+        "platform:tests/c10_machine_factory_schema_contract.py"
+      ],
+      "gates": [
+        "platform:verify.sh",
+        "platform:release/acceptance.v3.yml"
+      ],
+      "evidence": []
+    },
+    "desktop": {
+      "summary": "Trace Quickshell desktop changes and provenance boundaries",
+      "inputs": [
+        "platform:docs/hyperlab-shell.md",
+        "platform:docs/visual-trust-contract.md"
+      ],
+      "sources": [
+        "platform:roles/host_desktop_common/tasks/main.yml",
+        "platform:roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml"
+      ],
+      "contracts": [
+        "platform:docs/adr/0075-shell-launches-in-their-own-scopes.md"
+      ],
+      "checks": [
+        "platform:tests/host_quickshell_shared_shell_contract.py",
+        "platform:tests/host_quickshell_runtime_contract.py"
+      ],
+      "gates": [
+        "platform:release/acceptance.v3.yml"
+      ],
+      "evidence": []
+    },
+    "isolation": {
+      "summary": "Trace network separation and host security policy",
+      "inputs": [
+        "platform:docs/threat-model.md",
+        "platform:docs/network-flows.md"
+      ],
+      "sources": [
+        "platform:roles/lab_isolation/tasks/main.yml",
+        "platform:roles/network_domains/tasks/main.yml",
+        "platform:roles/qemu_apparmor/tasks/main.yml"
+      ],
+      "contracts": [
+        "platform:docs/network-reconciliation.md"
+      ],
+      "checks": [
+        "platform:tests/render.yml",
+        "platform:tests/qemu_apparmor_contract.py"
+      ],
+      "gates": [
+        "platform:tools/acceptance/07-network-isolation.sh",
+        "platform:release/acceptance.v3.yml"
+      ],
+      "evidence": []
+    },
+    "looking-glass": {
+      "summary": "Trace display transport, guest sender and GPU lease",
+      "inputs": [
+        "platform:docs/study-looking-glass-without-gpu.md",
+        "platform:docs/gpu-handoff-policy.md"
+      ],
+      "sources": [
+        "platform:roles/looking_glass/tasks/main.yml",
+        "platform:roles/guest_looking_glass_linux/tasks/main.yml",
+        "platform:roles/gpu_handoff/tasks/main.yml"
+      ],
+      "contracts": [
+        "platform:docs/adr/0019-gpu-lease.md",
+        "platform:docs/adr/0045-looking-glass-stream-health.md"
+      ],
+      "checks": [
+        "platform:tests/looking_glass_linux_contract.py",
+        "platform:tests/looking_glass_launcher_contract.py"
+      ],
+      "gates": [
+        "platform:tools/acceptance/16-looking-glass-sender.sh",
+        "platform:release/acceptance.v3.yml"
+      ],
+      "evidence": [
+        "evidence:hardware/compatibility.yml"
+      ]
+    },
+    "iso": {
+      "summary": "Trace ISO inputs, reproducibility, signing and eligibility",
+      "inputs": [
+        "bootstrap:iso/README.md",
+        "bootstrap:docs/release-gates.md"
+      ],
+      "sources": [
+        "bootstrap:iso/build",
+        "bootstrap:iso/compare",
+        "bootstrap:iso/sign-release",
+        "bootstrap:iso/verify-download"
+      ],
+      "contracts": [
+        "bootstrap:iso/build-inputs.yml",
+        "bootstrap:iso/admission.yml",
+        "bootstrap:docs/adr/0001-iso-build-and-distribution.md"
+      ],
+      "checks": [
+        "bootstrap:tests/iso-profile.bats",
+        "bootstrap:tests/iso-release.bats"
+      ],
+      "gates": [
+        "bootstrap:docs/release-gates.md",
+        "evidence:SETUP.md"
+      ],
+      "evidence": []
+    },
+    "release": {
+      "summary": "Find the live roadmap and obtain release readiness from frozen evidence",
+      "inputs": [
+        "platform:docs/roadmap.md",
+        "platform:docs/release-evidence.md",
+        "bootstrap:docs/release-gates.md"
+      ],
+      "sources": [
+        "platform:tools/release_acceptance.py",
+        "platform:tools/release_probe.py"
+      ],
+      "contracts": [
+        "platform:release/acceptance.v3.yml",
+        "platform:docs/adr/0063-v1-acceptance-campaign.md"
+      ],
+      "checks": [
+        "platform:tests/release_acceptance_contract.py",
+        "platform:tests/docs_contract.py",
+        "evidence:scripts/verify_repo.py"
+      ],
+      "gates": [
+        "platform:release/acceptance.v3.yml",
+        "bootstrap:docs/release-gates.md"
+      ],
+      "evidence": [
+        "evidence:hardware/compatibility.yml",
+        "evidence:EVIDENCE-THREAT-MODEL.md"
+      ]
+    },
+    "handover": {
+      "summary": "Resume from the worktree and the existing per-task handoff",
+      "inputs": [
+        "platform:docs/engineering/README.md",
+        "platform:docs/engineering/HANDOFF-template.md"
+      ],
+      "sources": [
+        "platform:docs/engineering/context.json"
+      ],
+      "contracts": [
+        "platform:CONTRIBUTING.md"
+      ],
+      "checks": [
+        "platform:tests/docs_contract.py"
+      ],
+      "gates": [],
+      "evidence": []
+    },
+    "installer": {
+      "summary": "Plan and qualify accessible Custosphera installation",
+      "inputs": [
+        "bootstrap:docs/installation-experience.md",
+        "bootstrap:docs/release-gates.md"
+      ],
+      "sources": [
+        "bootstrap:tools/installation_plan.py",
+        "bootstrap:tools/installation_ui.py",
+        "bootstrap:bootstrap",
+        "platform:roles/hardware_probe/tasks/main.yml"
+      ],
+      "contracts": [
+        "platform:docs/roadmap.md",
+        "platform:docs/adr/0013-cross-repository-storage-and-evidence-freeze.md"
+      ],
+      "checks": [
+        "bootstrap:tests/test_installation_plan.py",
+        "bootstrap:verify.sh",
+        "platform:tests/bootstrap_storage_contract.py"
+      ],
+      "gates": [
+        "bootstrap:docs/release-gates.md",
+        "platform:release/acceptance.v3.yml"
+      ],
+      "evidence": [
+        "evidence:hardware/compatibility.yml",
+        "evidence:problems/gpu-freeze-power-management.md"
+      ]
+    },
+    "interactive-map": {
+      "summary": "Trace the approved Interactive Map through host inventory, topology and native workspace navigation",
+      "inputs": [
+        "platform:docs/engineering/design-handoff.md",
+        "platform:tools/interactive-map/README.md"
+      ],
+      "sources": [
+        "platform:roles/host_desktop_common/files/quickshell/hyperlab/InteractiveMapSurface.qml",
+        "platform:roles/host_desktop_common/files/quickshell/hyperlab/interactive-map/model.js",
+        "platform:roles/host_desktop_common/files/quickshell/hyperlab/interactive-map/MapView.qml",
+        "platform:roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml",
+        "platform:roles/host_desktop_common/files/quickshell/hyperlab/WorkspaceSurface.qml"
+      ],
+      "contracts": [
+        "platform:docs/adr/0042-network-device-machine.md",
+        "platform:docs/roadmap.md"
+      ],
+      "checks": [
+        "platform:tools/interactive-map/tests/tst_map.qml",
+        "platform:tests/sfere_view_contract.py",
+        "platform:tests/sfere_live_layer_contract.py"
+      ],
+      "gates": [
+        "platform:release/acceptance.v3.yml"
+      ],
+      "evidence": []
+    },
+    "host-guardian": {
+      "summary": "Trace the static host Guardian and the native compositor lock paths",
+      "inputs": [
+        "platform:docs/wallpaper-art-direction.md"
+      ],
+      "sources": [
+        "platform:tools/wallpaper/render_guardian_host_assets.py",
+        "platform:roles/host_desktop_common/tasks/main.yml",
+        "platform:roles/host_desktop_common/files/privatestack-lock.sh",
+        "platform:roles/host_desktop_sway/files/privatestack-theme.sh",
+        "platform:roles/host_desktop_hyprland/templates/hyprlock.conf.j2"
+      ],
+      "contracts": [
+        "platform:docs/visual-trust-contract.md"
+      ],
+      "checks": [
+        "platform:tests/host_identity_asset_contract.py",
+        "platform:tests/test_guardian_wallpaper.py",
+        "platform:tests/host_hyprland_parity_contract.py",
+        "platform:tests/render.yml"
+      ],
+      "gates": [
+        "platform:docs/roadmap.md"
+      ],
+      "evidence": []
+    },
+    "guest-guardian": {
+      "summary": "Trace the default Guardian wallpaper from Machine Factory network identity to the Hyprland first session",
+      "inputs": [
+        "platform:docs/guest-workspace-shell.md",
+        "platform:docs/first-machine.md"
+      ],
+      "sources": [
+        "platform:playbooks/vm-guest-inventory.yml",
+        "platform:roles/guest_desktop_hyprland/tasks/main.yml",
+        "platform:roles/guest_desktop_hyprland/files/privatestack-guest-theme.py",
+        "platform:tools/wallpaper/render_guardian_guest_assets.py"
+      ],
+      "contracts": [
+        "platform:docs/visual-trust-contract.md"
+      ],
+      "checks": [
+        "platform:tests/guest_inventory_contract.py",
+        "platform:tests/guest_workspace_shell_contract.py"
+      ],
+      "gates": [
+        "platform:docs/roadmap.md"
+      ],
+      "evidence": []
+    }
+  },
+  "interfaces": [
+    {
+      "authority": "bootstrap:bootstrap",
+      "consumers": [
+        "platform:tools/bootstrap_storage_guard.py",
+        "platform:roles/bootstrap_storage/tasks/main.yml"
+      ],
+      "test": "bootstrap:tests/bootstrap-contract.bats",
+      "summary": "Versioned encrypted VM-store receipt producer and consumers"
+    },
+    {
+      "authority": "evidence:hardware/compatibility.yml",
+      "consumers": [
+        "platform:group_vars/all/hardware.yml"
+      ],
+      "test": "platform:tests/cross_repo_contract.py",
+      "summary": "Configured VFIO identifiers compared with compatible hardware evidence"
+    },
+    {
+      "authority": "platform:release/acceptance.v3.yml",
+      "consumers": [
+        "platform:tools/release_acceptance.py",
+        "platform:tools/release_probe.py",
+        "evidence:SETUP.md"
+      ],
+      "test": "platform:tests/release_acceptance_contract.py",
+      "summary": "Ordered release evidence and portable setup guidance"
+    },
+    {
+      "authority": "platform:schemas/vm-spec.v1.yml",
+      "consumers": [
+        "platform:tools/schema_select.py",
+        "platform:tools/guest_plan.py"
+      ],
+      "test": "platform:tests/schema_validate.py",
+      "summary": "VM specifications used by planning and schema validation"
+    },
+    {
+      "authority": "platform:schemas/image-manifest.v1.yml",
+      "consumers": [
+        "platform:tools/schema_select.py",
+        "platform:tools/image_plan.py"
+      ],
+      "test": "platform:tests/schema_validate.py",
+      "summary": "Image-manifest contract used by image planning"
+    }
+  ],
+  "name": "Custosphera by Doppiari",
+  "repositories": {
+    "bootstrap": {
+      "checkout": "bootstrap",
+      "entry": "DEVELOPMENT.md",
+      "docs": []
+    },
+    "platform": {
+      "checkout": ".",
+      "entry": "DEVELOPMENT.md",
+      "docs": [
+        "docs/engineering/README.md",
+        "docs/engineering/audit.md",
+        "docs/engineering/AGENTS.md",
+        "docs/engineering/licensing-audit.md"
+      ]
+    },
+    "evidence": {
+      "checkout": "evidence",
+      "entry": "DEVELOPMENT.md",
+      "docs": []
+    }
+  }
+}

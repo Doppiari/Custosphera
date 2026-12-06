@@ -508,10 +508,67 @@ def show_wallpaper(desktop_wallpaper: Path, transition: list[str]) -> None:
     )
 
 
+def user_wallpaper(value: object) -> Path | None:
+    if not isinstance(value, str) or any(character in value for character in "\0\r\n"):
+        return None
+    path = Path(value)
+    if not path.is_absolute() or path.suffix.casefold() not in {".png", ".jpg", ".jpeg", ".webp"}:
+        return None
+    try:
+        return path if path.is_file() and os.access(path, os.R_OK) else None
+    except OSError:
+        return None
+
+
+def select_desktop_wallpaper(
+    theme: str, state: dict[str, object], rotate: bool,
+    *, custom: Path | None = None, restore: bool = False,
+) -> tuple[Path, str, str]:
+    guardian = WALL_ROOT / "guardian/desktop.png"
+    previous = str(state.get("desktop_wallpaper", ""))
+    mode = state.get("desktop_wallpaper_mode")
+    requested = str(state.get("custom_desktop_wallpaper", ""))
+    if mode not in ("guardian", "pool", "custom"):
+        if not previous:
+            # Older guest images recorded the current path here as well as
+            # in state. Keep a valid earlier choice if only that file remains.
+            try:
+                previous = (CONFIG / "privatestack-guest/current-desktop-wallpaper").read_text().strip()
+            except (OSError, UnicodeError):
+                previous = ""
+        if previous == str(guardian) or not previous:
+            mode = "guardian"
+        elif Path(previous) in available_images(theme, "desktop"):
+            mode = "pool"
+        elif user_wallpaper(previous) is not None and not Path(previous).is_relative_to(WALL_ROOT):
+            mode, requested = "custom", previous
+        else:
+            mode = "guardian"
+
+    if rotate:
+        mode = "pool"
+    elif restore or custom == guardian:
+        mode = "guardian"
+    elif custom is not None:
+        mode, requested = "custom", str(custom)
+
+    if mode == "pool":
+        return choose_image(theme, "desktop", previous, rotate), mode, ""
+    default = guardian if guardian.is_file() else choose_image(theme, "desktop", "", False)
+    if mode == "custom":
+        # Keep the requested file across temporary absence, for example when
+        # a removable volume is offline. The effective wallpaper can recover.
+        return user_wallpaper(requested) or default, mode, requested
+    return default, "guardian", ""
+
+
 def apply_theme(
     theme: str,
     runtime: bool,
     rotate: bool,
+    *,
+    custom_wallpaper: Path | None = None,
+    restore_guardian: bool = False,
 ) -> bool:
     if theme not in THEMES:
         raise RuntimeError(
@@ -535,11 +592,9 @@ def apply_theme(
     # identity, whatever theme it wears. A guest without one uses the
     # theme's own pool.
     wallpaper_theme = identity_theme() or theme
-    desktop_wallpaper = choose_image(
-        wallpaper_theme,
-        "desktop",
-        previous_desktop,
-        rotate,
+    desktop_wallpaper, desktop_mode, requested = select_desktop_wallpaper(
+        wallpaper_theme, previous_state, rotate,
+        custom=custom_wallpaper, restore=restore_guardian,
     )
     lock_wallpaper = choose_image(
         wallpaper_theme,
@@ -594,6 +649,8 @@ def apply_theme(
     state = {
         "theme": theme,
         "desktop_wallpaper": str(desktop_wallpaper),
+        "desktop_wallpaper_mode": desktop_mode,
+        "custom_desktop_wallpaper": requested,
         "lock_wallpaper": str(lock_wallpaper),
         "previous_desktop_wallpaper": history_desktop,
         "previous_lock_wallpaper": history_lock,
@@ -601,7 +658,8 @@ def apply_theme(
 
     changed = save_state(state) or changed
 
-    if runtime and rotate and not styling_changed:
+    wallpaper_action = rotate or custom_wallpaper is not None or restore_guardian
+    if runtime and wallpaper_action and not styling_changed:
         if os.environ.get("WAYLAND_DISPLAY"):
             show_wallpaper(desktop_wallpaper, WALLPAPER_TRANSITION)
     elif runtime:
@@ -670,6 +728,47 @@ def rofi_menu() -> None:
         )
 
 
+def choose_user_wallpaper() -> None:
+    result = subprocess.run(
+        ["zenity", "--file-selection", "--title=Choose wallpaper",
+         "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.PNG *.JPG *.JPEG *.WEBP"],
+        text=True, capture_output=True, check=False,
+    )
+    if result.returncode != 0:
+        return
+    selected = user_wallpaper(result.stdout.removesuffix("\n"))
+    if selected is None:
+        subprocess.run(["zenity", "--error", "--text=Choose a readable PNG, JPEG or WebP image."], check=False)
+        return
+    apply_theme(current_theme(), runtime=True, rotate=False, custom_wallpaper=selected)
+
+
+def restore_guardian_wallpaper() -> None:
+    apply_theme(current_theme(), runtime=True, rotate=False, restore_guardian=True)
+
+
+def wallpaper_shortcut() -> None:
+    if not (WALL_ROOT / "guardian/desktop.png").is_file() or load_state().get("desktop_wallpaper_mode") == "pool":
+        selected = current_theme()
+        apply_theme(selected, runtime=True, rotate=True)
+        print(selected)
+        return
+    choose_label = "Choose wallpaper"
+    restore_label = "Restore Guardian Wallpaper"
+    result = subprocess.run(
+        ["rofi", "-dmenu", "-no-custom", "-p", "Wallpaper"],
+        input=f"{choose_label}\n{restore_label}\n",
+        text=True, capture_output=True, check=False,
+    )
+    if result.returncode != 0:
+        return
+    choice = result.stdout.strip()
+    if choice == choose_label:
+        choose_user_wallpaper()
+    elif choice == restore_label:
+        restore_guardian_wallpaper()
+
+
 def main() -> None:
     action = (
         sys.argv[1]
@@ -733,13 +832,15 @@ def main() -> None:
         return
 
     if action == "wallpaper-next":
-        selected = current_theme()
-        apply_theme(
-            selected,
-            runtime=True,
-            rotate=True,
-        )
-        print(selected)
+        wallpaper_shortcut()
+        return
+
+    if action == "wallpaper-choose":
+        choose_user_wallpaper()
+        return
+
+    if action == "wallpaper-restore":
+        restore_guardian_wallpaper()
         return
 
     if action == "menu":

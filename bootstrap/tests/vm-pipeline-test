@@ -102,7 +102,7 @@ reap_stale_fixture() {
 	for loop in /dev/loop*; do
 		[[ -b $loop ]] || continue
 		backing=$(losetup -n -O BACK-FILE "$loop" 2>/dev/null) || continue
-		if [[ $backing == /tmp/bootstrap-root.* || $backing == /tmp/bootstrap-vm.* ]]; then
+		if [[ $backing == /tmp/bootstrap-root.* || $backing == /tmp/bootstrap-vm.* || $backing == /tmp/bootstrap-decoy.* ]]; then
 			losetup -d "$loop" || fail "could not detach stale test loop $loop"
 		fi
 	done
@@ -114,8 +114,10 @@ mountpoint -q "$MOUNT_ROOT" && skip "$MOUNT_ROOT is already a non-test mountpoin
 
 ROOT_IMG=$(mktemp /tmp/bootstrap-root.XXXXXX)
 VM_IMG=$(mktemp /tmp/bootstrap-vm.XXXXXX)
+DECOY_IMG=$(mktemp /tmp/bootstrap-decoy.XXXXXX)
 ROOT_LOOP=""
 VM_LOOP=""
+DECOY_LOOP=""
 teardown() {
 	local rc=$?
 	local cleanup_failed=0
@@ -137,7 +139,10 @@ teardown() {
 	if [[ -n $ROOT_LOOP && -b $ROOT_LOOP ]]; then
 		losetup -d "$ROOT_LOOP" || cleanup_failed=1
 	fi
-	rm -f "$ROOT_IMG" "$VM_IMG"
+	if [[ -n $DECOY_LOOP && -b $DECOY_LOOP ]]; then
+		losetup -d "$DECOY_LOOP" || cleanup_failed=1
+	fi
+	rm -f "$ROOT_IMG" "$VM_IMG" "$DECOY_IMG"
 	udevadm settle 2>/dev/null || true
 
 	if [[ -e $VM_LUKS_MAPPER || -e $LUKS_MAPPER ]]; then
@@ -154,13 +159,19 @@ trap teardown EXIT
 
 truncate -s 4G "$ROOT_IMG" || fail "could not create root sparse image"
 truncate -s 3G "$VM_IMG" || fail "could not create VM-store sparse image"
+truncate -s 128M "$DECOY_IMG" || fail "could not create the label collision fixture"
+sgdisk -n 1:0:+16M -c "1:$ESP_LABEL" -n 2:0:+16M -c "2:$ROOT_LABEL" \
+	-n 3:0:+16M -c "3:$VM_LABEL" "$DECOY_IMG" || fail "could not seed duplicate partition labels"
+decoy_before=$(sha256sum "$DECOY_IMG")
+DECOY_LOOP=$(losetup -fP --show "$DECOY_IMG") || fail "decoy losetup failed"
 ROOT_LOOP=$(losetup -fP --show "$ROOT_IMG") || fail "root losetup failed"
 VM_LOOP=$(losetup -fP --show "$VM_IMG") || fail "VM-store losetup failed"
 pass "fixtures ready: root=$ROOT_LOOP vm=$VM_LOOP"
 
 partition_disk "$ROOT_LOOP" || fail "partition_disk failed"
-[[ -e $ESP_PART && -e $ROOT_PART ]] || fail "root by-partlabel symlinks missing"
-pass "GPT root layout resolvable by partlabel"
+[[ $ESP_PART == /dev/disk/by-partuuid/* && $ROOT_PART == /dev/disk/by-partuuid/* ]] ||
+	fail "root partitions are not bound by GPT UUID"
+pass "GPT root layout bound to the selected disk"
 
 printf 'vmtestpass\nvmtestpass\n' | encrypt_root "$ROOT_PART" \
 	|| fail "encrypt_root failed"
@@ -246,6 +257,9 @@ grep -q '^  mapper: /dev/mapper/cryptvm$' "$contract" || fail "contract mapper m
 grep -q '^  subvolume: null$' "$contract" || fail "contract subvolume mismatch"
 grep -q '^  require_nocow: true$' "$contract" || fail "contract NOCOW policy missing"
 pass "stage-2 storage contract binds HyperLab to the dedicated VM disk"
+[[ $VM_PART == /dev/disk/by-partuuid/* ]] || fail "VM partition is not bound by GPT UUID"
+[[ $(sha256sum "$DECOY_IMG") == "$decoy_before" ]] || fail "a disk with duplicate labels changed"
+pass "the unrelated disk with all three duplicate labels remained byte-for-byte unchanged"
 
 echo
 echo "ALL TWO-DISK BOOTSTRAP PIPELINE TESTS PASSED (teardown runs automatically)"

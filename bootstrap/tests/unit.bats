@@ -321,6 +321,7 @@ source_sandbox() {
 	source_sandbox
 	local sb="$BATS_TEST_TMPDIR"
 	touch "$sb/dev/ARCH_VM"
+	target_partition() { printf '%s\n' "$sb/dev/ARCH_VM"; }
 	mkdir -p "$sb/mnt/etc"
 	printf 'UUID=root-fs-uuid /var/lib/libvirt/images btrfs rw,noatime 0 0\n' > "$sb/mnt/etc/fstab"
 	STUB_UMOUNT_RC=32 run encrypt_vm_disk "$sb/dev/seconddisk"
@@ -354,6 +355,44 @@ source_sandbox() {
 
 # ---- confirm_wipe (the destruction gate) -------------------------------------
 
+@test "installer stages report completion and refusal without command arguments" {
+	local events="$BATS_TEST_TMPDIR/events.jsonl"
+	run bash -c '
+		source "$1"
+		exec 3>"$2"
+		export CUSTOSPHERA_INSTALL_EVENTS=1
+		install_stage check-storage printf "%s\n" fixture-secret || exit 1
+		install_stage authorize-target bash -c "exit 17"
+	' _ "$INSTALLER" "$events"
+	[ "$status" -eq 17 ]
+	[ "$output" = "fixture-secret" ]
+	python3 - "$events" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as file:
+    actual = [json.loads(line) for line in file]
+assert actual == [
+    {"version": 1, "stage": stage, "state": state, "exit_code": code}
+    for stage, state, code in (
+        ("check-storage", "started", 0), ("check-storage", "completed", 0),
+        ("authorize-target", "started", 0), ("authorize-target", "failed", 17),
+    )
+]
+PY
+}
+
+@test "an unavailable installer event stream refuses to start the next operation" {
+	local side_effect="$BATS_TEST_TMPDIR/not-written"
+	run bash -c '
+		source "$1"
+		exec 3>&-
+		export CUSTOSPHERA_INSTALL_EVENTS=1
+		install_stage partition-target touch "$2"
+	' _ "$INSTALLER" "$side_effect"
+	[ "$status" -ne 0 ]
+	[ ! -e "$side_effect" ]
+}
+
 @test "confirm_wipe accepts the exact path" {
 	source_real
 	local d="$BATS_TEST_TMPDIR/disk"; : > "$d"
@@ -367,6 +406,50 @@ source_sandbox() {
 	run bash -c "source '$INSTALLER'; confirm_wipe '$d' <<< '/dev/wrong'"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"mismatch"* ]]
+}
+
+@test "a reviewed plan still requires exact authorization and refuses an attachment change" {
+	source_real
+	local marker="$BATS_TEST_TMPDIR/authorized"
+	check_root() { :; }
+	check_uefi() { :; }
+	check_network() { :; }
+	refuse_busy_target() { :; }
+	reviewed_target() {
+		if [[ -e $marker ]]; then
+			printf '/dev/reviewed:19\n'
+		else
+			printf '/dev/reviewed:18\n'
+		fi
+	}
+	lsblk() { :; }
+	findmnt() { return 1; }
+	partition_disk() { echo "unexpected partition operation"; return 1; }
+
+	run main --reviewed-plan preview.json <<< /dev/different
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"Confirmation mismatch"* ]]
+	[[ "$output" != *"unexpected partition operation"* ]]
+
+	confirm_wipe() {
+		[[ $1 == /dev/reviewed ]] || return 1
+		: > "$marker"
+	}
+	run main --reviewed-plan preview.json
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"authorized disk attachment changed"* ]]
+	[[ "$output" != *"unexpected partition operation"* ]]
+}
+
+@test "another disk's partition label cannot reach the filesystem wipe" {
+	source_sandbox
+	lsblk() {
+		printf '/dev/decoy part ARCH_ESP deadbeef-0123-4567-89ab-0123456789ab /dev/decoy1\n'
+	}
+	run partition_disk /dev/chosen
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"ARCH_ESP partition was not found on /dev/chosen"* ]]
+	! grep -q '^wipefs ' "$STUB_LOG"
 }
 
 # ---- real branch: install_bootloader injects the LUKS UUID -------------------
@@ -433,6 +516,7 @@ source_sandbox() {
 	_have encrypt_vm_disk || skip "encrypt_vm_disk not in this milestone"
 	local sb="$BATS_TEST_TMPDIR"
 	touch "$sb/dev/ARCH_VM"
+	target_partition() { printf '%s\n' "$sb/dev/ARCH_VM"; }
 	mkdir -p "$sb/mnt/etc"
 	export STUB_LUKS_UUID="aaaa1111-bbbb-2222-cccc-333344445555"
 	# the line genfstab wrote for the root-side @vm: it must NOT survive

@@ -105,6 +105,11 @@ hyperlabctl machine verify-provisioning dev-01
 
 `openssl passwd -6` asks twice without echo and prints only the hash.
 
+The generated inventory also carries the Machine's chosen network for the
+guest Guardian wallpaper. The profile stages it before login configuration.
+Saved personal choices survive profile reconciliation. The launcher offers
+**Choose wallpaper** and **Restore Guardian Wallpaper**.
+
 The last step closes the provisioning access. The QEMU Guest Agent then
 answers only the calls HyperLab uses (no `guest-exec`), and, since the
 account now has a password, cloud-init's passwordless sudo rule is removed:

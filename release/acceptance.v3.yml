@@ -11,7 +11,7 @@ profiles:
     label: Acer Predator Helios 300 / RTX 3070 Mobile
 repositories:
   hyperlab_ansible:
-    remote: Doppiari/hyperlab-ansible
+    remote: Doppiari/Custosphera
     required_branch: main
   arch_bootstrap:
     remote: Doppiari/arch-bootstrap

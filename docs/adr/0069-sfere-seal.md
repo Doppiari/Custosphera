@@ -2,6 +2,11 @@
 
 Status: Proposed
 
+**Visual composition superseded** by the 2026-12-05 owner handoff.
+This record preserves the software design and its provenance. Current
+visual acceptance is in the [V1 checklist](../roadmap.md); authoritative
+inventory, policy, source freshness and telemetry remain required.
+
 ## Context
 
 [ADR 0067](0067-sfere-map.md) made Sfere a static map: the host's symbol at

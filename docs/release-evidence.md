@@ -1,5 +1,17 @@
 # Release evidence
 
+The monorepo candidate adds [schema version 4](../release/acceptance.v4.yml).
+It takes one Custosphera commit and retains the reviewed v1 hardware gates.
+Its repository proof runs the platform, bootstrap storage handoff and
+independent hardware evidence verifiers from that same clean checkout.
+The commands for historical two-repository campaigns remain below.
+
+[Commands for the monorepo candidate](engineering/monorepo-migration.md#integration-candidate).
+
+The v4 campaign requires an eligible commit on canonical `main`. Its
+software verifier and physical Nitro and Predator observations are
+independent release gates.
+
 The selected v1 uses [`acceptance.v3.yml`](../release/acceptance.v3.yml)
 (schema version 3), proposed in [ADR 0063](adr/0063-v1-acceptance-campaign.md).
 Nitro runs first; Predator repeats the same frozen pair of automation commits
@@ -59,12 +71,15 @@ clean worktrees and successful verification in both repositories. Arrange
 render credentials through the existing verification workflow before the
 physical campaign; an incomplete render check is not a software pass.
 
-The v3 manifest reviews the origins `Doppiari/hyperlab-ansible` and
+GitHub repository ID `1317575677` retained its history when stage 2 was renamed.
+Use the manifest from the frozen source revision to inspect an earlier candidate.
+
+The v3 manifest reviews the origins `Doppiari/Custosphera` and
 `Doppiari/arch-bootstrap`, where the repositories live since their transfer
 to the Doppiari organisation. A checkout cloned before the transfer still
 names the previous owner in its origin and is refused: GitHub's redirect is
 not accepted as proof. Point such a checkout at the organisation first, with
-`git remote set-url origin https://github.com/Doppiari/hyperlab-ansible.git`
+`git remote set-url origin https://github.com/Doppiari/Custosphera.git`
 in this repository and the matching `arch-bootstrap` address in the sibling.
 
 ```bash

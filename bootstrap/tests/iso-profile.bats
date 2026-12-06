@@ -13,6 +13,35 @@ setup() {
 	[ "$status" -eq 0 ]
 }
 
+@test "the approved planner artwork is tracked but excluded from the headless ISO archive" {
+	python3 - "$REPO" "$FIXTURE" <<'PY'
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+
+repo, root = map(Path, sys.argv[1:])
+api = runpy.run_path(str(repo / 'iso/build'))
+asset = root / api['PLANNER_ARTWORK']
+asset.parent.mkdir(parents=True)
+shutil.copyfile(repo / api['PLANNER_ARTWORK'], asset)
+subprocess.run(['git', 'init', '-q', str(root)], check=True)
+subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
+assert any('is artwork' in error for error in api['check_profile'](root))
+
+shutil.copyfile(repo / '.gitattributes', root / '.gitattributes')
+subprocess.run(['git', '-C', str(root), 'add', '.gitattributes'], check=True)
+assert api['check_profile'](root) == []
+subprocess.run(['git', '-C', str(root), '-c', 'user.name=ISO fixture',
+                '-c', 'user.email=fixture@invalid.example', 'commit', '-qm', 'Fixture'], check=True)
+exported = root.parent / 'exported'
+api['archive_tree'](root, 'HEAD', exported)
+assert not (exported / api['PLANNER_ARTWORK']).exists()
+assert api['check_profile'](exported) == []
+PY
+}
+
 @test "live accounts boot paths loader keys and permissions are exact" {
 	python3 - "$REPO" "$FIXTURE" <<'PY'
 from pathlib import Path
@@ -331,6 +360,29 @@ PY
 @test "mode selection is accepted only by the admission-check action" {
 	run python3 "$REPO/iso/build" --check-profile --root "$FIXTURE" --mode release-candidate
 	[ "$status" -eq 2 ]
+}
+
+@test "the monorepo build records the same commit for both stages" {
+	python3 - "$REPO" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+root = Path(sys.argv[1])
+api = runpy.run_path(str(root / "iso/build"))
+inputs = api["load_yaml"](root / "iso/build-inputs.yml")
+expected = "a" * 40
+assert api["stage2_identity"](inputs, expected, "bootstrap/") == {
+    "repository": "https://github.com/Doppiari/Custosphera", "commit": expected,
+}
+try:
+    api["stage2_identity"](inputs, expected, "")
+except api["Refusal"]:
+    pass
+else:
+    raise AssertionError("a standalone clone accepted a monorepo build input")
+assert inputs["stage2"]["commit"] == "product-revision"
+PY
 }
 
 @test "bootstrap archives preserve their layout inside a monorepo and exclude all siblings" {

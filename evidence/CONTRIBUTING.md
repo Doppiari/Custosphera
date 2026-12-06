@@ -28,7 +28,7 @@ a normal issue, with sanitized output only.
 
 The installer and the automation are in
 [`arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap) and
-[`hyperlab-ansible`](https://github.com/Doppiari/hyperlab-ansible);
+[`hyperlab-ansible`](https://github.com/Doppiari/Custosphera);
 changes to their behaviour belong there.
 
 ## Set up
@@ -162,5 +162,14 @@ Do not describe them as available:
 - later hardening (enforced QEMU confinement, driver Machines for the
   network card and USB controller, measured boot) is built only in part,
   switched off or proposed, as the
-  [stage-2 roadmap](https://github.com/Doppiari/hyperlab-ansible/blob/main/docs/roadmap.md)
+  [stage-2 roadmap](https://github.com/Doppiari/Custosphera/blob/main/docs/roadmap.md)
   records.
+
+
+## Contributions and provenance
+
+Submit material you are entitled to contribute. Identify third-party sources,
+versions, licences and notices. Follow the [licensing policy](LICENSING.md)
+and [code of conduct](CODE_OF_CONDUCT.md). An optional Developer Certificate
+of Origin sign-off attests to the right to submit a contribution. It does
+not transfer copyright or grant proprietary relicensing rights.

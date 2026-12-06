@@ -1,5 +1,7 @@
 ---
 # Five security domains. `isolated` deliberately omits libvirt's <forward>.
+# An additional managed network can set visual_color: '#d480ae' for its
+# Map and Guardian artwork. The built-in palette owns the five domain colors.
 network_domains:
   - name: clean
     bridge: virbr-clean

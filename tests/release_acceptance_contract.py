@@ -708,18 +708,21 @@ def repository_proof(
 def test_repository_proof_accepts_only_the_versioned_owner(version: int = 2) -> None:
     owner = REPOSITORY_OWNER[version]
     other = REPOSITORY_OWNER[5 - version]
-    for repository, name in REPOSITORY_NAME.items():
+    names = {**REPOSITORY_NAME}
+    if version == 3:
+        names["hyperlab_ansible"] = "Custosphera"
+    for repository, name in names.items():
         assert manifest_remote(version, repository) == f"{owner}/{name}", (
             f"v{version} {repository} remote is not {owner}/{name}"
         )
     expected = {
         repository: https_origin(f"{owner}/{name}")
-        for repository, name in REPOSITORY_NAME.items()
+        for repository, name in names.items()
     }
     with tempfile.TemporaryDirectory() as td:
         accepted = repository_proof(version, Path(td), expected)
         assert accepted.returncode == 0, accepted.stderr
-    for repository, name in REPOSITORY_NAME.items():
+    for repository, name in names.items():
         for form in (https_origin, ssh_origin):
             origins = {**expected, repository: form(f"{other}/{name}")}
             with tempfile.TemporaryDirectory() as td:
@@ -1330,7 +1333,7 @@ def test_unsupported_versions_refuse_before_creating_a_plan(version: int = 2) ->
     manifest = yaml.safe_load(MANIFESTS[version].read_text())
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        for invalid in (0, 1, 4, "3", float(version), True, None):
+        for invalid in (0, 1, 5, "3", float(version), True, None):
             manifest["schema_version"] = invalid
             path = root / "manifest.yml"
             path.write_text(yaml.safe_dump(manifest))
@@ -1467,6 +1470,54 @@ def test_lease_template_is_the_selected_initial_template(version: int = 2) -> No
     assert refused.returncode == 2 and "workstation-dev-standard" in refused.stderr
 
 
+def check_monorepo_campaign() -> None:
+    manifest_path = ROOT / "release/acceptance.v4.yml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    previous = yaml.safe_load(MANIFESTS[3].read_text(encoding="utf-8"))
+    for field in ("gates", "profiles", "allowed_storage_topologies", "forbidden_evidence_patterns"):
+        assert manifest[field] == previous[field]
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        product = root / "product"
+        origin = https_origin("Doppiari/Custosphera")
+        init_fake_repo(product, "main", origin, "platform verifier")
+        bootstrap = product / "bootstrap"
+        bootstrap.mkdir()
+        (bootstrap / "verify.sh").write_text(
+            'set -eu\ntest "$CROSS_REPO_STORAGE_REQUIRED" = 1\n'
+            'test "$HYPERLAB_ANSIBLE_REPO" = "$(dirname "$PWD")"\necho storage verifier\n',
+            encoding="utf-8",
+        )
+        evidence = product / "evidence" / "scripts"
+        evidence.mkdir(parents=True)
+        verifier = evidence / "verify_repo.py"
+        verifier.write_text("print('independent evidence proof fixture')\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=product, check=True)
+        subprocess.run(["git", "commit", "-qm", "Monorepo fixture"], cwd=product, check=True)
+        head = release_acceptance.git_text(product, "rev-parse", "HEAD")
+        cli = (sys.executable, str(TOOL), "--manifest", str(manifest_path))
+        plan_args = ("plan", "--profile", "nitro-3060", "--campaign-id", CAMPAIGN, "--ansible-sha", head)
+        result = run(*cli, *plan_args)
+        assert result.returncode == 0, result.stderr
+        campaign = json.loads(result.stdout)
+        assert {item["expected_sha"] for item in campaign["repositories"].values()} == {head}
+        assert run(*cli, *plan_args, "--bootstrap-sha", "f" * 40).returncode == 2
+        plan_path = root / "plan.json"
+        write_plan(plan_path, campaign)
+        proof_args = ("repository-proof", "--plan", str(plan_path), "--ansible-repo", str(product))
+        logs = root / "logs"
+        proof = run(*cli, *proof_args, "--bootstrap-repo", str(bootstrap), "--log-dir", str(logs))
+        assert proof.returncode == 0, proof.stderr
+        assert f"arch_bootstrap={head}" in json.loads(proof.stdout)["exact_commits"]
+        assert "independent evidence proof fixture" in (logs / "hardware_evidence.verify.log").read_text()
+        assert run(*cli, *proof_args, "--bootstrap-repo", str(product)).returncode == 2
+        subprocess.run(["git", "remote", "set-url", "origin",
+                        "https://example.invalid/Doppiari/Custosphera.git"], cwd=product, check=True)
+        refused = run(*cli, *proof_args, "--bootstrap-repo", str(bootstrap))
+        assert refused.returncode == 2 and "origin differs" in refused.stderr
+
+
 def main() -> int:
     tests = [
         value
@@ -1477,7 +1528,8 @@ def main() -> int:
         for version in (2, 3):
             test(version)
             print(f"ok: v{version} {test.__name__}")
-    print(f"release acceptance contract: OK ({len(tests)} tests, both versions)")
+    check_monorepo_campaign()
+    print(f"release acceptance contract: OK ({len(tests)} tests on v2 and v3, v4 monorepo proof)")
     return 0
 
 

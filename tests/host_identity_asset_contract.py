@@ -1,22 +1,5 @@
 #!/usr/bin/env python3
-"""Contract for the HyperLab Platform identity asset family.
-
-"Isolation Ring" is the product signature: geometry B, two filled annulus
-segments with vertical cuts and gaps above and below a ring and core, drawn
-with the v3 stone and sphere materials on a seeded near-black ground. The
-shell draws the same geometry at 18 units in the rail, so one identity
-carries from the lock screen to the top bar.
-
-Three things are pinned here:
-
-  1. the rendered assets, by content hash, so a regenerated family is a
-     deliberate reviewed change and never a silent replacement;
-  2. the generator, so the assets stay reproducible rather than becoming
-     checked-in binaries nobody can rebuild;
-  3. the ownership rules the assets exist to keep -- the wallpaper carries no
-     provenance, and the lock surface is a dedicated static asset rather than
-     a rotated theme wallpaper or a blurred screenshot.
-"""
+"""Check the approved host Guardian artwork and retained rollback images."""
 
 from __future__ import annotations
 
@@ -24,7 +7,10 @@ import ast
 import hashlib
 import importlib.util
 import math
+import os
 from pathlib import Path
+import shlex
+import struct
 import subprocess
 import sys
 import tempfile
@@ -55,6 +41,16 @@ EXPECTED = {
         "55e976e2402192eb8cabbf0873c1ec539f2629a3f653359011b396f44a02b053",
     "isolation-ring-lock-3840x2160.png":
         "9df66f58668908cf671fe6ab21ed95fbe1ebc1b86f10c2e8a8cbc62a73fe2295",
+}
+
+
+GUARDIAN_PNGS = {
+    "guardian-host-3840x2160.png": ((3840, 2160),
+        "0129fd31e7a3a0e9c760dfd0af00d796c508f3415bed94a3ce9a16d45114bc9b"),
+    "guardian-lock-3840x2160.png": ((3840, 2160),
+        "282381c6eb1f5d87b1f72c62956162e756a1b2d95497aa28041f3e5237ad7984"),
+    "guardian-lock-symbol-480x420.png": ((480, 420),
+        "2da8edc7ce595fde1dbcdbc681270dbeada6e6b8ed6d51671c136b63134a5dbe"),
 }
 
 
@@ -183,6 +179,59 @@ def product_source_contract() -> None:
 
 
 
+
+def guardian_contract(tasks: str) -> None:
+    for name, (size, digest) in GUARDIAN_PNGS.items():
+        path = ASSETS / name
+        payload = path.read_bytes()
+        file_budget_contract(path)
+        require(payload.startswith(b"\x89PNG\r\n\x1a\n"), f"{name} is not a PNG")
+        require(struct.unpack(">II", payload[16:24]) == size, f"{name} dimensions changed")
+        require(hashlib.sha256(payload).hexdigest() == digest, f"unreviewed Guardian asset: {name}")
+        require(name in tasks, f"{name} is not staged by the common role")
+        if "symbol" in name:
+            require(payload[25] == 6, "locker symbol lost the transparent background")
+
+
+def swaylock_contract(directory: Path) -> None:
+    """Run the real lock-image command and wrapper against an inert locker."""
+    theme = ROOT / "roles/host_desktop_sway/files/privatestack-theme.sh"
+    wrapper = text("roles/host_desktop_common/files/privatestack-lock.sh")
+    fixture = directory / "lock"
+    fixture.write_text(wrapper.replace("/usr/local/bin/privatestack-theme", shlex.quote(str(theme)), 1))
+    fixtures = {
+        "backend": "printf '%s\n' sway\n",
+        "qs": "exit 0\n",
+        "swaylock": r'''printf '%s\0' "$@"''' + "\n",
+    }
+    for name, command in fixtures.items():
+        stub = directory / name
+        stub.write_text("#!/usr/bin/env bash\n" + command)
+        stub.chmod(0o755)
+    personal = directory / "personal"
+    personal.mkdir()
+    (personal / "private.png").write_bytes(b"fixture")
+    lock_art = ASSETS / "guardian-lock-3840x2160.png"
+    for path, want_image in [(lock_art, True), (directory / "missing", False),
+                             (personal, False)]:
+        env = {
+            **os.environ,
+            "PATH": f"{directory}:{os.environ['PATH']}",
+            "XDG_CONFIG_HOME": str(directory / "config"),
+            "XDG_STATE_HOME": str(directory / "state"),
+            "HYPERLAB_PERSONAL_WALLPAPER_ROOT": str(personal),
+            "HYPERLAB_COMPOSITOR_ADAPTER": str(directory / "backend"),
+            "HYPERLAB_LOCK_IMAGE": str(path),
+        }
+        run = subprocess.run(["bash", str(fixture), "--debug"], env=env,
+                             capture_output=True, text=True, timeout=5, check=False)
+        require(run.returncode == 0, f"Sway failed to reach its locker: {run.stderr}")
+        arguments = run.stdout.rstrip("\0").split("\0")
+        expected = ["--config", str(directory / "config/swaylock/config"), "--color", "111319"]
+        if want_image:
+            expected.extend(["--image", str(lock_art), "--scaling", "fit"])
+        require(arguments == [*expected, "--debug"], f"unexpected Sway lock arguments: {arguments}")
+
 def main() -> int:
     require(GENERATOR.is_file(), "the identity generator disappeared")
     require(
@@ -208,12 +257,13 @@ def main() -> int:
 
     tasks = text("roles/host_desktop_common/tasks/main.yml")
 
+    guardian_contract(tasks)
     for marker in (
-        "src: wallpapers/isolation-ring-3840x2160.png",
         "dest: /usr/share/backgrounds/hyperlab/product.png",
-        "src: wallpapers/isolation-ring-lock-3840x2160.png",
-        "dest: /usr/share/backgrounds/hyperlab/lock.png",
-        # Rollback material stays installed until physical acceptance.
+        "dest: lock.png",
+        "dest: guardian-lock-symbol.png",
+        "dest: isolation-ring.png",
+        "dest: isolation-ring-lock.png",
         "dest: /usr/share/backgrounds/hyperlab/contained-planes.png",
     ):
         require(marker in tasks, f"identity deployment marker missing: {marker}")
@@ -230,13 +280,7 @@ def main() -> int:
         "/usr/share/backgrounds/hyperlab/lock.png" in theme_helper,
         "the lock surface no longer uses a dedicated static asset",
     )
-    # The historical rotation offset remains only as an explicit fallback.
-    require(
-        "lock_index=$(( (desktop_index + 3) % count ))" in theme_helper,
-        "the lock fallback rotation disappeared",
-    )
-
-    # The shell draws the same geometry rather than shipping a second logo.
+    # The existing shell mark continues carrying its own operational semantics.
     glyph = text(
         "roles/host_desktop_common/files/quickshell/hyperlab/"
         "IsolationGlyph.qml"
@@ -246,11 +290,15 @@ def main() -> int:
         require(marker in glyph, f"shell product symbol changed: {marker}")
 
     with tempfile.TemporaryDirectory(prefix="hyperlab-native-identity-") as temporary:
-        native_contract(Path(temporary))
+        directory = Path(temporary)
+        swaylock_contract(directory)
+        native = directory / "native"
+        native.mkdir()
+        native_contract(native)
 
     print(
-        "HyperLab Platform identity asset contract: OK (%d assets)"
-        % len(EXPECTED)
+        "Host identity asset contract: OK (%d current and rollback assets)"
+        % (len(GUARDIAN_PNGS) + len(EXPECTED))
     )
     return 0
 

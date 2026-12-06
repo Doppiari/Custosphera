@@ -804,3 +804,9 @@ here declares an infringement or grants a permission.
 - [`nitro-sense.md`](nitro-sense.md) states the upstream licence as GPL-3.0
   and that no upstream source is vendored; see
   [section 1](#patches-of-upstream-source).
+
+## Engineering context addition
+
+Parts of the Markdown link reader and offline viewer adapt ICM Architect under
+MIT. The original permission notice and the original and destination paths
+are in the [engineering provenance record](engineering/audit.md).

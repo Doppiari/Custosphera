@@ -1,8 +1,44 @@
 # HyperLab wallpaper — identity and art direction
 
+**Historical runtime design.** The 2026-12-05 owner handoff made Guardian
+the only approved bundled wallpaper family for future implementations. The
+following describes the existing Isolation Ring implementation. Current
+requirements are in the [visual handoff](engineering/design-handoff.md) and
+[V1 checklist](roadmap.md).
+
 The shell owns every word on screen. A HyperLab wallpaper is a **ground**,
 not a poster: it carries depth and identity without carrying text, badges or
 a second logo, and it never establishes trust.
+
+## Custosphera Guardian candidate
+
+The approved Guardian is the static host wallpaper in Product mode. The
+compositor receives the usual installed product path. Its central sphere is
+silver. Personal and trust-specific wallpaper pools and their existing
+ordering keep their own configuration.
+
+The lock uses a graphite background with the original sleeping Guardian.
+Hyprlock draws a fixed-size transparent Guardian between its clock and
+password field. Swaylock fits a separate full background whose artwork leaves
+room for its native indicator. If that dedicated file is missing, Swaylock
+still runs on a solid graphite background. Neither path uses a guest,
+personal or rotated desktop image. No artistic asset reads visible windows,
+names, networks or credentials. Authentication stays with the existing locker.
+
+Regenerate the reviewed assets from the canonical SVG and keep the three
+hashes in the host identity asset contract in sync:
+
+```bash
+python3 -B tools/wallpaper/render_guardian_host_assets.py --out /tmp/guardian-host-assets
+```
+
+The current candidate was rendered with librsvg 2.62.3. The compiled image
+inputs are portable PNGs and the platform does not need librsvg to install
+or display them. The old Isolation Ring and Contained Planes assets remain
+available as rollback material. Physical lock/unlock, output handling,
+looking-glass workload behavior, and Nitro/Predator evidence remain in the
+[V1 checklist](roadmap.md).
+
 
 ## The product identity: "Isolation Ring"
 

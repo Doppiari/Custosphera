@@ -534,6 +534,107 @@ def check_wallpaper_rotation() -> None:
                 f"a theme change lost its transition: {calls}")
 
 
+
+def check_guardian_wallpaper_choices() -> None:
+    import importlib.util
+    import shutil
+    import tempfile
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    spec = importlib.util.spec_from_file_location("guest_guardian", ROLE / "files/privatestack-guest-theme.py")
+    theme = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(theme)
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        profile = "hyperlab-workstation"
+        theme.HOME = root / "home"
+        theme.CONFIG = theme.HOME / ".config"
+        theme.STATE_DIR = root / "state"
+        theme.STATE_FILE = theme.STATE_DIR / "state.json"
+        theme.IDENTITY_FILE = root / "guest-identity-theme"
+        theme.IDENTITY_FILE.write_text(profile + "\n")
+        theme.WALL_ROOT = root / "wallpapers"
+        for surface in ("desktop", "lockscreen"):
+            pool = theme.WALL_ROOT / profile / surface
+            pool.mkdir(parents=True)
+            (pool / "01.png").write_bytes(b"fixture")
+        guardian = theme.WALL_ROOT / "guardian/desktop.png"
+        guardian.parent.mkdir()
+        sources = ROLE / "files/guardian"
+        shutil.copyfile(sources / "dev.png", guardian)
+        custom = theme.HOME / "Personal picture.png"
+        shown = []
+        theme.runtime_refresh = shown.append
+        theme.show_wallpaper = lambda path, transition: shown.append(path)
+        desktop_pointer = theme.CONFIG / "privatestack-guest/current-desktop-wallpaper"
+        lock_pointer = theme.CONFIG / "privatestack-guest/current-lock-wallpaper"
+
+        def state():
+            return json.loads(theme.STATE_FILE.read_text())
+
+        with patch.dict(theme.os.environ, {"WAYLAND_DISPLAY": "fixture"}):
+            require(theme.apply_theme(profile, runtime=False, rotate=False), "first prepare had no desktop")
+            require(state()["desktop_wallpaper"] == str(guardian) and
+                    state()["desktop_wallpaper_mode"] == "guardian", "fresh profile did not choose Guardian")
+            require(not theme.apply_theme(profile, runtime=False, rotate=False), "second prepare changed state")
+            theme.apply_theme(profile, runtime=True, rotate=False)
+            require(shown[-1] == guardian, "session startup did not pass Guardian to the renderer")
+
+            # The GUI control receives a path as data from the guest's chooser.
+            shutil.copyfile(sources / "clean.png", custom)
+            locked_art = lock_pointer.read_text()
+            with patch.object(theme.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=0, stdout=str(custom) + "\n")):
+                theme.choose_user_wallpaper()
+            require(shown[-1] == custom and state()["desktop_wallpaper_mode"] == "custom",
+                    "the graphical picker did not persist its selection")
+            require(lock_pointer.read_text() == locked_art, "custom desktop affected the lock backdrop")
+
+            # Replace only the managed asset as the inventory would after a network change.
+            shutil.copyfile(sources / "dirty.png", guardian)
+            require(not theme.apply_theme(profile, runtime=False, rotate=False),
+                    "reconciling after a network change altered the saved personal choice")
+            theme.apply_theme(profile, runtime=True, rotate=False)
+            require(shown[-1] == custom and desktop_pointer.read_text().strip() == str(custom),
+                    "login after a network update replaced the personal wallpaper")
+
+            custom.unlink()
+            theme.apply_theme(profile, runtime=False, rotate=False)
+            require(desktop_pointer.read_text().strip() == str(guardian)
+                    and state()["custom_desktop_wallpaper"] == str(custom),
+                    "a temporarily missing custom file erased the preference")
+            shutil.copyfile(sources / "clean.png", custom)
+            theme.apply_theme(profile, runtime=True, rotate=False)
+            require(shown[-1] == custom, "a returning custom file was not restored")
+
+            with patch.object(theme.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=0, stdout="Restore Guardian Wallpaper\n")) as menu:
+                theme.wallpaper_shortcut()
+            require(menu.call_args.args[0][:3] == ["rofi", "-dmenu", "-no-custom"],
+                    "the graphical fallback accepts an arbitrary menu action")
+            require(state()["desktop_wallpaper_mode"] == "guardian" and
+                    state()["custom_desktop_wallpaper"] == "" and shown[-1] == guardian,
+                    "restore did not select the current network's Guardian")
+            require(lock_pointer.read_text() == locked_art, "restoring Guardian affected the lock backdrop")
+
+            # Existing graphical Machines keep their previous managed-pool selection.
+            legacy = theme.WALL_ROOT / profile / "desktop/01.png"
+            theme.STATE_FILE.unlink()
+            desktop_pointer.write_text(str(legacy) + "\n")
+            theme.apply_theme(profile, runtime=False, rotate=False)
+            require(state()["desktop_wallpaper_mode"] == "pool" and state()["desktop_wallpaper"] == str(legacy),
+                    "an earlier theme-controller selection was replaced during upgrade")
+
+    tasks = (ROLE / "tasks/main.yml").read_text()
+    require(tasks.index("Install only the guest Guardian used for the desktop default")
+            < tasks.index("Prepare the selected theme without requiring a graphical session")
+            < tasks.index("Configure Ly for the guest workstation"), "Guardian is not prepared before Ly")
+    require("guest_desktop_hyprland_guardian_network | default('neutral')" in tasks
+            and "- neutral.png" in tasks, "an unknown realm has no neutral artwork")
+    for action in ('"wallpaper-choose"', '"wallpaper-restore"'):
+        require(action in (SHELL / "Launcher.qml").read_text(), f"missing launcher action {action}")
+
 def main() -> int:
     check_shell_sources()
     check_hyprland_wiring()
@@ -543,6 +644,7 @@ def main() -> int:
     check_identity_themes()
     check_launcher_fallback()
     check_wallpaper_rotation()
+    check_guardian_wallpaper_choices()
     print("HyperLab guest workspace shell contract: OK")
     return 0
 

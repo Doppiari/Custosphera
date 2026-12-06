@@ -40,9 +40,10 @@ to the intended values. Pin, VM, closure and Argon2id refusals have offline
 fixtures that exercise the same guards used by the real builder.
 
 The snapshot pins archiso 91-1, keyring 20260909-1 and packages from
-2026-10-25. [build-inputs.yml](build-inputs.yml) names stage 2 by a full commit;
-that pin is not a frozen release pair. The image carries `git archive C` of
-stage 1 under `/root/arch-bootstrap`, with no stage-2 code or assets.
+2026-10-25. Version 2 of [build-inputs.yml](build-inputs.yml) takes the clean
+product checkout's commit for both stages. The exact commit appears in the
+boot message and build evidence. The image carries only the bootstrap tree
+under `/root/arch-bootstrap`. This remains a development build.
 
 ## Offline checks
 

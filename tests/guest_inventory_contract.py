@@ -306,7 +306,9 @@ class Lab:
         assert lines[0] == "[workstations]" and len(lines) == 2, lines
         fields = shlex.split(lines[1])
         assert fields[0] == self.machine, fields
-        return dict(field.split("=", 1) for field in fields[1:])
+        variables = dict(field.split("=", 1) for field in fields[1:])
+        assert variables["guest_desktop_hyprland_guardian_network"] == self.plan["network_profile"], variables
+        return variables
 
     def ssh(self, boot: int) -> subprocess.CompletedProcess[str]:
         """Strict SSH with the published inventory's own arguments, to a
@@ -345,6 +347,30 @@ def check_lock_privilege() -> None:
         matches = [task for task in tasks if task.get("name") == name]
         assert len(matches) == 1, f"expected one lifecycle task: {name}"
         assert matches[0].get("become") is False, f"{name}: must explicitly declare become: false"
+
+
+def check_guardian_color_publication() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        lab = Lab(Path(td))
+        lab.plan["network_profile"] = "project.lab"
+        (lab.tmp / "plan.json").write_text(json.dumps(lab.plan), encoding="utf-8")
+        network = {"name": "project.lab", "subnet": "10.10.4.0/24", "visual_color": "#D480AE"}
+        scenario = boot_scenario("10.10.4.31", lab.public_key(1))
+        result, _ = lab.start(PUBLISHER.name, scenario, "-e", json.dumps({"network_domains": [network]}))
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert lab.unlocked()
+        assert lab.record()["guest_desktop_hyprland_guardian_color"] == "#d480ae"
+        parsed = subprocess.run(["ansible-inventory", "-i", str(lab.inventory), "--host", lab.machine],
+                                check=True, text=True, capture_output=True)
+        assert json.loads(parsed.stdout)["guest_desktop_hyprland_guardian_color"] == "#d480ae"
+
+        previous = lab.inventory.read_bytes(), lab.known_hosts.read_bytes()
+        network["visual_color"] += "\n"
+        result, _ = lab.start(PUBLISHER.name, scenario, "-e", json.dumps({"network_domains": [network]}))
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert failed_task(result.stdout) == "Validate optional network presentation color before publishing inventory"
+        assert lab.unlocked()
+        assert (lab.inventory.read_bytes(), lab.known_hosts.read_bytes()) == previous
 
 
 def check_duplicate_pins() -> None:
@@ -841,6 +867,7 @@ def main() -> int:
 
     check_publisher_entries()
     check_lock_privilege()
+    check_guardian_color_publication()
     check_duplicate_pins()
     check_replaceable_pins()
     check_shared_known_hosts_publication()

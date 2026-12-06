@@ -36,6 +36,20 @@ def test_net_list_marks_an_inactive_domain_and_keeps_its_trust():
     equals("lab_trust", rows["lab"]["trust"], 0)
 
 
+def test_net_list_reports_only_valid_declared_visual_colors():
+    ctx = world.build(trust=None)
+    ctx.config.group_vars["network_domains"].extend([
+        {"name": "custom", "forward": "isolated", "visual_color": "#D480AE"},
+        {"name": "invalid", "visual_color": "#D480AE\n"},
+    ])
+    _, output = _run(["--json", "net", "list"], ctx)
+    rows = {row["name"]: row for row in json.loads(output)}
+    equals("visual_color_normalized", rows["custom"]["visual_color"], "#d480ae")
+    equals("display_color_keeps_network_policy", rows["custom"]["forward"], "isolated")
+    equals("display_color_does_not_assign_trust", rows["custom"]["trust"], None)
+    check("malformed_visual_color_omitted", "visual_color" not in rows["invalid"])
+
+
 VIRSH = ["/usr/bin/virsh", "-c", "qemu:///system", "-q"]
 
 NETWORK_XML = """<network>

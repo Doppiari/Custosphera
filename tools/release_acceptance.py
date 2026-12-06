@@ -243,8 +243,8 @@ def write_json(path: Path, data: dict[str, Any], *, replace: bool) -> None:
 
 def validate_manifest(manifest: dict[str, Any]) -> None:
     require(
-        type(manifest.get("schema_version")) is int and manifest["schema_version"] in {2, 3},
-        "acceptance schema_version must be integer 2 (historical) or 3 (selected v1)",
+        type(manifest.get("schema_version")) is int and manifest["schema_version"] in {2, 3, 4},
+        "acceptance schema_version must be integer 2, 3 or 4",
     )
     profiles = manifest.get("profiles")
     repositories = manifest.get("repositories")
@@ -313,10 +313,10 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         "acceptance gate order must be unique and increasing",
     )
     require(len(ids) == len(set(ids)), "acceptance gate ids must be unique")
-    if manifest["schema_version"] == 3:
+    if manifest["schema_version"] >= 3:
         require(
             tuple(ids) == V3_GATE_IDS,
-            "schema_version 3 requires the reviewed v1 gate order",
+            f"schema_version {manifest['schema_version']} requires the reviewed v1 gate order",
         )
 
     expected_single = {
@@ -338,8 +338,11 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         "dedicated-disk acceptance topology differs from arch-bootstrap",
     )
     for repository, contract in repositories.items():
+        keys = {"remote", "required_branch"}
+        if manifest["schema_version"] == 4:
+            keys.add("path")
         require(
-            isinstance(contract, dict) and set(contract) == {"remote", "required_branch"},
+            isinstance(contract, dict) and set(contract) == keys,
             f"acceptance repository {repository} keys differ from the schema",
         )
         require(
@@ -350,6 +353,10 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
             contract["required_branch"] == "main",
             f"acceptance repository {repository} must publish from main",
         )
+        if manifest["schema_version"] == 4:
+            path = "." if repository == "hyperlab_ansible" else "bootstrap"
+            require(contract["remote"] == "Doppiari/Custosphera" and contract["path"] == path,
+                    f"schema_version 4 requires the canonical Custosphera component {path}")
     for pattern in patterns:
         require(isinstance(pattern, str) and pattern, "forbidden evidence pattern must be text")
         try:
@@ -381,6 +388,8 @@ def build_plan(
         SHA_RE.fullmatch(bootstrap_sha) is not None,
         "arch-bootstrap SHA must be 40 lowercase hex",
     )
+    if manifest["schema_version"] == 4:
+        require(ansible_sha == bootstrap_sha, "the monorepo campaign requires one common product revision")
     gates = [
         {
             "id": gate["id"],
@@ -556,7 +565,7 @@ def validate_gate_payload(
                 value is True or not complete,
                 f"passed evidence gate {planned['id']} field {field} must be true",
             )
-        elif not field.endswith("sha256") and schema_version == 3:
+        elif not field.endswith("sha256") and schema_version >= 3:
             require(
                 isinstance(value, str) and 1 <= len(value) <= 240,
                 f"evidence gate {planned['id']} field {field} must contain 1-240 characters of text",
@@ -813,12 +822,20 @@ def verify_repository(
     repo: Path,
     contract: dict[str, Any],
     log_dir: Path | None,
+    *,
+    checkout: Path | None = None,
+    command: tuple[str, str] = ("bash", "verify.sh"),
+    extra_env: dict[str, str] | None = None,
 ) -> tuple[str, bytes]:
     require(
         repo.exists() and repo.is_dir() and not repo.is_symlink(),
         f"{name} checkout is missing or redirected: {repo}",
     )
-    require((repo / ".git").exists(), f"{name} is not a Git checkout: {repo}")
+    git_root = checkout or repo
+    require((git_root / ".git").exists(), f"{name} is not a Git checkout: {git_root}")
+    if checkout:
+        require(Path(git_text(repo, "rev-parse", "--show-toplevel")).resolve() == checkout.resolve(),
+                f"{name} is outside the product worktree")
     head = git_text(repo, "rev-parse", "HEAD")
     branch = git_text(repo, "branch", "--show-current")
     remote = git_text(repo, "remote", "get-url", "origin")
@@ -831,24 +848,32 @@ def verify_repository(
         branch == contract["required_branch"],
         f"{name} branch differs: expected {contract['required_branch']}, observed {branch}",
     )
-    require(
-        contract["remote"] in remote.removesuffix(".git"),
-        f"{name} origin differs from {contract['remote']}",
-    )
+    expected_remote = contract["remote"]
+    if "path" in contract:
+        matches_remote = remote.removesuffix(".git") in {
+            f"https://github.com/{expected_remote}", f"git@github.com:{expected_remote}",
+            f"ssh://git@github.com/{expected_remote}",
+        }
+    else:
+        matches_remote = expected_remote in remote.removesuffix(".git")
+    require(matches_remote, f"{name} origin differs from {expected_remote}")
     require(dirty == "", f"{name} worktree is not clean")
 
-    verify_path = repo / "verify.sh"
+    verify_path = repo / command[1]
     require(
         verify_path.is_file() and not verify_path.is_symlink(),
-        f"{name} verify.sh is missing or redirected",
+        f"{name} {command[1]} is missing or redirected",
     )
+    if "path" in contract:
+        require(verify_path.resolve() == git_root.resolve() / verify_path.relative_to(git_root),
+                f"{name} verifier uses a redirected path")
     result = subprocess.run(
-        ["bash", "verify.sh"],
+        command,
         cwd=repo,
         text=False,
         capture_output=True,
         check=False,
-        env={**os.environ, "LC_ALL": "C"},
+        env={**os.environ, "LC_ALL": "C", **(extra_env or {})},
     )
     transcript = (
         f"repository={name}\nhead={head}\nbranch={branch}\n".encode()
@@ -882,6 +907,10 @@ def repository_proof(
     bootstrap_repo: Path,
     log_dir: Path | None,
 ) -> dict[str, Any]:
+    monorepo = plan["schema_version"] == 4
+    if monorepo:
+        require(bootstrap_repo == ansible_repo / "bootstrap",
+                "use the bootstrap directory inside the canonical product checkout")
     ansible_head, ansible_log = verify_repository(
         "hyperlab_ansible",
         ansible_repo,
@@ -893,13 +922,26 @@ def repository_proof(
         bootstrap_repo,
         plan["repositories"]["arch_bootstrap"],
         log_dir,
+        checkout=ansible_repo if monorepo else None,
+        extra_env={"CROSS_REPO_STORAGE_REQUIRED": "1", "HYPERLAB_ANSIBLE_REPO": str(ansible_repo)}
+        if monorepo else None,
     )
-    digest = hashlib.sha256(
+    proof_log = (
         b"hyperlab_ansible\0"
         + ansible_log
         + b"\0arch_bootstrap\0"
         + bootstrap_log
-    ).hexdigest()
+    )
+    if monorepo:
+        _, evidence_log = verify_repository(
+            "hardware_evidence", ansible_repo / "evidence", plan["repositories"]["hyperlab_ansible"],
+            log_dir, checkout=ansible_repo, command=("python3", "scripts/verify_repo.py"),
+        )
+        require(git_text(ansible_repo, "rev-parse", "HEAD") == ansible_head
+                and git_text(ansible_repo, "status", "--porcelain=v1", "--untracked-files=all") == "",
+                "the product worktree changed during verification")
+        proof_log += b"\0hardware_evidence\0" + evidence_log
+    digest = hashlib.sha256(proof_log).hexdigest()
     return {
         "verify_sha256": digest,
         "clean_worktrees": True,
@@ -968,7 +1010,7 @@ def main() -> int:
     plan_parser.add_argument("--profile", required=True)
     plan_parser.add_argument("--campaign-id", required=True)
     plan_parser.add_argument("--ansible-sha", required=True)
-    plan_parser.add_argument("--bootstrap-sha", required=True)
+    plan_parser.add_argument("--bootstrap-sha", help="required for the historical two-repository campaigns")
     plan_parser.add_argument("--output")
 
     scaffold_parser = subparsers.add_parser("scaffold")
@@ -1002,12 +1044,16 @@ def main() -> int:
     try:
         manifest = load_yaml(Path(args.manifest))
         if args.operation == "plan":
+            bootstrap_sha = args.bootstrap_sha
+            if bootstrap_sha is None and manifest.get("schema_version") == 4:
+                bootstrap_sha = args.ansible_sha
+            require(bootstrap_sha is not None, "--bootstrap-sha is required for schema versions 2 and 3")
             result = build_plan(
                 manifest,
                 args.profile,
                 args.campaign_id,
                 args.ansible_sha,
-                args.bootstrap_sha,
+                bootstrap_sha,
             )
             emit_or_write(result, args.output)
         else:

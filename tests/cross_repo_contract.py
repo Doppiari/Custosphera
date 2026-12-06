@@ -36,8 +36,10 @@ def sibling_path(argv: list[str]) -> Path | None:
     env = os.environ.get("ARCH_HYPERVISOR_LAB")
     if env:
         return Path(env).expanduser()
-    default = ROOT.parent / "arch-hypervisor-lab"
-    return default if (default / SIBLING_FILE).is_file() else None
+    for candidate in (ROOT / "evidence", ROOT.parent / "arch-hypervisor-lab"):
+        if (candidate / SIBLING_FILE).is_file():
+            return candidate
+    return None
 
 
 def main() -> int:
@@ -49,7 +51,7 @@ def main() -> int:
         message = "no arch-hypervisor-lab checkout at %s" % where
         if required:
             print("CROSS-REPO CONTRACT FAILED\n- %s" % message)
-            print("  the dedicated job must check out both repositories")
+            print("  the dedicated job requires the independent hardware evidence")
             return 1
         print("cross-repo contract: SKIPPED - %s" % message)
         print("  nothing was checked. Pass the path to check it:")

@@ -169,10 +169,10 @@ bootstrap_main() {
 	adopt_installer_work
 
 	local topology
-	topology=$(detect_vm_storage_topology) || return 1
-	finalize_vm_storage_key "$topology" || return 1
-	verify_vm_storage "$topology" || return 1
-	write_storage_contract "$topology" || return 1
+	topology=$(install_stage detect-vm-storage detect_vm_storage_topology) || return 1
+	install_stage finalize-vm-storage-key finalize_vm_storage_key "$topology" || return 1
+	install_stage verify-vm-storage verify_vm_storage "$topology" || return 1
+	install_stage publish-storage-contract write_storage_contract "$topology" || return 1
 
 	trap - EXIT
 	echo "[OK] arch-bootstrap complete — storage is ready for hyperlab-ansible" >&2
@@ -181,6 +181,18 @@ bootstrap_main() {
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 	set -euo pipefail
 	shopt -s inherit_errexit
+	if [[ ${1:-} == --preflight-plan || ${1:-} == --preview-partitions ]]; then
+		if (( $# != 1 )); then
+			echo 'Usage: bootstrap [--preflight-plan|--preview-partitions] < plan.json' >&2
+			exit 2
+		fi
+		check_uefi || exit 2
+		if [[ $1 == --preview-partitions ]]; then
+			exec python3 -B "$BOOTSTRAP_DIR/tools/installation_plan.py" --preview-bootstrap-partitions
+		else
+			exec python3 -B "$BOOTSTRAP_DIR/tools/installation_plan.py" --review-bootstrap
+		fi
+	fi
 	trap cleanup EXIT
 	bootstrap_main "$@"
 fi

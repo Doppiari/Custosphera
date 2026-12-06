@@ -99,6 +99,17 @@ Teardown errors are visible and make the gate fail.
 Record the complete local log and its SHA-256. A skipped test, hidden cleanup
 failure or missing final marker is not a pass.
 
+On 2026-12-06 the candidate passed two consecutive runs in a disposable
+KVM/OVMF guest booted from the retained unsigned 2026-10-28 development ISO.
+The reviewed image was pinned by SHA-256. A separate read-only test CD
+supplied the working-tree bootstrap, planner and signed Python package. The
+guest had no network or host devices. Both storage runs reached the final
+marker and returned with neither test mapper present. The 512 MiB virtual disk
+used by the planner retained its SHA-256 through shutdown. This is an isolated
+storage observation for the candidate. Complete installation, reboot into the
+installed system, reproduction on the frozen release pair and physical
+acceptance remain separate gates.
+
 ## Gate 3: Nitro clean installation
 
 1. verify an external backup;

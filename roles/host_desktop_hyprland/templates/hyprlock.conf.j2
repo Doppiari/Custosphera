@@ -1,16 +1,9 @@
 # Managed by hyperlab-ansible.
 # Physical-host candidate only. Not activated by the render gate.
 #
-# HyperLab lock surface (V447-C9.3). The lock is part of the shell language:
-# the product identity asset as a graphite ground, the time in the sans family
-# at display size, the HyperLab Platform wordmark beneath it, and one quiet
-# authentication field.
-#
-# The background is a dedicated static asset, not a blurred screenshot and not
-# a rotated theme wallpaper, so a locked screen reveals nothing about the
-# session behind it. No machine name, guest content or provenance appears
-# here: a locked screen carries no trust claim. Authentication is unchanged --
-# PAM through hyprlock, never anything implemented in the shell.
+# The sleeping Guardian sits on a solid graphite background above the input.
+# This surface uses only static approved artwork and the local clock.
+# Hyprlock owns the session lock and authenticates through PAM.
 
 general {
     hide_cursor = true
@@ -20,11 +13,8 @@ general {
 
 background {
     monitor =
-    path = /usr/share/backgrounds/hyperlab/lock.png
+    color = rgb(17, 19, 25)
     blur_passes = 0
-    brightness = 0.86
-    contrast = 1.0
-    vibrancy = 0.0
 }
 
 # Time.
@@ -51,25 +41,14 @@ label {
     valign = center
 }
 
-# Product identity. The wordmark and its subtitle, nothing about the session.
-label {
+# A fixed logical size keeps the illustration clear of the clock and input.
+image {
     monitor =
-    text = HyperLab
-    font_family = Adwaita Sans
-    font_size = 15
-    color = rgba(240, 246, 252, 0.78)
-    position = 0, 74
-    halign = center
-    valign = center
-}
-
-label {
-    monitor =
-    text = Platform
-    font_family = Adwaita Sans
-    font_size = 11
-    color = rgba(154, 167, 181, 0.66)
-    position = 0, 52
+    path = /usr/share/backgrounds/hyperlab/guardian-lock-symbol.png
+    size = 160
+    rounding = 0
+    border_size = 0
+    position = 0, 0
     halign = center
     valign = center
 }
@@ -89,9 +68,9 @@ input-field {
     dots_spacing = 0.30
     dots_center = true
     fade_on_empty = false
-    placeholder_text = <span foreground="##697583">Password</span>
+    placeholder_text = <span foreground="##939caa">Password</span>
     fail_text = <span foreground="##f85149">$FAIL</span>
-    position = 0, -40
+    position = 0, -116
     halign = center
     valign = center
 }

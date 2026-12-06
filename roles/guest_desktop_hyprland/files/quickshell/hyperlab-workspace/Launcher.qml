@@ -113,8 +113,10 @@ PanelWindow {
                     "keywords": "lock screen away", "hint": "ALT+L" });
         list.push({ "kind": "action", "id": "theme", "title": "Next guest theme",
                     "keywords": "colour color appearance", "hint": "ALT+SHIFT+T" });
-        list.push({ "kind": "action", "id": "wallpaper", "title": "Next wallpaper",
-                    "keywords": "background image", "hint": "ALT+SHIFT+W" });
+        list.push({ "kind": "action", "id": "wallpaper-choose", "title": "Choose wallpaper",
+                    "keywords": "background custom picture" });
+        list.push({ "kind": "action", "id": "wallpaper-restore", "title": "Restore Guardian Wallpaper",
+                    "keywords": "background reset default realm" });
         list.push({ "kind": "action", "id": "logout", "title": "Log out",
                     "keywords": "exit session leave quit", "hint": "", "confirm": true });
         list.push({ "kind": "action", "id": "reboot", "title": "Restart this machine",
@@ -161,7 +163,8 @@ PanelWindow {
             const commands = {
                 "lock": ["loginctl", "lock-session"],
                 "theme": ["privatestack-guest-theme", "next"],
-                "wallpaper": ["privatestack-guest-theme", "wallpaper-next"],
+                "wallpaper-choose": ["privatestack-guest-theme", "wallpaper-choose"],
+                "wallpaper-restore": ["privatestack-guest-theme", "wallpaper-restore"],
                 // Not `hyprctl dispatch exit`: with a Lua configuration
                 // dispatch takes Lua, and logind is the session's owner.
                 "logout": ["sh", "-c", "loginctl terminate-session \"$XDG_SESSION_ID\""],

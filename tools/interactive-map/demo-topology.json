@@ -1,0 +1,107 @@
+{
+  "demo": true,
+  "notice": "Illustrative only; not evidence of actual topology, policy, reachability or telemetry. sys-net is planned as gateway for host and permitted guests.",
+  "networks": [
+    {
+      "id": "clean",
+      "name": "Clean",
+      "color": "#72f2a5",
+      "purpose": "Personal",
+      "internet": true,
+      "machines": [
+        {
+          "id": "personal",
+          "name": "Personal",
+          "os": "Linux",
+          "running": true
+        }
+      ]
+    },
+    {
+      "id": "dev",
+      "name": "Dev",
+      "color": "#5b8cff",
+      "purpose": "Development",
+      "internet": true,
+      "machines": [
+        {
+          "id": "arch-dev",
+          "name": "Arch Dev",
+          "os": "Arch Linux",
+          "running": true
+        },
+        {
+          "id": "build-worker",
+          "name": "Build Worker",
+          "os": "Linux",
+          "running": true
+        },
+        {
+          "id": "windows-dev",
+          "name": "Windows Dev",
+          "os": "Windows 11",
+          "running": false
+        }
+      ]
+    },
+    {
+      "id": "dirty",
+      "name": "Dirty",
+      "color": "#ff9d45",
+      "purpose": "Untrusted apps",
+      "internet": true,
+      "machines": [
+        {
+          "id": "browser",
+          "name": "Browser",
+          "os": "Linux",
+          "running": true
+        },
+        {
+          "id": "windows-dirty",
+          "name": "Windows Dirty",
+          "os": "Windows 11",
+          "running": false
+        }
+      ]
+    },
+    {
+      "id": "lab",
+      "name": "Lab",
+      "color": "#b184ff",
+      "purpose": "Research",
+      "internet": false,
+      "machines": [
+        {
+          "id": "research",
+          "name": "Research",
+          "os": "Linux",
+          "running": false
+        }
+      ]
+    },
+    {
+      "id": "services",
+      "name": "Services",
+      "color": "#35e4dd",
+      "purpose": "Infrastructure",
+      "internet": true,
+      "machines": [
+        {
+          "id": "service-node",
+          "name": "Service Node",
+          "os": "Linux",
+          "running": true
+        }
+      ]
+    },
+    {
+      "id": "staging",
+      "name": "Staging",
+      "color": "#ff7ce5",
+      "purpose": "Pre-production",
+      "internet": true,
+      "machines": []
+    }
+  ]
+}

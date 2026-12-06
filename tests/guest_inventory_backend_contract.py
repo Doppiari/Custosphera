@@ -103,6 +103,7 @@ def main() -> int:
         "UserKnownHostsFile=",
         "IdentitiesOnly=yes",
         "ansible_ssh_use_tty=false",
+        "'guest_desktop_hyprland_guardian_network=' ~ (guest_inventory_network.name | quote)",
         "mode: '0600'",
     ):
         assert token in source, token

@@ -316,7 +316,7 @@ def main():
             "active_wallpaper_count" in theme_helper and
             "readonly themes=(green violet blue red trust-model)" in theme_helper and
             "wallpaper_mode_file" in theme_helper and
-            "lock_index=$(( (desktop_index + 3) % count ))" in theme_helper and
+            "/usr/share/backgrounds/hyperlab/lock.png" in theme_helper and
             "HYPERLAB_WALLPAPER_INTERVAL" in theme_helper,
             "theme helper lacks four themes, source mode, rotation or lock separation")
     lock_helper = text("roles/host_desktop_common/files/privatestack-lock.sh")

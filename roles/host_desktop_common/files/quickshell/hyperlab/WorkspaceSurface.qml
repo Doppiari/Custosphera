@@ -396,9 +396,49 @@ FloatingWindow {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
 
+                ShellControl {
+                    id: mapControl
+
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.rightMargin: workspace.tokens.spaceLg
+                    tokens: workspace.tokens
+                    theme: workspace.theme
+                    visible: workspace.view === "sfere" && workspace.shellState.networksViewEnabled
+                    height: visible ? implicitHeight : 0
+                    accessibleName: selected ? "Return to the existing Sfere view" : "Open Interactive Map"
+                    onActivated: selected = !selected
+
+                    content: ShellLabel {
+                        tokens: workspace.tokens
+                        role: "meta"
+                        text: mapControl.selected ? "Sfere overview" : "Interactive Map"
+                        color: workspace.theme.textPrimary
+                    }
+                }
+
+                InteractiveMapSurface {
+                    anchors.top: mapControl.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    visible: mapControl.visible && mapControl.selected
+                    theme: workspace.theme
+                    shellState: workspace.shellState
+
+                    onMachineRequested: identifier => {
+                        machineStage.creating = false;
+                        workspace.shellSurfaces.selectMachine(
+                            identifier, workspace.shellState.machinesGeneration, false);
+                    }
+                }
+
                 SfereView {
-                    anchors.fill: parent
-                    visible: workspace.view === "sfere"
+                    anchors.top: mapControl.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    visible: workspace.view === "sfere" && (!mapControl.visible || !mapControl.selected)
                     tokens: workspace.tokens
                     theme: workspace.theme
                     shellState: workspace.shellState

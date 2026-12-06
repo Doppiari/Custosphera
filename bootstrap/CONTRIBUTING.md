@@ -60,7 +60,7 @@ It must end with `arch-bootstrap verification: PASS`. Do not run it with
 Alone, it reports that the cross-repository storage comparison was skipped
 and that nothing cross-repository was proved. When a change touches the
 storage contract, also run the comparison against a checkout of
-[`hyperlab-ansible`](https://github.com/Doppiari/hyperlab-ansible), as
+[`hyperlab-ansible`](https://github.com/Doppiari/Custosphera), as
 the required CI job does:
 
 ```bash
@@ -139,3 +139,12 @@ recorded, sanitized, through the separate process in
 [`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab/blob/main/hardware/README.md),
 against exact commits, and only after the gates in
 [`docs/release-gates.md`](docs/release-gates.md) pass.
+
+
+## Contributions and provenance
+
+Submit material you are entitled to contribute. Identify third-party sources,
+versions, licences and notices. Follow the [licensing policy](LICENSING.md)
+and [code of conduct](CODE_OF_CONDUCT.md). An optional Developer Certificate
+of Origin sign-off attests to the right to submit a contribution. It does
+not transfer copyright or grant proprietary relicensing rights.

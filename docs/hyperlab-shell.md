@@ -1719,9 +1719,11 @@ These do not change for any visual reason.
   both sides.
 - `ShellState` is the only file that reads host runtime data. `ShellSurfaces`
   owns where the product is, never what the host is.
-- The lock screen shows no machine name, no guest content and no provenance,
-  and its background is a dedicated static asset — never a blurred screenshot
-  and never a rotated theme wallpaper.
+- The lock screen shows no Machine name, guest content or provenance.
+  The candidate uses the sleeping Guardian with a static graphite ground.
+  Hyprlock draws a fixed-size symbol. Swaylock uses a dedicated fitted
+  background and falls back to solid graphite if the asset is missing.
+  Both authenticate through the existing locker.
 - Native confirmation is an interaction safeguard. A same-session caller can
   reach the user action bridge without it, so the reviewed backend remains
   the privilege boundary.

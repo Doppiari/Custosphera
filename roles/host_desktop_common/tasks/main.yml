@@ -382,30 +382,39 @@
     group: root
     mode: "0755"
 
-# "Isolation Ring": the compositor-independent product identity, rendered
-# deterministically by tools/wallpaper/render_isolation_ring.py. It is the
-# same split-boundary-and-core geometry the shell draws in the rail, so the
-# product is recognisable from the lock screen to the top bar without a second
-# logo. It is a ground for the shell and it carries no trust, policy or state
-# meaning: wallpaper never encodes provenance.
-- name: Install the HyperLab product identity wallpaper
+# Static Guardian assets are built from the approved artwork. The staged
+# backgrounds carry no session data or trust state.
+- name: Install the host Guardian desktop wallpaper
   ansible.builtin.copy:
-    src: wallpapers/isolation-ring-3840x2160.png
+    src: wallpapers/guardian-host-3840x2160.png
     dest: /usr/share/backgrounds/hyperlab/product.png
     owner: root
     group: root
     mode: "0644"
 
-# The lock surface is a dedicated, static, neutral asset. A locked screen must
-# reveal nothing about the session behind it, so it never reuses a rotated
-# theme wallpaper and never blurs a screenshot of the desktop.
-- name: Install the HyperLab lock identity asset
+# Swaylock places its own authentication indicator at the center. Hyprlock
+# uses the separate transparent symbol with fixed-size layout.
+- name: Install the static Guardian lock artwork
   ansible.builtin.copy:
-    src: wallpapers/isolation-ring-lock-3840x2160.png
-    dest: /usr/share/backgrounds/hyperlab/lock.png
+    src: "wallpapers/{{ item.src }}"
+    dest: "/usr/share/backgrounds/hyperlab/{{ item.dest }}"
     owner: root
     group: root
     mode: "0644"
+  loop:
+    - { src: guardian-lock-3840x2160.png, dest: lock.png }
+    - { src: guardian-lock-symbol-480x420.png, dest: guardian-lock-symbol.png }
+
+- name: Retain the previous identity artwork for rollback
+  ansible.builtin.copy:
+    src: "wallpapers/{{ item.src }}"
+    dest: "/usr/share/backgrounds/hyperlab/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: isolation-ring-3840x2160.png, dest: isolation-ring.png }
+    - { src: isolation-ring-lock-3840x2160.png, dest: isolation-ring-lock.png }
 
 # "Contained Planes" remains installed as reviewed rollback material until the
 # identity family has passed physical acceptance on both compositors.

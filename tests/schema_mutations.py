@@ -42,6 +42,13 @@ class SchemaMutationTests(unittest.TestCase):
         result = validate_repository(ROOT)
         self.assertEqual([], result.errors)
 
+    def test_invalid_visual_color_is_rejected(self) -> None:
+        self.assert_mutation_fails(
+            lambda root: self.mutate_yaml(root, "group_vars/all/networks.yml",
+                                          lambda data: data["network_domains"][0].update(visual_color="#d480ae\n")),
+            "visual_color must be a six-digit RGB color",
+        )
+
     def test_negative_vcpus_is_rejected(self) -> None:
         self.assert_mutation_fails(
             lambda root: self.mutate_yaml(root, "vm-specs/debian-dev.yml", lambda d: d["resources"].update(vcpus=-4)),

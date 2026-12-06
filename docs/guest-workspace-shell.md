@@ -35,7 +35,8 @@ installed nor offered, so a dev Machine cannot wear the clean or dirty
 identity. `ALT+SHIFT+T` moves between that identity theme and the neutral
 themes (`sakura-circuit`, `neon-terminal`, `moon-library`, `glitch-lab`); a
 theme changes colours and style only, the wallpaper stays the guest's
-identity wallpaper. `ALT+SHIFT+W` moves between the identity wallpapers.
+identity wallpaper. `ALT+SHIFT+W` opens the wallpaper choices for a Guardian
+desktop. Existing pool selections keep their rotation shortcut.
 The role records the identity in `/etc/privatestack/guest-identity-theme`,
 root-owned. A guest starts on its profile's theme; a choice you made among
 the allowed themes is kept, and a choice another kind of Machine owns is
@@ -231,6 +232,48 @@ Each profile theme uses its identity wallpaper as `01.png`, before the
 generated `bootstrap.png`. More wallpapers for a theme go in
 `/usr/share/backgrounds/privatestack-guest/<theme>/desktop/` and
 `.../lockscreen/` as `02.png`, `03.png` and so on.
+
+### Guardian desktop defaults and customization
+
+Machine Factory publishes the selected network's name in its strict runtime
+inventory. The graphical Hyprland profile copies the matching Guardian PNG
+before it prepares the user configuration and enables the login session. An
+unlabelled network gets the neutral image. The record's declared managed
+network is the presentation identity. Additional observed interfaces never
+choose a new identity for the guest. The built-in colors come from the
+platform palette. An additional managed network can declare an optional
+`visual_color` in `group_vars/all/networks.yml`, using a quoted six-digit
+RGB value such as `'#d480ae'`. The same field colors the Interactive Map
+station. The image's existing network allowlist still governs which Machines
+can be provisioned on that network. Server profile runs skip these assets.
+
+The role copies one root-owned desktop image. No package is needed inside the
+guest to render the approved SVG. For a custom network color, the Ansible
+controller uses `rsvg-convert`, stages one temporary PNG, and copies it through
+the existing strict guest inventory. The controller removes the staging file
+after the copy. Without a color, an unbundled network uses neutral artwork.
+Reproduce the bundled PNGs with:
+
+```bash
+python3 -B tools/wallpaper/render_guardian_guest_assets.py --out /tmp/guardian-guest-wallpapers
+```
+
+A fresh guest defaults to Guardian. An existing recorded wallpaper choice
+survives provisioning and restart. In the Workspace Shell launcher,
+**Choose wallpaper** opens the guest's graphical file picker and **Restore
+Guardian Wallpaper** selects its current managed default. Custom selections
+stay on the desktop and leave the guest lock image alone. If a custom file
+is temporarily unavailable, the desktop displays the default and retains the
+request. Previously selected wallpapers from the reviewed pool keep
+their existing rotation shortcut. A fresh Guardian desktop has only
+Choose and Restore in its wallpaper menu.
+
+Applying a profile after a network change updates the local managed asset.
+It becomes visible at the next graphical session or when the user restores
+Guardian. An existing custom selection remains in effect. Visual identity
+uses the network declaration, while network policy, access closure and window
+provenance retain their existing authorities.
+
 
 ## Recovery
 

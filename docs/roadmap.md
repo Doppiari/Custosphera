@@ -600,34 +600,30 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       definitions and cards with the Machine inventory, including selection
       and keyboard navigation
 
-- [x] native Sfere map: neutral host centre, state orbits and angular domain
+The following checked items describe the shipped Sfere implementation. Its
+artwork and unsatisfied visual checks move to the owner-approved Interactive Map
+under V1. Inventory, source freshness, policy, monitoring and physical checks
+remain required.
+
+- [x] historical Sfere map: neutral host centre, state orbits and angular domain
       sectors, declared network links through the shared opt-in reader, current
       GPU token and boot restrictions, sector counts above 24 and accessible
       navigation into the existing Machine pane (software-verified;
       [ADR 0067](adr/0067-sfere-map.md), `tests/sfere_view_contract.py`)
-- [ ] Sfere map accepted on Nitro under both compositors, including external
-      domains, network/GPU facts and context navigation; then Predator replay
-- [x] glass network sphere for the Sfere seal: `NetworkSphere.qml` with a
+- [x] historical glass network sphere for the Sfere seal: `NetworkSphere.qml` with a
       shader compiled in the repository (`shaders/sphere.frag.qsb`, manifest
       checked by `verify.sh` level 0j) and a complete still form for the
       software backend and shader errors (software-verified;
       [ADR 0068](adr/0068-compiled-shell-shaders.md),
       `tests/network_sphere_contract.py`)
-- [ ] network sphere shader seen on Nitro: glass, engraving, lit core in
-      motion and dark core still, at full and half texture scale
-- [x] the Sfere seal replaces the map's picture: the host keystone with one
+- [x] the historical Sfere seal replaces the map's picture: the host keystone with one
       port per listed network, network spheres lit where a managed Machine
       runs, spokes broken and ports sealed exactly for isolated networks,
       still Machines on their rings, the network panel with gateway and DHCP
       from libvirt, a heartbeat of source freshness and an Ambient motion
       setting (software-verified; [ADR 0069](adr/0069-sfere-seal.md),
       `tests/sfere_view_contract.py`)
-- [ ] Sfere seal accepted on Nitro with the GPU at home and lent: one port
-      per real network and lab sealed, lit cores where Machines run, panel
-      values equal to `net list` and `virsh net-dumpxml`, the heartbeat
-      stopping with the status bridge, Ambient motion off and a low, steady
-      integrated GPU load; then Predator replay
-- [x] the seal's live layer: running electrons travel their rings at one
+- [x] the historical seal's live layer: running electrons travel their rings at one
       speed, a trail as long as the Machine's CPU load, traffic particles on
       whole spokes, the GPU beam to the holder, the focus wave from the
       provenance answer and a pulse only for a declared rule (none today);
@@ -635,11 +631,6 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       `machine inventory --json` reads with `virsh domstats`
       (software-verified; [ADR 0070](adr/0070-sfere-seal-live-layer.md),
       `tests/sfere_live_layer_contract.py`)
-- [ ] the seal's live layer on Nitro: a loaded Machine's electron moves and
-      its trail grows, the beam lands on the Machine a GPU handoff names,
-      the wave follows focus from a Machine window to the host, every mark
-      matching `hyperlabctl` and `virsh domstats`, and a low, steady
-      integrated GPU load with the GPU lent; then Predator replay
 - [x] `hyperlabctl watch` says what woke it: `wake`, the libvirt `events`
       of the same `virsh event` call (started, stopped with libvirt's
       detail, rebooted, unknown without a domain) and the GPU transaction
@@ -905,8 +896,8 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       guide's example and commands agree with that render
       (software-verified; `tests/host_desktop_common_contract.py`,
       `tests/sfere_view_contract.py`, `tests/machine_showcase_contract.py`)
-- [ ] after the host apply with no extra variables, Nitro's seal and
-      Machines band show the declared networks
+- [ ] after the host apply with no extra variables, the Nitro Interactive Map
+      and Machines band show the declared networks
 
 ### 12. Security plane
 
@@ -1107,6 +1098,153 @@ Measured with the complete security plane active.
 - [ ] wallpaper and polish, screenshots, video and release documentation
 - [ ] sanitized Nitro evidence sealed with the exact public `main` commits
       exercised on hardware; Predator replayed and published separately
+
+#### V1 installation and accessibility gates
+
+The bootable ISO and the signed standalone installer for supported Arch systems
+share discovery, configuration validation and a plan. The ISO keeps Archiso.
+The installation engine delegates approved execution to the existing bootstrap
+and platform playbooks. Advanced CLI and recovery fallback remain available.
+Fabrisphera is separately distributed and optional in onboarding.
+
+- [ ] **Unified Installation Engine** with versioned observations and plans,
+      equivalent GUI/CLI behavior, execution authorization and structured events.
+- [ ] **Hardware Intelligence Engine** with observed facts, capability outcomes,
+      missing prerequisites, validation level and profile recommendations.
+- [ ] **Hardware Compatibility Matrix** in the existing evidence repository.
+      Record reviewed hardware/kernel/firmware and evidence for Nitro and Predator.
+      The older 930M and community submissions are later, opt-in expansion.
+- [ ] **Safe Automatic VFIO Planning** extending the existing profile and group
+      guards. Keep host display and management, check actual physical device and
+      reset paths. Standard no-passthrough is the baseline. Single-GPU is experimental.
+- [ ] **Graphical Installer** in Italian and English. Validate keyboard and screen
+      reader navigation, safe graphics fallback and a complete supported flow.
+- [ ] **Secure Boot Installation Workflow** that checks firmware prerequisites,
+      explains Windows/BitLocker consequences, and qualifies both media and the
+      installed boot chain separately.
+- [ ] **Safe Storage Planning** with explicit dedicated-disk selection,
+      partition and encryption preview, revalidation and human authorization.
+      Existing-data preservation and dual boot require separate evidence.
+      The planner now refuses a disk that cannot accommodate the bootstrap
+      EFI partition. In an isolated UEFI guest the candidate detected the
+      undersized disk, refused a modified plan and passed the two-disk storage
+      pipeline twice. A separate UEFI check exercised the bootstrap's own
+      read-only GPT preview and verified both virtual disk hashes.
+      A later KVM replay preserved an unrelated virtual disk carrying all
+      three duplicate GPT labels during the real two-disk storage pipeline.
+      Full graphical execution and the boot of the installed system remain open.
+- [ ] **Installation Checkpoints and Recovery** with idempotent retry, resume and
+      refusal to repeat destructive steps after an interrupted or ambiguous operation.
+- [ ] **Diagnostic Export** from the installer, host and recovery with inspected
+      redaction, explicit destination and no upload.
+- [ ] **Recovery Center** with safe graphics, minimal fallback, read-only inspection
+      and individually qualified repairs.
+- [ ] **First-Run Experience** for health, security, preferences, network, audio,
+      updates, backup, initial Machine and optional Fabrisphera.
+- [ ] **Machine Factory Usability** with suitable reviewed templates, resource
+      recommendations, explicit device/trust controls, progress and repair.
+- [ ] **Graphical Maintenance and Updates** with preflight, complete Arch
+      upgrades, workload coordination, post-update checks and voluntary reboot.
+- [ ] **Official ISO Distribution** with ordered software and hardware gates,
+      signed release metadata, complete redistribution record and recovery tools.
+- [ ] **Standalone Installer Distribution** for supported Arch installations,
+      with a signed artifact and safe conversion/inspection boundary.
+- [ ] **Nitro Hardware Acceptance** for supported install paths, repeated cold
+      boots, power cycles and restart, validation and a verified recovery rehearsal.
+- [ ] **Predator Hardware Acceptance** on the same frozen commits and media, with
+      effective power quirk, two-disk handoff, boot and post-install evidence.
+- [ ] **Nontechnical-User Acceptance** with a Windows-only user completing the
+      supported journey: find the download, create and boot media, choose language,
+      keyboard and profile, understand storage, reach the desktop, create an isolated
+      Machine, find updates and export diagnostics without terminal instructions.
+- [ ] **Documentation and Video Readiness** after the demonstrated path passes its gates.
+      Keep official promotional recording pending usability and privacy review.
+
+Order: discovery and refusal fixtures, disposable UEFI install and recovery, both
+release artifacts on the supported reference scope, Nitro then Predator against frozen
+inputs, then nontechnical-user and media readiness. Use the existing
+[monorepo release manifest](../release/acceptance.v4.yml) and [evidence runbook](release-evidence.md).
+Integrate installer-specific evidence as the applicable checks become executable.
+See the [installation context route](engineering/context.json) for implementation and
+evidence authority. Existing checklist items and qualification requirements continue to apply.
+
+#### V1 repository consolidation
+
+- [ ] **History-preserving monorepo.** Retain platform, bootstrap/ISO and
+      independent hardware evidence as separately validated components, with
+      recorded ancestry, verified local backups and preserved worktrees.
+      The [isolated integration candidate](engineering/monorepo-migration.md)
+      contains all three components with retained ancestry.
+- [ ] **Canonical product workflow.** One roadmap, coordinated release version,
+      and one release pipeline with component-aware CI and cross-component
+      validation. Preserve the existing standalone Arch and ISO entrypoints.
+      The candidate ISO builder uses one product commit for both stages.
+      The release proof checks the platform, bootstrap and evidence at that revision.
+- [ ] **Migration acceptance.** Replay component checks and disposable UEFI
+      installation and recovery, then verify existing workers and deployed
+      systems. Preserve physical gates and canonical evidence receipts. Update
+      Fabrisphera import and Media Studio references before authorized cutover.
+      Legacy repositories remain available pending separate archival approval.
+
+#### V1 approved identity and accessibility
+
+- [ ] **Canonical Doppiari identity.** Engineering mark with central ×,
+      Guardian and mechanical sphere from the authenticated design handoff.
+      Maintain one manifest, deterministic exports, contrast and small-icon
+      checks, bilingual guidelines and artwork provenance.
+- [ ] **Guardian wallpapers.** Guardian is the only official family. Provide a
+      host silver sphere, network-derived guest colors from the authoritative
+      registry, custom colors and an explicit multi-network identity rule.
+      Observe first login, restore defaults and preserve user customization on
+      updates, reconciliation and network changes across supported desktops.
+      The Hyprland candidate stages built-in variants and a neutral fallback.
+      An isolated Wayland test exercised the real file picker and wallpaper
+      renderer through a network change and restore. Declared custom network
+      colors reach the Map and the guest asset from the same network definition.
+- [ ] **Host desktop and lock.** Adopt the original Guardian with optional
+      motion and static/reduced-motion fallback. Validate the existing lock
+      independently from its new art. Record GPU at home and while lent,
+      compositor and Looking Glass behavior, CPU, GPU and memory.
+      The candidate stages the static host and sleeping assets. It uses
+      the existing native lockers and has separate headless rendering evidence.
+- [ ] **Trusted window provenance.** Render a host-authored Guardian badge,
+      labelled network, Machine and application where known, for supported VM
+      windows and seamless applications. Retain explicit ambiguity and
+      spoofing checks independently from wallpaper or guest-controlled names.
+- [ ] **Product and studio surfaces.** Apply the approved identity to the
+      shell, installer, recovery, onboarding, GitHub, Fabrisphera, studio
+      site and documentation. Verify IT/EN navigation, desktop and mobile
+      rendering, keyboard access and current product names. Supply Media
+      Studio through the shared manifest and keep recording gated.
+
+#### V1 Custosphera Interactive Map
+
+- [ ] **Native transit-map overview.** Approved 2D composition with Internet
+      outside the perimeter, separate sys-net, Host, network stations and
+      Machine nodes. Use stable identities and dynamic layout. Preserve
+      accessible text and show unknown, stale and external inventory.
+- [ ] **Topology and planes.** Independently verify Internet paths, sys-net
+      implementation status, physical uplink, permitted/isolate policy and
+      host management. Keep management and data plane separate. Use actual
+      authorized counters for traffic and never draw unobserved packet routes.
+      Network details in the shell candidate expose fresh interface RX and TX
+      rates. The counters do not validate gateway paths.
+- [ ] **Navigation and actions.** Pan, zoom, fit, reset, keyboard focus,
+      breadcrumbs, search, semantic zoom and list fallback. Network and
+      Machine detail reuse validated management, creation, import and clone
+      actions where available. Clearly label wallpaper preview placeholders.
+- [ ] **Acceptance.** Compare live map identities and facts with
+      `hyperlabctl`, network definitions and actual topology/counters.
+      Verify lifecycle, policy, rapid inventory changes, accessibility,
+      GPU leased and returned, freshness, and reduced motion. Review
+      overview/network/Machine captures and CPU, GPU and memory on Nitro,
+      then replay on Predator with the same frozen inputs.
+
+The 2026-12-05 owner handoff supersedes the planetary Universe, orbital
+Guardian topology, glass Habitat, isometric chamber Atlas and motherboard
+Atlas. The Guardian supersedes hooded art and the Astral, Geometry and
+Relic collections. This retires those visual directions while preserving
+their existing technical and security requirements, including sys-usb.
 
 ### Later
 

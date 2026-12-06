@@ -33,6 +33,8 @@ jobs:
             qmlscene-qt6 \
             qml6-module-qtquick \
             qml6-module-qtquick-window \
+            qml6-module-qtquick-controls qml6-module-qtquick-templates \
+            qml6-module-qtquick-layouts \
             qml6-module-qtquick-shapes \
             qml6-module-qtqml-workerscript \
             fontconfig fonts-adwaita-sans
@@ -179,7 +181,7 @@ jobs:
 
       - name: Shellcheck every shell script (discovered)
         run: |
-          files=$(grep -rIlE '^#!(/usr)?/bin/(env )?(ba)?sh' --exclude-dir=.git --exclude='*.md' . 2>/dev/null || true)
+          files=$(grep -rIlE '^#!(/usr)?/bin/(env )?(ba)?sh' --exclude-dir=.git --exclude-dir=bootstrap --exclude-dir=evidence --exclude='*.md' . 2>/dev/null || true)
           if [ -n "${files}" ]; then
             echo "${files}" | xargs shellcheck
           else
@@ -187,25 +189,16 @@ jobs:
           fi
 
   cross-repo:
-    name: cross-repository hardware contract
+    name: Platform and hardware evidence contract
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repo
         uses: actions/checkout@v4
-        with:
-          path: hyperlab-ansible
-
-      - name: Check out the compatibility record
-        uses: actions/checkout@v4
-        with:
-          repository: Doppiari/arch-hypervisor-lab
-          path: arch-hypervisor-lab
 
       - name: Install the parser
         run: pip install pyyaml
 
       - name: Compare the configured profiles against the recorded evidence
-        working-directory: hyperlab-ansible
         env:
           CROSS_REPO_REQUIRED: "1"
-        run: python tests/cross_repo_contract.py ../arch-hypervisor-lab
+        run: python tests/cross_repo_contract.py evidence

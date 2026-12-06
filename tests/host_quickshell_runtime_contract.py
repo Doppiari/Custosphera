@@ -305,6 +305,7 @@ def stage() -> Path:
 
         (directory / path.name).write_text(text)
 
+    shutil.copytree(QML / "interactive-map", directory / "interactive-map")
     return directory
 
 

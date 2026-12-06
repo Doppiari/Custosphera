@@ -1,6 +1,10 @@
-# arch-bootstrap
+# Custosphera by Doppiari — encrypted host installer
 
-![lint](https://github.com/Doppiari/arch-bootstrap/actions/workflows/ci.yml/badge.svg)
+[Licensing](LICENSING.md) · [Names and logos](TRADEMARKS.md)
+
+[Development entry point](DEVELOPMENT.md)
+
+![lint](https://github.com/Doppiari/Custosphera/actions/workflows/bootstrap-component.yml/badge.svg)
 
 A minimal, test-driven Arch Linux bootstrap written in Bash.
 
@@ -10,7 +14,7 @@ A minimal, test-driven Arch Linux bootstrap written in Bash.
 
 **The host it produces:** TTY only: no GPU driver, Bluetooth or desktop. Its
 first job is to fetch
-[`hyperlab-ansible`](https://github.com/Doppiari/hyperlab-ansible)
+[`hyperlab-ansible`](https://github.com/Doppiari/Custosphera)
 and become the hypervisor lab. `iwd`, `systemd-networkd`,
 `systemd-resolved`, Git and Ansible are installed and enabled before hand-off.
 
@@ -161,7 +165,7 @@ iwctl station wlan0 connect "YOUR-SSID"
 ping -c1 archlinux.org
 
 # Fetch the stage-2 automation.
-git clone https://github.com/Doppiari/hyperlab-ansible
+git clone https://github.com/Doppiari/Custosphera hyperlab-ansible
 
 # Enter the repository root so every relative contract path resolves correctly.
 cd hyperlab-ansible
@@ -267,10 +271,10 @@ Interesting tooling failures are indexed under
 
 ## Project context
 
-`arch-bootstrap` builds the encrypted base host → `hyperlab-ansible`
-reconciles the hypervisor host and manages guest and service lifecycle →
-[`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab)
-records architecture and sanitized hardware evidence.
+Bootstrap builds the encrypted base. The [platform root](../README.md)
+reconciles the host and manages Machine and service lifecycle.
+The [evidence component](../evidence/README.md) records architecture and
+sanitized hardware observations.
 
 ## Security and contributing
 

@@ -1,6 +1,12 @@
 # ADR 0062 - Plan the Sfere namespace and Doppiari release transition
 
-Status: Proposed.
+Status: Proposed for runtime namespace migration.
+
+Repository-only update, 2026-12-05. Stage 2 now lives at
+[Doppiari/Custosphera](https://github.com/Doppiari/Custosphera), GitHub repository
+ID `1317575677`, with history and default branch retained. The plan below
+records the earlier candidates. Runtime command and state-path migrations
+are independent of this repository rename.
 
 ## Context
 

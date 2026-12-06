@@ -11,6 +11,24 @@
       guest_desktop_hyprland is guest-only and requires an unprivileged
       workstation account.
 
+# Machine Factory passes the declared managed network in its existing
+# pinned inventory. Unknown or absent presentation metadata is neutral.
+- name: Validate optional Guardian presentation metadata
+  ansible.builtin.assert:
+    that:
+      - >-
+        guest_desktop_hyprland_guardian_network is not defined or
+        (guest_desktop_hyprland_guardian_network is string and
+         guest_desktop_hyprland_guardian_network is match('^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$') and
+         guest_desktop_hyprland_guardian_network == guest_desktop_hyprland_guardian_network | trim)
+      - >-
+        guest_desktop_hyprland_guardian_color is not defined or
+        (guest_desktop_hyprland_guardian_network is defined and
+         guest_desktop_hyprland_guardian_color is string and
+         guest_desktop_hyprland_guardian_color | length == 7 and
+         guest_desktop_hyprland_guardian_color is match('^#[0-9a-fA-F]{6}$'))
+    quiet: true
+
 - name: Validate the selected guest theme
   ansible.builtin.assert:
     that:
@@ -496,6 +514,81 @@
   loop:
     - desktop
     - lockscreen
+
+- name: Create the guest Guardian asset directory
+  ansible.builtin.file:
+    path: /usr/share/backgrounds/privatestack-guest/guardian
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Resolve the bundled Guardian or neutral fallback
+  ansible.builtin.set_fact:
+    guest_desktop_hyprland_guardian_bundled: "{{ lookup('ansible.builtin.first_found', guardian_candidates) }}"
+  vars:
+    guardian_candidates:
+      paths:
+        - "{{ role_path }}/files/guardian"
+      files:
+        - "{{ guest_desktop_hyprland_guardian_network | default('neutral') }}.png"
+        - neutral.png
+
+- name: Stage a custom Guardian only for a network without a bundled variant
+  when:
+    - guest_desktop_hyprland_guardian_color is defined
+    - guest_desktop_hyprland_guardian_bundled | basename == 'neutral.png'
+  block:
+    - name: Allocate private controller staging for the Guardian PNG
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .png
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      register: guest_desktop_hyprland_guardian_rendered
+
+    - name: Render the Guardian from the declared color on the controller
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ role_path }}/../../tools/wallpaper/render_guardian.py"
+          - --colour
+          - "{{ guest_desktop_hyprland_guardian_color }}"
+          - --png-out
+          - "{{ guest_desktop_hyprland_guardian_rendered.path }}"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+
+    - name: Install the custom Guardian inside the guest
+      ansible.builtin.copy:
+        src: "{{ guest_desktop_hyprland_guardian_rendered.path }}"
+        dest: /usr/share/backgrounds/privatestack-guest/guardian/desktop.png
+        owner: root
+        group: root
+        mode: "0644"
+  always:
+    - name: Remove controller staging for the Guardian PNG
+      ansible.builtin.file:
+        path: "{{ guest_desktop_hyprland_guardian_rendered.path }}"
+        state: absent
+      when: guest_desktop_hyprland_guardian_rendered.path is defined
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+
+- name: Install only the guest Guardian used for the desktop default
+  ansible.builtin.copy:
+    src: "{{ guest_desktop_hyprland_guardian_bundled }}"
+    dest: /usr/share/backgrounds/privatestack-guest/guardian/desktop.png
+    owner: root
+    group: root
+    mode: "0644"
+  when: guest_desktop_hyprland_guardian_color is not defined or guest_desktop_hyprland_guardian_bundled | basename != 'neutral.png'
 
 - name: Remove the identity themes of other kinds of Machine
   ansible.builtin.file:

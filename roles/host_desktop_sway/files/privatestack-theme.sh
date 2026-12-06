@@ -7,7 +7,7 @@ set -euo pipefail
 readonly palette_root=${HYPERLAB_PALETTE_ROOT:-/usr/share/hyperlab/palettes}
 readonly public_wallpaper_root=${HYPERLAB_PUBLIC_WALLPAPER_ROOT:-/usr/share/backgrounds/privatestack/public}
 readonly trust_wallpaper_root=${HYPERLAB_TRUST_WALLPAPER_ROOT:-/usr/share/hyperlab/themes/trust-model/wallpapers}
-# The HyperLab product wallpaper ("Isolation Ring"): one theme-independent
+# The static host Guardian wallpaper: one theme-independent
 # image, selectable as its own mode. It carries no trust or policy meaning.
 readonly product_wallpaper=${HYPERLAB_PRODUCT_WALLPAPER:-/usr/share/backgrounds/hyperlab/product.png}
 # The lock surface is product identity, never a theme rotation: it must not
@@ -375,20 +375,8 @@ next_wallpaper() {
 }
 
 lock_image() {
-    local theme desktop_index lock_index count
-
-    if [[ -r ${product_lock_image} ]]; then
-        printf '%s\n' "${product_lock_image}"
-        return 0
-    fi
-
-    # Fallback only: an installation without the product lock asset keeps the
-    # historical rotation offset rather than locking to a blank screen.
-    theme=$(current_theme)
-    count=$(active_wallpaper_count "${theme}")
-    desktop_index=$(read_index "${theme}")
-    lock_index=$(( (desktop_index + 3) % count ))
-    wallpaper_path "${theme}" "${lock_index}"
+    [[ -f ${product_lock_image} && -r ${product_lock_image} ]] || return 1
+    printf '%s\n' "${product_lock_image}"
 }
 
 run_daemon() {

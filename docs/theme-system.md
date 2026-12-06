@@ -130,9 +130,9 @@ Filenames and image colours never become trust authority. `hyperlab-trust-v2`
 stays unchanged as reviewed rollback material and is no longer deployed by
 default; the unrelated `hyperlab-symbols-v1` semantic assignment stays pending.
 
-The product identity is separate and neutral: the generated "Isolation Ring"
-family is the default product wallpaper and the lock surface asset, and it
-carries no provenance at all. See
+Product mode uses the static host Guardian in the current candidate.
+The lock uses dedicated sleeping Guardian artwork and a graphite fallback.
+These assets carry no provenance. See
 [`wallpaper-art-direction.md`](wallpaper-art-direction.md).
 
 ## Theme compiler

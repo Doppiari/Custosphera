@@ -89,6 +89,16 @@
       ansible.builtin.set_fact:
         guest_inventory_network: "{{ guest_inventory_network_matches | first }}"
 
+    - name: Validate optional network presentation color before publishing inventory
+      ansible.builtin.assert:
+        that:
+          - >-
+            guest_inventory_network.visual_color is not defined or
+            (guest_inventory_network.visual_color is string and
+             guest_inventory_network.visual_color | length == 7 and
+             guest_inventory_network.visual_color is match('^#[0-9a-fA-F]{6}$'))
+        quiet: true
+
     - name: Resolve the physical operator account
       ansible.builtin.getent:
         database: passwd
@@ -324,18 +334,22 @@
       ansible.builtin.set_fact:
         guest_inventory_host_record: >-
           {{
-            [
+            ([
               guest_inventory_plan.name,
               'ansible_host=' ~ guest_inventory_address.stdout,
               'ansible_user=' ~ guest_cloud_init_user,
               'ansible_ssh_private_key_file=' ~
               guest_inventory_operator_home ~ '/.ssh/hyperlab_ed25519',
               'ansible_ssh_use_tty=false',
+              'guest_desktop_hyprland_guardian_network=' ~ (guest_inventory_network.name | quote),
               "ansible_ssh_common_args='-o BatchMode=yes " ~
               '-o StrictHostKeyChecking=yes ' ~
               '-o UserKnownHostsFile=' ~ guest_inventory_operator_home ~
               "/.ssh/known_hosts -o IdentitiesOnly=yes'"
-            ] | join(' ')
+            ] + (
+              ['guest_desktop_hyprland_guardian_color=' ~ (guest_inventory_network.visual_color | lower | quote)]
+              if guest_inventory_network.visual_color is defined else []
+            )) | join(' ')
           }}
 
     - name: Publish the strict runtime workstation inventory

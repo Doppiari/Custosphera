@@ -1,4 +1,5 @@
 import json
+import re
 import xml.etree.ElementTree as ET
 
 from .. import document as doc
@@ -37,9 +38,13 @@ class NetCommand(Command):
             state = ("missing" if name in section["missing"]
                      else "inactive" if name in section["inactive"] else "active")
             gateway, dhcp = (None, None) if state == "missing" else _addressing(ctx, name)
-            rows.append({"name": name, "state": state, "subnet": entry.get("subnet"),
-                         "forward": entry.get("forward"), "trust": trust.get(name),
-                         "gateway": gateway, "dhcp": dhcp})
+            row = {"name": name, "state": state, "subnet": entry.get("subnet"),
+                   "forward": entry.get("forward"), "trust": trust.get(name),
+                   "gateway": gateway, "dhcp": dhcp}
+            visual_color = entry.get("visual_color")
+            if isinstance(visual_color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", visual_color):
+                row["visual_color"] = visual_color.lower()
+            rows.append(row)
         if args.json:
             print(json.dumps(rows, indent=2))
             return 0

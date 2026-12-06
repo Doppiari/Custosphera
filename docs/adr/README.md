@@ -235,13 +235,15 @@ entered the pipeline.
 69. [`0069-sfere-seal.md`](0069-sfere-seal.md) — proposed: Sfere as the
     seal, one port and spoke per listed network, sealed and broken exactly
     when isolated, a heartbeat of source freshness and an atmosphere that
-    never carries state.
+    never carries state. This composition is historical after the
+    2026-12-05 approval of the [Interactive Map](../engineering/design-handoff.md).
 
 70. [`0070-sfere-seal-live-layer.md`](0070-sfere-seal-live-layer.md) —
     proposed: the seal's live layer, where motion means running at one
     speed, load and traffic are rates the shell computes from raw libvirt
     counters, and the GPU beam, focus wave and rule pulses follow their
-    sources.
+    sources. The visual layer is historical. Continue the corresponding
+    verification requirements in the [V1 checklist](../roadmap.md).
 
 71. [`0071-machines-network-band.md`](0071-machines-network-band.md) —
     proposed: show network activity over Machine cards and group the
