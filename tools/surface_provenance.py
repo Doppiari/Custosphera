@@ -30,10 +30,9 @@ reaches:
   a shared-memory device mapped by a single system domain.
 
 It is the host's own window (Host) only when the host proves the opposite:
-it read every process of the window, and none of them holds a transport the
-detector does not attribute, a connection into a Machine network, to a
-Machine display or to another user's loopback service, the Looking Glass
-device, or a socket of a family the resolver does not read.
+it read a stable process tree and accounted for its transports, display
+devices and socket peers. Unproven local relays and datagram destinations
+leave the window unverified.
 
 Anything not proven either way (an unmatched or ambiguous destination, a
 proxy, a multiplexer, a process the host cannot inspect, two sessions in
@@ -49,11 +48,13 @@ import hashlib
 import ipaddress
 import json
 import os
+import pwd
 import re
 import socket
 import struct
 import stat
 import sys
+import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -764,6 +765,7 @@ class ProcessState(NamedTuple):
     session: int
     tty: int
     foreground: int
+    start_ticks: str
 
 
 def read_process(
@@ -782,12 +784,13 @@ def read_process(
     fields = text[close + 2:].split() if close >= 0 else []
 
     # fields[0] is field 3 (state): ppid, pgrp, session, tty_nr follow.
-    if len(fields) < 6 or not all(
+    if len(fields) < 20 or not fields[19].isdigit() or not all(
         re.fullmatch(r"-?[0-9]+", value) for value in fields[1:6]
     ):
         raise TransportRefused("process-table-unreadable")
 
-    return ProcessState(*(int(value) for value in fields[1:6]))
+    parent, group, session, tty, foreground = map(int, fields[1:6])
+    return ProcessState(parent, group, session, tty, foreground, fields[19])
 
 
 def process_table(
@@ -969,8 +972,10 @@ NLMSG_ERROR = 2
 NLMSG_DONE = 3
 UDIAG_SHOW_NAME = 0x1
 UDIAG_SHOW_PEER = 0x4
+UDIAG_SHOW_UID = 0x40
 UNIX_DIAG_NAME = 0
 UNIX_DIAG_PEER = 2
+UNIX_DIAG_UID = 7
 UNIX_DIAG_LIMIT = 1 << 20
 
 LOOPBACK = ipaddress.IPv4Address("127.0.0.1")
@@ -979,6 +984,9 @@ LOOPBACK = ipaddress.IPv4Address("127.0.0.1")
 class UnixSocket(NamedTuple):
     name: str | None
     peer: int | None
+    kind: int = socket.SOCK_STREAM
+    state: int = 1
+    uid: int | None = None
 
 
 def unix_socket_table() -> dict[int, UnixSocket]:
@@ -989,7 +997,7 @@ def unix_socket_table() -> dict[int, UnixSocket]:
     """
     request = struct.pack(
         "=BBHIIIII", socket.AF_UNIX, 0, 0, 0xFFFFFFFF, 0,
-        UDIAG_SHOW_NAME | UDIAG_SHOW_PEER, 0xFFFFFFFF, 0xFFFFFFFF,
+        UDIAG_SHOW_NAME | UDIAG_SHOW_PEER | UDIAG_SHOW_UID, 0xFFFFFFFF, 0xFFFFFFFF,
     )
     header = struct.pack("=IHHII", 16 + len(request), SOCK_DIAG_BY_FAMILY, 0x301, 1, 0)
     table: dict[int, UnixSocket] = {}
@@ -1008,20 +1016,24 @@ def unix_socket_table() -> dict[int, UnixSocket]:
                     return table
                 require(kind == SOCK_DIAG_BY_FAMILY, "socket table refused")
                 require(length >= 32, "malformed socket table")
+                sock_type, state = struct.unpack_from("=BB", data, offset + 17)
                 inode = struct.unpack_from("=I", data, offset + 20)[0]
+                uid: int | None = None
                 name: str | None = None
                 peer: int | None = None
                 cursor = offset + 32
                 while cursor + 4 <= offset + length:
                     size, attribute = struct.unpack_from("=HH", data, cursor)
-                    require(size >= 4, "malformed socket attribute")
+                    require(4 <= size <= offset + length - cursor, "malformed socket attribute")
                     payload = data[cursor + 4:cursor + size]
                     if attribute == UNIX_DIAG_NAME:
                         name = payload.split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
                     elif attribute == UNIX_DIAG_PEER and len(payload) == 4:
                         peer = struct.unpack("=I", payload)[0]
+                    elif attribute == UNIX_DIAG_UID and len(payload) == 4:
+                        uid = struct.unpack("=I", payload)[0]
                     cursor += (size + 3) & ~3
-                table[inode] = UnixSocket(name, peer)
+                table[inode] = UnixSocket(name, peer, sock_type, state, uid)
                 require(len(table) <= UNIX_DIAG_LIMIT, "socket table too large")
                 offset += (length + 3) & ~3
 
@@ -1196,7 +1208,11 @@ class DetectionContext:
         proc_root: Path,
         runtime_dir: Path,
     ) -> None:
-        self.repo = repo
+        # The configured checkout may be an administrator-owned symlink.
+        # Keep its spelling for argv and validate policy files below the
+        # canonical checkout using the normal no-symlink file reader.
+        self.checkout = repo.absolute()
+        self.repo = self.checkout.resolve(strict=True)
         self.proc_root = proc_root
         self.runtime_dir = runtime_dir
         self.spec_hashes: dict[Path, str] = {}
@@ -1289,10 +1305,15 @@ class DetectionContext:
                 subnet = ipaddress.ip_network(str(row.get("subnet")))
             except ValueError as exc:
                 raise TransportRefused("network-table-unavailable") from exc
-            if not isinstance(name, str) or not isinstance(bridge, str) or name in networks:
+            if (not isinstance(name, str) or not isinstance(bridge, str)
+                    or not bridge or name in networks or subnet.version != 4
+                    or any(subnet.overlaps(other) or bridge == device
+                           for other, device in networks.values())):
                 raise TransportRefused("network-table-unavailable")
             networks[name] = (subnet, bridge)
 
+        if set(networks) != set(TRUST_IDENTITIES):
+            raise TransportRefused("network-table-unavailable")
         self._networks = networks
         return networks
 
@@ -1654,12 +1675,16 @@ def terminal_masters(proc_root: Path, pid: int) -> list[int]:
     return indexes
 
 
-def descriptors(proc_root: Path, pid: int) -> list[tuple[str, str]]:
+def descriptors(
+    proc_root: Path, pid: int, *, stable: bool = False,
+) -> list[tuple[str, str]]:
     """(target, number) of every open descriptor of one process."""
     directory = proc_root / str(pid) / "fd"
     try:
         entries = sorted(directory.iterdir())
     except OSError as exc:
+        if stable and not (proc_root / str(pid)).exists():
+            raise TransportRefused("process-tree-changed") from exc
         raise TransportRefused("descriptors-unreadable") from exc
     found: list[tuple[str, str]] = []
     for entry in entries:
@@ -1676,17 +1701,7 @@ def descriptors(proc_root: Path, pid: int) -> list[tuple[str, str]]:
 # inode. Internet tables also name both ends, a state and an owner.
 INET_TABLES = ("tcp", "tcp6", "udp", "udp6", "udplite", "udplite6",
                "raw", "raw6", "icmp", "icmp6")
-OTHER_TABLES = {"unix": 6, "netlink": 9, "packet": 8}
-
-LOOPBACK_NETWORKS = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128"))
-
-# Global options of a virsh query outside a terminal session. Anything else
-# before the command, no command at all (virsh then reads commands from its
-# input) or a console is not a query.
-VIRSH_VALUE_OPTIONS = ("-c", "--connect")
-VIRSH_FLAGS = ("-r", "--readonly", "-q", "--quiet")
-VIRSH_COMMAND = re.compile(r"[a-z][a-z0-9-]*")
-
+OTHER_TABLES = {"netlink": 9}
 
 class InetSocket(NamedTuple):
     table: str
@@ -1735,172 +1750,507 @@ def namespace_sockets(
     return inet, others
 
 
-def virsh_query(argv: list[str]) -> bool:
-    """A virsh command line naming one command that is not a console."""
-    index = 1
-    while index < len(argv):
-        value = argv[index]
-        if value in VIRSH_VALUE_OPTIONS and index + 1 < len(argv):
-            index += 2
-        elif value.startswith("--connect=") or value in VIRSH_FLAGS:
-            index += 1
-        else:
-            break
+LIBVIRT_SOCKETS = frozenset({
+    "/run/libvirt/libvirt-sock", "/run/libvirt/libvirt-sock-ro",
+    "/run/libvirt/virtqemud-sock", "/run/libvirt/virtqemud-sock-ro",
+})
+SYSTEM_SOCKETS = frozenset({"/run/dbus/system_bus_socket", "/run/systemd/journal/stdout"})
+OPERATION = "/usr/local/bin/privatestack-operation"
+MACHINE_ACTIONS = "/usr/local/bin/privatestack-machine-actions"
+PYTHON = Path("/usr/bin/python3")
+COMPOSITORS = {"hyprland": "/usr/bin/Hyprland", "sway": "/usr/bin/sway"}
+IPC_LIMIT = 1 << 20
+IPC_TIMEOUT = 0.25
 
-    return (
-        index < len(argv)
-        and VIRSH_COMMAND.fullmatch(argv[index]) is not None
-        and argv[index] != "console"
-    )
+
+def virsh_query(argv: list[str]) -> bool:
+    """Reviewed system-libvirt observations used by the Machines shell."""
+    if argv[1:3] not in (["-c", SYSTEM_LIBVIRT], ["--connect", SYSTEM_LIBVIRT]):
+        return False
+
+    command = argv[3:]
+    if command[:1] == ["-q"]:
+        command = command[1:]
+    if command in (["list", "--all", "--name"], ["net-list", "--all", "--name"],
+                   ["net-list", "--name"], ["domstats", "--raw", "--cpu-total",
+                                             "--interface", "--list-active"]):
+        return True
+    if len(command) == 4 and command[:3] == ["event", "--all", "--timeout"]:
+        seconds = command[3]
+        return bool(re.fullmatch(r"[1-9][0-9]?", seconds)) and int(seconds) <= 60
+    if len(command) < 2 or not MACHINE_NAME.fullmatch(command[1]):
+        return False
+    if len(command) == 2:
+        return command[0] in ("domstate", "dumpxml", "dominfo", "net-dumpxml")
+    return (command[0] == "qemu-agent-command"
+            and command[2:] == ['{"execute":"guest-ping"}', "--timeout", "5"])
+
+
+def mapped_surfaces(context: DetectionContext) -> dict[int, list[tuple[str, bool]]]:
+    """Get compositor-owned PIDs and window IDs through its read-only IPC."""
+    signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    sway = os.environ.get("SWAYSOCK")
+    if signature and not sway and re.fullmatch(r"[a-zA-Z0-9_-]+", signature):
+        backend = "hyprland"
+        path = context.runtime_dir / "hypr" / signature / ".socket.sock"
+        request = b"j/clients"
+    elif sway and not signature and Path(sway).is_absolute():
+        backend = "sway"
+        path = Path(sway)
+        request = b"i3-ipc" + struct.pack("=II", 0, 4)
+    else:
+        raise TransportRefused("surface-binding-unproven")
+
+    deadline = time.monotonic() + IPC_TIMEOUT
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+            channel.settimeout(IPC_TIMEOUT)
+            channel.connect(str(path))
+            peer, uid, _ = struct.unpack("=iII", channel.getsockopt(socket.SOL_SOCKET,
+                                                                    socket.SO_PEERCRED, 12))
+            if uid != os.getuid() or proc_executable(context.proc_root, peer) != COMPOSITORS[backend]:
+                raise TransportRefused("surface-binding-unproven")
+            channel.sendall(request)
+            reply = bytearray()
+            size = None
+            while size is None or len(reply) < size:
+                channel.settimeout(max(0.001, deadline - time.monotonic()))
+                data = channel.recv(65536)
+                if not data:
+                    break
+                reply.extend(data)
+                if len(reply) > IPC_LIMIT or time.monotonic() >= deadline:
+                    raise TransportRefused("surface-binding-unproven")
+                if backend == "sway" and size is None and len(reply) >= 14:
+                    length, command = struct.unpack_from("=II", reply, 6)
+                    if reply[:6] != b"i3-ipc" or command != 4 or length + 14 > IPC_LIMIT:
+                        raise TransportRefused("surface-binding-unproven")
+                    size = length + 14
+            if backend == "sway" and (size is None or len(reply) != size):
+                raise TransportRefused("surface-binding-unproven")
+        document = json.loads(reply if backend == "hyprland" else reply[14:])
+        return surface_bindings(backend, document)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise TransportRefused("surface-binding-unproven") from exc
+
+
+def surface_bindings(backend: str, document: Any) -> dict[int, list[tuple[str, bool]]]:
+    """Keep ambiguous bindings so that a caller can refuse them."""
+    rows: dict[int, list[tuple[str, bool]]] = {}
+    if backend == "hyprland":
+        for node in document:
+            pid, address = node.get("pid"), node.get("address")
+            if node.get("mapped") is True and type(pid) is int and isinstance(address, str):
+                rows.setdefault(pid, []).append((address, node.get("xwayland") is False))
+    else:
+        pending = [document]
+        while pending:
+            node = pending.pop()
+            pid, window_id = node.get("pid"), node.get("id")
+            if type(pid) is int and type(window_id) is int:
+                rows.setdefault(pid, []).append((str(window_id), node.get("shell") == "xdg_shell"))
+            pending.extend(node["nodes"])
+            pending.extend(node["floating_nodes"])
+    return rows
+
+
+def process_tree(table: dict[int, ProcessState], pid: int) -> dict[int, ProcessState]:
+    children: dict[int, list[int]] = {}
+    for child, row in table.items():
+        children.setdefault(row.parent, []).append(child)
+
+    tree: dict[int, ProcessState] = {}
+    pending = [pid]
+    while pending:
+        current = pending.pop()
+        if current in tree:
+            raise TransportRefused("process-table-unreadable")
+        tree[current] = table[current]
+        pending.extend(children.get(current, []))
+    return tree
+
+
+def bind_separate_windows(
+    context: DetectionContext,
+    tree: dict[int, ProcessState],
+    pid: int,
+    candidates: set[int],
+    bindings: dict[int, list[tuple[str, bool]]],
+    sessions: list[int],
+    window_id: str,
+    fds: dict[int, list[tuple[str, str]]],
+) -> set[int]:
+    """A distinct Wayland window may account for its own process tree."""
+    excluded: set[int] = set()
+    terminals = {f"/dev/pts/{pts_index(tree[leader].tty)}" for leader in sessions}
+    for current, row in tree.items():
+        own_session = row.session in sessions or any(target in terminals for target, _ in fds[current])
+        if current in candidates:
+            surfaces = bindings.get(current, [])
+            if (not window_id or len(surfaces) != 1 or not surfaces[0][1] or not surfaces[0][0]
+                    or surfaces[0][0] == window_id
+                    or sum(surfaces[0][0] == other_id for group in bindings.values()
+                           for other_id, _ in group) != 1):
+                raise TransportRefused("surface-binding-unproven")
+            if not own_session and not row.tty:
+                excluded.add(current)
+        elif row.parent in excluded and current != pid and not own_session:
+            excluded.add(current)
+    return excluded
+
+
+def held_sockets(fds: list[tuple[str, str]]) -> set[int]:
+    sockets: set[int] = set()
+    for target, _ in fds:
+        if target.startswith("socket:"):
+            match = re.fullmatch(r"socket:\[([0-9]+)\]", target)
+            if match is None:
+                raise TransportRefused("socket-unaccounted")
+            sockets.add(int(match[1]))
+    return sockets
+
+
+def peer_processes(
+    context: DetectionContext,
+    table: dict[int, ProcessState],
+    inode: int,
+    executables: set[str],
+) -> list[int]:
+    """Find readable holders of a kernel peer endpoint among reviewed programs."""
+    found = []
+    for pid in table:
+        try:
+            if (proc_executable(context.proc_root, pid) in executables
+                    and inode in held_sockets(descriptors(context.proc_root, pid, stable=True))
+                    and read_process(context.proc_root, pid) == table[pid]):
+                found.append(pid)
+        except ProvenanceError:
+            continue
+    return found
+
+
+def reviewed_script(proc_root: Path, pid: int, argv: list[str]) -> list[str]:
+    """Only the system Python invocation can identify an installed entry point."""
+    if proc_executable(proc_root, pid) != str(PYTHON.resolve()):
+        return []
+    if not argv or argv[0] not in ("python", "python3", "/usr/bin/python", "/usr/bin/python3"):
+        return []
+    return argv[1:]
+
+
+HEALTH_SSH_OPTIONS = ["-F", "/dev/null", "-T", "-a", "-x", "-n", "-o", "ClearAllForwardings=yes"]
+SSH_READY_OPTIONS = ["-T", "-o", "ConnectTimeout=1", "-o", "ConnectionAttempts=1"]
+# The exact remote command emitted by hyperlabctl looking-glass health.
+HEALTH_COMMAND_SHA256 = "f908ce9279725f5a3cdd917e45b5534624af95a0ed2eaceac26b30f190548a7e"
+
+
+def status_probe(
+    context: DetectionContext, tree: dict[int, ProcessState], root: int, pid: int, argv: list[str],
+) -> tuple[ipaddress.IPv4Address, int] | None:
+    """Identify the noninteractive health or readiness subprocess by its full invocation."""
+    proc_root = context.proc_root
+    parent = tree[pid].parent
+    option_start = len(HEALTH_SSH_OPTIONS) + 1
+    if (len(argv) < option_start + 2 or parent == root or tree[parent].parent == root
+            or argv[1:option_start] != HEALTH_SSH_OPTIONS):
+        return None
+    bridge = tree[parent].parent
+    cli = reviewed_script(proc_root, parent, process_argv(proc_root, parent))
+    if (len(cli) != 5 or cli[:4] != [str(context.checkout / "tools/hyperlabctl/bin/hyperlabctl"),
+                                      "--json", "looking-glass", "health"]
+            or not MACHINE_NAME.fullmatch(cli[4])):
+        return None
+    machine = cli[4]
+    if reviewed_script(proc_root, bridge, process_argv(proc_root, bridge)) != [
+        MACHINE_ACTIONS, "stream-health", machine,
+    ]:
+        return None
+
+    options = argv[option_start:-2]
+    remote = argv[-1]
+    if remote == "true" and options[-5:] == SSH_READY_OPTIONS:
+        options = options[:-5]
+    elif hashlib.sha256(remote.encode()).hexdigest() != HEALTH_COMMAND_SHA256:
+        return None
+    if len(options) % 2:
+        return None
+    required = {"BatchMode=yes", "StrictHostKeyChecking=yes", "IdentitiesOnly=yes"}
+    seen: set[str] = set()
+    port = 22
+    known_hosts = False
+    for option, value in zip(options[::2], options[1::2]):
+        if option == "-o" and value in required and value not in seen:
+            seen.add(value)
+            continue
+        if option == "-o" and value.startswith("UserKnownHostsFile=") and not known_hosts:
+            known_hosts = Path(value.partition("=")[2]).is_absolute()
+            if known_hosts:
+                continue
+        if option == "-i" and option not in seen and Path(value).is_absolute():
+            seen.add(option)
+            continue
+        if option == "-p" and option not in seen and re.fullmatch(r"[1-9][0-9]{0,4}", value):
+            port = int(value)
+            if port <= 65535:
+                seen.add(option)
+                continue
+        return None
+
+    address = context.inventory_address(machine)
+    if (not required.issubset(seen) or not known_hosts or "-i" not in seen or address is None
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]+@" + re.escape(str(address)), argv[-2])):
+        return None
+    target = destination(context, machine, "ssh")
+    if address not in context.networks()[target.network][0]:
+        return None
+    return address, port
+
+
+def operation_peer(
+    context: DetectionContext,
+    table: dict[int, ProcessState],
+    tree: dict[int, ProcessState],
+    pid: int,
+    endpoint: str,
+    peer: int,
+) -> bool:
+    """Bind the observer socket to the matching reviewed operation unit."""
+    proc_root = context.proc_root
+    invocation = reviewed_script(proc_root, pid, process_argv(proc_root, pid))
+    if (len(invocation) != 3 or invocation[:2] != [OPERATION, "attach"]
+            or not re.fullmatch(r"[0-9a-f]{32}", invocation[2])):
+        return False
+    oid = invocation[2]
+    runtime = context.runtime_dir
+    directory = runtime / "hyperlab" / "operations"
+    if endpoint != str(directory / f"{oid}.sock"):
+        return False
+
+    def cgroup(current: int) -> str:
+        value = (proc_root / str(current) / "cgroup").read_text(encoding="utf-8").splitlines()
+        return value[0][3:] if len(value) == 1 and value[0].startswith("0::/") else ""
+
+    try:
+        for path in (runtime, directory.parent, directory):
+            info = path.lstat()
+            if not (stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
+                    and stat.S_IMODE(info.st_mode) == 0o700):
+                return False
+        info = Path(endpoint).lstat()
+        if not (stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid()
+                and stat.S_IMODE(info.st_mode) == 0o600):
+            return False
+        record = json.loads(policy_bytes(directory / f"{oid}.json", owner=os.getuid(), private=True))
+        unit = f"hyperlab-operation-{oid}.service"
+        if (record.get("schema") != 1 or record.get("operation_id") != oid
+                or record.get("unit") != unit.removesuffix(".service")
+                or record.get("phase") != "running" or record.get("checkout") != str(context.repo)):
+            return False
+
+        parent = Path(cgroup(pid))
+        owner = os.getuid()
+        manager = Path(f"/user.slice/user-{owner}.slice/user@{owner}.service")
+        if not parent.is_relative_to(manager) or not re.fullmatch(rf"hyperlab-view-{oid}-[0-9a-f]{{8}}\.service", parent.name):
+            return False
+        holders = peer_processes(context, table, peer, {str(PYTHON.resolve())})
+        return len(holders) == 1 and holders[0] not in tree and (
+            cgroup(holders[0]) == str(parent.with_name(unit))
+            and inspect_process(proc_root, holders[0]) is None
+            and reviewed_script(proc_root, holders[0], process_argv(proc_root, holders[0]))
+            == [OPERATION, "run", oid]
+        )
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def desktop_peer(context: DetectionContext, table: dict[int, ProcessState],
+                 endpoint: str, peer: int) -> bool:
+    path = Path(endpoint)
+    if path.parent == context.runtime_dir and re.fullmatch(r"wayland-[0-9]+", path.name):
+        executables = set(COMPOSITORS.values())
+    elif path == Path(os.environ.get("SWAYSOCK") or ".") and path.is_relative_to(context.runtime_dir):
+        executables = {COMPOSITORS["sway"]}
+    elif (path.parent.parent == context.runtime_dir / "hypr"
+          and path.parent.name == os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+          and path.name in (".socket.sock", ".socket2.sock")):
+        executables = {COMPOSITORS["hyprland"]}
+    elif path == context.runtime_dir / "bus":
+        executables = {"/usr/bin/dbus-broker", "/usr/bin/dbus-daemon"}
+    elif path == context.runtime_dir / "pipewire-0":
+        executables = {"/usr/bin/pipewire"}
+    elif path == context.runtime_dir / "pulse" / "native":
+        executables = {"/usr/bin/pipewire-pulse"}
+    else:
+        return False
+    return len(peer_processes(context, table, peer, executables)) == 1
+
+
+def local_resolver_uid(address: Any) -> int | None:
+    if str(address) not in ("127.0.0.53", "127.0.0.54"):
+        return None
+    try:
+        return pwd.getpwnam("systemd-resolve").pw_uid
+    except KeyError:
+        return None
+
+
+def local_dns(row: InetSocket, others: list[InetSocket]) -> bool:
+    uid = local_resolver_uid(row.remote[0])
+    if row.table != "udp" or row.remote[1] != 53 or uid is None:
+        return False
+    listeners = [other for other in others if other.table == row.table
+                 and other.local[1] == row.remote[1]
+                 and (other.local[0] == row.remote[0] or other.local[0].is_unspecified)]
+    return (len(listeners) == 1 and listeners[0].local == row.remote
+            and listeners[0].remote[0].is_unspecified and listeners[0].owner == uid)
 
 
 def prove_no_reach(
     context: DetectionContext,
     table: dict[int, ProcessState],
-    children: dict[int, list[int]],
+    tree: dict[int, ProcessState],
     pid: int,
     kinds: dict[int, str | None],
     sessions: list[int],
+    window_id: str,
 ) -> None:
-    """Refuse unless no process of the window reaches a Machine.
-
-    Called once detection found no transport in the window's terminal
-    sessions. A viewer or a reviewed terminal below the window process maps
-    a window of its own, which is resolved for itself: it and what runs
-    below it are not this window's, except a process that is a member of
-    one of this window's terminal sessions and so may draw on its terminal.
-    Every other process must be inspectable and must hold:
-
-    * no transport, multiplexer or relay, except a virsh query outside the
-      window's sessions (through the libvirt daemon, never a console);
-    * no socket the resolver cannot place in a table it reads;
-    * no socket whose peer lies in a reviewed network, or is an IPv6
-      link-local address no bridge can be told from;
-    * no connection to a display bound under the Looking Glass SPICE root,
-      and no established loopback TCP connection accepted by another user
-      than the operator or root (a QEMU display, or a service nobody
-      vouches for);
-    * not the Looking Glass device.
-    """
+    """Refuse unless every relevant process and channel is accounted for."""
     proc_root = context.proc_root
     networks = [subnet for subnet, _ in context.networks().values()]
     device, root = context.looking_glass()
-    own = os.getuid()
-
-    scanned: list[int] = []
-    pending: list[tuple[int, bool]] = [(pid, False)]
-    while pending:
-        current, hidden = pending.pop()
-        independent = False
-        if current != pid and kinds[current] in VIEWER_TRANSPORTS:
-            independent = True
-        elif current != pid:
-            try:
-                independent = proc_executable(proc_root, current) in TERMINAL_EXECUTABLES
-            except ProvenanceError:
-                # A descendant that ended since it was inspected holds
-                # nothing; what it started is still looked at.
-                if (proc_root / str(current)).exists():
-                    raise TransportRefused("descendant-not-inspectable") from None
-                pending.extend((child, hidden) for child in children.get(current, []))
-                continue
-        if not independent and (not hidden or table[current].session in sessions):
-            scanned.append(current)
-        pending.extend((child, hidden or independent) for child in children.get(current, []))
-
-    namespaces: dict[str, tuple[dict[int, list[InetSocket]], set[int]]] = {}
-    inet: dict[int, list[InetSocket]] = {}
-    accounted: set[int] = set()
-    held: dict[int, list[int]] = {}
-
-    for current in sorted(scanned):
-        kind = kinds[current]
-        if kind is not None and not (
-            kind == "virsh"
-            and table[current].session not in sessions
-            and virsh_query(process_argv(proc_root, current))
-        ):
-            raise TransportRefused("unaccounted-transport")
-
-        try:
-            entries = sorted((proc_root / str(current) / "fd").iterdir())
-        except FileNotFoundError:
-            # A descendant that ended since the table was read holds
-            # nothing; a window process that ended is no window.
-            if not (proc_root / str(current)).exists():
-                if current == pid:
-                    raise TransportRefused("window-process-gone") from None
-                continue
-            raise TransportRefused("descriptors-unreadable") from None
-        except OSError as exc:
-            raise TransportRefused("descriptors-unreadable") from exc
-
-        for entry in entries:
-            try:
-                target = os.readlink(entry)
-            except FileNotFoundError:
-                continue
-            except OSError as exc:
-                raise TransportRefused("descriptors-unreadable") from exc
-            if target == device:
-                raise TransportRefused("looking-glass-device-held")
-            if target.startswith("socket:[") and target.endswith("]"):
-                inode = target[len("socket:["):-1]
-                if not inode.isdigit():
-                    raise TransportRefused("socket-unaccounted")
-                held.setdefault(int(inode), []).append(current)
-
-        try:
-            namespace = os.readlink(proc_root / str(current) / "ns" / "net")
-        except OSError:
-            namespace = f"pid:{current}"
-        if namespace not in namespaces:
-            namespaces[namespace] = namespace_sockets(proc_root, current)
-            for inode, rows in namespaces[namespace][0].items():
-                inet.setdefault(inode, []).extend(rows)
-            accounted |= namespaces[namespace][1]
-
-    if not held:
-        return
-
-    unix = context.unix_sockets()
-    displays = {
-        inode
-        for server, entry in unix.items()
-        if entry.name and entry.name.startswith("/") and Path(entry.name).is_relative_to(root)
-        for inode in (server, entry.peer)
-        if inode is not None
+    # Read even the separately mapped subtree before excluding any channels.
+    # A missing descriptor list leaves that boundary unproven.
+    fds = {current: descriptors(proc_root, current, stable=True) for current in tree}
+    executables = {current: proc_executable(proc_root, current) for current in tree}
+    if any(transport_kind(executable) != kinds[current] for current, executable in executables.items()):
+        raise TransportRefused("process-tree-changed")
+    candidates = {
+        current for current, executable in executables.items() if current != pid and (
+            kinds[current] in VIEWER_TRANSPORTS or executable in TERMINAL_EXECUTABLES
+        )
     }
-    every = [row for rows in inet.values() for row in rows]
+    bindings = mapped_surfaces(context) if candidates else {}
+    excluded = bind_separate_windows(context, tree, pid, candidates, bindings, sessions, window_id, fds)
 
-    for inode in sorted(held):
-        if inode in displays:
-            raise TransportRefused("machine-display-connected")
-        if inode not in inet and inode not in accounted and inode not in unix:
-            raise TransportRefused("socket-unaccounted")
-        for row in inet.get(inode, []):
-            address = row.remote[0]
-            if address.is_unspecified:
+    held = {current: held_sockets(entries) for current, entries in fds.items() if current not in excluded}
+    operators = {current: process_argv(proc_root, current) for current in held if kinds[current]}
+    virsh = {current for current, argv in operators.items() if kinds[current] == "virsh"
+             and tree[current].session not in sessions and virsh_query(argv)}
+    status_ssh = {
+        current: status_probe(context, tree, pid, current, argv)
+        for current, argv in operators.items()
+        if kinds[current] == "ssh" and not tree[current].tty
+    }
+    if set(operators) - virsh - {current for current, peer in status_ssh.items() if peer is not None}:
+        raise TransportRefused("unaccounted-transport")
+
+    if any(target == device for current in held for target, _ in fds[current]):
+        raise TransportRefused("looking-glass-device-held")
+
+    connected = set().union(*held.values())
+    if connected:
+        unix = context.unix_sockets()
+        displays = {
+            inode for server, entry in unix.items()
+            if entry.name and entry.name.startswith("/") and Path(entry.name).is_relative_to(root)
+            for inode in (server, entry.peer) if inode is not None
+        }
+        namespaces: dict[str, tuple[dict[int, list[InetSocket]], set[int]]] = {}
+        desktop: dict[tuple[str, int], bool] = {}
+        for current, sockets in held.items():
+            if not sockets:
                 continue
-            if any(address in subnet for subnet in networks if subnet.version == address.version) or (
-                address.version == 6 and address.is_link_local
-            ):
-                raise TransportRefused("machine-network-peer")
-            # A display is a stream: only an established loopback TCP
-            # connection is held to its other end. A connected datagram
-            # socket to a local resolver is no display.
-            if (
-                row.table in ("tcp", "tcp6")
-                and row.state == TCP_ESTABLISHED
-                and any(address in network for network in LOOPBACK_NETWORKS
-                        if network.version == address.version)
-            ):
-                accepted = [
-                    other for other in every
-                    if other.local == row.remote and other.remote == row.local
-                ]
-                if len(accepted) != 1 or accepted[0].owner not in (own, 0):
-                    raise TransportRefused("loopback-peer-unproven")
+            try:
+                namespace = os.readlink(proc_root / str(current) / "ns" / "net")
+            except FileNotFoundError:
+                namespace = f"pid:{current}"  # Do not share cached tables without a namespace ID.
+            if namespace not in namespaces:
+                namespaces[namespace] = namespace_sockets(proc_root, current)
+            inet, kernel = namespaces[namespace]
+            others = [row for rows in inet.values() for row in rows]
+            for inode in sorted(sockets):
+                if inode in displays:
+                    raise TransportRefused("machine-display-connected")
+                if inode in unix:
+                    entry = unix[inode]
+                    peer = unix.get(entry.peer)
+                    if (entry.peer in connected and peer is not None and peer.peer == inode
+                            and current not in virsh and current not in status_ssh):
+                        continue
+                    if entry.peer is None and entry.kind == socket.SOCK_STREAM and entry.state in (7, 10):
+                        continue  # Unconnected stream or listener.
+                    if entry.peer is None or peer is None or peer.peer != inode or not peer.name:
+                        raise TransportRefused("unix-peer-unproven")
+                    if peer.uid == SYSTEM_OWNER and (peer.name in SYSTEM_SOCKETS or
+                                                    (current in virsh and peer.name in LIBVIRT_SOCKETS)):
+                        continue
+                    key = (peer.name, entry.peer)
+                    if key not in desktop:
+                        desktop[key] = desktop_peer(context, table, *key)
+                    if current in virsh or not (
+                        desktop[key] or operation_peer(context, table, tree, current, *key)
+                    ):
+                        raise TransportRefused("unix-peer-unproven")
+                elif inode in inet:
+                    if len(inet[inode]) != 1 or current in virsh:
+                        raise TransportRefused("network-peer-unproven")
+                    row = inet[inode][0]
+                    if current in status_ssh:
+                        if (row.remote != status_ssh[current] or row.table != "tcp"
+                                or sum(other in inet for other in sockets) != 1):
+                            raise TransportRefused("network-peer-unproven")
+                        if row.state == TCP_ESTABLISHED:
+                            ssh_destination(context, current)
+                    else:
+                        check_network_peer(row, networks, others)
+                elif inode not in kernel:
+                    raise TransportRefused("socket-unaccounted")
+
+    if candidates:
+        current_bindings = mapped_surfaces(context)
+        if any(current_bindings.get(candidate) != bindings.get(candidate) for candidate in candidates):
+            raise TransportRefused("surface-binding-unproven")
+        bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
+    verify_process_tree(proc_root, pid, tree, sessions, fds)
+    if (any(proc_executable(proc_root, current) != executable for current, executable in executables.items())
+            or any(process_argv(proc_root, current) != argv for current, argv in operators.items())
+            or read_process(proc_root, pid) != tree[pid]):
+        raise TransportRefused("process-tree-changed")
+
+
+def check_network_peer(row: InetSocket, networks: list[Any], others: list[InetSocket]) -> None:
+    address = row.remote[0]
+    if address.is_unspecified:
+        if row.table in ("tcp", "tcp6") and row.state in ("07", "0A"):
+            return
+        raise TransportRefused("network-peer-unproven")
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if any(address in subnet for subnet in networks) or (address.version == 6 and address.is_link_local):
+        raise TransportRefused("machine-network-peer")
+    if (address.is_loopback or row.local[0] == row.remote[0]
+            or any(other.table == row.table and other.local == row.remote and other.remote == row.local
+                   for other in others)):
+        if not local_dns(row, others):
+            raise TransportRefused("loopback-peer-unproven")
+    elif row.table not in ("tcp", "tcp6"):
+        raise TransportRefused("network-peer-unproven")
+
+
+def verify_process_tree(
+    proc_root: Path,
+    pid: int,
+    original: dict[int, ProcessState],
+    sessions: list[int],
+    fds: dict[int, list[tuple[str, str]]],
+) -> None:
+    current = process_table(proc_root)
+    if pid not in current:
+        raise TransportRefused("window-process-gone")
+    if (process_tree(current, pid) != original
+            or any(row.session in sessions and member not in original for member, row in current.items())
+            or any(descriptors(proc_root, member, stable=True) != entries for member, entries in fds.items())):
+        raise TransportRefused("process-tree-changed")
 
 
 def detect_transport(
@@ -1909,6 +2259,7 @@ def detect_transport(
     proc_root: Path,
     pid: int,
     runtime_dir: Path,
+    window_id: str = "",
 ) -> list[Destination]:
     """Every Machine the window of `pid` provably reaches.
 
@@ -1938,14 +2289,8 @@ def detect_transport(
 
     # Every process of the window's tree must be inspectable, the window
     # process first: one the host cannot read could be any transport.
-    kinds: dict[int, str | None] = {}
-    pending = [pid]
-    while pending:
-        current = pending.pop()
-        if current in kinds:
-            raise TransportRefused("process-table-unreadable")
-        kinds[current] = inspect_process(proc_root, current)
-        pending.extend(children.get(current, []))
+    tree = process_tree(table, pid)
+    kinds = {current: inspect_process(proc_root, current) for current in tree}
 
     # A viewer speaks for its own surfaces only, and they all show the one
     # display it is attached to.
@@ -2008,7 +2353,12 @@ def detect_transport(
     if not transports:
         # Nothing here names a Machine. That is not yet evidence that the
         # window is the host's own: the rest of its processes must prove it.
-        prove_no_reach(context, table, children, pid, kinds, sessions)
+        try:
+            prove_no_reach(context, table, tree, pid, kinds, sessions, window_id)
+        except (ProvenanceError, OSError):
+            if not (proc_root / str(pid)).exists():
+                raise TransportRefused("window-process-gone") from None
+            raise
         return []
 
     # Only a reviewed terminal binds a session to its window, and only
@@ -2168,6 +2518,7 @@ def resolve(
                 repo=repo,
                 proc_root=proc_root,
                 pid=pid,
+                window_id=surface["window_id"],
                 runtime_dir=(
                     runtime_dir
                     if runtime_dir is not None

@@ -12,6 +12,10 @@ proof.
   a CI release download was answered with status 618, which
   `curl --retry` does not count as transient, and the toolchain step stopped;
   the downloads now retry any failed answer and stay pinned by SHA-256.
+- [`unproven-host-window-channels.md`](unproven-host-window-channels.md):
+  an unverified local relay or a pending resolution could leave a
+  fullscreen terminal labelled Host; the resolver verifies its channels
+  and the shell expires Host before refreshing it.
 - [`unattached-transport-colour.md`](unattached-transport-colour.md):
   a viewer still waiting for its Machine, a background SSH query and a
   Looking Glass client took a Machine's colour from arguments or a listener;

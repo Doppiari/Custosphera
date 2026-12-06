@@ -250,6 +250,15 @@ def unregistered_window(provenance: Any) -> str | None:
     return surface_class
 
 
+def host_window_answer(provenance: Any) -> bool:
+    return (
+        isinstance(provenance, dict)
+        and provenance.get("surface_class") == "host-native"
+        and provenance.get("resolved") is True
+        and provenance.get("reason") == "host-process-no-vm-access"
+    )
+
+
 def refresh_period(surface: Any, provenance: Any) -> float | None:
     """How often an unchanged focused surface is re-resolved; None for never.
 
@@ -270,11 +279,7 @@ def refresh_period(surface: Any, provenance: Any) -> float | None:
     if surface_class == "detected-guest" and provenance.get("resolved") is True:
         return REFRESH_DETECTED_SECONDS
 
-    if (
-        surface_class == "host-native"
-        and provenance.get("resolved") is True
-        and provenance.get("reason") == "host-process-no-vm-access"
-    ):
+    if host_window_answer(provenance):
         return REFRESH_DETECTED_SECONDS
 
     if (surface_class, provenance.get("reason")) in (
@@ -678,6 +683,7 @@ class Actuator:
         self.focus_generation = 0
         self.decision_revision = 0
         self.focus_pending = False
+        self.host_expired = False
         self.refresh_inputs = self.read_settings
         self.surface: dict[str, Any] | None = None
         self.provenance: Any = None
@@ -759,6 +765,7 @@ class Actuator:
     def on_focus(self, raw: str) -> None:
         self.focus_generation += 1
         self.invalidate_intent()
+        self.host_expired = self.host_expired or host_window_answer(self.provenance)
         self.provenance = None
         try:
             surface = json.loads(raw)
@@ -783,6 +790,19 @@ class Actuator:
     def apply(self) -> None:
         self.refresh_inputs()
         token = self.correlation()
+        refresh_due = self.refresh_wait() == 0.0
+        if self.host_expired or (refresh_due and host_window_answer(self.provenance)):
+            # Apply the unverified presentation before waiting on a new proof.
+            self.host_expired = True
+            self.provenance = {"resolved": False, "trust": None, "guest_metadata_authoritative": False,
+                               "surface_class": "unverified-window", "reason": "unregistered-window"}
+            self.invalidate_intent()
+            token = self.correlation()
+            self.present(token)
+            if not self.current(token):
+                return
+            self.host_expired = False
+
         if self.focus_pending:
             surface = dict(self.surface)
             self.ensure_current_resolver()
@@ -792,7 +812,7 @@ class Actuator:
                 return
             self.provenance = answer
             self.focus_pending = False
-        elif self.refresh_wait() == 0.0:
+        elif refresh_due:
             # Same window, same focus: only a changed answer is a new decision.
             surface = dict(self.surface or {})
             self.ensure_current_resolver()
@@ -804,6 +824,9 @@ class Actuator:
                 self.provenance = answer
                 self.invalidate_intent()
                 token = self.correlation()
+        self.present(token)
+
+    def present(self, token: tuple[int, str, int]) -> None:
         decided = plan(
             surface=self.surface,
             provenance=self.provenance,

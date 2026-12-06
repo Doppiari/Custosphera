@@ -253,9 +253,9 @@ readouts fit.
   [Focused-surface provenance](#focused-surface-provenance) and
   [Bar core](#bar-core)). A verified viewer shows its Machine sphere and
   **Focus: dev-01 · Dev**, for example. The grey host sphere and
-  **Focus: Host** appear only while nothing has focus (the host's own
-  desktop). Every window nobody registered, a plain terminal included, and a
-  surface that looks managed but has no valid host registration read
+  **Focus: Host** appear for the empty desktop and for a Wayland window
+  whose processes the host can read and account for. An unverified window
+  or a managed-looking surface without a valid binding reads
   **Focus: unrecognised** with a hollow core and sphere and a second line
   reading `unresolved`. Pending re-validation and stale-source answers read
   **Focus: unrecognised** without that marker. The accessible description
@@ -1254,29 +1254,20 @@ surface without the flag as X11. An X11 client declares its own PID
 for an X11 surface and answers as an unverified window, with
 `transport_refusal: x11-pid-unverifiable`.
 
-Because a session can end while its window keeps focus, the shell re-asks
-about the unchanged focused surface (`provenanceRefresh`: every 2 s while
-it reaches a Machine or is a host window, every 3 s while the resolver
-could not see through it), keeping the shown answer until the fresh one;
-`focus_accent.py` re-resolves on the same periods. Registered surfaces and
-the empty desktop are not polled. `tests/fixtures/surface_exit_latency.py`
-measures the delay end to end: the SSH child is removed right after the
-detected answer, focus stays unchanged, and the shell's own refresh timer
-asks the resolver's `stream` command. Until 2026-12-06 the Foot then read
-Unknown: the bar dropped the identity after 1.98 s and the accent service
-issued its clear after 2.00 s. It now reads Host again: the bar showed Host
-after 2.03 s and the accent service set the Host colour after 2.03 s
-(target 3 s, development host, 2026-12-06); a resolution itself takes about
-14 ms. Within that bound, `exit` from one session followed at once by
-`ssh` to another Machine in the same Foot can show the earlier colour,
-which may be the more trusted one, and an `ssh` started in a host window
-can still read Host. This is software-verified
-(`tests/surface_provenance_contract.py`,
-the `provenance` scenario of `tests/host_quickshell_runtime_contract.py`
-with that fixture,
-`tests/focus_provenance_accent_contract.py`,
-`tests/surface_provenance_live_binding_contract.py`); the Nitro check is a
-plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
+A session can start or end while its window keeps focus. The shell and
+accent service refresh a detected guest or a Host window after 2 s and an
+unverified window after 3 s. A Host verdict expires before the refresh
+request goes out. During the refresh the bar drops Host, the fullscreen
+warning ring returns and the focus accent clears. A new focus observation
+also drops the previous answer. Registered surfaces and the empty desktop
+keep their existing event-driven presentation.
+
+`tests/fixtures/surface_exit_latency.py` exercises both directions without
+a focus change. The detected SSH exits and the terminal recovers Host.
+A fresh SSH session then starts in that fullscreen terminal. The
+fixture holds back the resolver answer for 500 ms and checks that the
+bar, warning ring and accent expire Host at the refresh before the
+detected colour appears.
 
 ### Host windows read Host — pending Nitro
 
@@ -1287,58 +1278,23 @@ the reviewed-operation terminal asking for the become password, a plain
 Foot and Firefox all read `Focus: unrecognised`, so the bar said Unknown
 while the operator typed a password into the product's own terminal.
 
-The resolver now answers `surface_class: host-native`, reason
-`host-process-no-vm-access`, with the PID, for a Wayland surface nobody
-registered when detection found no transport in the window's terminal
-sessions and `prove_no_reach()` read every process of the window and
-cleared it. A viewer or a reviewed terminal (Foot) below the window
-process maps a window of its own, resolved for itself; it and what runs
-below it are skipped, except a process that is a member of one of this
-window's terminal sessions, which may draw on its terminal. Every other
-process must be inspectable and must hold none of these:
+The resolver answers `surface_class: host-native`, reason
+`host-process-no-vm-access`, for a Wayland PID only after a stable process
+and descriptor scan accounts for the window's channels. Unknown covers
+disappearing or replaced processes, unverified local socket peers,
+unconnected datagrams, unsupported sockets and an incomplete network
+policy. The resolver can assign a readable descendant to a separate
+window when the compositor proves its distinct Wayland surface and the
+process is outside the focused window's terminal.
 
-- a recognised transport, multiplexer or relay the detector did not
-  attribute (`unaccounted-transport`); a `virsh` outside the window's
-  terminal sessions whose command line names one command, not `console`,
-  after only `-c`/`--connect`, `-r` and `-q` is a query through the
-  libvirt daemon and is allowed: that is how the status bridge watches
-  libvirt and asks a guest's agent;
-- a socket that is in no table the resolver reads (the per-process
-  `/proc/PID/net` tables of every network namespace met, or the kernel's
-  Unix socket table): a vsock or Bluetooth socket, for example
-  (`socket-unaccounted`);
-- a socket whose peer lies in a subnet of `group_vars/all/networks.yml`,
-  or an IPv6 link-local peer no bridge can be told from
-  (`machine-network-peer`);
-- a Unix connection to a socket bound under the Looking Glass SPICE root
-  (`machine-display-connected`), or an established loopback TCP connection
-  accepted by a user other than the operator and root, a QEMU display or a service
-  nobody vouches for (`loopback-peer-unproven`);
-- the Looking Glass device (`looking-glass-device-held`).
-
-A descendant that ends while the window is read is skipped; a window
-process that ends reads `window-process-gone`. A managed-looking app id
-without its registration stays `managed-surface-not-registered`, an X11
-surface `x11-pid-unverifiable`, a window without a PID
-`window-without-pid`. The Machines panel therefore reads Host while its
-status bridge watches libvirt and queries a guest, and beside the console,
-Looking Glass client and SSH terminal it opened, each of which reads its
-own Machine's network. `ShellState` presents the answer as `Focus: Host`,
-polls it every 2 s, and draws no fullscreen ring around it;
-`focus_accent.py` gives it the HOST accent and keyboard colour and polls it
-on the same period. Unconnected datagram sockets name no peer, so a `ping`
-to a Machine is not seen, and a session that runs outside the window's
-processes and reaches it through a Unix socket is not seen either: the
-operation terminal's `privatestack-operation attach` shows an operation
-that runs in its own unit, so it reads Host as the operator rule asks,
-while the relays detection knows stay refused.
-
-Software-verified by `check_host_windows` in
-`tests/surface_provenance_contract.py`, the `provenance` and
-`fullscreen-frame` scenarios of `tests/host_quickshell_runtime_contract.py`,
-`tests/bar_core_focus_contract.py` (the terminal state reads
-`Focus: Host`), `tests/trust_presentation_coordinator_contract.py` and
-`tests/focus_provenance_accent_contract.py`. It has not been seen on Nitro.
+The Machines panel's status queries use reviewed system-libvirt commands
+and the fixed, noninteractive Looking Glass health probe. The
+reviewed-operation terminal binds its attach socket to the running
+operation record and its runner's user unit. A plain terminal or browser
+can also read Host when its tree and peers pass the same proof.
+`Focus: Host` uses the grey accent and no fullscreen ring. The
+resolver and presentation contracts exercise these cases with fixtures.
+Nitro acceptance is pending.
 
 ## Launcher
 

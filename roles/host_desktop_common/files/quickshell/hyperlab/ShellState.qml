@@ -704,15 +704,10 @@ Scope {
     property string provenanceAnswerClass: ""
     property string provenanceAnswerReason: ""
 
-    // A window's answer can change while it keeps focus: an SSH session
-    // ends, or one starts in a plain terminal. The shell re-asks about the
-    // unchanged surface on a bounded period, keeping the shown answer until
-    // the fresh one arrives. A window that reaches a Machine, and a host
-    // window, are re-asked every 2 s, so a session that ends or starts
-    // changes the identity within one period and one resolver round trip;
-    // a window the resolver could not see through every 3 s. The empty
-    // desktop, a registered managed surface and an answer that is not in
-    // yet are never polled.
+    // A session can start or end without a focus event. A detected guest
+    // and a host window are re-asked after 2 s. A host window's verdict
+    // expires before the request is sent. An unverified window is
+    // re-asked after 3 s. Other answers do not need a refresh.
     readonly property int provenanceRefreshDetectedMs: 2000
     readonly property int provenanceRefreshUnverifiedMs: 3000
 
@@ -936,9 +931,8 @@ Scope {
         });
     }
 
-    // Re-ask about the focused surface the current answer belongs to. The
-    // shown answer stays until the fresh one replaces it; a new focus
-    // snapshot, a stopped resolver or a timeout still drop it at once.
+    // Expire Host before starting a new proof. A guest or Unknown answer
+    // can remain visible during a refresh of the same surface.
     // Returns true when a request was sent.
     function refreshProvenance() {
         const surface = state.focusPayload;
@@ -946,6 +940,11 @@ Scope {
         if (state.provenancePending || state.provenanceRefreshMs === 0
             || state.provenanceSurfaceKeyFor(surface) !== state.provenanceSurfaceKey)
             return false;
+
+        if (state.provenanceAnswerClass === "host-native") {
+            state.requestProvenance();
+            return true;
+        }
 
         state.provenanceRequest += 1;
         state.provenancePending = true;

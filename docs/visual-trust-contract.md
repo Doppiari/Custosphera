@@ -135,25 +135,25 @@ them, in the order clean, dev, services, dirty, lab. Anything unproven (an
 unmatched or ambiguous destination, a proxy, a multiplexer client, a relay
 such as `mosh-client` or `systemd-run`, a session member outside the
 window's process tree, a process the host cannot inspect, a terminal server
-drawing several windows) stays an unverified window, never `HOST`. Finding
-no transport is not proof of `HOST` by itself: the recognised programs are
-a list. A window is `HOST` only when, besides that, none of its processes
-holds a transport the detector did not attribute (a `virsh` query through
-the libvirt daemon is allowed, `virsh console` is not), a socket whose peer
-lies in a reviewed network, a connection to a display under the Looking
-Glass SPICE root or to another user's loopback service, the Looking Glass
-device, or a socket of a family the resolver does not read. A viewer or a
-terminal the window started maps a window of its own and is resolved for
-itself, unless it runs on this window's terminal. An unreadable process,
-one that is gone, a window without a PID and anything unproven read
-`Focus: unrecognised`. An XWayland window's PID is declared by the X11
-client itself, so neither a registration, nor a detected transport, nor
-the host proof names an X11 surface: it reads `Focus: unrecognised`. The
-answer is refreshed every 2 s while the window keeps focus, so the colour
-changes within about 2 s of a session ending (measured 2.03 s in the bar
-and for the accent, from dev back to `HOST`). Within that bound a new
-session in the same Foot can still show the previous, possibly more
-trusted, colour, `HOST` included.
+drawing several windows) stays an unverified window. A positive Host proof
+reads a stable process tree, checks its open descriptors against the
+complete reviewed network policy, and accounts for
+its transports and local socket peers. Unproven Unix and TCP relays and
+datagram sockets with no verifiable destination keep the window Unknown.
+The local DNS exchange, the reviewed operation attachment and the
+Machines shell's fixed status queries each have their own binding. A
+descendant viewer or terminal can own its own channels when the
+compositor confirms its separate Wayland surface and it cannot draw on
+this window's terminal. An unreadable or gone process, a window without a
+PID, and an XWayland surface with a client-declared PID read
+`Focus: unrecognised`.
+
+A Host verdict expires when a new focus observation arrives or at the 2 s
+refresh. While the resolver is pending, the bar drops Host, the fullscreen
+warning ring is visible and the focus accent returns to the operator's
+presentation. The offscreen fixture exercises this with a new SSH session
+and a delayed answer. When a detected SSH session ends, the resolver can
+establish Host again with the next complete scan.
 
 The canonical visual identities remain:
 

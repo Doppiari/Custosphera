@@ -1,10 +1,11 @@
 """Offscreen refresh measurement. All process, compositor and actuator I/O is fixture-backed.
 
-A plain foot runs ssh to the dev Machine; the session ends while the window
-keeps focus. Measured: how long the bar and the accent service take to drop
-dev and show the foot as the host's own window again.
+An already fullscreen Foot drops dev when SSH exits, then starts a new
+session without a focus event. The replacement answer is held back while
+the bar, ring and accent expire the old Host proof.
 """
 
+import json
 import os
 import re
 import shutil
@@ -31,7 +32,7 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
     source = source.replace(
         "Qt.exit(window.firstFailure < 0 ? 0 : 40 + window.firstFailure);",
         """
-        sharedState.applyFocusPayload(JSON.stringify({pid: 7, window_id: "0x7", app_id: "foot", xwayland: false}));
+        sharedState.applyFocusPayload(JSON.stringify({pid: 7, window_id: "0x7", app_id: "foot", xwayland: false, fullscreen: true}));
     """,
     )
     source = source.replace(
@@ -43,19 +44,48 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
         req.send(data);
         return req.responseText;
     }
+    property int phase: 0
+    function expired() {
+        const badge = window.find(rail, "provenance-badge");
+        return badge && !badge.resolved && badge.identity === ""
+            && sharedState.focusedMachine.kind === "unknown"
+            && sharedState.fullscreenFrame.visible && !sharedState.fullscreenFrame.resolved;
+    }
     Connections {
         target: sharedState
         function onProvenanceRequestLineChanged() {
             const line = sharedState.provenanceRequestLine;
             if (!line || JSON.parse(line).surface.pid !== 7) return;
-            const reply = window.rpc("/request", line);
-            sharedState.applyProvenancePayload(reply);
+            if (window.phase === 2) {
+                if (!window.expired()) { Qt.exit(3); return; }
+                window.rpc("/expired", "");
+                const req = new XMLHttpRequest();
+                req.onreadystatechange = function() {
+                    if (req.readyState !== XMLHttpRequest.DONE) return;
+                    if (req.status !== 200 || !window.expired()) { Qt.exit(4); return; }
+                    sharedState.applyProvenancePayload(req.responseText);
+                    if (sharedState.focusedMachine.identity !== "dev"
+                        || !sharedState.fullscreenFrame.resolved) { Qt.exit(5); return; }
+                    window.rpc("/replaced", "");
+                    Qt.quit();
+                };
+                req.open("POST", "http://127.0.0.1:PORT/request", true);
+                req.send(line);
+                return;
+            }
+            sharedState.applyProvenancePayload(window.rpc("/request", line));
             const badge = window.find(rail, "provenance-badge");
-            if (badge && badge.identity === "dev") window.rpc("/exit", "");
-            else if (badge && badge.kind === "host" && badge.resolved) {window.rpc("/cleared", ""); Qt.quit();}
+            if (window.phase === 0 && badge && badge.identity === "dev") {
+                window.phase = 1;
+                window.rpc("/exit", "");
+            } else if (window.phase === 1 && badge && badge.kind === "host" && badge.resolved) {
+                if (sharedState.fullscreenFrame.visible) { Qt.exit(6); return; }
+                window.phase = 2;
+                window.rpc("/start", "");
+            }
         }
     }
-    Timer { running: true; interval: 5000; onTriggered: Qt.exit(2) }
+    Timer { running: true; interval: 7000; onTriggered: Qt.exit(2) }
 """,
     )
     staged = directory / "ShellState.qml"
@@ -92,11 +122,19 @@ sys.exit(r.main())
                 server.stdin.write(body + "\n")
                 server.stdin.flush()
                 reply = server.stdout.readline().encode()
+                if "start" in times:
+                    assert json.loads(reply)["provenance"]["trust"] == "dev"
+                    time.sleep(0.5)
             elif self.path == "/exit":
                 tree.remove(9)
                 times["exit"] = time.monotonic()
-            elif self.path == "/cleared":
-                times["clear"] = time.monotonic()
+            elif self.path == "/start":
+                times["start"] = time.monotonic()
+                tree.ssh(9, 8, 8, "sid")
+            elif self.path == "/expired":
+                times["expired"] = time.monotonic()
+            elif self.path == "/replaced":
+                times["replaced"] = time.monotonic()
             self.send_response(200)
             self.send_header("Content-Length", str(len(reply)))
             self.end_headers()
@@ -145,9 +183,11 @@ sys.exit(r.main())
                         thread.join()
             finally:
                 server.stdin.close()
-            delta = times["clear"] - times["exit"]
-            assert 0 < delta < 3
-            print(f"bar {delta:.3f} s")
+            recovered = times["start"] - times["exit"]
+            expired = times["expired"] - times["start"]
+            assert 0 < recovered < 3 and 0 < expired < 2.25
+            assert times["replaced"] - times["expired"] >= 0.5
+            print(f"bar Host recovery {recovered:.3f} s, expiration {expired:.3f} s")
     finally:
         shutil.rmtree(directory)
 
@@ -157,7 +197,7 @@ def measure_accent(tree: provenance.ProcTree) -> None:
     config = tree.temp / "config/hyperlab"
     config.mkdir(parents=True)
     (config / "theme").write_text("trust-model")
-    (config / "rgb-mode").write_text("off")
+    (config / "rgb-mode").write_text("focus-trust")
     palette = tree.temp / "palette"
     palette.mkdir()
     (palette / "trust-model").symlink_to(ROOT / "themes/trust-model/rendered")
@@ -192,14 +232,34 @@ def measure_accent(tree: provenance.ProcTree) -> None:
                 tree.remove(9)
                 times["exit"] = time.monotonic()
                 times["colour"] = argv[3]
-            elif argv[3] != times["colour"] and "clear" not in times:
-                # The foot is the host's own again: the Host colour replaces dev.
-                times["clear"] = time.monotonic()
+            elif argv[3] != times["colour"] and "start" not in times:
+                times["start"] = time.monotonic()
+                tree.ssh(9, 8, 8, "sid")
+            elif "expired" in times and argv[3] == times["colour"]:
+                times["replaced"] = time.monotonic()
                 signal.setitimer(signal.ITIMER_REAL, 0.02)
-        if argv[1] == "focus-accent-clear" and "exit" in times and "clear" not in times:
-            times["clear"] = time.monotonic()
-            signal.setitimer(signal.ITIMER_REAL, 0.02)
+        if argv[1] == "focus-accent-clear" and "start" in times and "expired" not in times:
+            times["expired"] = time.monotonic()
         return subprocess.CompletedProcess(argv, 0, "")
+
+    baseline = ["123456", "234567", "345678", "456789"]
+    live_rgb = [*baseline, "42"]
+
+    def nitro(argv):
+        if argv == ["status"]:
+            return {"ok": True, "status": {"capabilities": {"per_zone": True},
+                                          "runtime": {"per_zone": ",".join(live_rgb)}}}
+        live_rgb[:] = [*argv[2:6], argv[1]]
+        return {"ok": True}
+
+    def resolve(_resolver, _repo, surface, _registry):
+        answer = tree.resolve(surface["pid"])
+        if "start" in times:
+            assert "expired" in times, "Host accent survived into the pending refresh"
+            assert answer["trust"] == "dev"
+            assert live_rgb[:4] == baseline, "Host RGB survived into the pending refresh"
+            time.sleep(0.5)
+        return answer
 
     def stop(*args):
         raise KeyboardInterrupt()
@@ -219,19 +279,18 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             ),
             patch.object(module, "spawn", Pipe),
             patch.object(module, "run_command", command),
-            patch.object(
-                module,
-                "resolve_focus",
-                lambda r, repo, surface, registry: tree.resolve(surface["pid"]),
-            ),
+            patch.object(module, "nitro", nitro),
+            patch.object(module, "resolve_focus", resolve),
         ):
             module.run(ROOT)
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, saved)
-    delta = times["clear"] - times["exit"]
-    assert 0 < delta < 3
-    print(f"accent {delta:.3f} s")
+    recovered = times["start"] - times["exit"]
+    expired = times["expired"] - times["start"]
+    assert 0 < recovered < 3 and 0 < expired < 2.25
+    assert times["replaced"] - times["expired"] >= 0.5
+    print(f"accent Host recovery {recovered:.3f} s, expiration {expired:.3f} s")
 
 
 def main(runner: str) -> None:
@@ -240,7 +299,6 @@ def main(runner: str) -> None:
         tree.terminal(7, 8)
         tree.ssh(9, 8, 8, "sid")
         measure_bar(tree, runner)
-        tree.ssh(9, 8, 8, "sid")
         measure_accent(tree)
 
 

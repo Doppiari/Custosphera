@@ -3126,8 +3126,9 @@ PROVENANCE = """
             check(sharedState.refreshProvenance() === true
                   && JSON.parse(sharedState.provenanceRequestLine).surface.pid === 920,
                   "the host window was not re-asked");
-            check(sharedState.focusedMachine.kind === "host",
-                  "a refresh dropped Host before the fresh answer");
+            check(sharedState.focusedMachine.kind === "unknown"
+                  && !badge.resolved && badge.identity === "",
+                  "an outstanding refresh kept showing Host");
             answer(forgedFrom(real.dev, v => {
                 v.pid = 920; v.surface_class = "detected-guest";
                 v.reason = "detected-transport-resolved"; v.surface_kind = "ssh";

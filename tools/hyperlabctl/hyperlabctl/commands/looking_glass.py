@@ -25,6 +25,7 @@ can then be told apart afterwards
 
 import json
 import re
+import shlex
 import subprocess
 from datetime import datetime, timezone
 
@@ -64,6 +65,12 @@ else
     echo "log=absent"
 fi
 """ % {"log": LOG, "pattern": SENDER_PATTERN, "lines": LOG_LINES}
+
+# Put the fixed read-only command on argv. The host can verify this
+# observation without reading an SSH client's stdin or inspecting the guest.
+HEALTH_SSH_OPTIONS = ["-F", "/dev/null", "-T", "-a", "-x", "-n", "-o", "ClearAllForwardings=yes"]
+HEALTH_REMOTE_COMMAND = "bash -c " + shlex.quote(PROBE)
+
 
 STOP = r"""set -u
 uid="$(id -u)"
@@ -250,7 +257,15 @@ def _remote(ctx, domain, script, timeout, run=subprocess.run, *, ssh_argv=None):
 def health(ctx, domain, run=subprocess.run, *, ssh_argv=None):
     _require_linux_stream(ctx, domain)
     agent = agent_answers(domain, run)
-    result = _remote(ctx, domain, PROBE, 15, run, ssh_argv=ssh_argv)
+    if ssh_argv is None:
+        ssh_argv = _ssh_argv(ctx, domain)
+    probe_argv = [ssh_argv[0], *HEALTH_SSH_OPTIONS, *ssh_argv[1:]]
+    _wait_for_ssh_ready(probe_argv, domain)
+    try:
+        result = run([*probe_argv, HEALTH_REMOTE_COMMAND], stdin=subprocess.DEVNULL,
+                     text=True, capture_output=True, timeout=15, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise Unavailable("%s did not answer in time" % domain) from exc
     if result.returncode != 0:
         raise Unavailable("%s did not report its sender: %s"
                           % (domain, (result.stderr.strip() or "exit %d" % result.returncode)[-300:]))

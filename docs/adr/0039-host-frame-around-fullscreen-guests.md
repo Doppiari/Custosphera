@@ -264,81 +264,74 @@ and `resolve()` answers `surface_class: host-native`, reason
 registered that detection returned `[]` for. A managed-looking app id
 without its registration stays `managed-surface-not-registered`.
 
-The proof walks the window process and every process below it. A viewer
-(`virt-viewer`, `remote-viewer`, the Looking Glass client) or a reviewed
-terminal (Foot) below the window process maps a window of its own, which
-is resolved for itself: it and what runs below it are skipped, except a
-process that is a member of one of this window's terminal sessions and so
-may draw on its terminal. Every other process must be inspectable (as
-detection already requires) and must hold none of these:
+The proof snapshots the window's process tree, terminal sessions and open
+descriptors. It checks them again before returning Host, including the
+focused process's start time. A replaced PID, a new descendant, a changed
+descriptor list or a process that disappears during the scan leaves the
+result Unknown. The next complete scan can establish Host again.
 
-- a transport, multiplexer or relay from the detector's table that the
-  detector did not attribute (`unaccounted-transport`). A `virsh` outside
-  the window's terminal sessions is allowed when its command line names one
-  command that is not `console`, after only `-c`/`--connect`, `-r` and `-q`:
-  it reaches the libvirt daemon, not a Machine, and is how the status
-  bridge watches libvirt and asks a guest's agent
-  (`virsh -c qemu:///system qemu-agent-command`). No command (virsh then
-  reads commands from its input), a command string such as `list; console
-  x` and any other option before the command are refused;
-- a socket the resolver cannot place: every socket inode must appear in the
-  `/proc/PID/net` tables (`tcp`, `tcp6`, `udp`, `udp6`, `udplite`,
-  `udplite6`, `raw`, `raw6`, `icmp`, `icmp6`, `unix`, `netlink`, `packet`)
-  of a network namespace the scan met, or in the kernel's Unix socket table;
-  a vsock, Bluetooth or `AF_ALG` socket is in none of them
-  (`socket-unaccounted`);
-- an Internet socket whose peer lies in a subnet of
-  `group_vars/all/networks.yml`, or an IPv6 link-local peer, which no
-  bridge can be told from (`machine-network-peer`);
-- a Unix connection to a socket bound under the Looking Glass SPICE root,
-  found from the server side, so a client in another network namespace is
-  seen too (`machine-display-connected`);
-- an established loopback TCP connection whose other end is not exactly
-  one socket of the operator or root (a connected UDP socket to the local
-  resolver is no display): a non-VFIO Machine's SPICE display listens on
-  loopback as the QEMU user, and the libvirt PID records that would tell a
-  display from another user's service are not readable on today's layout
-  (`loopback-peer-unproven`);
-- the Looking Glass device (`looking-glass-device-held`).
+Even a descendant with a viewer or Foot executable must be readable. The
+resolver can assign its channels to a separate window only when the
+compositor reports exactly one distinct Wayland surface for its PID.
+Hyprland's clients reply and Sway's tree reply are read over their local
+IPC sockets, with the socket peer bound to the corresponding compositor
+executable and operator UID. A process using the focused window's
+terminal stays in the proof. A missing, ambiguous or changed binding
+leaves the parent Unknown.
 
-A descendant that ends while the window is read holds nothing and is
-skipped; a window process that ends reads `window-process-gone`. Unknown
-stays for what the host cannot read: no PID, a process that is gone or
-unreadable, an X11 surface, and every refusal above and of detection.
-Unconnected datagram sockets name no peer: a `ping` or an unconnected UDP
-send to a Machine is not seen. The proof reads the window's own processes:
-a session that runs outside them and reaches the window only through a
-Unix socket one of them connected to is not seen either. The
-reviewed-operation terminal is such a window, as the operator rule wants:
-its `privatestack-operation attach` shows an operation that runs, with
-Ansible and any `sudo` it starts, in its own `hyperlab-operation-*` unit;
-a `dtach` or `socat` client would be another. The relays detection knows
-(`systemd-run`, `podman`, `mosh-client`, the multiplexers) are refused. An SSH status query, a relay or `virsh
-console` started by the Machines panel make the panel Unknown while they
-run; the shell's own status bridge uses neither.
+Every relevant channel must be accounted for. The explicit checks include:
+
+- An address in any of the five reviewed domain subnets, or an IPv6
+  link-local address that cannot be assigned to a bridge, is refused.
+  Missing or duplicate network policy leaves no basis for accepting a
+  peer outside those subnets. The resolver reads policy below the
+  canonical configured checkout and still refuses redirected policy files.
+- An unconnected datagram socket can send to a Machine without naming a
+  remote address. It is refused, as are unresolved or unrecognised
+  sockets. A connected UDP DNS exchange is allowed only with the
+  reviewed loopback resolver's actual bound socket. Arbitrary loopback
+  peers are refused, including services belonging to the operator or root.
+- Unix socket membership alone establishes no peer. A connected channel
+  must stay within the inspected tree or reach a reviewed endpoint. The
+  scan checks the kernel's reciprocal peer inodes and recognises the
+  compositor and other desktop services by the process holding the peer.
+  It also checks the UID of fixed system endpoints. A Looking Glass SPICE
+  connection or open shared-memory device is refused.
+- The reviewed operation terminal's attach client is bound to the
+  private runtime endpoint and running operation record. The process
+  holding the peer runs the matching operation in its own user unit.
+  This accounts for the product's password prompt and transcript.
+- The Machines shell's local libvirt queries are limited to exact
+  status operations. The URI, command and arguments must match, including
+  the guest agent's fixed `guest-ping` request. An open libvirt socket
+  must lead to the system daemon's reviewed endpoint. The Looking Glass
+  status bridge also runs SSH. Only the matching bridge and health
+  process can clear the reviewed noninteractive readiness and health
+  commands with no forwarding or client configuration. The health script
+  is sent as a fixed argument so its digest can be checked. The SSH
+  connection must match the Machine's reviewed inventory, and an
+  established connection must match the current bridge neighbour.
 
 `ShellState.validProvenance()` accepts `host-native` with this reason only
-for the PID it asked about and a Wayland snapshot, and with
-`no-focused-client` only for the empty snapshot. The shell and
-`focus_accent.py` re-ask about a host window every 2 s, like a window that
-reaches a Machine, so an `ssh` started in it takes its Machine's network
-within one period; until then it can still read Host.
-`ShellState.fullscreenFrame` draws no ring around a resolved host window;
-every other fullscreen window keeps the ring, in the guest's colour or the
-warning colour. The `focus-trust` keyboard takes the HOST colour, and the
-trust presentation coordinator plans the HOST presentation. The empty
-desktop is unchanged.
+for the requested Wayland PID. The empty desktop keeps its separate
+reason. The shell and `focus_accent.py` expire a Host window at the 2 s
+refresh or on a new focus observation. While a new proof is pending,
+the bar shows no Host identity, the fullscreen warning ring returns and
+the actuator clears the Host accent and restores the operator's colours
+in `focus-trust` mode. A guest colour can replace that presentation
+when the new result arrives. This is a bounded observation of local
+process and socket state. It does not authenticate content received over
+a public service or defend against arbitrary code running as the host
+operator.
 
 Acceptance group 12 now asks for no ring around a fullscreen plain
 terminal, then, in the same terminal, for the warning ring while an `ssh`
 waits on a ProxyCommand that never connects (`ssh-peer-unproven`).
 
-Software-verified by `check_host_windows` in
-`tests/surface_provenance_contract.py`, the `provenance` and
-`fullscreen-frame` scenarios of `tests/host_quickshell_runtime_contract.py`
-(with `tests/fixtures/surface_exit_latency.py`: after the SSH child exits
-the bar showed Host after 2.03 s and the accent service set the Host
-colour after 2.03 s), `tests/bar_core_focus_contract.py`,
-`tests/trust_presentation_coordinator_contract.py`,
-`tests/focus_provenance_accent_contract.py` and
-`tests/acceptance_scripts_contract.py`. It has not been seen on Nitro.
+Software verification includes the process, socket and policy fixtures
+in `tests/surface_provenance_contract.py`, the `provenance` and
+`fullscreen-frame` runtime scenarios, and the bar, coordinator and focus
+accent contracts. The offscreen latency fixture starts SSH in an already
+focused fullscreen Host terminal and delays the refresh answer by 500 ms.
+The bar and focus accent expire Host at the 2 s refresh, before the
+replacement answer. Nitro acceptance is pending.

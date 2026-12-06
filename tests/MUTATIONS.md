@@ -7267,36 +7267,54 @@ that no answer the shell accepts can reach.
 Operator rule of 2026-11-25: a host window that reaches no VM reads Host
 ([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
 amendment of 2026-12-06). A window must never read Host while any of its
-processes reaches a Machine or cannot be read. Replayed on 2026-12-06 with
-a driver that copied the file aside, applied the one break, ran the check,
-copied the saved bytes back, compared them (identical every time) and ran
-the check again (exit 0, OK, every time). Every break exited 1 with the
-diagnostic listed. `tools/surface_provenance.py` unless named.
+processes reaches a Machine or cannot be read. Replayed on 2026-12-06. Each changed file was
+copied back byte for byte and the named check passed again.
+`tools/surface_provenance.py` unless named.
 
 | Mutation | Break | Check | Observed red diagnostic |
 | --- | --- | --- | --- |
-| `unreadable-descendant-is-host` | `prove_no_reach()` skips a process whose descriptors cannot be listed (`continue` for both `descriptors-unreadable` raises). | `python tests/surface_provenance_contract.py` | `a browser whose content process hides its descriptors gained a trusted identity or presentation` |
-| `refusal-is-host` | `resolve()` reads Host whatever detection refused, an unreadable `sudo` included: the same break as `unregistered-is-host` above; the check stops at its first Host window. | `python tests/surface_provenance_contract.py` | `an unregistered host application gained a trusted identity or presentation` |
-| `descendant-reach-unread` | `prove_no_reach()` scans the window process only (its walk no longer follows children). | `python tests/surface_provenance_contract.py` | `a shell without a controlling terminal gained a trusted identity or presentation` |
-| `proof-skipped` | `detect_transport()` returns `[]` without calling `prove_no_reach()`. | `python tests/surface_provenance_contract.py` | `a shell without a controlling terminal gained a trusted identity or presentation` |
-| `subnet-peer-ignored` | The peer test against the reviewed subnets (and IPv6 link-local) becomes `if False and (`. | `python tests/surface_provenance_contract.py` | `a fake ssh gained a trusted identity or presentation` |
-| `independent-hides-session` | A process below a viewer or terminal is skipped even when it is a member of the window's terminal session. | `python tests/surface_provenance_contract.py` | `a transport inside a separate viewer gained a trusted identity or presentation` |
-| `virsh-console-query` | `virsh_query()` no longer refuses `console`. | `python tests/surface_provenance_contract.py` | `the panel running a virsh console gained a trusted identity or presentation` |
-| `display-peer-ignored` | The Looking Glass SPICE root test (`machine-display-connected`) never fires. | `python tests/surface_provenance_contract.py` | `the panel with a helper bound to a display socket gained a trusted identity or presentation` |
-| `foreign-loopback-accepted` | The loopback test keeps only `len(accepted) != 1`, accepting another user's end. | `python tests/surface_provenance_contract.py` | `the panel with a helper bound to a loopback display gained a trusted identity or presentation` |
-| `loopback-any-protocol` | The loopback test also holds a connected UDP socket, or a TCP one that is not established, to its other end (the `row.table` and `TCP_ESTABLISHED` tests dropped). | `python tests/surface_provenance_contract.py` | `a browser asking the local resolver is not a host window: {... 'transport_refusal': 'loopback-peer-unproven'}` |
-| `device-ignored` | The Looking Glass device test never fires. | `python tests/surface_provenance_contract.py` | `the panel with a helper holding the Looking Glass device gained a trusted identity or presentation` |
-| `unplaced-socket-accepted` | The `socket-unaccounted` test never fires. | `python tests/surface_provenance_contract.py` | `a browser holding a socket of an unread family gained a trusted identity or presentation` |
-| `host-window-gone` | A window process that ends while it is read is skipped like a descendant instead of refusing `window-process-gone`. | `python tests/surface_provenance_contract.py` | `a foot that ended while it was read gained a trusted identity or presentation` |
-| `bar-terminal-unknown` | `resolve()` loses its `host_window()` return. | `python tests/bar_core_focus_contract.py` | `sway: "Unknown has no distinct unresolved warning, or shows it for another state"` |
-| `ring-around-host` | `ShellState.fullscreenFrame` is visible for every fullscreen window again (`!host` dropped). | runtime `fullscreen-frame` | `fullscreen-frame: "a fullscreen host window got a ring"` |
-| `host-window-x11` | `ShellState.validProvenance()` drops `focusPayload.xwayland === false` from the host-window condition. | runtime `provenance` | `provenance: "a host-window answer was presented where it does not hold (case " + index + ")"` |
-| `host-window-not-polled` | `provenanceRefreshMs` loses its host-native clause. | runtime `provenance` | `provenance: "a host window is not re-asked every 2 s"` |
-| `accent-host-not-polled` | `focus_accent.refresh_period()` no longer matches `host-process-no-vm-access`. | `python tests/focus_provenance_accent_contract.py` | `a host window is not re-asked every 2 s, or the desktop is polled` |
+| `unreadable-descendant-is-host` | Return an empty descriptor list when a listing fails during the Host proof. | `python tests/surface_provenance_contract.py` | A separately mapped viewer with an unreadable child descriptor list gained a trusted identity or presentation. |
+| `refusal-is-host` | Return Host even if detection refused the proof. | `python tests/surface_provenance_contract.py` | An unregistered host application gained a trusted identity or presentation. |
+| `descendant-reach-unread` | Scan only the window process's channels. | `python tests/surface_provenance_contract.py` | A shell without a controlling terminal gained a trusted identity or presentation. |
+| `proof-skipped` | Return an empty detection without running `prove_no_reach()`. | `python tests/surface_provenance_contract.py` | A shell without a controlling terminal gained a trusted identity or presentation. |
+| `subnet-peer-ignored` | Accept a remote address in a reviewed Machine subnet. | `python tests/surface_provenance_contract.py` | A fake ssh gained a trusted identity or presentation. |
+| `independent-hides-session` | Exclude a viewer's child even when it can write to the window's terminal. | `python tests/surface_provenance_contract.py` | A transport inside a separate viewer gained a trusted identity or presentation. |
+| `guess-viewer-surface` | Accept any nonempty list of compositor surfaces for a viewer PID. | `python tests/surface_provenance_contract.py` | A viewer claiming two surfaces gained a trusted identity or presentation. |
+| `virsh-console-query` | Treat `virsh console` and `virsh destroy` as reviewed status commands. | `python tests/surface_provenance_contract.py` | The panel running a virsh console gained a trusted identity or presentation. |
+| `remote-virsh-uri` | Allow a remote URI in the local virsh exception. | `python tests/surface_provenance_contract.py` | The panel running an unreviewed URI gained a trusted identity or presentation. |
+| `unreviewed-agent-payload` | Check the timeout but skip the agent command payload. | `python tests/surface_provenance_contract.py` | The panel running an unreviewed agent request gained a trusted identity or presentation. |
+| `virsh-socket-owner-ignored` | Permit a libvirt connection by endpoint name regardless of the peer UID. | `python tests/surface_provenance_contract.py` | The libvirt status command with a substituted socket peer gained a trusted identity or presentation. |
+| `reviewed-ssh-is-unaccounted` | Remove the status-only SSH binding. | `python tests/surface_provenance_contract.py` | The panel during SSH health is not a host window. |
+| `unreviewed-ssh-command` | Permit an SSH child of the health bridge to run an arbitrary script from stdin. | `python tests/surface_provenance_contract.py` | An SSH child of the bridge without the reviewed status invocation gained a trusted identity or presentation. |
+| `display-peer-ignored` | Bypass the Looking Glass SPICE socket test. | `python tests/surface_provenance_contract.py` | The panel with a helper bound to a display socket returned `unix-peer-unproven` instead of `machine-display-connected`. |
+| `unix-relay-is-host` | Clear an external Unix peer based solely on its UID. | `python tests/surface_provenance_contract.py` | An external Unix relay gained a trusted identity or presentation. |
+| `same-user-tcp-relay-is-host` | Accept a TCP loopback peer owned by the operator or root. | `python tests/surface_provenance_contract.py` | A local TCP relay gained a trusted identity or presentation. |
+| `operation-unit-ignored` | Skip the match between the Unix peer's unit and the operation ID. | `python tests/surface_provenance_contract.py` | An operation socket served outside the matching unit gained a trusted identity or presentation. |
+| `unconnected-datagram-is-host` | Clear any Internet socket with an unspecified remote address. | `python tests/surface_provenance_contract.py` | Unconnected datagrams gained a trusted identity or presentation. |
+| `loopback-any-protocol` | Refuse all loopback sockets, including the verified UDP DNS exchange. | `python tests/surface_provenance_contract.py` | A browser asking the local resolver is not a host window. |
+| `dns-owner-ignored` | Accept a DNS-shaped loopback socket without verifying its listener's UID. | `python tests/surface_provenance_contract.py` | A DNS-shaped connection to an unverified loopback endpoint gained a trusted identity or presentation. |
+| `network-domains-may-be-absent` | Accept an empty or partial table of reviewed domain networks. | `python tests/surface_provenance_contract.py` | Incomplete policy gained a trusted identity or presentation. |
+| `device-ignored` | Bypass the Looking Glass device test. | `python tests/surface_provenance_contract.py` | The panel with a helper holding the Looking Glass device gained a trusted identity or presentation. |
+| `unplaced-socket-accepted` | Accept a socket absent from every readable table. | `python tests/surface_provenance_contract.py` | A browser holding a socket of an unread family gained a trusted identity or presentation. |
+| `host-window-gone` | Return an empty detection when the window disappears during the Host proof. | `python tests/surface_provenance_contract.py` | A window gone after fd listing gained a trusted identity or presentation. |
+| `literal-checkout-policy` | Read policy through the configured checkout spelling, so the protected file reader rejects a supported checkout symlink. | `python tests/surface_provenance_contract.py` | The panel during guest-agent health is not a host window (`network-table-unavailable`). |
+| `window-start-time-ignored` | Ignore the start time in the process table. | `python tests/surface_provenance_contract.py` | A replaced window PID gained a trusted identity or presentation. |
+| `late-child-ignored` | Recheck only existing processes and miss new descendants. | `python tests/surface_provenance_contract.py` | A new connected child gained a trusted identity or presentation. |
+| `bar-terminal-unknown` | Remove the resolver's `host_window()` return. | `python tests/bar_core_focus_contract.py` | Sway's Unknown state has no distinct unresolved warning, or shows it for another state. |
+| `ring-around-host` | Draw the fullscreen ring around Host windows too. | Runtime `fullscreen-frame` | A fullscreen host window got a ring. |
+| `host-window-x11` | Drop the Wayland check for a Host window in ShellState. | Runtime `provenance` | A host-window answer was presented where it does not hold. |
+| `host-window-not-polled` | Remove Host from the ShellState refresh rule. | Runtime `provenance` | A host window is not re-asked every 2 s. |
+| `accent-host-not-polled` | Stop re-asking about Host windows in focus accent. | `python tests/focus_provenance_accent_contract.py` | A host window is not re-asked every 2 s, or the desktop is polled. |
+| `host-shown-during-refresh` | Keep showing Host while the shell waits for the next answer. | `tests/fixtures/surface_exit_latency.py` via the Quickshell runtime contract | The fullscreen harness exits 3 because Host and its suppressed ring survived expiry. |
+| `accent-shown-during-refresh` | Keep the Host accent until the resolver returns. | `tests/fixtures/surface_exit_latency.py` via the Quickshell runtime contract | The resolver enters the delayed refresh before the accent is cleared. |
 
-`refusal-is-host` and `descendant-reach-unread` are the two breaks the
-reviewer rule names: Host for a window with an unreadable descendant, and
-Host for a window whose descendant reaches a Machine.
+The former foreign-owner loopback mutation is now
+`same-user-tcp-relay-is-host`; UID alone cannot clear a loopback peer.
+
+The unreadable-descriptor, descendant-channel, relay and expiry rows
+exercise the same rule from different points in the proof. Each refuses
+Host whenever relevant evidence is missing or shows a Machine.
+
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 

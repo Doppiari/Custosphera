@@ -11,11 +11,13 @@ import json
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
+from threading import Thread
 
 import yaml
 
@@ -383,6 +385,7 @@ class ProcTree:
         self.proc = temp / "proc"
         self.proc.mkdir()
         self.repo = temp / "repo"
+        self.checkout = self.repo
         (self.repo / "vm-specs" / ".generated").mkdir(parents=True)
         (self.repo / "group_vars/all").mkdir(parents=True)
         self.runtime = temp / "run"
@@ -391,7 +394,10 @@ class ProcTree:
         self.spice.mkdir()
         self.inode = 9000
         # The kernel's Unix socket table and libvirt's domain records.
-        self.unix_table: dict[int, tuple[str | None, int | None]] = {}
+        self.unix_table: dict[int, tuple] = {}
+        self.bindings: dict[int, list[tuple[str, bool]]] = {}
+        resolver.mapped_surfaces = lambda _context: self.bindings
+        resolver.local_resolver_uid = lambda address: OWN_UID + 7 if str(address) == "127.0.0.53" else None
         resolver.unix_socket_table = lambda: {
             inode: resolver.UnixSocket(*row) for inode, row in self.unix_table.items()}
         resolver.DOMAIN_PIDS = temp / "domains"
@@ -459,6 +465,8 @@ class ProcTree:
         resolver.VERSIONED_MULTIPLEXER = re.compile(
             re.escape(str(self.bin.resolve() / "screen-")) + r"[0-9][0-9.]*")
         resolver.TERMINAL_EXECUTABLES = (str(self.exe["foot"].resolve()),)
+        resolver.PYTHON = self.exe["python3"]
+        resolver.LIBVIRT_SOCKETS = {str(self.runtime / "libvirt-sock")}
 
     def inventory(self, name: str, address: str, owner_mode: int = 0o600) -> None:
         path = self.runtime / f"{name}.ini"
@@ -586,12 +594,12 @@ class ProcTree:
             f"Name:\tqemu-system-x86\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n", encoding="utf-8")
         (directory / "cmdline").write_bytes(b"".join(value.encode() + b"\0" for value in argv))
 
-    def connect_unix(self, pid: int, path: str) -> int:
+    def connect_unix(self, pid: int, path: str, *, uid: int | None = None) -> int:
         """A connected Unix socket of `pid` whose peer is bound at `path`."""
         self.inode += 2
         client, server = self.inode - 1, self.inode
         self.unix_table[client] = (None, server)
-        self.unix_table[server] = (path, client)
+        self.unix_table[server] = (path, client, int(socket.SOCK_STREAM), 1, uid)
         fd = self.proc / str(pid) / "fd"
         number = max(int(entry.name) for entry in fd.iterdir()) + 1
         (fd / str(number)).symlink_to(f"socket:[{client}]")
@@ -636,7 +644,7 @@ class ProcTree:
 
     def resolve(self, pid: int | None, app_id: str = "foot", *, xwayland: bool = False) -> dict:
         return self.resolver.resolve(
-            repo=self.repo,
+            repo=self.checkout,
             surface={"pid": pid, "app_id": app_id, "window_id": f"0x{pid or 0:x}",
                      "xwayland": xwayland},
             registry={"version": 1, "entries": []},
@@ -939,7 +947,8 @@ def check_detected_terminals(resolver) -> None:
 
         # A viewer started from a terminal maps its own window.
         tree.terminal(210, 211)
-        tree.process(212, 211, "virt-viewer", session=211, tty=PTS_A,
+        tree.bindings[212] = [("0xd4", True)]
+        tree.process(212, 211, "virt-viewer", session=212,
                      argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
         require_host(tree.resolve(210), 210, "a terminal that started a viewer")
         require_refused(tree.resolve(212, "virt-viewer"), "display-connection-unproven",
@@ -1253,12 +1262,13 @@ def check_detected_shell_and_viewers(resolver) -> None:
         tree.process(301, 300, "hyperlabctl", session=300)
         tree.process(302, 301, "virsh", session=300,
                      argv=("virsh", "-c", "qemu:///system", "qemu-agent-command", "lab-01",
-                           '{"execute":"guest-ping"}'))
+                           '{"execute":"guest-ping"}', "--timeout", "5"))
         tree.process(303, 300, "virt-viewer", session=303,
                      argv=("virt-viewer", "--connect", "qemu:///system", "--wait", "srv-tz-01"))
         tree.process(304, 300, "foot", session=304,
                      argv=("foot", "--app-id=hyperlab-managed-ssh", "ssh", "sid@10.10.3.153"))
         tree.ssh(305, 304, 305, "sid", tty=PTS_B)
+        tree.bindings.update({303: [("0x12f", True)], 304: [("0x130", True)]})
         require_host(tree.resolve(300, "org.quickshell"), 300, "the Machines panel")
         # The shell's own viewer, still waiting, reads Unknown; the shell
         # window stays the host's.
@@ -1328,6 +1338,7 @@ def check_detected_shell_and_viewers(resolver) -> None:
             f"module.SYSTEM_OWNER = {OWN_UID}\n"
             f"module.TERMINAL_EXECUTABLES = {resolver.TERMINAL_EXECUTABLES!r}\n"
             f"table = {dict(tree.unix_table)!r}\n"
+            f"module.mapped_surfaces = lambda _context: {tree.bindings!r}\n"
             "module.unix_socket_table = lambda: {inode: module.UnixSocket(*row)"
             " for inode, row in table.items()}\n"
             f"sys.argv = ['surface_provenance.py'] + sys.argv[1:]\n"
@@ -1379,6 +1390,108 @@ def require_host(answer: dict, pid: int, what: str) -> None:
     )
 
 
+def check_status_bridge(tree: ProcTree) -> None:
+    """Capture argv from the installed bridge and both health transports."""
+    from types import SimpleNamespace
+
+    cli_path = ROOT / "tools/hyperlabctl"
+    sys.path.insert(0, str(cli_path))
+    try:
+        from hyperlabctl.commands import looking_glass  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(cli_path))
+    bridge = ROOT / "roles/host_desktop_common/files/privatestack-machine-actions.py"
+    spec = importlib.util.spec_from_file_location("machine_action", bridge)
+    actions = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(actions)
+    captured = []
+
+    def run(argv, **kwargs):
+        captured.append(argv)
+        stdout = "sender=running\nlog=absent\n" if argv[-1].startswith("bash -c ") else '{"return":{}}'
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    entry = [tree.resolver.MACHINE_ACTIONS, "stream-health", "sid"]
+    with patch.object(sys, "argv", entry), patch.object(actions, "live_machine"), \
+         patch.object(actions, "choose_action"), patch.object(actions, "managed_spec"), \
+         patch.object(actions, "emit"), patch.object(actions.subprocess, "run", run):
+        require(actions.main() == 0, "the Machines stream-health action refused")
+        actions.emit.assert_called_once_with({"phase": "stream-health", "machine": "sid",
+                                              "health": {"return": {}}})
+    argv = captured.pop()
+    require(argv[0] == actions.HYPERLABCTL, "the bridge did not call HyperLab CLI")
+    tree.process(615, 600, "python3", session=600, argv=("python3", *entry))
+    tree.process(616, 615, "python3", session=600,
+                 argv=("python", str(tree.checkout / "tools/hyperlabctl/bin/hyperlabctl"), *argv[1:]))
+    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
+           "UserKnownHostsFile=/home/sid/.ssh/known_hosts", "-o", "IdentitiesOnly=yes",
+           "-i", "/home/sid/.ssh/hyperlab_ed25519", "sid@10.10.3.153"]
+    with patch.object(looking_glass, "_require_linux_stream"), \
+         patch.object(looking_glass, "_executable", lambda name: name), \
+         patch.object(looking_glass.subprocess, "run", run):
+        looking_glass.health(None, "sid", run=run, ssh_argv=ssh)
+
+    agent, ready, probe = captured
+    tree.process(603, 616, "virsh", session=600, argv=tuple(agent))
+    endpoint = next(iter(tree.resolver.LIBVIRT_SOCKETS))
+    tree.connect_unix(603, endpoint, uid=tree.resolver.SYSTEM_OWNER)
+    require_host(tree.resolve(600, "org.quickshell"), 600, "the panel during guest-agent health")
+    disconnect(tree, 603)
+    tree.connect_unix(603, endpoint, uid=OWN_UID + 10)
+    require_refused(tree.resolve(600, "org.quickshell"), "unix-peer-unproven",
+                    "the libvirt status command with a substituted socket peer")
+    tree.remove(603)
+    for command in (ready, probe):
+        tree.ssh(603, 616, 600, "sid", tty=0, argv=tuple(command))
+        require_host(tree.resolve(600, "org.quickshell"), 600, "the panel during SSH health")
+        tree.remove(603)
+    option_start = len(looking_glass.HEALTH_SSH_OPTIONS) + 1
+    for command in ((*probe[:-1], "bash -s"),
+                    (*probe[:option_start], "-L", "5901:127.0.0.1:5901", *probe[option_start:])):
+        tree.ssh(603, 616, 600, "sid", tty=0, argv=command)
+        require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+                        "an SSH child of the bridge without the reviewed status invocation")
+        tree.remove(603)
+    tree.ssh(603, 600, 600, "sid", tty=0, argv=tuple(probe))
+    require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+                    "a status-shaped SSH invocation outside the reviewed bridge")
+    tree.remove(603)
+
+
+def check_operation_peer(tree: ProcTree) -> None:
+    oid = "0123456789abcdef0123456789abcdef"
+    unit = f"hyperlab-operation-{oid}"
+    directory = tree.runtime / "hyperlab" / "operations"
+    directory.parent.mkdir(mode=0o700, exist_ok=True)
+    directory.mkdir(mode=0o700)
+    endpoint = directory / f"{oid}.sock"
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(endpoint))
+        endpoint.chmod(0o600)
+        record = directory / f"{oid}.json"
+        data = {"schema": 1, "operation_id": oid, "unit": unit, "phase": "running",
+                "checkout": str(tree.repo), "action_id": "vm.managed-start"}
+        record.write_text(json.dumps(data))
+        record.chmod(0o600)
+        peer = tree.connect_unix(626, str(endpoint))
+        tree.process(627, 1, "python3", argv=("python3", tree.resolver.OPERATION, "run", oid),
+                     fds=(f"socket:[{peer}]",))
+        base = f"0::/user.slice/user-{OWN_UID}.slice/user@{OWN_UID}.service/app.slice"
+        (tree.proc / "626/cgroup").write_text(f"{base}/hyperlab-view-{oid}-12345678.service\n")
+        cgroup = tree.proc / "627/cgroup"
+        cgroup.write_text(f"{base}/{unit}.service\n")
+        require_host(tree.resolve(625, "hyperlab-operation"), 625,
+                     "the operation terminal asking for the become password")
+        cgroup.write_text(f"{base}/other.service\n")
+        require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                        "an operation socket served outside the matching unit")
+        cgroup.write_text(f"{base}/{unit}.service\n")
+        record.write_text(json.dumps({**data, "phase": "dispatched"}))
+        require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                        "an operation peer with no running record")
+        record.write_text(json.dumps(data))
+
+
 def check_host_windows(resolver) -> None:
     """A window whose processes the host reads and that reaches no Machine is Host.
 
@@ -1391,6 +1504,8 @@ def check_host_windows(resolver) -> None:
     """
     with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-host-") as name:
         tree = ProcTree(Path(name), resolver)
+        tree.checkout = tree.temp / "configured-checkout"
+        tree.checkout.symlink_to(tree.repo, target_is_directory=True)
         socket_path = str(tree.spice / "arch-dev-vfio.sock")
         tree.domain("arch-dev-vfio", 690, spice=("unix", socket_path), device=tree.device)
         tree.domain("srv-tz-01", 691, spice=("tcp", "5901"))
@@ -1403,12 +1518,7 @@ def check_host_windows(resolver) -> None:
         tree.process(602, 601, "virsh", session=600,
                      argv=("virsh", "-c", "qemu:///system", "-q", "event", "--all",
                            "--timeout", "30"))
-        tree.process(603, 601, "virsh", session=600,
-                     argv=("virsh", "-c", "qemu:///system", "qemu-agent-command", "sid",
-                           '{"execute":"guest-info"}'))
-        tree.connect_unix(603, "/run/libvirt/libvirt-sock")
-        require_host(tree.resolve(600, "org.quickshell"), 600,
-                     "the Machines panel while its status bridge queries a guest")
+        check_status_bridge(tree)
 
         # Connections it opened map windows of their own: a console, a
         # Looking Glass client and a managed SSH terminal. The panel stays
@@ -1423,8 +1533,23 @@ def check_host_windows(resolver) -> None:
                      argv=("foot", "--app-id=hyperlab-managed-ssh", "ssh", "sid"))
         tree.master(606, 3, PTS_B)
         tree.ssh(607, 606, 607, "sid", tty=PTS_B)
+        tree.bindings.update({604: [("0x25c", True)], 605: [("0x25d", True)],
+                              606: [("0x25e", True)]})
         require_host(tree.resolve(600, "org.quickshell"), 600,
                      "the Machines panel beside the windows it opened")
+        tree.bindings[604].append(("0x999", True))
+        require_refused(tree.resolve(600, "org.quickshell"), "surface-binding-unproven",
+                        "a viewer claiming two surfaces")
+        tree.bindings[604].pop()
+        tree.bindings[604] = [("0x25c", False)]
+        require_refused(tree.resolve(600, "org.quickshell"), "surface-binding-unproven",
+                        "a viewer with an X11-only binding")
+        tree.bindings[604] = [("0x25c", True)]
+        tree.process(608, 604, "bash")
+        (tree.proc / "608/fd").rename(tree.proc / "608/fd.hidden")
+        require_refused(tree.resolve(600, "org.quickshell"), "descriptors-unreadable",
+                        "a separately mapped viewer with an unreadable child descriptor list")
+        tree.remove(608)
         require_detected(tree.resolve(604, "virt-viewer"), "services", "srv-tz-01",
                          "spice-console", "the console the panel opened")
         require_detected(tree.resolve(605, "looking-glass-client"), "dev", "arch-dev-vfio",
@@ -1459,6 +1584,12 @@ def check_host_windows(resolver) -> None:
         for label, exe, argv in (
             ("an ssh status query", "ssh", ("ssh", "-o", "BatchMode=yes", "sid", "true")),
             ("a virsh console", "virsh", ("virsh", "-c", "qemu:///system", "console", "lab-01")),
+            ("a non-status operation", "virsh", ("virsh", "-c", "qemu:///system", "destroy", "sid")),
+            ("an unreviewed URI", "virsh", ("virsh", "-c", "qemu+ssh://host/system",
+                                           "list", "--all", "--name")),
+            ("an unreviewed agent request", "virsh",
+             ("virsh", "-c", "qemu:///system", "qemu-agent-command", "sid",
+              '{"execute":"guest-info"}', "--timeout", "5")),
             ("an interactive virsh", "virsh", ("virsh", "-c", "qemu:///system")),
             ("a virsh command string", "virsh", ("virsh", "list; console lab-01")),
             ("a virsh option it does not know", "virsh", ("virsh", "--escape", "^]", "list")),
@@ -1485,15 +1616,13 @@ def check_host_windows(resolver) -> None:
         tree.process(626, 625, "python3", tty=PTS_A,
                      argv=("python3", "/usr/local/bin/privatestack-operation", "attach",
                            "0123456789abcdef0123456789abcdef"))
-        tree.connect_unix(626, "/run/user/1000/hyperlab/operations/"
-                               "0123456789abcdef0123456789abcdef.sock")
-        require_host(tree.resolve(625, "hyperlab-operation"), 625,
-                     "the operation terminal asking for the become password")
+        check_operation_peer(tree)
 
         # A browser: its processes, sockets and peers are all the host's.
         tree.process(630, 1, "firefox", session=1, tcp=(("192.0.2.10", "01"),))
         tree.process(631, 630, "firefox", session=1, comm="Isolated Web Co")
-        tree.connect_unix(631, "/run/user/firefox-ipc")
+        peer = tree.connect_unix(631, "")
+        (tree.proc / "630/fd/77").symlink_to(f"socket:[{peer}]")
         require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "a browser")
 
         # A connected datagram socket to the local resolver (127.0.0.53,
@@ -1505,12 +1634,17 @@ def check_host_windows(resolver) -> None:
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt"
             "   uid  timeout inode ref pointer drops\n"
             f"  1: {proc_hex('127.0.0.1')}:D431 {proc_hex('127.0.0.53')}:0035 01 00000000:00000000"
-            f" 00:00000000 00000000  {OWN_UID} 0 {resolver_socket} 2 0000000000000000 0\n",
+            f" 00:00000000 00000000  {OWN_UID} 0 {resolver_socket} 2 0000000000000000 0\n"
+            f"  2: {proc_hex('127.0.0.53')}:0035 00000000:0000 07 0 0 0 {OWN_UID + 7} 0 777002\n",
             encoding="utf-8")
         require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
                      "a browser asking the local resolver")
+        udp = tree.proc / "630/net/udp"
+        udp.write_text(udp.read_text().replace(f"{OWN_UID + 7} 0 777002", f"{OWN_UID} 0 777002"))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "loopback-peer-unproven",
+                        "a DNS-shaped connection to an unverified loopback endpoint")
         (tree.proc / "630/fd/90").unlink()
-        (tree.proc / "630/net/udp").unlink()
+        udp.unlink()
 
         # The same windows once a process reaches a Machine: the first unit
         # still names it, or the window reads Unknown, never Host.
@@ -1538,7 +1672,8 @@ def check_host_windows(resolver) -> None:
 
         # A viewer started from the foot maps its own window; a transport
         # running below it on the foot's own terminal does not.
-        tree.process(623, 621, "virt-viewer", session=621, tty=PTS_A,
+        tree.bindings[623] = [("0x26f", True)]
+        tree.process(623, 621, "virt-viewer", session=623,
                      argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
         require_host(tree.resolve(620), 620, "a foot that started a viewer")
         tree.ssh(624, 623, 621, "sid")
@@ -1567,8 +1702,7 @@ def check_host_windows(resolver) -> None:
         descriptors.unlink()
         moved.rename(descriptors)
 
-        # A descendant that ends while the window is read reaches nothing;
-        # the window process itself ending is not a host window.
+        # An exit changes the snapshot. The next complete scan may prove Host.
         original = resolver.inspect_process
 
         def ending(vanish: int):
@@ -1582,8 +1716,8 @@ def check_host_windows(resolver) -> None:
         tree.process(633, 630, "firefox", session=1, comm="Web Content")
         resolver.inspect_process = ending(633)
         try:
-            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
-                         "a browser whose content process ended meanwhile")
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "process-tree-changed",
+                            "a browser whose content process ended meanwhile")
         finally:
             resolver.inspect_process = original
         tree.terminal(640, 641)
@@ -1603,6 +1737,121 @@ def check_host_windows(resolver) -> None:
                         reason="managed-surface-not-registered")
 
 
+def check_host_proof_refusals(resolver) -> None:
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-proof-") as name:
+        tree = ProcTree(Path(name), resolver)
+        tree.terminal(800, 801)
+        tree.process(802, 801, "python3", session=801, tty=PTS_A)
+        tree.process(803, 1, "python3", tcp=(("10.10.3.153", "01"),))
+        peer = tree.connect_unix(802, str(tree.runtime / "local.sock"), uid=OWN_UID)
+        (tree.proc / "803/fd/90").symlink_to(f"socket:[{peer}]")
+        require_refused(tree.resolve(800), "unix-peer-unproven", "an external Unix relay")
+        disconnect(tree, 802)
+        for owner in (OWN_UID, 0):
+            tree.connect_tcp(802, 20022, owner=owner)
+            (tree.proc / "803/fd/91").symlink_to(f"socket:[{tree.inode}]")
+            require_refused(tree.resolve(800), "loopback-peer-unproven", "a local TCP relay")
+            disconnect(tree, 802)
+            (tree.proc / "803/fd/91").unlink()
+        tree.remove(803)
+
+        inode = 777000
+        (tree.proc / "802/fd/90").symlink_to(f"socket:[{inode}]")
+        udp = tree.proc / "802/net/udp"
+        udp.write_text("header\n 1: 00000000:0000 00000000:0000 07 0 0 0 "
+                       f"{OWN_UID} 0 {inode}\n")
+        require_refused(tree.resolve(800), "network-peer-unproven", "unconnected datagrams")
+        (tree.proc / "802/fd/90").unlink()
+        udp.unlink()
+
+        tree.remove(802)
+        tree.process(802, 801, "python3", session=801, tty=PTS_A,
+                     tcp=(("10.10.3.153", "01"),))
+        policy = tree.repo / "group_vars/all/networks.yml"
+        data = yaml.safe_load(policy.read_text())
+        domains = data["network_domains"]
+        for rows in ([], [row for row in domains if row["name"] != "dev"]):
+            policy.write_text(yaml.safe_dump({**data, "network_domains": rows}))
+            require_refused(tree.resolve(800), "network-table-unavailable", "incomplete policy")
+        policy.write_text(yaml.safe_dump(data))
+        tree.remove(802)
+
+        original_readlink = os.readlink
+        fired = set()
+
+        def change_during_scan(path, *, change):
+            if Path(path) == tree.proc / "800/fd/0" and change not in fired:
+                fired.add(change)
+                change()
+            return original_readlink(path)
+
+        def replace_window():
+            path = tree.proc / "800/stat"
+            path.write_text(path.read_text().replace(" 4242 ", " 4243 "))
+
+        with patch.object(resolver.os, "readlink",
+                          lambda path, **kwargs: change_during_scan(path, change=replace_window)
+                          if not kwargs else original_readlink(path, **kwargs)):
+            require_refused(tree.resolve(800), "process-tree-changed", "a replaced window PID")
+
+        def connect_child():
+            tree.process(802, 801, "python3", session=801, tty=PTS_A,
+                         tcp=(("10.10.3.153", "01"),))
+
+        with patch.object(resolver.os, "readlink",
+                          lambda path, **kwargs: change_during_scan(path, change=connect_child)
+                          if not kwargs else original_readlink(path, **kwargs)):
+            require_refused(tree.resolve(800), "process-tree-changed", "a new connected child")
+
+        with patch.object(resolver.os, "readlink",
+                          lambda path, **kwargs: change_during_scan(path, change=lambda: tree.remove(800))
+                          if not kwargs else original_readlink(path, **kwargs)):
+            require_refused(tree.resolve(800), "window-process-gone", "a window gone after fd listing")
+
+
+def check_compositor_socket() -> None:
+    resolver = load_module()
+    with tempfile.TemporaryDirectory(prefix="hyperlab-surface-ipc-") as name:
+        runtime = Path(name)
+        context = resolver.DetectionContext(repo=ROOT, proc_root=Path("/proc"), runtime_dir=runtime)
+        sway_window = {"id": 66, "pid": 42, "shell": "xdg_shell", "nodes": [], "floating_nodes": []}
+        sway_tree = {"nodes": [sway_window], "floating_nodes": []}
+        sway_reply = json.dumps(sway_tree).encode()
+        cases = (
+            ("hyprland", {"HYPRLAND_INSTANCE_SIGNATURE": "test"}, runtime / "hypr/test/.socket.sock",
+             b"j/clients", b'[{"pid":42,"address":"0x42","mapped":true,"xwayland":false}]',
+             {42: [("0x42", True)]}),
+            ("sway", {"SWAYSOCK": str(runtime / "sway.sock")}, runtime / "sway.sock",
+             b"i3-ipc" + struct.pack("=II", 0, 4),
+             b"i3-ipc" + struct.pack("=II", len(sway_reply), 4) + sway_reply, {42: [("66", True)]}),
+        )
+        for backend, environment, endpoint, expected_request, reply, expected in cases:
+            endpoint.parent.mkdir(parents=True, exist_ok=True)
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(endpoint))
+                server.listen()
+                server.settimeout(1.0)
+                requests = []
+
+                def serve(size: int, reply: bytes, requests: list[bytes]) -> None:
+                    with server.accept()[0] as channel, channel.makefile("rb") as stream:
+                        requests.append(stream.read(size))
+                        channel.sendall(reply)
+
+                thread = Thread(target=serve, args=(len(expected_request), reply, requests))
+                thread.start()
+                try:
+                    with patch.dict(os.environ, environment, clear=True), patch.object(
+                        resolver, "proc_executable", return_value=resolver.COMPOSITORS[backend]
+                    ) as executable:
+                        require(resolver.mapped_surfaces(context) == expected,
+                                f"invalid {backend} surface binding")
+                        executable.assert_called_once_with(context.proc_root, os.getpid())
+                finally:
+                    thread.join()
+                require(requests == [expected_request], f"unexpected {backend} IPC request: {requests}")
+
+
 def check_kernel_socket_table() -> None:
     """The resolver reads the live kernel's Unix socket table correctly."""
     resolver = load_module()
@@ -1619,8 +1868,9 @@ def check_kernel_socket_table() -> None:
                 require(entry is not None and entry.peer is not None,
                         f"the kernel socket table lost a connected client: {entry}")
                 peer = table.get(entry.peer)
-                require(peer is not None and peer.name == path,
-                        f"the client's peer does not name the server's path: {peer}")
+                require(peer is not None and peer.name == path and peer.uid == os.getuid()
+                        and peer.kind == socket.SOCK_STREAM and peer.peer == os.fstat(client.fileno()).st_ino,
+                        f"the client's peer does not prove the server's path and identity: {peer}")
                 require(entry.peer == os.fstat(server.fileno()).st_ino,
                         "the client's peer is not the accepted socket")
             table = resolver.unix_socket_table()
@@ -2068,8 +2318,10 @@ def main() -> int:
     check_cannot_tell(load_module())
     check_display_connections(load_module())
     check_detected_shell_and_viewers(load_module())
+    check_host_proof_refusals(load_module())
     check_host_windows(load_module())
     check_kernel_socket_table()
+    check_compositor_socket()
     check_detection_runs_nothing()
 
     print(

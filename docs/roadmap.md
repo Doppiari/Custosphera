@@ -929,10 +929,11 @@ for owner-managed networks and explicit link permissions.
       operation terminal, a plain terminal and a browser read `Focus: Host`
       and draw no ring when fullscreen; a window that reaches a Machine takes
       its network (amendment of 2026-11-30); one the host cannot read
-      through (no PID, a gone or unreadable process, an X11 surface, an
-      unproven transport) is an unverified window with no identity,
+      through (no PID, a changed or unreadable process, an X11 surface,
+      an unproven local peer or transport) is an unverified window with no identity,
       wallpaper or trust keyboard colour, `Focus: unrecognised` in the bar
-      and the warning ring when fullscreen
+      and the warning ring when fullscreen. Host expires before its
+      2 s refresh, including while the resolver is pending
       (ADR 0039 amendments; `tests/surface_provenance_contract.py`,
       `tests/host_quickshell_runtime_contract.py`,
       `tests/bar_core_focus_contract.py`, software-verified)
