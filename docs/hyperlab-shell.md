@@ -1285,7 +1285,15 @@ disappearing or replaced processes, unverified local socket peers,
 unconnected datagrams, unsupported sockets and an incomplete network
 policy. The resolver can assign a readable descendant to a separate
 window when the compositor proves its distinct Wayland surface and the
-process is outside the focused window's terminal.
+process is outside the focused window's terminal. A helper outside the
+tree joined to it only by an anonymous socket pair (Firefox's crash helper)
+is read and checked like the window's own processes.
+
+A browser holding an unconnected UDP socket reads Unknown, as the proof
+requires: such a socket can send to a Machine without naming it. On the
+development host on 2026-12-06 the running Firefox held one (`0.0.0.0`,
+state 07) in its main process and read `network-peer-unproven`; a plain
+Foot with no relay read Host.
 
 The Machines panel's status queries use reviewed system-libvirt commands
 and the fixed, noninteractive Looking Glass health probe. The

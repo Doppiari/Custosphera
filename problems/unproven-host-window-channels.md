@@ -35,6 +35,9 @@ one.
 
 The surface provenance contract exercises same-user relays, a missing
 domain policy, an ambiguous viewer, a changing process tree and both
-phases of the real status bridge. The fullscreen latency fixture starts
+phases of the real status bridge, a browser with its crash helper outside
+its tree (Host) and with that helper relaying to a daemon or being an ssh
+(Unknown), and the system bus and pulse servers checked by their account
+and binary. The fullscreen latency fixture starts
 SSH without changing focus and checks that Host expires while the
 replacement answer is withheld.

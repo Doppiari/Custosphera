@@ -438,7 +438,8 @@ class ProcTree:
         for name in ("ssh", "virsh", "virt-viewer", "remote-viewer",
                      "looking-glass-client", "tmux", "screen-5.0.3", "foot",
                      "bash", "qs", "hyperlabctl", "sudo", "zellij", "abduco",
-                     "mosh-client", "systemd-run", "podman", "firefox", "python3"):
+                     "mosh-client", "systemd-run", "podman", "firefox", "python3",
+                     "pipewire", "crashhelper"):
             path = self.bin / name
             path.write_text("#!/bin/sh\n", encoding="utf-8")
             self.exe[name] = path
@@ -1624,6 +1625,58 @@ def check_host_windows(resolver) -> None:
         peer = tree.connect_unix(631, "")
         (tree.proc / "630/fd/77").symlink_to(f"socket:[{peer}]")
         require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "a browser")
+
+        # Firefox leaves its crash helper to the init process and talks to
+        # it over an anonymous socket pair. The helper is read and checked
+        # like a process of the window: alone it keeps the browser Host; a
+        # named daemon or a transport behind it does not.
+        helper = tree.connect_unix(630, "")
+        tree.process(650, 1, "crashhelper", session=650, fds=(f"socket:[{helper}]",))
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                     "a browser with its crash helper outside its tree")
+        tree.connect_unix(650, "/tmp/relay-daemon/1.sock")
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "unix-peer-unproven",
+                        "a browser whose helper is connected to an unreviewed daemon")
+        tree.remove(650)
+        tree.process(650, 1, "ssh", session=650, fds=(f"socket:[{helper}]",))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "unaccounted-transport",
+                        "a browser paired with an ssh outside its tree")
+        tree.remove(650)
+        tree.process(650, 1, "crashhelper", session=650, fds=(f"socket:[{helper}]",))
+
+        # The system bus is served by the `dbus` account on Arch, the pulse
+        # socket by the pipewire binary behind the pipewire-pulse link.
+        class Account:
+            pw_uid = OWN_UID + 81
+
+        with patch.object(resolver.pwd, "getpwnam", lambda name: Account):
+            bus = tree.connect_unix(630, "/run/dbus/system_bus_socket", uid=OWN_UID + 81)
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser on the system bus of the dbus account")
+            tree.unix_table[bus] = tree.unix_table[bus][:4] + (OWN_UID + 82,)
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "unix-peer-unproven",
+                            "a browser on a system bus socket another account serves")
+            tree.unix_table[bus] = tree.unix_table[bus][:4] + (OWN_UID + 81,)
+        def hang_up(server: int) -> None:
+            for descriptor in (tree.proc / "630/fd").iterdir():
+                if os.readlink(descriptor) == f"socket:[{server - 1}]":
+                    descriptor.unlink()
+
+        hang_up(bus)
+        saved_services = dict(resolver.DESKTOP_SERVICES)
+        resolver.DESKTOP_SERVICES["pulse/native"] = (str(tree.exe["pipewire"].resolve()),)
+        try:
+            pulse = tree.connect_unix(630, str(tree.runtime / "pulse/native"))
+            tree.process(651, 1, "pipewire", session=651, fds=(f"socket:[{pulse}]",))
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser playing sound through the pipewire server")
+            tree.remove(651)
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "unix-peer-unproven",
+                            "a browser on a pulse socket nobody reviewed serves")
+        finally:
+            hang_up(pulse)
+            resolver.DESKTOP_SERVICES.clear()
+            resolver.DESKTOP_SERVICES.update(saved_services)
 
         # A connected datagram socket to the local resolver (127.0.0.53,
         # another user's service) is a DNS query, not a display: only an

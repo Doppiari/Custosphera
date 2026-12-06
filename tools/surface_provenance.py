@@ -1754,7 +1754,9 @@ LIBVIRT_SOCKETS = frozenset({
     "/run/libvirt/libvirt-sock", "/run/libvirt/libvirt-sock-ro",
     "/run/libvirt/virtqemud-sock", "/run/libvirt/virtqemud-sock-ro",
 })
-SYSTEM_SOCKETS = frozenset({"/run/dbus/system_bus_socket", "/run/systemd/journal/stdout"})
+# System services a desktop client may talk to, with the account the server
+# runs as besides root (Arch runs the system bus broker as `dbus`).
+SYSTEM_SOCKETS = {"/run/dbus/system_bus_socket": "dbus", "/run/systemd/journal/stdout": "root"}
 OPERATION = "/usr/local/bin/privatestack-operation"
 MACHINE_ACTIONS = "/usr/local/bin/privatestack-machine-actions"
 PYTHON = Path("/usr/bin/python3")
@@ -2063,6 +2065,16 @@ def operation_peer(
         return False
 
 
+# Session services below the runtime directory, by the real executable that
+# must hold the server end. Arch installs pipewire-pulse as a link to the
+# pipewire binary, so the pulse socket is served by /usr/bin/pipewire.
+DESKTOP_SERVICES = {
+    "bus": ("/usr/bin/dbus-broker", "/usr/bin/dbus-daemon"),
+    "pipewire-0": ("/usr/bin/pipewire",),
+    "pulse/native": ("/usr/bin/pipewire-pulse", "/usr/bin/pipewire"),
+}
+
+
 def desktop_peer(context: DetectionContext, table: dict[int, ProcessState],
                  endpoint: str, peer: int) -> bool:
     path = Path(endpoint)
@@ -2074,15 +2086,20 @@ def desktop_peer(context: DetectionContext, table: dict[int, ProcessState],
           and path.parent.name == os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
           and path.name in (".socket.sock", ".socket2.sock")):
         executables = {COMPOSITORS["hyprland"]}
-    elif path == context.runtime_dir / "bus":
-        executables = {"/usr/bin/dbus-broker", "/usr/bin/dbus-daemon"}
-    elif path == context.runtime_dir / "pipewire-0":
-        executables = {"/usr/bin/pipewire"}
-    elif path == context.runtime_dir / "pulse" / "native":
-        executables = {"/usr/bin/pipewire-pulse"}
+    elif path.is_relative_to(context.runtime_dir) and str(
+            path.relative_to(context.runtime_dir)) in DESKTOP_SERVICES:
+        executables = set(DESKTOP_SERVICES[str(path.relative_to(context.runtime_dir))])
     else:
         return False
     return len(peer_processes(context, table, peer, executables)) == 1
+
+
+def system_accounts(account: str) -> set[int]:
+    """Root, and the named service account when this host has one."""
+    try:
+        return {SYSTEM_OWNER, pwd.getpwnam(account).pw_uid}
+    except KeyError:
+        return {SYSTEM_OWNER}
 
 
 def local_resolver_uid(address: Any) -> int | None:
@@ -2133,6 +2150,8 @@ def prove_no_reach(
     excluded = bind_separate_windows(context, tree, pid, candidates, bindings, sessions, window_id, fds)
 
     held = {current: held_sockets(entries) for current, entries in fds.items() if current not in excluded}
+    companions = socket_pair_companions(context, table, tree, held, fds, executables)
+    kinds = {**kinds, **dict.fromkeys(companions)}
     operators = {current: process_argv(proc_root, current) for current in held if kinds[current]}
     virsh = {current for current, argv in operators.items() if kinds[current] == "virsh"
              and tree[current].session not in sessions and virsh_query(argv)}
@@ -2181,8 +2200,10 @@ def prove_no_reach(
                         continue  # Unconnected stream or listener.
                     if entry.peer is None or peer is None or peer.peer != inode or not peer.name:
                         raise TransportRefused("unix-peer-unproven")
-                    if peer.uid == SYSTEM_OWNER and (peer.name in SYSTEM_SOCKETS or
-                                                    (current in virsh and peer.name in LIBVIRT_SOCKETS)):
+                    if (peer.name in SYSTEM_SOCKETS and current not in virsh
+                            and peer.uid in system_accounts(SYSTEM_SOCKETS[peer.name])):
+                        continue
+                    if peer.uid == SYSTEM_OWNER and current in virsh and peer.name in LIBVIRT_SOCKETS:
                         continue
                     key = (peer.name, entry.peer)
                     if key not in desktop:
@@ -2212,10 +2233,72 @@ def prove_no_reach(
             raise TransportRefused("surface-binding-unproven")
         bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
     verify_process_tree(proc_root, pid, tree, sessions, fds)
+    if any(read_process(proc_root, companion) != row
+           or descriptors(proc_root, companion, stable=True) != fds[companion]
+           for companion, row in companions.items()):
+        raise TransportRefused("process-tree-changed")
     if (any(proc_executable(proc_root, current) != executable for current, executable in executables.items())
             or any(process_argv(proc_root, current) != argv for current, argv in operators.items())
             or read_process(proc_root, pid) != tree[pid]):
         raise TransportRefused("process-tree-changed")
+
+
+COMPANION_LIMIT = 64
+
+
+def socket_pair_companions(
+    context: DetectionContext,
+    table: dict[int, ProcessState],
+    tree: dict[int, ProcessState],
+    held: dict[int, set[int]],
+    fds: dict[int, list[tuple[str, str]]],
+    executables: dict[int, str],
+) -> dict[int, ProcessState]:
+    """Processes outside the tree joined to it by anonymous socket pairs.
+
+    A program may keep a helper outside its own process tree, such as the
+    crash helper Firefox starts and leaves to the init process, and talk to
+    it over a socket pair that has no name. Such a helper is read and
+    checked like a process of the window: it is added to `held`, `fds` and
+    `executables`, it must be the operator's and no transport, and its own
+    sockets are accounted for in turn. A named server is not followed here;
+    it needs its own reviewed binding.
+    """
+    if not any(held.values()):
+        return {}
+    unix = context.unix_sockets()
+    companions: dict[int, ProcessState] = {}
+    pending = set().union(*held.values())
+    while pending:
+        connected = set().union(*held.values())
+        wanted = {
+            unix[inode].peer for inode in pending
+            if inode in unix and not unix[inode].name and unix[inode].peer is not None
+            and unix[inode].peer not in connected
+            and unix[inode].peer in unix and not unix[unix[inode].peer].name
+        }
+        pending = set()
+        if not wanted:
+            break
+        for other in sorted(table):
+            if other in tree or other in companions:
+                continue
+            try:
+                entries = descriptors(context.proc_root, other)
+            except TransportRefused:
+                continue
+            if not held_sockets(entries) & wanted:
+                continue
+            if inspect_process(context.proc_root, other) is not None:
+                raise TransportRefused("unaccounted-transport")
+            if len(companions) >= COMPANION_LIMIT:
+                raise TransportRefused("unix-peer-unproven")
+            companions[other] = table[other]
+            fds[other] = entries
+            executables[other] = proc_executable(context.proc_root, other)
+            held[other] = held_sockets(entries)
+            pending |= held[other]
+    return companions
 
 
 def check_network_peer(row: InetSocket, networks: list[Any], others: list[InetSocket]) -> None:

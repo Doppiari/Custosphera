@@ -294,8 +294,16 @@ Every relevant channel must be accounted for. The explicit checks include:
 - Unix socket membership alone establishes no peer. A connected channel
   must stay within the inspected tree or reach a reviewed endpoint. The
   scan checks the kernel's reciprocal peer inodes and recognises the
-  compositor and other desktop services by the process holding the peer.
-  It also checks the UID of fixed system endpoints. A Looking Glass SPICE
+  compositor and other desktop services by the process holding the peer
+  (the session bus broker; the pipewire binary for both the pipewire and
+  the pulse socket, since Arch installs pipewire-pulse as a link to it).
+  It also checks the UID of fixed system endpoints: root, or the account
+  the service runs as on this host (`dbus` for the system bus on Arch).
+  A process outside the tree joined to it only by an anonymous socket
+  pair, such as the crash helper Firefox leaves to the init process, is
+  read and checked like a process of the window: it must be the
+  operator's and no transport, and its own sockets are accounted for in
+  turn. A Looking Glass SPICE
   connection or open shared-memory device is refused.
 - The reviewed operation terminal's attach client is bound to the
   private runtime endpoint and running operation record. The process
