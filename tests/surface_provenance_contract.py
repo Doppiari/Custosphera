@@ -1496,6 +1496,22 @@ def check_host_windows(resolver) -> None:
         tree.connect_unix(631, "/run/user/firefox-ipc")
         require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "a browser")
 
+        # A connected datagram socket to the local resolver (127.0.0.53,
+        # another user's service) is a DNS query, not a display: only an
+        # established loopback TCP connection is held to its other end.
+        resolver_socket = 777001
+        (tree.proc / "630/fd/90").symlink_to(f"socket:[{resolver_socket}]")
+        (tree.proc / "630/net/udp").write_text(
+            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt"
+            "   uid  timeout inode ref pointer drops\n"
+            f"  1: {proc_hex('127.0.0.1')}:D431 {proc_hex('127.0.0.53')}:0035 01 00000000:00000000"
+            f" 00:00000000 00000000  {OWN_UID} 0 {resolver_socket} 2 0000000000000000 0\n",
+            encoding="utf-8")
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                     "a browser asking the local resolver")
+        (tree.proc / "630/fd/90").unlink()
+        (tree.proc / "630/net/udp").unlink()
+
         # The same windows once a process reaches a Machine: the first unit
         # still names it, or the window reads Unknown, never Host.
         tree.ssh(622, 621, 621, "sid")

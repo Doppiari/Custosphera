@@ -293,8 +293,9 @@ detection already requires) and must hold none of these:
 - a Unix connection to a socket bound under the Looking Glass SPICE root,
   found from the server side, so a client in another network namespace is
   seen too (`machine-display-connected`);
-- a loopback TCP connection whose other end is not exactly one socket of
-  the operator or root: a non-VFIO Machine's SPICE display listens on
+- an established loopback TCP connection whose other end is not exactly
+  one socket of the operator or root (a connected UDP socket to the local
+  resolver is no display): a non-VFIO Machine's SPICE display listens on
   loopback as the QEMU user, and the libvirt PID records that would tell a
   display from another user's service are not readable on today's layout
   (`loopback-peer-unproven`);

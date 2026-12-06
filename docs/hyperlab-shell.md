@@ -1311,8 +1311,8 @@ process must be inspectable and must hold none of these:
   or an IPv6 link-local peer no bridge can be told from
   (`machine-network-peer`);
 - a Unix connection to a socket bound under the Looking Glass SPICE root
-  (`machine-display-connected`), or a loopback TCP connection accepted by a
-  user other than the operator and root, a QEMU display or a service
+  (`machine-display-connected`), or an established loopback TCP connection
+  accepted by a user other than the operator and root, a QEMU display or a service
   nobody vouches for (`loopback-peer-unproven`);
 - the Looking Glass device (`looking-glass-device-held`).
 

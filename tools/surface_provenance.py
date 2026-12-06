@@ -1689,6 +1689,7 @@ VIRSH_COMMAND = re.compile(r"[a-z][a-z0-9-]*")
 
 
 class InetSocket(NamedTuple):
+    table: str
     local: tuple[Any, int]
     remote: tuple[Any, int]
     state: str
@@ -1725,7 +1726,7 @@ def namespace_sockets(
                 if name in OTHER_TABLES:
                     others.add(int(fields[OTHER_TABLES[name]]))
                     continue
-                row = InetSocket(inet_end(fields[1]), inet_end(fields[2]), fields[3],
+                row = InetSocket(name, inet_end(fields[1]), inet_end(fields[2]), fields[3],
                                  int(fields[7]))
                 inet.setdefault(int(fields[9]), []).append(row)
             except (IndexError, ValueError) as exc:
@@ -1776,8 +1777,9 @@ def prove_no_reach(
     * no socket whose peer lies in a reviewed network, or is an IPv6
       link-local address no bridge can be told from;
     * no connection to a display bound under the Looking Glass SPICE root,
-      and no loopback connection accepted by another user than the
-      operator or root (a QEMU display, or a service nobody vouches for);
+      and no established loopback TCP connection accepted by another user
+      than the operator or root (a QEMU display, or a service nobody
+      vouches for);
     * not the Looking Glass device.
     """
     proc_root = context.proc_root
@@ -1884,7 +1886,15 @@ def prove_no_reach(
                 address.version == 6 and address.is_link_local
             ):
                 raise TransportRefused("machine-network-peer")
-            if any(address in network for network in LOOPBACK_NETWORKS if network.version == address.version):
+            # A display is a stream: only an established loopback TCP
+            # connection is held to its other end. A connected datagram
+            # socket to a local resolver is no display.
+            if (
+                row.table in ("tcp", "tcp6")
+                and row.state == TCP_ESTABLISHED
+                and any(address in network for network in LOOPBACK_NETWORKS
+                        if network.version == address.version)
+            ):
                 accepted = [
                     other for other in every
                     if other.local == row.remote and other.remote == row.local
