@@ -869,8 +869,7 @@ for owner-managed networks and explicit link permissions.
       at 16 px, each state told apart without colour, spheres like the
       reference renders
 - [x] the host bar's core follows focus: the domain colour of the Machine
-      that owns the focused window, grey for the empty host desktop or a
-      host window, hollow with
+      that owns the focused window, grey for the empty host desktop, hollow with
       `Focus: unrecognised` when focus cannot be placed; the labelled segment
       shows `Focus: Host` or the Machine name and network (`Focus: dev-01 · Dev`),
       with a matching sphere, border and wash; mapping from
@@ -923,26 +922,20 @@ for owner-managed networks and explicit link permissions.
       (same ADR, software-verified)
 - [ ] the fullscreen ring accepted on Nitro over Looking Glass and the SPICE
       console
-- [x] a window nobody registered reads HOST only when the host reads every
-      process of it and none reaches a Machine (operator rule of
-      2026-11-25, ADR 0039 amendment of 2026-12-06): the Machines panel, the
-      operation terminal, a plain terminal and a browser read `Focus: Host`
-      and draw no ring when fullscreen; a window that reaches a Machine takes
-      its network (amendment of 2026-11-30); one the host cannot read
-      through (no PID, a changed or unreadable process, an X11 surface,
-      an unproven local peer or transport) is an unverified window with no identity,
-      wallpaper or trust keyboard colour, `Focus: unrecognised` in the bar
-      and the warning ring when fullscreen. Host expires before its
-      2 s refresh, including while the resolver is pending
-      (ADR 0039 amendments; `tests/surface_provenance_contract.py`,
-      `tests/host_quickshell_runtime_contract.py`,
-      `tests/bar_core_focus_contract.py`, software-verified)
-- [ ] on Nitro, the Machines panel, the become-password terminal of a
-      Machine start and a plain terminal read `Focus: Host` beside managed
-      Looking Glass and managed SSH, an ssh to a Machine from that terminal
-      takes its network, and group 12's rings (none around the plain
-      terminal, the warning ring while its ssh is unproven) are accepted;
-      replayed on Predator
+- [x] a stable Wayland process scan can establish a diagnostic Host snapshot
+      (operator rule of 2026-11-25 and proposed evidence in ADR 0039).
+      Resolver fixtures cover Machines, the become-password prompt, a plain
+      terminal and a browser with accounted channels. An indeterminate
+      datagram refuses, including the observed Firefox case. The live bar,
+      fullscreen ring and focus accent keep process-backed snapshots
+      Unknown before the next check and while an answer is pending. A
+      proven guest takes its Machine network. Software-verified by the
+      provenance, Quickshell runtime, bar and focus accent contracts.
+- [ ] on Nitro, accept live `Focus: Host` for Machines, the become-password
+      terminal and plain terminal once access freshness is resolved. Check
+      an accounted browser and the observed Firefox datagram case separately.
+      Test the Machine colour for an SSH session from the terminal and
+      the fullscreen checks in group 12. Replay on Predator.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
       a GPU too (the PipeWire sender captures any guest desktop), one kvmfr
       device per running Machine, SPICE kept as recovery only; Windows needs

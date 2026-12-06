@@ -3,8 +3,8 @@
 
 ADR 0064 makes the core of the product glyph in the host bar a trust
 indicator: the domain colour of the Machine that owns the focused window,
-the HOST grey while nothing has focus (the empty host desktop) or while a
-host window has it (ADR 0039, 2026-12-06), and a hollow core with a neutral
+the HOST grey while nothing has focus (the empty host desktop), and a
+hollow core with a neutral
 outline when the resolver cannot place focus. The labelled focus
 segment shows the same answer in words and as a MachineSphere. Its wash and
 border track the palette identity. Its accessible name retains the full name
@@ -20,9 +20,8 @@ Hyprland:
 and reads the captured bar pixels, the runtime properties and the words for
 six states: the empty host desktop, a dev viewer, a dirty viewer, a window
 with no mapping, a plain host terminal and a stale focus source. The
-terminal is a host window: the resolver reads its process, finds nothing in
-it that reaches a Machine and names it Host, so the bar reads "Focus: Host"
-without the unresolved marker, which only the unmapped viewer shows.
+terminal has a Host snapshot from the resolver, so the fixture checks that
+the bar keeps live focus unresolved until access changes can be observed.
 Every fixture window carries a title that names another Machine, so a
 mapping that read titles would be caught. It also proves the resolver's
 answer does not depend on the title and that the shell's mapping reads
@@ -244,7 +243,8 @@ SCENARIO = r"""
                 if (!event.focusOnly && event.inventoryMode === "stale")
                     sharedState.machinesObservedAt = Date.now() - 600000;
                 check(unresolved !== null
-                      && unresolved.visible === event.name.endsWith("unmapped")
+                      && unresolved.visible === (event.name.endsWith("unmapped")
+                                                  || event.name.endsWith("terminal"))
                       && unresolved.text === "unresolved",
                       "Unknown has no distinct unresolved warning, or shows it for another state");
                 if (sharedState.focusedMachine.kind === "machine")
@@ -428,10 +428,10 @@ def load_fixture() -> dict:
     require(host["sway"] == {} and host["hyprland"] == {},
             "the host state must be the empty desktop")
     terminal = fixture["states"][4]
-    require(terminal["expect"] == "host" and terminal["words"] == "Focus: Host"
+    require(terminal["expect"] == "unknown" and terminal["words"] == "Focus: unrecognised"
             and terminal["hyprland"].get("xwayland") is False
             and terminal["sway"].get("shell") == "xdg_shell",
-            "the terminal state must be a Wayland host window that reads Host")
+            "the terminal state must be an unresolved Wayland host snapshot")
     require(len({machine["name"] for machine in fixture["machines"]}) == len(fixture["machines"]),
             "duplicated fixture Machine")
     require([case["state"] for case in fixture["inventory_states"]] == ["crashed", "unknown"],

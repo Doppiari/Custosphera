@@ -1386,7 +1386,7 @@ def require_host(answer: dict, pid: int, what: str) -> None:
         and answer["pid"] == pid
         and answer["domain"] is None and answer["network_profile"] is None
         and answer["guest_metadata_authoritative"] is False
-        and answer["wallpaper_allowed"] is True and answer["rgb_allowed"] is True,
+        and answer["wallpaper_allowed"] is False and answer["rgb_allowed"] is False,
         f"{what} is not a host window: {answer}",
     )
 
@@ -1462,6 +1462,11 @@ def check_status_bridge(tree: ProcTree) -> None:
 def check_operation_peer(tree: ProcTree) -> None:
     oid = "0123456789abcdef0123456789abcdef"
     unit = f"hyperlab-operation-{oid}"
+    shipped = ROOT / "roles/host_desktop_common/files/privatestack-operation.py"
+    interpreter = shipped.read_text().splitlines()[0].removeprefix("#!").split()
+    attach = (*interpreter, tree.resolver.OPERATION, "attach", oid)
+    run = (*interpreter, tree.resolver.OPERATION, "run", oid)
+    tree.process(626, 625, "python3", tty=PTS_A, argv=attach)
     directory = tree.runtime / "hyperlab" / "operations"
     directory.parent.mkdir(mode=0o700, exist_ok=True)
     directory.mkdir(mode=0o700)
@@ -1471,11 +1476,12 @@ def check_operation_peer(tree: ProcTree) -> None:
         endpoint.chmod(0o600)
         record = directory / f"{oid}.json"
         data = {"schema": 1, "operation_id": oid, "unit": unit, "phase": "running",
-                "checkout": str(tree.repo), "action_id": "vm.managed-start"}
+                "checkout": str(tree.repo), "action_id": "vm.managed-start",
+                "reason": "awaiting-become-password"}
         record.write_text(json.dumps(data))
         record.chmod(0o600)
         peer = tree.connect_unix(626, str(endpoint))
-        tree.process(627, 1, "python3", argv=("python3", tree.resolver.OPERATION, "run", oid),
+        tree.process(627, 1, "python3", argv=run,
                      fds=(f"socket:[{peer}]",))
         base = f"0::/user.slice/user-{OWN_UID}.slice/user@{OWN_UID}.service/app.slice"
         (tree.proc / "626/cgroup").write_text(f"{base}/hyperlab-view-{oid}-12345678.service\n")
@@ -1491,6 +1497,30 @@ def check_operation_peer(tree: ProcTree) -> None:
         require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
                         "an operation peer with no running record")
         record.write_text(json.dumps(data))
+
+        for pid, argv in ((626, attach), (627, run)):
+            cmdline = tree.proc / str(pid) / "cmdline"
+            original = cmdline.read_bytes()
+            cmdline.write_bytes(b"\0".join(arg.encode() for arg in (*argv[:2], "-B", *argv[2:])) + b"\0")
+            require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                            f"unexpected operation interpreter option on {argv[-2]}")
+            cmdline.write_bytes(original)
+
+        record.write_text('{"operation_id":"wrong",' + json.dumps(data)[1:])
+        require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                        "a duplicate operation ID with the matching value last")
+        record.write_text(json.dumps({**data, "reason": "authentication-or-execution"}))
+        require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                        "a lifecycle operation after the password prompt")
+        tree.ssh(629, 627, 627, "sid", tty=0)
+        record.write_text(json.dumps({**data, "action_id": "machine.verify-existing",
+                                      "reason": "authentication-or-execution"}))
+        require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                        "Verify Existing during its guest SSH connection")
+        record.write_text(json.dumps({**data, "action_id": "machine.verify-existing"}))
+        require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                        "Verify Existing with a password-phase claim")
+        tree.remove(629)
 
 
 def check_host_windows(resolver) -> None:
@@ -1614,9 +1644,6 @@ def check_host_windows(resolver) -> None:
         tree.process(625, 1, "foot", session=1, fds=("/dev/ptmx",),
                      argv=("foot", "--app-id=hyperlab-operation"))
         tree.master(625, 3, PTS_A)
-        tree.process(626, 625, "python3", tty=PTS_A,
-                     argv=("python3", "/usr/local/bin/privatestack-operation", "attach",
-                           "0123456789abcdef0123456789abcdef"))
         check_operation_peer(tree)
 
         # A browser: its processes, sockets and peers are all the host's.
@@ -1643,6 +1670,72 @@ def check_host_windows(resolver) -> None:
                         "a browser paired with an ssh outside its tree")
         tree.remove(650)
         tree.process(650, 1, "crashhelper", session=650, fds=(f"socket:[{helper}]",))
+
+        tree.process(652, 650, "python3", tcp=(("10.10.3.153", "01"),))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "machine-network-peer",
+                        "a socket-pair helper with a VM-connected child")
+        tree.remove(652)
+        tree.process(652, 650, "python3", readable=False)
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "descendant-not-inspectable",
+                        "a socket-pair helper with an unreadable child")
+        tree.remove(652)
+
+        read_table = resolver.process_table
+
+        scans = iter((False, True))
+
+        def add_companion_child(proc_root):
+            if next(scans, False):
+                tree.process(652, 650, "python3", tcp=(("10.10.3.153", "01"),))
+            return read_table(proc_root)
+
+        with patch.object(resolver, "process_table", add_companion_child):
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "process-tree-changed",
+                            "a socket-pair helper gaining a VM-connected child during the proof")
+        tree.remove(652)
+
+        # The child can connect without changing the socket's descriptor or inode.
+        tree.process(632, 630, "firefox", tcp=(("0.0.0.0", "07"),))
+        tcp = tree.proc / "632/net/tcp"
+        initial = tcp.read_text()
+        changed = initial.replace("00000000:0016 07", f"{proc_hex('10.10.3.153')}:0016 01")
+        require(changed != initial, "the race fixture did not change the held row")
+        original = resolver.verify_process_tree
+
+        def connect_socket(*args, **kwargs):
+            result = original(*args, **kwargs)
+            tcp.write_text(changed)
+            return result
+
+        with patch.object(resolver, "verify_process_tree", connect_socket):
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "socket-state-changed",
+                            "an unchanged socket inode connecting to a VM during the proof")
+        tree.remove(632)
+
+        # Internal anonymous pipes keep their ends in the proof. A named
+        # FIFO or an external writer can carry content from another process.
+        pipe = "pipe:[99901]"
+        tree.process(633, 630, "firefox", fds=(pipe,))
+        tree.process(634, 630, "firefox", fds=(pipe,))
+        for number, flags in ((633, "00"), (634, "01")):
+            info = tree.proc / str(number) / "fdinfo"
+            info.mkdir()
+            (info / "3").write_text(f"flags:\t{flags}\n")
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "a browser with internal pipes")
+        tree.process(635, 1, "python3", fds=(pipe,), tcp=(("10.10.3.153", "01"),))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
+                        "an internal pipe shared with an external VM-connected helper")
+        tree.remove(635)
+        tree.remove(634)
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
+                        "a pipe whose writer cannot be found")
+        tree.remove(633)
+        fifo = tree.temp / "session.fifo"
+        os.mkfifo(fifo)
+        tree.process(633, 630, "firefox", fds=(str(fifo),))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
+                        "a named FIFO with unproven writers")
+        tree.remove(633)
 
         # The system bus is served by the `dbus` account on Arch, the pulse
         # socket by the pipewire binary behind the pipewire-pulse link.

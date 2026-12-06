@@ -999,12 +999,11 @@ def check_16_phases_run() -> None:
 
 def check_12_run() -> None:
     # ADR 0039: the ring over a fullscreen Looking Glass window and over a
-    # fullscreen SPICE console in dev's colour; no ring over a fullscreen
-    # plain terminal, a host window (amendment of 2026-12-06); and the
-    # warning ring over that terminal once an unproven ssh runs in it.
+    # fullscreen SPICE console in dev's colour, plus the same warning on
+    # the idle terminal and at the start of SSH with an unproven peer.
     report = run_12(FAKE_HYPERLABCTL_OK)[0]
     steps = ["PASS  ring around the fullscreen guest (operator)",
-             "PASS  no ring around the fullscreen host terminal (operator)",
+             "PASS  warning ring around the idle fullscreen terminal (operator)",
              "PASS  warning ring around the fullscreen terminal (operator)",
              "hyperlabctl open console dev-01",
              "PASS  ring around the fullscreen SPICE console (operator)",
@@ -1032,7 +1031,7 @@ def check_12_run() -> None:
     answers = {
         "Is there a 4 px ring in dev's colour around the screen? [y/n]": "y",
         "Do clicks at the screen edges reach the guest? [y/n]": "y",
-        "Is there NO ring around the fullscreen terminal? [y/n]": "y",
+        "Is there an amber warning ring around the idle fullscreen terminal? [y/n]": "y",
         "Is there a 4 px ring in the warning colour (amber), not dev's colour, "
         "around the fullscreen terminal? [y/n]": "y",
         "Is there a 4 px ring in dev's colour around the fullscreen console? [y/n]": "y",
@@ -1040,8 +1039,8 @@ def check_12_run() -> None:
     for question, step in (
         ("Is there a 4 px ring in the warning colour (amber), not dev's colour, "
          "around the fullscreen terminal? [y/n]", "warning ring around the fullscreen terminal"),
-        ("Is there NO ring around the fullscreen terminal? [y/n]",
-         "no ring around the fullscreen host terminal"),
+        ("Is there an amber warning ring around the idle fullscreen terminal? [y/n]",
+         "warning ring around the idle fullscreen terminal"),
     ):
         refused = run_12(FAKE_HYPERLABCTL_OK, answers={**answers, question: "n"})[0]
         require(f"FAIL  {step} (operator)" in refused

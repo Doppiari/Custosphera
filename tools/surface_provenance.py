@@ -721,7 +721,7 @@ def host_window(
     *,
     surface: dict[str, Any],
 ) -> dict[str, Any]:
-    """A Wayland window whose processes the host read and found reaching no Machine."""
+    """A diagnostic snapshot of a Wayland window that reached no Machine."""
     require(
         isinstance(surface["pid"], int)
         and surface["xwayland"] is False,
@@ -740,8 +740,8 @@ def host_window(
         "domain": None,
         "network_profile": None,
         "guest_metadata_authoritative": False,
-        "wallpaper_allowed": True,
-        "rgb_allowed": True,
+        "wallpaper_allowed": False,
+        "rgb_allowed": False,
     }
 
 
@@ -819,16 +819,7 @@ def transport_kind(executable: str) -> str | None:
     return DETECTED_EXECUTABLES.get(executable)
 
 
-def inspect_process(
-    proc_root: Path,
-    pid: int,
-) -> str | None:
-    """The transport kind of one process the operator owns.
-
-    A process of another user, or one whose executable cannot be read
-    (another uid, a setuid helper such as sudo, a deleted binary), could be
-    any transport: it refuses the window rather than being skipped.
-    """
+def process_uids(proc_root: Path, pid: int) -> list[str]:
     try:
         status = (proc_root / str(pid) / "status").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
@@ -840,7 +831,22 @@ def inspect_process(
         if line.startswith("Uid:")
     ]
 
-    if len(uids) != 1 or uids[0] != [str(os.getuid())] * 4:
+    if len(uids) != 1 or len(uids[0]) != 4 or not all(uid.isdecimal() for uid in uids[0]):
+        raise TransportRefused("descendant-not-inspectable")
+    return uids[0]
+
+
+def inspect_process(
+    proc_root: Path,
+    pid: int,
+) -> str | None:
+    """The transport kind of one process the operator owns.
+
+    A process of another user, or one whose executable cannot be read
+    (another uid, a setuid helper such as sudo, a deleted binary), could be
+    any transport: it refuses the window rather than being skipped.
+    """
+    if process_uids(proc_root, pid) != [str(os.getuid())] * 4:
         raise TransportRefused("descendant-not-inspectable")
 
     try:
@@ -1222,8 +1228,8 @@ class DetectionContext:
         self._unix: dict[int, UnixSocket] | None = None
         self._running: dict[str, RunningDomain | None] = {}
 
-    def unix_sockets(self) -> dict[int, UnixSocket]:
-        if self._unix is None:
+    def unix_sockets(self, *, refresh: bool = False) -> dict[int, UnixSocket]:
+        if self._unix is None or refresh:
             try:
                 self._unix = unix_socket_table()
             except (OSError, ValueError, struct.error) as exc:
@@ -1759,6 +1765,11 @@ LIBVIRT_SOCKETS = frozenset({
 SYSTEM_SOCKETS = {"/run/dbus/system_bus_socket": "dbus", "/run/systemd/journal/stdout": "root"}
 OPERATION = "/usr/local/bin/privatestack-operation"
 MACHINE_ACTIONS = "/usr/local/bin/privatestack-machine-actions"
+# These reviewed actions invoke the playbook directly with a become prompt.
+OPERATION_BECOME_ACTIONS = {
+    "vm.managed-start", "vm.managed-shutdown", "vm.managed-reboot", "vm.force-stop",
+    "vm.power-cycle", "vm.reset", "workbench.seal", "usb.allow",
+}
 PYTHON = Path("/usr/bin/python3")
 COMPOSITORS = {"hyprland": "/usr/bin/Hyprland", "sway": "/usr/bin/sway"}
 IPC_LIMIT = 1 << 20
@@ -1912,6 +1923,53 @@ def held_sockets(fds: list[tuple[str, str]]) -> set[int]:
     return sockets
 
 
+def verify_pipes(
+    proc_root: Path,
+    table: dict[int, ProcessState],
+    fds: dict[int, list[tuple[str, str]]],
+    relevant: set[int],
+) -> None:
+    """Prove both ends of each anonymous pipe stay inside the inspected scope."""
+    modes: dict[str, set[int]] = {}
+    for pid in relevant:
+        for target, number in fds[pid]:
+            if target.startswith("pipe:"):
+                if not re.fullmatch(r"pipe:\[[0-9]+\]", target):
+                    raise TransportRefused("pipe-peer-unproven")
+                try:
+                    info = (proc_root / str(pid) / "fdinfo" / number).read_text(encoding="utf-8")
+                    flags, = re.findall(r"^flags:\s*([0-7]+)$", info, re.MULTILINE)
+                    flags = int(flags, 8)
+                    if flags & os.O_PATH:
+                        raise ValueError("descriptor cannot read or write")
+                    mode = flags & os.O_ACCMODE
+                except (OSError, ValueError) as exc:
+                    raise TransportRefused("pipe-peer-unproven") from exc
+                modes.setdefault(target, set()).add(mode)
+            elif target.startswith("/") and not re.fullmatch(r"/dev/pts/[0-9]+", target):
+                # Named FIFOs can acquire new writers independently of this tree.
+                try:
+                    mode = (proc_root / str(pid) / "fd" / number).stat().st_mode
+                except OSError as exc:
+                    raise TransportRefused("descriptors-unreadable") from exc
+                if stat.S_ISFIFO(mode):
+                    raise TransportRefused("pipe-peer-unproven")
+    if not modes:
+        return
+    if any(ends != {os.O_RDONLY, os.O_WRONLY} for ends in modes.values()):
+        raise TransportRefused("pipe-peer-unproven")
+
+    for other in table.keys() - relevant:
+        try:
+            entries = fds[other] if other in fds else descriptors(proc_root, other, stable=True)
+        except TransportRefused:
+            if read_process(proc_root, other) != table[other] or str(os.getuid()) in process_uids(proc_root, other):
+                raise TransportRefused("pipe-peer-unproven") from None
+            continue
+        if any(target in modes for target, _ in entries):
+            raise TransportRefused("pipe-peer-unproven")
+
+
 def peer_processes(
     context: DetectionContext,
     table: dict[int, ProcessState],
@@ -1936,6 +1994,10 @@ def reviewed_script(proc_root: Path, pid: int, argv: list[str]) -> list[str]:
     if proc_executable(proc_root, pid) != str(PYTHON.resolve()):
         return []
     if not argv or argv[0] not in ("python", "python3", "/usr/bin/python", "/usr/bin/python3"):
+        return []
+    if argv[1:3] == ["-I", OPERATION]:
+        return argv[2:]
+    if OPERATION in argv[1:]:
         return []
     return argv[1:]
 
@@ -2008,6 +2070,12 @@ def status_probe(
     return address, port
 
 
+def unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value = dict(pairs)
+    require(len(value) == len(pairs), "ambiguous JSON key")
+    return value
+
+
 def operation_peer(
     context: DetectionContext,
     table: dict[int, ProcessState],
@@ -2042,11 +2110,17 @@ def operation_peer(
         if not (stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid()
                 and stat.S_IMODE(info.st_mode) == 0o600):
             return False
-        record = json.loads(policy_bytes(directory / f"{oid}.json", owner=os.getuid(), private=True))
+        record = json.loads(
+            policy_bytes(directory / f"{oid}.json", owner=os.getuid(), private=True),
+            object_pairs_hook=unique_json_object,
+        )
         unit = f"hyperlab-operation-{oid}.service"
-        if (record.get("schema") != 1 or record.get("operation_id") != oid
+        if (type(record.get("schema")) is not int or record["schema"] != 1
+                or record.get("operation_id") != oid
                 or record.get("unit") != unit.removesuffix(".service")
-                or record.get("phase") != "running" or record.get("checkout") != str(context.repo)):
+                or record.get("phase") != "running" or record.get("reason") != "awaiting-become-password"
+                or record.get("action_id") not in OPERATION_BECOME_ACTIONS
+                or record.get("checkout") != str(context.repo)):
             return False
 
         parent = Path(cgroup(pid))
@@ -2122,6 +2196,42 @@ def local_dns(row: InetSocket, others: list[InetSocket]) -> bool:
             and listeners[0].remote[0].is_unspecified and listeners[0].owner == uid)
 
 
+def process_namespace(proc_root: Path, pid: int) -> str:
+    try:
+        return os.readlink(proc_root / str(pid) / "ns" / "net")
+    except FileNotFoundError:
+        if proc_root == Path("/proc"):
+            raise TransportRefused("sockets-unreadable") from None
+        return f"pid:{pid}"
+
+
+def inet_evidence(
+    inet: dict[int, list[InetSocket]], kernel: set[int], sockets: set[int],
+) -> dict[int, tuple[list[InetSocket], bool, dict[int, list[InetSocket]]]]:
+    # Keep the held rows and the other rows used to distinguish local peers
+    # or verify the DNS stub. Ignore unrelated connections in the namespace.
+    evidence = {}
+    for inode in sockets:
+        rows = inet.get(inode, [])
+        peers = {
+            other: matches for other, matches in inet.items()
+            if any(row.table == peer.table and (
+                (row.remote == peer.local and row.local == peer.remote)
+                or (row.table == "udp" and row.remote[1] == 53
+                    and peer.local[1] == 53
+                    and (peer.local[0] == row.remote[0] or peer.local[0].is_unspecified))
+            ) for row in rows for peer in matches)
+        }
+        evidence[inode] = (rows, inode in kernel, peers)
+    return evidence
+
+
+def unix_evidence(unix: dict[int, UnixSocket], sockets: set[int]) -> dict[int, UnixSocket | None]:
+    peers = {row.peer for inode, row in unix.items()
+             if inode in sockets and row.peer is not None}
+    return {inode: unix.get(inode) for inode in sockets | peers}
+
+
 def prove_no_reach(
     context: DetectionContext,
     table: dict[int, ProcessState],
@@ -2150,7 +2260,9 @@ def prove_no_reach(
     excluded = bind_separate_windows(context, tree, pid, candidates, bindings, sessions, window_id, fds)
 
     held = {current: held_sockets(entries) for current, entries in fds.items() if current not in excluded}
-    companions = socket_pair_companions(context, table, tree, held, fds, executables)
+    companion_trees = socket_pair_companions(context, table, tree, held, fds, executables)
+    companions = set().union(*companion_trees.values())
+    verify_pipes(proc_root, table, fds, set(held))
     kinds = {**kinds, **dict.fromkeys(companions)}
     operators = {current: process_argv(proc_root, current) for current in held if kinds[current]}
     virsh = {current for current, argv in operators.items() if kinds[current] == "virsh"
@@ -2167,6 +2279,10 @@ def prove_no_reach(
         raise TransportRefused("looking-glass-device-held")
 
     connected = set().union(*held.values())
+    namespaces: dict[str, tuple[dict[int, list[InetSocket]], set[int]]] = {}
+    namespace_pids: dict[int, str] = {}
+    desktop: dict[tuple[str, int], bool] = {}
+    operations: set[tuple[int, str, int]] = set()
     if connected:
         unix = context.unix_sockets()
         displays = {
@@ -2174,15 +2290,11 @@ def prove_no_reach(
             if entry.name and entry.name.startswith("/") and Path(entry.name).is_relative_to(root)
             for inode in (server, entry.peer) if inode is not None
         }
-        namespaces: dict[str, tuple[dict[int, list[InetSocket]], set[int]]] = {}
-        desktop: dict[tuple[str, int], bool] = {}
         for current, sockets in held.items():
             if not sockets:
                 continue
-            try:
-                namespace = os.readlink(proc_root / str(current) / "ns" / "net")
-            except FileNotFoundError:
-                namespace = f"pid:{current}"  # Do not share cached tables without a namespace ID.
+            namespace = process_namespace(proc_root, current)
+            namespace_pids[current] = namespace
             if namespace not in namespaces:
                 namespaces[namespace] = namespace_sockets(proc_root, current)
             inet, kernel = namespaces[namespace]
@@ -2208,10 +2320,12 @@ def prove_no_reach(
                     key = (peer.name, entry.peer)
                     if key not in desktop:
                         desktop[key] = desktop_peer(context, table, *key)
-                    if current in virsh or not (
-                        desktop[key] or operation_peer(context, table, tree, current, *key)
-                    ):
+                    if current in virsh:
                         raise TransportRefused("unix-peer-unproven")
+                    if not desktop[key]:
+                        if not operation_peer(context, table, tree, current, *key):
+                            raise TransportRefused("unix-peer-unproven")
+                        operations.add((current, *key))
                 elif inode in inet:
                     if len(inet[inode]) != 1 or current in virsh:
                         raise TransportRefused("network-peer-unproven")
@@ -2232,11 +2346,26 @@ def prove_no_reach(
         if any(current_bindings.get(candidate) != bindings.get(candidate) for candidate in candidates):
             raise TransportRefused("surface-binding-unproven")
         bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
-    verify_process_tree(proc_root, pid, tree, sessions, fds)
-    if any(read_process(proc_root, companion) != row
-           or descriptors(proc_root, companion, stable=True) != fds[companion]
-           for companion, row in companions.items()):
-        raise TransportRefused("process-tree-changed")
+    current_table = verify_process_tree(proc_root, pid, tree, sessions, fds, companion_trees)
+    verify_pipes(proc_root, current_table, fds, set(held))
+    if connected:
+        refreshed_unix = context.unix_sockets(refresh=True)
+        if unix_evidence(refreshed_unix, connected) != unix_evidence(unix, connected):
+            raise TransportRefused("socket-state-changed")
+        updated: dict[str, tuple[dict[int, list[InetSocket]], set[int]]] = {}
+        for current, namespace in namespace_pids.items():
+            if process_namespace(proc_root, current) != namespace:
+                raise TransportRefused("socket-state-changed")
+            if namespace not in updated:
+                updated[namespace] = namespace_sockets(proc_root, current)
+            sockets = held[current]
+            if inet_evidence(*updated[namespace], sockets) != inet_evidence(*namespaces[namespace], sockets):
+                raise TransportRefused("socket-state-changed")
+        if (any(accepted and not desktop_peer(context, current_table, *key)
+                for key, accepted in desktop.items())
+                or any(not operation_peer(context, current_table, tree, current, path, peer)
+                       for current, path, peer in operations)):
+            raise TransportRefused("unix-peer-unproven")
     if (any(proc_executable(proc_root, current) != executable for current, executable in executables.items())
             or any(process_argv(proc_root, current) != argv for current, argv in operators.items())
             or read_process(proc_root, pid) != tree[pid]):
@@ -2253,21 +2382,21 @@ def socket_pair_companions(
     held: dict[int, set[int]],
     fds: dict[int, list[tuple[str, str]]],
     executables: dict[int, str],
-) -> dict[int, ProcessState]:
-    """Processes outside the tree joined to it by anonymous socket pairs.
+) -> dict[int, dict[int, ProcessState]]:
+    """Process subtrees outside the window joined to it by anonymous socket pairs.
 
     A program may keep a helper outside its own process tree, such as the
     crash helper Firefox starts and leaves to the init process, and talk to
     it over a socket pair that has no name. Such a helper is read and
-    checked like a process of the window: it is added to `held`, `fds` and
-    `executables`, it must be the operator's and no transport, and its own
-    sockets are accounted for in turn. A named server is not followed here;
-    it needs its own reviewed binding.
+    checked along with its descendants. Each process must belong to the
+    operator, pass the transport check, and account for its own sockets.
+    A named server needs its own reviewed binding.
     """
     if not any(held.values()):
         return {}
     unix = context.unix_sockets()
-    companions: dict[int, ProcessState] = {}
+    companion_trees: dict[int, dict[int, ProcessState]] = {}
+    companions: set[int] = set()
     pending = set().union(*held.values())
     while pending:
         connected = set().union(*held.values())
@@ -2289,16 +2418,19 @@ def socket_pair_companions(
                 continue
             if not held_sockets(entries) & wanted:
                 continue
-            if inspect_process(context.proc_root, other) is not None:
-                raise TransportRefused("unaccounted-transport")
-            if len(companions) >= COMPANION_LIMIT:
+            subtree = process_tree(table, other)
+            if set(subtree) & tree.keys() or len(companions | subtree.keys()) > COMPANION_LIMIT:
                 raise TransportRefused("unix-peer-unproven")
-            companions[other] = table[other]
-            fds[other] = entries
-            executables[other] = proc_executable(context.proc_root, other)
-            held[other] = held_sockets(entries)
-            pending |= held[other]
-    return companions
+            companion_trees[other] = subtree
+            for member in subtree.keys() - companions:
+                if inspect_process(context.proc_root, member) is not None:
+                    raise TransportRefused("unaccounted-transport")
+                fds[member] = descriptors(context.proc_root, member, stable=True)
+                executables[member] = proc_executable(context.proc_root, member)
+                held[member] = held_sockets(fds[member])
+                pending |= held[member]
+            companions.update(subtree)
+    return companion_trees
 
 
 def check_network_peer(row: InetSocket, networks: list[Any], others: list[InetSocket]) -> None:
@@ -2326,14 +2458,18 @@ def verify_process_tree(
     original: dict[int, ProcessState],
     sessions: list[int],
     fds: dict[int, list[tuple[str, str]]],
-) -> None:
+    companion_trees: dict[int, dict[int, ProcessState]],
+) -> dict[int, ProcessState]:
     current = process_table(proc_root)
     if pid not in current:
         raise TransportRefused("window-process-gone")
     if (process_tree(current, pid) != original
+            or any(root not in current or process_tree(current, root) != subtree
+                   for root, subtree in companion_trees.items())
             or any(row.session in sessions and member not in original for member, row in current.items())
             or any(descriptors(proc_root, member, stable=True) != entries for member, entries in fds.items())):
         raise TransportRefused("process-tree-changed")
+    return current
 
 
 def detect_transport(

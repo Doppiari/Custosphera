@@ -662,7 +662,7 @@ Scope {
     readonly property var provenanceReasons: ({
         "no-focused-client": "No focused window",
         "host-process-no-vm-access":
-            "Host window that reaches no managed machine",
+            "Host process snapshot",
         "unregistered-window": "Window without a host registration",
         "window-without-pid": "Window without a process identity",
         "managed-surface-resolved": "Registered managed surface",
@@ -704,10 +704,9 @@ Scope {
     property string provenanceAnswerClass: ""
     property string provenanceAnswerReason: ""
 
-    // A session can start or end without a focus event. A detected guest
-    // and a host window are re-asked after 2 s. A host window's verdict
-    // expires before the request is sent. An unverified window is
-    // re-asked after 3 s. Other answers do not need a refresh.
+    // Sessions can start or end without a focus event. Recheck detected
+    // guests and process-backed Host snapshots after 2 s and other
+    // unregistered windows after 3 s.
     readonly property int provenanceRefreshDetectedMs: 2000
     readonly property int provenanceRefreshUnverifiedMs: 3000
 
@@ -931,8 +930,7 @@ Scope {
         });
     }
 
-    // Expire Host before starting a new proof. A guest or Unknown answer
-    // can remain visible during a refresh of the same surface.
+    // Keep the presentation while refreshing the same surface.
     // Returns true when a request was sent.
     function refreshProvenance() {
         const surface = state.focusPayload;
@@ -940,11 +938,6 @@ Scope {
         if (state.provenancePending || state.provenanceRefreshMs === 0
             || state.provenanceSurfaceKeyFor(surface) !== state.provenanceSurfaceKey)
             return false;
-
-        if (state.provenanceAnswerClass === "host-native") {
-            state.requestProvenance();
-            return true;
-        }
 
         state.provenanceRequest += 1;
         state.provenancePending = true;
@@ -1035,10 +1028,8 @@ Scope {
             );
         }
 
-        // HOST is the empty desktop, or a Wayland window the resolver read
-        // through and found reaching no Machine. Each has its own reason: the
-        // desktop names no process or window, a host window names the PID
-        // asked about and never an X11 one, whose PID its client declares.
+        // A process snapshot can expire without a compositor event.
+        // Keep live focus unresolved until access transitions can be observed.
         if (value.surface_class === "host-native") {
             const desktop = code === "no-focused-client"
                 && value.pid === null
@@ -1052,9 +1043,15 @@ Scope {
                 || value.presentation_identity !== "host"
                 || value.trust_source !== "host-native"
                 || value.domain !== null || value.network_profile !== null
-                || value.wallpaper_allowed !== true || value.rgb_allowed !== true
+                || value.wallpaper_allowed !== desktop || value.rgb_allowed !== desktop
                 || !(desktop || window))
                 return invalid;
+
+            if (window)
+                return state.provenanceResult(
+                    "unresolved", "", "", "", "host-snapshot-only",
+                    "Window access can change between checks"
+                );
 
             return state.provenanceResult(
                 "resolved", "host", "host-native", "", code, reason

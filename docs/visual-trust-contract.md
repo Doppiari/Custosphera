@@ -99,7 +99,7 @@ provenance. Guest-provided window titles, application IDs and application names
 are presentation metadata only and are not authority for trust classification.
 
 `HOST` is the host's own surface: the empty host desktop (the focus
-snapshot with no process, application ID or window) and a host window, a
+snapshot with no process, application ID or window) or a host window, a
 Wayland surface whose processes the host reads and finds reaching no VM,
 the product's own windows included (operator rule of 2026-11-25,
 [ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
@@ -138,7 +138,7 @@ window's process tree, a process the host cannot inspect, a terminal server
 drawing several windows) stays an unverified window. A positive Host proof
 reads a stable process tree, checks its open descriptors against the
 complete reviewed network policy, and accounts for
-its transports and local socket peers. Unproven Unix and TCP relays and
+its transports, pipes and local socket peers. Unproven Unix and TCP relays and
 datagram sockets with no verifiable destination keep the window Unknown.
 The local DNS exchange, the reviewed operation attachment and the
 Machines shell's fixed status queries each have their own binding. A
@@ -148,12 +148,12 @@ this window's terminal. An unreadable or gone process, a window without a
 PID, and an XWayland surface with a client-declared PID read
 `Focus: unrecognised`.
 
-A Host verdict expires when a new focus observation arrives or at the 2 s
-refresh. While the resolver is pending, the bar drops Host, the fullscreen
-warning ring is visible and the focus accent returns to the operator's
-presentation. The offscreen fixture exercises this with a new SSH session
-and a delayed answer. When a detected SSH session ends, the resolver can
-establish Host again with the next complete scan.
+A process-backed Host result describes the scan. Live focus remains
+Unknown because a terminal can start SSH before the next refresh without
+a compositor event. The bar is unrecognised, the fullscreen warning ring
+stays visible and focus-trust restores the operator's colours. A later
+verified SSH answer selects its Machine network. Live Host for a window
+awaits a freshness decision in ADR 0039.
 
 The canonical visual identities remain:
 
@@ -162,10 +162,9 @@ The canonical visual identities remain:
 - `services`: cyan;
 - `dirty`: orange;
 - `lab`: violet;
-- the empty host desktop and a host window: neutral HOST identity, no ring
-  when fullscreen;
-- unverified window: no identity, neutral outline in the bar, warning ring
-  when fullscreen;
+- the empty host desktop: neutral HOST identity with no ring;
+- unverified window or process-backed Host snapshot: neutral outline in
+  the bar and warning ring when fullscreen;
 - unclassified machines: neutral outline and transparent fill; `external` for
   a domain outside a readable registry, `unclassified` for a registry Machine
   without a resolved identity, `membership unknown` when the registry is
@@ -206,7 +205,7 @@ unresolved, unavailable, a stale focus source, or a Machine inventory that
 names that Machine in another domain) the core is drawn hollow, an outline
 in the neutral text tone, and the focus item beside the bar's readouts says
 `Focus: unrecognised`. A verified viewer reads `Focus: dev-01 · Dev`, for
-example, and the empty host desktop and a host window read `Focus: Host`. The segment draws
+example, and the empty host desktop reads `Focus: Host`. The segment draws
 the corresponding Machine sphere, host sphere or neutral outline. The
 border and wash follow the proven palette identity, with the neutral text
 tone for unrecognised focus. The words stay in the primary text tone. Only
@@ -244,10 +243,9 @@ checked by `tests/machine_sphere_contract.py`).
 
 Trust-mode keyboard RGB follows the host-resolved provenance of the currently
 focused surface. Focusing a managed guest surface selects that surface's trust
-identity; the empty host desktop and a host window return the keyboard to
-the neutral host indication. A window the host cannot place, an unverified
-window or a managed-looking one, names no domain: the keyboard gets the operator's own
-saved colours back, never the previous window's trust colour. A surface
+identity. The empty host desktop selects the neutral host indication.
+An unregistered, unresolved window or a process-backed Host snapshot
+returns the keyboard to the operator's saved colours. A surface
 whose answer is still pending, or a registered process that fails
 verification, holds the current colours.
 

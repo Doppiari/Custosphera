@@ -3106,29 +3106,21 @@ PROVENANCE = """
                   && !badge.unresolved,
                   "the rail badge did not present HOST on the empty desktop");
 
-            // A host window: the resolver read every process of a Foot and
-            // found none that reaches a Machine. It reads Host, and it is
-            // re-asked every 2 s so that a session started in it shows.
+            // The resolver's Host snapshot has no live presentation authority.
             focusWayland(920, "foot", "0x20");
             answer(real.host);
-            check(sharedState.focusedProvenance.state === "resolved"
-                  && sharedState.focusedProvenance.identity === "host"
-                  && sharedState.focusedProvenance.source === "host-native"
-                  && sharedState.focusedProvenance.reasonCode === "host-process-no-vm-access"
-                  && sharedState.focusedMachine.kind === "host"
-                  && sharedState.focusedMachine.words === "Host",
-                  "a host window did not present Host");
-            check(badge.resolved && badge.identity === "host" && badge.kind === "host"
-                  && !badge.unresolved && badge.accessibleName === "Focus: Host",
-                  "the rail badge did not say Focus: Host for a host window");
+            check(sharedState.focusedProvenance.state === "unresolved"
+                  && sharedState.focusedProvenance.reasonCode === "host-snapshot-only"
+                  && sharedState.focusedMachine.kind === "unknown"
+                  && !badge.resolved && badge.identity === ""
+                  && badge.accessibleName === "Focus: unrecognised",
+                  "a process-backed Host snapshot gained a live Host identity");
             check(sharedState.provenanceRefreshMs === 2000,
                   "a host window is not re-asked every 2 s");
             check(sharedState.refreshProvenance() === true
-                  && JSON.parse(sharedState.provenanceRequestLine).surface.pid === 920,
-                  "the host window was not re-asked");
-            check(sharedState.focusedMachine.kind === "unknown"
-                  && !badge.resolved && badge.identity === "",
-                  "an outstanding refresh kept showing Host");
+                  && JSON.parse(sharedState.provenanceRequestLine).surface.pid === 920
+                  && sharedState.focusedMachine.kind === "unknown",
+                  "the Host snapshot was not re-asked as Unknown");
             answer(forgedFrom(real.dev, v => {
                 v.pid = 920; v.surface_class = "detected-guest";
                 v.reason = "detected-transport-resolved"; v.surface_kind = "ssh";
@@ -3138,8 +3130,8 @@ PROVENANCE = """
                   "an ssh started in a host window did not take its Machine's network");
             sharedState.refreshProvenance();
             answer(real.host);
-            check(sharedState.focusedMachine.kind === "host",
-                  "the host window did not read Host again once its ssh ended");
+            check(sharedState.focusedMachine.kind === "unknown",
+                  "an exited SSH session gained a live Host identity");
 
             // The host-window answer is refused for an X11 surface, whose
             // client declares its PID, for another process, and in any
@@ -3152,7 +3144,7 @@ PROVENANCE = """
                     v.reason = "no-focused-client"; })],
                 [920, "foot", "0x20", true, forgedFrom(real.host, v => { v.resolved = false; })],
                 [920, "foot", "0x20", true, forgedFrom(real.host, v => {
-                    v.wallpaper_allowed = false; })],
+                    v.wallpaper_allowed = true; })],
                 [920, "foot", "0x20", true, forgedFrom(real.host, v => {
                     v.trust_source = "host-owned-vm-spec"; })],
                 [920, "foot", "0x20", true, forgedFrom(real.windows.foot, v => {
@@ -4070,16 +4062,11 @@ FULLSCREEN = """
                       what + " gave the ring an identity");
             }
 
-            // A host window fullscreen: the resolver proved it reaches no
-            // Machine, so no warning ring. Until that answer arrives it is
-            // warned like any other.
+            // A process-backed snapshot cannot suppress the warning ring.
             focus(920, "foot", "0x20", true, true);
             warned("a fullscreen host window still resolving");
             answer(real.host);
-            check(sharedState.focusedProvenance.identity === "host"
-                  && sharedState.focusedProvenance.reasonCode === "host-process-no-vm-access"
-                  && !fullscreenFrame.visible && !sharedState.fullscreenFrame.visible,
-                  "a fullscreen host window got a ring");
+            warned("a fullscreen window with a Host snapshot");
             focus(920, "foot", "0x20", true, false);
             answer(real.host);
             warned("a fullscreen X11 window naming a host window's PID");

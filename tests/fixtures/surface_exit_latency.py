@@ -2,7 +2,7 @@
 
 An already fullscreen Foot drops dev when SSH exits, then starts a new
 session without a focus event. The replacement answer is held back while
-the bar, ring and accent expire the old Host proof.
+the bar, ring and accent remain Unknown from the instant SSH starts.
 """
 
 import json
@@ -45,7 +45,7 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
         return req.responseText;
     }
     property int phase: 0
-    function expired() {
+    function unknown() {
         const badge = window.find(rail, "provenance-badge");
         return badge && !badge.resolved && badge.identity === ""
             && sharedState.focusedMachine.kind === "unknown"
@@ -57,12 +57,12 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
             const line = sharedState.provenanceRequestLine;
             if (!line || JSON.parse(line).surface.pid !== 7) return;
             if (window.phase === 2) {
-                if (!window.expired()) { Qt.exit(3); return; }
-                window.rpc("/expired", "");
+                if (!window.unknown()) { Qt.exit(3); return; }
+                window.rpc("/refresh", "");
                 const req = new XMLHttpRequest();
                 req.onreadystatechange = function() {
                     if (req.readyState !== XMLHttpRequest.DONE) return;
-                    if (req.status !== 200 || !window.expired()) { Qt.exit(4); return; }
+                    if (req.status !== 200 || !window.unknown()) { Qt.exit(4); return; }
                     sharedState.applyProvenancePayload(req.responseText);
                     if (sharedState.focusedMachine.identity !== "dev"
                         || !sharedState.fullscreenFrame.resolved) { Qt.exit(5); return; }
@@ -78,10 +78,15 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
             if (window.phase === 0 && badge && badge.identity === "dev") {
                 window.phase = 1;
                 window.rpc("/exit", "");
-            } else if (window.phase === 1 && badge && badge.kind === "host" && badge.resolved) {
-                if (sharedState.fullscreenFrame.visible) { Qt.exit(6); return; }
+            } else if (window.phase === 1) {
+                if (!window.unknown()
+                    || sharedState.focusedProvenance.reasonCode !== "host-snapshot-only") {
+                    Qt.exit(6);
+                    return;
+                }
                 window.phase = 2;
                 window.rpc("/start", "");
+                if (!window.unknown() || sharedState.provenancePending) { Qt.exit(7); return; }
             }
         }
     }
@@ -131,8 +136,8 @@ sys.exit(r.main())
             elif self.path == "/start":
                 times["start"] = time.monotonic()
                 tree.ssh(9, 8, 8, "sid")
-            elif self.path == "/expired":
-                times["expired"] = time.monotonic()
+            elif self.path == "/refresh":
+                times["refresh"] = time.monotonic()
             elif self.path == "/replaced":
                 times["replaced"] = time.monotonic()
             self.send_response(200)
@@ -184,10 +189,9 @@ sys.exit(r.main())
             finally:
                 server.stdin.close()
             recovered = times["start"] - times["exit"]
-            expired = times["expired"] - times["start"]
-            assert 0 < recovered < 3 and 0 < expired < 2.25
-            assert times["replaced"] - times["expired"] >= 0.5
-            print(f"bar Host recovery {recovered:.3f} s, expiration {expired:.3f} s")
+            assert 0 < recovered < 3
+            assert times["start"] < times["refresh"] <= times["replaced"] - 0.5
+            print(f"bar cleared exited SSH in {recovered:.3f} s and warned before refresh")
     finally:
         shutil.rmtree(directory)
 
@@ -227,19 +231,15 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             return answer
         if argv[1] == "focus-accent-set":
             assert argv[2] == "0x7"
-            if "exit" not in times:
-                # The dev colour is on: the ssh session ends now.
-                tree.remove(9)
-                times["exit"] = time.monotonic()
+            if "colour" not in times:
                 times["colour"] = argv[3]
-            elif argv[3] != times["colour"] and "start" not in times:
-                times["start"] = time.monotonic()
-                tree.ssh(9, 8, 8, "sid")
-            elif "expired" in times and argv[3] == times["colour"]:
+            else:
+                assert argv[3] == times["colour"], "a Host snapshot set an accent"
+                assert "refresh" in times and time.monotonic() - times["refresh"] >= 0.5
                 times["replaced"] = time.monotonic()
                 signal.setitimer(signal.ITIMER_REAL, 0.02)
-        if argv[1] == "focus-accent-clear" and "start" in times and "expired" not in times:
-            times["expired"] = time.monotonic()
+        if argv[1] == "focus-accent-clear" and "exit" in times:
+            times["cleared"] = time.monotonic()
         return subprocess.CompletedProcess(argv, 0, "")
 
     baseline = ["123456", "234567", "345678", "456789"]
@@ -250,12 +250,21 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             return {"ok": True, "status": {"capabilities": {"per_zone": True},
                                           "runtime": {"per_zone": ",".join(live_rgb)}}}
         live_rgb[:] = [*argv[2:6], argv[1]]
+        if "exit" not in times:
+            tree.remove(9)
+            times["exit"] = time.monotonic()
+        elif "start" not in times:
+            assert live_rgb[:4] == baseline, "a Host snapshot set keyboard RGB"
+            assert "cleared" in times, "the previous accent survived before the next timer"
+            times["start"] = time.monotonic()
+            tree.ssh(9, 8, 8, "sid")
         return {"ok": True}
 
     def resolve(_resolver, _repo, surface, _registry):
         answer = tree.resolve(surface["pid"])
         if "start" in times:
-            assert "expired" in times, "Host accent survived into the pending refresh"
+            assert times["cleared"] <= times["start"]
+            times["refresh"] = time.monotonic()
             assert answer["trust"] == "dev"
             assert live_rgb[:4] == baseline, "Host RGB survived into the pending refresh"
             time.sleep(0.5)
@@ -287,10 +296,9 @@ def measure_accent(tree: provenance.ProcTree) -> None:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, saved)
     recovered = times["start"] - times["exit"]
-    expired = times["expired"] - times["start"]
-    assert 0 < recovered < 3 and 0 < expired < 2.25
-    assert times["replaced"] - times["expired"] >= 0.5
-    print(f"accent Host recovery {recovered:.3f} s, expiration {expired:.3f} s")
+    assert 0 < recovered < 3
+    assert times["start"] < times["refresh"] <= times["replaced"] - 0.5
+    print(f"accent cleared exited SSH in {recovered:.3f} s and restored RGB before guest access")
 
 
 def main(runner: str) -> None:

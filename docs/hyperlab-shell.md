@@ -253,9 +253,8 @@ readouts fit.
   [Focused-surface provenance](#focused-surface-provenance) and
   [Bar core](#bar-core)). A verified viewer shows its Machine sphere and
   **Focus: dev-01 · Dev**, for example. The grey host sphere and
-  **Focus: Host** appear for the empty desktop and for a Wayland window
-  whose processes the host can read and account for. An unverified window
-  or a managed-looking surface without a valid binding reads
+  **Focus: Host** appear for the empty desktop. A process-backed Host
+  snapshot, an unverified window or an unresolved managed surface reads
   **Focus: unrecognised** with a hollow core and sphere and a second line
   reading `unresolved`. Pending re-validation and stale-source answers read
   **Focus: unrecognised** without that marker. The accessible description
@@ -1061,11 +1060,8 @@ window is fullscreen, the shell draws a ring around that window's output on
 the overlay layer, above every window
 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)): in the
 provenance colour of a verified guest viewer, or in the warning colour for
-anything else, a surface still resolving, unresolved or unavailable. A
-host window, whose processes the resolver read and found reaching no
-Machine, gets no ring (ADR 0039, amendment of 2026-12-06); any other window
-nobody registered gets the warning ring: a host process does not prove
-what its window shows by its name. The ring
+a surface still resolving, unresolved or unavailable. This includes a
+window with a diagnostic Host snapshot (ADR 0039). The ring
 takes no input and reserves no space; a guest cannot draw over it or turn it
 off.
 
@@ -1116,23 +1112,14 @@ window title never leaves the adapter.
   agree with its `network_profile`, come from `host-owned-vm-spec`, name a
   domain and answer for the focused PID; a reason outside the resolver's
   vocabulary invalidates the answer.
-- `HOST` is the empty snapshot (no PID, app id or window id: nothing has
-  focus, reason `no-focused-client`) and a host window (reason
-  `host-process-no-vm-access`): a Wayland surface whose processes the
-  resolver read and found reaching no Machine (see "Host windows read
-  Host" below). A window with neither a verified registration, nor a
-  proven active transport, nor that proof is an unverified window
-  (`unregistered-window`, or `window-without-pid` when the compositor gives
-  no PID): no identity, no wallpaper or trust keyboard colour
-  (`focus-trust` restores the operator's own colours), `Focus: unrecognised`
-  with the word `unresolved` in the bar. A process running on the host does
-  not establish what its window shows by its name: a terminal can hold an
-  ssh session, a viewer any machine, and no list of app ids can tell. The
-  shell refuses a `HOST` answer with the desktop's reason for a snapshot
-  that names a process or a window, and one with the host-window reason
-  for a snapshot without that PID or that is not a Wayland surface,
-  whoever sent it. On Sway a focused empty workspace is reported by its
-  node id, so it reads `Focus: unrecognised` rather than `Focus: Host`.
+- The empty snapshot has no PID, app ID or window ID and reads
+  `Focus: Host` (reason `no-focused-client`). A Wayland PID whose
+  processes pass the Host scan has a diagnostic snapshot only
+  (`host-process-no-vm-access`). The live bar says `Focus: unrecognised`
+  with `unresolved`, and focus-trust restores the operator's colours.
+  The shell checks that the snapshot belongs to that Wayland PID.
+  On Sway a focused empty workspace reported by node ID still reads
+  `Focus: unrecognised`.
 - The resolver re-reads the per-user registry for every request. An
   untrusted registry, a resolver error, an unanswered request (3 seconds)
   or a stopped resolver is *unavailable*; none of them becomes HOST. The
@@ -1190,24 +1177,14 @@ boundary for this behavior.
 
 ### Unregistered windows are unverified — pending reacceptance
 
-The rule changed after that acceptance, and again on 2026-12-06: a window
-the host reads through and finds reaching no Machine is now `HOST` (see
-"Host windows read Host" below). What follows still holds for a window the
-host cannot read through. A window nobody registered no
-longer resolves as `HOST`: a plain Foot terminal, virt-manager, spicy or an
-app id nobody anticipated is an unverified window, reads
-`Focus: unrecognised` with `unresolved` in the bar, assigns no accent, wallpaper or trust keyboard
-colour (`focus-trust` gives the keyboard the operator's own colours back),
-and gets the warning ring when fullscreen. Only the empty desktop keeps
-`HOST`. This is software-verified (`tests/surface_provenance_contract.py`,
-`tests/surface_provenance_live_binding_contract.py`, the `provenance` and
-`fullscreen-frame` scenarios of `tests/host_quickshell_runtime_contract.py`,
-`tests/bar_core_focus_contract.py`,
-`tests/trust_presentation_coordinator_contract.py` and
-`tests/focus_provenance_accent_contract.py`). The Nitro observations above,
-including the HOST terminal, do not accept it; the plain terminal beside
-managed Looking Glass and managed SSH, and acceptance group 12, must be
-observed again on Nitro and replayed on Predator.
+A window with neither a verified registration nor an attributable
+transport has no live focus identity. This includes a diagnostic Host
+snapshot (see [Host window snapshots and live focus](#host-window-snapshots-and-live-focus)).
+The bar reads `Focus: unrecognised` with `unresolved`. The warning ring
+appears when fullscreen and focus-trust restores the operator's colours.
+The surface provenance, live binding, Quickshell runtime, bar,
+presentation coordinator and focus accent contracts exercise these
+states. Nitro and Predator acceptance remains pending.
 
 ### Windows that reach a Machine take its network — pending Nitro
 
@@ -1255,21 +1232,17 @@ for an X11 surface and answers as an unverified window, with
 `transport_refusal: x11-pid-unverifiable`.
 
 A session can start or end while its window keeps focus. The shell and
-accent service refresh a detected guest or a Host window after 2 s and an
-unverified window after 3 s. A Host verdict expires before the refresh
-request goes out. During the refresh the bar drops Host, the fullscreen
-warning ring returns and the focus accent clears. A new focus observation
-also drops the previous answer. Registered surfaces and the empty desktop
-keep their existing event-driven presentation.
+accent service refresh a detected guest or a Host snapshot after 2 s
+and an unverified window after 3 s. Live focus stays Unknown on a Host
+snapshot throughout the interval. Registered surfaces and the empty
+desktop use focus events.
 
-`tests/fixtures/surface_exit_latency.py` exercises both directions without
-a focus change. The detected SSH exits and the terminal recovers Host.
-A fresh SSH session then starts in that fullscreen terminal. The
-fixture holds back the resolver answer for 500 ms and checks that the
-bar, warning ring and accent expire Host at the refresh before the
-detected colour appears.
+`tests/fixtures/surface_exit_latency.py` starts a fresh SSH session in
+an already focused fullscreen terminal after an earlier session exits.
+It checks the bar, warning ring, accent and baseline colours before the
+next refresh and while holding its answer back for 500 ms.
 
-### Host windows read Host — pending Nitro
+### Host window snapshots and live focus
 
 Operator rule of 2026-11-25 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
 amendment of 2026-12-06): a host window that reaches no VM reads Host, in
@@ -1280,14 +1253,14 @@ while the operator typed a password into the product's own terminal.
 
 The resolver answers `surface_class: host-native`, reason
 `host-process-no-vm-access`, for a Wayland PID only after a stable process
-and descriptor scan accounts for the window's channels. Unknown covers
+and channel scan accounts for the window's descriptors. Unknown covers
 disappearing or replaced processes, unverified local socket peers,
 unconnected datagrams, unsupported sockets and an incomplete network
 policy. The resolver can assign a readable descendant to a separate
 window when the compositor proves its distinct Wayland surface and the
 process is outside the focused window's terminal. A helper outside the
 tree joined to it only by an anonymous socket pair (Firefox's crash helper)
-is read and checked like the window's own processes.
+and its descendants are checked like the window's own processes.
 
 A browser holding an unconnected UDP socket reads Unknown, as the proof
 requires: such a socket can send to a Machine without naming it. On the
@@ -1297,12 +1270,14 @@ Foot with no relay read Host.
 
 The Machines panel's status queries use reviewed system-libvirt commands
 and the fixed, noninteractive Looking Glass health probe. The
-reviewed-operation terminal binds its attach socket to the running
-operation record and its runner's user unit. A plain terminal or browser
-can also read Host when its tree and peers pass the same proof.
-`Focus: Host` uses the grey accent and no fullscreen ring. The
-resolver and presentation contracts exercise these cases with fixtures.
-Nitro acceptance is pending.
+reviewed-operation terminal binds its attach socket to the runner's user
+unit and to the record for the initial echo-disabled become prompt. The
+runner clears that phase before forwarding input. Verify Existing relays
+guest work and remains Unknown. The resolver fixtures cover a plain
+terminal and an accounted browser. The observed Firefox datagram refusal
+still needs hardware acceptance separately from the accounted fixture.
+The bar, fullscreen warning ring and accent keep process-backed
+snapshots Unknown pending the freshness decision in ADR 0039.
 
 ## Launcher
 
@@ -1652,7 +1627,7 @@ present one of three answers:
 
 | Answer | When | Core | Focus item |
 | --- | --- | --- | --- |
-| host | nothing has focus, or a host window has it: the resolver named the empty desktop, or a window whose processes reach no Machine, host-native | filled, HOST grey | host sphere, `Focus: Host` |
+| host | the resolver named the empty desktop, host-native | filled, HOST grey | host sphere, `Focus: Host` |
 | machine | the resolver named one reviewed guest identity from the host-owned VM spec of a registered viewer | filled, the domain colour | the Machine's sphere, `Focus: dev-01 · Dev` |
 | unknown | a window the resolver cannot read through (no PID, X11, a process it cannot read, an unattributed transport), loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
 

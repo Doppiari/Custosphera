@@ -252,9 +252,9 @@ reviewed-operation terminal asking for the become password, a plain Foot
 and Firefox all answered `unverified-window`, and the bar read Unknown
 while the operator typed the become password into the product's own
 terminal. This amendment reverses the 2026-11-25 rule that an unregistered
-window is never HOST, for a window the host can read through. The rule is
-the operator's; the evidence below is this amendment's proposal
-(Status: Proposed for these details).
+window is never HOST, for a window the host can read through. The operator rule is accepted.
+
+Evidence and live presentation status: **Proposed**.
 
 The 2026-12-01 note above says an empty detection is not evidence of HOST
 and that a rule making such windows HOST needs its own positive proof.
@@ -267,8 +267,9 @@ without its registration stays `managed-surface-not-registered`.
 The proof snapshots the window's process tree, terminal sessions and open
 descriptors. It checks them again before returning Host, including the
 focused process's start time. A replaced PID, a new descendant, a changed
-descriptor list or a process that disappears during the scan leaves the
-result Unknown. The next complete scan can establish Host again.
+descriptor list, a changed socket peer or state under the same inode,
+or a process that disappears during the scan leaves the result Unknown.
+The next complete scan can establish a new Host snapshot.
 
 Even a descendant with a viewer or Foot executable must be readable. The
 resolver can assign its channels to a separate window only when the
@@ -302,13 +303,20 @@ Every relevant channel must be accounted for. The explicit checks include:
   A process outside the tree joined to it only by an anonymous socket
   pair, such as the crash helper Firefox leaves to the init process, is
   read and checked like a process of the window: it must be the
-  operator's and no transport, and its own sockets are accounted for in
-  turn. A Looking Glass SPICE
-  connection or open shared-memory device is refused.
+  operator's and no transport. Its descendants, descriptors and sockets
+  are included and checked again. A Looking Glass SPICE connection or
+  open shared-memory device is refused.
+- An anonymous pipe needs readable ends within the inspected processes
+  and no observable external holder. Unreadable operator process
+  descriptors leave the pipe unproven. Named FIFOs can acquire writers
+  independently and are refused.
 - The reviewed operation terminal's attach client is bound to the
   private runtime endpoint and running operation record. The process
-  holding the peer runs the matching operation in its own user unit.
-  This accounts for the product's password prompt and transcript.
+  holding the peer runs the matching isolated Python invocation in its
+  own user unit. Only the initial echo-disabled become prompt from a
+  direct reviewed Ansible playbook qualifies. The runner clears that
+  phase before forwarding input or later output. Verify Existing, which
+  can relay guest work, never qualifies. Duplicate record fields refuse.
 - The Machines shell's local libvirt queries are limited to exact
   status operations. The URI, command and arguments must match, including
   the guest agent's fixed `guest-ping` request. An open libvirt socket
@@ -320,26 +328,28 @@ Every relevant channel must be accounted for. The explicit checks include:
   connection must match the Machine's reviewed inventory, and an
   established connection must match the current bridge neighbour.
 
-`ShellState.validProvenance()` accepts `host-native` with this reason only
-for the requested Wayland PID. The empty desktop keeps its separate
-reason. The shell and `focus_accent.py` expire a Host window at the 2 s
-refresh or on a new focus observation. While a new proof is pending,
-the bar shows no Host identity, the fullscreen warning ring returns and
-the actuator clears the Host accent and restores the operator's colours
-in `focus-trust` mode. A guest colour can replace that presentation
-when the new result arrives. This is a bounded observation of local
-process and socket state. It does not authenticate content received over
-a public service or defend against arbitrary code running as the host
-operator.
+`ShellState.validProvenance()` accepts a process-backed snapshot only
+for the requested Wayland PID. The snapshot disables wallpaper and RGB.
+Live focus remains Unknown, with the warning ring in fullscreen and
+the operator's colours in focus-trust mode. The empty desktop keeps its
+separate Host reason.
 
-Acceptance group 12 now asks for no ring around a fullscreen plain
-terminal, then, in the same terminal, for the warning ring while an `ssh`
-waits on a ProxyCommand that never connects (`ssh-peer-unproven`).
+A socket or process can change after the final scan. Expiring Host
+before a 2 s refresh still leaves the entire interval before the refresh
+uncovered. Showing Host by application name or by the absence of a
+recognised transport would also discard the channel proof. Live Host
+requires immediate invalidation from an authoritative access transition
+or an explicit operator decision to accept bounded freshness. No such
+decision is recorded. Passive polling continues to discover guest
+connections but its Host snapshots have no live presentation authority.
+The scan does not authenticate content received over public services
+or defend against code running as the host operator.
 
-Software verification includes the process, socket and policy fixtures
-in `tests/surface_provenance_contract.py`, the `provenance` and
-`fullscreen-frame` runtime scenarios, and the bar, coordinator and focus
-accent contracts. The offscreen latency fixture starts SSH in an already
-focused fullscreen Host terminal and delays the refresh answer by 500 ms.
-The bar and focus accent expire Host at the 2 s refresh, before the
-replacement answer. Nitro acceptance is pending.
+Acceptance group 12 asks for the warning ring in a fullscreen plain
+terminal, then in the same terminal when an SSH ProxyCommand starts
+without a verifiable connection. The offscreen runtime test requires the
+bar, ring and focus accent to remain Unknown from the start of a new SSH
+connection, before the next request and during a delayed answer. It
+then verifies the Machine colour. The resolver fixtures cover an
+accounted browser and refuse indeterminate datagrams. The observed
+Firefox case and physical acceptance remain pending.

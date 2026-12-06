@@ -212,7 +212,7 @@ def focus_identity(provenance: Any) -> tuple[str | None, str]:
     if not isinstance(provenance, dict):
         return None, "unavailable"
 
-    if provenance.get("resolved") is not True:
+    if provenance.get("resolved") is not True or host_window_answer(provenance):
         return None, "unresolved"
 
     trust = provenance.get("trust")
@@ -338,12 +338,12 @@ def plan(
 
         unregistered = unregistered_window(provenance) if rgb_mode == "focus-trust" else None
 
-        if identity is None and unregistered is not None:
+        if identity is None and (unregistered is not None or host_window_answer(provenance)):
             # A window the host cannot place names no domain: the keyboard
             # gets the operator's own colours back, not the last trust colour.
             rgb.update({
                 "action": "restore",
-                "reason": ("focus-unverified-window" if unregistered == "unverified-window"
+                "reason": ("focus-unverified-window" if unregistered != "managed-unresolved"
                            else "focus-managed-surface-unregistered"),
             })
         elif identity is None:
@@ -683,7 +683,6 @@ class Actuator:
         self.focus_generation = 0
         self.decision_revision = 0
         self.focus_pending = False
-        self.host_expired = False
         self.refresh_inputs = self.read_settings
         self.surface: dict[str, Any] | None = None
         self.provenance: Any = None
@@ -765,7 +764,6 @@ class Actuator:
     def on_focus(self, raw: str) -> None:
         self.focus_generation += 1
         self.invalidate_intent()
-        self.host_expired = self.host_expired or host_window_answer(self.provenance)
         self.provenance = None
         try:
             surface = json.loads(raw)
@@ -791,18 +789,6 @@ class Actuator:
         self.refresh_inputs()
         token = self.correlation()
         refresh_due = self.refresh_wait() == 0.0
-        if self.host_expired or (refresh_due and host_window_answer(self.provenance)):
-            # Apply the unverified presentation before waiting on a new proof.
-            self.host_expired = True
-            self.provenance = {"resolved": False, "trust": None, "guest_metadata_authoritative": False,
-                               "surface_class": "unverified-window", "reason": "unregistered-window"}
-            self.invalidate_intent()
-            token = self.correlation()
-            self.present(token)
-            if not self.current(token):
-                return
-            self.host_expired = False
-
         if self.focus_pending:
             surface = dict(self.surface)
             self.ensure_current_resolver()

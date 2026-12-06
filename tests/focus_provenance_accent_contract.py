@@ -817,6 +817,10 @@ def check_refresh(accent) -> None:
     host = {"resolved": True, "trust": "host", "surface_class": "host-native",
             "reason": "host-process-no-vm-access", "guest_metadata_authoritative": False}
     desktop = {**host, "reason": "no-focused-client"}
+    require(accent.focus_identity(host) == (None, "unresolved"),
+            "a process-backed Host snapshot acquired a focus identity")
+    require(accent.focus_identity(desktop) == ("host", "resolved"),
+            "the empty desktop lost its Host identity")
     require(accent.refresh_period({"pid": 7}, host) == 2.0
             and accent.refresh_period({"pid": None}, desktop) is None
             and accent.refresh_period({"pid": 7}, desktop) is None

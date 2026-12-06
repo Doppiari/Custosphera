@@ -552,10 +552,8 @@ def main() -> int:
                 f"{unverified['reason']}",
             )
 
-        # A host window: a Wayland surface whose one process the resolver
-        # read and found reaching no Machine plans the HOST presentation,
-        # like the empty desktop. The proof reads the reviewed network and
-        # Looking Glass files.
+        # A process-backed Host snapshot must hold the live presentation.
+        # The proof reads the reviewed network and Looking Glass files.
         (repo / "group_vars/all").mkdir(parents=True, exist_ok=True)
         for policy in ("networks.yml", "looking-glass.yml"):
             (repo / "group_vars/all" / policy).write_bytes(
@@ -578,15 +576,12 @@ def main() -> int:
             engine_module=engine,
         )
         require(
-            window["mode"] == "planned"
-            and window["trust"] == "host"
-            and window["presentation_identity"] == "host"
-            and window["trust_source"] == "host-native"
-            and window["surface_class"] == "host-native"
-            and window["provenance_resolved"] is True
-            and window["wallpaper_action"] == "would-set"
-            and window["rgb_action"] == "would-set",
-            f"a host window did not plan the HOST presentation: {window}",
+            window["mode"] == "hold"
+            and window["reason"] == "host-process-no-vm-access"
+            and window["provenance_resolved"] is False
+            and window["wallpaper_action"] == "hold"
+            and window["rgb_action"] == "hold",
+            f"a process-backed Host snapshot changed presentation: {window}",
         )
 
     source = COORDINATOR.read_text(

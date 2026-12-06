@@ -7238,7 +7238,7 @@ command and the `stream` command.
 | `no-ring-for-unverified` | `ShellState.fullscreenFrame` hides the ring for `unregistered-window` and `window-without-pid` (replayed on 2026-12-06 beside the host-window clause). | runtime `fullscreen-frame` | `fullscreen-frame: what + " did not get the warning ring"` |
 | `accent-for-unverified` | `focus_accent.focus_identity()` answers `host` for an `unverified-window`. | `python tests/focus_provenance_accent_contract.py` | `foot got an accent in off: {... 'identity': 'host', 'state': 'resolved', ...}` |
 | `coordinator-plans-unverified` | `build_plan()` treats an `unverified-window` as resolved HOST with wallpaper and RGB allowed (replayed on 2026-12-06). | `python tests/trust_presentation_coordinator_contract.py` | `the unverified foot window planned presentation: {... 'mode': 'planned', ...}` |
-| `group-12-no-ring` (2026-12-06) | Group 12 keeps only "Is there NO ring around the fullscreen terminal?" for the plain terminal: the unproven `ssh -o ProxyCommand='sleep 120'` step and its warning-ring question are deleted. | `python tests/acceptance_scripts_contract.py` | `12's steps are missing or out of order: ... group 12-fullscreen-ring: 5 passed, 0 failed, 0 skipped` |
+| `group-12-no-ring` (2026-12-06) | Group 12 keeps only the warning prompt for the idle fullscreen terminal: the unproven `ssh -o ProxyCommand='sleep 120'` step and its warning-ring question are deleted. | `python tests/acceptance_scripts_contract.py` | `12's steps are missing or out of order: ... group 12-fullscreen-ring: 5 passed, 0 failed, 0 skipped` |
 | `unverified-holds-keyboard` | `focus_accent.plan()` loses its `unregistered_window()` branch, so focus-trust holds the previous trust colour on a window nobody registered. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ... 'reason': 'focus-provenance-unresolved'}` |
 | `restore-ignored-by-actuator` | `apply_rgb()` treats only `rgb-mode-off` and `theme-not-trust-model` as restoring, not `action == "restore"`. | `python tests/focus_provenance_accent_contract.py` | `foot: the keyboard kept a trust colour instead of the operator's saved colours: []` |
 | `unverified-class-dropped` | `UNREGISTERED_REASONS` loses its `unverified-window` entry. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ...}` |
@@ -7289,7 +7289,7 @@ copied back byte for byte and the named check passed again.
 | `display-peer-ignored` | Bypass the Looking Glass SPICE socket test. | `python tests/surface_provenance_contract.py` | The panel with a helper bound to a display socket returned `unix-peer-unproven` instead of `machine-display-connected`. |
 | `unix-relay-is-host` | Clear an external Unix peer based solely on its UID. | `python tests/surface_provenance_contract.py` | An external Unix relay gained a trusted identity or presentation. |
 | `companions-not-followed` | `prove_no_reach()` takes no socket-pair companions. | `python tests/surface_provenance_contract.py` | A browser with its crash helper outside its tree is not a host window. |
-| `companion-sockets-unchecked` | The socket loop skips a companion's own sockets. | `python tests/surface_provenance_contract.py` | A browser whose helper is connected to an unreviewed daemon gained a trusted identity or presentation. |
+| `companion-sockets-unchecked` | Keep the companion's reciprocal socket pair and skip its other Unix channel into the named daemon. | `python tests/surface_provenance_contract.py` | A browser whose helper is connected to an unreviewed daemon gained a trusted identity or presentation. |
 | `companion-transport-accepted` | `socket_pair_companions()` no longer refuses a companion that is a transport. | `python tests/surface_provenance_contract.py` | A browser paired with an ssh outside its tree gained a trusted identity or presentation. |
 | `system-socket-any-account` | A system bus or journal peer is accepted whatever account serves it. | `python tests/surface_provenance_contract.py` | A browser on a system bus socket another account serves gained a trusted identity or presentation. |
 | `desktop-service-holder-ignored` | `desktop_peer()` accepts a session endpoint without finding its reviewed server. | `python tests/surface_provenance_contract.py` | A browser on a pulse socket nobody reviewed serves gained a trusted identity or presentation. |
@@ -7305,18 +7305,55 @@ copied back byte for byte and the named check passed again.
 | `literal-checkout-policy` | Read policy through the configured checkout spelling, so the protected file reader rejects a supported checkout symlink. | `python tests/surface_provenance_contract.py` | The panel during guest-agent health is not a host window (`network-table-unavailable`). |
 | `window-start-time-ignored` | Ignore the start time in the process table. | `python tests/surface_provenance_contract.py` | A replaced window PID gained a trusted identity or presentation. |
 | `late-child-ignored` | Recheck only existing processes and miss new descendants. | `python tests/surface_provenance_contract.py` | A new connected child gained a trusted identity or presentation. |
-| `bar-terminal-unknown` | Remove the resolver's `host_window()` return. | `python tests/bar_core_focus_contract.py` | Sway's Unknown state has no distinct unresolved warning, or shows it for another state. |
-| `ring-around-host` | Draw the fullscreen ring around Host windows too. | Runtime `fullscreen-frame` | A fullscreen host window got a ring. |
-| `host-window-x11` | Drop the Wayland check for a Host window in ShellState. | Runtime `provenance` | A host-window answer was presented where it does not hold. |
-| `host-window-not-polled` | Remove Host from the ShellState refresh rule. | Runtime `provenance` | A host window is not re-asked every 2 s. |
-| `accent-host-not-polled` | Stop re-asking about Host windows in focus accent. | `python tests/focus_provenance_accent_contract.py` | A host window is not re-asked every 2 s, or the desktop is polled. |
-| `host-shown-during-refresh` | Keep showing Host while the shell waits for the next answer. | `tests/fixtures/surface_exit_latency.py` via the Quickshell runtime contract | The fullscreen harness exits 3 because Host and its suppressed ring survived expiry. |
-| `accent-shown-during-refresh` | Keep the Host accent until the resolver returns. | `tests/fixtures/surface_exit_latency.py` via the Quickshell runtime contract | The resolver enters the delayed refresh before the accent is cleared. |
+| `host-window-x11` | Drop the Wayland check for a Host snapshot in ShellState. | Runtime `provenance` | A host-window answer was presented where it does not hold. |
+| `host-window-not-polled` | Remove Host snapshots from the ShellState refresh rule. | Runtime `provenance` | A host window is not re-asked every 2 s. |
+| `accent-host-not-polled` | Stop re-asking about Host snapshots in focus accent. | `python tests/focus_provenance_accent_contract.py` | A host window is not re-asked every 2 s, or the desktop is polled. |
+
+### Stable channels and live presentation
+
+Replayed with an isolated copy of each file. Restoring each copy produced
+a byte-identical file and a green check. The provenance check is
+`python tests/surface_provenance_contract.py`. The latency check is
+`python tests/fixtures/surface_exit_latency.py /usr/bin/qmlscene6`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `isolated-operation-refused` | Reject the installed operation interpreter invocation. | Provenance | The operation terminal asking for the become password is not a host window. |
+| `extra-operation-option` | Accept an extra `-B` before the installed operation script after `-I`. | Provenance | Unexpected operation interpreter option on attach gained a trusted identity or presentation. |
+| `no-operation-phase` | Use any running lifecycle record as Host evidence. | Provenance | A lifecycle operation after the password prompt gained a trusted identity or presentation. |
+| `verify-existing-phase` | Accept a password-phase claim from Verify Existing. | Provenance | Verify Existing with a password-phase claim gained a trusted identity or presentation. |
+| `duplicate-operation-id` | Parse an operation record with default JSON key handling. | Provenance | A duplicate operation ID with the matching value last gained a trusted identity or presentation. |
+| `no-password-phase` | Disable the runner's publication of the echo-off prompt. | `python tests/host_operation_lifecycle_contract.py` | The echo-off host prompt did not publish its phase. |
+| `late-password-phase-clear` | Revoke the prompt after forwarding the first input to the PTY. | `python tests/host_operation_lifecycle_contract.py` | The password phase still held when input entered the PTY. |
+| `external-pipe-holder` | Skip external pipe holders while still checking both internal ends. | Provenance | An internal pipe shared with an external VM-connected helper gained a trusted identity or presentation. |
+| `missing-pipe-end` | Permit a pipe with only its read end accounted for. | Provenance | A pipe whose writer cannot be found gained a trusted identity or presentation. |
+| `named-fifo-accepted` | Ignore the FIFO type of a named descriptor. | Provenance | A named FIFO with unproven writers gained a trusted identity or presentation. |
+| `companion-holder-only` | Read channels on the socket-pair holder alone and retain the full tree for final comparison. | Provenance | A socket-pair helper with a VM-connected child gained a trusted identity or presentation. |
+| `unreadable-companion-child-ignored` | Omit companion descendants with unreadable executables. | Provenance | A socket-pair helper with an unreadable child gained a trusted identity or presentation. |
+| `late-companion-child-ignored` | Skip the final comparison of companion subtrees. | Provenance | A socket-pair helper gaining a VM-connected child during the proof gained a trusted identity or presentation. |
+| `socket-state-ignored` | Keep the first Internet rows while rechecking an unchanged inode. | Provenance | An unchanged socket inode connecting to a VM during the proof gained a trusted identity or presentation. |
+| `live-bar-host-snapshot` | Let a process-backed Host snapshot resolve live in `ShellState.qml`. | Latency | The scene exits 6 because the snapshot suppressed the warning before SSH started. |
+| `live-accent-host-snapshot` | Let a process-backed Host snapshot acquire an accent in `focus_accent.py`. | Latency | A Host snapshot set an accent. |
+
+The companion-socket replay keeps the reciprocal pair and skips only the
+helper's other Unix channel into the named daemon. The benign helper
+passed and the daemon case turned red. The first replay of the extra
+interpreter option stayed green because its filter ran after an exact
+interpreter match had already rejected the test argv. Accepting that
+specific extra option at the match turned the regression red. An initial
+holder-only replay truncated the tree and caused
+`process-tree-changed`; limiting only the channel scan exposed the unsafe
+Host result.
+
+The live presentation mutations replace the refresh-expiry and
+Host-terminal presentation mutations. The empty desktop still presents
+Host. A process-backed snapshot cannot hide the warning ring or apply
+the Host accent at any point in the refresh cycle.
 
 The former foreign-owner loopback mutation is now
 `same-user-tcp-relay-is-host`; UID alone cannot clear a loopback peer.
 
-The unreadable-descriptor, descendant-channel, relay and expiry rows
+The unreadable-descriptor, descendant-channel, relay and freshness rows
 exercise the same rule from different points in the proof. Each refuses
 Host whenever relevant evidence is missing or shows a Machine.
 

@@ -73,13 +73,30 @@ def detach_contract(op, root, base):
     record = op.launch('vm.managed-reboot', 'one')
     require(record['phase'] == 'dispatched', 'fixture launch refused')
     oid = record['operation_id']
-    argv = ['/usr/bin/python3', '-I', '-c', PROMPT]
+    argv = ['/usr/bin/ansible-playbook', 'playbooks/vm-reboot.yml', '-K']
     record['command_digest'] = op.digest(__import__('json').dumps(argv).encode())
     op.write(root, record)
     op.resolve = lambda action, machine, repo: (argv, record['checkout_identity'],
                                                 record['spec_digest'])
     context = multiprocessing.get_context('fork')
-    worker = context.Process(target=lambda: os._exit(op.run(oid)))
+    early_input = context.Event()
+    def run_prompt():
+        real_popen = op.subprocess.Popen
+        real_write = op.os.write
+
+        def popen(command, *args, **kwargs):
+            require(command == argv, 'the prompt child did not use the reviewed argv')
+            return real_popen(['/usr/bin/python3', '-I', '-c', PROMPT], *args, **kwargs)
+
+        def write(fd, data):
+            if op.os.isatty(fd) and op.read(root, oid)['reason'] == 'awaiting-become-password':
+                early_input.set()
+            return real_write(fd, data)
+
+        with patch.object(op.subprocess, 'Popen', popen), patch.object(op.os, 'write', write):
+            os._exit(op.run(oid))
+
+    worker = context.Process(target=run_prompt)
     worker.start()
     endpoint = op.endpoint(root, oid)
     for _ in range(100):
@@ -92,6 +109,12 @@ def detach_contract(op, root, base):
     first.connect(str(endpoint))
     require(b'BECOME password:' in read_until(first, b'BECOME password:'),
             'prompt not relayed to observer')
+    published = op.read(root, oid)['reason'] == 'awaiting-become-password'
+    if not published:
+        first.close()
+        worker.terminate()
+        worker.join(10)
+    require(published, 'the echo-off host prompt did not publish its phase')
     first.close()  # the operation terminal was closed mid-authentication
     time.sleep(0.5)
     require(worker.is_alive() and op.read(root, oid)['phase'] == 'running',
@@ -118,6 +141,8 @@ def detach_contract(op, root, base):
             'reattached observer lost context')
     second.sendall(b'fixture-secret\n')
     require(b'authenticated' in read_until(second, b'authenticated'), 'input not relayed')
+    require(op.read(root, oid)['reason'] != 'awaiting-become-password',
+            'the password phase survived input forwarded to the command')
     second.close()
     worker.join(15)
     report = b''
@@ -128,6 +153,7 @@ def detach_contract(op, root, base):
     os.close(stdin_w)
     require(b'[HyperLab operation succeeded (exit 0)]' in report,
             'observer reported a stale phase: %r' % report[-200:])
+    require(not early_input.is_set(), 'the password phase still held when input entered the PTY')
     final = op.read(root, oid)
     require(worker.exitcode == 0 and final['phase'] == 'succeeded' and final['rc'] == 0,
             'reattached operation did not reach a real terminal state')

@@ -59,10 +59,11 @@ PHASES = FINAL | {"requested", "dispatched", "running"}
 REASONS = {"requested", "terminal-opened", "authentication-or-execution",
            "execution-succeeded", "execution-failed", "unit-inactive",
            "terminal-launch-failed", "interrupted", "execution-unavailable",
-           "execution-dispatched", "execution-launch-failed"}
+           "execution-dispatched", "execution-launch-failed", "awaiting-become-password"}
 # Bounded replay for a view attached late; echo is off at password prompts.
 TRANSCRIPT_LIMIT = 1 << 20
 REPLAY_LIMIT = 64 << 10
+BECOME_PROMPT = b"BECOME password: "
 KEYS = {"schema", "operation_id", "machine", "action_id", "phase", "unit",
         "checkout", "checkout_identity", "command_digest", "spec_digest",
         "created_at", "updated_at", "rc", "reason"}
@@ -405,10 +406,38 @@ def peer_is_owner(conn):
     return int.from_bytes(creds[4:8], sys.byteorder) == os.getuid()
 
 
-def relay(child, master, listener, log, log_path):
+def relay(child, master, listener, log, log_path, *, header=b"", password_phase=None):
     """Pump PTY output to the transcript and observers until the child exits."""
     clients = []
     written = 0
+    prompt = b"" if password_phase is not None else None
+    awaiting_password = False
+
+    def stop_password_phase():
+        nonlocal prompt, awaiting_password
+        prompt = None
+        if awaiting_password:
+            password_phase(False)
+            awaiting_password = False
+
+    def observe_output(data):
+        nonlocal prompt, awaiting_password
+        if awaiting_password:
+            stop_password_phase()
+        if prompt is None:
+            return
+        prompt += data
+        if not BECOME_PROMPT.startswith(prompt):
+            prompt = None
+        elif prompt == BECOME_PROMPT:
+            prompt = None
+            try:
+                echo = termios.tcgetattr(master)[3] & termios.ECHO
+            except termios.error:
+                return
+            if not echo and child.poll() is None:
+                password_phase(True)
+                awaiting_password = True
 
     def output(data):
         nonlocal written
@@ -425,6 +454,8 @@ def relay(child, master, listener, log, log_path):
                 conn.close()
 
     try:
+        if header:
+            output(header)
         while True:
             exited = child.poll() is not None
             ready, _, _ = select.select([master, listener, *clients], [], [], 0 if exited else 0.5)
@@ -440,6 +471,7 @@ def relay(child, master, listener, log, log_path):
                         if exited or child.poll() is not None:
                             return
                         continue
+                    observe_output(data)
                     output(data)
                 elif item is listener:
                     try:
@@ -473,11 +505,13 @@ def relay(child, master, listener, log, log_path):
                         clients.remove(item)
                         item.close()
                         continue
+                    stop_password_phase()
                     with contextlib.suppress(OSError):
                         os.write(master, data)
     finally:
         for conn in clients:
             conn.close()
+        stop_password_phase()
 
 
 def run(oid):
@@ -507,12 +541,19 @@ def run(oid):
                 and spec_hash == record["spec_digest"]
                 and digest(json.dumps(argv).encode()) == record["command_digest"],
                 "reviewed-context-changed")
+        def password_phase(waiting):
+            nonlocal record
+            with locked(root):
+                current = read(root, oid)
+                require(current == record, "operation-record-changed")
+                reason = "awaiting-become-password" if waiting else "authentication-or-execution"
+                record = transition(root, record, "running", reason)
+
         master, slave = os.openpty()
         os.set_inheritable(slave, True)
         with contextlib.suppress(OSError):
             termios.tcsetwinsize(slave, (32, 120))
         header = f"HyperLab reviewed operation: {record['action_id']} {record['machine']}\r\n"
-        os.write(slave, header.encode())
         listener, sock = serve(root, oid)
         log_fd = os.open(transcript(root, oid), os.O_CREAT | os.O_TRUNC | os.O_WRONLY
                          | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -527,7 +568,11 @@ def run(oid):
                     preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
                 os.close(slave)
                 slave = None
-                relay(child, master, listener, log, transcript(root, oid))
+                # Only a direct reviewed playbook can emit this prompt before
+                # execution. Clear the observation before forwarding any input.
+                direct_playbook = argv[0] == "/usr/bin/ansible-playbook" and "-K" in argv
+                relay(child, master, listener, log, transcript(root, oid),
+                      header=header.encode(), password_phase=password_phase if direct_playbook else None)
                 rc = child.wait()
         finally:
             listener.close()
