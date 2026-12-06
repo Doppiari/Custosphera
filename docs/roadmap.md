@@ -107,6 +107,9 @@ or work that is not on `main` does not raise it.
 - **Showcase:** the storyboard is written and the read-only demo script is
   software-verified; the lease shot waits for ADR 0019's prerequisites and
   implementation, and the recording and its privacy review are open.
+- **Guardian, Interactive Map and repository consolidation (14):** added
+  by the operator on 2026-12-05. None of the three is built on `main`, and
+  every box is open.
 - **Qualification gap:** the checked-in release order of milestone 14
   (`release/acceptance.v2.yml`) remains historical and cannot qualify v1.
   The separate `release/acceptance.v3.yml` describes the selected scope
@@ -1107,6 +1110,107 @@ Measured with the complete security plane active.
 - [ ] wallpaper and polish, screenshots, video and release documentation
 - [ ] sanitized Nitro evidence sealed with the exact public `main` commits
       exercised on hardware; Predator replayed and published separately
+
+The operator decision of 2026-12-05 adds three parts to v1: repository
+consolidation, the Guardian identity and the Interactive Map. Every box
+below is open. They add gates; they close, replace or loosen none of the
+functional and physical gates above, and a box that overlaps an existing
+one names it instead of repeating it.
+
+#### V1 repository consolidation
+
+Nothing in this part moves, renames or archives a repository: each of
+those steps is a separate operator action, decided in an ADR first,
+together with the repository transition of
+[ADR 0062](adr/0062-sfere-namespace-and-release-transition.md) above.
+
+- [ ] **History-preserving monorepo.** `hyperlab-ansible` (the platform),
+      `arch-bootstrap` (bootstrap and ISO) and `arch-hypervisor-lab` (the
+      independent hardware evidence) kept as separately validated
+      components of one repository, with recorded ancestry, verified local
+      backups and preserved worktrees.
+- [ ] **Canonical product workflow.** One roadmap, one coordinated release
+      version and one release pipeline with component-aware CI and
+      cross-component validation; the standalone Arch and ISO entrypoints
+      keep working.
+- [ ] **Migration acceptance.** The component checks and a disposable UEFI
+      installation and recovery replayed after the move, then the existing
+      workers and deployed systems verified. Physical gates and canonical
+      evidence receipts are preserved. The Fabrisphera import and the Media
+      Studio references are updated before an authorized cutover, and the
+      legacy repositories stay available until a separate archival approval.
+
+#### V1 Guardian identity and wallpapers
+
+- [ ] **Canonical Doppiari identity.** The engineering mark with its central
+      ×, the Guardian and the mechanical sphere from the approved design
+      source: one manifest, deterministic exports, contrast and small-icon
+      checks, guidelines in Italian and English, and the provenance of every
+      artwork.
+- [ ] **Guardian wallpapers.** The Guardian is the only official wallpaper
+      family: a silver host sphere, guest colours derived from the
+      authoritative network definitions, custom colours, and an explicit
+      rule for a Machine on more than one network. First login, restoring
+      the defaults, and the user's own choice kept across updates,
+      reconciliation and network changes, observed on every supported
+      desktop. A wallpaper stays a ground, never a trust signal: the host
+      shell remains the only one.
+- [ ] **Host desktop and lock.** The original Guardian on the host with
+      optional motion and a static, reduced-motion form. The existing lock
+      is validated on its own, independently of its new art, and still
+      reveals nothing of the session; GPU at home and lent, both
+      compositors, Looking Glass behaviour, CPU, GPU and memory recorded.
+- [ ] **Trusted window provenance.** A host-authored Guardian badge naming
+      the network, the Machine and, where known, the application of
+      supported VM windows and seamless applications. It adds to the host
+      frame, ring and bar core of milestone 11
+      ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
+      [ADR 0064](adr/0064-spheres-are-machines.md)), whose ambiguity and
+      spoofing checks stay independent of wallpapers and guest-controlled
+      names.
+- [ ] **Product and studio surfaces.** The approved identity applied to the
+      shell, installer, recovery, onboarding, the GitHub pages, Fabrisphera,
+      the studio site and the documentation, with Italian and English
+      navigation, desktop and mobile rendering, keyboard access and current
+      product names verified. Media Studio takes the identity from the
+      shared manifest, and recording stays gated. The visible name
+      migration and the release documentation box above remain their own
+      gates.
+
+#### V1 Interactive Map
+
+- [ ] **Native transit-map overview.** The approved 2D composition: the
+      Internet outside the perimeter, a separate sys-net
+      ([ADR 0042](adr/0042-network-device-machine.md)), the host, one
+      station per network and one node per Machine; stable identities with
+      a dynamic layout, accessible text, and unknown, stale and external
+      inventory shown as such.
+- [ ] **Topology and planes.** Internet paths, the implementation status of
+      sys-net, the physical uplink, permitted and isolated policy and host
+      management each verified on their own; the management and data
+      planes kept apart; traffic drawn only from real, authorized counters,
+      and never a packet route nobody observed.
+- [ ] **Navigation and actions.** Pan, zoom, fit, reset, keyboard focus,
+      breadcrumbs, search, semantic zoom and a list fallback. Network and
+      Machine details reuse the validated management, creation, import and
+      clone actions where they exist, and wallpaper preview placeholders
+      are labelled as placeholders.
+- [ ] **Acceptance.** Live map identities and facts compared with
+      `hyperlabctl`, the network definitions and the real topology and
+      counters; lifecycle, policy, rapid inventory changes, accessibility,
+      the GPU lent and returned, freshness and reduced motion verified;
+      overview, network and Machine captures and CPU, GPU and memory
+      reviewed on the Nitro, then replayed on the Predator with the same
+      frozen inputs.
+
+For future work the Guardian replaces the other wallpaper directions
+(the Isolation Ring product wallpaper and the trust pool v3, with Contained
+Planes and v2 as their rollback), and the Interactive Map replaces the
+artwork of the Sfere map, seal and live layer. What is shipped stays
+shipped and documented as it is until its replacement is software-verified.
+The open acceptance boxes of those surfaces in milestones 8 and 11 stay
+open, and their technical and security requirements carry over to the
+replacement.
 
 ### Later
 
