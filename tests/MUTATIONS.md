@@ -7332,6 +7332,8 @@ a byte-identical file and a green check. The provenance check is
 | `unreadable-companion-child-ignored` | Omit companion descendants with unreadable executables. | Provenance | A socket-pair helper with an unreadable child gained a trusted identity or presentation. |
 | `late-companion-child-ignored` | Skip the final comparison of companion subtrees. | Provenance | A socket-pair helper gaining a VM-connected child during the proof gained a trusted identity or presentation. |
 | `socket-state-ignored` | Keep the first Internet rows while rechecking an unchanged inode. | Provenance | An unchanged socket inode connecting to a VM during the proof gained a trusted identity or presentation. |
+| `unix-socket-state-ignored` | Keep the first Unix socket rows while rechecking an unchanged inode. | Provenance | An unchanged Unix socket inode connecting to a relay during the proof gained a trusted identity or presentation. |
+| `operation-phase-recheck-ignored` | Skip the final operation endpoint and prompt-phase check. | Provenance | An operation leaving its password phase during the proof gained a trusted identity or presentation. |
 | `live-bar-host-snapshot` | Let a process-backed Host snapshot resolve live in `ShellState.qml`. | Latency | The scene exits 6 because the snapshot suppressed the warning before SSH started. |
 | `live-accent-host-snapshot` | Let a process-backed Host snapshot acquire an accent in `focus_accent.py`. | Latency | A Host snapshot set an accent. |
 

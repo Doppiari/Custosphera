@@ -1509,6 +1509,17 @@ def check_operation_peer(tree: ProcTree) -> None:
         record.write_text('{"operation_id":"wrong",' + json.dumps(data)[1:])
         require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
                         "a duplicate operation ID with the matching value last")
+        record.write_text(json.dumps(data))
+        verify = tree.resolver.verify_process_tree
+
+        def leave_password_phase(*args, **kwargs):
+            result = verify(*args, **kwargs)
+            record.write_text(json.dumps({**data, "reason": "authentication-or-execution"}))
+            return result
+
+        with patch.object(tree.resolver, "verify_process_tree", leave_password_phase):
+            require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                            "an operation leaving its password phase during the proof")
         record.write_text(json.dumps({**data, "reason": "authentication-or-execution"}))
         require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
                         "a lifecycle operation after the password prompt")
@@ -1710,6 +1721,22 @@ def check_host_windows(resolver) -> None:
         with patch.object(resolver, "verify_process_tree", connect_socket):
             require_refused(tree.resolve(630, "org.mozilla.firefox"), "socket-state-changed",
                             "an unchanged socket inode connecting to a VM during the proof")
+        tree.remove(632)
+
+        tree.process(632, 630, "firefox")
+        peer = tree.connect_unix(632, "/tmp/relay-daemon/2.sock")
+        client = peer - 1
+        initial_unix = tree.unix_table[client]
+        tree.unix_table[client] = (None, None, int(socket.SOCK_STREAM), 7)
+
+        def connect_local_socket(*args, **kwargs):
+            result = original(*args, **kwargs)
+            tree.unix_table[client] = initial_unix
+            return result
+
+        with patch.object(resolver, "verify_process_tree", connect_local_socket):
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "socket-state-changed",
+                            "an unchanged Unix socket inode connecting to a relay during the proof")
         tree.remove(632)
 
         # Internal anonymous pipes keep their ends in the proof. A named
