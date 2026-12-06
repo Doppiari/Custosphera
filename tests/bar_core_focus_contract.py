@@ -3,8 +3,9 @@
 
 ADR 0064 makes the core of the product glyph in the host bar a trust
 indicator: the domain colour of the Machine that owns the focused window,
-the HOST grey only while nothing has focus (the empty host desktop), and a hollow core with
-a neutral outline when the resolver cannot place focus. The labelled focus
+the HOST grey while nothing has focus (the empty host desktop) or while a
+host window has it (ADR 0039, 2026-12-06), and a hollow core with a neutral
+outline when the resolver cannot place focus. The labelled focus
 segment shows the same answer in words and as a MachineSphere. Its wash and
 border track the palette identity. Its accessible name retains the full name
 and network even if the visible Machine name elides.
@@ -18,9 +19,10 @@ Hyprland:
 
 and reads the captured bar pixels, the runtime properties and the words for
 six states: the empty host desktop, a dev viewer, a dirty viewer, a window
-with no mapping, a plain host terminal and a stale focus source. A terminal
-is not a host surface: nothing registered it, so it reads
-"Focus: unrecognised" with the unresolved marker, like the unmapped viewer.
+with no mapping, a plain host terminal and a stale focus source. The
+terminal is a host window: the resolver reads its process, finds nothing in
+it that reaches a Machine and names it Host, so the bar reads "Focus: Host"
+without the unresolved marker, which only the unmapped viewer shows.
 Every fixture window carries a title that names another Machine, so a
 mapping that read titles would be caught. It also proves the resolver's
 answer does not depend on the title and that the shell's mapping reads
@@ -242,7 +244,7 @@ SCENARIO = r"""
                 if (!event.focusOnly && event.inventoryMode === "stale")
                     sharedState.machinesObservedAt = Date.now() - 600000;
                 check(unresolved !== null
-                      && unresolved.visible === (event.name.endsWith("unmapped") || event.name === "terminal")
+                      && unresolved.visible === event.name.endsWith("unmapped")
                       && unresolved.text === "unresolved",
                       "Unknown has no distinct unresolved warning, or shows it for another state");
                 if (sharedState.focusedMachine.kind === "machine")
@@ -424,7 +426,12 @@ def load_fixture() -> dict:
             f"the fixture must hold the six reviewed states in order: {names}")
     host = fixture["states"][0]
     require(host["sway"] == {} and host["hyprland"] == {},
-            "the host state must be the empty desktop: a window is never HOST")
+            "the host state must be the empty desktop")
+    terminal = fixture["states"][4]
+    require(terminal["expect"] == "host" and terminal["words"] == "Focus: Host"
+            and terminal["hyprland"].get("xwayland") is False
+            and terminal["sway"].get("shell") == "xdg_shell",
+            "the terminal state must be a Wayland host window that reads Host")
     require(len({machine["name"] for machine in fixture["machines"]}) == len(fixture["machines"]),
             "duplicated fixture Machine")
     require([case["state"] for case in fixture["inventory_states"]] == ["crashed", "unknown"],
@@ -501,10 +508,31 @@ def load_resolver():
 
 
 def resolver_context(fixture: dict, scratch: Path):
-    """The real resolver bound to fixture specs, transports and /proc."""
+    """The real resolver bound to fixture specs, transports and /proc.
+
+    The terminal's process is a readable foot of the operator's with no child
+    and no socket; the resolver reads it, with the reviewed network and
+    Looking Glass files, and finds nothing that reaches a Machine.
+    """
     resolver = load_resolver()
     repo = scratch / "repo"
     (repo / "vm-specs").mkdir(parents=True)
+    (repo / "group_vars/all").mkdir(parents=True)
+    for policy in ("networks.yml", "looking-glass.yml"):
+        (repo / "group_vars/all" / policy).write_bytes(
+            (ROOT / "group_vars/all" / policy).read_bytes())
+    terminal = fixture["states"][4]["hyprland"]["pid"]
+    foot = scratch / "foot"
+    foot.write_text("#!/bin/sh\n", encoding="utf-8")
+    proc = scratch / "proc" / str(terminal)
+    (proc / "fd").mkdir(parents=True)
+    (proc / "stat").write_text(f"{terminal} (foot) S 1 1 1 0 -1 " + "0 " * 13 + "4141 0 0\n",
+                               encoding="utf-8")
+    uid = os.getuid()
+    (proc / "status").write_text(f"Name:\tfoot\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
+                                 encoding="utf-8")
+    (proc / "exe").symlink_to(foot)
+    (proc / "cmdline").write_bytes(b"foot\0")
     entries = []
     for machine in fixture["machines"]:
         spec = {"name": machine["name"], "network_profile": machine["network_profile"]}

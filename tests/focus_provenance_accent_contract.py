@@ -189,7 +189,8 @@ def check_unverified_windows(accent, colours) -> None:
     The consumer clears the accent the previous window owned and assigns no
     focus-trust colour for an unverified window, restoring the operator's
     zones instead; system-trust keeps its own
-    meaning (the host claim), and only the empty desktop keeps HOST.
+    meaning (the host claim). These windows' processes cannot be found, so
+    none of them is a host window; only the empty desktop keeps HOST here.
     """
     resolver = accent.load_resolver(ROOT)
     windows = (
@@ -811,6 +812,16 @@ def check_refresh(accent) -> None:
                   "reason": "unregistered-window", "guest_metadata_authoritative": False}
     registered = {"resolved": True, "trust": "dev", "surface_class": "managed-guest",
                   "reason": "managed-surface-resolved", "guest_metadata_authoritative": False}
+    # A host window can start a session at any time: it is re-asked like a
+    # detected one. The empty desktop is not a window and is never polled.
+    host = {"resolved": True, "trust": "host", "surface_class": "host-native",
+            "reason": "host-process-no-vm-access", "guest_metadata_authoritative": False}
+    desktop = {**host, "reason": "no-focused-client"}
+    require(accent.refresh_period({"pid": 7}, host) == 2.0
+            and accent.refresh_period({"pid": None}, desktop) is None
+            and accent.refresh_period({"pid": 7}, desktop) is None
+            and accent.refresh_period({"pid": 7}, {**host, "resolved": False}) is None,
+            "a host window is not re-asked every 2 s, or the desktop is polled")
     require(accent.refresh_period({"pid": 7}, detected) == 2.0
             and accent.refresh_period({"pid": 7}, unverified) == 3.0
             and accent.refresh_period({"pid": 7}, registered) is None

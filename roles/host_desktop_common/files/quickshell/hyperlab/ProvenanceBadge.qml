@@ -3,8 +3,9 @@
 // The bar supplies the same reviewed answer as the product core.
 // Only the Machine name can elide. The prefix, network and any inventory
 // warning stay legible, and the button speaks the full focus sentence.
-// Host is the empty desktop only: a window nobody registered, a plain
-// terminal included, reads unrecognised with the unresolved marker.
+// Host is the empty desktop or a host window the resolver proved reaches
+// no Machine; a window it cannot place reads unrecognised with the
+// unresolved marker.
 
 import QtQuick
 

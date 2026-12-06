@@ -98,15 +98,18 @@ Glass, SPICE and future seamless-application surfaces inherit that host-owned
 provenance. Guest-provided window titles, application IDs and application names
 are presentation metadata only and are not authority for trust classification.
 
-`HOST` is the empty host desktop only: the focus snapshot with no process,
-application ID or window. A host process does not establish what its window
-shows (a plain terminal can hold an ssh session to any Machine), so every
-actual window without a verified registration, host applications included,
-is an unverified window: no trust identity, no domain colour,
-`Focus: unrecognised` with `unresolved` in the bar, and the warning ring when fullscreen
-([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
-2026-11-25). `HOST` is not a sixth network domain and must not be
-represented as `clean`.
+`HOST` is the host's own surface: the empty host desktop (the focus
+snapshot with no process, application ID or window) and a host window, a
+Wayland surface whose processes the host reads and finds reaching no VM,
+the product's own windows included (operator rule of 2026-11-25,
+[ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
+2026-12-06). A host process does not establish what its window shows by
+its name (a plain terminal can hold an ssh session to any Machine), so the
+host proves it from every process of the window, as below. A window it
+cannot read through is an unverified window: no trust identity, no domain
+colour, `Focus: unrecognised` with `unresolved` in the bar, and the warning
+ring when fullscreen (same ADR, amendment of 2026-11-25). `HOST` is not a
+sixth network domain and must not be represented as `clean`.
 
 A window nobody registered that gives access to a Machine takes that
 Machine's network, however it was opened (same ADR, amendment of
@@ -133,14 +136,24 @@ unmatched or ambiguous destination, a proxy, a multiplexer client, a relay
 such as `mosh-client` or `systemd-run`, a session member outside the
 window's process tree, a process the host cannot inspect, a terminal server
 drawing several windows) stays an unverified window, never `HOST`. Finding
-no transport is not proof of `HOST` either: the recognised programs are a
-list. An XWayland window's PID is declared by the X11 client itself, so
-neither a registration nor a detected transport names an X11 surface: it
-reads `Focus: unrecognised`. The answer is refreshed
-while the window keeps focus, so the colour leaves within about 2 s of the
-session ending (measured 1.98 s in the bar, 2.00 s for the accent). Within
-that bound a new session in the same Foot can still show the previous,
-possibly more trusted, colour.
+no transport is not proof of `HOST` by itself: the recognised programs are
+a list. A window is `HOST` only when, besides that, none of its processes
+holds a transport the detector did not attribute (a `virsh` query through
+the libvirt daemon is allowed, `virsh console` is not), a socket whose peer
+lies in a reviewed network, a connection to a display under the Looking
+Glass SPICE root or to another user's loopback service, the Looking Glass
+device, or a socket of a family the resolver does not read. A viewer or a
+terminal the window started maps a window of its own and is resolved for
+itself, unless it runs on this window's terminal. An unreadable process,
+one that is gone, a window without a PID and anything unproven read
+`Focus: unrecognised`. An XWayland window's PID is declared by the X11
+client itself, so neither a registration, nor a detected transport, nor
+the host proof names an X11 surface: it reads `Focus: unrecognised`. The
+answer is refreshed every 2 s while the window keeps focus, so the colour
+changes within about 2 s of a session ending (measured 2.03 s in the bar
+and for the accent, from dev back to `HOST`). Within that bound a new
+session in the same Foot can still show the previous, possibly more
+trusted, colour, `HOST` included.
 
 The canonical visual identities remain:
 
@@ -149,7 +162,8 @@ The canonical visual identities remain:
 - `services`: cyan;
 - `dirty`: orange;
 - `lab`: violet;
-- the empty host desktop: neutral HOST identity;
+- the empty host desktop and a host window: neutral HOST identity, no ring
+  when fullscreen;
 - unverified window: no identity, neutral outline in the bar, warning ring
   when fullscreen;
 - unclassified machines: neutral outline and transparent fill; `external` for
@@ -192,7 +206,7 @@ unresolved, unavailable, a stale focus source, or a Machine inventory that
 names that Machine in another domain) the core is drawn hollow, an outline
 in the neutral text tone, and the focus item beside the bar's readouts says
 `Focus: unrecognised`. A verified viewer reads `Focus: dev-01 · Dev`, for
-example, and the empty host desktop reads `Focus: Host`. The segment draws
+example, and the empty host desktop and a host window read `Focus: Host`. The segment draws
 the corresponding Machine sphere, host sphere or neutral outline. The
 border and wash follow the proven palette identity, with the neutral text
 tone for unrecognised focus. The words stay in the primary text tone. Only
@@ -230,9 +244,9 @@ checked by `tests/machine_sphere_contract.py`).
 
 Trust-mode keyboard RGB follows the host-resolved provenance of the currently
 focused surface. Focusing a managed guest surface selects that surface's trust
-identity; the empty host desktop returns the keyboard to the neutral host
-indication. A window nobody registered, an unverified window or a
-managed-looking one, names no domain: the keyboard gets the operator's own
+identity; the empty host desktop and a host window return the keyboard to
+the neutral host indication. A window the host cannot place, an unverified
+window or a managed-looking one, names no domain: the keyboard gets the operator's own
 saved colours back, never the previous window's trust colour. A surface
 whose answer is still pending, or a registered process that fails
 verification, holds the current colours.

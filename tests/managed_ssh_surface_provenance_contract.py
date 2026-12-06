@@ -238,7 +238,9 @@ def check_resolver() -> None:
 
         # A plain Foot window runs the same /usr/bin/foot and may hold an
         # ssh session to the same Machine. Beside a registered managed SSH
-        # window, it is neither DEV nor HOST: nothing registered it.
+        # window it is not DEV: nothing registered it. Nor is it HOST here:
+        # the host cannot read its processes (no process table), and only a
+        # window whose every process it read can be the host's own.
         resolver.proc_executable = (
             lambda proc_root, observed_pid: "/usr/bin/foot"
         )
@@ -267,6 +269,7 @@ def check_resolver() -> None:
                 and plain.get("domain") is None
                 and plain.get("surface_class") == "unverified-window"
                 and plain.get("reason") == "unregistered-window"
+                and plain.get("transport_refusal") == "process-table-unreadable"
                 and plain.get("wallpaper_allowed") is False
                 and plain.get("rgb_allowed") is False,
                 f"a plain Foot window ({app_id}, {title!r}) gained "

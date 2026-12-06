@@ -214,11 +214,15 @@ invalidates that presentation provenance rather than silently changing trust.
 Guest-controlled title text, application names and other presentation metadata
 never assign trust.
 
-Only the empty desktop (a focus snapshot with no PID, app id or window id)
-resolves to neutral `HOST`. A process running on the host does not establish
-the provenance of what its window shows, so a window with neither a verified
-registration nor a proven active transport is an unverified window (`unregistered-window`): no
-trust identity, no wallpaper or keyboard RGB, whatever its app id or title.
+The empty desktop (a focus snapshot with no PID, app id or window id)
+resolves to neutral `HOST`, and so does a host window: a Wayland surface
+whose processes the host reads and finds reaching no Machine
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
+2026-12-06). A process running on the host does not establish the
+provenance of what its window shows by its name, so a window with neither a
+verified registration, nor a proven active transport, nor that proof is an
+unverified window (`unregistered-window`): no trust identity, no wallpaper
+or keyboard RGB, whatever its app id or title.
 No list of app ids could decide otherwise. A surface that looks like a managed
 transport but lacks valid host registration is `unresolved` as well; neither
 may drive wallpaper or keyboard RGB until host provenance is recovered. The
@@ -376,7 +380,8 @@ operator's current brightness, and respects the broker's rate limit. An
 answer still pending, an invalid claim or an unavailable broker holds the
 current colours. In `focus-trust` a window nobody registered names no
 domain: an unverified window (`unregistered-window`, `window-without-pid`, a
-plain terminal included) or a managed-looking one without a registration
+terminal the host cannot read through included) or a managed-looking one
+without a registration
 (`managed-surface-not-registered`, `managed-surface-without-pid`). It clears
 the accent the previous window owned, gets none, and the keyboard gets the
 operator's saved zones back through the same restore that `off` uses, which

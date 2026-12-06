@@ -58,9 +58,11 @@ and `tests/host_hyprland_adapter_contract.py` cover it.
 `tools/acceptance/12-fullscreen-ring.sh` on Nitro, with the shell that
 carries `FullscreenFrame.qml` installed: the ring in dev-01's colour around
 a fullscreen Looking Glass window, clicks at its edges reaching the guest,
-the warning ring around a fullscreen plain terminal (see the amendment
-below; until 2026-11-25 this step asked for no ring), and the ring around
-dev-01's fullscreen SPICE console. `tests/acceptance_scripts_contract.py` holds the
+no ring around a fullscreen plain terminal, then the warning ring around it
+while an unproven ssh runs in it (see the amendments below: until
+2026-11-25 this step asked for no ring, until 2026-12-06 for the warning
+ring around the plain terminal), and the ring around dev-01's fullscreen
+SPICE console. `tests/acceptance_scripts_contract.py` holds the
 script to those steps in that order.
 
 ## Amendment: an unregistered window is not the host (2026-11-25)
@@ -240,3 +242,95 @@ Every other window nobody registered remains unverified.
   the next 2 s refresh. Re-asking on a foreground process group change
   would need an event the kernel does not send for `/proc` state, that is a
   faster poll than the bound above; it is left to a later change.
+
+## Amendment: a host window reads Host (2026-12-06)
+
+Operator rule of 2026-11-25: every host window that reaches no VM reads
+Host, in grey, the product's own windows included. On the Nitro (main
+`c893fda`, 2026-11-25) the Machines panel (`qs -c hyperlab`), the
+reviewed-operation terminal asking for the become password, a plain Foot
+and Firefox all answered `unverified-window`, and the bar read Unknown
+while the operator typed the become password into the product's own
+terminal. This amendment reverses the 2026-11-25 rule that an unregistered
+window is never HOST, for a window the host can read through. The rule is
+the operator's; the evidence below is this amendment's proposal
+(Status: Proposed for these details).
+
+The 2026-12-01 note above says an empty detection is not evidence of HOST
+and that a rule making such windows HOST needs its own positive proof.
+`prove_no_reach()` is that proof. Detection now returns `[]` only after it,
+and `resolve()` answers `surface_class: host-native`, reason
+`host-process-no-vm-access`, with the PID, for a Wayland surface nobody
+registered that detection returned `[]` for. A managed-looking app id
+without its registration stays `managed-surface-not-registered`.
+
+The proof walks the window process and every process below it. A viewer
+(`virt-viewer`, `remote-viewer`, the Looking Glass client) or a reviewed
+terminal (Foot) below the window process maps a window of its own, which
+is resolved for itself: it and what runs below it are skipped, except a
+process that is a member of one of this window's terminal sessions and so
+may draw on its terminal. Every other process must be inspectable (as
+detection already requires) and must hold none of these:
+
+- a transport, multiplexer or relay from the detector's table that the
+  detector did not attribute (`unaccounted-transport`). A `virsh` outside
+  the window's terminal sessions is allowed when its command line names one
+  command that is not `console`, after only `-c`/`--connect`, `-r` and `-q`:
+  it reaches the libvirt daemon, not a Machine, and is how the status
+  bridge watches libvirt and asks a guest's agent
+  (`virsh -c qemu:///system qemu-agent-command`). No command (virsh then
+  reads commands from its input), a command string such as `list; console
+  x` and any other option before the command are refused;
+- a socket the resolver cannot place: every socket inode must appear in the
+  `/proc/PID/net` tables (`tcp`, `tcp6`, `udp`, `udp6`, `udplite`,
+  `udplite6`, `raw`, `raw6`, `icmp`, `icmp6`, `unix`, `netlink`, `packet`)
+  of a network namespace the scan met, or in the kernel's Unix socket table;
+  a vsock, Bluetooth or `AF_ALG` socket is in none of them
+  (`socket-unaccounted`);
+- an Internet socket whose peer lies in a subnet of
+  `group_vars/all/networks.yml`, or an IPv6 link-local peer, which no
+  bridge can be told from (`machine-network-peer`);
+- a Unix connection to a socket bound under the Looking Glass SPICE root,
+  found from the server side, so a client in another network namespace is
+  seen too (`machine-display-connected`);
+- a loopback TCP connection whose other end is not exactly one socket of
+  the operator or root: a non-VFIO Machine's SPICE display listens on
+  loopback as the QEMU user, and the libvirt PID records that would tell a
+  display from another user's service are not readable on today's layout
+  (`loopback-peer-unproven`);
+- the Looking Glass device (`looking-glass-device-held`).
+
+A descendant that ends while the window is read holds nothing and is
+skipped; a window process that ends reads `window-process-gone`. Unknown
+stays for what the host cannot read: no PID, a process that is gone or
+unreadable, an X11 surface, and every refusal above and of detection.
+Unconnected datagram sockets name no peer: a `ping` or an unconnected UDP
+send to a Machine is not seen. An SSH status query, a relay or `virsh
+console` started by the Machines panel make the panel Unknown while they
+run; the shell's own status bridge uses neither.
+
+`ShellState.validProvenance()` accepts `host-native` with this reason only
+for the PID it asked about and a Wayland snapshot, and with
+`no-focused-client` only for the empty snapshot. The shell and
+`focus_accent.py` re-ask about a host window every 2 s, like a window that
+reaches a Machine, so an `ssh` started in it takes its Machine's network
+within one period; until then it can still read Host.
+`ShellState.fullscreenFrame` draws no ring around a resolved host window;
+every other fullscreen window keeps the ring, in the guest's colour or the
+warning colour. The `focus-trust` keyboard takes the HOST colour, and the
+trust presentation coordinator plans the HOST presentation. The empty
+desktop is unchanged.
+
+Acceptance group 12 now asks for no ring around a fullscreen plain
+terminal, then, in the same terminal, for the warning ring while an `ssh`
+waits on a ProxyCommand that never connects (`ssh-peer-unproven`).
+
+Software-verified by `check_host_windows` in
+`tests/surface_provenance_contract.py`, the `provenance` and
+`fullscreen-frame` scenarios of `tests/host_quickshell_runtime_contract.py`
+(with `tests/fixtures/surface_exit_latency.py`: after the SSH child exits
+the bar showed Host after 2.03 s and the accent service set the Host
+colour after 2.03 s), `tests/bar_core_focus_contract.py`,
+`tests/trust_presentation_coordinator_contract.py`,
+`tests/focus_provenance_accent_contract.py` and
+`tests/acceptance_scripts_contract.py`. It has not been seen on Nitro.

@@ -185,8 +185,8 @@ def check_stream() -> None:
             "xwayland": False,
         }
 
-        # No registry yet: a host application's window is unverified, never
-        # HOST, and a managed-looking surface fails closed.
+        # No registry yet: a window whose process the host cannot find is
+        # unverified, never HOST, and a managed-looking surface fails closed.
         answer = stream.ask(request(1, host))
         require(
             answer["request"] == 1
@@ -196,6 +196,7 @@ def check_stream() -> None:
             and answer["provenance"]["trust_source"] is None
             and answer["provenance"]["surface_class"] == "unverified-window"
             and answer["provenance"]["reason"] == "unregistered-window"
+            and answer["provenance"]["transport_refusal"] == "window-process-gone"
             and answer["provenance"]["wallpaper_allowed"] is False
             and answer["provenance"]["rgb_allowed"] is False,
             f"an unregistered window did not stay unverified: {answer}",

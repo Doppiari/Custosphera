@@ -13,9 +13,10 @@ content are never trust authority.
 
 A process running on the host does not establish the provenance of the
 content in its window either: a terminal may hold an SSH session, a viewer
-may show any machine. A window without a verified registration therefore
-has no identity and no permission to drive trust presentation, unless the
-host proves from passive evidence which product Machine it reaches:
+may show any machine. A window without a verified registration is named
+only from passive evidence the host reads itself, never from a name, a
+title or an app id. It takes the network of a product Machine it provably
+reaches:
 
 * the transport is recognised by its real executable (/proc/PID/exe),
   never by its name, title or app id;
@@ -28,10 +29,17 @@ host proves from passive evidence which product Machine it reaches:
   Machine's MAC; a connected display peer bound to the system domain PID;
   a shared-memory device mapped by a single system domain.
 
-Anything not proven (an unmatched or ambiguous destination, a proxy, a
-multiplexer, a process the host cannot inspect, two sessions in one window
-process) keeps the unverified answer. Only the genuinely empty snapshot (no
-PID, app id or window id: nothing has focus) is the host desktop.
+It is the host's own window (Host) only when the host proves the opposite:
+it read every process of the window, and none of them holds a transport the
+detector does not attribute, a connection into a Machine network, to a
+Machine display or to another user's loopback service, the Looking Glass
+device, or a socket of a family the resolver does not read.
+
+Anything not proven either way (an unmatched or ambiguous destination, a
+proxy, a multiplexer, a process the host cannot inspect, two sessions in
+one window process, an X11 surface, a window without a PID) keeps the
+unverified answer. The empty snapshot (no PID, app id or window id: nothing
+has focus) is the host desktop.
 """
 
 from __future__ import annotations
@@ -699,6 +707,34 @@ def host_native(
         "trust_source": "host-native",
         "surface_class": "host-native",
         "reason": reason,
+        "pid": surface["pid"],
+        "domain": None,
+        "network_profile": None,
+        "guest_metadata_authoritative": False,
+        "wallpaper_allowed": True,
+        "rgb_allowed": True,
+    }
+
+
+def host_window(
+    *,
+    surface: dict[str, Any],
+) -> dict[str, Any]:
+    """A Wayland window whose processes the host read and found reaching no Machine."""
+    require(
+        isinstance(surface["pid"], int)
+        and surface["xwayland"] is False,
+        "a host window needs the PID of a Wayland surface",
+    )
+
+    return {
+        "schema": SCHEMA_VERSION,
+        "resolved": True,
+        "presentation_identity": "host",
+        "trust": "host",
+        "trust_source": "host-native",
+        "surface_class": "host-native",
+        "reason": "host-process-no-vm-access",
         "pid": surface["pid"],
         "domain": None,
         "network_profile": None,
@@ -1636,6 +1672,227 @@ def descriptors(proc_root: Path, pid: int) -> list[tuple[str, str]]:
     return found
 
 
+# Socket tables of one network namespace, by the column that holds the
+# inode. Internet tables also name both ends, a state and an owner.
+INET_TABLES = ("tcp", "tcp6", "udp", "udp6", "udplite", "udplite6",
+               "raw", "raw6", "icmp", "icmp6")
+OTHER_TABLES = {"unix": 6, "netlink": 9, "packet": 8}
+
+LOOPBACK_NETWORKS = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128"))
+
+# Global options of a virsh query outside a terminal session. Anything else
+# before the command, no command at all (virsh then reads commands from its
+# input) or a console is not a query.
+VIRSH_VALUE_OPTIONS = ("-c", "--connect")
+VIRSH_FLAGS = ("-r", "--readonly", "-q", "--quiet")
+VIRSH_COMMAND = re.compile(r"[a-z][a-z0-9-]*")
+
+
+class InetSocket(NamedTuple):
+    local: tuple[Any, int]
+    remote: tuple[Any, int]
+    state: str
+    owner: int
+
+
+def inet_end(column: str) -> tuple[Any, int]:
+    address, port = column.rsplit(":", 1)
+    return proc_address(address), int(port, 16)
+
+
+def namespace_sockets(
+    proc_root: Path,
+    pid: int,
+) -> tuple[dict[int, list[InetSocket]], set[int]]:
+    """Internet sockets by inode, and every other inode, of one process's netns."""
+    inet: dict[int, list[InetSocket]] = {}
+    others: set[int] = set()
+
+    for name in (*INET_TABLES, *OTHER_TABLES):
+        try:
+            lines = (proc_root / str(pid) / "net" / name).read_text(
+                encoding="utf-8").splitlines()[1:]
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError) as exc:
+            raise TransportRefused("sockets-unreadable") from exc
+
+        for line in lines:
+            fields = line.split()
+            if not fields:
+                continue
+            try:
+                if name in OTHER_TABLES:
+                    others.add(int(fields[OTHER_TABLES[name]]))
+                    continue
+                row = InetSocket(inet_end(fields[1]), inet_end(fields[2]), fields[3],
+                                 int(fields[7]))
+                inet.setdefault(int(fields[9]), []).append(row)
+            except (IndexError, ValueError) as exc:
+                raise TransportRefused("sockets-unreadable") from exc
+
+    return inet, others
+
+
+def virsh_query(argv: list[str]) -> bool:
+    """A virsh command line naming one command that is not a console."""
+    index = 1
+    while index < len(argv):
+        value = argv[index]
+        if value in VIRSH_VALUE_OPTIONS and index + 1 < len(argv):
+            index += 2
+        elif value.startswith("--connect=") or value in VIRSH_FLAGS:
+            index += 1
+        else:
+            break
+
+    return (
+        index < len(argv)
+        and VIRSH_COMMAND.fullmatch(argv[index]) is not None
+        and argv[index] != "console"
+    )
+
+
+def prove_no_reach(
+    context: DetectionContext,
+    table: dict[int, ProcessState],
+    children: dict[int, list[int]],
+    pid: int,
+    kinds: dict[int, str | None],
+    sessions: list[int],
+) -> None:
+    """Refuse unless no process of the window reaches a Machine.
+
+    Called once detection found no transport in the window's terminal
+    sessions. A viewer or a reviewed terminal below the window process maps
+    a window of its own, which is resolved for itself: it and what runs
+    below it are not this window's, except a process that is a member of
+    one of this window's terminal sessions and so may draw on its terminal.
+    Every other process must be inspectable and must hold:
+
+    * no transport, multiplexer or relay, except a virsh query outside the
+      window's sessions (through the libvirt daemon, never a console);
+    * no socket the resolver cannot place in a table it reads;
+    * no socket whose peer lies in a reviewed network, or is an IPv6
+      link-local address no bridge can be told from;
+    * no connection to a display bound under the Looking Glass SPICE root,
+      and no loopback connection accepted by another user than the
+      operator or root (a QEMU display, or a service nobody vouches for);
+    * not the Looking Glass device.
+    """
+    proc_root = context.proc_root
+    networks = [subnet for subnet, _ in context.networks().values()]
+    device, root = context.looking_glass()
+    own = os.getuid()
+
+    scanned: list[int] = []
+    pending: list[tuple[int, bool]] = [(pid, False)]
+    while pending:
+        current, hidden = pending.pop()
+        independent = False
+        if current != pid and kinds[current] in VIEWER_TRANSPORTS:
+            independent = True
+        elif current != pid:
+            try:
+                independent = proc_executable(proc_root, current) in TERMINAL_EXECUTABLES
+            except ProvenanceError:
+                # A descendant that ended since it was inspected holds
+                # nothing; what it started is still looked at.
+                if (proc_root / str(current)).exists():
+                    raise TransportRefused("descendant-not-inspectable") from None
+                pending.extend((child, hidden) for child in children.get(current, []))
+                continue
+        if not independent and (not hidden or table[current].session in sessions):
+            scanned.append(current)
+        pending.extend((child, hidden or independent) for child in children.get(current, []))
+
+    namespaces: dict[str, tuple[dict[int, list[InetSocket]], set[int]]] = {}
+    inet: dict[int, list[InetSocket]] = {}
+    accounted: set[int] = set()
+    held: dict[int, list[int]] = {}
+
+    for current in sorted(scanned):
+        kind = kinds[current]
+        if kind is not None and not (
+            kind == "virsh"
+            and table[current].session not in sessions
+            and virsh_query(process_argv(proc_root, current))
+        ):
+            raise TransportRefused("unaccounted-transport")
+
+        try:
+            entries = sorted((proc_root / str(current) / "fd").iterdir())
+        except FileNotFoundError:
+            # A descendant that ended since the table was read holds
+            # nothing; a window process that ended is no window.
+            if not (proc_root / str(current)).exists():
+                if current == pid:
+                    raise TransportRefused("window-process-gone") from None
+                continue
+            raise TransportRefused("descriptors-unreadable") from None
+        except OSError as exc:
+            raise TransportRefused("descriptors-unreadable") from exc
+
+        for entry in entries:
+            try:
+                target = os.readlink(entry)
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                raise TransportRefused("descriptors-unreadable") from exc
+            if target == device:
+                raise TransportRefused("looking-glass-device-held")
+            if target.startswith("socket:[") and target.endswith("]"):
+                inode = target[len("socket:["):-1]
+                if not inode.isdigit():
+                    raise TransportRefused("socket-unaccounted")
+                held.setdefault(int(inode), []).append(current)
+
+        try:
+            namespace = os.readlink(proc_root / str(current) / "ns" / "net")
+        except OSError:
+            namespace = f"pid:{current}"
+        if namespace not in namespaces:
+            namespaces[namespace] = namespace_sockets(proc_root, current)
+            for inode, rows in namespaces[namespace][0].items():
+                inet.setdefault(inode, []).extend(rows)
+            accounted |= namespaces[namespace][1]
+
+    if not held:
+        return
+
+    unix = context.unix_sockets()
+    displays = {
+        inode
+        for server, entry in unix.items()
+        if entry.name and entry.name.startswith("/") and Path(entry.name).is_relative_to(root)
+        for inode in (server, entry.peer)
+        if inode is not None
+    }
+    every = [row for rows in inet.values() for row in rows]
+
+    for inode in sorted(held):
+        if inode in displays:
+            raise TransportRefused("machine-display-connected")
+        if inode not in inet and inode not in accounted and inode not in unix:
+            raise TransportRefused("socket-unaccounted")
+        for row in inet.get(inode, []):
+            address = row.remote[0]
+            if address.is_unspecified:
+                continue
+            if any(address in subnet for subnet in networks if subnet.version == address.version) or (
+                address.version == 6 and address.is_link_local
+            ):
+                raise TransportRefused("machine-network-peer")
+            if any(address in network for network in LOOPBACK_NETWORKS if network.version == address.version):
+                accepted = [
+                    other for other in every
+                    if other.local == row.remote and other.remote == row.local
+                ]
+                if len(accepted) != 1 or accepted[0].owner not in (own, 0):
+                    raise TransportRefused("loopback-peer-unproven")
+
+
 def detect_transport(
     *,
     repo: Path,
@@ -1647,12 +1904,11 @@ def detect_transport(
 
     Three outcomes. Proven Machines: a list naming them. Cannot tell: a
     TransportRefused, whenever the window holds, or may hold, a transport
-    whose destination is not proven, or shows a session this function cannot
-    follow. No recognised transport: [], only for a window whose terminal
-    sessions are wholly inside its process tree and contain no transport,
-    multiplexer or relay the reviewed table names. [] is not evidence that
-    the window is the host's own: a program the table does not know can
-    still reach a Machine.
+    whose destination is not proven, shows a session this function cannot
+    follow, or holds anything prove_no_reach() refuses. Reaches no Machine:
+    [], only for a window whose terminal sessions are wholly inside its
+    process tree and contain no transport, multiplexer or relay the reviewed
+    table names, and whose every process prove_no_reach() read and cleared.
     """
     context = DetectionContext(
         repo=repo,
@@ -1740,6 +1996,9 @@ def detect_transport(
         raise TransportRefused("relayed-session")
 
     if not transports:
+        # Nothing here names a Machine. That is not yet evidence that the
+        # window is the host's own: the rest of its processes must prove it.
+        prove_no_reach(context, table, children, pid, kinds, sessions)
         return []
 
     # Only a reviewed terminal binds a session to its window, and only
@@ -1890,7 +2149,8 @@ def resolve(
 
     if entry is None:
         # Nobody registered this process. It may still provably reach one
-        # product Machine; that proof, never its app id, can name one.
+        # product Machine; that proof, never its app id, can name one. The
+        # proof that it reaches none makes it a host window.
         refusal: str | None = None
 
         try:
@@ -1915,14 +2175,21 @@ def resolve(
                 destinations=destinations,
             )
 
+        # Operator rule of 2026-11-25: a window the host read through and
+        # found reaching no Machine is the host's own. A managed-looking app
+        # id still needs its registration.
+        if refusal is None and not managed_hint(surface["app_id"]):
+            return host_window(surface=surface)
+
         if managed_hint(surface["app_id"]):
             answer = unresolved(
                 surface=surface,
                 reason="managed-surface-not-registered",
             )
         else:
-            # The hints only sharpen the reason. An app id no list
-            # anticipates is unverified exactly the same way.
+            # A window detection could not see through. The hints only
+            # sharpen the reason: an app id no list anticipates is
+            # unverified exactly the same way.
             answer = unverified(
                 surface=surface,
                 reason="unregistered-window",
@@ -2208,7 +2475,7 @@ def main() -> int:
             )
             print(
                 "UNREGISTERED_WINDOW="
-                "UNVERIFIED"
+                "HOST_ONLY_WITHOUT_MACHINE_REACH"
             )
             print(
                 "SURFACE_PROVENANCE_RESOLVER=PASS"

@@ -655,9 +655,14 @@ def verify_snapshots_reach_resolver() -> None:
                 require(answer["trust"] == "host" and answer["resolved"] is True,
                         f"{backend}: the empty desktop is not HOST: {answer}")
             else:
+                # The one PID-carrying snapshot does not say it is a Wayland
+                # surface: its PID is the X11 client's own claim, so it is
+                # not a host window whatever that process is.
                 require(answer["trust"] is None and answer["resolved"] is False
                         and answer["wallpaper_allowed"] is False
-                        and answer["rgb_allowed"] is False,
+                        and answer["rgb_allowed"] is False
+                        and answer.get("transport_refusal")
+                        == (None if answer["pid"] is None else "x11-pid-unverifiable"),
                         f"{backend} snapshot {raw} gained trust: {answer}")
 
 

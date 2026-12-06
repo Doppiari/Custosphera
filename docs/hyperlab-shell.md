@@ -1062,8 +1062,10 @@ the overlay layer, above every window
 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)): in the
 provenance colour of a verified guest viewer, or in the warning colour for
 anything else, a surface still resolving, unresolved or unavailable. A
-fullscreen plain terminal, or any other window nobody registered, gets the
-warning ring: a host process does not prove what its window shows. The ring
+host window, whose processes the resolver read and found reaching no
+Machine, gets no ring (ADR 0039, amendment of 2026-12-06); any other window
+nobody registered gets the warning ring: a host process does not prove
+what its window shows by its name. The ring
 takes no input and reserves no space; a guest cannot draw over it or turn it
 off.
 
@@ -1114,17 +1116,23 @@ window title never leaves the adapter.
   agree with its `network_profile`, come from `host-owned-vm-spec`, name a
   domain and answer for the focused PID; a reason outside the resolver's
   vocabulary invalidates the answer.
-- Only the empty snapshot (no PID, app id or window id: nothing has focus)
-  is `HOST`. A window with neither a verified registration nor a proven
-  active transport is an unverified window (`unregistered-window`, or
-  `window-without-pid` when the compositor gives no PID): no identity, no wallpaper or trust keyboard
-  colour (`focus-trust` restores the operator's own colours),
-  `Focus: unrecognised` with the word `unresolved` in the bar. A process running on the
-  host does not establish what its window shows: a terminal can hold an ssh
-  session, a viewer any machine, and no list of app ids can tell. The shell
-  refuses a `HOST` answer for a snapshot that names a process or a window,
-  whoever sent it. On Sway a focused empty workspace is reported by its node
-  id, so it reads `Focus: unrecognised` rather than `Focus: Host`.
+- `HOST` is the empty snapshot (no PID, app id or window id: nothing has
+  focus, reason `no-focused-client`) and a host window (reason
+  `host-process-no-vm-access`): a Wayland surface whose processes the
+  resolver read and found reaching no Machine (see "Host windows read
+  Host" below). A window with neither a verified registration, nor a
+  proven active transport, nor that proof is an unverified window
+  (`unregistered-window`, or `window-without-pid` when the compositor gives
+  no PID): no identity, no wallpaper or trust keyboard colour
+  (`focus-trust` restores the operator's own colours), `Focus: unrecognised`
+  with the word `unresolved` in the bar. A process running on the host does
+  not establish what its window shows by its name: a terminal can hold an
+  ssh session, a viewer any machine, and no list of app ids can tell. The
+  shell refuses a `HOST` answer with the desktop's reason for a snapshot
+  that names a process or a window, and one with the host-window reason
+  for a snapshot without that PID or that is not a Wayland surface,
+  whoever sent it. On Sway a focused empty workspace is reported by its
+  node id, so it reads `Focus: unrecognised` rather than `Focus: Host`.
 - The resolver re-reads the per-user registry for every request. An
   untrusted registry, a resolver error, an unanswered request (3 seconds)
   or a stopped resolver is *unavailable*; none of them becomes HOST. The
@@ -1182,7 +1190,10 @@ boundary for this behavior.
 
 ### Unregistered windows are unverified — pending reacceptance
 
-The rule changed after that acceptance. A window nobody registered no
+The rule changed after that acceptance, and again on 2026-12-06: a window
+the host reads through and finds reaching no Machine is now `HOST` (see
+"Host windows read Host" below). What follows still holds for a window the
+host cannot read through. A window nobody registered no
 longer resolves as `HOST`: a plain Foot terminal, virt-manager, spicy or an
 app id nobody anticipated is an unverified window, reads
 `Focus: unrecognised` with `unresolved` in the bar, assigns no accent, wallpaper or trust keyboard
@@ -1233,7 +1244,7 @@ resolver answer (for example `destination-unmatched`, `ssh-peer-unproven`,
 `multiplexer-client`, `relayed-session`, `session-outside-window`,
 `descendant-not-inspectable`, `shared-process`). Finding no transport is
 not proof that a window is the host's own: the recognised programs are a
-list (ADR 0039).
+list (ADR 0039). The host-window rule below adds the proof it needs.
 
 The focus snapshot carries `xwayland`, from Hyprland's `xwayland` field or
 Sway's `shell`; only a compositor that says the surface is a Wayland one
@@ -1245,23 +1256,85 @@ for an X11 surface and answers as an unverified window, with
 
 Because a session can end while its window keeps focus, the shell re-asks
 about the unchanged focused surface (`provenanceRefresh`: every 2 s while
-it reaches a Machine, every 3 s while nobody registered it), keeping the
-shown answer until the fresh one; `focus_accent.py` re-resolves on the
-same periods. Registered surfaces and the empty desktop are not polled.
-`tests/fixtures/surface_exit_latency.py` measures the delay end to end:
-the SSH child is removed right after the detected answer, focus stays
-unchanged, and the shell's own refresh timer asks the resolver's `stream`
-command. The bar dropped the identity after 1.98 s and the accent service
-issued its clear after 2.00 s (target 3 s); a resolution itself takes about
+it reaches a Machine or is a host window, every 3 s while the resolver
+could not see through it), keeping the shown answer until the fresh one;
+`focus_accent.py` re-resolves on the same periods. Registered surfaces and
+the empty desktop are not polled. `tests/fixtures/surface_exit_latency.py`
+measures the delay end to end: the SSH child is removed right after the
+detected answer, focus stays unchanged, and the shell's own refresh timer
+asks the resolver's `stream` command. Until 2026-12-06 the Foot then read
+Unknown: the bar dropped the identity after 1.98 s and the accent service
+issued its clear after 2.00 s. It now reads Host again: the bar showed Host
+after 2.03 s and the accent service set the Host colour after 2.03 s
+(target 3 s, development host, 2026-12-06); a resolution itself takes about
 14 ms. Within that bound, `exit` from one session followed at once by
 `ssh` to another Machine in the same Foot can show the earlier colour,
-which may be the more trusted one. This is software-verified
+which may be the more trusted one, and an `ssh` started in a host window
+can still read Host. This is software-verified
 (`tests/surface_provenance_contract.py`,
 the `provenance` scenario of `tests/host_quickshell_runtime_contract.py`
 with that fixture,
 `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_live_binding_contract.py`); the Nitro check is a
 plain Foot running `ssh` to srv-tz-01, then to sid, then `exit`.
+
+### Host windows read Host — pending Nitro
+
+Operator rule of 2026-11-25 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-12-06): a host window that reaches no VM reads Host, in
+grey, the product's own windows included. On 2026-11-25 the Machines panel,
+the reviewed-operation terminal asking for the become password, a plain
+Foot and Firefox all read `Focus: unrecognised`, so the bar said Unknown
+while the operator typed a password into the product's own terminal.
+
+The resolver now answers `surface_class: host-native`, reason
+`host-process-no-vm-access`, with the PID, for a Wayland surface nobody
+registered when detection found no transport in the window's terminal
+sessions and `prove_no_reach()` read every process of the window and
+cleared it. A viewer or a reviewed terminal (Foot) below the window
+process maps a window of its own, resolved for itself; it and what runs
+below it are skipped, except a process that is a member of one of this
+window's terminal sessions, which may draw on its terminal. Every other
+process must be inspectable and must hold none of these:
+
+- a recognised transport, multiplexer or relay the detector did not
+  attribute (`unaccounted-transport`); a `virsh` outside the window's
+  terminal sessions whose command line names one command, not `console`,
+  after only `-c`/`--connect`, `-r` and `-q` is a query through the
+  libvirt daemon and is allowed: that is how the status bridge watches
+  libvirt and asks a guest's agent;
+- a socket that is in no table the resolver reads (the per-process
+  `/proc/PID/net` tables of every network namespace met, or the kernel's
+  Unix socket table): a vsock or Bluetooth socket, for example
+  (`socket-unaccounted`);
+- a socket whose peer lies in a subnet of `group_vars/all/networks.yml`,
+  or an IPv6 link-local peer no bridge can be told from
+  (`machine-network-peer`);
+- a Unix connection to a socket bound under the Looking Glass SPICE root
+  (`machine-display-connected`), or a loopback TCP connection accepted by a
+  user other than the operator and root, a QEMU display or a service
+  nobody vouches for (`loopback-peer-unproven`);
+- the Looking Glass device (`looking-glass-device-held`).
+
+A descendant that ends while the window is read is skipped; a window
+process that ends reads `window-process-gone`. A managed-looking app id
+without its registration stays `managed-surface-not-registered`, an X11
+surface `x11-pid-unverifiable`, a window without a PID
+`window-without-pid`. The Machines panel therefore reads Host while its
+status bridge watches libvirt and queries a guest, and beside the console,
+Looking Glass client and SSH terminal it opened, each of which reads its
+own Machine's network. `ShellState` presents the answer as `Focus: Host`,
+polls it every 2 s, and draws no fullscreen ring around it;
+`focus_accent.py` gives it the HOST accent and keyboard colour and polls it
+on the same period. Unconnected datagram sockets name no peer, so a `ping`
+to a Machine is not seen.
+
+Software-verified by `check_host_windows` in
+`tests/surface_provenance_contract.py`, the `provenance` and
+`fullscreen-frame` scenarios of `tests/host_quickshell_runtime_contract.py`,
+`tests/bar_core_focus_contract.py` (the terminal state reads
+`Focus: Host`), `tests/trust_presentation_coordinator_contract.py` and
+`tests/focus_provenance_accent_contract.py`. It has not been seen on Nitro.
 
 ## Launcher
 
@@ -1611,9 +1684,9 @@ present one of three answers:
 
 | Answer | When | Core | Focus item |
 | --- | --- | --- | --- |
-| host | nothing has focus: the resolver named the empty desktop host-native | filled, HOST grey | host sphere, `Focus: Host` |
+| host | nothing has focus, or a host window has it: the resolver named the empty desktop, or a window whose processes reach no Machine, host-native | filled, HOST grey | host sphere, `Focus: Host` |
 | machine | the resolver named one reviewed guest identity from the host-owned VM spec of a registered viewer | filled, the domain colour | the Machine's sphere, `Focus: dev-01 · Dev` |
-| unknown | a window nobody registered (a plain terminal included), loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
+| unknown | a window the resolver cannot read through (no PID, X11, a process it cannot read, an unattributed transport), loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
 
 The segment uses the same palette identity as the glyph core. Its border
 uses the tone at 50% opacity and its wash at 10%. For unrecognised focus

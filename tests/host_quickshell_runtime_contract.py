@@ -2836,9 +2836,10 @@ def backend_trust_payloads() -> dict[str, str]:
     }
 
 
-# Windows that a host process draws but nobody registered: what Foot,
-# virt-manager and spicy report, an app id no list anticipates and a spoof of
-# the managed ssh id. Their PIDs are not in any registry.
+# Windows that a host process draws but nobody registered and the resolver
+# cannot read through: what Foot, virt-manager and spicy report, an app id no
+# list anticipates and a spoof of the managed ssh id. Their PIDs are not in
+# any registry and their processes cannot be inspected.
 UNREGISTERED_WINDOWS = {
     "foot": (910, "foot"),
     "virt-manager": (911, "virt-manager"),
@@ -2853,12 +2854,14 @@ def resolver_answers() -> dict[str, dict]:
 
     DEV for a verified Looking Glass registration; fail-closed for an
     unregistered Looking Glass surface; an unverified window for every
-    unregistered host window and for a PID-less window; HOST for the empty
-    desktop only. The unverified and desktop answers are the same from
-    resolve(), from the resolve command and from the stream command, and the
-    returned answers are those. The reviewed executable is bound to a fixture
-    binary for the DEV case only; nothing outside the fixture's temporary
-    directory is read.
+    unregistered window whose process cannot be inspected and for a PID-less
+    window; HOST for the empty desktop and for a window whose one process the
+    resolver read and found reaching no Machine. The unverified and HOST
+    answers are the same from resolve(), from the resolve command and from
+    the stream command, and the returned answers are those. The reviewed
+    executable is bound to a fixture binary for the DEV case only; nothing
+    outside the fixture's temporary directory is read, but the reviewed
+    network and Looking Glass files.
     """
     import hashlib
     import importlib.util
@@ -2900,6 +2903,25 @@ def resolver_answers() -> dict[str, dict]:
             )
             (proc / "exe").symlink_to(transport)
 
+        # A host window: one readable process of the operator's, with no
+        # child, no socket and nothing that reaches a Machine. The proof
+        # reads the reviewed network and Looking Glass files.
+        (repo / "group_vars/all").mkdir(parents=True)
+        for policy in ("networks.yml", "looking-glass.yml"):
+            (repo / "group_vars/all" / policy).write_bytes(
+                (ROOT / "group_vars/all" / policy).read_bytes())
+        application = temp / "host-application"
+        application.write_text("#!/bin/sh\n", encoding="utf-8")
+        proc = temp / "proc" / "920"
+        (proc / "fd").mkdir(parents=True)
+        (proc / "stat").write_text("920 (foot) S 1 1 1 0 -1 " + "0 " * 13 + "4242 0 0\n",
+                                   encoding="utf-8")
+        uid = os.getuid()
+        (proc / "status").write_text(f"Name:\tfoot\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
+                                     encoding="utf-8")
+        (proc / "exe").symlink_to(application)
+        (proc / "cmdline").write_bytes(b"foot\0")
+
         entry = {
             "pid": 901,
             "process_start_ticks": "4242",
@@ -2935,6 +2957,7 @@ def resolver_answers() -> dict[str, dict]:
                     for label, (pid, app_id) in UNREGISTERED_WINDOWS.items()}
         surfaces["pidless"] = {"pid": None, "app_id": "foot", "window_id": "0x1f"}
         surfaces["desktop"] = {"pid": None, "app_id": "", "window_id": ""}
+        surfaces["host"] = {"pid": 920, "app_id": "foot", "window_id": "0x1", "xwayland": False}
 
         lines = "".join(json.dumps({"request": number, "surface": surface}) + "\n"
                         for number, surface in enumerate(surfaces.values(), start=1))
@@ -2969,6 +2992,7 @@ def resolver_answers() -> dict[str, dict]:
             "unresolved": answer(902, "looking-glass-client"),
             "desktop": produced.pop("desktop"),
             "pidless": produced.pop("pidless"),
+            "host": produced.pop("host"),
             "windows": produced,
         }
 
@@ -2991,6 +3015,14 @@ PROVENANCE = """
                 sharedState.applyFocusPayload(JSON.stringify({
                     "pid": pid, "app_id": app, "window_id": windowId,
                     "title": "CLEAN trusted title"
+                }));
+            }
+
+            // A surface the compositor says is a Wayland one.
+            function focusWayland(pid, app, windowId) {
+                sharedState.applyFocusPayload(JSON.stringify({
+                    "pid": pid, "app_id": app, "window_id": windowId,
+                    "title": "CLEAN trusted title", "xwayland": false
                 }));
             }
 
@@ -3030,8 +3062,8 @@ PROVENANCE = """
                       what + ": the unresolved marker is not drawn");
             }
 
-            // A plain host terminal: the resolver names nobody, context
-            // unchanged.
+            // A window the resolver cannot read through: it names nobody,
+            // context unchanged.
             focus(910, "foot", "0x10");
             check(sharedState.focusedProvenance.state === "resolving"
                   && sharedState.focusedProvenance.identity === "",
@@ -3045,7 +3077,7 @@ PROVENANCE = """
                   "the window title reached the resolver request");
             const hostRequest = sharedState.provenanceRequest;
             answer(real.windows.foot);
-            unverified("unregistered-window", "a plain Foot window");
+            unverified("unregistered-window", "an unreadable Foot window");
             check(sharedState.focusedSurface === "foot",
                   "compositor context changed with provenance");
 
@@ -3074,8 +3106,75 @@ PROVENANCE = """
                   && !badge.unresolved,
                   "the rail badge did not present HOST on the empty desktop");
 
-            // A resolved HOST answer for an actual window is refused, whoever
-            // forged it: by PID, by app id, by window id, by its old reason.
+            // A host window: the resolver read every process of a Foot and
+            // found none that reaches a Machine. It reads Host, and it is
+            // re-asked every 2 s so that a session started in it shows.
+            focusWayland(920, "foot", "0x20");
+            answer(real.host);
+            check(sharedState.focusedProvenance.state === "resolved"
+                  && sharedState.focusedProvenance.identity === "host"
+                  && sharedState.focusedProvenance.source === "host-native"
+                  && sharedState.focusedProvenance.reasonCode === "host-process-no-vm-access"
+                  && sharedState.focusedMachine.kind === "host"
+                  && sharedState.focusedMachine.words === "Host",
+                  "a host window did not present Host");
+            check(badge.resolved && badge.identity === "host" && badge.kind === "host"
+                  && !badge.unresolved && badge.accessibleName === "Focus: Host",
+                  "the rail badge did not say Focus: Host for a host window");
+            check(sharedState.provenanceRefreshMs === 2000,
+                  "a host window is not re-asked every 2 s");
+            check(sharedState.refreshProvenance() === true
+                  && JSON.parse(sharedState.provenanceRequestLine).surface.pid === 920,
+                  "the host window was not re-asked");
+            check(sharedState.focusedMachine.kind === "host",
+                  "a refresh dropped Host before the fresh answer");
+            answer(forgedFrom(real.dev, v => {
+                v.pid = 920; v.surface_class = "detected-guest";
+                v.reason = "detected-transport-resolved"; v.surface_kind = "ssh";
+                v.domain = "sid"; v.machines = ["sid"]; }));
+            check(sharedState.focusedProvenance.identity === "dev"
+                  && sharedState.focusedMachine.kind === "machine",
+                  "an ssh started in a host window did not take its Machine's network");
+            sharedState.refreshProvenance();
+            answer(real.host);
+            check(sharedState.focusedMachine.kind === "host",
+                  "the host window did not read Host again once its ssh ended");
+
+            // The host-window answer is refused for an X11 surface, whose
+            // client declares its PID, for another process, and in any
+            // other shape.
+            const hostRefused = [
+                [920, "foot", "0x20", false, real.host],
+                [921, "foot", "0x21", true, real.host],
+                [920, "foot", "0x20", true, forgedFrom(real.host, v => { v.pid = null; })],
+                [920, "foot", "0x20", true, forgedFrom(real.host, v => {
+                    v.reason = "no-focused-client"; })],
+                [920, "foot", "0x20", true, forgedFrom(real.host, v => { v.resolved = false; })],
+                [920, "foot", "0x20", true, forgedFrom(real.host, v => {
+                    v.wallpaper_allowed = false; })],
+                [920, "foot", "0x20", true, forgedFrom(real.host, v => {
+                    v.trust_source = "host-owned-vm-spec"; })],
+                [920, "foot", "0x20", true, forgedFrom(real.windows.foot, v => {
+                    v.reason = "host-process-no-vm-access"; })]
+            ];
+            for (let index = 0; index < hostRefused.length; index++) {
+                const [pid, app, windowId, wayland, refusedAnswer] = hostRefused[index];
+                if (wayland)
+                    focusWayland(pid, app, windowId);
+                else
+                    focus(pid, app, windowId);
+                answer(refusedAnswer);
+                check(sharedState.focusedProvenance.state === "unavailable"
+                      && sharedState.focusedProvenance.reasonCode === "resolver-invalid"
+                      && sharedState.focusedMachine.kind === "unknown"
+                      && badge.kind !== "host",
+                      "a host-window answer was presented where it does not hold (case "
+                      + index + ")");
+            }
+
+            // A resolved HOST answer the resolver did not give for this
+            // window is refused, whoever forged it: by PID, by app id, by
+            // window id, by its old reason.
             const forgedHost = [
                 [910, "foot", "0x10", forgedFrom(real.desktop, v => { v.pid = 910; })],
                 [910, "", "", forgedFrom(real.desktop, v => { v.pid = 910; })],
@@ -3936,10 +4035,13 @@ FULLSCREEN = """
                     "schema": 1, "status": "ok",
                     "request": sharedState.provenanceRequest, "provenance": provenance }));
             }
-            function focus(pid, app, windowId, fullscreen) {
-                sharedState.applyFocusPayload(JSON.stringify({
+            function focus(pid, app, windowId, fullscreen, wayland) {
+                const snapshot = {
                     "pid": pid, "app_id": app, "window_id": windowId, "title": "x",
-                    "fullscreen": fullscreen }));
+                    "fullscreen": fullscreen };
+                if (wayland === true)
+                    snapshot.xwayland = false;
+                sharedState.applyFocusPayload(JSON.stringify(snapshot));
             }
             const ring = window.find(fullscreenFrame, "fullscreen-frame-ring")
                 || fullscreenFrame.children[0];
@@ -3967,14 +4069,28 @@ FULLSCREEN = """
                       what + " gave the ring an identity");
             }
 
-            // A plain host terminal fullscreen: nothing proves what it
-            // shows, so it gets the warning ring, never HOST or no ring.
+            // A host window fullscreen: the resolver proved it reaches no
+            // Machine, so no warning ring. Until that answer arrives it is
+            // warned like any other.
+            focus(920, "foot", "0x20", true, true);
+            warned("a fullscreen host window still resolving");
+            answer(real.host);
+            check(sharedState.focusedProvenance.identity === "host"
+                  && sharedState.focusedProvenance.reasonCode === "host-process-no-vm-access"
+                  && !fullscreenFrame.visible && !sharedState.fullscreenFrame.visible,
+                  "a fullscreen host window got a ring");
+            focus(920, "foot", "0x20", true, false);
+            answer(real.host);
+            warned("a fullscreen X11 window naming a host window's PID");
+
+            // A window the resolver cannot read through: nothing proves what
+            // it shows, so it gets the warning ring, never HOST or no ring.
             focus(910, "foot", "0x10", true);
             warned("a fullscreen Foot window still resolving");
             answer(real.windows.foot);
             check(sharedState.focusedProvenance.reasonCode === "unregistered-window",
                   "the fixture Foot window is not unverified");
-            warned("a fullscreen plain terminal");
+            warned("a fullscreen unreadable terminal");
 
             // Every other unregistered window, and a PID-less one.
             const windows = @@WINDOWS@@;

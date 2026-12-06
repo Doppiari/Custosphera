@@ -223,8 +223,9 @@ def check_unregistered_windows(resolver) -> None:
         cases = []
         for number, (label, app_id, title) in enumerate(UNREGISTERED_WINDOWS + MANAGED_LOOKING):
             pid = 47100 + number
-            # The process is real and running on the host: that alone does
-            # not establish the provenance of what its window shows.
+            # The process runs on the host but cannot be inspected (no
+            # status, no descriptors): it may reach any Machine, so the window
+            # stays Unknown whatever its app id or title says.
             write_proc(proc, pid=pid, start_ticks="9", executable=foot)
             surface = {"pid": pid, "app_id": app_id, "window_id": f"0x{pid:x}", "title": title,
                        "xwayland": False}
@@ -431,7 +432,7 @@ class ProcTree:
         for name in ("ssh", "virsh", "virt-viewer", "remote-viewer",
                      "looking-glass-client", "tmux", "screen-5.0.3", "foot",
                      "bash", "qs", "hyperlabctl", "sudo", "zellij", "abduco",
-                     "mosh-client", "systemd-run", "podman"):
+                     "mosh-client", "systemd-run", "podman", "firefox", "python3"):
             path = self.bin / name
             path.write_text("#!/bin/sh\n", encoding="utf-8")
             self.exe[name] = path
@@ -808,14 +809,18 @@ def check_detected_terminals(resolver) -> None:
         leader = tree.proc / "101/stat"
         saved = leader.read_text()
         leader.write_text(saved.replace(f" {PTS_A} ", " 0 "))
-        require_refused(tree.resolve(100), None, "a shell without a controlling terminal")
+        # The ssh is then in no session of the window: unattributed, and a
+        # transport, so the window is not the host's own either.
+        require_refused(tree.resolve(100), "unaccounted-transport",
+                        "a shell without a controlling terminal")
         leader.write_text(saved)
 
         # A process called ssh whose executable is not the real ssh is no
-        # transport at all, even connected to a Machine.
+        # transport at all, even connected to a Machine; its connection into
+        # the dev network still keeps the window from being the host's.
         tree.terminal(190, 191)
         tree.ssh(192, 191, 191, "sid", exe="fake-ssh")
-        require_refused(tree.resolve(190), None, "a fake ssh")
+        require_refused(tree.resolve(190), "machine-network-peer", "a fake ssh")
 
         # An alias names no address: the established peer alone decides,
         # and nothing the resolver does runs a program.
@@ -936,12 +941,15 @@ def check_detected_terminals(resolver) -> None:
         tree.terminal(210, 211)
         tree.process(212, 211, "virt-viewer", session=211, tty=PTS_A,
                      argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
-        require_refused(tree.resolve(210), None, "a terminal that started a viewer")
+        require_host(tree.resolve(210), 210, "a terminal that started a viewer")
         require_refused(tree.resolve(212, "virt-viewer"), "display-connection-unproven",
                         "viewer before attachment", reason="managed-surface-not-registered")
 
+        # A transport below the viewer, in the terminal's own session, may
+        # draw on the terminal: not the viewer's, so not the host's.
         tree.ssh(213, 212, 211, "sid")
-        require_refused(tree.resolve(210), None, "a transport inside a separate viewer")
+        require_refused(tree.resolve(210), "unaccounted-transport",
+                        "a transport inside a separate viewer")
 
         # virsh console on the system libvirt, and without it.
         tree.terminal(220, 221)
@@ -953,18 +961,20 @@ def check_detected_terminals(resolver) -> None:
                      argv=("virsh", "console", "lab-01"))
         require_refused(tree.resolve(225), "console-attachment-unproven", "virsh console on another URI")
 
-        # When the ssh child exits, the next answer no longer names the VM.
+        # When the ssh child exits, the next answer no longer names the VM:
+        # the foot is the host's own again.
         require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot before the exit")
         tree.remove(102)
-        require_refused(tree.resolve(100), None, "foot after ssh exited")
+        require_host(tree.resolve(100), 100, "foot after ssh exited")
 
 
 def check_cannot_tell(resolver) -> None:
     """No proven Machine is not proof of no transport.
 
     detect_transport() returns [] only for a window whose terminal sessions
-    it fully accounts for; whatever it cannot see through refuses, so a
-    later rule that makes other windows HOST cannot build on a blind spot.
+    it fully accounts for and whose processes reach no Machine; whatever it
+    cannot see through refuses, so the rule that makes such windows Host
+    cannot build on a blind spot.
     """
     with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-cannot-tell-") as name:
         tree = ProcTree(Path(name), resolver)
@@ -973,10 +983,10 @@ def check_cannot_tell(resolver) -> None:
             return resolver.detect_transport(repo=tree.repo, proc_root=tree.proc, pid=pid,
                                              runtime_dir=tree.runtime)
 
-        # A plain foot: no transport, nothing hidden.
+        # A plain foot: no transport, nothing hidden, the host's own.
         tree.terminal(400, 401)
         require(detect(400) == [], "a plain foot is not an accounted, empty window")
-        require_refused(tree.resolve(400), None, "a plain foot")
+        require_host(tree.resolve(400), 400, "a plain foot")
 
         # A member of the window's session outside its tree: an ssh
         # disowned by the shell and reparented to the user manager, then a
@@ -1236,20 +1246,22 @@ def check_detected_shell_and_viewers(resolver) -> None:
     with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-viewers-") as name:
         tree = ProcTree(Path(name), resolver)
 
-        # The shell window: its status query runs ssh without a terminal,
-        # and the viewer and managed terminal it opened map their own
-        # windows. The shell inherits none of them.
+        # The shell window: its status query asks a guest's agent through
+        # libvirt without a terminal, and the viewer and managed terminal it
+        # opened map their own windows. The shell inherits none of them.
         tree.process(300, 1, "qs", session=1, argv=("qs", "-c", "hyperlab"))
         tree.process(301, 300, "hyperlabctl", session=300)
-        tree.ssh(302, 301, 300, "lab-01", tty=0)
+        tree.process(302, 301, "virsh", session=300,
+                     argv=("virsh", "-c", "qemu:///system", "qemu-agent-command", "lab-01",
+                           '{"execute":"guest-ping"}'))
         tree.process(303, 300, "virt-viewer", session=303,
                      argv=("virt-viewer", "--connect", "qemu:///system", "--wait", "srv-tz-01"))
         tree.process(304, 300, "foot", session=304,
                      argv=("foot", "--app-id=hyperlab-managed-ssh", "ssh", "sid@10.10.3.153"))
         tree.ssh(305, 304, 305, "sid", tty=PTS_B)
-        require_refused(tree.resolve(300, "org.quickshell"), None, "the Machines panel")
-        # The shell's own viewer, still waiting: the shell window and the
-        # viewer window both read Unknown.
+        require_host(tree.resolve(300, "org.quickshell"), 300, "the Machines panel")
+        # The shell's own viewer, still waiting, reads Unknown; the shell
+        # window stays the host's.
         require_refused(tree.resolve(303, "virt-viewer"), "display-connection-unproven",
                         "the viewer the shell opened, waiting",
                         reason="managed-surface-not-registered")
@@ -1257,8 +1269,8 @@ def check_detected_shell_and_viewers(resolver) -> None:
         tree.connect_tcp(303, 5901)
         require_detected(tree.resolve(303, "virt-viewer"), "services", "srv-tz-01",
                          "spice-console", "the viewer the shell opened, attached")
-        require_refused(tree.resolve(300, "org.quickshell"), None,
-                        "the Machines panel beside an attached viewer")
+        require_host(tree.resolve(300, "org.quickshell"), 300,
+                     "the Machines panel beside an attached viewer")
 
         for number, argv in enumerate((
             ("virt-viewer", "-c", "qemu+ssh://elsewhere/system", "srv-tz-01"),
@@ -1340,7 +1352,232 @@ def check_detected_shell_and_viewers(resolver) -> None:
         require_detected(answers[0], "services", "srv-tz-01", "ssh", "stream: foot running ssh")
         require_detected(answers[1], "dev", "arch-dev-vfio", "looking-glass",
                          "stream: an unregistered Looking Glass client")
-        require_refused(answers[2], None, "stream: the Machines panel")
+        require_host(answers[2], 300, "stream: the Machines panel")
+
+
+HOST_KEYS = {
+    "schema", "resolved", "presentation_identity", "trust", "trust_source",
+    "surface_class", "reason", "pid", "domain", "network_profile",
+    "guest_metadata_authoritative", "wallpaper_allowed", "rgb_allowed",
+}
+
+
+def require_host(answer: dict, pid: int, what: str) -> None:
+    """The host's own window: Host grey, proven to reach no Machine."""
+    require(
+        set(answer) == HOST_KEYS
+        and answer["resolved"] is True
+        and answer["presentation_identity"] == answer["trust"] == "host"
+        and answer["trust_source"] == "host-native"
+        and answer["surface_class"] == "host-native"
+        and answer["reason"] == "host-process-no-vm-access"
+        and answer["pid"] == pid
+        and answer["domain"] is None and answer["network_profile"] is None
+        and answer["guest_metadata_authoritative"] is False
+        and answer["wallpaper_allowed"] is True and answer["rgb_allowed"] is True,
+        f"{what} is not a host window: {answer}",
+    )
+
+
+def check_host_windows(resolver) -> None:
+    """A window whose processes the host reads and that reaches no Machine is Host.
+
+    Operator rule of 2026-11-25. Host needs its own proof: every process of
+    the window is read, and none of them holds a transport the detector does
+    not attribute, a connection into a Machine network, to a Machine display
+    or to another user's loopback service, the Looking Glass device or a
+    socket of a kind the resolver cannot read. A window that cannot be read
+    stays Unknown, and one that reaches a Machine is that Machine or Unknown.
+    """
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-host-") as name:
+        tree = ProcTree(Path(name), resolver)
+        socket_path = str(tree.spice / "arch-dev-vfio.sock")
+        tree.domain("arch-dev-vfio", 690, spice=("unix", socket_path), device=tree.device)
+        tree.domain("srv-tz-01", 691, spice=("tcp", "5901"))
+
+        # The Machines panel. Its read-only status bridge watches libvirt
+        # and asks a guest's agent through the libvirt daemon: neither
+        # reaches a Machine from the window.
+        tree.process(600, 1, "qs", session=1, argv=("qs", "-c", "hyperlab"))
+        tree.process(601, 600, "hyperlabctl", session=600)
+        tree.process(602, 601, "virsh", session=600,
+                     argv=("virsh", "-c", "qemu:///system", "-q", "event", "--all",
+                           "--timeout", "30"))
+        tree.process(603, 601, "virsh", session=600,
+                     argv=("virsh", "-c", "qemu:///system", "qemu-agent-command", "sid",
+                           '{"execute":"guest-info"}'))
+        tree.connect_unix(603, "/run/libvirt/libvirt-sock")
+        require_host(tree.resolve(600, "org.quickshell"), 600,
+                     "the Machines panel while its status bridge queries a guest")
+
+        # Connections it opened map windows of their own: a console, a
+        # Looking Glass client and a managed SSH terminal. The panel stays
+        # Host and each of them shows its own Machine's network.
+        tree.process(604, 600, "virt-viewer", session=604,
+                     argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
+        tree.connect_tcp(604, 5901)
+        tree.process(605, 600, "looking-glass-client", session=605, fds=(tree.device,),
+                     argv=("looking-glass-client", "-F"))
+        tree.connect_unix(605, socket_path)
+        tree.process(606, 600, "foot", session=606, fds=("/dev/ptmx",),
+                     argv=("foot", "--app-id=hyperlab-managed-ssh", "ssh", "sid"))
+        tree.master(606, 3, PTS_B)
+        tree.ssh(607, 606, 607, "sid", tty=PTS_B)
+        require_host(tree.resolve(600, "org.quickshell"), 600,
+                     "the Machines panel beside the windows it opened")
+        require_detected(tree.resolve(604, "virt-viewer"), "services", "srv-tz-01",
+                         "spice-console", "the console the panel opened")
+        require_detected(tree.resolve(605, "looking-glass-client"), "dev", "arch-dev-vfio",
+                         "looking-glass", "the Looking Glass client the panel opened")
+        require_detected(tree.resolve(606, "hyperlab-managed-ssh-dev"), "dev", "sid", "ssh",
+                         "the SSH terminal the panel opened")
+
+        # An ambiguous surface binding: a process of the panel that is no
+        # viewer, attached to a Machine display or holding its device. What
+        # it shows may be drawn in the panel itself.
+        for label, attach, refusal in (
+            ("a display socket", lambda pid: tree.connect_unix(pid, socket_path),
+             "machine-display-connected"),
+            ("a loopback display", lambda pid: tree.connect_tcp(pid, 5901),
+             "loopback-peer-unproven"),
+        ):
+            tree.process(610, 600, "python3", session=600)
+            attach(610)
+            require_refused(tree.resolve(600, "org.quickshell"), refusal,
+                            f"the panel with a helper bound to {label}")
+            disconnect(tree, 610)
+            require_host(tree.resolve(600, "org.quickshell"), 600,
+                         f"the panel once the helper left {label}")
+            tree.remove(610)
+        tree.process(610, 600, "python3", session=600, fds=(tree.device,))
+        require_refused(tree.resolve(600, "org.quickshell"), "looking-glass-device-held",
+                        "the panel with a helper holding the Looking Glass device")
+        tree.remove(610)
+
+        # Transports the detector cannot attribute to the panel's window: an
+        # ssh query, a console stream, an interactive virsh, a relay.
+        for label, exe, argv in (
+            ("an ssh status query", "ssh", ("ssh", "-o", "BatchMode=yes", "sid", "true")),
+            ("a virsh console", "virsh", ("virsh", "-c", "qemu:///system", "console", "lab-01")),
+            ("an interactive virsh", "virsh", ("virsh", "-c", "qemu:///system")),
+            ("a virsh command string", "virsh", ("virsh", "list; console lab-01")),
+            ("a virsh option it does not know", "virsh", ("virsh", "--escape", "^]", "list")),
+            ("a relay", "systemd-run", ("systemd-run", "--user", "--scope", "ssh", "sid")),
+        ):
+            tree.process(611, 601, exe, session=600, argv=argv)
+            require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+                            f"the panel running {label}")
+            tree.remove(611)
+        tree.ssh(611, 601, 600, "sid", tty=0)
+        require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+                        "the panel with an ssh connected to a Machine")
+        tree.remove(611)
+
+        # A plain foot, and the reviewed-operation terminal asking for the
+        # become password before anything runs.
+        tree.terminal(620, 621)
+        require_host(tree.resolve(620), 620, "a plain foot")
+        tree.terminal(625, 626)
+        tree.process(627, 626, "hyperlabctl", session=626, tty=PTS_A,
+                     argv=("hyperlab-operation", "start", "sid"))
+        require_host(tree.resolve(625, "hyperlab-operation"), 625,
+                     "the operation terminal asking for the become password")
+
+        # A browser: its processes, sockets and peers are all the host's.
+        tree.process(630, 1, "firefox", session=1, tcp=(("192.0.2.10", "01"),))
+        tree.process(631, 630, "firefox", session=1, comm="Isolated Web Co")
+        tree.connect_unix(631, "/run/user/firefox-ipc")
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "a browser")
+
+        # The same windows once a process reaches a Machine: the first unit
+        # still names it, or the window reads Unknown, never Host.
+        tree.ssh(622, 621, 621, "sid")
+        require_detected(tree.resolve(620), "dev", "sid", "ssh", "a foot running ssh to sid")
+        tree.remove(622)
+        require_host(tree.resolve(620), 620, "the foot after its ssh ended")
+        tree.process(622, 621, "python3", session=621, tty=PTS_A,
+                     tcp=(("10.10.3.153", "01"),))
+        require_refused(tree.resolve(620), "machine-network-peer",
+                        "a foot running a client connected into the dev network")
+        tree.remove(622)
+        tree.process(632, 630, "firefox", session=1, comm="Isolated Web Co",
+                     tcp=(("10.10.5.20", "01"),))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "machine-network-peer",
+                        "a browser whose content process reaches a services Machine")
+        tree.remove(632)
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "the browser again")
+
+        # A socket the resolver cannot place (vsock, Bluetooth, AF_ALG...).
+        tree.process(632, 630, "firefox", session=1, fds=("socket:[777777]",))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "socket-unaccounted",
+                        "a browser holding a socket of an unread family")
+        tree.remove(632)
+
+        # A viewer started from the foot maps its own window; a transport
+        # running below it on the foot's own terminal does not.
+        tree.process(623, 621, "virt-viewer", session=621, tty=PTS_A,
+                     argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
+        require_host(tree.resolve(620), 620, "a foot that started a viewer")
+        tree.ssh(624, 623, 621, "sid")
+        require_refused(tree.resolve(620), "unaccounted-transport",
+                        "a foot whose terminal holds an ssh below its viewer")
+        tree.remove(624)
+        tree.remove(623)
+
+        # What the host cannot read stays Unknown: no PID, a gone PID, an
+        # unreadable descendant, descriptors that cannot be listed.
+        require_unverified(tree.resolve(None), "window-without-pid", "a window without a PID")
+        require_refused(tree.resolve(699), "window-process-gone", "a gone window process")
+        tree.process(628, 626, "sudo", session=626, tty=PTS_A, readable=False)
+        require_refused(tree.resolve(625, "hyperlab-operation"), "descendant-not-inspectable",
+                        "the operation terminal once sudo runs")
+        tree.remove(628)
+        tree.process(628, 626, "bash", session=626, tty=PTS_A, uid=OWN_UID + 1)
+        require_refused(tree.resolve(625, "hyperlab-operation"), "descendant-not-inspectable",
+                        "a terminal holding another user's process")
+        tree.remove(628)
+        descriptors = tree.proc / "631/fd"
+        moved = descriptors.rename(descriptors.with_name("fd.saved"))
+        descriptors.write_text("", encoding="utf-8")
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "descriptors-unreadable",
+                        "a browser whose content process hides its descriptors")
+        descriptors.unlink()
+        moved.rename(descriptors)
+
+        # A descendant that ends while the window is read reaches nothing;
+        # the window process itself ending is not a host window.
+        original = resolver.inspect_process
+
+        def ending(vanish: int):
+            def inspect(proc_root, current):
+                kind = original(proc_root, current)
+                if current == vanish:
+                    tree.remove(current)
+                return kind
+            return inspect
+
+        tree.process(633, 630, "firefox", session=1, comm="Web Content")
+        resolver.inspect_process = ending(633)
+        try:
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser whose content process ended meanwhile")
+        finally:
+            resolver.inspect_process = original
+        tree.terminal(640, 641)
+        resolver.inspect_process = ending(640)
+        try:
+            require_refused(tree.resolve(640), "window-process-gone",
+                            "a foot that ended while it was read")
+        finally:
+            resolver.inspect_process = original
+
+        # An X11 window names its own PID; a managed-looking app id still
+        # needs its registration.
+        require_refused(tree.resolve(620, "foot", xwayland=True), "x11-pid-unverifiable",
+                        "an X11 window naming a plain foot")
+        require_refused(tree.resolve(620, "hyperlab-managed-ssh"), None,
+                        "a managed-looking window of a plain foot",
+                        reason="managed-surface-not-registered")
 
 
 def check_kernel_socket_table() -> None:
@@ -1764,8 +2001,8 @@ def main() -> int:
             f"the empty desktop lost its HOST presentation: {desktop}",
         )
 
-        # The genuinely empty snapshot is the only HOST answer, whatever
-        # registry is in force.
+        # The genuinely empty snapshot is the only PID-less HOST answer,
+        # whatever registry is in force.
         require(
             resolver.resolve(
                 repo=repo,
@@ -1808,6 +2045,7 @@ def main() -> int:
     check_cannot_tell(load_module())
     check_display_connections(load_module())
     check_detected_shell_and_viewers(load_module())
+    check_host_windows(load_module())
     check_kernel_socket_table()
     check_detection_runs_nothing()
 

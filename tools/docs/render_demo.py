@@ -155,7 +155,7 @@ def provenance(entry: dict, pid: int, domain_of: dict[str, str]) -> dict:
     """A resolver answer shaped as ShellState validates it."""
     base = {"schema": 1, "guest_metadata_authoritative": False, "pid": pid}
     if entry["id"] == "host":
-        # HOST is the empty desktop only: no process, no window.
+        # The empty desktop: no process, no window.
         return dict(base, pid=None, resolved=True, reason="no-focused-client",
                     surface_class="host-native", trust="host", presentation_identity="host",
                     trust_source="host-native", domain=None, network_profile=None,

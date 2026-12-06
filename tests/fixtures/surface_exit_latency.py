@@ -1,4 +1,9 @@
-"""Offscreen refresh measurement. All process, compositor and actuator I/O is fixture-backed."""
+"""Offscreen refresh measurement. All process, compositor and actuator I/O is fixture-backed.
+
+A plain foot runs ssh to the dev Machine; the session ends while the window
+keeps focus. Measured: how long the bar and the accent service take to drop
+dev and show the foot as the host's own window again.
+"""
 
 import os
 import re
@@ -47,7 +52,7 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
             sharedState.applyProvenancePayload(reply);
             const badge = window.find(rail, "provenance-badge");
             if (badge && badge.identity === "dev") window.rpc("/exit", "");
-            else if (badge && badge.kind === "unknown" && badge.unresolved) {window.rpc("/cleared", ""); Qt.quit();}
+            else if (badge && badge.kind === "host" && badge.resolved) {window.rpc("/cleared", ""); Qt.quit();}
         }
     }
     Timer { running: true; interval: 5000; onTriggered: Qt.exit(2) }
@@ -182,9 +187,16 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             return answer
         if argv[1] == "focus-accent-set":
             assert argv[2] == "0x7"
-            tree.remove(9)
-            times["exit"] = time.monotonic()
-        if argv[1] == "focus-accent-clear" and "clear" not in times:
+            if "exit" not in times:
+                # The dev colour is on: the ssh session ends now.
+                tree.remove(9)
+                times["exit"] = time.monotonic()
+                times["colour"] = argv[3]
+            elif argv[3] != times["colour"] and "clear" not in times:
+                # The foot is the host's own again: the Host colour replaces dev.
+                times["clear"] = time.monotonic()
+                signal.setitimer(signal.ITIMER_REAL, 0.02)
+        if argv[1] == "focus-accent-clear" and "exit" in times and "clear" not in times:
             times["clear"] = time.monotonic()
             signal.setitimer(signal.ITIMER_REAL, 0.02)
         return subprocess.CompletedProcess(argv, 0, "")

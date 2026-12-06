@@ -661,6 +661,8 @@ Scope {
     // the whole answer invalid rather than being shown as-is.
     readonly property var provenanceReasons: ({
         "no-focused-client": "No focused window",
+        "host-process-no-vm-access":
+            "Host window that reaches no managed machine",
         "unregistered-window": "Window without a host registration",
         "window-without-pid": "Window without a process identity",
         "managed-surface-resolved": "Registered managed surface",
@@ -705,11 +707,12 @@ Scope {
     // A window's answer can change while it keeps focus: an SSH session
     // ends, or one starts in a plain terminal. The shell re-asks about the
     // unchanged surface on a bounded period, keeping the shown answer until
-    // the fresh one arrives. A window that reaches a Machine is re-asked
-    // every 2 s, so the identity is dropped within one period and one
-    // resolver round trip after the session ends; a window nobody
-    // registered every 3 s. The empty desktop, a registered managed
-    // surface and an answer that is not in yet are never polled.
+    // the fresh one arrives. A window that reaches a Machine, and a host
+    // window, are re-asked every 2 s, so a session that ends or starts
+    // changes the identity within one period and one resolver round trip;
+    // a window the resolver could not see through every 3 s. The empty
+    // desktop, a registered managed surface and an answer that is not in
+    // yet are never polled.
     readonly property int provenanceRefreshDetectedMs: 2000
     readonly property int provenanceRefreshUnverifiedMs: 3000
 
@@ -719,7 +722,9 @@ Scope {
             || state.provenanceSurfaceKey !== state.provenanceSurfaceKeyFor(state.focusPayload))
             return 0;
 
-        if (state.provenanceAnswerClass === "detected-guest")
+        if (state.provenanceAnswerClass === "detected-guest"
+            || (state.provenanceAnswerClass === "host-native"
+                && state.provenanceAnswerReason === "host-process-no-vm-access"))
             return state.provenanceRefreshDetectedMs;
 
         if ((state.provenanceAnswerClass === "unverified-window"
@@ -764,10 +769,10 @@ Scope {
 
     // ADR 0039: while the focused window is fullscreen it covers the rail and
     // has no border, so the host draws a ring on the overlay layer instead.
-    // Fail closed: every fullscreen window gets the ring. Only a verified
-    // guest viewer gives it its domain colour; any other window, a host
-    // terminal included, gets the warning colour, because nothing proves
-    // what it shows.
+    // Fail closed: every fullscreen window gets the ring unless the resolver
+    // proved it is the host's own. A verified guest window gives it its
+    // domain colour; any other window gets the warning colour, because
+    // nothing proves what it shows.
     readonly property var fullscreenFrame: {
         const provenance = state.focusedProvenance;
         const fullscreen = state.focusSourceState === "ok"
@@ -775,9 +780,12 @@ Scope {
         const guest = provenance.state === "resolved"
             && provenance.source === "host-owned-vm-spec"
             && state.guestProvenanceIdentities.indexOf(provenance.identity) >= 0;
+        const host = provenance.state === "resolved"
+            && provenance.identity === "host"
+            && provenance.source === "host-native";
 
         return {
-            "visible": fullscreen,
+            "visible": fullscreen && !host,
             "identity": guest ? provenance.identity : "",
             "resolved": guest
         };
@@ -793,7 +801,8 @@ Scope {
     // Machine is unknown, a surface still being resolved included, so the
     // answer for a previous window never stays on the one that replaced it.
     //
-    // host     nothing has focus: the host's own desktop
+    // host     the host's own desktop (nothing has focus), or a window whose
+    //          processes the resolver read and found reaching no Machine
     // machine  a verified viewer of one managed Machine has focus
     // unknown  focus cannot be placed: pending, unresolved, unavailable or
     //          stale, or the inventory names that Machine in another domain
@@ -1018,6 +1027,7 @@ Scope {
                 || value.wallpaper_allowed !== false || value.rgb_allowed !== false
                 || code === "managed-surface-resolved" || code === "no-focused-client"
                 || code === "detected-transport-resolved"
+                || code === "host-process-no-vm-access"
                 || (unverified && (code === "window-without-pid") !== (value.pid === null)))
                 return invalid;
 
@@ -1026,18 +1036,25 @@ Scope {
             );
         }
 
-        // HOST is the empty desktop only. A host-native answer for a snapshot
-        // that names a process or a window is refused, whoever sent it.
+        // HOST is the empty desktop, or a Wayland window the resolver read
+        // through and found reaching no Machine. Each has its own reason: the
+        // desktop names no process or window, a host window names the PID
+        // asked about and never an X11 one, whose PID its client declares.
         if (value.surface_class === "host-native") {
+            const desktop = code === "no-focused-client"
+                && value.pid === null
+                && state.focusPayload.app_id === ""
+                && state.focusPayload.window_id === "";
+            const window = code === "host-process-no-vm-access"
+                && Number.isInteger(value.pid) && value.pid > 0
+                && state.focusPayload.xwayland === false;
+
             if (value.trust !== "host"
                 || value.presentation_identity !== "host"
                 || value.trust_source !== "host-native"
                 || value.domain !== null || value.network_profile !== null
                 || value.wallpaper_allowed !== true || value.rgb_allowed !== true
-                || code !== "no-focused-client"
-                || value.pid !== null
-                || state.focusPayload.app_id !== ""
-                || state.focusPayload.window_id !== "")
+                || !(desktop || window))
                 return invalid;
 
             return state.provenanceResult(

@@ -253,9 +253,10 @@ def unregistered_window(provenance: Any) -> str | None:
 def refresh_period(surface: Any, provenance: Any) -> float | None:
     """How often an unchanged focused surface is re-resolved; None for never.
 
-    A window that reaches a Machine, and a window nobody registered, can
-    change answer while it keeps focus. The empty desktop, a registered
-    managed surface and a failed resolution are never polled.
+    A window that reaches a Machine, a host window and a window the resolver
+    could not see through can change answer while they keep focus: a session
+    ends or starts in them. The empty desktop, a registered managed surface
+    and a failed resolution are never polled.
     """
     if (
         not isinstance(surface, dict)
@@ -267,6 +268,13 @@ def refresh_period(surface: Any, provenance: Any) -> float | None:
     surface_class = provenance.get("surface_class")
 
     if surface_class == "detected-guest" and provenance.get("resolved") is True:
+        return REFRESH_DETECTED_SECONDS
+
+    if (
+        surface_class == "host-native"
+        and provenance.get("resolved") is True
+        and provenance.get("reason") == "host-process-no-vm-access"
+    ):
         return REFRESH_DETECTED_SECONDS
 
     if (surface_class, provenance.get("reason")) in (

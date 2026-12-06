@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -483,10 +484,11 @@ def main() -> int:
             "orphan surface received RGB values",
         )
 
-        # Windows nobody registered, drawn by real host processes: a plain
-        # terminal, virt-manager, spicy, an app id no list knows, a spoof of
-        # the managed ssh id, and a PID-less window. None of them may plan
-        # wallpaper or RGB, and none of them is HOST.
+        # Windows nobody registered whose processes the host cannot inspect
+        # (no status, no descriptors): a terminal, virt-manager, spicy, an
+        # app id no list knows, a spoof of the managed ssh id, and a
+        # PID-less window. Any of them may reach a Machine, so none of them
+        # may plan wallpaper or RGB, and none of them is HOST.
         host_binary = temp / "foot"
         host_binary.write_text("#!/bin/sh\n", encoding="utf-8")
         windows = (
@@ -547,6 +549,43 @@ def main() -> int:
                 f"the {app_id} window was held for another reason: "
                 f"{unverified['reason']}",
             )
+
+        # A host window: a Wayland surface whose one process the resolver
+        # read and found reaching no Machine plans the HOST presentation,
+        # like the empty desktop. The proof reads the reviewed network and
+        # Looking Glass files.
+        (repo / "group_vars/all").mkdir(parents=True, exist_ok=True)
+        for policy in ("networks.yml", "looking-glass.yml"):
+            (repo / "group_vars/all" / policy).write_bytes(
+                (ROOT / "group_vars/all" / policy).read_bytes())
+        write_fake_proc(proc_root, pid=61010, start_ticks="1", executable=host_binary)
+        (proc_root / "61010/fd").mkdir()
+        uid = os.getuid()
+        (proc_root / "61010/status").write_text(
+            f"Name:\tfoot\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n", encoding="utf-8")
+        (proc_root / "61010/cmdline").write_bytes(b"foot\0")
+        window = coordinator.build_plan(
+            repo=repo,
+            pool_root=POOL,
+            surface={"pid": 61010, "app_id": "foot", "window_id": "0x6110",
+                     "title": "dev-01 · dev", "xwayland": False},
+            registry_path=registry,
+            proc_root=proc_root,
+            epoch=0,
+            resolver_module=resolver,
+            engine_module=engine,
+        )
+        require(
+            window["mode"] == "planned"
+            and window["trust"] == "host"
+            and window["presentation_identity"] == "host"
+            and window["trust_source"] == "host-native"
+            and window["surface_class"] == "host-native"
+            and window["provenance_resolved"] is True
+            and window["wallpaper_action"] == "would-set"
+            and window["rgb_action"] == "would-set",
+            f"a host window did not plan the HOST presentation: {window}",
+        )
 
     source = COORDINATOR.read_text(
         encoding="utf-8"

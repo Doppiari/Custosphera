@@ -16,12 +16,18 @@ if check "health is ok before the ring checks" health_ok 60; then
     ask "ring around the fullscreen guest" "Is there a 4 px ring in dev's colour around the screen?"
     screenshot "fullscreen guest with ring"
     ask "clicks reach the guest at the edges" "Do clicks at the screen edges reach the guest?"
-    # A plain terminal is not a trusted host surface: nothing registered it
-    # and it may hold an ssh session to any machine, so ADR 0039 gives it the
-    # warning ring, never no ring and never a domain colour.
+    # A plain terminal whose processes the host reads and finds reaching no
+    # Machine is the host's own window (ADR 0039, 2026-12-06): no ring.
     report "Now open a plain terminal (foot, not a managed ssh window) and make it fullscreen."
+    ask "no ring around the fullscreen host terminal" "Is there NO ring around the fullscreen terminal?"
+    screenshot "fullscreen host terminal without ring"
+    # An ssh waiting on a ProxyCommand that never connects has no proven
+    # destination: the window reads Unknown and gets the warning ring, never
+    # no ring and never a domain colour. Nothing leaves the host.
+    report "In that terminal run: ssh -o ProxyCommand='sleep 120' unproven-host   (it waits and never connects), then wait 3 s."
     ask "warning ring around the fullscreen terminal" "Is there a 4 px ring in the warning colour (amber), not dev's colour, around the fullscreen terminal?"
     screenshot "fullscreen terminal with warning ring"
+    report "Press Ctrl+C in the terminal."
     # ADR 0039 asks for the ring over a fullscreen SPICE console as well: the
     # host names that window from virt-viewer's registered surface, not from
     # Looking Glass.
