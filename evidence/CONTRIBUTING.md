@@ -27,8 +27,8 @@ a normal issue, with sanitized output only.
 | `PROVENANCE-AUDIT.md`, `file-inventory.tsv` | File origins and unresolved rights questions, at one input commit |
 
 The installer and the automation are in
-[`arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap) and
-[`hyperlab-ansible`](https://github.com/Doppiari/Custosphera);
+[the bootstrap component](../bootstrap/README.md) and
+[the platform root](../README.md);
 changes to their behaviour belong there.
 
 ## Set up

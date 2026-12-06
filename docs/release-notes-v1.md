@@ -39,7 +39,7 @@ multi-user computer, or anyone who needs the guarantees of Qubes OS (see
   functions match a reviewed profile.
 - Enough memory and disk for the Machines you plan to run. The first
   workstation image needs a 100 GiB disk and 4 GiB of memory per Machine;
-  the [setup guide](https://github.com/Doppiari/arch-hypervisor-lab/blob/main/SETUP.md)
+  the [setup guide](../evidence/SETUP.md)
   explains how to budget the rest.
 
 Two laptop profiles are reviewed: `nitro-3060` (Acer Nitro 5, RTX 3060
@@ -50,27 +50,25 @@ it: it gives the host without GPU passthrough, and is no claim that a
 desktop with a passed-through GPU works on that computer. A laptop is not
 supported because its GPU has the same marketing name as a reviewed one.
 
-## The three repositories
+## Product components
 
-| Repository | Role |
+| Component | Role |
 | --- | --- |
-| [`arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap) | Installs the encrypted Arch Linux host from the live medium and writes the storage hand-off file. |
-| `hyperlab-ansible` (this repository) | Turns that host into the virtualization workstation and owns every image, Template and Machine operation. |
-| [`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab) | Holds the setup guide, troubleshooting, the hardware compatibility record and sanitized evidence. |
+| [Bootstrap](../bootstrap/README.md) | Installs the encrypted Arch Linux host from the live medium and writes the storage hand-off file. |
+| [Platform](../README.md) | Turns that host into the virtualization workstation and owns every image, Template and Machine operation. |
+| [Hardware evidence](../evidence/README.md) | Holds the setup guide, troubleshooting, the hardware compatibility record and sanitized evidence. |
 
-None of them certifies another. A green CI run in any of them is a software
-result, not a hardware one.
+Physical compatibility requires the independent hardware evidence gate.
 
 ## Where to start
 
-Follow the setup guide in `arch-hypervisor-lab`,
-[`SETUP.md`](https://github.com/Doppiari/arch-hypervisor-lab/blob/main/SETUP.md).
+Follow the [setup guide](../evidence/SETUP.md).
 It goes from an authenticated upstream Arch Linux live medium through
 `arch-bootstrap` and stage 2, and marks the places where the current route
 stops. Its
-[troubleshooting page](https://github.com/Doppiari/arch-hypervisor-lab/blob/main/TROUBLESHOOTING.md)
+[troubleshooting page](../evidence/TROUBLESHOOTING.md)
 starts from symptoms, and its
-[FAQ](https://github.com/Doppiari/arch-hypervisor-lab/blob/main/FAQ.md)
+[FAQ](../evidence/FAQ.md)
 answers the common questions about hardware, erasure and security.
 
 ## What can be installed today
@@ -114,13 +112,11 @@ What this route does not give you:
 
 ## The ISO
 
-The intended main way to install v1 is a project installer ISO. It does not
-exist. Its design is a
-[proposal in `arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap/blob/main/docs/adr/0001-iso-build-and-distribution.md)
-that has not been accepted; no profile, build, image, signature or download
-exists. Until one does, the upstream Arch Linux medium with `arch-bootstrap`
-and Ansible is the only route, and it is a development and preparation
-route, not a released installer.
+The [development ISO](../bootstrap/iso/README.md) and the graphical
+planning preview have booted in UEFI virtual machines. The full graphical
+installation, signed download and physical acceptance remain pending.
+The manual development route uses the authenticated upstream Arch medium,
+the bootstrap and the platform playbooks.
 
 ## What v1 is meant to include, and where each part stands
 
@@ -146,10 +142,10 @@ those gates stay is part of the undecided v1 order.
 
 ## Known blockers
 
-- No frozen pair of `arch-bootstrap` and `hyperlab-ansible` commits, and no
-  accepted v1 release manifest.
+- The [monorepo acceptance manifest](../release/acceptance.v4.yml) still
+  needs an eligible frozen revision and the full hardware evidence.
 - Both full pipelines are pending: the
-  [compatibility record](https://github.com/Doppiari/arch-hypervisor-lab/blob/main/hardware/compatibility.yml)
+  [compatibility record](../evidence/hardware/compatibility.yml)
   marks the Nitro and the Predator `pipeline-pending`. Their earlier results
   are single components, not a reproducible installation.
 - The Hyprland session and the Create view are outside `lab.yml`, so the
@@ -177,17 +173,10 @@ those gates stay is part of the undecided v1 order.
 - **The installer erases disks.** A real `arch-bootstrap` run erases every
   disk you confirm, including other operating systems and their boot
   entries. There is no rollback and no dual boot.
-- **It can also erase a disk you did not confirm.** The installer reaches
-  its new partitions through their GPT labels, `ARCH_ESP`, `ARCH_ROOT` and
-  `ARCH_VM`, not through the disk you confirmed. If another attached disk
-  already carries one of those labels, an external disk from an earlier
-  installation for example, it can be formatted instead; the dry run does
-  not look for this. Before a real run, disconnect disks you are not
-  installing to and inspect the partition labels on every remaining disk.
-  Stop if `ARCH_ESP` or `ARCH_ROOT` appears outside the primary target
-  (even on the optional VM disk), or `ARCH_VM` appears outside the primary
-  target and optional VM disk; see the
-  [bootstrap threat model](https://github.com/Doppiari/arch-bootstrap/blob/main/docs/threat-model.md#partition-labels-are-global).
+- The installer binds each partition UUID to its confirmed disk before
+  clearing signatures. A VM test exercised duplicate GPT labels on a
+  separate disk. Review the [bootstrap threat model](../bootstrap/docs/threat-model.md#partition-labels-are-global)
+  and keep the selected disks attached throughout installation.
 - **Back up first, and keep backing up.** Machine snapshots and Machine
   backups are not built. Only offline service backup and restore
   playbooks exist, and their hardware campaign is incomplete. No general

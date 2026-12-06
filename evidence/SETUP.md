@@ -249,7 +249,7 @@ before proceeding. No frozen pair is supplied by this guide.
 
 ### 1c. Rehearse, then install only the reviewed layout
 
-**Context:** same live root, `/root/arch-bootstrap`. **Prerequisites:** checked
+**Context:** same live root, `/root/Custosphera/bootstrap`. **Prerequisites:** checked
 source, backup, independently identified disk paths, no mounted `/mnt` tree or
 existing `cryptroot`/`cryptvm`. Review the devices with `lsblk` and mounts with
 `findmnt`. Keep the same choices in both commands; replace the example locale,

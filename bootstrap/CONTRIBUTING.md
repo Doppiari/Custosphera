@@ -136,7 +136,7 @@ contribution brings in must be recorded there too.
 A green `verify.sh` is software evidence, not a hardware result. Do not add
 "works on this laptop" to this repository. Hardware compatibility is
 recorded, sanitized, through the separate process in
-[`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab/blob/main/hardware/README.md),
+[the independent evidence component](../evidence/hardware/README.md),
 against exact commits, and only after the gates in
 [`docs/release-gates.md`](docs/release-gates.md) pass.
 
