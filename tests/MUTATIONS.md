@@ -7215,11 +7215,15 @@ red on the first run; restoring the saved patch made it pass again.
 
 ## Unregistered windows stay unverified
 
-A host process does not establish what its window shows, so every actual
-window without a verified registration is an unverified window and only the
-empty focus snapshot is `HOST`
+A host process does not establish what its window shows by its name, so an
+actual window without a verified registration is an unverified window
 ([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
-amendment of 2026-11-25). Each break changes one file. Save a copy, apply
+amendment of 2026-11-25), unless the host reads it through: since the
+amendment of 2026-12-06 a Wayland window whose every process the host reads
+and finds reaching no Machine is `HOST` too (next sections). The rows below
+hold the rule for every window the host cannot read through; the rows
+marked 2026-12-06 were rewritten for the new rule and replayed against it.
+Each break changes one file. Save a copy, apply
 the break, run the listed check, restore the copy byte for byte and run it
 again. The QML breaks were replayed against the `provenance` and
 `fullscreen-frame` scenarios of `tests/host_quickshell_runtime_contract.py`,
@@ -7228,13 +7232,13 @@ command and the `stream` command.
 
 | Mutation | Break | Check | Observed red diagnostic |
 | --- | --- | --- | --- |
-| `unregistered-is-host` | `resolve()` returns `host_native(reason="unregistered-host-process")` for an unregistered PID without a managed hint again, and `host_native()` drops its empty-snapshot guard. | `python tests/surface_provenance_contract.py`; runtime `provenance` | `an unregistered host application gained a trusted identity or presentation`; `provenance: what + " was not presented as an unverified window"` |
-| `shell-accepts-window-host` | `ShellState.validProvenance()` stops refusing a host-native answer whose PID, app id or window id is set. | runtime `provenance` | `a forged answer for an actual window was presented (case " + index + ")` |
-| `pidless-is-desktop` | `empty_snapshot()` answers true for every PID-less snapshot. | `python tests/surface_provenance_contract.py`; `python tests/surface_provenance_live_binding_contract.py`; `python tests/surface_provenance_runtime_binding_contract.py` | `a PID-less window (app id only) gained a trusted identity or presentation`; `a managed-looking surface without a PID resolved`; `hyprland snapshot {"address":"0x5e","class":"foot","title":"HOST"} resolved as no-focused-client, not window-without-pid` |
-| `no-ring-for-unverified` | `ShellState.fullscreenFrame` hides the ring for `unregistered-window` and `window-without-pid`. | runtime `fullscreen-frame` | `fullscreen-frame: what + " did not get the warning ring"` |
+| `unregistered-is-host` (2026-12-06) | `resolve()` answers `host_window()` for every unregistered Wayland PID without a managed hint, whatever detection refused (the `refusal is None` test dropped). | `python tests/surface_provenance_contract.py` | `an unregistered host application gained a trusted identity or presentation: {... 'reason': 'host-process-no-vm-access', 'pid': 55001 ...}` |
+| `shell-accepts-window-host` (2026-12-06) | `ShellState.validProvenance()` accepts the desktop's `no-focused-client` answer for a snapshot whose app id or window id is set (the two `focusPayload` tests of `desktop` dropped). | runtime `provenance` | `provenance: "a forged answer for an actual window was presented (case " + index + ")"` |
+| `pidless-is-desktop` | `empty_snapshot()` answers true for every PID-less snapshot. | `python tests/surface_provenance_contract.py`; `python tests/surface_provenance_live_binding_contract.py`; `python tests/surface_provenance_runtime_binding_contract.py` | `a PID-less window (app id only) gained a trusted identity or presentation`; `a managed-looking surface without a PID resolved`; `hyprland snapshot {"address":"0x5e","class":"foot","title":"HOST"} resolved as no-focused-client, not window-without-pid` (the first replayed on 2026-12-06) |
+| `no-ring-for-unverified` | `ShellState.fullscreenFrame` hides the ring for `unregistered-window` and `window-without-pid` (replayed on 2026-12-06 beside the host-window clause). | runtime `fullscreen-frame` | `fullscreen-frame: what + " did not get the warning ring"` |
 | `accent-for-unverified` | `focus_accent.focus_identity()` answers `host` for an `unverified-window`. | `python tests/focus_provenance_accent_contract.py` | `foot got an accent in off: {... 'identity': 'host', 'state': 'resolved', ...}` |
-| `coordinator-plans-unverified` | `build_plan()` treats an `unverified-window` as resolved HOST with wallpaper and RGB allowed. | `python tests/trust_presentation_coordinator_contract.py` | `the unverified foot window planned presentation: {... 'mode': 'planned', ...}` |
-| `group-12-no-ring` | Group 12 asks "Is there NO ring around the fullscreen host terminal?" again. | `python tests/acceptance_scripts_contract.py` | `12's steps are missing or out of order` |
+| `coordinator-plans-unverified` | `build_plan()` treats an `unverified-window` as resolved HOST with wallpaper and RGB allowed (replayed on 2026-12-06). | `python tests/trust_presentation_coordinator_contract.py` | `the unverified foot window planned presentation: {... 'mode': 'planned', ...}` |
+| `group-12-no-ring` (2026-12-06) | Group 12 keeps only "Is there NO ring around the fullscreen terminal?" for the plain terminal: the unproven `ssh -o ProxyCommand='sleep 120'` step and its warning-ring question are deleted. | `python tests/acceptance_scripts_contract.py` | `12's steps are missing or out of order: ... group 12-fullscreen-ring: 5 passed, 0 failed, 0 skipped` |
 | `unverified-holds-keyboard` | `focus_accent.plan()` loses its `unregistered_window()` branch, so focus-trust holds the previous trust colour on a window nobody registered. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ... 'reason': 'focus-provenance-unresolved'}` |
 | `restore-ignored-by-actuator` | `apply_rgb()` treats only `rgb-mode-off` and `theme-not-trust-model` as restoring, not `action == "restore"`. | `python tests/focus_provenance_accent_contract.py` | `foot: the keyboard kept a trust colour instead of the operator's saved colours: []` |
 | `unverified-class-dropped` | `UNREGISTERED_REASONS` loses its `unverified-window` entry. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ...}` |
@@ -7243,7 +7247,7 @@ command and the `stream` command.
 | `registered-failure-restores` | The `managed-unresolved` entry gains `registered-pid-start-time-mismatch`. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not hold for {... 'reason': 'registered-pid-start-time-mismatch' ...}` |
 | `reason-any-class` | `unregistered_window()` accepts a reason of either class for either class. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not hold for {... 'surface_class': 'managed-unresolved', 'reason': 'unregistered-window' ...}` |
 | `unregistered-guard-<field>` | `unregistered_window()` drops one of `trust is None`, `resolved is False` or `guest_metadata_authoritative is False` (three breaks). | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not hold for {...}: {... 'action': 'restore', ...}`, naming the inconsistent answer the dropped check refused |
-| `host-native-pid-guard` | `ShellState.validProvenance()` drops `value.pid !== null` from its host-native refusal. | runtime `provenance` | `a forged answer for an actual window was presented (case " + index + ")` |
+| `host-native-pid-guard` (2026-12-06) | `ShellState.validProvenance()` drops `value.pid === null` from the desktop's condition, so `no-focused-client` is accepted for a PID. | runtime `provenance` | `provenance: "a forged answer for an actual window was presented (case " + index + ")"` |
 | `host-native-guard` | `surface_provenance.host_native()` drops its `require(empty_snapshot(surface), ...)` alone; `resolve()` still checks first. | `python tests/surface_provenance_contract.py` | `host_native() named {'pid': 1, 'app_id': '', 'window_id': ''} HOST: {...}` |
 
 Every break exited 1 with the diagnostic listed. Each restored copy was
@@ -7257,6 +7261,41 @@ carried an app id, which the next clause refused first. Keeping the
 mutation: `validProvenance()` lets only a `host-owned-vm-spec` answer
 reach `resolved` with a guest identity, so the clause is defence in depth
 that no answer the shell accepts can reach.
+
+## Host windows read Host
+
+Operator rule of 2026-11-25: a host window that reaches no VM reads Host
+([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-12-06). A window must never read Host while any of its
+processes reaches a Machine or cannot be read. Replayed on 2026-12-06 with
+a driver that copied the file aside, applied the one break, ran the check,
+copied the saved bytes back, compared them (identical every time) and ran
+the check again (exit 0, OK, every time). Every break exited 1 with the
+diagnostic listed. `tools/surface_provenance.py` unless named.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `unreadable-descendant-is-host` | `prove_no_reach()` skips a process whose descriptors cannot be listed (`continue` for both `descriptors-unreadable` raises). | `python tests/surface_provenance_contract.py` | `a browser whose content process hides its descriptors gained a trusted identity or presentation` |
+| `refusal-is-host` | `resolve()` reads Host whatever detection refused, an unreadable `sudo` included: the same break as `unregistered-is-host` above; the check stops at its first Host window. | `python tests/surface_provenance_contract.py` | `an unregistered host application gained a trusted identity or presentation` |
+| `descendant-reach-unread` | `prove_no_reach()` scans the window process only (its walk no longer follows children). | `python tests/surface_provenance_contract.py` | `a shell without a controlling terminal gained a trusted identity or presentation` |
+| `proof-skipped` | `detect_transport()` returns `[]` without calling `prove_no_reach()`. | `python tests/surface_provenance_contract.py` | `a shell without a controlling terminal gained a trusted identity or presentation` |
+| `subnet-peer-ignored` | The peer test against the reviewed subnets (and IPv6 link-local) becomes `if False and (`. | `python tests/surface_provenance_contract.py` | `a fake ssh gained a trusted identity or presentation` |
+| `independent-hides-session` | A process below a viewer or terminal is skipped even when it is a member of the window's terminal session. | `python tests/surface_provenance_contract.py` | `a transport inside a separate viewer gained a trusted identity or presentation` |
+| `virsh-console-query` | `virsh_query()` no longer refuses `console`. | `python tests/surface_provenance_contract.py` | `the panel running a virsh console gained a trusted identity or presentation` |
+| `display-peer-ignored` | The Looking Glass SPICE root test (`machine-display-connected`) never fires. | `python tests/surface_provenance_contract.py` | `the panel with a helper bound to a display socket gained a trusted identity or presentation` |
+| `foreign-loopback-accepted` | The loopback test keeps only `len(accepted) != 1`, accepting another user's end. | `python tests/surface_provenance_contract.py` | `the panel with a helper bound to a loopback display gained a trusted identity or presentation` |
+| `device-ignored` | The Looking Glass device test never fires. | `python tests/surface_provenance_contract.py` | `the panel with a helper holding the Looking Glass device gained a trusted identity or presentation` |
+| `unplaced-socket-accepted` | The `socket-unaccounted` test never fires. | `python tests/surface_provenance_contract.py` | `a browser holding a socket of an unread family gained a trusted identity or presentation` |
+| `host-window-gone` | A window process that ends while it is read is skipped like a descendant instead of refusing `window-process-gone`. | `python tests/surface_provenance_contract.py` | `a foot that ended while it was read gained a trusted identity or presentation` |
+| `bar-terminal-unknown` | `resolve()` loses its `host_window()` return. | `python tests/bar_core_focus_contract.py` | `sway: "Unknown has no distinct unresolved warning, or shows it for another state"` |
+| `ring-around-host` | `ShellState.fullscreenFrame` is visible for every fullscreen window again (`!host` dropped). | runtime `fullscreen-frame` | `fullscreen-frame: "a fullscreen host window got a ring"` |
+| `host-window-x11` | `ShellState.validProvenance()` drops `focusPayload.xwayland === false` from the host-window condition. | runtime `provenance` | `provenance: "a host-window answer was presented where it does not hold (case " + index + ")"` |
+| `host-window-not-polled` | `provenanceRefreshMs` loses its host-native clause. | runtime `provenance` | `provenance: "a host window is not re-asked every 2 s"` |
+| `accent-host-not-polled` | `focus_accent.refresh_period()` no longer matches `host-process-no-vm-access`. | `python tests/focus_provenance_accent_contract.py` | `a host window is not re-asked every 2 s, or the desktop is polled` |
+
+`refusal-is-host` and `descendant-reach-unread` are the two breaks the
+reviewer rule names: Host for a window with an unreadable descendant, and
+Host for a window whose descendant reaches a Machine.
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 
