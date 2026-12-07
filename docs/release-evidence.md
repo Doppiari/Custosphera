@@ -323,19 +323,53 @@ its required evidence.
 - [V1 Guardian identity and wallpapers](roadmap.md#v1-guardian-identity-and-wallpapers)
 - [V1 Interactive Map](roadmap.md#v1-interactive-map)
 
-| v3 campaigns | V1 roadmap checklist | V1 qualification |
-| --- | --- | --- |
-| Sealed | All sections complete | Qualified |
-| Sealed | Any section pending | Pending |
-| Pending | Any state | Pending |
+Qualification also requires the preserved Sfere acceptance gates.
 
-Treat the campaigns as sealed for this review only once both matching
-receipts have been reviewed. The existing qualification requirements still
-apply. After all four sections are complete, record the review in a sanitized
-qualification receipt that identifies the frozen commits, both v3 campaign
-receipts and the evidence reviewed for the checklist. Add an `evidence:` link
-to that receipt when checking the V1 qualification review in the roadmap.
-Keep the receipt in `docs/` with `acceptance` in its filename.
+- In [milestone 8](roadmap.md#8-vm-lifecycle-and-control-center-m10-m11),
+  review the Sfere map, network sphere shader, Sfere seal and seal live layer.
+- In [milestone 11](roadmap.md#11-visual-provenance-and-trust-model),
+  review that Nitro's seal and Machines band show the declared networks
+  after a host apply with default variables.
+
+| v3 campaigns | Four V1 sections | Preserved Sfere acceptance | Qualification receipt | V1 qualification |
+| --- | --- | --- | --- | --- |
+| Sealed | Complete | Complete | Recorded | Qualified |
+| Sealed | Complete | Complete | Pending | Pending |
+| Sealed | Complete | Any gate pending | Any state | Pending |
+| Sealed | Any section pending | Any state | Any state | Pending |
+| Pending | Any state | Any state | Any state | Pending |
+
+Treat the campaigns as sealed for this review once both matching receipts
+have been reviewed. Record qualification in a sanitized UTF-8 Markdown
+receipt directly in `docs/`, with `acceptance` in its filename. Use the
+following fields. Record the two full lowercase commit hashes and the
+SHA-256 of each reviewed v3 receipt JSON file. For each checklist group,
+index the sanitized records that cover its gates. The nontechnical-user
+walkthrough needs its own sanitized observation reference on the roadmap.
+
+```markdown
+# V1 qualification receipt
+
+- hyperlab-ansible commit: <40 lowercase hexadecimal digits>
+- arch-bootstrap commit: <40 lowercase hexadecimal digits>
+- Nitro v3 receipt SHA-256: <64 lowercase hexadecimal digits>
+- Predator v3 receipt SHA-256: <64 lowercase hexadecimal digits>
+
+## Checklist evidence index
+
+- V1 installation and accessibility gates: <references to reviewed evidence>
+- V1 repository consolidation: <references to reviewed evidence>
+- V1 Guardian identity and wallpapers: <references to reviewed evidence>
+- V1 Interactive Map: <references to reviewed evidence>
+- Preserved Sfere acceptance: <references to reviewed evidence>
+```
+
+Verify that each digest identifies the reviewed receipt for that profile,
+that both receipts agree on the frozen commits, and that the index lets
+each gate be traced to its observation or software result. The contract
+checks the record's structure. The operator verifies the referenced
+evidence. Link the record with one `evidence:` link when checking the V1
+qualification review in the roadmap.
 
 ## Synthetic fixture rehearsal
 

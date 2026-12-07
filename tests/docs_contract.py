@@ -15,8 +15,9 @@ paragraphs, including those separated by blank lines.
 No two roadmap tasks outside code fences have the same text after evidence
 annotations are removed, whitespace is collapsed and case is folded.
 A new section can refer to an existing gate by name.
-Checking V1 qualification requires a completed v3 campaign, every gate in
-the four V1 sections checked, and a link to a qualification receipt.
+Checking V1 qualification requires both v3 campaigns, every gate in the
+four V1 sections, the preserved Sfere gates and a structured qualification
+receipt. The nontechnical-user walkthrough requires an observation receipt.
 The v1 host target, playbooks/v1-host.yml, is what README's first run and
 fast path, the playbook map and the release host-convergence runbook use
 for check/diff, first apply and second apply. Their bash blocks are parsed
@@ -204,7 +205,9 @@ def check_roadmap_evidence(root: Path) -> None:
     roadmap = root / "docs" / "roadmap.md"
     for number, checked, text in checkbox_entries(roadmap.read_text(encoding="utf-8")):
         targets = receipt_targets(root, number, text)
-        if checked and HARDWARE_CLAIM.search(text):
+        if checked and text.startswith(f"**{USER_ACCEPTANCE}.**"):
+            require(bool(targets), f"roadmap line {number}: checked {USER_ACCEPTANCE} needs an observation receipt")
+        elif checked and HARDWARE_CLAIM.search(text):
             require(
                 UNPUBLISHED in text or bool(targets),
                 f"roadmap line {number}: checked hardware claim names neither an "
@@ -290,12 +293,63 @@ def check_unique_entry_fixtures() -> None:
                 raise AssertionError(f"duplicate entry fixture {label} was accepted")
 
 
-V1_ROADMAP_SECTIONS = (
-    "V1 installation and accessibility gates",
-    "V1 repository consolidation",
-    "V1 Guardian identity and wallpapers",
-    "V1 Interactive Map",
+V1_ROADMAP_GATES = {
+    "V1 installation and accessibility gates": (
+        "Unified Installation Engine",
+        "Hardware Intelligence Engine",
+        "Hardware Compatibility Matrix",
+        "Safe Automatic VFIO Planning",
+        "Graphical Installer",
+        "Secure Boot Installation Workflow",
+        "Safe Storage Planning",
+        "Installation Checkpoints and Recovery",
+        "Diagnostic Export",
+        "Recovery Center",
+        "First-Run Experience",
+        "Machine Factory Usability",
+        "Graphical Maintenance and Updates",
+        "Official ISO Distribution",
+        "Standalone Installer Distribution",
+        "Nitro Hardware Acceptance",
+        "Predator Hardware Acceptance",
+        "Nontechnical-User Acceptance",
+        "Documentation and Video Readiness",
+    ),
+    "V1 repository consolidation": (
+        "History-preserving monorepo",
+        "Canonical product workflow",
+        "Migration software verification",
+        "Migration hardware acceptance",
+    ),
+    "V1 Guardian identity and wallpapers": (
+        "Canonical Doppiari identity",
+        "Guardian wallpapers software verification",
+        "Guardian wallpapers hardware acceptance",
+        "Host desktop and lock software verification",
+        "Host desktop and lock hardware acceptance",
+        "Trusted window provenance",
+        "Product and studio surfaces",
+    ),
+    "V1 Interactive Map": (
+        "Native transit-map overview",
+        "Topology and planes",
+        "Navigation and actions",
+        "Interactive Map software verification",
+        "Interactive Map hardware acceptance",
+    ),
+}
+V1_ROADMAP_SECTIONS = tuple(V1_ROADMAP_GATES)
+
+PRESERVED_SFERE_GATES = (
+    "Sfere map accepted on Nitro",
+    "network sphere shader seen on Nitro",
+    "Sfere seal accepted on Nitro",
+    "the seal's live layer on Nitro",
+    "after the host apply with no extra variables, Nitro's seal and Machines band show the declared networks",
 )
+PRESERVED_SFERE = "Preserved Sfere acceptance"
+USER_ACCEPTANCE = "Nontechnical-User Acceptance"
+BOLD_TASK_LABEL = re.compile(r"^\*\*(.+?)\.\*\*")
 
 
 def v1_roadmap_sections(
@@ -367,6 +421,23 @@ def check_v1_roadmap_evidence(root: Path) -> None:
             for annotation in (f"({UNPUBLISHED})", f"evidence: [receipt]({receipt})"):
                 path.write_text(checked_entries[hardware].rstrip() + f" {annotation}\n", encoding="utf-8")
                 check_roadmap_evidence(fixture)
+        (task,) = [
+            task for _, _, task in sections[V1_ROADMAP_SECTIONS[0]]
+            if task.startswith(f"**{USER_ACCEPTANCE}.**")
+        ]
+        for annotation in ("", f" ({UNPUBLISHED})"):
+            path.write_text(f"- [x] {task}{annotation}\n", encoding="utf-8")
+            try:
+                check_roadmap_evidence(fixture)
+            except AssertionError as error:
+                require(
+                    str(error).startswith("roadmap line 1: checked Nontechnical-User Acceptance"),
+                    f"{USER_ACCEPTANCE}: unexpected refusal: {error}",
+                )
+            else:
+                raise AssertionError(f"{USER_ACCEPTANCE}: accepted without an observation receipt")
+        path.write_text(f"- [x] {task} evidence: [observation]({receipt})\n", encoding="utf-8")
+        check_roadmap_evidence(fixture)
 
 
 def check_checkbox_paragraphs() -> None:
@@ -1067,33 +1138,97 @@ def check_v1_qualification_review(root: Path) -> None:
         for target in MARKDOWN_LINK.findall("\n".join(section))
         if target.startswith("roadmap.md#")
     ]
-    require(
-        roadmap_links == [f"roadmap.md#{name.lower().replace(' ', '-')}" for name in V1_ROADMAP_SECTIONS],
-        "V1 qualification must reference each roadmap section once",
-    )
-    decisions: dict[tuple[str, str], str] = {}
+    section_links = [f"roadmap.md#{name.lower().replace(' ', '-')}" for name in V1_ROADMAP_SECTIONS]
+    preserved_links = [
+        "roadmap.md#8-vm-lifecycle-and-control-center-m10-m11",
+        "roadmap.md#11-visual-provenance-and-trust-model",
+    ]
+    require(roadmap_links == section_links + preserved_links,
+            "V1 qualification must reference each roadmap section and both preserved milestones once")
+    decisions: dict[tuple[str, ...], str] = {}
     for line in section:
-        if match := re.fullmatch(r"\| (Sealed|Pending) \| ([^|]+) \| ([^|]+) \|", line):
-            key = (match[1], match[2])
+        cells = tuple(cell.strip() for cell in line.strip("|").split("|"))
+        if line.startswith("|") and cells[0] in ("Sealed", "Pending"):
+            require(len(cells) == 5, f"invalid V1 qualification decision: {line}")
+            *inputs, outcome = cells
+            key = tuple(inputs)
             require(key not in decisions, f"ambiguous V1 qualification decision: {key}")
-            decisions[key] = match[3]
-    require(len(decisions) == 3, "V1 qualification review needs three decision rows")
-    for checklist, expected in (("Any section pending", "Pending"), ("All sections complete", "Qualified")):
+            decisions[key] = outcome
+    expected_decisions = {
+        ("Sealed", "Complete", "Complete", "Recorded"): "Qualified",
+        ("Sealed", "Complete", "Complete", "Pending"): "Pending",
+        ("Sealed", "Complete", "Any gate pending", "Any state"): "Pending",
+        ("Sealed", "Any section pending", "Any state", "Any state"): "Pending",
+        ("Pending", "Any state", "Any state", "Any state"): "Pending",
+    }
+    require(len(decisions) == len(expected_decisions), "V1 qualification review needs five decision rows")
+    for key, expected in expected_decisions.items():
         require(
-            decisions.get(("Sealed", checklist)) == expected,
-            f"V1 qualification with sealed v3 receipts and {checklist.lower()} must be {expected}",
+            decisions.get(key) == expected,
+            f"V1 qualification with {', '.join(key)} must be {expected}",
         )
-    require(
-        decisions.get(("Pending", "Any state")) == "Pending",
-        "V1 qualification must remain pending without both v3 receipts",
+
+
+def qualification_fields(lines: list[str], names: tuple[str, ...], refusal: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for line in lines:
+        match = re.fullmatch(r"- ([^:]+): (\S(?:.*\S)?)", line)
+        require(match is not None and match[1] not in fields, refusal)
+        fields[match[1]] = match[2]
+    require(fields.keys() == set(names), refusal)
+    return fields
+
+
+def check_v1_qualification_receipt(root: Path, raw: str, where: str) -> None:
+    """Verify the record's structure. The operator reviews its underlying evidence."""
+    relative = Path(unquote(raw.split("#", 1)[0]))
+    path = root / "docs" / relative
+    require(len(relative.parts) == 1 and not path.is_symlink(),
+            f"{where}: qualification receipt must name a direct file in docs/")
+    try:
+        lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, UnicodeError) as error:
+        raise AssertionError(f"{where}: unreadable V1 qualification receipt {raw!r}") from error
+    require(lines[:1] == ["# V1 qualification receipt"], f"{where}: expected a V1 qualification receipt")
+    heading = "## Checklist evidence index"
+    require(lines.count(heading) == 1, f"{where}: expected one checklist evidence index")
+    index = lines.index(heading)
+    repos = ("hyperlab-ansible commit", "arch-bootstrap commit")
+    receipts = ("Nitro v3 receipt SHA-256", "Predator v3 receipt SHA-256")
+    fields = qualification_fields(
+        lines[1:index], repos + receipts,
+        f"{where}: expected Nitro and Predator v3 receipt digests and both frozen commits",
+    )
+    require(all(re.fullmatch(r"[a-f0-9]{40}", fields[name]) for name in repos),
+            f"{where}: expected frozen hyperlab-ansible and arch-bootstrap commits")
+    require(all(re.fullmatch(r"[a-f0-9]{64}", fields[name]) for name in receipts),
+            f"{where}: expected Nitro and Predator v3 receipt digests")
+    require(fields[receipts[0]] != fields[receipts[1]], f"{where}: v3 receipt digests must be distinct")
+    qualification_fields(
+        lines[index + 1:], (*V1_ROADMAP_SECTIONS, PRESERVED_SFERE),
+        f"{where}: expected an evidence index for every V1 checklist group",
     )
 
 
 def check_v1_qualification_roadmap(root: Path) -> None:
-    """A checked V1 review needs the campaign, each V1 gate, and its own receipt."""
+    """Keep approved gates present and require their evidence for qualification."""
     text = (root / "docs" / "roadmap.md").read_text(encoding="utf-8")
     entries = checkbox_entries(text)
     sections = v1_roadmap_sections(text, entries)
+    labels: dict[str, list[tuple[int, bool, str]]] = {}
+    for entry in entries:
+        if match := BOLD_TASK_LABEL.match(entry[2]):
+            labels.setdefault(match[1], []).append(entry)
+    for section, required_labels in V1_ROADMAP_GATES.items():
+        for label in required_labels:
+            matches = labels.get(label, [])
+            require(len(matches) == 1, f"roadmap: expected one {label} gate, found {len(matches)}")
+            require(matches[0] in sections[section], f"roadmap: {label} must be in {section}")
+    preserved = {}
+    for label in PRESERVED_SFERE_GATES:
+        matches = [entry for entry in entries if entry[2].startswith(label)]
+        require(len(matches) == 1, f"roadmap: expected one preserved gate {label}, found {len(matches)}")
+        preserved[label] = matches[0]
     gates = {}
     for label in ("v3 campaign acceptance", "V1 qualification review"):
         matches = [entry for entry in entries if entry[2].startswith(f"{label}.")]
@@ -1107,7 +1242,11 @@ def check_v1_qualification_roadmap(root: Path) -> None:
     for section, tasks in sections.items():
         for gate_number, complete, _ in tasks:
             require(complete, f"{where}: pending gate in {section} at line {gate_number}")
-    require(bool(receipt_targets(root, number, review)), f"{where} requires an evidence: receipt")
+    for label, (gate_number, complete, _) in preserved.items():
+        require(complete, f"{where}: pending preserved gate: {label} at line {gate_number}")
+    targets = receipt_targets(root, number, review)
+    require(len(targets) == 1, f"{where} requires exactly one evidence: receipt")
+    check_v1_qualification_receipt(root, targets[0], where)
 
 
 def check_v1_qualification_fixtures() -> None:
@@ -1116,40 +1255,88 @@ def check_v1_qualification_fixtures() -> None:
         root = Path(directory)
         roadmap = root / "docs" / "roadmap.md"
         roadmap.parent.mkdir()
-        (roadmap.parent / "fixture-acceptance.md").write_text("Fixture receipt\n", encoding="utf-8")
+        receipt = roadmap.parent / "fixture-acceptance.md"
+        historical = "nitro-arch-dev-vfio-acceptance-2026-08-31.md"
+        shutil.copyfile(ROOT / "docs" / historical, roadmap.parent / historical)
+        index = "\n".join(
+            f"- {section}: fixture evidence register" for section in (*V1_ROADMAP_SECTIONS, PRESERVED_SFERE)
+        )
+        record = (
+            "# V1 qualification receipt\n\n"
+            f"- hyperlab-ansible commit: {'a' * 40}\n"
+            f"- arch-bootstrap commit: {'b' * 40}\n"
+            f"- Nitro v3 receipt SHA-256: {'c' * 64}\n"
+            f"- Predator v3 receipt SHA-256: {'d' * 64}\n\n"
+            f"## Checklist evidence index\n\n{index}\n"
+        )
+        receipt.write_text(record, encoding="utf-8")
+        campaign = "- [x] v3 campaign acceptance. Both fixtures complete."
+        review = f"- [x] V1 qualification review. evidence: [receipt]({receipt.name})"
+        lines = [f"- [x] {label}. Evidence reviewed." for label in PRESERVED_SFERE_GATES]
+        lines.extend(("", "### 14. Release", "", campaign, review))
+        for section, labels in V1_ROADMAP_GATES.items():
+            lines.extend(("", f"#### {section}", "", "~~~markdown", f"#### {section}", "~~~", ""))
+            lines.extend(f"- [x] **{label}.** Verified." for label in labels)
+        complete = "\n".join(lines) + "\n"
 
-        def write_review(*, campaign: bool = True, pending: tuple[str, ...] = (),
-                         checked: bool = True, receipt: str = "fixture-acceptance.md") -> None:
-            lines = ["### 14. Release", "", f"- [{'x' if campaign else ' '}] v3 campaign acceptance.",
-                     f"- [{'x' if checked else ' '}] V1 qualification review."]
-            if receipt:
-                lines[-1] += f" evidence: [receipt]({receipt})"
-            for section in V1_ROADMAP_SECTIONS:
-                lines.extend(("", f"#### {section}", "", f"- [x] Build {section}.", "",
-                              "~~~markdown", f"#### {section}", "~~~", "",
-                              f"- [{' ' if section in pending else 'x'}] Verify {section}."))
-            roadmap.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-        write_review(campaign=False, pending=V1_ROADMAP_SECTIONS, checked=False, receipt="")
-        check_v1_qualification_roadmap(root)
-        write_review()
-        check_v1_qualification_roadmap(root)
-        for label, kwargs, expected in (
-            ("review only", {"campaign": False, "pending": V1_ROADMAP_SECTIONS, "receipt": ""},
-             "v3 campaign acceptance is pending"),
-            ("campaign pending", {"campaign": False}, "v3 campaign acceptance is pending"),
-            *((section, {"pending": (section,)}, f"pending gate in {section}")
-              for section in V1_ROADMAP_SECTIONS),
-            ("no receipt", {"receipt": ""}, "requires an evidence: receipt"),
-            ("missing target", {"receipt": "missing-acceptance.md"}, "is not an existing file"),
-        ):
-            write_review(**kwargs)
+        def refuses(label: str, fixture: str, expected: str) -> None:
+            roadmap.write_text(fixture, encoding="utf-8")
             try:
                 check_v1_qualification_roadmap(root)
             except AssertionError as error:
                 require(expected in str(error), f"{label}: unexpected qualification refusal: {error}")
             else:
                 raise AssertionError(f"{label}: checked V1 qualification was accepted")
+
+        pending_campaign = complete.replace(campaign, campaign.replace("[x]", "[ ]"))
+        pending = complete.replace("- [x]", "- [ ]")
+        open_review = "- [ ] V1 qualification review."
+        roadmap.write_text(pending.replace(review.replace("[x]", "[ ]"), open_review), encoding="utf-8")
+        check_v1_qualification_roadmap(root)
+        roadmap.write_text(complete, encoding="utf-8")
+        check_v1_qualification_roadmap(root)
+        refuses("review only", pending.replace(review.replace("[x]", "[ ]"), open_review.replace("[ ]", "[x]")),
+                "v3 campaign acceptance is pending")
+        refuses("campaign pending", pending_campaign, "v3 campaign acceptance is pending")
+        for section, labels in V1_ROADMAP_GATES.items():
+            first = f"- [x] **{labels[0]}.**"
+            refuses(section, complete.replace(first, first.replace("[x]", "[ ]")), f"pending gate in {section}")
+        for label in PRESERVED_SFERE_GATES:
+            gate = f"- [x] {label}. Evidence reviewed.\n"
+            refuses(label, complete.replace(gate, gate.replace("[x]", "[ ]")), f"pending preserved gate: {label}")
+            refuses(label, complete.replace(gate, ""), f"expected one preserved gate {label}")
+        user_gate = f"- [x] **{USER_ACCEPTANCE}.** Verified.\n"
+        without_user_gate = complete.replace(user_gate, "")
+        refuses("gate removed", without_user_gate, f"expected one {USER_ACCEPTANCE} gate")
+        refuses("gate moved", without_user_gate + user_gate, f"{USER_ACCEPTANCE} must be in {V1_ROADMAP_SECTIONS[0]}")
+        refuses("gate duplicated", complete + user_gate.replace("Verified.", "Another observation."),
+                f"expected one {USER_ACCEPTANCE} gate")
+        refuses("no receipt", complete.replace(review, open_review.replace("[ ]", "[x]")),
+                "requires exactly one evidence: receipt")
+        refuses("duplicate receipt link", complete.replace(review, f"{review} evidence: [again]({receipt.name})"),
+                "requires exactly one evidence: receipt")
+        refuses("missing target", complete.replace(receipt.name, "missing-acceptance.md"), "is not an existing file")
+        refuses("historical target", complete.replace(receipt.name, historical), "expected a V1 qualification receipt")
+        redirect = receipt.with_name("redirected-acceptance.md")
+        redirect.symlink_to(receipt.name)
+        refuses("redirected receipt", complete.replace(receipt.name, redirect.name), "must name a direct file")
+        receipt.write_bytes(b"\xff")
+        refuses("unreadable receipt", complete, "unreadable V1 qualification receipt")
+        for label, broken, expected in (
+            ("missing Predator reference", re.sub(r"^- Predator .*\n", "", record, flags=re.MULTILINE),
+             "expected Nitro and Predator v3 receipt digests"),
+            ("duplicate campaign reference", record.replace("d" * 64, "c" * 64),
+             "v3 receipt digests must be distinct"),
+            ("invalid commit", record.replace("a" * 40, "fixture"),
+             "expected frozen hyperlab-ansible and arch-bootstrap commits"),
+            ("missing checklist evidence", record.replace(f"- {PRESERVED_SFERE}: fixture evidence register\n", ""),
+             "expected an evidence index for every V1 checklist group"),
+        ):
+            receipt.write_text(broken, encoding="utf-8")
+            refuses(label, complete, expected)
+        receipt.write_text(record, encoding="utf-8")
+        roadmap.write_text(complete, encoding="utf-8")
+        check_v1_qualification_roadmap(root)
 
 
 def check_v3_release_runbook(root: Path) -> None:

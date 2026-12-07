@@ -115,7 +115,8 @@ or work that is not on `main` does not raise it.
   The separate `release/acceptance.v3.yml` describes the selected scope
   at the time of [ADR 0063](adr/0063-v1-acceptance-campaign.md) (proposed).
   Its CLI and fixtures prepare a pending campaign. V1 qualification also
-  requires all four checklist sections added to milestone 14 on 2026-12-05.
+  requires all four checklist sections added to milestone 14 on 2026-12-05
+  and the preserved Sfere acceptance gates from milestones 8 and 11.
 
 The 2026-11-02 capture-session repairs are software-verified: bounded Machine
 capability failures retain known causes, GTK recovery ranks share the CLI's
@@ -797,7 +798,7 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       ([ADR 0042](adr/0042-network-device-machine.md), proposed; IOMMU group
       checked: the card is alone in its group)
 - [ ] USB controller in a sys-usb Machine, devices handed to Machines through
-      an explicit host action
+      an explicit host action <a id="sys-usb-gate"></a>
       ([ADR 0043](adr/0043-usb-controller-machine.md), proposed; one
       controller for every USB device, camera and Bluetooth included)
 - [x] the measured boot image builder: one signed multi-profile UKI whose
@@ -1081,8 +1082,13 @@ Measured with the complete security plane active.
       [installation and accessibility](#v1-installation-and-accessibility-gates),
       [repository consolidation](#v1-repository-consolidation),
       [Guardian identity and wallpapers](#v1-guardian-identity-and-wallpapers)
-      and [Interactive Map](#v1-interactive-map). Each v3 receipt covers the
-      19-gate campaign. Follow the
+      and [Interactive Map](#v1-interactive-map). Qualification also
+      requires the preserved map, network sphere shader, seal and live layer
+      acceptance gates in
+      [milestone 8](#8-vm-lifecycle-and-control-center-m10-m11), and the
+      fresh-defaults seal and Machines band check in
+      [milestone 11](#11-visual-provenance-and-trust-model). Each v3 receipt
+      covers the 19-gate campaign. Follow the
       [release qualification review](release-evidence.md#9-qualify-v1) and
       link the qualification receipt when checking this review.
 - [ ] `arch-bootstrap` frozen at the same campaign; `arch-hypervisor-lab`
@@ -1193,7 +1199,9 @@ Fabrisphera as a separately distributed, optional onboarding component.
       the download, creating and booting media, choosing language, keyboard
       and profile, understanding storage, reaching the desktop, creating an
       isolated Machine, finding updates and exporting diagnostics without
-      terminal instructions.
+      terminal instructions. Link a sanitized observation receipt when
+      checking this gate. Record the steps attempted and their outcomes
+      without identifying the participant.
 - [ ] **Documentation and Video Readiness.** Verify the documentation against
       the demonstrated path after it passes its gates. Keep official
       promotional recording pending usability and privacy review.
@@ -1310,14 +1318,17 @@ together with the repository transition of
       record CPU, GPU and memory. Replay on Predator with the same frozen
       inputs.
 
-For future work the Guardian replaces the other wallpaper directions
-(the Isolation Ring product wallpaper and the trust pool v3, with Contained
-Planes and v2 as their rollback), and the Interactive Map replaces the
-artwork of the Sfere map, seal and live layer. What is shipped stays
-shipped and documented as it is until its replacement is software-verified.
-The open acceptance boxes of those surfaces in milestones 8 and 11 stay
-open, and their technical and security requirements carry over to the
-replacement.
+The 2026-12-05 handoff retires the planetary Universe, orbital Guardian
+topology, glass Habitat, isometric chamber Atlas and motherboard Atlas.
+The Guardian supersedes hooded art and the Astral, Geometry and Relic
+collections. For future work it replaces the Isolation Ring product
+wallpaper and trust pool v3, with Contained Planes and v2 as their
+rollback. The Interactive Map replaces the artwork of the Sfere map,
+seal and live layer. Shipped artwork stays documented and available until
+its replacement is software-verified. The acceptance boxes of those
+surfaces in milestones 8 and 11 stay open pending their observations.
+Their technical and security requirements carry over to the replacement.
+The [sys-usb gate in milestone 10](#sys-usb-gate) remains in force.
 
 ### Later
 
