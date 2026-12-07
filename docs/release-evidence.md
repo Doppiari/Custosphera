@@ -12,8 +12,9 @@ The v4 campaign requires an eligible commit on canonical `main`. Its
 software verifier and physical Nitro and Predator observations are
 independent release gates.
 
-The selected v1 uses [`acceptance.v3.yml`](../release/acceptance.v3.yml)
+The 19-gate v3 campaign uses [`acceptance.v3.yml`](../release/acceptance.v3.yml)
 (schema version 3), proposed in [ADR 0063](adr/0063-v1-acceptance-campaign.md).
+V1 qualification includes a [roadmap review](#9-qualify-v1) after both campaigns.
 Nitro runs first; Predator repeats the same frozen pair of automation commits
 in a separate campaign. Software fixtures and nested-lab convergence do not
 qualify either laptop.
@@ -24,7 +25,7 @@ explicit historical campaign, including Jellyfin and service recovery.
 a v2 receipt cannot qualify the selected v1. Every command below selects v3.
 Unsupported or mixed manifest/plan/evidence versions refuse without rewriting
 inputs or creating a receipt. Schema version 3 requires the reviewed ordered
-v1 gate list; relabeling the v2 manifest as v3 is refused before plan creation.
+campaign gate list. Relabeling the v2 manifest as v3 is refused before plan creation.
 There is no upgrade or pass-import command.
 Observations from 3–8 November 2026 at `1e42308` are operator-observed,
 unpublished; repeat them on the frozen commits rather than importing them.
@@ -311,10 +312,10 @@ python tools/release_acceptance.py --manifest release/acceptance.v3.yml seal \
 ```
 
 Only seal after status reports 19/19 passed, no failures, null next gate and
-`ready_to_seal: true`. A refused seal exits 2 and creates no receipt. Sealing
-is local: it binds hashes, ordered gates, profile, storage and commits. It does
-not publish, sign or authenticate observations. Only actual operator evidence
-can make a real campaign ready.
+`ready_to_seal: true`. A refused seal exits 2 and creates no receipt. Each v3
+receipt binds the hashes, 19 ordered campaign gates, profile, storage and
+commits. Sealing is local and does not publish, sign or authenticate
+observations. Only actual operator evidence can make a real campaign ready.
 
 ## 8. Review Nitro, then replay Predator
 
@@ -324,6 +325,66 @@ commits must stay frozen. Create a new plan with `--profile predator-3070`
 and a new campaign id at the same pair, scaffold pending evidence and repeat
 all gates using reviewed portable checks. Any automation fix reopens Nitro.
 No receipt by itself authorizes a tag, release or compatibility promotion.
+
+## 9. Qualify V1
+
+Review the Nitro and Predator v3 receipts at the same frozen pair of commits.
+Check the roadmap's v3 campaign acceptance after both receipts pass review.
+Confirm that every gate in the following roadmap sections is complete with
+its required evidence.
+
+- [V1 installation and accessibility gates](roadmap.md#v1-installation-and-accessibility-gates)
+- [V1 repository consolidation](roadmap.md#v1-repository-consolidation)
+- [V1 Guardian identity and wallpapers](roadmap.md#v1-guardian-identity-and-wallpapers)
+- [V1 Interactive Map](roadmap.md#v1-interactive-map)
+
+Qualification also requires the preserved Sfere acceptance gates.
+
+- In [milestone 8](roadmap.md#8-vm-lifecycle-and-control-center-m10-m11),
+  review the Sfere map, network sphere shader, Sfere seal and seal live layer.
+- In [milestone 11](roadmap.md#11-visual-provenance-and-trust-model),
+  review that Nitro's seal and Machines band show the declared networks
+  after a host apply with default variables.
+
+| v3 campaigns | Four V1 sections | Preserved Sfere acceptance | Qualification receipt | V1 qualification |
+| --- | --- | --- | --- | --- |
+| Sealed | Complete | Complete | Recorded | Qualified |
+| Sealed | Complete | Complete | Pending | Pending |
+| Sealed | Complete | Any gate pending | Any state | Pending |
+| Sealed | Any section pending | Any state | Any state | Pending |
+| Pending | Any state | Any state | Any state | Pending |
+
+Treat the campaigns as sealed for this review once both matching receipts
+have been reviewed. Record qualification in a sanitized UTF-8 Markdown
+receipt directly in `docs/`, with `acceptance` in its filename. Use the
+following fields. Record the two full lowercase commit hashes and the
+SHA-256 of each reviewed v3 receipt JSON file. For each checklist group,
+index the sanitized records that cover its gates. The nontechnical-user
+walkthrough needs its own sanitized observation reference on the roadmap.
+
+```markdown
+# V1 qualification receipt
+
+- hyperlab-ansible commit: <40 lowercase hexadecimal digits>
+- arch-bootstrap commit: <40 lowercase hexadecimal digits>
+- Nitro v3 receipt SHA-256: <64 lowercase hexadecimal digits>
+- Predator v3 receipt SHA-256: <64 lowercase hexadecimal digits>
+
+## Checklist evidence index
+
+- V1 installation and accessibility gates: <references to reviewed evidence>
+- V1 repository consolidation: <references to reviewed evidence>
+- V1 Guardian identity and wallpapers: <references to reviewed evidence>
+- V1 Interactive Map: <references to reviewed evidence>
+- Preserved Sfere acceptance: <references to reviewed evidence>
+```
+
+Verify that each digest identifies the reviewed receipt for that profile,
+that both receipts agree on the frozen commits, and that the index lets
+each gate be traced to its observation or software result. The contract
+checks the record's structure. The operator verifies the referenced
+evidence. Link the record with one `evidence:` link when checking the V1
+qualification review in the roadmap.
 
 ## Synthetic fixture rehearsal
 
