@@ -15,6 +15,8 @@ paragraphs, including those separated by blank lines.
 No two roadmap tasks outside code fences have the same text after evidence
 annotations are removed, whitespace is collapsed and case is folded.
 A new section can refer to an existing gate by name.
+Checking V1 qualification requires a completed v3 campaign, every gate in
+the four V1 sections checked, and a link to a qualification receipt.
 The v1 host target, playbooks/v1-host.yml, is what README's first run and
 fast path, the playbook map and the release host-convergence runbook use
 for check/diff, first apply and second apply. Their bash blocks are parsed
@@ -55,13 +57,13 @@ UNPUBLISHED = "operator-observed, unpublished"
 HARDWARE_CLAIM = re.compile(
     r"\b(?:Nitro|Predator)-verified\b"
     r"|\((?:Nitro|Predator)\b"
-    r"|\bon (?:the )?(?:Nitro|Predator)\b(?!')"
+    r"|\b(?i:on) (?:the )?(?:Nitro|Predator)\b(?!')"
     r"|\b(?i:physical(?:ly)?)\b"
 )
 LIST_MARKER = r"(?:[-*+]|[0-9]{1,9}[.)])[ \t]+"
 CHECKBOX = re.compile(rf"^(?P<indent> *){LIST_MARKER}\[(?P<mark>.)\][ \t]+(?P<text>.*)$")
 LIST_ITEM = re.compile(rf"^ *{LIST_MARKER}")
-TASK_FENCE = re.compile(r"^(?P<indent> *)(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
+TASK_FENCE = re.compile(r"^ *(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 EVIDENCE_LINK = re.compile(r"\bevidence: \[[^\]]*\]\(([^)]*)\)")
 EVIDENCE_FORM = rf"(?:\b{re.escape(UNPUBLISHED)}\b|{EVIDENCE_LINK.pattern})"
 EVIDENCE_ANNOTATION = re.compile(
@@ -97,53 +99,67 @@ def local_links(path: Path) -> list[str]:
     return [match.group(1).strip() for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", text)]
 
 
+def roadmap_prose(text: str) -> list[str]:
+    """Exclude fenced examples while retaining roadmap line numbers."""
+    lines = text.splitlines()
+    list_indents: list[int] = []
+    fence = ""
+    fence_line = 0
+    fence_indent = 0
+    for index, original in enumerate(lines):
+        line = original.expandtabs(4)
+        if not line.strip():
+            continue
+        depth = len(line) - len(line.lstrip(" "))
+        boundary = TASK_FENCE.match(line)
+        if fence and depth >= fence_indent:
+            if boundary and boundary["marker"].startswith(fence) and not boundary["info"].strip():
+                fence = ""
+            lines[index] = ""
+            continue
+        fence = ""
+        while list_indents and depth < list_indents[-1]:
+            list_indents.pop()
+        if boundary:
+            marker = boundary["marker"]
+            if (list_indents or depth <= 3) and (marker[0] == "~" or "`" not in boundary["info"]):
+                fence = marker
+                fence_line = index + 1
+                fence_indent = list_indents[-1] if list_indents else 0
+                # A top-level example ends a task's continuation. Retain its
+                # bare marker as an unindented boundary without its info text.
+                lines[index] = "" if list_indents else marker
+                continue
+        if item := LIST_ITEM.match(line):
+            list_indents.append(item.end())
+    require(not fence, f"roadmap line {fence_line}: unclosed code fence")
+    return lines
+
+
 def checkbox_entries(text: str) -> list[tuple[int, bool, str]]:
     """(first line, checked, whole text) of every checkbox entry.
 
     A continuation line is a non-blank line indented deeper than its
     checkbox that does not start another list item. Blank lines preserve
     the checkbox context for further paragraphs; a nested checkbox is an
-    entry of its own. Fenced code is skipped, including fences within a
-    continuation.
+    entry of its own.
     """
     entries: list[tuple[int, bool, list[str]]] = []
     indent = -1
-    list_indent = -1
-    fence = ""
-    for number, line in enumerate(text.splitlines(), start=1):
-        boundary = TASK_FENCE.match(line)
-        if fence:
-            if boundary and boundary["marker"].startswith(fence) and not boundary["info"].strip():
-                fence = ""
-            continue
-        if boundary:
-            depth = len(boundary["indent"])
-            nested = list_indent >= 0 and depth > list_indent
-            marker = boundary["marker"]
-            if (nested or depth <= 3) and (marker[0] == "~" or "`" not in boundary["info"]):
-                fence = marker
-                if not nested:
-                    indent = -1
-                    list_indent = -1
-                continue
+    for number, line in enumerate(roadmap_prose(text), start=1):
         match = CHECKBOX.match(line)
         if match:
             require(
-                match["mark"] in (" ", "x", "X"),
+                match["mark"] in (" ", "x"),
                 f"roadmap line {number}: unknown checkbox mark [{match['mark']}]",
             )
-            entries.append((number, match["mark"].lower() == "x", [match["text"].strip()]))
+            entries.append((number, match["mark"] == "x", [match["text"].strip()]))
             indent = len(match["indent"])
-            list_indent = indent
             continue
         if not line.strip():
             continue
         depth = len(line) - len(line.lstrip(" "))
         list_item = LIST_ITEM.match(line)
-        if list_item:
-            list_indent = depth
-        elif depth <= list_indent:
-            list_indent = -1
         if indent >= 0 and depth > indent and not list_item:
             entries[-1][2].append(line.strip())
             continue
@@ -172,13 +188,18 @@ def evidence_refusal(root: Path, base: Path, raw: str) -> str | None:
     return None
 
 
+def receipt_targets(root: Path, number: int, text: str) -> list[str]:
+    targets = EVIDENCE_LINK.findall(text)
+    for raw in targets:
+        refusal = evidence_refusal(root, root / "docs", raw)
+        require(refusal is None, f"roadmap line {number}: evidence target {raw!r} {refusal}")
+    return targets
+
+
 def check_roadmap_evidence(root: Path) -> None:
     roadmap = root / "docs" / "roadmap.md"
     for number, checked, text in checkbox_entries(roadmap.read_text(encoding="utf-8")):
-        targets = EVIDENCE_LINK.findall(text)
-        for raw in targets:
-            refusal = evidence_refusal(root, roadmap.parent, raw)
-            require(refusal is None, f"roadmap line {number}: evidence target {raw!r} {refusal}")
+        targets = receipt_targets(root, number, text)
         if checked and HARDWARE_CLAIM.search(text):
             require(
                 UNPUBLISHED in text or bool(targets),
@@ -247,7 +268,7 @@ def check_unique_entry_fixtures() -> None:
             ("case", "- [ ] The gate seen on the bench\n      With its second line\n", 1),
             ("nested", "  - [ ] the same\n", 4),
             ("asterisk", f"* [ ] {gate}\n", 1),
-            ("plus", f"+ [X] {gate}\n", 1),
+            ("plus", f"+ [x] {gate}\n", 1),
             ("ordered dot", f"1. [ ] {gate}\n", 1),
             ("ordered parenthesis", f"1) [ ] {gate}\n", 1),
             ("unpublished", f"- [x] {gate} ({UNPUBLISHED})\n", 1),
@@ -266,19 +287,42 @@ def check_unique_entry_fixtures() -> None:
 
 
 V1_ROADMAP_SECTIONS = (
+    "V1 installation and accessibility gates",
     "V1 repository consolidation",
     "V1 Guardian identity and wallpapers",
     "V1 Interactive Map",
 )
 
 
+def v1_roadmap_sections(
+    text: str, entries: list[tuple[int, bool, str]],
+) -> dict[str, list[tuple[int, bool, str]]]:
+    """Tasks under each unique V1 heading, excluding headings in fenced examples."""
+    lines = roadmap_prose(text)
+    headings = [
+        (number, line.rstrip())
+        for number, line in enumerate(lines, start=1)
+        if (match := HEADING.match(line)) and len(match[1]) <= 4
+    ]
+    headings.append((len(lines) + 1, ""))
+    sections = {}
+    for section in V1_ROADMAP_SECTIONS:
+        ranges = [
+            (start, end) for (start, heading), (end, _) in zip(headings, headings[1:])
+            if heading == f"#### {section}"
+        ]
+        require(len(ranges) == 1, f"roadmap: expected one heading for {section}, found {len(ranges)}")
+        start, end = ranges[0]
+        tasks = [entry for entry in entries if start < entry[0] < end]
+        require(bool(tasks), f"roadmap: {section} has no gates")
+        sections[section] = tasks
+    return sections
+
+
 def check_v1_roadmap_evidence(root: Path) -> None:
     """Exercise each V1 evidence boundary against the documented gates."""
-    roadmap = root / "docs" / "roadmap.md"
-    sections = {
-        section: checkbox_entries("\n".join(markdown_section(roadmap, f"#### {section}")))
-        for section in V1_ROADMAP_SECTIONS
-    }
+    text = (root / "docs" / "roadmap.md").read_text(encoding="utf-8")
+    sections = v1_roadmap_sections(text, checkbox_entries(text))
     with TemporaryDirectory() as directory:
         fixture = Path(directory)
         path = fixture / "docs" / "roadmap.md"
@@ -286,12 +330,14 @@ def check_v1_roadmap_evidence(root: Path) -> None:
         receipt = "fixture-acceptance.md"
         (path.parent / receipt).write_text("Fixture receipt\n", encoding="utf-8")
         for section, software, hardware in (
-            (V1_ROADMAP_SECTIONS[0], "Migration software verification", "Migration hardware acceptance"),
-            (V1_ROADMAP_SECTIONS[1], "Guardian wallpapers software verification",
+            ("V1 installation and accessibility gates", "Safe Automatic VFIO Planning", "Nitro Hardware Acceptance"),
+            ("V1 installation and accessibility gates", "Graphical Installer", "Predator Hardware Acceptance"),
+            ("V1 repository consolidation", "Migration software verification", "Migration hardware acceptance"),
+            ("V1 Guardian identity and wallpapers", "Guardian wallpapers software verification",
              "Guardian wallpapers hardware acceptance"),
-            (V1_ROADMAP_SECTIONS[1], "Host desktop and lock software verification",
+            ("V1 Guardian identity and wallpapers", "Host desktop and lock software verification",
              "Host desktop and lock hardware acceptance"),
-            (V1_ROADMAP_SECTIONS[2], "Interactive Map software verification",
+            ("V1 Interactive Map", "Interactive Map software verification",
              "Interactive Map hardware acceptance"),
         ):
             checked_entries = {}
@@ -301,7 +347,7 @@ def check_v1_roadmap_evidence(root: Path) -> None:
                 checked_entries[label] = f"- [x] {matches[0]}\n"
             path.write_text(checked_entries[software], encoding="utf-8")
             check_roadmap_evidence(fixture)
-            for marker in ("- [x]", "* [X]"):
+            for marker in ("- [x]", "* [x]"):
                 text = checked_entries[hardware].replace("- [x]", marker, 1)
                 for suffix in ("", f"      ```\n      {UNPUBLISHED}\n      ```\n"):
                     path.write_text(text + suffix, encoding="utf-8")
@@ -367,6 +413,29 @@ def check_checkbox_paragraphs() -> None:
                     ],
                     f"checkbox paragraphs or entry boundaries changed: {entries!r}",
                 )
+
+
+def check_checkbox_fence_boundaries() -> None:
+    """A fenced example cannot hide a task outside its list item or at EOF."""
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        roadmap = root / "docs" / "roadmap.md"
+        roadmap.parent.mkdir()
+        for text, expected in (
+            ("- [ ] a\n    ```\n- [x] gate on the Nitro\n", "roadmap line 3: checked hardware claim"),
+            ("- [ ] a\n    ~~~\n\n- [x] gate on the Nitro\n", "roadmap line 4: checked hardware claim"),
+            ("- [ ] a\n  - example\n  ```\n- [x] gate on the Nitro\n", "roadmap line 4: checked hardware claim"),
+            ("```markdown\n- [x] gate on the Nitro\n", "roadmap line 1: unclosed code fence"),
+            ("- [ ] a\n    ~~~\n    sample\n", "roadmap line 2: unclosed code fence"),
+            ("* [X] ordinary gate\n", "roadmap line 1: unknown checkbox mark [X]"),
+        ):
+            roadmap.write_text(text, encoding="utf-8")
+            try:
+                check_roadmap_evidence(root)
+            except AssertionError as error:
+                require(str(error).startswith(expected), f"expected {expected!r}, got {error}")
+            else:
+                raise AssertionError(f"expected {expected!r}, but the roadmap was accepted")
 
 
 def adr_status(path: Path) -> str:
@@ -978,7 +1047,7 @@ def check_inventory_fixtures() -> None:
 
 
 def check_v1_qualification_review(root: Path) -> None:
-    """Rehearse the operator's decision after both synthetic receipts seal."""
+    """Check the runbook's section links and decision table."""
     runbook = root / "docs" / "release-evidence.md"
     section = markdown_section(runbook, "## 9. Qualify V1")
     roadmap_links = [
@@ -997,10 +1066,7 @@ def check_v1_qualification_review(root: Path) -> None:
             require(key not in decisions, f"ambiguous V1 qualification decision: {key}")
             decisions[key] = match[3]
     require(len(decisions) == 3, "V1 qualification review needs three decision rows")
-    all_sections = set(V1_ROADMAP_SECTIONS)
-    for completed, expected in ((all_sections - {"V1 Interactive Map"}, "Pending"),
-                                (all_sections, "Qualified")):
-        checklist = "All sections complete" if completed == all_sections else "Any section pending"
+    for checklist, expected in (("Any section pending", "Pending"), ("All sections complete", "Qualified")):
         require(
             decisions.get(("Sealed", checklist)) == expected,
             f"V1 qualification with sealed v3 receipts and {checklist.lower()} must be {expected}",
@@ -1009,6 +1075,69 @@ def check_v1_qualification_review(root: Path) -> None:
         decisions.get(("Pending", "Any state")) == "Pending",
         "V1 qualification must remain pending without both v3 receipts",
     )
+
+
+def check_v1_qualification_roadmap(root: Path) -> None:
+    """A checked V1 review needs the campaign, each V1 gate, and its own receipt."""
+    text = (root / "docs" / "roadmap.md").read_text(encoding="utf-8")
+    entries = checkbox_entries(text)
+    sections = v1_roadmap_sections(text, entries)
+    gates = {}
+    for label in ("v3 campaign acceptance", "V1 qualification review"):
+        matches = [entry for entry in entries if entry[2].startswith(f"{label}.")]
+        require(len(matches) == 1, f"roadmap: expected one {label} gate, found {len(matches)}")
+        gates[label] = matches[0]
+    number, checked, review = gates["V1 qualification review"]
+    if not checked:
+        return
+    where = f"roadmap line {number}: checked V1 qualification review"
+    require(gates["v3 campaign acceptance"][1], f"{where}: v3 campaign acceptance is pending")
+    for section, tasks in sections.items():
+        for gate_number, complete, _ in tasks:
+            require(complete, f"{where}: pending gate in {section} at line {gate_number}")
+    require(bool(receipt_targets(root, number, review)), f"{where} requires an evidence: receipt")
+
+
+def check_v1_qualification_fixtures() -> None:
+    """Exercise the roadmap marks and the qualification receipt independently."""
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        roadmap = root / "docs" / "roadmap.md"
+        roadmap.parent.mkdir()
+        (roadmap.parent / "fixture-acceptance.md").write_text("Fixture receipt\n", encoding="utf-8")
+
+        def write_review(*, campaign: bool = True, pending: tuple[str, ...] = (),
+                         checked: bool = True, receipt: str = "fixture-acceptance.md") -> None:
+            lines = ["### 14. Release", "", f"- [{'x' if campaign else ' '}] v3 campaign acceptance.",
+                     f"- [{'x' if checked else ' '}] V1 qualification review."]
+            if receipt:
+                lines[-1] += f" evidence: [receipt]({receipt})"
+            for section in V1_ROADMAP_SECTIONS:
+                lines.extend(("", f"#### {section}", "", f"- [x] Build {section}.", "",
+                              "~~~markdown", f"#### {section}", "~~~", "",
+                              f"- [{' ' if section in pending else 'x'}] Verify {section}."))
+            roadmap.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        write_review(campaign=False, pending=V1_ROADMAP_SECTIONS, checked=False, receipt="")
+        check_v1_qualification_roadmap(root)
+        write_review()
+        check_v1_qualification_roadmap(root)
+        for label, kwargs, expected in (
+            ("review only", {"campaign": False, "pending": V1_ROADMAP_SECTIONS, "receipt": ""},
+             "v3 campaign acceptance is pending"),
+            ("campaign pending", {"campaign": False}, "v3 campaign acceptance is pending"),
+            *((section, {"pending": (section,)}, f"pending gate in {section}")
+              for section in V1_ROADMAP_SECTIONS),
+            ("no receipt", {"receipt": ""}, "requires an evidence: receipt"),
+            ("missing target", {"receipt": "missing-acceptance.md"}, "is not an existing file"),
+        ):
+            write_review(**kwargs)
+            try:
+                check_v1_qualification_roadmap(root)
+            except AssertionError as error:
+                require(expected in str(error), f"{label}: unexpected qualification refusal: {error}")
+            else:
+                raise AssertionError(f"{label}: checked V1 qualification was accepted")
 
 
 def check_v3_release_runbook(root: Path) -> None:
@@ -1074,7 +1203,6 @@ def check_v3_release_runbook(root: Path) -> None:
                         f"runbook fixture field omission: {gate['id']}")
                 for field in classes["booleans"]:
                     require(gate["evidence"][field] is True, f"runbook fixture untyped boolean: {field}")
-        check_v1_qualification_review(root)
     with TemporaryDirectory() as td:
         # Exercise a real record refusal, then detect any continued shell work.
         broken = rehearsal[0].replace('"--status", "pass"', '"--status", "pending"', 1)
@@ -1093,7 +1221,13 @@ def check_v3_release_runbook(root: Path) -> None:
 
 def main() -> int:
     check_unique_entry_fixtures()
+    check_checkbox_fence_boundaries()
+    check_roadmap_evidence(ROOT)
+    check_roadmap_unique_entries(ROOT)
     check_v1_roadmap_evidence(ROOT)
+    check_v1_qualification_roadmap(ROOT)
+    check_v1_qualification_fixtures()
+    check_v1_qualification_review(ROOT)
     check_v3_release_runbook(ROOT)
     check_checkbox_paragraphs()
     check_v1_host_command_parsing()
@@ -1101,8 +1235,6 @@ def main() -> int:
     check_adr_status(ROOT)
     check_proposal_inventory(ROOT)
     check_inventory_fixtures()
-    check_roadmap_evidence(ROOT)
-    check_roadmap_unique_entries(ROOT)
 
     for path in MARKDOWN:
         text = path.read_text(encoding="utf-8")

@@ -314,9 +314,11 @@ No receipt by itself authorizes a tag, release or compatibility promotion.
 ## 9. Qualify V1
 
 Review the Nitro and Predator v3 receipts at the same frozen pair of commits.
+Check the roadmap's v3 campaign acceptance after both receipts pass review.
 Confirm that every gate in the following roadmap sections is complete with
 its required evidence.
 
+- [V1 installation and accessibility gates](roadmap.md#v1-installation-and-accessibility-gates)
 - [V1 repository consolidation](roadmap.md#v1-repository-consolidation)
 - [V1 Guardian identity and wallpapers](roadmap.md#v1-guardian-identity-and-wallpapers)
 - [V1 Interactive Map](roadmap.md#v1-interactive-map)
@@ -328,8 +330,12 @@ its required evidence.
 | Pending | Any state | Pending |
 
 Treat the campaigns as sealed for this review only once both matching
-receipts have been reviewed. Record qualification in the roadmap after all
-three sections are complete.
+receipts have been reviewed. The existing qualification requirements still
+apply. After all four sections are complete, record the review in a sanitized
+qualification receipt that identifies the frozen commits, both v3 campaign
+receipts and the evidence reviewed for the checklist. Add an `evidence:` link
+to that receipt when checking the V1 qualification review in the roadmap.
+Keep the receipt in `docs/` with `acceptance` in its filename.
 
 ## Synthetic fixture rehearsal
 

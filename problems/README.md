@@ -81,12 +81,13 @@ proof.
   the historical service campaign could not describe the selected v1; a
   separate version-bound campaign records each required observation.
 - [`v1-review-stopped-at-campaign-seal.md`](v1-review-stopped-at-campaign-seal.md):
-  sealed v3 campaigns could leave three V1 roadmap sections pending.
+  sealed v3 campaigns could leave V1 gates pending, and the qualification
+  checkbox could be ticked early.
 - [`v1-checklist-mixed-evidence.md`](v1-checklist-mixed-evidence.md):
   the V1 roadmap combined software tests and live observations in one box.
 - [`roadmap-duplicate-gates-hid-in-markdown.md`](roadmap-duplicate-gates-hid-in-markdown.md):
   evidence annotations and alternate list markers hid duplicate gates, and
-  fenced examples were counted as tasks.
+  a fence inside a list item could hide a later hardware claim.
 
 - [`product-wallpaper-material-and-resolution.md`](product-wallpaper-material-and-resolution.md):
   product relief lacked the preferred stone and sphere materials; native

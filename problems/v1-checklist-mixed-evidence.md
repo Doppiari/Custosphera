@@ -17,6 +17,11 @@ software verification and hardware acceptance separately. The hardware boxes
 name the observations on Nitro, followed by a Predator replay on frozen
 inputs. Both types of work are still pending.
 
+The [installation gates](../docs/roadmap.md#v1-installation-and-accessibility-gates)
+also distinguish software checks from recorded laptop observations. A claim
+that opens with “On Nitro” or “On Predator” requires the same evidence as one
+that names the machine later in the sentence.
+
 ## Test
 
 `tests/docs_contract.py` checks each software box independently in a

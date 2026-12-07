@@ -107,15 +107,15 @@ or work that is not on `main` does not raise it.
 - **Showcase:** the storyboard is written and the read-only demo script is
   software-verified; the lease shot waits for ADR 0019's prerequisites and
   implementation, and the recording and its privacy review are open.
-- **Guardian, Interactive Map and repository consolidation (14):** added
-  by the operator on 2026-12-05. None of the three is built on `main`, and
-  every box is open.
+- **Installation and accessibility, Guardian, Interactive Map and repository
+  consolidation (14):** added to the V1 checklist by the operator on
+  2026-12-05. Every added gate is open.
 - **Qualification gap:** the checked-in release order of milestone 14
   (`release/acceptance.v2.yml`) remains historical and cannot qualify v1.
   The separate `release/acceptance.v3.yml` describes the selected scope
   at the time of [ADR 0063](adr/0063-v1-acceptance-campaign.md) (proposed).
   Its CLI and fixtures prepare a pending campaign. V1 qualification also
-  requires the three checklist sections added to milestone 14 on 2026-12-05.
+  requires all four checklist sections added to milestone 14 on 2026-12-05.
 
 The 2026-11-02 capture-session repairs are software-verified: bounded Machine
 capability failures retain known causes, GTK recovery ranks share the CLI's
@@ -1077,11 +1077,14 @@ Measured with the complete security plane active.
         with the shell, managed Sway recovery and the sleep inhibitor held
         by a running VFIO guest
 - [ ] V1 qualification review. Review both v3 campaign receipts on the same
-      frozen inputs and complete every gate under [repository consolidation](#v1-repository-consolidation),
+      frozen inputs and complete every gate under
+      [installation and accessibility](#v1-installation-and-accessibility-gates),
+      [repository consolidation](#v1-repository-consolidation),
       [Guardian identity and wallpapers](#v1-guardian-identity-and-wallpapers)
-      and [Interactive Map](#v1-interactive-map). Each v3 receipt
-      covers the 19-gate campaign. Follow the
-      [release qualification review](release-evidence.md#9-qualify-v1).
+      and [Interactive Map](#v1-interactive-map). Each v3 receipt covers the
+      19-gate campaign. Follow the
+      [release qualification review](release-evidence.md#9-qualify-v1) and
+      link the qualification receipt when checking this review.
 - [ ] `arch-bootstrap` frozen at the same campaign; `arch-hypervisor-lab`
       receives only the sanitized evidence
 - [x] threat model document: what HyperLab protects against and what it does
@@ -1118,11 +1121,90 @@ Measured with the complete security plane active.
 - [ ] sanitized Nitro evidence sealed with the exact public `main` commits
       exercised on hardware; Predator replayed and published separately
 
-The operator decision of 2026-12-05 adds three parts to v1: repository
-consolidation, the Guardian identity and the Interactive Map. Every box
-below is open. They add gates; they close, replace or loosen none of the
-functional and physical gates above, and a box that overlaps an existing
-one names it instead of repeating it.
+The operator decision of 2026-12-05 adds installation and accessibility,
+repository consolidation, the Guardian identity and the Interactive Map to
+V1. The existing functional and physical gates continue to apply.
+
+#### V1 installation and accessibility gates
+
+The installer design retains Archiso for the bootable ISO. Both install
+paths share discovery, configuration validation and planning, including
+the signed standalone installer for supported Arch systems. The engine
+delegates authorized execution to the existing bootstrap and platform
+playbooks. Keep the advanced CLI and recovery paths available, and offer
+Fabrisphera as a separately distributed, optional onboarding component.
+
+- [ ] **Unified Installation Engine.** Version discovery observations and
+      plans, verify equivalent GUI and CLI behavior, require execution
+      authorization and emit structured events.
+- [ ] **Hardware Intelligence Engine.** Report observed facts, capability
+      outcomes, missing prerequisites, validation level and recommended profiles.
+- [ ] **Hardware Compatibility Matrix.** Record the reviewed hardware,
+      kernel, firmware and evidence from Nitro and Predator in the existing
+      evidence repository. The older 930M and community submissions are later,
+      opt-in expansion.
+- [ ] **Safe Automatic VFIO Planning.** Extend the existing profile and group
+      guards. Keep host display and management available, use standard
+      no-passthrough as the baseline and mark single-GPU as experimental.
+      Test planner outcomes in fixtures and observe the actual device and
+      reset paths in the laptop acceptance gates below.
+- [ ] **Graphical Installer.** In Italian and English, exercise a complete
+      supported flow, keyboard and screen-reader navigation and safe graphics
+      fallback in disposable UEFI.
+- [ ] **Secure Boot Installation Workflow.** Test firmware prerequisite
+      checks and explanations of Windows and BitLocker consequences. Qualify
+      the media and installed boot chain separately, with the laptop
+      observations below.
+- [ ] **Safe Storage Planning.** Require explicit dedicated-disk selection,
+      a partition and encryption preview, revalidation and human authorization.
+      In disposable UEFI, cover undersized EFI targets, modified plans and the
+      two-disk flow. Compare both disk hashes before and after the read-only
+      GPT preview.
+      Require separate evidence for existing-data preservation and dual boot.
+- [ ] **Installation Checkpoints and Recovery.** Test retry and resume for
+      idempotence and refuse to repeat destructive steps after an interrupted
+      or ambiguous operation.
+- [ ] **Diagnostic Export.** From the installer, host and recovery, inspect
+      redaction, require an explicit destination and keep export local.
+- [ ] **Recovery Center.** Verify safe graphics, minimal fallback, read-only
+      inspection and each supported repair independently.
+- [ ] **First-Run Experience.** Review health, security, preferences, network,
+      audio, updates, backup, initial Machine and optional Fabrisphera.
+- [ ] **Machine Factory Usability.** Verify suitable reviewed templates,
+      resource recommendations, explicit device and trust controls, progress
+      and repair.
+- [ ] **Graphical Maintenance and Updates.** Exercise preflight, complete
+      Arch upgrades, workload coordination, post-update checks and voluntary
+      reboot.
+- [ ] **Official ISO Distribution.** Require the ordered software and hardware
+      gates, signed release metadata, the complete redistribution record and
+      recovery tools before distribution.
+- [ ] **Standalone Installer Distribution.** Require a signed artifact for
+      supported Arch installations and a safe conversion and inspection boundary.
+- [ ] **Nitro Hardware Acceptance.** On Nitro, observe each supported install
+      path, repeat cold boots, power cycles and restart, validate the deployed
+      system and rehearse recovery. Record device and reset paths and validate
+      Secure Boot for the media and installed boot chain separately.
+- [ ] **Predator Hardware Acceptance.** On Predator, replay the applicable
+      Nitro install and recovery checks on the same frozen commits and media.
+      Prove the power quirk takes effect and record the two-disk handoff,
+      boot and post-install evidence.
+- [ ] **Nontechnical-User Acceptance.** Observe a Windows-only user finding
+      the download, creating and booting media, choosing language, keyboard
+      and profile, understanding storage, reaching the desktop, creating an
+      isolated Machine, finding updates and exporting diagnostics without
+      terminal instructions.
+- [ ] **Documentation and Video Readiness.** Verify the documentation against
+      the demonstrated path after it passes its gates. Keep official
+      promotional recording pending usability and privacy review.
+
+Run the discovery and refusal fixtures first, then disposable UEFI installation
+and recovery. Check both release artifacts on the supported reference scope,
+then run Nitro and Predator on frozen inputs, followed by nontechnical-user and
+media readiness. Use the existing [v3 manifest](../release/acceptance.v3.yml)
+and [evidence runbook](release-evidence.md). Record installer-specific evidence
+as those checks become executable. The existing qualification requirements
+continue to apply.
 
 #### V1 repository consolidation
 

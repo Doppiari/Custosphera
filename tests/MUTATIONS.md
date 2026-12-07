@@ -1686,26 +1686,39 @@ A gate is listed once. To compare tasks, the documentation contract drops
 recognized evidence annotations, collapses whitespace and folds case. It
 counts unordered and ordered task markers and skips fenced examples. The
 fixtures refuse repeated gate text and require evidence for each new V1
-hardware gate. The release rehearsal seals both synthetic 19-gate
-campaigns before exercising the qualification review with a pending
-roadmap section. Each break below was observed red after saving a copy of
-the file. The predicted check passed after restoring that file byte-for-byte.
+hardware gate. The release rehearsal seals both synthetic 19-gate campaigns.
+Separate fixtures check the runbook decision table and the roadmap's
+qualification checkbox. Each break below was observed red after saving a
+copy of the file. The predicted check passed after restoring that file
+byte-for-byte.
 
 | # | Break | Required red diagnostic |
 | --- | --- | --- |
 | D16 | Insert a second `- [ ] external visual state accepted on Nitro and Predator` just before `### 12. Security plane`. | `roadmap line 915: duplicate roadmap entry of line 823` (the original milestone 11 entry) |
-| D17 | Append the Interactive Map software verification entry again before `### Later`, joined on one line. | `roadmap line 1240: duplicate roadmap entry of line 1217` |
+| D17 | Append the Interactive Map software verification entry again before `### Later`, joined on one line. | `duplicate roadmap entry` pointing to the original Map software gate |
 | D18 | In `check_roadmap_unique_entries`, replace `key not in first` with `True`. | `duplicate entry fixture verbatim was accepted` |
 | D19 | In `entry_key`, drop `.casefold()`. | `duplicate entry fixture case was accepted` |
 | D20 | Repeat D16 with `[x]` and append `(operator-observed, unpublished)` to the copy. | Evidence validation accepts the form, then uniqueness points to the original at line 823. |
 | D21 | Repeat D16 with `[x]` and append `; evidence: [receipt](nitro-arch-dev-vfio-acceptance-2026-08-31.md)`. | Evidence validation accepts the form, then uniqueness points to the original at line 823. |
 | D22 | Repeat D16 with the `* [ ]` marker. | The duplicate points to the original at line 823. |
-| D23 | Place the D16 copy inside a tilde-fenced example, then remove its opening fence. | With the fence removed, the task is counted and the duplicate points to line 823. |
+| D23 | Place the D16 copy inside a tilde-fenced example, then remove both fence markers. | With the fence removed, the task is counted and the duplicate points to line 823. |
 | D24 | In turn, tick Migration, Guardian wallpapers, Host desktop and lock, and Interactive Map hardware acceptance without evidence. | Each tick fails with `checked hardware claim names neither an evidence: receipt nor 'operator-observed, unpublished'`. |
-| D25 | In the runbook decision table, replace the outcome for sealed campaigns with a section pending with `Qualified`. | After both fixture receipts seal, `V1 qualification with sealed v3 receipts and any section pending must be Pending`. |
+| D25 | In the runbook decision table, replace the outcome for sealed campaigns with a section pending with `Qualified`. | `V1 qualification with sealed v3 receipts and any section pending must be Pending` |
 | D26 | Remove the Interactive Map link from the runbook's qualification review. | `V1 qualification must reference each roadmap section once` |
-| D27 | In `checkbox_entries`, recognize opening fences only at depths up to three spaces. | Fenced evidence for the Migration fixture leaks into its claim, so the fixture fails with `Migration hardware acceptance: accepted a checked gate without evidence`. |
-| D28 | In `checkbox_entries`, stop treating uppercase `X` as checked. | The Migration fixture fails with `Migration hardware acceptance: accepted a checked gate without evidence`. |
+| D27 | In `roadmap_prose`, recognize opening fences only at depths up to three spaces. | A nested fenced copy is treated as a task and the duplicate check points to the original. |
+| D28 | In `checkbox_entries`, allow uppercase `X` again. | `expected 'roadmap line 1: unknown checkbox mark [X]', but the roadmap was accepted` |
+| D29 | In `roadmap_prose`, skip fenced lines even after the list item ends. | The nested fence fixture fails to report `roadmap line 3: checked hardware claim`. |
+| D30 | In `roadmap_prose`, remove the end-of-file check for an open fence. | `expected 'roadmap line 1: unclosed code fence', but the roadmap was accepted` |
+| D31 | Remove the installation and accessibility heading from the roadmap. | `expected one heading for V1 installation and accessibility gates, found 0` |
+| D32 | Remove the installation and accessibility link from runbook section 9. | `V1 qualification must reference each roadmap section once` |
+| D33 | Tick only the V1 qualification review checkbox in the roadmap. | `checked V1 qualification review: v3 campaign acceptance is pending` |
+| D34 | Remove the campaign-completion check from `check_v1_qualification_roadmap`. | The review-only fixture reports the unexpected refusal for a pending section instead of the pending campaign. |
+| D35 | Bypass the pending gate check for each V1 section in turn. | That section's fixture reports `checked V1 qualification was accepted`. |
+| D36 | Remove the requirement for a qualification receipt. | `no receipt: checked V1 qualification was accepted` |
+| D37 | Accept every receipt link without validating the target in `receipt_targets`. | `missing target: checked V1 qualification was accepted` |
+| D38 | Match only lowercase `on` in `HARDWARE_CLAIM`. | `Nitro Hardware Acceptance: accepted a checked gate without evidence` |
+| D39 | Include fenced headings in `v1_roadmap_sections`. | `expected one heading for V1 installation and accessibility gates, found 2` in the fixture. |
+| D40 | In turn, tick Nitro Hardware Acceptance and Predator Hardware Acceptance in the roadmap without evidence. | Each tick fails with `checked hardware claim names neither an evidence: receipt nor 'operator-observed, unpublished'`. |
 
 An earlier D17 attempt appended the unpublished annotation and stayed green.
 D20 repeats that case against the evidence-independent comparison and goes
