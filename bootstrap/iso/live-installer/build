@@ -4,13 +4,16 @@
 # GTK payload, the bootstrap, the graphical installer and a bundle of this
 # repository, then replace the root image inside the reviewed ISO.
 #
-#   build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR
+#   build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR FIRMWARE-DIR
 #
 # BASE.pseudo is the live root as a SquashFS pseudo file (unsquashfs -pf),
-# PACKAGES-DIR holds the 132 reviewed packages with detached signatures.
+# PACKAGES-DIR holds the 132 reviewed packages with detached signatures, and
+# FIRMWARE-DIR the Arch linux-firmware split packages with their signatures
+# (pacman's cache will do): the live root has no firmware of its own, so
+# without them most Wi-Fi cards never appear.
 set -euo pipefail
-(( $# == 4 )) || { echo "usage: build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR" >&2; exit 2; }
-base=$(realpath "$1") iso=$(realpath "$2") lab=$(realpath "$3/..") out=$4
+(( $# == 5 )) || { echo "usage: build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR FIRMWARE-DIR" >&2; exit 2; }
+base=$(realpath "$1") iso=$(realpath "$2") lab=$(realpath "$3/..") out=$4 firmware=$(realpath "$5")
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 [[ $(basename "$3") == packages ]] || { echo "PACKAGES-DIR must be named packages" >&2; exit 2; }
@@ -20,7 +23,7 @@ cp "$here/live-install.sh" "$here/live-install.service" "$out/"
 # The branch travels with HEAD, so the clone on the new system is on a branch.
 branch=$(git -C "$repo" symbolic-ref --quiet --short HEAD || echo main)
 git -C "$repo" bundle create "$out/custosphera.bundle" HEAD "refs/heads/$branch"
-python3 -I "$here/embed-payload.py" "$base" "$out" "$lab" "$repo"
+python3 -I "$here/embed-payload.py" "$base" "$out" "$lab" "$repo" "$firmware"
 mksquashfs "$out/empty" "$out/airootfs.sfs" -pf "$out/embedded.pseudo" -comp gzip -b 1M \
 	-no-xattrs -root-uid 0 -root-gid 0 -root-mode 755 -noappend -no-progress > "$out/rootfs-build.log"
 (cd "$out" && sha512sum airootfs.sfs > airootfs.sha512)

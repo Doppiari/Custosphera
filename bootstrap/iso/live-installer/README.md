@@ -9,7 +9,24 @@ starts only with Secure Boot off.
 - the 132 reviewed GTK packages and their detached signatures, which the live
   system installs with `SigLevel = Required` before anything runs;
 - the bootstrap, the installer and the planner tools;
-- a bundle of this repository at the commit that was built.
+- a bundle of this repository at the commit that was built;
+- device firmware from Arch's `linux-firmware` split packages, each checked
+  with `pacman-key --verify` before it is unpacked: Wi-Fi (`intel`,
+  `realtek`, `mediatek`, `atheros`, `broadcom`), AMD graphics (`amdgpu`)
+  and `whence`, whose `WHENCE` file states the vendors' terms. The reviewed
+  live root has no firmware at all, and without it most laptop Wi-Fi cards
+  never appear, so the installer would only ever see a cable.
+
+```
+build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR FIRMWARE-DIR
+```
+
+FIRMWARE-DIR holds exactly one version of each of those seven packages with
+its `.sig`; pacman's cache (`/var/cache/pacman/pkg`) of an up-to-date Arch
+machine has them. They add about 270 MB. The medium is for the team's own
+machines: carrying firmware here does not settle its redistribution terms
+for a published ISO (U2 in
+[third-party-licences.md](../../docs/third-party-licences.md)).
 
 It also renames the boot menu entry to Custosphera and starts the kernel
 quietly, so the screen goes from the menu to the installer. The entry lives
