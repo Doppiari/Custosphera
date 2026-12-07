@@ -63,7 +63,7 @@ done < <(find iso -maxdepth 1 -type f -print | sort)
 shellcheck -x tests/iso-profile.bats tests/iso-release.bats
 
 printf '%s\n' '== Installation planning contracts =='
-python3 -B -m unittest discover -s tests -p test_installation_plan.py
+python3 -B -m unittest discover -s tests -p "test_installation_*.py"
 
 printf '%s\n' '== Bats contracts =='
 bats tests/*.bats

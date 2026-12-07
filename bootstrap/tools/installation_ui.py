@@ -11,6 +11,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from installation_plan import PROFILES, diagnostics, discover, plan, review_bootstrap, validate_plan
+import installation_run as run
 
 STRINGS = {
     "English": {
@@ -56,6 +57,47 @@ STRINGS = {
         "SUPPORTED": "Prerequisite observed", "CONFIGURATION_REQUIRED": "Configuration required",
         "EXPERIMENTAL": "Requires physical qualification", "UNSUPPORTED": "Unsupported",
         "UNKNOWN": "Still to verify",
+        "live_warning": "Nothing is written until you confirm the installation.",
+        "install": "Install Custosphera…", "wipe": "Erase this disk…",
+        "online": "Internet: connected", "offline": "Internet: not connected. Plug in a cable or choose a Wi-Fi network.",
+        "checking_network": "Internet: checking…", "wifi": "Wi-Fi…", "wifi_title": "Wi-Fi networks",
+        "wifi_scan": "Search again", "wifi_connect": "Connect", "wifi_password": "Network password",
+        "wifi_none": "No Wi-Fi adapter found.", "wifi_failed": "The connection did not succeed.",
+        "wifi_connected": "connected", "back": "Back",
+        "install_title": "Install Custosphera on {disk}",
+        "erase_warning": "Every file on {disk} ({size}) will be erased. Other drives are not touched.",
+        "confirm_label": "To confirm, type the disk path: {disk}",
+        "passphrase_label": "Disk encryption passphrase (at least 8 characters)",
+        "passphrase_hint": "You type it at every start. If it is lost, the data cannot be recovered.",
+        "repeat": "Repeat", "user_label": "User name",
+        "password_label": "User password (also for sudo)", "same_root": "Use the same password for root",
+        "root_label": "Root password",
+        "keyboard_hint": "Italian keyboard layout, also for the passphrase at start-up.",
+        "start": "Erase the disk and install",
+        "confirm_mismatch": "The typed path does not match the disk.",
+        "passphrase_short": "The passphrase needs at least 8 characters.",
+        "passphrase_mismatch": "The two passphrases differ.",
+        "user_invalid": "Use a lowercase user name other than root (letters, digits, - and _).",
+        "password_empty": "Choose a password.", "password_mismatch": "The two passwords differ.",
+        "secret_newline": "Passwords cannot contain line breaks.",
+        "needs_network": "Connect to the Internet first: the packages are downloaded during the installation.",
+        "progress_title": "Installing Custosphera",
+        "progress_note": "Keep the computer on and the USB stick in. Downloading the packages takes a few minutes.",
+        "done_title": "Custosphera is installed",
+        "done_body": "At the next start type the disk passphrase, then log in as {user}. PRIMI-PASSI.md in the home folder lists the commands that install the platform.",
+        "remove_stick": "Remove the USB stick when the screen goes dark.",
+        "reboot": "Restart", "failed_title": "The installation stopped",
+        "failed_body": "Step: {stage}. The full log is in /run/custosphera-install/install.log.",
+        "failed_written": "The disk was already partly written: erase it before trying again.",
+        "repository_failed": "The platform repository could not be copied; clone it after the first start.",
+        "repository_missing": "This medium carries no platform repository; clone it after the first start.",
+        "home_missing": "The user folder was not found, so the first-steps guide was not written.",
+        "release_failed": "The new system could not be unmounted cleanly. Restarting is still safe.",
+        "wipe_title": "Erase {disk}",
+        "wipe_body": "This removes every partition and filesystem signature on {disk} ({size}), including any operating system on it.",
+        "wipe_start": "Erase the disk", "boot_medium": "This is the disk the installer started from.",
+        "in_use": "Disk or a volume on it is in use.", "wipe_failed": "The disk could not be erased.",
+        "finishing": "Copying the platform repository…",
     },
     "Italiano": {
         "reuse": "Il disco è partizionato, contiene dati o risulta in uso. Scegli un disco dedicato libero.",
@@ -100,8 +142,81 @@ STRINGS = {
         "SUPPORTED": "Prerequisito rilevato", "CONFIGURATION_REQUIRED": "Configurazione richiesta",
         "EXPERIMENTAL": "Richiede collaudo fisico", "UNSUPPORTED": "Non supportato",
         "UNKNOWN": "Da verificare",
+        "live_warning": "Nessun disco viene scritto finché non confermi l’installazione.",
+        "install": "Installa Custosphera…", "wipe": "Svuota questo disco…",
+        "online": "Internet: connesso", "offline": "Internet: non connesso. Collega il cavo o scegli una rete Wi‑Fi.",
+        "checking_network": "Internet: controllo…", "wifi": "Wi‑Fi…", "wifi_title": "Reti Wi‑Fi",
+        "wifi_scan": "Cerca di nuovo", "wifi_connect": "Connetti", "wifi_password": "Password della rete",
+        "wifi_none": "Nessuna scheda Wi‑Fi trovata.", "wifi_failed": "Connessione non riuscita.",
+        "wifi_connected": "connessa", "back": "Indietro",
+        "install_title": "Installa Custosphera su {disk}",
+        "erase_warning": "Tutti i dati su {disk} ({size}) verranno cancellati. Le altre unità non vengono toccate.",
+        "confirm_label": "Per confermare, scrivi il percorso del disco: {disk}",
+        "passphrase_label": "Passphrase di cifratura del disco (almeno 8 caratteri)",
+        "passphrase_hint": "Te la chiederà a ogni avvio. Se la perdi, i dati non si recuperano.",
+        "repeat": "Ripeti", "user_label": "Nome utente",
+        "password_label": "Password dell’utente (vale anche per sudo)", "same_root": "Usa la stessa password per root",
+        "root_label": "Password di root",
+        "keyboard_hint": "Tastiera italiana: anche la passphrase all’avvio usa il layout italiano.",
+        "start": "Cancella il disco e installa",
+        "confirm_mismatch": "Il percorso scritto non corrisponde al disco.",
+        "passphrase_short": "La passphrase deve avere almeno 8 caratteri.",
+        "passphrase_mismatch": "Le due passphrase sono diverse.",
+        "user_invalid": "Usa un nome utente minuscolo diverso da root (lettere, cifre, - e _).",
+        "password_empty": "Scegli una password.", "password_mismatch": "Le due password sono diverse.",
+        "secret_newline": "Le password non possono contenere a capo.",
+        "needs_network": "Prima collegati a Internet: i pacchetti si scaricano durante l’installazione.",
+        "progress_title": "Installazione di Custosphera",
+        "progress_note": "Non spegnere il computer e non togliere la chiavetta. Lo scaricamento dei pacchetti richiede qualche minuto.",
+        "done_title": "Custosphera è installato",
+        "done_body": "Al prossimo avvio scrivi la passphrase del disco, poi accedi come {user}. Nella cartella personale trovi PRIMI-PASSI.md con i comandi che installano la piattaforma.",
+        "remove_stick": "Togli la chiavetta quando lo schermo si spegne.",
+        "reboot": "Riavvia", "failed_title": "L’installazione si è fermata",
+        "failed_body": "Fase: {stage}. Il registro completo è in /run/custosphera-install/install.log.",
+        "failed_written": "Il disco è già stato scritto in parte: svuotalo prima di riprovare.",
+        "repository_failed": "Non sono riuscito a copiare il repository della piattaforma: clonalo dopo il primo avvio.",
+        "repository_missing": "Questo supporto non contiene il repository della piattaforma: clonalo dopo il primo avvio.",
+        "home_missing": "Non trovo la cartella dell’utente, quindi la guida dei primi passi non è stata scritta.",
+        "release_failed": "Non sono riuscito a smontare il nuovo sistema in modo pulito. Puoi comunque riavviare.",
+        "wipe_title": "Svuota {disk}",
+        "wipe_body": "Rimuove tutte le partizioni e le firme dei filesystem su {disk} ({size}), compreso un eventuale sistema operativo.",
+        "wipe_start": "Svuota il disco", "boot_medium": "È il disco da cui è partito l’installatore.",
+        "in_use": "Il disco o uno dei suoi volumi è in uso.", "wipe_failed": "Non sono riuscito a svuotare il disco.",
+        "finishing": "Copia del repository della piattaforma…",
     },
 }
+
+STAGE_LABELS = {
+    "English": {
+        "check-privileges": "Checking privileges", "check-firmware": "Checking UEFI firmware",
+        "check-network": "Checking the Internet connection", "check-storage": "Checking storage",
+        "select-target": "Reviewing the disk", "authorize-target": "Confirming the disk",
+        "confirm-encryption-secret": "Reading the passphrase", "confirm-account-secret": "Reading the passwords",
+        "recheck-target": "Checking the disk again", "partition-target": "Partitioning",
+        "encrypt-target": "Encrypting (LUKS2)", "create-filesystems": "Creating filesystems",
+        "create-subvolumes": "Creating Btrfs subvolumes", "mount-filesystems": "Mounting",
+        "install-packages": "Downloading and installing packages", "write-mount-config": "Writing fstab",
+        "configure-system": "Configuring the system", "install-bootloader": "Installing the boot loader",
+        "configure-zram": "Configuring zram", "sign-boot-files": "Signing boot files",
+        "detect-vm-storage": "Checking VM storage", "finalize-vm-storage-key": "Preparing VM storage",
+        "verify-vm-storage": "Verifying VM storage", "publish-storage-contract": "Writing the platform hand-off",
+    },
+    "Italiano": {
+        "check-privileges": "Controllo dei privilegi", "check-firmware": "Controllo del firmware UEFI",
+        "check-network": "Controllo della connessione", "check-storage": "Controllo dei dischi",
+        "select-target": "Verifica del disco", "authorize-target": "Conferma del disco",
+        "confirm-encryption-secret": "Lettura della passphrase", "confirm-account-secret": "Lettura delle password",
+        "recheck-target": "Nuovo controllo del disco", "partition-target": "Partizionamento",
+        "encrypt-target": "Cifratura (LUKS2)", "create-filesystems": "Creazione dei filesystem",
+        "create-subvolumes": "Creazione dei sottovolumi Btrfs", "mount-filesystems": "Montaggio",
+        "install-packages": "Scaricamento e installazione dei pacchetti", "write-mount-config": "Scrittura di fstab",
+        "configure-system": "Configurazione del sistema", "install-bootloader": "Installazione del boot loader",
+        "configure-zram": "Configurazione di zram", "sign-boot-files": "Firma dei file di avvio",
+        "detect-vm-storage": "Controllo dello spazio per le VM", "finalize-vm-storage-key": "Preparazione dello spazio per le VM",
+        "verify-vm-storage": "Verifica dello spazio per le VM", "publish-storage-contract": "Passaggio alla piattaforma",
+    },
+}
+WIPEABLE = {"contains_layout", "encrypted_observed"}
 
 
 class PlannerWindow(Gtk.ApplicationWindow):
@@ -114,8 +229,12 @@ class PlannerWindow(Gtk.ApplicationWindow):
         self.translating = False
         self.feedback_key = None
 
+        self.live = run.live_session()
+        self.online = None
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.set_child(self.stack)
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.set_child(layout)
+        self.stack.add_named(layout, "planner")
         viewport = Gtk.ScrolledWindow(
             vexpand=True,
             hscrollbar_policy=Gtk.PolicyType.NEVER,
@@ -213,6 +332,29 @@ class PlannerWindow(Gtk.ApplicationWindow):
         self.bootstrap_check = Gtk.Button()
         self.bootstrap_check.connect("clicked", self.check_bootstrap)
         buttons.append(self.bootstrap_check)
+        self.wipe_button = Gtk.Button(visible=False)
+        self.wipe_button.add_css_class("planner-secondary")
+        self.wipe_button.connect("clicked", self.open_wipe)
+        self.install_button = Gtk.Button(visible=False)
+        self.install_button.add_css_class("planner-primary")
+        self.install_button.connect("clicked", self.open_install)
+        self.network_row = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, visible=self.live)
+        self.network_label = Gtk.Label()
+        self.network_label.add_css_class("planner-hint")
+        self.wifi_button = Gtk.Button()
+        self.wifi_button.add_css_class("planner-secondary")
+        self.wifi_button.connect("clicked", self.open_wifi)
+        self.network_row.append(self.network_label)
+        self.network_row.append(self.wifi_button)
+        if self.live:
+            # On the live medium the plan is executed, not exported: there is
+            # no other disk to save it to.
+            self.save_plan.set_visible(False)
+            self.save_diagnostics.set_visible(False)
+            buttons.append(self.wipe_button)
+            buttons.append(self.install_button)
+            footer.prepend(self.network_row)
+            self.check_online()
 
         self.language.connect("notify::selected", self.translate)
         self.translate()
@@ -254,8 +396,13 @@ class PlannerWindow(Gtk.ApplicationWindow):
             row.append(label)
             self.results.append(row)
         storage = model["capabilities"]["storage"]
-        self.bootstrap_check.set_visible(model["source"] == "iso")
+        self.bootstrap_check.set_visible(model["source"] == "iso" and not self.live)
         self.bootstrap_check.set_sensitive(storage["evidence"] is not None)
+        findings = set(storage["findings"])
+        self.wipe_button.set_visible(self.live and storage["evidence"] is not None
+                                     and bool(findings) and findings <= WIPEABLE)
+        self.install_button.set_visible(self.live and model["source"] == "iso")
+        self.install_button.set_sensitive(storage["evidence"] is not None and not findings)
         self.update_disk_review(storage)
         if model["source"] == "existing-arch":
             hint = "conversion"
@@ -395,7 +542,11 @@ class PlannerWindow(Gtk.ApplicationWindow):
         self.title.set_text(text["title"])
         self.intro.set_text(text["introduction"])
         self.report_title.set_text(text["checks"])
-        self.warning.set_text(text["warning"])
+        self.warning.set_text(text["live_warning" if self.live else "warning"])
+        self.install_button.set_label(text["install"])
+        self.wipe_button.set_label(text["wipe"])
+        self.wifi_button.set_label(text["wifi"])
+        self.show_online()
         self.save_plan.set_label(text["export"])
         self.save_diagnostics.set_label(text["diagnostics"])
         self.bootstrap_check.set_label(text["check_bootstrap"])
@@ -467,6 +618,400 @@ class PlannerWindow(Gtk.ApplicationWindow):
         message = ("Impossibile creare un nuovo file" if self.language.get_selected() == 1
                    else "Could not create a new file")
         Gtk.AlertDialog(message=message).show(self)
+
+    # ---- live medium: network, wipe and installation ----------------------
+
+    def check_online(self):
+        self.online = None
+        self.show_online()
+
+        def probe():
+            result = run.online()
+            GLib.idle_add(self.online_known, result)
+
+        Thread(target=probe, daemon=True).start()
+
+    def online_known(self, result):
+        self.online = result
+        self.show_online()
+        if getattr(self, "revalidate", None):
+            self.revalidate()
+        return GLib.SOURCE_REMOVE
+
+    def show_online(self):
+        if not hasattr(self, "network_label"):
+            return
+        key = {None: "checking_network", True: "online", False: "offline"}[self.online]
+        self.network_label.set_text(self.text[key])
+
+    def page(self, name, child):
+        old = self.stack.get_child_by_name(name)
+        if old is not None:
+            self.stack.remove(old)
+        self.stack.add_named(child, name)
+        self.stack.set_visible_child_name(name)
+
+    def back_to_planner(self, *_):
+        self.revalidate = None
+        self.stack.set_visible_child_name("planner")
+        self.refresh_storage(None)
+        self.check_online()
+
+    def card(self, title):
+        outer = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                   propagate_natural_width=True, max_content_width=760)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER)
+        box.add_css_class("planner-actions")
+        box.set_size_request(680, -1)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(box, f"set_margin_{side}")(26)
+        outer.set_child(box)
+        heading = Gtk.Label(label=title, xalign=0, wrap=True, max_width_chars=50)
+        heading.add_css_class("planner-title")
+        box.append(heading)
+        return outer, box
+
+    def labelled(self, box, label, widget):
+        caption = Gtk.Label(label=label, xalign=0, wrap=True, max_width_chars=70)
+        caption.add_css_class("planner-field")
+        box.append(caption)
+        box.append(widget)
+        return widget
+
+    def open_wifi(self, _button):
+        text = self.text
+        outer, box = self.card(text["wifi_title"])
+        status = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        status.add_css_class("planner-warning")
+        listing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        listing.add_css_class("planner-card")
+        password = Gtk.PasswordEntry(show_peek_icon=True)
+        actions = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+        scan = Gtk.Button(label=text["wifi_scan"])
+        back = Gtk.Button(label=text["back"])
+        actions.append(back)
+        actions.append(scan)
+        box.append(listing)
+        self.labelled(box, text["wifi_password"], password)
+        box.append(status)
+        box.append(actions)
+        back.connect("clicked", self.back_to_planner)
+
+        try:
+            wifi = run.Wifi()
+        except Exception:
+            wifi = None
+
+        def connect(_button, network):
+            status.set_text("")
+            secret = password.get_text()
+
+            def work():
+                try:
+                    wifi.connect(network, secret)
+                    ok = True
+                except Exception:
+                    ok = False
+                GLib.idle_add(finished, ok)
+
+            def finished(ok):
+                status.set_text("" if ok else text["wifi_failed"])
+                fill()
+                self.check_online()
+                return GLib.SOURCE_REMOVE
+
+            Thread(target=work, daemon=True).start()
+
+        def fill(*_):
+            while child := listing.get_first_child():
+                listing.remove(child)
+            networks = []
+            if wifi is not None:
+                try:
+                    if wifi.station() is None:
+                        raise OSError
+                    networks = wifi.networks()
+                except Exception:
+                    status.set_text(text["wifi_none"])
+                    return GLib.SOURCE_REMOVE
+            else:
+                status.set_text(text["wifi_none"])
+                return GLib.SOURCE_REMOVE
+            for network in networks[:14]:
+                row = Gtk.Box(spacing=12)
+                row.add_css_class("planner-result")
+                name = network["name"] + (f' · {text["wifi_connected"]}' if network["connected"] else "")
+                row.append(Gtk.Label(label=name, hexpand=True, xalign=0, wrap=True))
+                join = Gtk.Button(label=text["wifi_connect"])
+                join.connect("clicked", connect, network)
+                row.append(join)
+                listing.append(row)
+            return GLib.SOURCE_REMOVE
+
+        def rescan(*_):
+            if wifi is not None:
+                Thread(target=lambda: (wifi.scan(), GLib.timeout_add(3500, fill)), daemon=True).start()
+            fill()
+
+        scan.connect("clicked", rescan)
+        self.page("wifi", outer)
+        rescan()
+
+    def selected_disk(self):
+        storage = self.current()["capabilities"]["storage"]
+        return storage["evidence"]
+
+    def open_wipe(self, _button):
+        disk = self.selected_disk()
+        if disk is None:
+            return
+        text = self.text
+        size = self.disk_size(disk["size_bytes"])
+        outer, box = self.card(text["wipe_title"].format(disk=disk["path"]))
+        body = Gtk.Label(label=text["wipe_body"].format(disk=disk["path"], size=size),
+                         xalign=0, wrap=True, max_width_chars=70)
+        body.add_css_class("planner-warning")
+        box.append(body)
+        confirm = self.labelled(box, text["confirm_label"].format(disk=disk["path"]), Gtk.Entry())
+        status = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        status.add_css_class("planner-warning")
+        box.append(status)
+        actions = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+        back = Gtk.Button(label=text["back"])
+        start = Gtk.Button(label=text["wipe_start"], sensitive=False)
+        start.add_css_class("destructive-action")
+        actions.append(back)
+        actions.append(start)
+        box.append(actions)
+        back.connect("clicked", self.back_to_planner)
+        confirm.connect("changed", lambda entry: start.set_sensitive(entry.get_text() == disk["path"]))
+
+        def wipe(_button):
+            start.set_sensitive(False)
+            back.set_sensitive(False)
+            typed = confirm.get_text()
+
+            def work():
+                try:
+                    run.wipe_disk(disk["path"], typed)
+                    problem = None
+                except ValueError as error:
+                    problem = str(error) if str(error) in text else "wipe_failed"
+                except Exception:
+                    problem = "wipe_failed"
+                GLib.idle_add(done, problem)
+
+            def done(problem):
+                back.set_sensitive(True)
+                if problem:
+                    status.set_text(text[problem])
+                    start.set_sensitive(True)
+                else:
+                    self.back_to_planner()
+                return GLib.SOURCE_REMOVE
+
+            Thread(target=work, daemon=True).start()
+
+        start.connect("clicked", wipe)
+        self.page("wipe", outer)
+
+    def open_install(self, _button):
+        preview = self.current()
+
+        def checked(observed):
+            self.replace_observation(observed)
+            try:
+                verified = validate_plan(preview, observed)
+                review_bootstrap(verified, observed)
+            except ValueError:
+                self.set_feedback("bootstrap_refused")
+                return
+            self.install_form(verified, verified["capabilities"]["storage"]["evidence"])
+
+        self.rescan(checked)
+
+    def install_form(self, verified, disk):
+        text = self.text
+        size = self.disk_size(disk["size_bytes"])
+        outer, box = self.card(text["install_title"].format(disk=disk["path"]))
+        warning = Gtk.Label(label=text["erase_warning"].format(disk=disk["path"], size=size),
+                            xalign=0, wrap=True, max_width_chars=70)
+        warning.add_css_class("planner-warning")
+        box.append(warning)
+        form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        form.add_css_class("planner-card")
+        box.append(form)
+        confirm = self.labelled(form, text["confirm_label"].format(disk=disk["path"]), Gtk.Entry())
+        passphrase = self.labelled(form, text["passphrase_label"], Gtk.PasswordEntry(show_peek_icon=True))
+        passphrase_again = self.labelled(form, text["repeat"], Gtk.PasswordEntry(show_peek_icon=True))
+        hint = Gtk.Label(label=text["passphrase_hint"] + " " + text["keyboard_hint"],
+                         xalign=0, wrap=True, max_width_chars=70)
+        hint.add_css_class("planner-hint")
+        form.append(hint)
+        user = self.labelled(form, text["user_label"], Gtk.Entry(text="sid"))
+        password = self.labelled(form, text["password_label"], Gtk.PasswordEntry(show_peek_icon=True))
+        password_again = self.labelled(form, text["repeat"], Gtk.PasswordEntry(show_peek_icon=True))
+        same_root = Gtk.CheckButton(label=text["same_root"], active=True)
+        form.append(same_root)
+        root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
+        root = self.labelled(root_box, text["root_label"], Gtk.PasswordEntry(show_peek_icon=True))
+        root_again = self.labelled(root_box, text["repeat"], Gtk.PasswordEntry(show_peek_icon=True))
+        form.append(root_box)
+        same_root.connect("toggled", lambda button: root_box.set_visible(not button.get_active()))
+        problem = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        problem.add_css_class("planner-warning")
+        box.append(problem)
+        actions = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+        back = Gtk.Button(label=text["back"])
+        start = Gtk.Button(label=text["start"], sensitive=False)
+        start.add_css_class("destructive-action")
+        actions.append(back)
+        actions.append(start)
+        box.append(actions)
+        back.connect("clicked", self.back_to_planner)
+
+        def answers():
+            secret = password.get_text()
+            root_secret = secret if same_root.get_active() else root.get_text()
+            root_repeat = password_again.get_text() if same_root.get_active() else root_again.get_text()
+            return (disk["path"], confirm.get_text(), passphrase.get_text(), passphrase_again.get_text(),
+                    user.get_text().strip(), secret, password_again.get_text(), root_secret, root_repeat)
+
+        def validate(*_):
+            key = run.answer_problem(*answers())
+            if key is None and self.online is not True:
+                key = "needs_network"
+            typed = any(entry.get_text() for entry in (passphrase, password))
+            problem.set_text(text[key] if key and typed else "")
+            start.set_sensitive(key is None)
+
+        for entry in (confirm, passphrase, passphrase_again, user, password, password_again, root, root_again):
+            entry.connect("changed", validate)
+        same_root.connect("toggled", validate)
+
+        def begin(_button):
+            self.revalidate = None
+            values = answers()
+            if run.answer_problem(*values) is not None:
+                return
+            self.install_progress(verified, disk, values[4], values[2], values[7], values[5])
+
+        start.connect("clicked", begin)
+        self.revalidate = validate
+        self.page("install", outer)
+        self.check_online()
+
+    def install_progress(self, verified, disk, user, passphrase, root_password, password):
+        text = self.text
+        labels = STAGE_LABELS[self.language.get_selected_item().get_string()]
+        outer, box = self.card(text["progress_title"])
+        note = Gtk.Label(label=text["progress_note"], xalign=0, wrap=True, max_width_chars=70)
+        note.add_css_class("planner-description")
+        box.append(note)
+        bar = Gtk.ProgressBar()
+        box.append(bar)
+        stage = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        stage.add_css_class("planner-section-title")
+        box.append(stage)
+        log = Gtk.Label(xalign=0, wrap=True, max_width_chars=90, selectable=False)
+        log.add_css_class("planner-hint")
+        box.append(log)
+        self.page("progress", outer)
+        state = {"completed": set(), "current": None, "failed": None, "lines": []}
+
+        def on_event(event):
+            GLib.idle_add(apply_event, event)
+
+        def apply_event(event):
+            name = event["stage"]
+            if event["state"] == "started":
+                state["current"] = name
+            elif event["state"] == "completed":
+                state["completed"].add(name)
+            else:
+                state["failed"] = name
+            fraction = run.progress(state["completed"])
+            bar.set_fraction(fraction)
+            if state["current"]:
+                stage.set_text(f'{labels.get(state["current"], state["current"])} · {round(fraction * 100)} %')
+            return GLib.SOURCE_REMOVE
+
+        def on_line(line):
+            GLib.idle_add(apply_line, line)
+
+        def apply_line(line):
+            if line.strip():
+                state["lines"] = (state["lines"] + [line[:140]])[-6:]
+                log.set_text("\n".join(state["lines"]))
+            return GLib.SOURCE_REMOVE
+
+        def on_exit(code):
+            GLib.idle_add(finished, code)
+
+        def finished(code):
+            if code == 0:
+                stage.set_text(text["finishing"])
+                bar.pulse()
+
+                def finalize():
+                    try:
+                        warnings = run.finalize_target(user, log_path=installer.log_path)
+                    except Exception:
+                        warnings = ["repository_failed"]
+                    if not run.release_target():
+                        warnings.append("release_failed")
+                    GLib.idle_add(self.install_done, user, warnings)
+
+                Thread(target=finalize, daemon=True).start()
+            else:
+                self.install_failed(disk, state, labels)
+            return GLib.SOURCE_REMOVE
+
+        installer = run.InstallRun(verified, disk["path"], user, passphrase, root_password, password,
+                                   on_event, on_line, on_exit)
+        installer.start()
+
+    def install_done(self, user, warnings):
+        text = self.text
+        outer, box = self.card(text["done_title"])
+        body = Gtk.Label(label=text["done_body"].format(user=user), xalign=0, wrap=True, max_width_chars=70)
+        body.add_css_class("planner-description")
+        box.append(body)
+        for key in warnings:
+            label = Gtk.Label(label=text[key], xalign=0, wrap=True, max_width_chars=70)
+            label.add_css_class("planner-warning")
+            box.append(label)
+        stick = Gtk.Label(label=text["remove_stick"], xalign=0, wrap=True, max_width_chars=70)
+        stick.add_css_class("planner-hint")
+        box.append(stick)
+        reboot = Gtk.Button(label=text["reboot"], halign=Gtk.Align.CENTER)
+        reboot.add_css_class("planner-primary")
+        reboot.connect("clicked", lambda _b: run.subprocess.run(["systemctl", "reboot"], check=False))
+        box.append(reboot)
+        self.page("done", outer)
+        return GLib.SOURCE_REMOVE
+
+    def install_failed(self, disk, state, labels):
+        text = self.text
+        outer, box = self.card(text["failed_title"])
+        failed = state["failed"] or state["current"] or "?"
+        body = Gtk.Label(label=text["failed_body"].format(stage=labels.get(failed, failed)),
+                         xalign=0, wrap=True, max_width_chars=70)
+        body.add_css_class("planner-description")
+        box.append(body)
+        written = "partition-target" in state["completed"] or failed == "partition-target"
+        if written:
+            note = Gtk.Label(label=text["failed_written"], xalign=0, wrap=True, max_width_chars=70)
+            note.add_css_class("planner-warning")
+            box.append(note)
+        log = Gtk.Label(label="\n".join(state["lines"]), xalign=0, wrap=True, max_width_chars=90)
+        log.add_css_class("planner-hint")
+        box.append(log)
+        back = Gtk.Button(label=text["back"], halign=Gtk.Align.CENTER)
+        back.add_css_class("planner-primary")
+        back.connect("clicked", self.back_to_planner)
+        box.append(back)
+        self.page("failed", outer)
 
 
 def launch(observed):
