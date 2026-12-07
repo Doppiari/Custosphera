@@ -265,7 +265,7 @@ source_sandbox() {
 		&& setup_secureboot && encrypt_vm_disk '/no/such/disk'
 	}"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"passphrase acquired and confirmed (10 chars), not used"* ]]
+	[[ "$output" == *"passphrase acquired and confirmed, not used"* ]]
 	[[ "$output" != *"pw12345678"* ]]
 	#observe the target first, so the negative check below cannot pass empty
 	grep -q '^sgdisk --pretend --zap-all ' "$STUB_LOG"
@@ -435,10 +435,53 @@ PY
 		[[ $1 == /dev/reviewed ]] || return 1
 		: > "$marker"
 	}
-	run main --reviewed-plan preview.json
+	run main --reviewed-plan preview.json <<< $'test only\ntest only'
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"authorized disk attachment changed"* ]]
 	[[ "$output" != *"unexpected partition operation"* ]]
+}
+
+@test "reviewed installation obtains matching encryption credentials before partitioning" {
+	source_real
+	check_root() { :; }
+	check_uefi() { :; }
+	check_network() { :; }
+	refuse_busy_target() { :; }
+	reviewed_target() { printf '/dev/reviewed:18\n'; }
+	lsblk() { :; }
+	findmnt() { return 1; }
+	partition_disk() { echo "partition stage reached"; return 42; }
+
+	run main --reviewed-plan preview.json <<< $'/dev/reviewed\nfirst value\nother value'
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"Passphrases do not match"* ]]
+	[[ "$output" != *"partition stage reached"* ]]
+
+	run main --reviewed-plan preview.json <<< $'/dev/reviewed\nfirst value\nfirst value'
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"partition stage reached"* ]]
+	[[ "$output" != *"first value"* ]]
+}
+
+@test "single-disk reviewed execution never asks for a second disk" {
+	source_real
+	reviewed_target() { printf '/dev/reviewed:18\n'; }
+	read_passphrase() { printf 'fixture credential'; }
+	install_stage() {
+		if [[ $1 == select-target || $1 == recheck-target || $1 == confirm-encryption-secret ]]; then
+			shift
+			"$@"
+		fi
+	}
+	check_disk() { echo "unplanned disk prompt" >&2; }
+
+	run main --reviewed-plan preview.json --single-disk
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"unplanned disk prompt"* ]]
+	[[ "$output" != *"fixture credential"* ]]
+
+	run main --single-disk
+	[ "$status" -eq 2 ]
 }
 
 @test "another disk's partition label cannot reach the filesystem wipe" {

@@ -127,12 +127,14 @@ Three separate things, of which the installer does only the first:
    system and signs `/boot/EFI/systemd/systemd-bootx64.efi`,
    `/boot/EFI/BOOT/BOOTX64.EFI` and `/boot/vmlinuz-linux-hardened`. The
    dry-run branch is tested (`tests/unit.bats`: "setup_secureboot dry-run
-   signs nothing and defers enrollment to the user"); the real signing path
-   is source only. What re-signs these files after a later package update
+   signs nothing and defers enrollment to the user"). The real signing
+   path ran in the disposable UEFI installation. What re-signs these files after a later package update
    is `sbctl`'s business, not tested here.
-2. **Enrollment.** The keys do nothing until the operator puts the firmware
-   in Setup Mode, runs `sbctl enroll-keys` and enables Secure Boot. The
-   installer only prints this step. Until it is done, the signatures
+2. **Enrollment.** The installation creates and uses keys to sign boot files.
+   Enrollment is a separate firmware procedure. Preserve existing
+   manufacturer and operating-system certificates and check Windows
+   BitLocker recovery prerequisites before firmware changes.
+   Until enrollment and enforcement are validated, the signatures
    protect nothing: with Secure Boot off, the firmware checks none. Whether
    a given firmware accepts the keys and enforces them is not proved by
    this repository.

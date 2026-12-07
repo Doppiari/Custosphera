@@ -29,6 +29,11 @@ out=$(printf 'hunter2hunter2\nhunter2hunter2\n' | read_passphrase 2>/dev/null) \
 [[ $(printf '%s' "$out" | wc -c) -eq 14 ]] || fail "stdout length wrong (trailing newline leaked?)"
 pass "matching pair: exact secret on stdout, no trailing newline"
 
+out=$(printf '%s\n' ' leading and trailing ' ' leading and trailing ' | read_passphrase 2>/dev/null) \
+	|| fail "read_passphrase rejected matching whitespace"
+[[ $out == ' leading and trailing ' ]] || fail "passphrase whitespace changed"
+pass "literal leading and trailing spaces preserved"
+
 # mismatch must fail
 if printf 'aaaa\nbbbb\n' | read_passphrase >/dev/null 2>&1; then
 	fail "read_passphrase accepted a mismatched pair"

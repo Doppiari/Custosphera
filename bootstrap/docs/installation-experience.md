@@ -69,8 +69,12 @@ The bootstrap and installer can report progress to a supervising application
 through a separate file descriptor. Set `CUSTOSPHERA_INSTALL_EVENTS=1` and
 give the process writable descriptor 3. Each JSON line records a stage,
 `started`, `completed` or `failed`, and its exit code. The channel omits
-arguments and credential input. The existing terminal confirmation and
-default dry run still govern execution. A successful `sign-boot-files` stage
+arguments and credential input. With `--reviewed-plan`, the terminal checks
+the exact disk confirmation and matching LUKS passphrase before rechecking
+the selected attachment and partitioning. Add `--single-disk` to keep VM
+storage on the root disk and skip the optional second-disk prompt. The
+default dry run still governs
+execution. A successful `sign-boot-files` stage
 describes the boot file operation. Firmware key enrollment remains separate.
 
 The preview also ran under Cage and Wayland as an unprivileged user in a UEFI
@@ -78,8 +82,10 @@ guest. The retained development ISO supplied the boot environment and a separate
 read-only CD supplied the candidate and packages from the pinned Arch snapshot.
 Pacman required valid signatures for all packages. Adding the packages to the
 live overlay required more space than the retained media provides by default.
-The single-image graphical boot path, execution with explicit disk authorization,
-stage-2 provisioning and a boot into the installed desktop remain open.
+A single optical development image then reached the GTK preview in UEFI
+without an interactive login. The test guest's disk image retained its hash.
+Graphical execution with explicit disk authorization, stage-2 provisioning and
+the installed desktop boot remain open.
 
 ## Predator evidence and requirements
 

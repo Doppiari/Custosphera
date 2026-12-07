@@ -424,7 +424,7 @@ read_passphrase() {
 	local pass1 pass2
 
 	#-s: no echo. the prompt has to reach the terminal even with -s, hence >&2
-	if ! read -rsp "LUKS passphrase: " pass1; then
+	if ! IFS= read -rsp "LUKS passphrase: " pass1; then
 		echo >&2; echo "Input stream closed" >&2; return 1
 	fi
 	echo >&2
@@ -434,7 +434,7 @@ read_passphrase() {
 		return 1
 	fi
 
-	if ! read -rsp "Repeat passphrase: " pass2; then
+	if ! IFS= read -rsp "Repeat passphrase: " pass2; then
 		echo >&2; echo "Input stream closed" >&2; return 1
 	fi
 	echo >&2
@@ -523,7 +523,7 @@ encrypt_root() {
 		echo "          cryptsetup ${fmt_args[*]} $part" >&2
 		[[ -e $part ]] \
 			|| echo "[DRY-RUN] note: $part does not exist yet (partition_disk would create it)" >&2
-		echo "[DRY-RUN] passphrase acquired and confirmed (${#passphrase} chars), not used" >&2
+		echo "[DRY-RUN] passphrase acquired and confirmed, not used" >&2
 		echo "[DRY-RUN] no header written to $part" >&2
 		return 0
 	fi
@@ -987,8 +987,9 @@ setup_secureboot() {
 	done
 
 	echo "[OK] keys created and files signed" >&2
-	echo "     NEXT (manual): reboot to firmware, clear factory keys / enter Setup Mode," >&2
-	echo "     then run 'sbctl enroll-keys' and enable Secure Boot." >&2
+	echo "     Secure Boot enrollment is a separate firmware procedure." >&2
+	echo "     Preserve the existing firmware and OS certificates." >&2
+	echo "     Check access to any Windows BitLocker recovery key before changing firmware settings." >&2
 	return 0
 }
 
@@ -1133,14 +1134,18 @@ reviewed_target() {
 }
 
 main() {
-	local review_plan=
+	local review_plan='' single_disk=0
 	if (( $# != 0 )); then
-		if (( $# != 2 )) || [[ $1 != --reviewed-plan ]]; then
-			echo "Usage: installer [--reviewed-plan FILE]" >&2
+		if (( $# < 2 || $# > 3 )) || [[ $1 != --reviewed-plan ]] \
+			|| { (( $# == 3 )) && [[ $3 != --single-disk ]]; }; then
+			echo "Usage: installer [--reviewed-plan FILE [--single-disk]]" >&2
 			return 2
 		fi
 		review_plan="$2"
 		[[ -n $review_plan ]] || return 2
+		if (( $# == 3 )); then
+			single_disk=1
+		fi
 	fi
 
 	#non interactive guards
@@ -1150,7 +1155,7 @@ main() {
 	install_stage check-storage refuse_busy_target || exit 1
 
 	#capturing selected disk
-	local disk attachment refreshed
+	local disk attachment refreshed root_passphrase
 	if [[ -n $review_plan ]]; then
 		attachment=$(install_stage select-target reviewed_target "$review_plan") || exit 1
 		disk="${attachment%:*}"
@@ -1169,6 +1174,7 @@ main() {
 	#destructive steps
 	install_stage authorize-target confirm_wipe "$disk" || exit 1
 	if [[ -n $review_plan ]]; then
+		root_passphrase=$(install_stage confirm-encryption-secret read_passphrase) || exit 1
 		refreshed=$(install_stage recheck-target reviewed_target "$review_plan") || exit 1
 		if [[ $attachment != "$refreshed" ]]; then
 			echo "The authorized disk attachment changed. Rescan the storage before installing." >&2
@@ -1178,7 +1184,13 @@ main() {
 	install_stage partition-target partition_disk "$disk" || exit 1
 
 	#encryption
-	install_stage encrypt-target encrypt_root "$ROOT_PART" || exit 1
+	if [[ -n $review_plan ]]; then
+		install_stage encrypt-target encrypt_root "$ROOT_PART" \
+			< <(printf '%s\n' "$root_passphrase" "$root_passphrase") || exit 1
+		unset root_passphrase
+	else
+		install_stage encrypt-target encrypt_root "$ROOT_PART" || exit 1
+	fi
 
 	#filesystems + layout
 	install_stage create-filesystems make_filesystems || exit 1
@@ -1191,12 +1203,14 @@ main() {
 
 	# Optional storage is finalized before system configuration and boot assets:
 	# the target tree is complete before we generate initramfs and sign it.
-	echo >&2
-	echo "Optional: dedicate a second disk to the VM images (own LUKS2 container)." >&2
-	local second
-	if second=$(check_disk "Skip — no second disk" "$disk") && [[ -n $second ]]; then
-		install_stage authorize-vm-disk confirm_wipe "$second" || exit 1
-		install_stage configure-vm-disk encrypt_vm_disk "$second" || exit 1
+	if (( ! single_disk )); then
+		echo >&2
+		echo "Optional: dedicate a second disk to the VM images (own LUKS2 container)." >&2
+		local second
+		if second=$(check_disk "Skip — no second disk" "$disk") && [[ -n $second ]]; then
+			install_stage authorize-vm-disk confirm_wipe "$second" || exit 1
+			install_stage configure-vm-disk encrypt_vm_disk "$second" || exit 1
+		fi
 	fi
 
 	install_stage configure-system configure_system || exit 1
