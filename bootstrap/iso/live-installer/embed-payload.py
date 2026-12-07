@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Extend the reviewed live root (a SquashFS pseudo file) with the signed GTK
 packages, the bootstrap, the graphical installer and the platform bundle."""
 from pathlib import Path

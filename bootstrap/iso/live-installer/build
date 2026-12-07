@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Development installer medium: extend a reviewed live root with the signed
 # GTK payload, the bootstrap, the graphical installer and a bundle of this
 # repository, then replace the root image inside the reviewed ISO.
@@ -16,7 +17,9 @@ repo=$(git -C "$here" rev-parse --show-toplevel)
 mkdir -p "$out/empty"
 out=$(realpath "$out")
 cp "$here/live-install.sh" "$here/live-install.service" "$out/"
-git -C "$repo" bundle create "$out/custosphera.bundle" HEAD
+# The branch travels with HEAD, so the clone on the new system is on a branch.
+branch=$(git -C "$repo" symbolic-ref --quiet --short HEAD || echo main)
+git -C "$repo" bundle create "$out/custosphera.bundle" HEAD "refs/heads/$branch"
 python3 -I "$here/embed-payload.py" "$base" "$out" "$lab" "$repo"
 mksquashfs "$out/empty" "$out/airootfs.sfs" -pf "$out/embedded.pseudo" -comp gzip -b 1M \
 	-no-xattrs -root-uid 0 -root-gid 0 -root-mode 755 -noappend -no-progress > "$out/rootfs-build.log"

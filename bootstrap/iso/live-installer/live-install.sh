@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Custosphera live medium: install the signed GTK payload and open the
 # graphical installer as root, with the Italian keyboard layout.
 set -euo pipefail
