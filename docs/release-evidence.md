@@ -1,7 +1,8 @@
 # Release evidence
 
-The selected v1 uses [`acceptance.v3.yml`](../release/acceptance.v3.yml)
+The 19-gate v3 campaign uses [`acceptance.v3.yml`](../release/acceptance.v3.yml)
 (schema version 3), proposed in [ADR 0063](adr/0063-v1-acceptance-campaign.md).
+V1 qualification includes a [roadmap review](#9-qualify-v1) after both campaigns.
 Nitro runs first; Predator repeats the same frozen pair of automation commits
 in a separate campaign. Software fixtures and nested-lab convergence do not
 qualify either laptop.
@@ -12,7 +13,7 @@ explicit historical campaign, including Jellyfin and service recovery.
 a v2 receipt cannot qualify the selected v1. Every command below selects v3.
 Unsupported or mixed manifest/plan/evidence versions refuse without rewriting
 inputs or creating a receipt. Schema version 3 requires the reviewed ordered
-v1 gate list; relabeling the v2 manifest as v3 is refused before plan creation.
+campaign gate list. Relabeling the v2 manifest as v3 is refused before plan creation.
 There is no upgrade or pass-import command.
 Observations from 3–8 November 2026 at `1e42308` are operator-observed,
 unpublished; repeat them on the frozen commits rather than importing them.
@@ -296,10 +297,10 @@ python tools/release_acceptance.py --manifest release/acceptance.v3.yml seal \
 ```
 
 Only seal after status reports 19/19 passed, no failures, null next gate and
-`ready_to_seal: true`. A refused seal exits 2 and creates no receipt. Sealing
-is local: it binds hashes, ordered gates, profile, storage and commits. It does
-not publish, sign or authenticate observations. Only actual operator evidence
-can make a real campaign ready.
+`ready_to_seal: true`. A refused seal exits 2 and creates no receipt. Each v3
+receipt binds the hashes, 19 ordered campaign gates, profile, storage and
+commits. Sealing is local and does not publish, sign or authenticate
+observations. Only actual operator evidence can make a real campaign ready.
 
 ## 8. Review Nitro, then replay Predator
 
@@ -309,6 +310,26 @@ commits must stay frozen. Create a new plan with `--profile predator-3070`
 and a new campaign id at the same pair, scaffold pending evidence and repeat
 all gates using reviewed portable checks. Any automation fix reopens Nitro.
 No receipt by itself authorizes a tag, release or compatibility promotion.
+
+## 9. Qualify V1
+
+Review the Nitro and Predator v3 receipts at the same frozen pair of commits.
+Confirm that every gate in the following roadmap sections is complete with
+its required evidence.
+
+- [V1 repository consolidation](roadmap.md#v1-repository-consolidation)
+- [V1 Guardian identity and wallpapers](roadmap.md#v1-guardian-identity-and-wallpapers)
+- [V1 Interactive Map](roadmap.md#v1-interactive-map)
+
+| v3 campaigns | V1 roadmap checklist | V1 qualification |
+| --- | --- | --- |
+| Sealed | All sections complete | Qualified |
+| Sealed | Any section pending | Pending |
+| Pending | Any state | Pending |
+
+Treat the campaigns as sealed for this review only once both matching
+receipts have been reviewed. Record qualification in the roadmap after all
+three sections are complete.
 
 ## Synthetic fixture rehearsal
 

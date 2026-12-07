@@ -1,0 +1,25 @@
+# V1 checklist boxes combined software and hardware evidence
+
+Found on 2026-12-07 while reviewing the milestone 14 checklist.
+
+## What was wrong
+
+The wallpaper and host lock boxes combined software requirements with live
+observations. The wording did not identify a laptop, so checking either box
+passed the evidence contract with no receipt. The Map combined fixture and
+live acceptance in one box, making its software checks hard to record
+independently. Migration acceptance combined component and deployment checks.
+
+## Fix
+
+The [V1 checklist](../docs/roadmap.md#v1-repository-consolidation) records
+software verification and hardware acceptance separately. The hardware boxes
+name the observations on Nitro, followed by a Predator replay on frozen
+inputs. Both types of work are still pending.
+
+## Test
+
+`tests/docs_contract.py` checks each software box independently in a
+fixture. Each hardware box refuses a checked mark without evidence and
+accepts both supported evidence forms. A fenced example containing evidence
+cannot satisfy the hardware box above it.

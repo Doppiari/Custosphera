@@ -113,8 +113,9 @@ or work that is not on `main` does not raise it.
 - **Qualification gap:** the checked-in release order of milestone 14
   (`release/acceptance.v2.yml`) remains historical and cannot qualify v1.
   The separate `release/acceptance.v3.yml` describes the selected scope
-  ([ADR 0063](adr/0063-v1-acceptance-campaign.md), proposed). Its CLI and
-  fixtures prepare a pending campaign; no physical pass is added.
+  at the time of [ADR 0063](adr/0063-v1-acceptance-campaign.md) (proposed).
+  Its CLI and fixtures prepare a pending campaign. V1 qualification also
+  requires the three checklist sections added to milestone 14 on 2026-12-05.
 
 The 2026-11-02 capture-session repairs are software-verified: bounded Machine
 capability failures retain known causes, GTK recovery ranks share the CLI's
@@ -1039,8 +1040,8 @@ Measured with the complete security plane active.
       the Nitro on 2026-10-06: every check ok, operator-observed,
       unpublished)
 - [ ] the same on the Predator and in the lab host
-- [ ] release qualification: idempotence, reboot, cold start, recovery and
-      hardware gates, in the checked-in order: repository-software,
+- [ ] v3 campaign acceptance. Run idempotence, reboot, cold start, recovery
+      and hardware gates in the checked-in order of repository-software,
       bootstrap-dry-run, bootstrap-clean-install, storage-handoff,
       host-idempotence, network-isolation, standard-vm-lifecycle,
       vfio-clean-baseline, server-ssh, shell-creation, disposable-lifecycle,
@@ -1075,6 +1076,12 @@ Measured with the complete security plane active.
         second pass at `changed=0`, then a managed HyperLab Hyprland login
         with the shell, managed Sway recovery and the sleep inhibitor held
         by a running VFIO guest
+- [ ] V1 qualification review. Review both v3 campaign receipts on the same
+      frozen inputs and complete every gate under [repository consolidation](#v1-repository-consolidation),
+      [Guardian identity and wallpapers](#v1-guardian-identity-and-wallpapers)
+      and [Interactive Map](#v1-interactive-map). Each v3 receipt
+      covers the 19-gate campaign. Follow the
+      [release qualification review](release-evidence.md#9-qualify-v1).
 - [ ] `arch-bootstrap` frozen at the same campaign; `arch-hypervisor-lab`
       receives only the sanitized evidence
 - [x] threat model document: what HyperLab protects against and what it does
@@ -1133,12 +1140,16 @@ together with the repository transition of
       version and one release pipeline with component-aware CI and
       cross-component validation; the standalone Arch and ISO entrypoints
       keep working.
-- [ ] **Migration acceptance.** The component checks and a disposable UEFI
-      installation and recovery replayed after the move, then the existing
-      workers and deployed systems verified. Physical gates and canonical
-      evidence receipts are preserved. The Fabrisphera import and the Media
-      Studio references are updated before an authorized cutover, and the
-      legacy repositories stay available until a separate archival approval.
+- [ ] **Migration software verification.** Replay component checks and a
+      disposable UEFI installation and recovery after the move, then verify
+      the existing workers. Preserve canonical evidence receipts. Update the
+      Fabrisphera import and Media Studio references before an authorized
+      cutover, and keep the legacy repositories available until a separate
+      archival approval.
+- [ ] **Migration hardware acceptance.** Verify the deployed systems on
+      Nitro, then replay on Predator with the same frozen inputs. Review
+      installation, recovery and the deployed-system checks against the
+      consolidated entrypoints. Keep the existing physical gates in force.
 
 #### V1 Guardian identity and wallpapers
 
@@ -1147,19 +1158,27 @@ together with the repository transition of
       source: one manifest, deterministic exports, contrast and small-icon
       checks, guidelines in Italian and English, and the provenance of every
       artwork.
-- [ ] **Guardian wallpapers.** The Guardian is the only official wallpaper
-      family: a silver host sphere, guest colours derived from the
-      authoritative network definitions, custom colours, and an explicit
-      rule for a Machine on more than one network. First login, restoring
-      the defaults, and the user's own choice kept across updates,
-      reconciliation and network changes, observed on every supported
-      desktop. A wallpaper stays a ground, never a trust signal: the host
-      shell remains the only one.
-- [ ] **Host desktop and lock.** The original Guardian on the host with
-      optional motion and a static, reduced-motion form. The existing lock
-      is validated on its own, independently of its new art, and still
-      reveals nothing of the session; GPU at home and lent, both
-      compositors, Looking Glass behaviour, CPU, GPU and memory recorded.
+- [ ] **Guardian wallpapers software verification.** The Guardian is the
+      sole official wallpaper family, with a silver host sphere, guest
+      colours from the authoritative network definitions, custom colours
+      and an explicit rule for a Machine on more than one network. First
+      login, restoring the defaults, and retention of the user's choice
+      across updates, reconciliation and network changes, covered by
+      software tests across the supported desktop configurations. Use the
+      wallpaper as a background and the host shell as the source of trust signals.
+- [ ] **Guardian wallpapers hardware acceptance.** On Nitro, observe first
+      login, restoration of the defaults and retention of the user's choice
+      through updates, reconciliation and network changes on every supported
+      desktop. Replay on Predator with the same frozen inputs.
+- [ ] **Host desktop and lock software verification.** The original Guardian
+      on the host with optional motion and a static, reduced-motion form.
+      Exercise the existing lock in its own tests and verify that it keeps
+      session contents private with the new artwork.
+- [ ] **Host desktop and lock hardware acceptance.** On Nitro, observe the
+      desktop and independently validate lock privacy with both compositors,
+      with the GPU at home and lent. Check motion and reduced motion,
+      observe Looking Glass behaviour, and record CPU, GPU and memory.
+      Replay on Predator with the same frozen inputs.
 - [ ] **Trusted window provenance.** A host-authored Guardian badge naming
       the network, the Machine and, where known, the application of
       supported VM windows and seamless applications. It adds to the host
@@ -1186,22 +1205,28 @@ together with the repository transition of
       a dynamic layout, accessible text, and unknown, stale and external
       inventory shown as such.
 - [ ] **Topology and planes.** Internet paths, the implementation status of
-      sys-net, the physical uplink, permitted and isolated policy and host
-      management each verified on their own; the management and data
-      planes kept apart; traffic drawn only from real, authorized counters,
-      and never a packet route nobody observed.
+      sys-net, uplink identity, permitted and isolated policy and host
+      management each covered by its own software checks. Keep management
+      and data planes apart. Draw traffic only from real, authorized counters
+      and show a packet route only when observed.
 - [ ] **Navigation and actions.** Pan, zoom, fit, reset, keyboard focus,
       breadcrumbs, search, semantic zoom and a list fallback. Network and
       Machine details reuse the validated management, creation, import and
       clone actions where they exist, and wallpaper preview placeholders
       are labelled as placeholders.
-- [ ] **Acceptance.** Live map identities and facts compared with
-      `hyperlabctl`, the network definitions and the real topology and
-      counters; lifecycle, policy, rapid inventory changes, accessibility,
-      the GPU lent and returned, freshness and reduced motion verified;
-      overview, network and Machine captures and CPU, GPU and memory
-      reviewed on the Nitro, then replayed on the Predator with the same
-      frozen inputs.
+- [ ] **Interactive Map software verification.** Compare map identities and
+      facts with `hyperlabctl`, the network definitions and fixture topology
+      and counters. Check lifecycle, policy, rapid inventory changes,
+      accessibility, the GPU lent and returned, freshness and reduced motion.
+- [ ] **Interactive Map hardware acceptance.** On Nitro, compare live map
+      identities and facts with `hyperlabctl`, the network definitions and
+      observed topology and counters. Observe Internet paths, sys-net
+      implementation status, the physical uplink, permitted and isolated
+      policy and host management separately. Exercise lifecycle, rapid
+      inventory changes, accessibility, GPU lending and return, freshness
+      and reduced motion. Review overview, network and Machine captures and
+      record CPU, GPU and memory. Replay on Predator with the same frozen
+      inputs.
 
 For future work the Guardian replaces the other wallpaper directions
 (the Isolation Ring product wallpaper and the trust pool v3, with Contained
