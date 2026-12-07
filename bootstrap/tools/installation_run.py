@@ -49,6 +49,10 @@ def answer_problem(disk, confirmation, passphrase, passphrase_again, user,
         return "confirm_mismatch"
     if len(passphrase) < MIN_PASSPHRASE:
         return "passphrase_short"
+    if not all(" " <= character <= "~" for character in passphrase):
+        # The boot prompt reads it through the console keymap: accented
+        # letters and symbols outside ASCII are not reliably the same there.
+        return "passphrase_ascii"
     if passphrase != passphrase_again:
         return "passphrase_mismatch"
     if not ADMIN_NAME.fullmatch(user) or user == "root":
@@ -120,7 +124,7 @@ class InstallRun:
                if key in {"PATH", "LANG", "LC_ALL", "TERM", "HOME"}}
         env.update(DRY_RUN="0", CUSTOSPHERA_INSTALL_EVENTS="1",
                    TARGET_ADMIN_USER=self.user, TARGET_KEYMAP=KEYMAP,
-                   TARGET_HOSTNAME="custosphera", **self.extra_env)
+                   **self.extra_env)
         read_events, write_events = os.pipe()
         # Descriptor 3 carries the events; the inherited copy is closed so the
         # bootstrap's children see only fd 3.
@@ -188,6 +192,12 @@ attivarlo, metti il firmware in Setup Mode e poi esegui
 `sudo sbctl enroll-keys -m`.
 
 Il registro completo dell'installazione è in /var/log/custosphera-install.log.
+{identity}"""
+
+IDENTITY_NOTE = """
+Attenzione: la piattaforma usa l'utente indicato in
+group_vars/all/identity.yml (admin_user). Hai scelto {user}: aggiorna quel
+valore prima di eseguire i playbook.
 """
 
 
@@ -221,6 +231,10 @@ def finalize_target(user, *, mount_root=MOUNT_ROOT, share=SHARE, log_path=None,
         if clone.returncode:
             warnings.append("repository_failed")
         else:
+            # The bundle was a one-off carrier: no remote should point at it.
+            subprocess.run([chroot, str(mount_root), "runuser", "-u", user, "--", "git", "-C",
+                            f"/home/{user}/Custosphera", "remote", "remove", "origin"],
+                           capture_output=True, timeout=60, check=False)
             head = subprocess.run(
                 [chroot, str(mount_root), "runuser", "-u", user, "--", "git", "-C",
                  f"/home/{user}/Custosphera", "rev-parse", "--short", "HEAD"],
@@ -230,7 +244,11 @@ def finalize_target(user, *, mount_root=MOUNT_ROOT, share=SHARE, log_path=None,
         warnings.append("repository_missing")
 
     guide = home / "PRIMI-PASSI.md"
-    guide.write_text(GUIDE.format(user=user, commit=commit), encoding="utf-8")
+    identity = ""
+    identity_file = home / "Custosphera/group_vars/all/identity.yml"
+    if identity_file.is_file() and f"admin_user: {user}\n" not in identity_file.read_text():
+        identity = IDENTITY_NOTE.format(user=user)
+    guide.write_text(GUIDE.format(user=user, commit=commit, identity=identity), encoding="utf-8")
     os.chown(guide, *owner)
     if log_path and Path(log_path).is_file():
         target_log = mount_root / "var/log/custosphera-install.log"

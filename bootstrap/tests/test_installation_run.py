@@ -46,6 +46,9 @@ class Answers(unittest.TestCase):
             answers = list(good)
             answers[index] = value
             self.assertEqual(run.answer_problem(*answers), expected, index)
+        accented = list(good)
+        accented[2] = accented[3] = "perché sì sempre"
+        self.assertEqual(run.answer_problem(*accented), "passphrase_ascii")
         root = list(good)
         root[4] = "root"
         self.assertEqual(run.answer_problem(*root), "user_invalid")
