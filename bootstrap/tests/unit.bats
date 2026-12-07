@@ -435,7 +435,7 @@ PY
 		[[ $1 == /dev/reviewed ]] || return 1
 		: > "$marker"
 	}
-	run main --reviewed-plan preview.json <<< $'test only\ntest only'
+	run main --reviewed-plan preview.json <<< $'test only\ntest only\nroot only\nroot only'
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"authorized disk attachment changed"* ]]
 	[[ "$output" != *"unexpected partition operation"* ]]
@@ -457,10 +457,55 @@ PY
 	[[ "$output" == *"Passphrases do not match"* ]]
 	[[ "$output" != *"partition stage reached"* ]]
 
-	run main --reviewed-plan preview.json <<< $'/dev/reviewed\nfirst value\nfirst value'
+	run main --reviewed-plan preview.json <<< $'/dev/reviewed\nfirst value\nfirst value\nroot one\nroot two'
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"Passwords do not match"* ]]
+	[[ "$output" != *"partition stage reached"* ]]
+
+	run main --reviewed-plan preview.json <<< $'/dev/reviewed\nfirst value\nfirst value\nroot value\nroot value'
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"partition stage reached"* ]]
 	[[ "$output" != *"first value"* ]]
+	[[ "$output" != *"root value"* ]]
+
+	TARGET_ADMIN_USER=sid run main --reviewed-plan preview.json \
+		<<< $'/dev/reviewed\nfirst value\nfirst value\nroot value\nroot value\nuser value\nother'
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"Passwords do not match"* ]]
+	[[ "$output" != *"partition stage reached"* ]]
+}
+
+@test "an administrator name is a lowercase login other than root, and only on the reviewed path" {
+	source_real
+	TARGET_ADMIN_USER=root run main --reviewed-plan preview.json
+	[ "$status" -eq 2 ]
+	TARGET_ADMIN_USER='Sid Riri' run main --reviewed-plan preview.json
+	[ "$status" -eq 2 ]
+	TARGET_ADMIN_USER=sid run main
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"only read on the --reviewed-plan path"* ]]
+}
+
+@test "reviewed accounts reach chpasswd through a pipe, never as an argument" {
+	source_sandbox
+	mkdir -p "$BATS_TEST_TMPDIR/mnt/etc/sudoers.d"
+	local seen="$BATS_TEST_TMPDIR/chpasswd-input"
+	arch-chroot() {
+		echo "arch-chroot $*" >> "$STUB_LOG"
+		if [[ $2 == chpasswd ]]; then cat >> "$seen"; fi
+		return 0
+	}
+	REVIEWED_ROOT_PASSWORD='root: secret'
+	REVIEWED_ADMIN_PASSWORD='user secret'
+	TARGET_ADMIN_USER=sid
+	run set_reviewed_accounts
+	[ "$status" -eq 0 ]
+	grep -qx 'root:root: secret' "$seen"
+	grep -qx 'sid:user secret' "$seen"
+	grep -q '^arch-chroot .* useradd -m -G wheel -s /bin/bash sid$' "$STUB_LOG"
+	! grep -q 'secret' "$STUB_LOG"
+	[[ "$output" != *"secret"* ]]
+	grep -qx '%wheel ALL=(ALL:ALL) ALL' "$BATS_TEST_TMPDIR/mnt/etc/sudoers.d/10-wheel"
 }
 
 @test "single-disk reviewed execution never asks for a second disk" {

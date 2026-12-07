@@ -420,35 +420,54 @@ partition_disk() {
 # on stdout. every prompt and every error goes to stderr, so a caller can do
 #   pass=$(read_passphrase) || return 1
 # and get exactly the secret, nothing else.
-read_passphrase() {
-	local pass1 pass2
+# read_secret_pair: two hidden reads that must match. Prompts go to stderr;
+# the value goes to stdout without a trailing newline.
+read_secret_pair() {
+	local prompt="$1" repeat="$2" empty="$3" mismatch="$4" first second
 
 	#-s: no echo. the prompt has to reach the terminal even with -s, hence >&2
-	if ! IFS= read -rsp "LUKS passphrase: " pass1; then
+	if ! IFS= read -rsp "$prompt" first; then
 		echo >&2; echo "Input stream closed" >&2; return 1
 	fi
 	echo >&2
 
-	if [[ -z $pass1 ]]; then
-		echo "Empty passphrase rejected" >&2
+	if [[ -z $first ]]; then
+		echo "$empty" >&2
 		return 1
 	fi
 
-	if ! IFS= read -rsp "Repeat passphrase: " pass2; then
+	if ! IFS= read -rsp "$repeat" second; then
 		echo >&2; echo "Input stream closed" >&2; return 1
 	fi
 	echo >&2
 
-	if [[ $pass1 != "$pass2" ]]; then
-		echo "Passphrases do not match" >&2
+	if [[ $first != "$second" ]]; then
+		echo "$mismatch" >&2
 		return 1
 	fi
 
 	#printf '%s' — deliberately NO trailing newline. cryptsetup reads a key file
 	#byte for byte; a newline baked in here would NOT match the interactive prompt
 	#sd-encrypt shows at boot, and would lock the user out of their own disk.
-	printf '%s' "$pass1"
+	printf '%s' "$first"
 	return 0
+}
+
+read_passphrase() {
+	read_secret_pair "LUKS passphrase: " "Repeat passphrase: " \
+		"Empty passphrase rejected" "Passphrases do not match"
+}
+
+# read_account_password: the login password of one account on the new system,
+# collected before partitioning on the reviewed path.
+read_account_password() {
+	read_secret_pair "Password for $1: " "Repeat the password for $1: " \
+		"Empty password rejected" "Passwords do not match"
+}
+
+# valid_admin_user: a portable login name that is not root.
+valid_admin_user() {
+	[[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ && $1 != root ]]
 }
 
 #============================================================================================
@@ -806,7 +825,11 @@ configure_system() {
 		echo "[DRY-RUN]   /etc/iwd/main.conf (EnableNetworkConfiguration) + 20-wired.network (DHCP)" >&2
 		echo "[DRY-RUN]   systemctl enable iwd systemd-networkd systemd-resolved" >&2
 		echo "[DRY-RUN]   resolv.conf -> systemd-resolved stub" >&2
-		echo "[DRY-RUN]   passwd (interactive, root)" >&2
+		if [[ -v REVIEWED_ROOT_PASSWORD ]]; then
+			echo "[DRY-RUN]   chpasswd root${TARGET_ADMIN_USER:+, useradd $TARGET_ADMIN_USER (wheel, sudo)} (reviewed)" >&2
+		else
+			echo "[DRY-RUN]   passwd (interactive, root)" >&2
+		fi
 		return 0
 	fi
 
@@ -868,11 +891,45 @@ configure_system() {
 	rm -f "$MOUNT_ROOT/etc/resolv.conf"
 	ln -sf ../run/systemd/resolve/stub-resolv.conf "$MOUNT_ROOT/etc/resolv.conf" \
 		|| { echo "linking resolv.conf failed" >&2; return 1; }
-	echo "Set the root password for the new system:" >&2
-	arch-chroot "$MOUNT_ROOT" passwd \
-		|| { echo "setting root password failed" >&2; return 1; }
+	if [[ -v REVIEWED_ROOT_PASSWORD ]]; then
+		set_reviewed_accounts || return 1
+	else
+		echo "Set the root password for the new system:" >&2
+		arch-chroot "$MOUNT_ROOT" passwd \
+			|| { echo "setting root password failed" >&2; return 1; }
+	fi
 
 	echo "[OK] system configured (HOOKS include sd-encrypt)" >&2
+	return 0
+}
+
+# set_reviewed_accounts: the reviewed path collected the passwords before any
+# disk was touched. chpasswd reads them from a pipe, so no argument carries a
+# secret; the optional administrator joins wheel, which sudo admits.
+set_reviewed_accounts() {
+	printf 'root:%s\n' "$REVIEWED_ROOT_PASSWORD" | arch-chroot "$MOUNT_ROOT" chpasswd \
+		|| { echo "setting root password failed" >&2; return 1; }
+	unset REVIEWED_ROOT_PASSWORD
+
+	if [[ -n ${TARGET_ADMIN_USER:-} ]]; then
+		valid_admin_user "$TARGET_ADMIN_USER" \
+			|| { echo "Invalid administrator name" >&2; return 1; }
+		arch-chroot "$MOUNT_ROOT" useradd -m -G wheel -s /bin/bash "$TARGET_ADMIN_USER" \
+			|| { echo "creating $TARGET_ADMIN_USER failed" >&2; return 1; }
+		printf '%s:%s\n' "$TARGET_ADMIN_USER" "$REVIEWED_ADMIN_PASSWORD" \
+			| arch-chroot "$MOUNT_ROOT" chpasswd \
+			|| { echo "setting the password of $TARGET_ADMIN_USER failed" >&2; return 1; }
+		unset REVIEWED_ADMIN_PASSWORD
+		install -d -m 0750 "$MOUNT_ROOT/etc/sudoers.d" \
+			|| { echo "creating sudoers.d failed" >&2; return 1; }
+		printf '%%wheel ALL=(ALL:ALL) ALL\n' > "$MOUNT_ROOT/etc/sudoers.d/10-wheel" \
+			|| { echo "writing the wheel sudo rule failed" >&2; return 1; }
+		chmod 0440 "$MOUNT_ROOT/etc/sudoers.d/10-wheel" \
+			|| { echo "protecting the wheel sudo rule failed" >&2; return 1; }
+		arch-chroot "$MOUNT_ROOT" visudo -cf /etc/sudoers.d/10-wheel > /dev/null \
+			|| { echo "the wheel sudo rule does not parse" >&2; return 1; }
+		echo "[OK] administrator $TARGET_ADMIN_USER created (wheel, sudo)" >&2
+	fi
 	return 0
 }
 
@@ -1146,6 +1203,13 @@ main() {
 		if (( $# == 3 )); then
 			single_disk=1
 		fi
+		if [[ -n ${TARGET_ADMIN_USER:-} ]] && ! valid_admin_user "$TARGET_ADMIN_USER"; then
+			echo "TARGET_ADMIN_USER must be a lowercase login name other than root." >&2
+			return 2
+		fi
+	elif [[ -n ${TARGET_ADMIN_USER:-} ]]; then
+		echo "TARGET_ADMIN_USER is only read on the --reviewed-plan path." >&2
+		return 2
 	fi
 
 	#non interactive guards
@@ -1175,6 +1239,12 @@ main() {
 	install_stage authorize-target confirm_wipe "$disk" || exit 1
 	if [[ -n $review_plan ]]; then
 		root_passphrase=$(install_stage confirm-encryption-secret read_passphrase) || exit 1
+		REVIEWED_ROOT_PASSWORD=$(install_stage confirm-account-secret read_account_password root) \
+			|| exit 1
+		if [[ -n ${TARGET_ADMIN_USER:-} ]]; then
+			REVIEWED_ADMIN_PASSWORD=$(install_stage confirm-account-secret \
+				read_account_password "$TARGET_ADMIN_USER") || exit 1
+		fi
 		refreshed=$(install_stage recheck-target reviewed_target "$review_plan") || exit 1
 		if [[ $attachment != "$refreshed" ]]; then
 			echo "The authorized disk attachment changed. Rescan the storage before installing." >&2
