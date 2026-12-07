@@ -18,8 +18,23 @@ for VFIO workloads, and services live in VMs rather than on the hypervisor.
 
 ## Start here
 
-Use the [bootstrap instructions](bootstrap/README.md) to prepare a clean
-encrypted host. Run stage 2 from the product root:
+Since 2026-12-07 this one repository holds the platform, the bootstrap and
+installer ISO (`bootstrap/`) and the hardware evidence (`evidence/`); the
+former `arch-bootstrap` and `arch-hypervisor-lab` repositories are archived
+([ADR 0076](docs/adr/0076-one-custosphera-repository.md)).
+
+Stage 1 installs the encrypted Arch host. Two routes lead there:
+
+- the graphical installer on the
+  [development medium](bootstrap/iso/live-installer/README.md): boot it with
+  Secure Boot off, join a network, choose the disk and type its path to
+  confirm, then set the disk passphrase and the passwords. It installs the
+  host, copies this repository to `~/Custosphera` and leaves a first-steps
+  guide in the home folder;
+- the [bootstrap instructions](bootstrap/README.md) for the terminal route
+  and the official ISO.
+
+Run stage 2 from the product root:
 
 ```bash
 git clone https://github.com/Doppiari/Custosphera.git
@@ -164,6 +179,11 @@ include, what can be installed today and what must happen before a release.
 
 ## Repository map
 
+- `bootstrap/`: stage 1, the encrypted Arch installer, its ISO and the
+  graphical planner, with its own `verify.sh`;
+- `evidence/`: the independent hardware evidence and compatibility matrix;
+- `release/`: acceptance manifests for release campaigns;
+- `tools/`: the shell's helpers, renderers and verifiers;
 - `playbooks/`: broad targets and explicit lifecycle transactions;
 - `roles/`: one responsibility per role;
 - `group_vars/all/`: shared policy and hardware-independent intent;

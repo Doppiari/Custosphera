@@ -263,6 +263,10 @@ entered the pipeline.
 75. [`0075-shell-launches-in-their-own-scopes.md`](0075-shell-launches-in-their-own-scopes.md)
     — proposed: run launcher applications and Machine connections in their
     own user scopes, so a shell refresh neither waits for them nor ends them.
+76. [`0076-one-custosphera-repository.md`](0076-one-custosphera-repository.md)
+    — accepted: the platform, the bootstrap and the hardware evidence live in
+    one Custosphera repository, reached by fast-forward; the two old
+    repositories are archived with a pointer.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,

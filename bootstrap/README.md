@@ -14,8 +14,9 @@ A minimal, test-driven Arch Linux bootstrap written in Bash.
 
 **The host it produces:** TTY only: no GPU driver, Bluetooth or desktop. Its
 first job is to fetch
-[`hyperlab-ansible`](https://github.com/Doppiari/Custosphera)
-and become the hypervisor lab. `iwd`, `systemd-networkd`,
+the platform at the root of
+[Custosphera](https://github.com/Doppiari/Custosphera) and become the
+hypervisor lab. `iwd`, `systemd-networkd`,
 `systemd-resolved`, Git and Ansible are installed and enabled before hand-off.
 
 > **Status: Nitro host path validated; release evidence still pending.** The
@@ -31,6 +32,32 @@ contract. Invoke it explicitly with Bash so the command is independent of the
 checkout's executable-bit preservation. `installer` remains an internal,
 sourceable engine for fine-grained unit tests; using it directly omits the final
 Ansible hand-off contract.
+
+### Graphical installation
+
+The planner (`tools/installation_plan.py --gui`, GTK 4, Italian and English)
+discovers firmware, virtualization and disks and builds a reviewed plan. On
+the [development medium](iso/live-installer/README.md), where it runs as root
+with `CUSTOSPHERA_LIVE=1`, it also executes that plan:
+
+1. it shows the Internet state and joins a WPA or open Wi-Fi network through
+   iwd;
+2. a disk that already holds data can be erased first, after its path is
+   typed back; a mounted disk and the installer's own stick are refused;
+3. the install form asks for the disk path again, the disk passphrase
+   (printable ASCII, at least 8 characters, because the start-up prompt reads
+   it through the console keymap), the user name and the passwords;
+4. it runs `bootstrap --reviewed-plan PLAN --single-disk` with those answers on
+   standard input, never in an argument or the environment, and shows the
+   stage events from descriptor 3 as progress;
+5. it clones the repository into the new user's `~/Custosphera`, writes
+   `~/PRIMI-PASSI.md` with the stage-2 commands, copies a Wi-Fi network joined
+   in the installer, unmounts the target and offers a restart.
+
+The account step creates the user in `wheel` with a sudo rule checked by
+`visudo`; on the terminal route, root's password is still asked
+interactively. `tools/installation_run.py` holds the execution path and
+`tests/test_installation_run.py` drives it against a fake bootstrap.
 
 ## Safety principles
 

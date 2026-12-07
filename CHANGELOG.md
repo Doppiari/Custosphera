@@ -1,14 +1,18 @@
 # Changelog
 
-This changelog covers the three repositories that make up HyperLab:
-[`arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap) installs the
-encrypted Arch Linux host, this repository (`hyperlab-ansible`) turns it into
-the virtualization workstation and owns image and Machine operations, and
-[`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab)
-holds the setup guide and the sanitized hardware evidence.
+This changelog covers Custosphera, which until 2026-12-07 lived in three
+repositories. They are now one ([ADR 0076](docs/adr/0076-one-custosphera-repository.md)):
+`bootstrap/` (formerly
+[`arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap)) installs the
+encrypted Arch Linux host, the root (formerly `hyperlab-ansible`) turns it
+into the virtualization workstation and owns image and Machine operations,
+and `evidence/` (formerly
+[`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab))
+holds the setup guide and the sanitized hardware evidence. The product was
+called HyperLab before 2026-11.
 
-No version of HyperLab has been released. None of the three repositories
-carries a tag, so everything below is unreleased work on their `main`
+No version of Custosphera has been released. None of the three former
+repositories carries a tag, so everything below is unreleased work on their `main`
 branches, and there is no earlier version to compare against. The planned
 first release, v1, is described, with what still stands in its way, in the
 [draft v1 release notes](docs/release-notes-v1.md).
@@ -23,8 +27,22 @@ none is a replay of frozen release commits.
 
 ## Unreleased
 
+### One repository
+
+- The platform, the bootstrap and the hardware evidence are one repository
+  with their histories kept: `git log -- bootstrap/` and `git log --
+  evidence/` reach the original commits. One commit now identifies a
+  release ([v4 manifest](release/acceptance.v4.yml)).
+
 ### Installing the encrypted host
 
+- A graphical installer on the development medium installs the host from
+  the planner: Wi-Fi, disk erase after a typed confirmation, disk passphrase,
+  user and passwords, progress, then the repository and a first-steps guide
+  in the new home. The secrets travel on standard input only, and the live
+  console no longer receives what is typed into the installer. A complete
+  installation, unlock and login passed in disposable UEFI booted as a USB
+  stick (2026-12-07); the Predator run is the next hardware step.
 - `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
   systemd-boot, the hardened kernel and zram instead of a swap partition. A
   second disk can be dedicated, encrypted, to virtual machine storage.

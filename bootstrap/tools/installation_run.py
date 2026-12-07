@@ -175,18 +175,25 @@ nell'installatore è già memorizzata. Per un'altra rete Wi-Fi:
 
     iwctl station wlan0 connect "NOME-RETE"
 
-Poi, nella cartella del repository:
+Poi, nella cartella del repository (sono i passi di "Start here" nel
+README):
 
     cd ~/Custosphera
     ansible-playbook -K playbooks/preflight.yml
-    ansible-playbook -K playbooks/lab.yml
-    ansible-playbook -K playbooks/lab.yml          # la seconda volta: changed=0
-    ansible-playbook -K playbooks/host-desktop-hyprland.yml
-    ansible-playbook -K playbooks/host-desktop-common.yml
+    ansible-playbook -K playbooks/v1-host.yml --check --diff
+    ansible-playbook -K playbooks/v1-host.yml
+    ansible-playbook -K playbooks/v1-host.yml      # la seconda volta: changed=0
 
+v1-host.yml comprende il laboratorio (lab.yml), il desktop Hyprland con la
+shell e la protezione dalla sospensione mentre una Machine usa la GPU.
 Il preflight riconosce il portatile dagli ID PCI (nitro-3060 o
 predator-3070) e si ferma se qualcosa non torna: leggi il motivo prima di
-proseguire. Riavvia dopo i playbook del desktop.
+proseguire. Riavvia dopo la seconda esecuzione.
+
+Per aggiornare il repository quando esce una nuova versione:
+
+    git -C ~/Custosphera remote add origin https://github.com/Doppiari/Custosphera.git
+    git -C ~/Custosphera pull --ff-only origin main
 
 Secure Boot: le chiavi sono già create e i file di avvio firmati. Per
 attivarlo, metti il firmware in Setup Mode e poi esegui

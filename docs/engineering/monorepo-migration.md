@@ -1,8 +1,10 @@
-# Custosphera monorepo migration rehearsal
+# Custosphera monorepo migration
 
-The canonical product remote is `Doppiari/Custosphera`. The rehearsal is a
-separate repository with no publishing remote. The installed host, task
-supervisor, original checkouts and remote permissions were not changed.
+The canonical product remote is `Doppiari/Custosphera`. On 2026-12-07 the
+operator decided to unite the three repositories there
+([ADR 0076](../adr/0076-one-custosphera-repository.md)); the
+[cutover](#cutover) section records how. The rest of this page is the
+rehearsal and the integration candidate that led to it.
 
 | Source | Baseline commit | Imported location |
 | --- | --- | --- |
@@ -74,3 +76,26 @@ python tools/release_acceptance.py --manifest release/acceptance.v4.yml reposito
   --plan "$RELEASE_DIR/nitro-v4-plan.json" --ansible-repo "$PWD" \
   --bootstrap-repo "$PWD/bootstrap" --log-dir "$RELEASE_DIR/nitro-v4-local-logs"
 ```
+
+## Cutover
+
+The integration candidate first merged the platform's `main` (through
+`42cea7e`), so publishing it moves `main` forward without rewriting a
+published commit. The complete root `verify.sh` and `bootstrap/verify.sh`
+ran on the merged tree before the push.
+
+1. Push the consolidated commit to `main` as a fast-forward, at a moment when
+   the task supervisor is not landing a unit. A unit in flight rebases onto
+   the new `main` and repeats its gates and review, as for any other move of
+   `main`.
+2. Move the installed checkout (`/etc/hyperlabctl/checkout`) forward to the
+   same commit. The next host apply then runs the root playbooks from it.
+3. Retarget queued units that name `arch-bootstrap` or `arch-hypervisor-lab`
+   to `bootstrap/` or `evidence/` here, and drop those two repositories from
+   the supervisor's configuration.
+4. Give each old repository a last commit whose README points to its folder
+   here, then archive it on GitHub. Nothing is deleted.
+5. Switch Fabrisphera's context catalogue to the single root once its
+   prefix-aware references are verified; until then it keeps reading the old
+   checkouts, which stay on disk.
+
