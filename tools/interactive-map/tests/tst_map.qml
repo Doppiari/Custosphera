@@ -71,6 +71,12 @@ TestCase {
         const interfaceText = findChild(surface, "map-interface-traffic");
         verify(interfaceText.visible);
         compare(interfaceText.text, "Received (RX) 1.2 kB/s · Sent (TX) 0 B/s");
+        const create = findChild(surface, "map-create-machine");
+        const createSpy = createTemporaryObject(spyFixture, this,
+            {target: surface, signalName: "createRequested"});
+        verify(create.visible);
+        create.clicked();
+        compare(createSpy.count, 1);
         surface.select("dev", "dev-workstation");
         compare(surface.machine.id, "dev-workstation");
         const open = findChild(surface, "map-open-machine");
@@ -83,6 +89,9 @@ TestCase {
         surface.shellState.machinesSourceState = "stale";
         compare(surface.machine, undefined);
         verify(!open.visible);
+        verify(!create.visible);
+        create.clicked();
+        compare(createSpy.count, 1);
         compare(interfaceText.text, "Interface traffic unavailable");
         surface.shellState.networksStatus = "unavailable";
         compare(surface.topology.networks.length, 0);

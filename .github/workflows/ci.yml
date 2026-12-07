@@ -181,7 +181,8 @@ jobs:
 
       - name: Shellcheck every shell script (discovered)
         run: |
-          files=$(grep -rIlE '^#!(/usr)?/bin/(env )?(ba)?sh' --exclude-dir=.git --exclude-dir=bootstrap --exclude-dir=evidence --exclude='*.md' . 2>/dev/null || true)
+          files=$(grep -rIlE '^#!(/usr)?/bin/(env )?(ba)?sh' \
+            --exclude-dir=.git --exclude-dir=bootstrap --exclude-dir=evidence --exclude='*.md' . 2>/dev/null || true)
           if [ -n "${files}" ]; then
             echo "${files}" | xargs shellcheck
           else

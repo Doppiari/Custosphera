@@ -24,8 +24,10 @@ Pane {
     property string sourceError: ""
     property string inventoryCaption: "Read-only inventory snapshot"
     property bool machineNavigation: false
+    property bool machineCreationAvailable: false
     property var interfaceRates: ({})
     signal machineRequested(string machineId)
+    signal createRequested()
     readonly property var layout: Topology.layout(topology.networks)
     readonly property var network: topology.networks.find(item => item.id === networkId)
     readonly property var machine: network ? network.machines.find(item => item.id === machineId) : undefined
@@ -99,6 +101,15 @@ Pane {
                 visible: !view.machine && !view.searchTerm
                 text: view.listMode ? "Show map" : "List view"
                 onClicked: view.listMode = !view.listMode
+            }
+            Button {
+                objectName: "map-create-machine"
+                visible: view.machineCreationAvailable && !view.machine && !view.searchTerm
+                text: "Create a Machine"
+                onClicked: {
+                    if (view.machineCreationAvailable)
+                        view.createRequested();
+                }
             }
             Button { visible: canvas.visible; text: "Zoom out"; onClicked: view.changeZoom(view.zoom / 1.15) }
             Button { visible: canvas.visible; text: "Zoom in"; onClicked: view.changeZoom(view.zoom * 1.15) }

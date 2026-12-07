@@ -146,6 +146,7 @@ def require(condition: bool, message: str) -> None:
 
 def qml_strings() -> None:
     deferred = {GUEST_QML / "DesktopLayer.qml": ["HYPERLAB WORKSTATION"]}
+    product_name = json.loads(PRODUCT.read_text(encoding="utf-8"))["name"]
     require(QML.is_dir() and GUEST_QML.is_dir() and all(path.is_file() for path in deferred),
             "host/guest QML presentation input missing")
     for path in sorted([*QML.rglob("*.qml"), *GUEST_QML.rglob("*.qml")]):
@@ -160,7 +161,8 @@ def qml_strings() -> None:
             if OLD.search(value):
                 require(value in pending, f"{path.relative_to(ROOT)}: old product display string {value}")
                 pending.remove(value)
-            require("Sfere" not in value, f"{path.name}: product name duplicated outside shared input")
+            require(product_name not in value and "Sfere" not in value,
+                    f"{path.name}: product name duplicated outside shared input")
         require(not pending, f"{path.name}: deferred QML label changed without updating inventory")
 
 
@@ -375,8 +377,10 @@ def deferred_surface_contract() -> None:
                    for line in block.splitlines() if "=" in line)
               for block in re.findall(r"(?m)^label \{\n(.*?)^\}", lock, re.S)]
     texts = [label["text"] for label in labels if "text" in label]
-    require([value for value in texts if OLD.search(value)] == ["HyperLab"] and "Platform" in texts,
-            "deferred host lock labels changed without updating inventory")
+    require(not any(OLD.search(value) for value in texts) and "Platform" not in texts,
+            "host lock restored a retired wordmark")
+    require("/usr/share/backgrounds/hyperlab/guardian-lock-symbol.png" in lock
+            and "input-field {" in lock, "host lock lost the approved Guardian or authentication field")
     guest = ast.parse((ROOT / "roles/guest_desktop_hyprland/files/hyperlab-desk.py").read_text())
     lock_label = next(node for node in guest.body if isinstance(node, ast.FunctionDef)
                       and node.name == "command_lock_label")

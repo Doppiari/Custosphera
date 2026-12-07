@@ -105,7 +105,8 @@ added to both records before the physical presentation gate can close.
   Secure Boot diagnostics.
 - `hyprlock.conf.j2`: the host lock wordmark `HyperLab` and subtitle `Platform`
   under `roles/host_desktop_hyprland/templates/`. Its deployment and label
-  reader remain deferred with the other lock/login surfaces.
+  reader were initially deferred. The approved Guardian design replaces
+  those two labels with the sleeping Guardian and preserves the lock controls.
 - `privatestack-shell-actions.py`: stderr carried through ShellActions into
   Diagnostics operation details under `roles/host_desktop_common/files/`.
   ShellSurfaces also retains it in failure-OSD state; the OSD displays

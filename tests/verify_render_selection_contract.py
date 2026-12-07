@@ -37,6 +37,8 @@ VERIFY = Path("verify.sh")
 RENDER = ("-i", "inventory.ini", "tests/render.yml")
 SKIP_PRIVILEGED = ("--skip-tags", "privileged")
 SUDO_PROBE = ("sudo", "-n", "true")
+NAMESPACE = ("unshare", "--user", "--map-root-user", "--net", "--")
+NAMESPACE_RENDER = ("ansible-playbook", *RENDER, "-e", "ansible_become=false")
 
 GREEN = "ALL GREEN - ready to commit."
 FAILED = "VERIFICATION FAILED - read above. No commit until this is green."
@@ -60,6 +62,7 @@ STUBBED = (
     "sh",
     "shellcheck",
     "sudo",
+    "unshare",
 )
 REAL = ("dirname", "grep", "ls", "mktemp", "rm", "sed", "tail", "xargs")
 
@@ -81,6 +84,10 @@ if [ "$name" = sudo ]; then
 fi
 if [ "$name" = "${STUB_FAIL-}" ]; then
   exit 1
+fi
+if [ "$name" = unshare ]; then
+  shift 4
+  exec "$@"
 fi
 if [ "$name" = ansible-playbook ] && [ -n "${STUB_RENDER_FAIL-}" ]; then
   for arg in "$@"; do
@@ -115,6 +122,9 @@ CASES = (
     Case("full failure with a supplied file", "file", render_fails=True),
     Case("passwordless full success", "passwordless"),
     Case("passwordless full failure", "passwordless", render_fails=True),
+    Case("isolated full success", "namespace"),
+    Case("isolated full failure", "namespace", render_fails=True),
+    Case("namespace creation fails", "namespace", other_fails="unshare"),
     Case("supplied file missing", "missing"),
     Case("supplied file unreadable", "unreadable"),
 )
@@ -231,6 +241,8 @@ class Fixture:
         }
         if case.render_fails:
             env["STUB_RENDER_FAIL"] = "1"
+        if case.credential == "namespace":
+            env["CUSTOSPHERA_RENDER_ISOLATED"] = "1"
         password = self.password_file(case.credential)
         if password is not None:
             env["PRIVATESTACK_BECOME_PASSWORD_FILE"] = password
@@ -260,6 +272,8 @@ def expected_render(fixture: Fixture, case: Case) -> list[Command]:
         return [("ansible-playbook", *become, *RENDER)]
     if case.credential == "passwordless":
         return [("ansible-playbook", *RENDER)]
+    if case.credential == "namespace" and case.other_fails != "unshare":
+        return [NAMESPACE_RENDER]
     return []
 
 
@@ -292,13 +306,17 @@ def check_case(fixture: Fixture, case: Case, terminal: bool, errors: list[str]) 
         errors.append(
             f"{where}: sudo ran {[show(r) for r in sudo]}, expected {[show(r) for r in wanted_sudo]}"
         )
+    namespace = [r for r in records if r[0] == "unshare"]
+    expected_namespace = [(*NAMESPACE, *NAMESPACE_RENDER)] if case.credential == "namespace" else []
+    if namespace != expected_namespace:
+        errors.append(f"{where}: wrong network namespace command: {namespace}")
     prompted = [r for r in records if "-K" in r or "--ask-become-pass" in r]
     if prompted:
         errors.append(f"{where}: asked for a become password: {[show(r) for r in prompted]}")
     if case.other_fails and not any(r[0] == case.other_fails for r in records):
         errors.append(f"{where}: never ran {case.other_fails}, the tool made to fail")
 
-    complete = case.credential in ("file", "passwordless")
+    complete = case.credential in ("file", "passwordless", "namespace")
     passed = complete and not case.render_fails and not case.other_fails
     wanted_code = 0 if passed else 1
     if code != wanted_code:
@@ -330,7 +348,7 @@ def check_case(fixture: Fixture, case: Case, terminal: bool, errors: list[str]) 
             errors.append(f"{where}: level 2b does not refuse the unreadable password file")
         return
     render_status = [line for line in section if line in ("   OK", "   FAIL") or line.startswith("   FAIL ")]
-    wanted_status = "   FAIL" if case.render_fails else "   OK"
+    wanted_status = "   FAIL" if case.render_fails or case.other_fails == "unshare" else "   OK"
     if [line.split(" -", 1)[0] for line in render_status] != [wanted_status]:
         errors.append(f"{where}: level 2b render status {render_status}, expected {wanted_status!r}")
 

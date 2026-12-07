@@ -7,6 +7,7 @@
 [![ci](https://github.com/Doppiari/Custosphera/actions/workflows/ci.yml/badge.svg)](https://github.com/Doppiari/Custosphera/actions/workflows/ci.yml)
 
 Custosphera is an open-source compartmentalized workstation platform.
+The product was called HyperLab before 2026-11.
 The [bootstrap](bootstrap/README.md) installs the encrypted Arch host.
 The platform at the repository root configures the KVM/VFIO host and
 manages image, Machine and service transactions. The independent
@@ -45,6 +46,9 @@ still ends `VERIFICATION FAILED`. An incomplete run is not a commit or release
 result: release qualification needs a complete run that ends `ALL GREEN`.
 `python tests/verify_render_selection_contract.py` runs the verifier with
 recording stubs, sudo included, and checks each of these paths.
+On a Linux host that permits user and network namespaces,
+`CUSTOSPHERA_RENDER_ISOLATED=1 bash verify.sh` runs the same kernel judge
+inside a disposable namespace. Its failure still fails verification.
 
 The required CI validation job also runs the shell structure suite and all five
 palette/choices checks from `verify.sh` levels 0f and 0g. Run

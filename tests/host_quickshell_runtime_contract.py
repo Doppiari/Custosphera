@@ -61,6 +61,7 @@ WINDOW_FILES = (
 
 # Replaced by fixtures: transport, not truth or presentation.
 STUBBED = ("ShellActions.qml", "MachineActions.qml", "ShellIpc.qml", "shell.qml")
+SCENE_TIMEOUT = 90
 
 
 def strip_blocks(source: str, *type_names: str) -> str:
@@ -1001,7 +1002,7 @@ def run(
             [runner, str(scene)],
             capture_output=True,
             text=True,
-            timeout=90,
+            timeout=SCENE_TIMEOUT,
             env={
                 **os.environ,
                 "QT_QPA_PLATFORM": "offscreen",

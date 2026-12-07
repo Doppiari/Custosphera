@@ -83,6 +83,13 @@ run_render() {
             return
         fi
         become_args=(--become-password-file "${PRIVATESTACK_BECOME_PASSWORD_FILE}")
+    elif [[ ${CUSTOSPHERA_RENDER_ISOLATED:-0} == 1 ]]; then
+        # The kernel still checks the rules. Render as root only inside a
+        # new user and network namespace, separate from the host rules.
+        echo "Running the render judge in a disposable network namespace."
+        local -a namespace=(unshare --user --map-root-user --net --)
+        run "${namespace[@]}" ansible-playbook -i inventory.ini tests/render.yml -e ansible_become=false
+        return
     elif [ -t 0 ]; then
         # A sudo timestamp may be scoped to a process or terminal and therefore
         # unavailable to Ansible's become subprocess. Validate one credential

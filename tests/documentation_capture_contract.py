@@ -651,9 +651,10 @@ def session_log(scratch: Path) -> tuple[list[list], dict]:
     return log, json.loads((scratch / "state.json").read_text())
 
 
-def capture(arguments: list[str], environment: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+def capture(arguments: list[str], environment: dict[str, str] | None = None, *,
+            timeout: int = 120) -> subprocess.CompletedProcess:
     return subprocess.run(["bash", str(SCRIPT), *arguments], capture_output=True, text=True,
-                          timeout=120, env=environment or dict(os.environ), check=False)
+                          timeout=timeout, env=environment or dict(os.environ), check=False)
 
 
 def refusal_contract(scratch: Path, table: dict) -> None:
@@ -818,7 +819,9 @@ def demo_contract(table: dict[str, dict[str, str]]) -> None:
         raise SystemExit(f"Documentation capture contract: the demo fixture is refused: {error}") from None
     with tempfile.TemporaryDirectory(prefix="capture-shell-demo-") as temporary:
         out = Path(temporary) / "demo"
-        result = capture(["--demo", str(out)])
+        # The renderer runs one independently bounded scene per resolution.
+        timeout = render_demo.runtime.SCENE_TIMEOUT * len(render_demo.SIZES) + 30
+        result = capture(["--demo", str(out)], timeout=timeout)
         require(result.returncode == 0, f"capture-shell --demo failed: {result.stderr.strip()}")
         expected = render_demo.expected_names(fixture, list(table))
         require(sorted(path.name for path in out.iterdir()) == sorted(expected),

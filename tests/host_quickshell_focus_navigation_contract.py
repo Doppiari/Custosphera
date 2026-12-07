@@ -143,7 +143,7 @@ SCENARIO = r'''
             sharedSurfaces.clearMachineSelection();
 
             // Native workspace tabs, including repeated clicks on active tabs.
-            for (const label of ["Sfere", "Control Center", "Diagnostics", "Machines"]) {
+            for (const label of [workspaceSurface.shellState.productName, "Control Center", "Diagnostics", "Machines"]) {
                 const tab = control(workspaceSurface, label);
                 check(tab !== null, "workspace tab missing");
                 if (tab) { tab.activated(); tab.activated(); }

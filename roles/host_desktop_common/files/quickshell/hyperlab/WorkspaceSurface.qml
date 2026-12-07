@@ -27,6 +27,20 @@ FloatingWindow {
 
     readonly property string view: workspace.shellSurfaces.workspaceView
 
+    function showMachine(identifier) {
+        machineStage.creating = false;
+        if (identifier.length > 0)
+            workspace.shellSurfaces.selectMachine(
+                identifier, workspace.shellState.machinesGeneration, false);
+        else
+            workspace.shellSurfaces.switchWorkspace("machines");
+    }
+
+    function openMachineFactory() {
+        workspace.shellSurfaces.switchWorkspace("machines");
+        machineStage.creating = true;
+    }
+
     readonly property var destinations: [
         { "id": "sfere", "label": workspace.shellState.productName, "glyph": workspace.icons.isolation },
         { "id": "machines", "label": "Machines", "glyph": workspace.icons.machines },
@@ -406,13 +420,13 @@ FloatingWindow {
                     theme: workspace.theme
                     visible: workspace.view === "sfere" && workspace.shellState.networksViewEnabled
                     height: visible ? implicitHeight : 0
-                    accessibleName: selected ? "Return to the existing Sfere view" : "Open Interactive Map"
+                    accessibleName: selected ? "Open network overview" : "Open Interactive Map"
                     onActivated: selected = !selected
 
                     content: ShellLabel {
                         tokens: workspace.tokens
                         role: "meta"
-                        text: mapControl.selected ? "Sfere overview" : "Interactive Map"
+                        text: mapControl.selected ? "Network overview" : "Interactive Map"
                         color: workspace.theme.textPrimary
                     }
                 }
@@ -426,11 +440,8 @@ FloatingWindow {
                     theme: workspace.theme
                     shellState: workspace.shellState
 
-                    onMachineRequested: identifier => {
-                        machineStage.creating = false;
-                        workspace.shellSurfaces.selectMachine(
-                            identifier, workspace.shellState.machinesGeneration, false);
-                    }
+                    onMachineRequested: identifier => workspace.showMachine(identifier)
+                    onCreateRequested: workspace.openMachineFactory()
                 }
 
                 SfereView {
@@ -444,19 +455,9 @@ FloatingWindow {
                     shellState: workspace.shellState
                     icons: workspace.icons
 
-                    onMachineRequested: identifier => {
-                        machineStage.creating = false;
-                        if (identifier.length > 0)
-                            workspace.shellSurfaces.selectMachine(
-                                identifier, workspace.shellState.machinesGeneration, false);
-                        else
-                            workspace.shellSurfaces.switchWorkspace("machines");
-                    }
+                    onMachineRequested: identifier => workspace.showMachine(identifier)
 
-                    onCreateRequested: {
-                        workspace.shellSurfaces.switchWorkspace("machines");
-                        machineStage.creating = true;
-                    }
+                    onCreateRequested: workspace.openMachineFactory()
                 }
 
                 MachineStage {

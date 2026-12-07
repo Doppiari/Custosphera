@@ -11,7 +11,7 @@ provenance. Working directories, service names and VM data were not migrated.
 `main` at `e0fbd70aed0d6ed5f7208181a84b2ef09aaca54f`. The branch passed
 [GitHub CI](https://github.com/Doppiari/Fabrisphera/actions/runs/47522044173).
 The staged tree and initial history were scanned for secrets before publication.
-The engine ran the Custosphera evidence verifier and ephemeral Codex navigation.
+The engine ran the Custosphera evidence verifier and read-only agent navigation.
 The Tk client displayed their actual results. An executable release package,
 autonomous worker scheduling and legacy live-state migration are pending.
 
@@ -217,7 +217,10 @@ without a network connection. Both file-backed disk images retained their hashes
 
 The bootstrap emits version 1 JSON stage events on a separate descriptor
 when requested. The events contain stage names and results. The existing
-terminal prompts still govern disk authorization and credentials.
+terminal prompts still govern disk authorization and credentials. A reviewed
+plan now collects and verifies the root encryption passphrase before the
+final attachment check and partitioning. The regression test rejects a
+mismatched pair before any partition operation.
 
 An unprivileged user ran the GTK preview under Cage and Wayland in the
 UEFI KVM guest. Pacman verified the signatures of the 132 additional
@@ -237,9 +240,30 @@ unchanged. The full bootstrap verifier in the candidate passed 18 Python and
 
 The screenshot, package hashes and test logs are in
 `custosphera-graphical-2026-12-06` in the local engineering state.
+The single unsigned optical image also opened GTK after UEFI boot without
+console input. The harness pressed Enter once at the firmware boot menu.
+The disposable target retained its SHA-256 hash.
 The GUI still provides planning and diagnostics. A graphical execution
 path through both installation stages and a successful boot of the
 installed desktop are required before replacing the Arch USB.
+
+### Installed base system in disposable UEFI
+
+The pinned Arch snapshot resolved 192 packages for the base install.
+All package signatures were verified. A network-disabled QEMU guest used
+an offline package repository and a new 12 GiB virtual disk. It completed
+pacstrap, generated the initramfs, installed systemd-boot, signed boot files
+and wrote the stage-2 storage contract. A restart with both optical images
+removed ran Linux Hardened from `cryptroot[/@]` on Btrfs after the test
+passphrase was entered. The proof added a serial console option and a
+test-only boot service. Firmware enrollment and complete stage-2 desktop
+deployment remain independent gates.
+
+The installed system then booted a disposable disk overlay and passed the
+real stage-2 storage consumer and `playbooks/preflight.yml --check` with
+the explicit no-passthrough profile. The test read existing Pacman indexes
+offline and used the complete versioned platform tree. Ansible reported
+`failed=0` and `unreachable=0`. It did not apply the desktop.
 
 ## Consolidation and ecosystem verification
 
@@ -257,3 +281,10 @@ passed six local tests. The native Interactive Map passed eight Qt test
 entries including keyboard navigation, dynamic layout and source freshness.
 The public site, active supervisor and recording readiness gate still require
 their established deployment and acceptance procedures.
+
+The shell candidate reads Custosphera from the shared product name and
+opens the existing Machine Factory from current Map inventory. The deployed
+shell and the running window-provenance task stay on their own worktrees.
+The kernel accepted the rendered firewall rules with `nft -c` inside a
+disposable network namespace. The complete rendering suite reported
+105 successful tasks and zero failures.

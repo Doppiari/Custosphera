@@ -1,8 +1,8 @@
-# Sfere — the shell
+# Custosphera — the shell
 
 The product was called HyperLab before 2026-11.
 
-One long-running Quickshell process owns every Sfere surface on both
+One long-running Quickshell process owns every Custosphera surface on both
 compositors. This document is the design and behaviour contract for those
 surfaces. The security boundaries are restated at the end and are not
 negotiable by any of the design decisions above them.
@@ -159,7 +159,7 @@ software verification; installed Nitro and Predator checks remain open.
 
 ## What the product is
 
-Sfere is an enterprise virtualization and isolation platform. The
+Custosphera is an enterprise virtualization and isolation platform. The
 interface has one job: let an operator see and operate machines, configure
 the host, and understand what the host actually knows — without ever
 implying a guarantee the host has not made.
@@ -1459,7 +1459,7 @@ The existing `size`, `stroke`, `core` and `strokeScale` properties remain:
 keeping the outer radius and cuts fixed. `tools/wallpaper/render_isolation_ring.py`
 renders the full form as engraved relief at wallpaper scale from the same
 constants, checked by `tests/product_symbol_geometry_contract.py`.
-"Sfere" is the wordmark and "by Doppiari" the byline; neither is a trust
+"Custosphera" is the wordmark and "by Doppiari" the byline; neither is a trust
 claim. There is no second logo. Software verification does not close physical
 Nitro acceptance under both compositors or Predator replay.
 

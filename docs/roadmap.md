@@ -1132,7 +1132,8 @@ Fabrisphera is separately distributed and optional in onboarding.
       read-only GPT preview and verified both virtual disk hashes.
       A later KVM replay preserved an unrelated virtual disk carrying all
       three duplicate GPT labels during the real two-disk storage pipeline.
-      Full graphical execution and the boot of the installed system remain open.
+      The encrypted base booted from a disposable virtual disk. Full
+      graphical execution and boot into the configured desktop remain open.
 - [ ] **Installation Checkpoints and Recovery** with idempotent retry, resume and
       refusal to repeat destructive steps after an interrupted or ambiguous operation.
 - [ ] **Diagnostic Export** from the installer, host and recovery with inspected

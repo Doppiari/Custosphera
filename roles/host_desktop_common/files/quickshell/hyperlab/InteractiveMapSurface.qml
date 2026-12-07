@@ -13,6 +13,7 @@ MapView {
 
     inventoryCaption: "Host inventory"
     machineNavigation: machinesCurrent && networksCurrent
+    machineCreationAvailable: machinesCurrent && networksCurrent
     interfaceRates: visible && networksCurrent && machinesCurrent ? shellState.networkInterfaceRates : ({})
     sourceError: networksCurrent ? "" : (shellState.networksStatus === "empty"
         ? "No networks listed." : "Network inventory unavailable.")

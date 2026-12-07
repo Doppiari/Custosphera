@@ -25,7 +25,7 @@ The study notes and installed supervisor are operational support outside the thr
 repositories. Checked the current status page, service and log. It was running and waiting for
 writer quota, with one parked window-provenance task and no recorded active blocker or alert.
 The two earlier feature branches already shared the platform main as their base. The supervisor
-creates local `AGENTS.md`, `CLAUDE.md`, `BRIEF.md`, and `.lap/` overlays. The product trees
+creates local development instructions, `BRIEF.md`, and `.lap/` overlays. The product trees
 lacked a shared versioned task router. The existing per-lap handoffs and historical handoffs
 continue to carry execution history. A README link to `DEVELOPMENT.md` avoids a collision
 with the supervisor and works from a clone or an exported source tree.
@@ -86,7 +86,7 @@ No external Python or JavaScript dependency was introduced.
 
 ## Navigation validation and measurements
 
-An ephemeral read-only Codex session started at the product README and identified the three
+A fresh read-only session started at the product README and identified the three
 owners, Secure Boot implementation and checks, Predator gate, VM spec consumers, a desktop
 contract, handover command and the release authority. It used the three local worktrees and
 made no changes. The single session reported 191,084 input tokens including 166,656 cached

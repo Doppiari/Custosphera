@@ -143,6 +143,7 @@ def main() -> int:
             "ControlEntry.qml",
             "HyperLabDesktop.qml",
             "WorkspaceSurface.qml",
+            "InteractiveMapSurface.qml",
             "WorkspaceFrame.qml",
             "MachineStage.qml",
             "NetworkBand.qml",
