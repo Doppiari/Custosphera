@@ -170,7 +170,8 @@ L'installazione di base è finita: disco cifrato (LUKS2), Arch Linux, rete,
 utente {user} con sudo. La piattaforma si installa ora, dal repository
 già copiato in ~/Custosphera (commit {commit}).
 
-Serve Internet. Con il cavo la rete parte da sola; per il Wi-Fi:
+Serve Internet. Con il cavo la rete parte da sola, e la rete Wi-Fi scelta
+nell'installatore è già memorizzata. Per un'altra rete Wi-Fi:
 
     iwctl station wlan0 connect "NOME-RETE"
 
@@ -202,7 +203,7 @@ valore prima di eseguire i playbook.
 
 
 def finalize_target(user, *, mount_root=MOUNT_ROOT, share=SHARE, log_path=None,
-                    chroot="arch-chroot"):
+                    chroot="arch-chroot", iwd_storage=Path("/var/lib/iwd")):
     """Copy the platform repository and the first-steps guide into the new
     system. Returns a list of warnings; none of them undo the installation."""
     warnings = []
@@ -250,6 +251,15 @@ def finalize_target(user, *, mount_root=MOUNT_ROOT, share=SHARE, log_path=None,
         identity = IDENTITY_NOTE.format(user=user)
     guide.write_text(GUIDE.format(user=user, commit=commit, identity=identity), encoding="utf-8")
     os.chown(guide, *owner)
+    # A Wi-Fi network joined in the installer is known to the new system too.
+    networks = [path for path in Path(iwd_storage).glob("*")
+                if path.suffix in {".psk", ".open"} and path.is_file()]
+    if networks:
+        target_iwd = mount_root / "var/lib/iwd"
+        target_iwd.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for path in networks:
+            shutil.copyfile(path, target_iwd / path.name)
+            (target_iwd / path.name).chmod(0o600)
     if log_path and Path(log_path).is_file():
         target_log = mount_root / "var/log/custosphera-install.log"
         target_log.write_bytes(Path(log_path).read_bytes())

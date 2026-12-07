@@ -170,12 +170,21 @@ class Finalize(unittest.TestCase):
             (root / "etc/passwd").write_text(f"root:x:0:0::/root:/bin/bash\nsid:x:{uid}:{gid}::/home/sid:/bin/bash\n")
             log = root / "install.log"
             log.write_text("fixture log\n")
-            warnings = run.finalize_target("sid", mount_root=root, share=root / "empty", log_path=log)
+            iwd = root / "live-iwd"
+            iwd.mkdir()
+            (iwd / "Casa.psk").write_text("[Security]\nPassphrase=abcdefgh\n")
+            (iwd / "ignored.txt").write_text("x")
+            warnings = run.finalize_target("sid", mount_root=root, share=root / "empty", log_path=log,
+                                           iwd_storage=iwd)
+            copied = root / "var/lib/iwd/Casa.psk"
+            self.assertEqual(stat.S_IMODE(copied.stat().st_mode), 0o600)
+            self.assertFalse((root / "var/lib/iwd/ignored.txt").exists())
             self.assertEqual(warnings, ["repository_missing"])
             guide = (root / "home/sid/PRIMI-PASSI.md").read_text()
             self.assertIn("playbooks/preflight.yml", guide)
             self.assertEqual((root / "var/log/custosphera-install.log").read_text(), "fixture log\n")
-            self.assertEqual(run.finalize_target("nobody", mount_root=root, share=root), ["home_missing"])
+            self.assertEqual(run.finalize_target("nobody", mount_root=root, share=root, iwd_storage=iwd),
+                             ["home_missing"])
 
 
 if __name__ == "__main__":

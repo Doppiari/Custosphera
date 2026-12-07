@@ -61,7 +61,7 @@ readonly -a PACSTRAP_PACKAGES=(
 	zram-generator
 	iwd
 	git ansible
-	sudo vim
+	sudo vim less
 )
 readonly TARGET_HOSTNAME="${TARGET_HOSTNAME:-hypervisor-01}"
 readonly TARGET_TIMEZONE="${TARGET_TIMEZONE:-Europe/Rome}"
