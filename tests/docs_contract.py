@@ -60,9 +60,9 @@ HARDWARE_CLAIM = re.compile(
     r"|\b(?i:on) (?:the )?(?:Nitro|Predator)\b(?!')"
     r"|\b(?i:physical(?:ly)?)\b"
 )
-LIST_MARKER = r"(?:[-*+]|[0-9]{1,9}[.)])[ \t]+"
-CHECKBOX = re.compile(rf"^(?P<indent> *){LIST_MARKER}\[(?P<mark>.)\][ \t]+(?P<text>.*)$")
-LIST_ITEM = re.compile(rf"^ *{LIST_MARKER}")
+LIST_MARKER = r"(?:[-*+]|[0-9]{1,9}[.)])"
+CHECKBOX = re.compile(rf"^(?P<indent> *){LIST_MARKER}[ \t]+\[(?P<mark>.)\][ \t]+(?P<text>.*)$")
+LIST_ITEM = re.compile(rf"^ *{LIST_MARKER}(?P<padding>[ \t]+)")
 TASK_FENCE = re.compile(r"^ *(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 EVIDENCE_LINK = re.compile(r"\bevidence: \[[^\]]*\]\(([^)]*)\)")
 EVIDENCE_FORM = rf"(?:\b{re.escape(UNPUBLISHED)}\b|{EVIDENCE_LINK.pattern})"
@@ -113,25 +113,29 @@ def roadmap_prose(text: str) -> list[str]:
         depth = len(line) - len(line.lstrip(" "))
         boundary = TASK_FENCE.match(line)
         if fence and depth >= fence_indent:
-            if boundary and boundary["marker"].startswith(fence) and not boundary["info"].strip():
+            if (boundary and depth - fence_indent <= 3
+                    and boundary["marker"].startswith(fence) and not boundary["info"].strip()):
                 fence = ""
             lines[index] = ""
             continue
         fence = ""
         while list_indents and depth < list_indents[-1]:
             list_indents.pop()
+        content_column = list_indents[-1] if list_indents else 0
         if boundary:
             marker = boundary["marker"]
-            if (list_indents or depth <= 3) and (marker[0] == "~" or "`" not in boundary["info"]):
+            if depth - content_column <= 3 and (marker[0] == "~" or "`" not in boundary["info"]):
                 fence = marker
                 fence_line = index + 1
-                fence_indent = list_indents[-1] if list_indents else 0
+                fence_indent = content_column
                 # A top-level example ends a task's continuation. Retain its
                 # bare marker as an unindented boundary without its info text.
                 lines[index] = "" if list_indents else marker
                 continue
         if item := LIST_ITEM.match(line):
-            list_indents.append(item.end())
+            # Five or more spaces start indented code after one space of list padding.
+            padding = len(item["padding"])
+            list_indents.append(item.end() if padding <= 4 else item.start("padding") + 1)
     require(not fence, f"roadmap line {fence_line}: unclosed code fence")
     return lines
 
@@ -246,7 +250,7 @@ def check_unique_entry_fixtures() -> None:
         fenced = (
             f"```` markdown\n```\n{example}\n`````\n"
             f"   ~~~markdown\n```\n{example}\n~~~\n"
-            f"- [ ] A task with a nested example\n      ```\n      {example}\n      ```\n"
+            f"- [ ] A task with a nested example\n    ```\n    {example}\n    ```\n"
             "      Its text continues after the example.\n"
         )
         roadmap.write_text(base + fenced, encoding="utf-8")
@@ -349,7 +353,7 @@ def check_v1_roadmap_evidence(root: Path) -> None:
             check_roadmap_evidence(fixture)
             for marker in ("- [x]", "* [x]"):
                 text = checked_entries[hardware].replace("- [x]", marker, 1)
-                for suffix in ("", f"      ```\n      {UNPUBLISHED}\n      ```\n"):
+                for suffix in ("", f"    ```\n    {UNPUBLISHED}\n    ```\n"):
                     path.write_text(text + suffix, encoding="utf-8")
                     try:
                         check_roadmap_evidence(fixture)
@@ -422,6 +426,8 @@ def check_checkbox_fence_boundaries() -> None:
         roadmap = root / "docs" / "roadmap.md"
         roadmap.parent.mkdir()
         for text, expected in (
+            ("- Parent\n\n      ~~~\n\n  - [x] Observed on Nitro\n\n- Following item\n",
+             "roadmap line 5: checked hardware claim"),
             ("- [ ] a\n    ```\n- [x] gate on the Nitro\n", "roadmap line 3: checked hardware claim"),
             ("- [ ] a\n    ~~~\n\n- [x] gate on the Nitro\n", "roadmap line 4: checked hardware claim"),
             ("- [ ] a\n  - example\n  ```\n- [x] gate on the Nitro\n", "roadmap line 4: checked hardware claim"),
@@ -436,6 +442,12 @@ def check_checkbox_fence_boundaries() -> None:
                 require(str(error).startswith(expected), f"expected {expected!r}, got {error}")
             else:
                 raise AssertionError(f"expected {expected!r}, but the roadmap was accepted")
+        for example in (
+            "- Parent\n\n  ~~~\n      ~~~\n  - [x] Observed on Nitro\n  ~~~\n\n- Following item\n",
+            "-     Indented code\n\n    ~~~\n    - [x] Observed on Nitro\n    ~~~\n",
+        ):
+            roadmap.write_text(example, encoding="utf-8")
+            check_roadmap_evidence(root)
 
 
 def adr_status(path: Path) -> str:

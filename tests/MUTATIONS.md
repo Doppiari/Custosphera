@@ -1719,6 +1719,9 @@ byte-for-byte.
 | D38 | Match only lowercase `on` in `HARDWARE_CLAIM`. | `Nitro Hardware Acceptance: accepted a checked gate without evidence` |
 | D39 | Include fenced headings in `v1_roadmap_sections`. | `expected one heading for V1 installation and accessibility gates, found 2` in the fixture. |
 | D40 | In turn, tick Nitro Hardware Acceptance and Predator Hardware Acceptance in the roadmap without evidence. | Each tick fails with `checked hardware claim names neither an evidence: receipt nor 'operator-observed, unpublished'`. |
+| D41 | In `roadmap_prose`, let any indentation open a fence inside a list item. | The fixture reports that it accepted a roadmap that must refuse the hardware claim on line 5. |
+| D42 | Allow a closing fence more than three spaces past the content column. | The valid nested example ends early and the fixture reports a checked hardware claim on line 5. |
+| D43 | Use all the spaces after a list marker as its padding when the marker has five spaces. | The valid fence after the indented code is lost and the fixture reports a checked hardware claim on line 4. |
 
 An earlier D17 attempt appended the unpublished annotation and stayed green.
 D20 repeats that case against the evidence-independent comparison and goes
