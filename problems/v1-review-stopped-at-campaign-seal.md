@@ -24,6 +24,10 @@ the frozen commits, distinct digests of the reviewed v3 receipts and an
 evidence index covering each checklist group. The operator reviews the
 referenced evidence.
 
+The documentation check validates gate labels before running the fixtures
+that use them. A missing or misplaced gate reports its label and the
+failed requirement.
+
 ## Test
 
 The runbook contract seals both 19-gate synthetic campaigns and checks the
