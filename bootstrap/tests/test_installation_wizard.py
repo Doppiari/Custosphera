@@ -90,6 +90,21 @@ class Wifi(unittest.TestCase):
             with self.assertRaises(ValueError):
                 wifi.connect({"path": "/x", "name": "Ente", "type": "8021x"}, "")
 
+    def test_a_powered_off_client_reads_off_even_next_to_an_access_point(self):
+        objects = {
+            "/net/connman/iwd/0": {run.Wifi.ADAPTER: {"Powered": True}},
+            "/net/connman/iwd/0/3": {run.Wifi.DEVICE: {"Powered": False, "Mode": "station"}},
+            "/net/connman/iwd/1": {run.Wifi.ADAPTER: {"Powered": True}},
+            "/net/connman/iwd/1/4": {run.Wifi.DEVICE: {"Powered": True, "Mode": "ap"}},
+        }
+        wifi, calls = fake_wifi(objects, [])
+        state = wifi.state()
+        self.assertEqual((state["adapter"], state["powered"], state["networks"]), (True, False, []))
+        self.assertEqual(calls, [])
+        only_ap = {path: ifaces for path, ifaces in objects.items() if not path.endswith("/3")}
+        wifi, _ = fake_wifi(only_ap, [])
+        self.assertFalse(wifi.state()["adapter"])
+
     def test_signal_bars(self):
         self.assertEqual([run.signal_bars(level) for level in (-40, -60, -70, -80, -90)], [4, 3, 2, 1, 0])
 

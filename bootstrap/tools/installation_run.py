@@ -382,12 +382,16 @@ class Wifi:
         objects = self._objects()
         devices = [(path, ifaces) for path, ifaces in objects.items() if self.DEVICE in ifaces]
         adapters = [ifaces[self.ADAPTER] for ifaces in objects.values() if self.ADAPTER in ifaces]
-        result = {"adapter": bool(devices or adapters), "powered": False, "scanning": False,
-                  "connected": None, "networks": []}
+        # Only client-mode devices count: an access point is not a way online.
+        # A powered-off device keeps its Device object but loses Station.
+        clients = [(path, ifaces) for path, ifaces in devices
+                   if ifaces[self.DEVICE].get("Mode", "station") == "station"]
+        result = {"adapter": bool(clients or (adapters and not devices)), "powered": False,
+                  "scanning": False, "connected": None, "networks": []}
         station = None
-        for path, ifaces in devices:
+        for path, ifaces in clients:
             result["powered"] = result["powered"] or bool(ifaces[self.DEVICE].get("Powered"))
-            if self.STATION in ifaces:
+            if self.STATION in ifaces and station is None:
                 station = path
                 result["scanning"] = bool(ifaces[self.STATION].get("Scanning"))
         if not station:
