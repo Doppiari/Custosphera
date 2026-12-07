@@ -846,6 +846,9 @@ class Wizard(Gtk.ApplicationWindow):
             return
         self.wifi_busy = True
         self.join_button.set_sensitive(False)
+        register = getattr(self.wifi, "register_agent", None)
+        if register is not None:
+            register()  # here, on the main loop's thread, where iwd's requests arrive
         self.join_status.set_text(self.t["wifi_connecting"].format(name=network["name"]))
 
         def work():

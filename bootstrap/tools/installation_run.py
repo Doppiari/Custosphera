@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 
 SHARE = Path(__file__).resolve().parents[1]
 RUN_DIR = Path("/run/custosphera-install")
@@ -355,11 +356,54 @@ class Wifi:
     ADAPTER = "net.connman.iwd.Adapter"
     NETWORK = "net.connman.iwd.Network"
 
-    def __init__(self, storage=Path("/var/lib/iwd")):
+    AGENT_PATH = "/org/doppiari/custosphera/iwd_agent"
+    AGENT_XML = """<node><interface name="net.connman.iwd.Agent">
+      <method name="Release"/>
+      <method name="RequestPassphrase"><arg type="o" direction="in"/><arg type="s" direction="out"/></method>
+      <method name="RequestPrivateKeyPassphrase"><arg type="o" direction="in"/><arg type="s" direction="out"/></method>
+      <method name="RequestUserNameAndPassword"><arg type="o" direction="in"/>
+        <arg type="s" direction="out"/><arg type="s" direction="out"/></method>
+      <method name="RequestUserPassword"><arg type="o" direction="in"/><arg type="s" direction="in"/>
+        <arg type="s" direction="out"/></method>
+      <method name="Cancel"><arg type="s" direction="in"/></method>
+    </interface></node>"""
+
+    def __init__(self, storage=Path("/var/lib/iwd"), known_wait=5.0):
         from gi.repository import Gio, GLib
         self.Gio, self.GLib = Gio, GLib
         self.storage = Path(storage)
+        self.known_wait = known_wait
+        self.pending = None
+        self.agent = False
+        self.exported = False
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+    def register_agent(self):
+        """Answer iwd's passphrase requests for the network being joined, the way
+        iwctl does. Call from the thread that runs the main loop: iwd's requests
+        arrive there while Connect waits in a worker."""
+        try:
+            if not self.exported:
+                info = self.Gio.DBusNodeInfo.new_for_xml(self.AGENT_XML).interfaces[0]
+                self.bus.register_object(self.AGENT_PATH, info, self._agent_call)
+                self.exported = True
+            # A restarted iwd forgets its agents: register again before each join.
+            self._call("/net/connman/iwd", "net.connman.iwd.AgentManager", "RegisterAgent",
+                       self.GLib.Variant("(o)", (self.AGENT_PATH,)))
+        except self.GLib.Error as error:
+            self.agent = "AlreadyExists" in str(error)
+            return self.agent
+        self.agent = True
+        return True
+
+    def _agent_call(self, _bus, _sender, _path, _interface, method, parameters, invocation):
+        pending = self.pending
+        if method == "RequestPassphrase" and pending and parameters.unpack()[0] == pending[0]:
+            invocation.return_value(self.GLib.Variant("(s)", (pending[1],)))
+        elif method in {"Release", "Cancel"}:
+            invocation.return_value(None)
+        else:
+            invocation.return_dbus_error("net.connman.iwd.Agent.Error.Canceled", "No passphrase for this network")
 
     def _call(self, path, interface, method, args=None, timeout=15000):
         return self.bus.call_sync("net.connman.iwd", path, interface, method, args,
@@ -436,17 +480,32 @@ class Wifi:
         return self.state()["networks"]
 
     def connect(self, network, passphrase=""):
-        written = None
-        if network["type"] == "psk" and not network.get("known"):
-            written = write_psk(network["name"], passphrase, storage=self.storage)
-        elif network["type"] not in {"psk", "open"}:
+        """Join an open or WPA-PSK network. With the agent, iwd asks for the
+        passphrase and saves the profile only after it works. Without it, the
+        profile is written first and removed again if the connection fails."""
+        if network["type"] not in {"psk", "open"}:
             raise ValueError("Only open and WPA-PSK networks can be joined here")
+        if network["type"] == "psk" and not network.get("known"):
+            if not 8 <= len(passphrase) <= 63 or "\n" in passphrase:
+                raise ValueError("WPA passphrases are 8 to 63 characters")
+        if self.agent or network["type"] == "open" or network.get("known"):
+            self.pending = (network["path"], passphrase)
+            try:
+                self._call(network["path"], self.NETWORK, "Connect", timeout=45000)
+            finally:
+                self.pending = None
+            return
+        written = write_psk(network["name"], passphrase, storage=self.storage)
         try:
+            # iwd reads new profiles asynchronously: wait until it links this one.
+            deadline = time.monotonic() + self.known_wait
+            while time.monotonic() < deadline:
+                if self._objects().get(network["path"], {}).get(self.NETWORK, {}).get("KnownNetwork"):
+                    break
+                time.sleep(0.2)
             self._call(network["path"], self.NETWORK, "Connect", timeout=45000)
         except self.GLib.Error:
-            # A wrong passphrase must not stay behind as a known network.
-            if written is not None:
-                written.unlink(missing_ok=True)
+            written.unlink(missing_ok=True)
             raise
 
 

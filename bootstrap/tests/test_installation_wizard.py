@@ -32,6 +32,10 @@ def fake_wifi(objects, ordered, storage=None, fail_connect=False):
     wifi = object.__new__(run.Wifi)
     wifi.storage = Path(storage or "/nonexistent")
     wifi.GLib = type("GLib", (), {"Error": FakeError})
+    wifi.known_wait = 0
+    wifi.pending = None
+    wifi.agent = False
+    wifi.exported = False
     calls = []
 
     def call(path, interface, method, args=None, timeout=15000):
@@ -104,6 +108,27 @@ class Wifi(unittest.TestCase):
         only_ap = {path: ifaces for path, ifaces in objects.items() if not path.endswith("/3")}
         wifi, _ = fake_wifi(only_ap, [])
         self.assertFalse(wifi.state()["adapter"])
+
+    def test_with_the_agent_iwd_gets_the_passphrase_and_no_file_is_written(self):
+        with tempfile.TemporaryDirectory() as temp:
+            network = {"path": f"{STATION}/a", "name": "Casa", "type": "psk", "known": False}
+            wifi, calls = fake_wifi(OBJECTS, [], storage=temp)
+            wifi.agent = True
+            seen = []
+            original = wifi._call
+
+            def call(path, interface, method, args=None, timeout=15000):
+                if method == "Connect":
+                    seen.append(wifi.pending)
+                return original(path, interface, method, args, timeout)
+
+            wifi._call = call
+            wifi.connect(network, "giusta123")
+            self.assertEqual(seen, [(f"{STATION}/a", "giusta123")])
+            self.assertIsNone(wifi.pending)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+            with self.assertRaises(ValueError):
+                wifi.connect(network, "corta")
 
     def test_signal_bars(self):
         self.assertEqual([run.signal_bars(level) for level in (-40, -60, -70, -80, -90)], [4, 3, 2, 1, 0])
