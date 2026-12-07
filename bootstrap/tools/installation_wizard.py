@@ -352,6 +352,7 @@ class Wizard(Gtk.ApplicationWindow):
         self.wifi_signature = None
         self.wifi_target = None
         self.wifi_busy = False
+        self.iwd_started = False
         self.polls = 0
         self.values = {"user": "sid", "password": "", "password2": "", "same_root": True,
                        "root": "", "root2": "", "passphrase": "", "passphrase2": "", "confirm": ""}
@@ -674,6 +675,11 @@ class Wizard(Gtk.ApplicationWindow):
                             and self.polls % 4 == 0):
                         self.wifi.scan()
                 except (GLib.Error, OSError):
+                    # iwd is not on the bus: start it once, then report no adapter
+                    # until it answers.
+                    if not self.iwd_started:
+                        self.iwd_started = True
+                        subprocess.run(["systemctl", "start", "iwd.service"], capture_output=True, check=False)
                     state = {"adapter": False, "powered": False, "scanning": False,
                              "connected": None, "networks": []}
             GLib.idle_add(self.polled, online, state)
