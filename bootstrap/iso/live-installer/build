@@ -1,0 +1,29 @@
+#!/bin/bash
+# Development installer medium: extend a reviewed live root with the signed
+# GTK payload, the bootstrap, the graphical installer and a bundle of this
+# repository, then replace the root image inside the reviewed ISO.
+#
+#   build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR
+#
+# BASE.pseudo is the live root as a SquashFS pseudo file (unsquashfs -pf),
+# PACKAGES-DIR holds the 132 reviewed packages with detached signatures.
+set -euo pipefail
+(( $# == 4 )) || { echo "usage: build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR" >&2; exit 2; }
+base=$(realpath "$1") iso=$(realpath "$2") lab=$(realpath "$3/..") out=$4
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(git -C "$here" rev-parse --show-toplevel)
+[[ $(basename "$3") == packages ]] || { echo "PACKAGES-DIR must be named packages" >&2; exit 2; }
+mkdir -p "$out/empty"
+out=$(realpath "$out")
+cp "$here/live-install.sh" "$here/live-install.service" "$out/"
+git -C "$repo" bundle create "$out/custosphera.bundle" HEAD
+python3 -I "$here/embed-payload.py" "$base" "$out" "$lab" "$repo"
+mksquashfs "$out/empty" "$out/airootfs.sfs" -pf "$out/embedded.pseudo" -comp gzip -b 1M \
+	-no-xattrs -root-uid 0 -root-gid 0 -root-mode 755 -noappend -no-progress > "$out/rootfs-build.log"
+(cd "$out" && sha512sum airootfs.sfs > airootfs.sha512)
+name="custosphera-installer-$(date +%Y-%m-%d)-unsigned.iso"
+xorriso -indev "$iso" -outdev "$out/$name" -boot_image any replay -rm_r /custosphera-graphical-test -- \
+	-map "$out/airootfs.sfs" /hyperlab/x86_64/airootfs.sfs \
+	-map "$out/airootfs.sha512" /hyperlab/x86_64/airootfs.sha512 -commit -end > "$out/image-build.log" 2>&1
+(cd "$out" && sha256sum "$name" > iso.sha256)
+echo "$out/$name"

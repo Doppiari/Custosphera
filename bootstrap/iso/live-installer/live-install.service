@@ -1,0 +1,10 @@
+[Unit]
+Description=Custosphera graphical installer
+After=pacman-init.service systemd-user-sessions.service
+Requires=pacman-init.service
+ConditionPathIsDirectory=/usr/share/custosphera-live-preview
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash /etc/custosphera-graphical-preview.sh
+TimeoutStopSec=10

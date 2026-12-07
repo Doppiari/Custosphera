@@ -2,6 +2,7 @@
 """Graphical frontend to Custosphera's shared installation preview."""
 
 import json
+import os
 from pathlib import Path
 from threading import Thread
 import gi
@@ -359,6 +360,8 @@ class PlannerWindow(Gtk.ApplicationWindow):
             self.check_online()
 
         self.language.connect("notify::selected", self.translate)
+        if os.environ.get("LANG", "").startswith("it"):
+            self.language.set_selected(list(STRINGS).index("Italiano"))
         self.translate()
 
     @property
