@@ -9,6 +9,7 @@ them and collects the person's answers.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
@@ -234,6 +235,7 @@ PHASES = (
 )
 WEIGHTS = {"wipe": 2, "prepare": 3, "disk": 8, "packages": 65, "configure": 12, "storage": 4, "finish": 6}
 STAGE_PHASE = {stage: phase for phase, stages in PHASES for stage in stages}
+MIN_SYSTEM_PACKAGES = 40
 PACKAGES_TOTAL = re.compile(r"^Packages \((\d+)\)")
 PACKAGE_DOWNLOAD = re.compile(r"^\s*\S+ downloading\.\.\.$")
 PACKAGE_INSTALL = re.compile(r"^\(\s*(\d+)/(\d+)\) installing ")
@@ -257,13 +259,15 @@ def human_size(size, lang):
 
 
 def disk_label(path):
-    """Model and transport for presentation only: never used to choose a disk."""
-    result = subprocess.run(["lsblk", "-dno", "MODEL,TRAN", path], capture_output=True, text=True,
+    """Model and bus for presentation only: never used to choose a disk."""
+    result = subprocess.run(["lsblk", "-dJ", "-o", "MODEL,TRAN", path], capture_output=True, text=True,
                             check=False)
-    fields = result.stdout.strip().rsplit(None, 1) if result.returncode == 0 else []
-    if len(fields) == 2 and fields[1] in {"nvme", "sata", "ata", "usb", "virtio", "scsi"}:
-        return fields[0].strip(), fields[1]
-    return result.stdout.strip(), ""
+    try:
+        device = json.loads(result.stdout)["blockdevices"][0]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return "", ""
+    model = " ".join(str(device.get("model") or "").split())
+    return model, str(device.get("tran") or "")
 
 
 def disk_contents(disk):
@@ -1262,9 +1266,11 @@ class Wizard(Gtk.ApplicationWindow):
             if index == position:
                 self.phase_rows[name][0].add_css_class("active")
             if name == "packages" and state["packages_total"]:
-                counted = state["installed"] or state["downloaded"]
+                counted = min(state["packages_total"], state["installed"] or state["downloaded"])
                 detail.set_text(self.t["packages_detail"].format(done=counted, total=state["packages_total"]))
-        fraction = self.fraction()
+        # The bar never moves back, whatever the estimate does.
+        fraction = max(self.fraction(), state.get("shown", 0.0))
+        state["shown"] = fraction
         self.bar.set_fraction(fraction)
         self.percent.set_text(f"{round(fraction * 100)} %")
         return GLib.SOURCE_CONTINUE
@@ -1289,7 +1295,8 @@ class Wizard(Gtk.ApplicationWindow):
         state = self.install_state
         if match := PACKAGES_TOTAL.match(line):
             total = int(match.group(1))
-            if total >= state["packages_total"]:
+            # Small transactions (the keyring, a helper tool) are not the system.
+            if total >= max(MIN_SYSTEM_PACKAGES, state["packages_total"]):
                 state.update(packages_total=total, downloaded=0, installed=0)
         elif PACKAGE_DOWNLOAD.search(line):
             state["downloaded"] += 1
