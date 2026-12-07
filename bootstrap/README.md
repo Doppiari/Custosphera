@@ -35,29 +35,46 @@ Ansible hand-off contract.
 
 ### Graphical installation
 
-The planner (`tools/installation_plan.py --gui`, GTK 4, Italian and English)
-discovers firmware, virtualization and disks and builds a reviewed plan. On
-the [development medium](iso/live-installer/README.md), where it runs as root
-with `CUSTOSPHERA_LIVE=1`, it also executes that plan:
+On the [development medium](iso/live-installer/README.md) the guided
+installer (`tools/installation_plan.py --installer`, GTK 4, Italian and
+English) opens full screen as root with `CUSTOSPHERA_LIVE=1`. A sidebar shows
+six steps:
 
-1. it shows the Internet state and joins a WPA or open Wi-Fi network through
-   iwd;
-2. a disk that already holds data can be erased first, after its path is
-   typed back; a mounted disk and the installer's own stick are refused;
-3. the install form asks for the disk path again, the disk passphrase
-   (printable ASCII, at least 8 characters, because the start-up prompt reads
-   it through the console keymap), the user name and the passwords;
-4. it runs `bootstrap --reviewed-plan PLAN --single-disk` with those answers on
-   standard input, never in an argument or the environment, and shows the
-   stage events from descriptor 3 as progress;
-5. it clones the repository into the new user's `~/Custosphera`, writes
-   `~/PRIMI-PASSI.md` with the stage-2 commands, copies a Wi-Fi network joined
-   in the installer, unmounts the target and offers a restart.
+1. **Welcome**: language, and the UEFI, virtualization and memory checks.
+2. **Connection**: the Internet state, refreshed every few seconds, and the
+   Wi-Fi networks iwd sees, strongest first, with signal, lock and the
+   connected one. It switches a turned-off adapter on (`rfkill`, iwd
+   `Powered`), asks a password only for the chosen network and forgets it if
+   the connection fails.
+3. **Disk**: every internal disk with model, size, bus and what it holds
+   (empty, Windows, Linux, encrypted data). Mounted disks and the installer's
+   own stick cannot be chosen.
+4. **Account and encryption**: user name, password (also root's unless
+   chosen otherwise) and the disk passphrase, printable ASCII and at least 8
+   characters because the start-up prompt reads it through the console
+   keymap, with a strength guide.
+5. **Summary**: what will happen, a warning naming the disk, and the disk
+   name typed back to enable Install.
+6. **Installation**: a disk that holds data is erased first; then the plan is
+   rebuilt from a fresh observation, validated and reviewed, and
+   `bootstrap --reviewed-plan PLAN --single-disk` runs with the answers on
+   standard input, never in an argument or the environment. Progress follows
+   the stage events on descriptor 3 and pacman's package counts. At the end
+   the repository is cloned into the new user's `~/Custosphera`,
+   `~/PRIMI-PASSI.md` lists the stage-2 commands, a Wi-Fi network joined here
+   is copied to the new system, and the target is unmounted.
 
-The account step creates the user in `wheel` with a sudo rule checked by
-`visudo`; on the terminal route, root's password is still asked
-interactively. `tools/installation_run.py` holds the execution path and
-`tests/test_installation_run.py` drives it against a fake bootstrap.
+The layout is drawn for 1366x768 and scales from 0.75 to 2 with the screen,
+because the live session has no output scaling of its own.
+
+The planner (`--gui`) stays a read-only review of firmware, virtualization
+and disks on any desktop. The account step creates the user in `wheel` with a
+sudo rule checked by `visudo`; on the terminal route, root's password is still
+asked interactively. `tools/installation_run.py` holds the execution path,
+`tools/installation_wizard.py` the guided pages;
+`tests/test_installation_run.py` drives the first against a fake bootstrap and
+`tests/test_installation_wizard.py` covers the iwd client and the
+presentation rules.
 
 ## Safety principles
 

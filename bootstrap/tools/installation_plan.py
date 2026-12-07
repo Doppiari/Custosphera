@@ -397,13 +397,21 @@ def main():
     mode.add_argument("--review-bootstrap-target", action="store_true",
                       help="print the verified disk attachment for the interactive bootstrap")
     mode.add_argument("--preview-bootstrap-partitions", action="store_true", help="show the actual bootstrap partition preview")
-    mode.add_argument("--gui", action="store_true")
+    mode.add_argument("--gui", action="store_true", help="open the read-only planner window")
+    mode.add_argument("--installer", action="store_true",
+                      help="open the guided installer (live medium only)")
     args = parser.parse_args()
     try:
         observed = discover()
         if args.gui:
             from installation_ui import launch
             return launch(observed)
+        if args.installer:
+            import installation_run
+            if not installation_run.live_session():
+                raise OSError("The guided installer runs only as root on the Custosphera live medium.")
+            from installation_wizard import launch as launch_installer
+            return launch_installer(observed)
         if args.observe:
             report = observed
         elif any((args.validate_plan, args.review_bootstrap, args.review_bootstrap_target,

@@ -21,7 +21,8 @@ for package in packages:
     for file in (package, signature):
         inputs[f'{share}/packages/{file.name}'] = file
 for name in ('installer', 'bootstrap', 'tools/installation_plan.py', 'tools/installation_run.py',
-             'tools/installation_ui.py', 'tools/installation_ui.css', 'tools/assets/custosphera.svg'):
+             'tools/installation_ui.py', 'tools/installation_ui.css', 'tools/installation_wizard.py',
+             'tools/installation_wizard.css', 'tools/assets/custosphera.svg'):
     inputs[f'{share}/{name}'] = repo / 'bootstrap' / name
 inputs[f'{share}/custosphera.bundle'] = new / 'custosphera.bundle'
 with base.open('rb') as src, (new / 'embedded.pseudo').open('wb') as out:

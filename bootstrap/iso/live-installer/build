@@ -24,8 +24,27 @@ python3 -I "$here/embed-payload.py" "$base" "$out" "$lab" "$repo"
 mksquashfs "$out/empty" "$out/airootfs.sfs" -pf "$out/embedded.pseudo" -comp gzip -b 1M \
 	-no-xattrs -root-uid 0 -root-gid 0 -root-mode 755 -noappend -no-progress > "$out/rootfs-build.log"
 (cd "$out" && sha512sum airootfs.sfs > airootfs.sha512)
+# Boot menu: the entry is named Custosphera and the kernel starts quietly, so
+# the screen goes from the menu to the installer without boot messages. The
+# EFI partition keeps its size and every other byte (esp-file.py).
+read -r esp_start esp_size < <(xorriso -indev "$iso" -report_system_area plain 2>/dev/null |
+	awk '$1 == "GPT" && $2 == "start" && $6 == 2 { print $7, $8 }') || true
+[[ -n ${esp_start:-} ]] || { echo "no EFI partition in $iso" >&2; exit 1; }
+dd if="$iso" of="$out/efiboot.img" bs=512 skip="$esp_start" count="$esp_size" status=none
+rm -rf "$out/loader"
+xorriso -osirrox on -indev "$iso" -extract /loader "$out/loader" > /dev/null 2>&1
+chmod -R u+w "$out/loader"
+entry="$out/loader/entries/01-live.conf"
+sed -i -E 's/^title .*/title    Custosphera - installazione (sviluppo, non firmata)/;
+	s/^(options .*)$/\1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=false rd.systemd.show_status=false/' "$entry"
+printf 'timeout 3\ndefault 01-live.conf\n' > "$out/loader/loader.conf"
+python3 -I "$here/esp-file.py" "$out/efiboot.img" /loader/entries/01-live.conf "$entry"
+python3 -I "$here/esp-file.py" "$out/efiboot.img" /loader/loader.conf "$out/loader/loader.conf"
 name="custosphera-installer-$(date +%Y-%m-%d)-unsigned.iso"
-xorriso -indev "$iso" -outdev "$out/$name" -boot_image any replay -rm_r /custosphera-graphical-test -- \
+xorriso -indev "$iso" -outdev "$out/$name" -boot_image any replay \
+	-append_partition 2 28732ac11ff8d211ba4b00a0c93ec93b "$out/efiboot.img" -rm_r /custosphera-graphical-test -- \
+	-map "$out/loader/entries/01-live.conf" /loader/entries/01-live.conf \
+	-map "$out/loader/loader.conf" /loader/loader.conf \
 	-map "$out/airootfs.sfs" /hyperlab/x86_64/airootfs.sfs \
 	-map "$out/airootfs.sha512" /hyperlab/x86_64/airootfs.sha512 -commit -end > "$out/image-build.log" 2>&1
 (cd "$out" && sha256sum "$name" > iso.sha256)

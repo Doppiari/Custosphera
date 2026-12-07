@@ -348,11 +348,17 @@ def write_psk(ssid: str, passphrase: str, storage=Path("/var/lib/iwd")) -> Path:
 
 
 class Wifi:
-    """iwd over the system bus: scan, list and connect."""
+    """iwd over the system bus: state, scan, list and connect."""
 
-    def __init__(self):
+    STATION = "net.connman.iwd.Station"
+    DEVICE = "net.connman.iwd.Device"
+    ADAPTER = "net.connman.iwd.Adapter"
+    NETWORK = "net.connman.iwd.Network"
+
+    def __init__(self, storage=Path("/var/lib/iwd")):
         from gi.repository import Gio, GLib
         self.Gio, self.GLib = Gio, GLib
+        self.storage = Path(storage)
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
 
     def _call(self, path, interface, method, args=None, timeout=15000):
@@ -363,35 +369,86 @@ class Wifi:
         reply = self._call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
         return reply.unpack()[0]
 
+    def _set(self, path, interface, name, value):
+        variant = self.GLib.Variant("(ssv)", (interface, name, self.GLib.Variant("b", value)))
+        self._call(path, "org.freedesktop.DBus.Properties", "Set", variant)
+
     def station(self):
-        return next((path for path, ifaces in self._objects().items()
-                     if "net.connman.iwd.Station" in ifaces), None)
+        return next((path for path, ifaces in self._objects().items() if self.STATION in ifaces), None)
+
+    def state(self):
+        """One snapshot: adapter present and powered, scanning, the connected
+        network's name and the visible networks, strongest first."""
+        objects = self._objects()
+        devices = [(path, ifaces) for path, ifaces in objects.items() if self.DEVICE in ifaces]
+        adapters = [ifaces[self.ADAPTER] for ifaces in objects.values() if self.ADAPTER in ifaces]
+        result = {"adapter": bool(devices or adapters), "powered": False, "scanning": False,
+                  "connected": None, "networks": []}
+        station = None
+        for path, ifaces in devices:
+            result["powered"] = result["powered"] or bool(ifaces[self.DEVICE].get("Powered"))
+            if self.STATION in ifaces:
+                station = path
+                result["scanning"] = bool(ifaces[self.STATION].get("Scanning"))
+        if not station:
+            return result
+        ordered = self._call(station, self.STATION, "GetOrderedNetworks").unpack()[0]
+        seen = set()
+        for path, signal in ordered:
+            info = objects.get(path, {}).get(self.NETWORK, {})
+            name = info.get("Name")
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            connected = bool(info.get("Connected"))
+            if connected:
+                result["connected"] = name
+            # iwd reports signal strength in 100 * dBm.
+            result["networks"].append({"path": path, "name": name, "type": info.get("Type", ""),
+                                       "connected": connected, "dbm": signal / 100,
+                                       "known": bool(info.get("KnownNetwork"))})
+        return result
+
+    def power_on(self):
+        """Lift a soft block and power the adapter and its devices."""
+        subprocess.run(["rfkill", "unblock", "wifi"], capture_output=True, check=False)
+        for path, ifaces in self._objects().items():
+            for interface in (self.ADAPTER, self.DEVICE):
+                if interface in ifaces and not ifaces[interface].get("Powered"):
+                    try:
+                        self._set(path, interface, "Powered", True)
+                    except self.GLib.Error:
+                        pass
 
     def scan(self):
         station = self.station()
         if station:
             try:
-                self._call(station, "net.connman.iwd.Station", "Scan")
+                self._call(station, self.STATION, "Scan")
             except self.GLib.Error:  # A scan already in progress is fine.
                 pass
 
     def networks(self):
-        station = self.station()
-        if not station:
-            return []
-        objects = self._objects()
-        ordered = self._call(station, "net.connman.iwd.Station", "GetOrderedNetworks").unpack()[0]
-        result = []
-        for path, signal in ordered:
-            info = objects.get(path, {}).get("net.connman.iwd.Network", {})
-            if "Name" in info:
-                result.append({"path": path, "name": info["Name"], "type": info.get("Type", ""),
-                               "connected": bool(info.get("Connected")), "signal": signal / 100})
-        return result
+        return self.state()["networks"]
 
     def connect(self, network, passphrase=""):
-        if network["type"] == "psk":
-            write_psk(network["name"], passphrase)
-        elif network["type"] != "open":
+        written = None
+        if network["type"] == "psk" and not network.get("known"):
+            written = write_psk(network["name"], passphrase, storage=self.storage)
+        elif network["type"] not in {"psk", "open"}:
             raise ValueError("Only open and WPA-PSK networks can be joined here")
-        self._call(network["path"], "net.connman.iwd.Network", "Connect", timeout=45000)
+        try:
+            self._call(network["path"], self.NETWORK, "Connect", timeout=45000)
+        except self.GLib.Error:
+            # A wrong passphrase must not stay behind as a known network.
+            if written is not None:
+                written.unlink(missing_ok=True)
+            raise
+
+
+def signal_bars(dbm):
+    """0-4 bars from a signal level in dBm."""
+    for bars, floor in ((4, -55), (3, -67), (2, -75), (1, -85)):
+        if dbm >= floor:
+            return bars
+    return 0

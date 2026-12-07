@@ -1,0 +1,260 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Custosphera guided installer. Brand palette: obsidian #302b40, amethyst
+   #a99bc7, jade #a2c6b0, copper #b78e79, ivory #e1d5bc. Status colours
+   (ok, warning, danger) stay separate from the brand colours. */
+
+window.wz {
+  background-color: #1d1a27;
+  color: #ece7dc;
+  font-family: "Adwaita Sans", "Cantarell", "DejaVu Sans", sans-serif;
+  font-size: 15px;
+}
+
+/* ---- sidebar ---------------------------------------------------------- */
+
+.wz-sidebar {
+  background-color: #262136;
+  border-right: 1px solid rgba(225, 213, 188, 0.07);
+  padding: 36px 22px 22px 22px;
+  min-width: 292px;
+}
+
+.wz-brand { margin: 0 8px 40px 6px; }
+.wz-brand-name { font-size: 22px; font-weight: 800; letter-spacing: 0.2px; color: #f3eee4; }
+.wz-brand-by { font-size: 13px; color: #9d95b0; }
+
+.wz-step {
+  padding: 11px 12px;
+  border-radius: 12px;
+  color: #8a8299;
+}
+.wz-step-num {
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(169, 155, 199, 0.35);
+  font-size: 13px;
+  font-weight: 700;
+}
+.wz-step-name { font-size: 15px; font-weight: 600; }
+.wz-step.current { background-color: rgba(169, 155, 199, 0.14); color: #f3eee4; }
+.wz-step.current .wz-step-num { background-color: #a99bc7; border-color: #a99bc7; color: #1d1a27; }
+.wz-step.done { color: #c9c2d6; }
+.wz-step.done .wz-step-num { border-color: #a2c6b0; color: #a2c6b0; }
+
+.wz-power { margin: 0 4px; }
+
+/* ---- main column ------------------------------------------------------ */
+
+.wz-main { background-color: #1d1a27; }
+.wz-page { padding: 44px 48px 24px 48px; }
+.wz-title { font-size: 32px; font-weight: 800; color: #f6f1e7; letter-spacing: -0.3px; }
+.wz-subtitle { font-size: 17px; color: #b3abc4; margin-bottom: 10px; }
+.wz-muted { color: #a39cb3; }
+.wz-muted-icon { color: #8f88a2; }
+.wz-small { font-size: 13px; }
+.wz-field { font-weight: 600; color: #d9d2e4; margin-top: 4px; }
+
+.wz-welcome { margin: 24px 0; }
+.wz-result { margin: 8px 0; }
+.wz-hero-title { font-size: 38px; font-weight: 800; color: #f6f1e7; margin-top: 14px; letter-spacing: -0.4px; }
+.wz-hero-body { font-size: 18px; color: #bdb5cd; margin: 4px 0 18px 0; }
+.wz-result .wz-row { padding: 9px 14px; }
+
+.wz-card {
+  background-color: #282336;
+  border: 1px solid rgba(225, 213, 188, 0.08);
+  border-radius: 18px;
+  padding: 20px 22px;
+}
+.wz-card-title { font-size: 17px; font-weight: 700; color: #f0ebe1; }
+
+/* ---- bottom bar ------------------------------------------------------- */
+
+.wz-actions {
+  padding: 16px 48px 22px 48px;
+  border-top: 1px solid rgba(225, 213, 188, 0.06);
+  background-color: #1d1a27;
+}
+.wz-hint { color: #e0b48f; margin-right: 8px; }
+
+/* ---- buttons ---------------------------------------------------------- */
+
+button.wz-primary, button.wz-secondary, button.wz-ghost, button.wz-icon-button {
+  border-radius: 12px;
+  font-weight: 700;
+  background-image: none;
+  box-shadow: none;
+  text-shadow: none;
+  border: none;
+}
+button.wz-primary {
+  background-color: #a2c6b0;
+  color: #15221a;
+  padding: 12px 30px;
+  min-height: 24px;
+  font-size: 16px;
+}
+button.wz-primary:hover { background-color: #b5d6c2; }
+button.wz-primary:active { background-color: #8fb69e; }
+button.wz-primary:disabled { background-color: rgba(162, 198, 176, 0.18); color: rgba(236, 231, 220, 0.38); }
+button.wz-primary.wz-danger { background-color: #cf5f56; color: #fff8f2; }
+button.wz-primary.wz-danger:hover { background-color: #db7068; }
+button.wz-primary.wz-danger:disabled { background-color: rgba(207, 95, 86, 0.22); color: rgba(236, 231, 220, 0.4); }
+button.wz-secondary {
+  background-color: rgba(169, 155, 199, 0.14);
+  color: #e6e0ef;
+  padding: 12px 24px;
+  font-size: 15px;
+}
+button.wz-secondary:hover { background-color: rgba(169, 155, 199, 0.24); }
+button.wz-compact { padding: 8px 18px; font-size: 14px; }
+button.wz-ghost { background-color: transparent; color: #a39cb3; padding: 8px 12px; font-weight: 600; }
+button.wz-ghost:hover { background-color: rgba(255, 255, 255, 0.06); color: #ece7dc; }
+button.wz-icon-button { background-color: transparent; color: #c9c2d6; padding: 6px; min-width: 32px; min-height: 32px; }
+button.wz-icon-button:hover { background-color: rgba(255, 255, 255, 0.08); }
+
+.wz-segmented { margin-top: 6px; }
+.wz-segmented button {
+  background-image: none;
+  text-shadow: none;
+  background-color: rgba(169, 155, 199, 0.12);
+  color: #c9c2d6;
+  border: none;
+  box-shadow: none;
+  padding: 9px 26px;
+  font-weight: 600;
+  border-radius: 0;
+}
+.wz-segmented button:first-child { border-radius: 12px 0 0 12px; }
+.wz-segmented button:last-child { border-radius: 0 12px 12px 0; }
+.wz-segmented button:checked { background-color: #a99bc7; color: #1d1a27; }
+
+/* ---- chips and tags --------------------------------------------------- */
+
+.wz-chips { margin-top: 26px; }
+.wz-chip {
+  border-radius: 999px;
+  padding: 7px 14px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(225, 213, 188, 0.08);
+  color: #d5cee1;
+  font-size: 14px;
+}
+.wz-chip.ok image { color: #8fd0a4; }
+.wz-chip.bad { border-color: rgba(224, 120, 100, 0.5); }
+.wz-chip.bad image { color: #e58b78; }
+
+.wz-tag {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.wz-tag.ok { background-color: rgba(143, 208, 164, 0.16); color: #9fdcb3; }
+.wz-tag.warn { background-color: rgba(224, 180, 143, 0.16); color: #ecc19c; }
+.wz-tag.off { background-color: rgba(255, 255, 255, 0.06); color: #9d95b0; }
+
+/* ---- lists ------------------------------------------------------------ */
+
+list.wz-list { background-color: transparent; }
+list.wz-list > row {
+  border-radius: 12px;
+  margin: 2px 0;
+  background-color: transparent;
+}
+list.wz-list > row:hover { background-color: rgba(255, 255, 255, 0.045); }
+list.wz-list > row:selected { background-color: rgba(169, 155, 199, 0.16); box-shadow: inset 0 0 0 1.5px #a99bc7; }
+list.wz-list > row.wz-disabled { opacity: 0.55; }
+.wz-row { padding: 12px 14px; }
+.wz-row-title { font-size: 16px; font-weight: 600; color: #f0ebe1; }
+.wz-row-text { font-size: 15px; color: #ddd6e7; }
+.wz-disk { padding: 16px 14px; }
+.wz-summary-row { padding: 7px 6px; }
+.wz-strong { font-weight: 600; color: #f0ebe1; }
+.wz-disk-icon { color: #a99bc7; }
+
+/* ---- network ---------------------------------------------------------- */
+
+.wz-status { padding: 18px 22px; }
+.wz-status-title { font-size: 17px; font-weight: 700; color: #f0ebe1; }
+.wz-status-icon { color: #a39cb3; }
+.wz-status-icon.ok { color: #8fd0a4; }
+.wz-status-icon.bad { color: #e0b48f; }
+.wz-join {
+  margin-top: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background-color: rgba(169, 155, 199, 0.08);
+}
+
+/* ---- entries ---------------------------------------------------------- */
+
+window.wz entry {
+  min-height: 42px;
+  border-radius: 10px;
+  padding: 0 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #f3eee4;
+  border: 1px solid rgba(225, 213, 188, 0.10);
+  box-shadow: none;
+  font-size: 15px;
+}
+window.wz entry:focus-within { border-color: #a99bc7; box-shadow: 0 0 0 2px rgba(169, 155, 199, 0.28); }
+window.wz checkbutton { color: #d9d2e4; }
+window.wz checkbutton check { background-image: none; border-radius: 6px; min-width: 18px; min-height: 18px; }
+window.wz checkbutton check:checked { background-color: #a99bc7; color: #1d1a27; border-color: #a99bc7; }
+window.wz entry:focus-within { outline-color: rgba(169, 155, 199, 0.7); }
+window.wz expander title { color: #a39cb3; }
+.wz-join-status { color: #e0b48f; font-weight: 600; }
+
+levelbar.wz-strength trough { min-height: 6px; background: none; border: none; box-shadow: none; }
+levelbar.wz-strength block { min-height: 6px; border-radius: 3px; margin: 0 2px; border: none; box-shadow: none; }
+levelbar.wz-strength block.empty { background-color: rgba(255, 255, 255, 0.08); }
+levelbar.wz-strength block.filled { background-color: #a2c6b0; }
+
+/* ---- summary ---------------------------------------------------------- */
+
+.wz-warning {
+  border-radius: 14px;
+  padding: 16px 18px;
+  background-color: rgba(207, 95, 86, 0.14);
+  border: 1px solid rgba(207, 95, 86, 0.45);
+  color: #f2b3aa;
+}
+.wz-warning-text { color: #f2b3aa; font-weight: 600; }
+
+/* ---- progress --------------------------------------------------------- */
+
+.wz-percent { font-size: 30px; font-weight: 800; color: #f6f1e7; }
+progressbar.wz-progress trough { min-height: 10px; border-radius: 6px; background-color: rgba(255, 255, 255, 0.07); border: none; }
+progressbar.wz-progress progress { min-height: 10px; border-radius: 6px; background-color: #a2c6b0; border: none; }
+.wz-phases { margin-top: 12px; }
+.wz-phase { padding: 9px 4px; color: #8a8299; }
+.wz-phase-title { font-size: 15px; font-weight: 600; }
+.wz-phase.active .wz-phase-title { color: #f3eee4; }
+.wz-pending-dot { color: #5e5770; font-size: 18px; }
+.wz-done-icon { color: #8fd0a4; }
+.wz-failed-icon { color: #e3766b; }
+.wz-done-num { background-color: rgba(169, 155, 199, 0.18); border-color: transparent; color: #e6e0ef; }
+.wz-details { color: #a39cb3; }
+textview.wz-log, textview.wz-log text {
+  background-color: #15131c;
+  color: #b9b2c8;
+  font-size: 12px;
+}
+textview.wz-log { padding: 10px; border-radius: 10px; }
+.wz-log-tail {
+  font-family: monospace;
+  font-size: 12px;
+  color: #c9c2d6;
+  background-color: #15131c;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+/* Accent for stock widgets (check marks, focus rings). */
+@define-color accent_bg_color #a99bc7;
+@define-color accent_color #c3b7dd;
+@define-color accent_fg_color #1d1a27;
+:root { --accent-bg-color: #a99bc7; --accent-color: #c3b7dd; --accent-fg-color: #1d1a27; }

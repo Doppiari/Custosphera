@@ -52,7 +52,7 @@ failures=0
 while (( failures < 3 )); do
     env CUSTOSPHERA_LIVE=1 LIBSEAT_BACKEND=seatd WLR_RENDERER=pixman GDK_BACKEND=wayland \
         GSK_RENDERER=cairo XDG_RUNTIME_DIR=/run/user/0 XKB_DEFAULT_LAYOUT=it LANG=it_IT.UTF-8 \
-        dbus-run-session -- cage -- python3 -B "$share/tools/installation_plan.py" --gui &
+        dbus-run-session -- cage -- python3 -B "$share/tools/installation_plan.py" --installer &
     child=$!
     for _ in {1..20}; do
         if [[ -S /run/user/0/wayland-0 ]]; then serial CUSTOSPHERA_GRAPHICAL_AUTO_WAYLAND; break; fi
