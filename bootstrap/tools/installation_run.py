@@ -351,8 +351,8 @@ class Wifi:
     """iwd over the system bus: scan, list and connect."""
 
     def __init__(self):
-        from gi.repository import Gio
-        self.Gio = Gio
+        from gi.repository import Gio, GLib
+        self.Gio, self.GLib = Gio, GLib
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
 
     def _call(self, path, interface, method, args=None, timeout=15000):
@@ -372,7 +372,7 @@ class Wifi:
         if station:
             try:
                 self._call(station, "net.connman.iwd.Station", "Scan")
-            except Exception:  # A scan already in progress is fine.
+            except self.GLib.Error:  # A scan already in progress is fine.
                 pass
 
     def networks(self):

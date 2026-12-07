@@ -98,7 +98,7 @@ STRINGS = {
         "wipe_title": "Erase {disk}",
         "wipe_body": "This removes every partition and filesystem signature on {disk} ({size}), including any operating system on it.",
         "wipe_start": "Erase the disk", "boot_medium": "This is the disk the installer started from.",
-        "in_use": "Disk or a volume on it is in use.", "wipe_failed": "The disk could not be erased.",
+        "wipe_failed": "The disk could not be erased.",
         "finishing": "Copying the platform repository…",
     },
     "Italiano": {
@@ -184,7 +184,7 @@ STRINGS = {
         "wipe_title": "Svuota {disk}",
         "wipe_body": "Rimuove tutte le partizioni e le firme dei filesystem su {disk} ({size}), compreso un eventuale sistema operativo.",
         "wipe_start": "Svuota il disco", "boot_medium": "È il disco da cui è partito l’installatore.",
-        "in_use": "Il disco o uno dei suoi volumi è in uso.", "wipe_failed": "Non sono riuscito a svuotare il disco.",
+        "wipe_failed": "Non sono riuscito a svuotare il disco.",
         "finishing": "Copia del repository della piattaforma…",
     },
 }
@@ -704,7 +704,7 @@ class PlannerWindow(Gtk.ApplicationWindow):
 
         try:
             wifi = run.Wifi()
-        except Exception:
+        except (ImportError, GLib.Error):
             wifi = None
 
         def connect(_button, network):
@@ -715,7 +715,7 @@ class PlannerWindow(Gtk.ApplicationWindow):
                 try:
                     wifi.connect(network, secret)
                     ok = True
-                except Exception:
+                except (GLib.Error, OSError, ValueError):
                     ok = False
                 GLib.idle_add(finished, ok)
 
@@ -736,7 +736,7 @@ class PlannerWindow(Gtk.ApplicationWindow):
                     if wifi.station() is None:
                         raise OSError
                     networks = wifi.networks()
-                except Exception:
+                except (GLib.Error, OSError):
                     status.set_text(text["wifi_none"])
                     return GLib.SOURCE_REMOVE
             else:
@@ -802,7 +802,7 @@ class PlannerWindow(Gtk.ApplicationWindow):
                     problem = None
                 except ValueError as error:
                     problem = str(error) if str(error) in text else "wipe_failed"
-                except Exception:
+                except (OSError, run.subprocess.SubprocessError):
                     problem = "wipe_failed"
                 GLib.idle_add(done, problem)
 
@@ -961,7 +961,7 @@ class PlannerWindow(Gtk.ApplicationWindow):
                 def finalize():
                     try:
                         warnings = run.finalize_target(user, log_path=installer.log_path)
-                    except Exception:
+                    except (OSError, ValueError, run.subprocess.SubprocessError):
                         warnings = ["repository_failed"]
                     if not run.release_target():
                         warnings.append("release_failed")
