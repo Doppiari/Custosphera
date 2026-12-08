@@ -1283,7 +1283,12 @@ The Machines panel's status queries use reviewed system-libvirt commands
 and the fixed, noninteractive Looking Glass health probe. The
 reviewed-operation terminal binds its attach socket to the runner's user
 unit and to the record for the initial echo-disabled become prompt. The
-runner clears that phase before forwarding input. Verify Existing relays
+terminal keeps reading Host while the password is typed: printable
+characters, backspace and delete keep that phase, and the runner clears it
+on any output and before forwarding Enter or any other byte that could
+submit or end the prompt. A process outside the window that holds its
+terminal (`setsid ssh` typed in a Foot) makes it Unknown
+(`session-outside-window`). Verify Existing relays
 guest work and remains Unknown. The resolver fixtures cover a plain
 terminal and an accounted browser. The observed Firefox datagram refusal
 still needs hardware acceptance separately from the accounted fixture.

@@ -7408,14 +7408,30 @@ the scenario's own check; the table gives that diagnostic.
 | `late-child-not-checked` | `verify_pipes()` no longer looks for a child forked after the table was read. | Provenance | `a browser whose pipe writer was forked after the table was read is not a host window` |
 | `exit-during-read-unexplained` | `detect_transport()` no longer turns a proof error into `process-tree-changed` when a descendant ended. | Provenance | `a browser whose content process exited while its executable was read is not a host window` |
 | `zombie-not-ended` | `process_ended()` treats a zombie as running. | Provenance | `a browser whose content process stays a zombie during every scan: refusal 'detection-failed', not 'descendant-not-inspectable'` |
+| `terminal-holders-unscanned` | `verify_terminal_holders()` returns before scanning. | Provenance | `a foot whose terminal a setsid ssh outside its tree holds gained a trusted identity or presentation` |
+| `terminal-holders-unread-accepted` | An operator process whose descriptors cannot be read is skipped by the terminal scan. | Provenance | `a foot beside an operator process whose descriptors cannot be read gained a trusted identity or presentation` |
+| `host-restore-reason` | Focus-trust restores the keyboard for a Host window with the reason `focus-unverified-window`. | `python tests/focus_provenance_accent_contract.py` | `a Host window's keyboard plan is not a restore for a host window` |
+| `typing-clears-phase` | The operation runner clears the password phase on every forwarded chunk again. | `python tests/host_operation_lifecycle_contract.py` | `typing printable password bytes ended the password phase` |
+| `newline-cleared-after-write` | The runner clears the phase only after writing the chunk that holds the newline. | Lifecycle | `the password phase still held when input entered the PTY` |
+| `control-bytes-typed` | `typing_only()` accepts every byte. | Lifecycle | `the password phase still held when input entered the PTY` |
 
 The resolver's clock check before the final revalidation is an early exit
 only and has no row: the check after the revalidation decides, and the
 contract's `AgedClock` ages the evidence exactly during the revalidation.
-The brief's two required breaks, Host for a window with an unreadable
-descendant and Host for a window whose descendant reaches a VM, are
-`unreadable-descendant-is-host` and `descendant-reach-unread` above,
-replayed on 2026-12-06; this lap left the code they break unchanged.
+Likewise the terminal scan runs twice, before and after the final
+revalidation; removing either call alone leaves the other to refuse, so
+the row breaks the scan itself.
+
+The two breaks this section must contain, Host for a window with an
+unreadable descendant and Host for a window whose descendant reaches a
+VM, were replayed again on 2026-12-08 on the final code. The descriptor
+listing now feeds the terminal scan as well, so the first check to turn
+red changed:
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `unreadable-descendant-is-host` (2026-12-08) | `descriptors()` returns an empty list when a listing fails. | Provenance | `a foot beside an operator process whose descriptors cannot be read gained a trusted identity or presentation` |
+| `descendant-reach-unread` (2026-12-08) | The Host proof reads the channels of the window process only (`held` keeps `pid` alone). | Provenance | `a shell without a controlling terminal gained a trusted identity or presentation` |
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 

@@ -55,6 +55,19 @@ process ended, and a zombie child failing the executable read. These now
 refuse as `process-tree-changed` and are rescanned. Probe live processes
 read-only after changing the proof.
 
+## Review finding (2026-12-08)
+
+Two gaps remained. The operation runner cleared the password phase on the
+first forwarded byte, so the operation terminal left Host at the first
+keystroke of the become password, the defect first observed on the
+Nitro; printable bytes, backspace and delete now keep the phase, and any
+other byte clears it before it reaches the terminal. And the session check
+found every process the window's terminal controls, but not one that only
+holds it: `setsid ssh` typed in a Foot leaves the shell's session and tree
+with its standard streams still on the terminal, and the Foot read Host
+while it showed a Machine session. The Host proof now refuses when any
+process outside the window holds the slave of a master the window holds.
+
 ## Regression proof
 
 The surface provenance contract exercises same-user relays, pipe peers,
@@ -71,4 +84,8 @@ compositor adapter contract checks that both event readers hold
 `/dev/null` as standard input. It also covers a pipe writer listed after
 its reader, a writer forked after the table was read, a pipe descriptor
 closing before its flags are read, a listing that fails once, and a
-descendant that exits or stays a zombie while its executable is read.
+descendant that exits or stays a zombie while its executable is read,
+and a `setsid ssh` or an unreadable operator process holding a Foot's
+terminal from outside its tree. The operation lifecycle contract types
+part of the password, requires the phase to hold, and requires it gone
+before the newline enters the terminal.

@@ -229,7 +229,9 @@ Every other window nobody registered remains unverified.
   covers a window process that is gone (`window-process-gone`), a member of
   the window's terminal session outside its process tree, such as a job the
   shell disowned (`session-outside-window`; a pseudo-terminal is the
-  controlling terminal of one session only), the multiplexer clients
+  controlling terminal of one session only, so the session id finds every
+  process it controls, but not a process that only holds it: see the
+  2026-12-08 amendment), the multiplexer clients
   `zellij` and `abduco` besides `tmux` and `screen`, and the relays
   `mosh-client`, `systemd-run` and `podman`, whose session runs or reaches
   its peer outside the window's tree (`relayed-session`).
@@ -254,8 +256,10 @@ while the operator typed the become password into the product's own
 terminal. This amendment reverses the 2026-11-25 rule that an unregistered
 window is never HOST, for a window the host can read through. The operator rule is accepted.
 
-Evidence and live presentation status: Proposed here; accepted with a
-one-second freshness bound by the 2026-12-08 amendment below.
+Evidence design status: Proposed, pending acceptance on the Nitro. The
+operator accepted the rule above and, on 2026-12-07, live Host on
+evidence at most one second old (2026-12-08 amendment below); the proof
+described here is the design that carries that decision, not part of it.
 
 The 2026-12-01 note above says an empty detection is not evidence of HOST
 and that a rule making such windows HOST needs its own positive proof.
@@ -316,7 +320,10 @@ Every relevant channel must be accounted for. The explicit checks include:
   holding the peer runs the matching isolated Python invocation in its
   own user unit. Only the initial echo-disabled become prompt from a
   direct reviewed Ansible playbook qualifies. The runner clears that
-  phase before forwarding input or later output. Verify Existing, which
+  phase on any later output, and before forwarding any input byte that
+  could submit or end the prompt (Enter, Ctrl-C, Ctrl-D, an escape
+  sequence, any byte outside printable ASCII, backspace and delete);
+  typing the password keeps it (2026-12-08 amendment). Verify Existing, which
   can relay guest work, never qualifies. Duplicate record fields refuse.
 - The Machines shell's local libvirt queries are limited to exact
   status operations. The URI, command and arguments must match, including
@@ -365,8 +372,10 @@ open window is recognised correctly; there must be a solid system behind
 it". This rules out both alternatives the 2026-12-06 amendment left open:
 waiting for an authoritative access-transition event (the host has none
 for `/proc` and socket state) and keeping every process-backed window
-Unknown. The proof itself is unchanged; this amendment accepts it, with
-the bound below, as the basis of live Host.
+Unknown. Accepted: the rule and the one-second bound. Proposed, pending
+acceptance on the Nitro: the proof that carries them, the 2026-12-06 design
+and the changes below, including every exception that lets a process the
+operator cannot read stay unread.
 
 - One named bound, `HOST_EVIDENCE_MAX_AGE = 1.0` seconds in
   `tools/surface_provenance.py`, mirrored by `hostEvidenceMaxAgeMs: 1000`
@@ -419,7 +428,11 @@ check, so Host would never have shown for the product's own window:
   are now accepted as holding no window's pipe only when bound to the init
   scope of the operator's `user@` unit, with all four UIDs the operator's,
   the manager's exact argv and init as parent, and the helper's parent
-  that manager. Any other unreadable operator process still refuses;
+  that manager. Any other unreadable operator process still refuses.
+  This rules out an unreadable process that merely claims to be the
+  manager (another argv, scope, parent or saved UID). The alternative it
+  avoids is refusing every window with an internal pipe, which is every
+  browser and the Machines panel;
 - a process anywhere on the host that ends during the pipe scan, or a
   child of the window that starts or ends during the proof, spoiled that
   scan. The pipe scan now reads a fresh process table when a process has
@@ -449,12 +462,33 @@ a scan spoiled by status-bridge churn three times in a row
 (`process-tree-changed`, `descendant-not-inspectable`) or a one-sided pipe
 not explained by a change. Six attempts instead of three gained one check
 in 40, so the bound stays three. Plain Foot windows read Host in under
-100 ms; a Foot running a busy command-line agent read Host 18 of 20 times.
+100 ms; a Foot running a busy command-line program read Host 18 of 20 times.
 The Machines panel can therefore flicker to Unknown, with its reason, for
 one refresh in about ten while its bridges run; hardware acceptance on
 the Nitro records how often.
 
+Two further cases, from the review of this amendment:
+
+- A terminal held from outside the window. `setsid ssh dev` typed in a
+  Foot leaves the shell's session and tree, reparented to init with no
+  controlling terminal, but keeps its standard streams on the Foot's
+  pseudo-terminal, so the Foot shows a Machine session that the session
+  check cannot see. The Host proof now reads every other process for the
+  slave of each master the window's processes hold, and refuses
+  (`session-outside-window`) when one holds it; an operator process whose
+  descriptors cannot be read refuses as it does for pipes. Only the
+  terminals the window draws are checked: a window started from another
+  terminal keeps that terminal on its standard streams, and refusing it
+  would make every program launched from a shell Unknown.
+- Typing the become password. The runner cleared the password phase on
+  the first forwarded byte, so the operation terminal left Host at the
+  first keystroke, the defect the operator observed. Printable ASCII,
+  backspace and delete cannot submit or end the prompt and keep the
+  phase; any other byte clears it before it reaches the terminal.
+
 Cost: the focused Host window is read twice a second by the shell and by
-the focus accent. The development host measured about 70 ms for Firefox,
+the focus accent. A terminal window also reads every process's
+descriptor list for its pseudo-terminal: the development host measured up
+to 400 ms for a busy Foot, inside the bound. The development host measured about 70 ms for Firefox,
 so a focused browser costs a noticeable share of one core while it keeps
 focus. Hardware acceptance on the Nitro records it.
