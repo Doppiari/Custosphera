@@ -356,6 +356,10 @@ def check_projected_machine(resolver) -> None:
 OWN_UID = os.getuid()
 PTS_A = 34816  # /dev/pts/0 as tty_nr (major 136, minor 0)
 PTS_B = 34817
+# Each terminal of one fixture tree has its own pseudo-terminal, as on a
+# real host: the Host proof refuses a terminal another window's process holds.
+PTS_C = 34818
+PTS_D = 34819
 
 MACHINES = {
     # name: (network, address, extra spec keys)
@@ -740,6 +744,9 @@ def check_detected_terminals(resolver) -> None:
         tree.ssh(107, 106, 106, "sid")
         require_refused(tree.resolve(105, "org.quickshell"), "unattributable-session",
                         "a non-terminal holding one session")
+        # It shares /dev/pts/0 with foot 100, which a real kernel never allows.
+        for done in (107, 106, 105):
+            tree.remove(done)
 
         # SSH redirected away from the terminal, or in a background group.
         stdin = tree.proc / "102/fd/0"
@@ -776,7 +783,10 @@ def check_detected_terminals(resolver) -> None:
         (tree.proc / "117/exe").unlink()
         require_refused(tree.resolve(115), "descendant-not-inspectable",
                         "unreadable background query beside foreground SSH")
-        tree.remove(117)
+        # That terminal shares /dev/pts/0 with foot 100 in this fixture, which
+        # a real kernel never allows: it goes before foot 100 is read again.
+        for done in (118, 117, 116, 115):
+            tree.remove(done)
 
         # The window process itself cannot be read.
         (tree.proc / "100/exe").unlink()
@@ -947,7 +957,7 @@ def check_detected_terminals(resolver) -> None:
         require_refused(tree.resolve(200), "shared-process", "a foot server")
 
         # A viewer started from a terminal maps its own window.
-        tree.terminal(210, 211)
+        tree.terminal(210, 211, tty=PTS_C)
         tree.bindings[212] = [("0xd4", True)]
         tree.process(212, 211, "virt-viewer", session=212,
                      argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
@@ -957,7 +967,7 @@ def check_detected_terminals(resolver) -> None:
 
         # A transport below the viewer, in the terminal's own session, may
         # draw on the terminal: not the viewer's, so not the host's.
-        tree.ssh(213, 212, 211, "sid")
+        tree.ssh(213, 212, 211, "sid", tty=PTS_C)
         require_refused(tree.resolve(210), "unaccounted-transport",
                         "a transport inside a separate viewer")
 
@@ -974,6 +984,12 @@ def check_detected_terminals(resolver) -> None:
         # When the ssh child exits, the next answer no longer names the VM:
         # the foot is the host's own again.
         require_detected(tree.resolve(100), "dev", "sid", "ssh", "foot before the exit")
+        # The windows above share /dev/pts/0 with foot 100, which a real
+        # kernel never allows; they go before foot 100 can read Host.
+        for other in sorted(int(entry.name) for entry in tree.proc.iterdir()
+                            if entry.name.isdigit()):
+            if other not in (100, 101, 102):
+                tree.remove(other)
         tree.remove(102)
         require_host(tree.resolve(100), 100, "foot after ssh exited")
 
@@ -1466,7 +1482,7 @@ def check_operation_peer(tree: ProcTree) -> None:
     interpreter = shipped.read_text().splitlines()[0].removeprefix("#!").split()
     attach = (*interpreter, tree.resolver.OPERATION, "attach", oid)
     run = (*interpreter, tree.resolver.OPERATION, "run", oid)
-    tree.process(626, 625, "python3", tty=PTS_A, argv=attach)
+    tree.process(626, 625, "python3", tty=PTS_C, argv=attach)
     directory = tree.runtime / "hyperlab" / "operations"
     directory.parent.mkdir(mode=0o700, exist_ok=True)
     directory.mkdir(mode=0o700)
@@ -1650,11 +1666,11 @@ def check_host_windows(resolver) -> None:
         # become password: its session runs privatestack-operation attach,
         # connected over a private Unix socket to the operation, which runs
         # in its own unit outside the window.
-        tree.terminal(620, 621)
+        tree.terminal(620, 621, tty=PTS_D)
         require_host(tree.resolve(620), 620, "a plain foot")
         tree.process(625, 1, "foot", session=1, fds=("/dev/ptmx",),
                      argv=("foot", "--app-id=hyperlab-operation"))
-        tree.master(625, 3, PTS_A)
+        tree.master(625, 3, PTS_C)
         check_operation_peer(tree)
 
         # A browser: its processes, sockets and peers are all the host's.
@@ -1963,11 +1979,11 @@ def check_host_windows(resolver) -> None:
 
         # The same windows once a process reaches a Machine: the first unit
         # still names it, or the window reads Unknown, never Host.
-        tree.ssh(622, 621, 621, "sid")
+        tree.ssh(622, 621, 621, "sid", tty=PTS_D)
         require_detected(tree.resolve(620), "dev", "sid", "ssh", "a foot running ssh to sid")
         tree.remove(622)
         require_host(tree.resolve(620), 620, "the foot after its ssh ended")
-        tree.process(622, 621, "python3", session=621, tty=PTS_A,
+        tree.process(622, 621, "python3", session=621, tty=PTS_D,
                      tcp=(("10.10.3.153", "01"),))
         require_refused(tree.resolve(620), "machine-network-peer",
                         "a foot running a client connected into the dev network")
@@ -1991,7 +2007,7 @@ def check_host_windows(resolver) -> None:
         tree.process(623, 621, "virt-viewer", session=623,
                      argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
         require_host(tree.resolve(620), 620, "a foot that started a viewer")
-        tree.ssh(624, 623, 621, "sid")
+        tree.ssh(624, 623, 621, "sid", tty=PTS_D)
         require_refused(tree.resolve(620), "unaccounted-transport",
                         "a foot whose terminal holds an ssh below its viewer")
         tree.remove(624)
@@ -2001,11 +2017,11 @@ def check_host_windows(resolver) -> None:
         # unreadable descendant, descriptors that cannot be listed.
         require_unverified(tree.resolve(None), "window-without-pid", "a window without a PID")
         require_refused(tree.resolve(699), "window-process-gone", "a gone window process")
-        tree.process(628, 626, "sudo", session=626, tty=PTS_A, readable=False)
+        tree.process(628, 626, "sudo", session=626, tty=PTS_C, readable=False)
         require_refused(tree.resolve(625, "hyperlab-operation"), "descendant-not-inspectable",
                         "a terminal running sudo in its own session")
         tree.remove(628)
-        tree.process(628, 626, "bash", session=626, tty=PTS_A, uid=OWN_UID + 1)
+        tree.process(628, 626, "bash", session=626, tty=PTS_C, uid=OWN_UID + 1)
         require_refused(tree.resolve(625, "hyperlab-operation"), "descendant-not-inspectable",
                         "a terminal holding another user's process")
         tree.remove(628)
@@ -2281,6 +2297,28 @@ def check_host_evidence_freshness(resolver) -> None:
                          "a foot that started SSH after reading Host")
         tree.remove(802)
         require_host(tree.resolve(800), 800, "a foot whose SSH session ended")
+
+        # `setsid ssh dev` typed in the foot: the ssh leaves the shell's
+        # session and tree (reparented to init, no controlling terminal) but
+        # keeps its standard streams on the window's pseudo-terminal, so the
+        # window shows a Machine session. Nothing outside the window may hold
+        # its terminal.
+        tree.ssh(803, 1, 803, "sid", tty=0)
+        for number in (0, 1, 2):
+            stream = tree.proc / "803/fd" / str(number)
+            stream.unlink()
+            stream.symlink_to("/dev/pts/0")
+        require_refused(tree.resolve(800), "session-outside-window",
+                        "a foot whose terminal a setsid ssh outside its tree holds")
+        tree.remove(803)
+        tree.process(804, 1, "python3", tty=0, uid=OWN_UID, readable=True)
+        listing = tree.proc / "804/fd"
+        listing.rename(listing.with_name("fd.hidden"))
+        listing.write_text("")
+        require_refused(tree.resolve(800), "session-outside-window",
+                        "a foot beside an operator process whose descriptors cannot be read")
+        tree.remove(804)
+        require_host(tree.resolve(800), 800, "a foot whose terminal nobody else holds")
 
 
 def check_compositor_socket() -> None:

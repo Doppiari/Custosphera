@@ -2066,6 +2066,50 @@ def verify_pipes(
     raise TransportRefused("pipe-peer-unproven")
 
 
+def verify_terminal_holders(
+    proc_root: Path,
+    table: dict[int, ProcessState],
+    fds: dict[int, list[tuple[str, str]]],
+    relevant: set[int],
+) -> None:
+    """No process outside the window holds a terminal the window draws.
+
+    The session id finds every process whose controlling terminal it is,
+    but not one that only holds it: `setsid ssh` typed in a terminal leaves
+    the shell's session and tree, and its standard streams stay on the
+    terminal, which then shows the remote session. So every other process
+    is read for the slave of each master the window's processes hold. As
+    for pipes, an operator process whose descriptors cannot be read
+    refuses, and one that ends during the scan makes it read a fresh table.
+    """
+    terminals = {f"/dev/pts/{index}" for pid in relevant
+                 for index in terminal_masters(proc_root, pid)}
+    if not terminals:
+        return
+    for attempt in range(PIPE_SCAN_ATTEMPTS):
+        if attempt:
+            table = process_table(proc_root)
+        vanished = False
+        for other in table.keys() - fds.keys():
+            try:
+                entries = descriptors(proc_root, other, stable=True)
+            except TransportRefused:
+                current = read_process(proc_root, other)
+                if current is None:
+                    vanished = True
+                    continue
+                if current != table[other] or (
+                        str(os.getuid()) in process_uids(proc_root, other)
+                        and not user_manager(proc_root, table, other)):
+                    raise TransportRefused("session-outside-window") from None
+                continue
+            if any(target in terminals for target, _ in entries):
+                raise TransportRefused("session-outside-window")
+        if not vanished:
+            return
+    raise TransportRefused("session-outside-window")
+
+
 def peer_processes(
     context: DetectionContext,
     table: dict[int, ProcessState],
@@ -2442,6 +2486,7 @@ def prove_no_reach(
                 elif inode not in kernel:
                     raise TransportRefused("socket-unaccounted")
 
+    verify_terminal_holders(proc_root, table, fds, set(held))
     if evidence_clock() > not_after:
         raise TransportRefused("host-evidence-stale")
     if candidates:
@@ -2451,6 +2496,7 @@ def prove_no_reach(
         bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
     current_table = verify_process_tree(proc_root, pid, tree, sessions, fds, companion_trees)
     verify_pipes(proc_root, current_table, fds, set(held))
+    verify_terminal_holders(proc_root, current_table, fds, set(held))
     if connected:
         refreshed_unix = context.unix_sockets(refresh=True)
         if unix_evidence(refreshed_unix, connected) != unix_evidence(unix, connected):

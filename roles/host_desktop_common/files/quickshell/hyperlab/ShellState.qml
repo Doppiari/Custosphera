@@ -734,7 +734,8 @@ Scope {
         "process-tree-changed": "The window's processes changed while they were read",
         "relayed-session": "A relay shows a session the host cannot follow",
         "runtime-directory-unsafe": "The runtime directory is not safe to read",
-        "session-outside-window": "A process of the window's session runs outside the window",
+        "session-outside-window":
+            "A process outside the window shares its session or holds its terminal",
         "shared-process": "One process draws several surfaces",
         "socket-state-changed": "A connection changed while it was read",
         "socket-unaccounted": "A socket of an unknown kind is open",
