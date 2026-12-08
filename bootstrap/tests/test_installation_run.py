@@ -275,19 +275,26 @@ class FirstBoot(unittest.TestCase):
             self.assertEqual(run.install_first_boot("anna", mount_root=root, share=run.SHARE, chroot="/bin/false"),
                              ["first_boot_text_only"])
 
-    def test_another_user_is_named_in_a_local_file_git_ignores(self):
+    def test_the_local_file_names_the_checkout_and_another_user(self):
         with tempfile.TemporaryDirectory() as temp:
-            checkout = Path(temp)
+            checkout = Path(temp) / "Custosphera"
             (checkout / "group_vars/all").mkdir(parents=True)
             (checkout / ".git/info").mkdir(parents=True)
             (checkout / "group_vars/all/identity.yml").write_text("---\nadmin_user: sid\n")
             owner = (os.getuid(), os.getgid())
-            self.assertIsNone(run.local_identity("sid", checkout, owner))
+            local = checkout / "group_vars/all" / run.LOCAL_IDENTITY
+            self.assertEqual(run.local_identity("sid", checkout, owner), run.LOCAL_IDENTITY)
+            text = local.read_text()
+            self.assertNotIn("admin_user", text)
+            self.assertIn("host_desktop_hyprland_hyperlab_checkout: /home/sid/Custosphera\n", text)
+            self.assertIn("host_desktop_sway_hyperlab_checkout: /home/sid/Custosphera\n", text)
             self.assertEqual(run.local_identity("anna", checkout, owner), run.LOCAL_IDENTITY)
-            self.assertIn("admin_user: anna\n", (checkout / "group_vars/all" / run.LOCAL_IDENTITY).read_text())
-            run.local_identity("anna", checkout, owner)
+            text = local.read_text()
+            self.assertIn("admin_user: anna\n", text)
+            self.assertIn("host_desktop_sway_hyperlab_checkout: /home/anna/Custosphera\n", text)
             self.assertEqual((checkout / ".git/info/exclude").read_text().count(run.LOCAL_IDENTITY), 1)
             self.assertEqual((checkout / "group_vars/all/identity.yml").read_text(), "---\nadmin_user: sid\n")
+
 
 if __name__ == "__main__":
     unittest.main()

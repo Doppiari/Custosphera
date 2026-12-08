@@ -73,6 +73,21 @@ class Parsing(unittest.TestCase):
         self.assertEqual(first_boot.failure_message(line), 'Il disco "vda" manca.')
         self.assertIsNone(first_boot.failure_message("changed: [localhost]"))
 
+    def test_a_failure_printed_over_several_lines_gives_its_msg(self):
+        failures = first_boot.Failures()
+        for line in [
+            'fatal: [localhost]: FAILED! => {',
+            '    "assertion": "checkout_stat.stat.exists | default(false)",',
+            '    "changed": false,',
+            '    "msg": "The checkout must contain tools/hyperlabctl/bin/hyperlabctl."',
+            '}',
+            'PLAY RECAP ****',
+            'fatal: [localhost]: FAILED! => {"changed": false, "msg": "Short."}',
+        ]:
+            failures.feed(line)
+        self.assertEqual(failures.messages,
+                         ["The checkout must contain tools/hyperlabctl/bin/hyperlabctl.", "Short."])
+
     def test_progress_moves_forward_and_stays_inside_each_phase(self):
         values = [first_boot.overall("preflight", 0), first_boot.overall("preflight", 500),
                   first_boot.overall("platform", 0), first_boot.overall("platform", 220),
@@ -131,6 +146,12 @@ class Apply(unittest.TestCase):
             (efivars / f"BootCurrent-{g}").write_bytes(bytes([6, 0, 0, 0, 5, 0]))
             self.assertTrue(first_boot.restart_from_this_disk(efivars))
             self.assertEqual((efivars / f"BootNext-{g}").read_bytes(), bytes([7, 0, 0, 0, 5, 0]))
+
+    def test_the_countdown_says_one_second_and_many_seconds(self):
+        italian = first_boot.TEXT["it"]
+        self.assertTrue(first_boot.done_body(italian, 1).startswith("Riavvio tra 1 secondo."))
+        self.assertTrue(first_boot.done_body(italian, 20).startswith("Riavvio tra 20 secondi."))
+        self.assertTrue(first_boot.done_body(first_boot.TEXT["en"], 1).startswith("Restarting in 1 second."))
 
     def test_texts_match_between_languages(self):
         italian, english = first_boot.TEXT["it"], first_boot.TEXT["en"]

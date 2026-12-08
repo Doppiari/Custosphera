@@ -62,9 +62,10 @@ six steps:
    the stage events on descriptor 3 and pacman's package counts. At the end
    the repository is cloned into the new user's `~/Custosphera`, a Wi-Fi
    network joined here is copied to the new system, the first start is left
-   enabled (below) and the target is unmounted. When the repository names
-   another administrator, the chosen account goes into the untracked
-   `group_vars/all/zz-local-identity.yml`. `bootctl install` leaves the
+   enabled (below) and the target is unmounted. The untracked
+   `group_vars/all/zz-local-identity.yml` names that checkout for the desktop
+   roles (their default is the reference laptop's path) and, when the
+   repository names another administrator, the chosen account. `bootctl install` leaves the
    firmware's variables alone inside `arch-chroot`, so the installer adds the
    "Custosphera" boot entry (the signed `systemd-boot` on the new ESP) first
    in `BootOrder`, and **Restart now** sets the one-time `BootNext` to it:

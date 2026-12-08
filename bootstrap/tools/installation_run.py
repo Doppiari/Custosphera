@@ -273,14 +273,21 @@ def install_first_boot(user, lang="it", *, mount_root=MOUNT_ROOT, share=SHARE, c
 
 
 def local_identity(user, checkout, owner):
-    """Name the installed user for the platform when the repository names
-    another one, in a local file Git ignores. Returns its name or None."""
+    """Tell the platform, in a local file Git ignores, where this machine's
+    checkout is (the desktop roles default to the reference laptop's path)
+    and, when the repository names another account, who the user is.
+    Returns the file's name or None."""
     identity_file = checkout / "group_vars/all/identity.yml"
-    if not identity_file.is_file() or f"admin_user: {user}\n" in identity_file.read_text():
+    if not identity_file.is_file():
         return None
+    lines = ["---", "# Written by the installer for this machine."]
+    if f"admin_user: {user}\n" not in identity_file.read_text():
+        lines.append(f"admin_user: {user}")
+    target = f"/home/{user}/{checkout.name}"
+    lines += [f"host_desktop_hyprland_hyperlab_checkout: {target}",
+              f"host_desktop_sway_hyperlab_checkout: {target}"]
     local = checkout / "group_vars/all" / LOCAL_IDENTITY
-    local.write_text(f"---\n# Written by the installer: the account created on this machine.\n"
-                     f"admin_user: {user}\n", encoding="utf-8")
+    local.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.chown(local, *owner)
     exclude = checkout / ".git/info/exclude"
     if exclude.parent.is_dir():

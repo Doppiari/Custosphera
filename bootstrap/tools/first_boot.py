@@ -71,7 +71,8 @@ TEXT = {
         "retry": "Riprova",
         "login": "Vai al login",
         "done_title": "Custosphera è pronta",
-        "done_body": "Riavvio tra {seconds} secondi. Al login scegli Hyprland ed entra con il tuo utente.",
+        "done_body": "Riavvio tra {seconds}. Al login scegli Hyprland ed entra con il tuo utente.",
+        "second": ("secondo", "secondi"),
         "done_warning": "La seconda verifica ha ancora cambiato {changed} elementi: è annotato nel registro.",
         "restart_now": "Riavvia ora",
         "text_failed": "Invio = riprova · L e Invio = vai al login",
@@ -91,7 +92,8 @@ TEXT = {
         "retry": "Try again",
         "login": "Go to login",
         "done_title": "Custosphera is ready",
-        "done_body": "Restarting in {seconds} seconds. At login choose Hyprland and sign in.",
+        "done_body": "Restarting in {seconds}. At login choose Hyprland and sign in.",
+        "second": ("second", "seconds"),
         "done_warning": "The second check still changed {changed} items: see the log.",
         "restart_now": "Restart now",
         "text_failed": "Enter = try again · L and Enter = go to login",
@@ -114,16 +116,47 @@ def recap(line: str) -> dict | None:
     return {"ok": ok, "changed": changed, "unreachable": unreachable, "failed": failed}
 
 
+def decoded(text: str) -> str:
+    try:
+        return json.loads(f'"{text}"')
+    except ValueError:
+        return text
+
+
 def failure_message(line: str) -> str | None:
     if not FAILURE.match(line):
         return None
     match = MESSAGE.search(line)
-    if not match:
-        return line.strip()
-    try:
-        return json.loads(f'"{match.group(1)}"')
-    except ValueError:
-        return match.group(1)
+    return decoded(match.group(1)) if match else line.strip()
+
+
+class Failures:
+    """The message of each failed task. Ansible prints a short result on the
+    `fatal:` line and a longer one (an assert's, for instance) as a block that
+    opens with `=> {` and closes with a lone `}`: its "msg" is the message."""
+
+    def __init__(self) -> None:
+        self.messages: list[str] = []
+        self.block = False
+
+    def feed(self, line: str) -> None:
+        if self.block:
+            if line.rstrip() == "}":
+                self.block = False
+                return
+            match = MESSAGE.search(line)
+            if match:
+                self.messages[-1] = decoded(match.group(1))
+            return
+        message = failure_message(line)
+        if message is not None:
+            self.messages.append(message)
+            self.block = line.rstrip().endswith("=> {")
+
+
+def done_body(t: dict, seconds: int) -> str:
+    one, many = t["second"]
+    return t["done_body"].format(seconds=f"{seconds} {one if seconds == 1 else many}")
 
 
 def overall(phase: str, tasks_seen: int) -> float:
@@ -184,7 +217,7 @@ def run_step(checkout: Path, phase: str, playbook: str, state: State, log, popen
     """Run one playbook, feeding the state. Returns its recap with `rc`."""
     seen = 0
     summary = {"ok": 0, "changed": 0, "unreachable": 0, "failed": 0}
-    errors: list[str] = []
+    failures = Failures()
     log.write(f"\n$ ansible-playbook -i inventory.ini {playbook}  ({phase})\n")
     process = popen(["ansible-playbook", "-i", "inventory.ini", playbook], cwd=checkout, env=ansible_env(),
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -192,6 +225,7 @@ def run_step(checkout: Path, phase: str, playbook: str, state: State, log, popen
         line = raw.rstrip("\n")
         log.write(raw)
         log.flush()
+        failures.feed(line)
         if not line.strip() or set(line.strip()) <= {"*"}:
             continue
         state.line(line)
@@ -203,12 +237,9 @@ def run_step(checkout: Path, phase: str, playbook: str, state: State, log, popen
         counted = recap(line)
         if counted:
             summary = counted
-        message = failure_message(line)
-        if message:
-            errors.append(message)
     rc = process.wait()
     state.update()
-    return dict(summary, rc=rc, error=errors[-1] if errors else "")
+    return dict(summary, rc=rc, error=failures.messages[-1] if failures.messages else "")
 
 
 def apply_all(config: dict, state: State, log, *, popen=subprocess.Popen, is_online=online,
@@ -351,7 +382,7 @@ class Display:
                     lines += ["", f"  {t['failed_title']}", f"  {data['error'][:300]}", f"  {t['failed_log']}",
                               "", f"  {t['text_failed']}"]
                 elif data["result"] == "done":
-                    lines += ["", f"  {t['done_title']}", f"  {t['done_body'].format(seconds=data['seconds'])}"]
+                    lines += ["", f"  {t['done_title']}", f"  {done_body(t, data['seconds'])}"]
                 with open("/dev/tty1", "w") as tty:
                     tty.write("\n".join(lines) + "\n")
             except (OSError, ValueError, KeyError):
@@ -609,7 +640,7 @@ def window() -> int:
                 self.expander.set_expanded(True)
             elif data["result"] == "done":
                 self.title.set_text(t["done_title"])
-                self.body.set_text(t["done_body"].format(seconds=data["seconds"]))
+                self.body.set_text(done_body(t, data["seconds"]))
                 warning = t["done_warning"].format(changed=data["changed"]) if data["changed"] else ""
                 self.error.set_text(warning)
                 self.error.set_visible(bool(warning))
