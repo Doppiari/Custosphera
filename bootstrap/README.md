@@ -64,9 +64,11 @@ six steps:
    network joined here is copied to the new system, the first start is left
    enabled (below) and the target is unmounted. When the repository names
    another administrator, the chosen account goes into the untracked
-   `group_vars/all/zz-local-identity.yml`. **Restart now** sets the
-   firmware's one-time `BootNext` to the new disk's boot entry, so the stick
-   can stay plugged in.
+   `group_vars/all/zz-local-identity.yml`. `bootctl install` leaves the
+   firmware's variables alone inside `arch-chroot`, so the installer adds the
+   "Custosphera" boot entry (the signed `systemd-boot` on the new ESP) first
+   in `BootOrder`, and **Restart now** sets the one-time `BootNext` to it:
+   the stick can stay plugged in.
 7. **First start** (`tools/first_boot.py`, `custosphera-first-boot.service`):
    after the disk passphrase it waits for the network, then runs
    `preflight.yml`, `v1-host.yml` and `v1-host.yml` again as root from

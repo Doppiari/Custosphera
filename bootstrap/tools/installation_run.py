@@ -397,9 +397,15 @@ def load_option_partition(data: bytes):
     return None
 
 
-def esp_partuuid(disk, runner=subprocess.run):
-    listed = runner(["lsblk", "-J", "-o", "PARTUUID,PARTTYPE", disk], capture_output=True, text=True,
-                    check=False)
+BOOT_LOADER = "\\EFI\\systemd\\systemd-bootx64.efi"
+BOOT_DESCRIPTION = "Custosphera"
+
+
+def esp_partition(disk, runner=subprocess.run):
+    """The EFI system partition of `disk`: its GUID, number, first sector and
+    length in logical sectors, or None."""
+    listed = runner(["lsblk", "-J", "-b", "-o", "PARTUUID,PARTTYPE,PARTN,START,SIZE,LOG-SEC", disk],
+                    capture_output=True, text=True, check=False)
     try:
         devices = json.loads(listed.stdout)["blockdevices"]
     except (ValueError, KeyError, TypeError):
@@ -409,36 +415,79 @@ def esp_partuuid(disk, runner=subprocess.run):
         device = pending.pop()
         pending += device.get("children") or []
         if (device.get("parttype") or "").lower() == ESP_TYPE and device.get("partuuid"):
-            return device["partuuid"].lower()
+            sector = int(device.get("log-sec") or 512)
+            return {"partuuid": device["partuuid"].lower(), "number": int(device["partn"]),
+                    "start": int(device["start"]), "sectors": int(device["size"]) // sector}
     return None
+
+
+def load_option(description, esp, loader=BOOT_LOADER):
+    """An active UEFI load option starting `loader` from the partition `esp`."""
+    hard_drive = (bytes([0x04, 0x01]) + (42).to_bytes(2, "little") + esp["number"].to_bytes(4, "little")
+                  + esp["start"].to_bytes(8, "little") + esp["sectors"].to_bytes(8, "little")
+                  + uuid.UUID(esp["partuuid"]).bytes_le + bytes([2, 2]))
+    name = (loader + "\0").encode("utf-16-le")
+    file_path = bytes([0x04, 0x04]) + (4 + len(name)).to_bytes(2, "little") + name
+    path = hard_drive + file_path + bytes([0x7F, 0xFF, 0x04, 0x00])
+    return ((1).to_bytes(4, "little") + len(path).to_bytes(2, "little")
+            + (description + "\0").encode("utf-16-le") + path)
+
+
+def write_efi_variable(efivars, name, value, runner=subprocess.run):
+    """Write one global UEFI variable (non-volatile, boot and runtime)."""
+    target = Path(efivars) / f"{name}-{EFI_GLOBAL}"
+    if target.exists():
+        # efivarfs marks existing variables immutable.
+        runner(["chattr", "-i", str(target)], capture_output=True, check=False)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    try:
+        os.write(fd, (7).to_bytes(4, "little") + value)
+    finally:
+        os.close(fd)
+
+
+def register_boot_entry(disk, *, efivars=EFIVARS, runner=subprocess.run):
+    """Make the new system a firmware boot entry, first in the boot order,
+    and return its number. bootctl skips this inside arch-chroot, so without
+    it the firmware only finds the disk through its removable fallback path
+    and prefers a plugged-in stick."""
+    esp = esp_partition(disk, runner)
+    if esp is None:
+        return None
+    efivars = Path(efivars)
+    numbers = []
+    found = None
+    for variable in sorted(efivars.glob(f"Boot[0-9A-F][0-9A-F][0-9A-F][0-9A-F]-{EFI_GLOBAL}")):
+        number = int(variable.name[4:8], 16)
+        numbers.append(number)
+        try:
+            if found is None and load_option_partition(variable.read_bytes()[4:]) == esp["partuuid"]:
+                found = number
+        except OSError:
+            continue
+    try:
+        if found is None:
+            found = next(number for number in range(0x10000) if number not in numbers)
+            write_efi_variable(efivars, f"Boot{found:04X}", load_option(BOOT_DESCRIPTION, esp), runner)
+        order_file = efivars / f"BootOrder-{EFI_GLOBAL}"
+        current = order_file.read_bytes()[4:] if order_file.exists() else b""
+        order = [int.from_bytes(current[k:k + 2], "little") for k in range(0, len(current) - 1, 2)]
+        if order[:1] != [found]:
+            order = [found] + [number for number in order if number != found]
+            write_efi_variable(efivars, "BootOrder", b"".join(n.to_bytes(2, "little") for n in order), runner)
+    except OSError:
+        return None
+    return found
 
 
 def set_boot_next(disk, *, efivars=EFIVARS, runner=subprocess.run):
     """Make the firmware start the new system once on the next boot, even
     with the installer's stick still plugged in. True when it is set."""
-    partuuid = esp_partuuid(disk, runner)
-    if not partuuid:
+    number = register_boot_entry(disk, efivars=efivars, runner=runner)
+    if number is None:
         return False
-    for variable in sorted(Path(efivars).glob(f"Boot[0-9A-F][0-9A-F][0-9A-F][0-9A-F]-{EFI_GLOBAL}")):
-        try:
-            found = load_option_partition(variable.read_bytes()[4:])
-        except OSError:
-            continue
-        if found == partuuid:
-            number = int(variable.name[4:8], 16)
-            break
-    else:
-        return False
-    target = Path(efivars) / f"BootNext-{EFI_GLOBAL}"
-    if target.exists():
-        runner(["chattr", "-i", str(target)], capture_output=True, check=False)
     try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-        try:
-            # Non-volatile, boot service and runtime access; then the number.
-            os.write(fd, (7).to_bytes(4, "little") + number.to_bytes(2, "little"))
-        finally:
-            os.close(fd)
+        write_efi_variable(efivars, "BootNext", number.to_bytes(2, "little"), runner)
     except OSError:
         return False
     return True

@@ -50,5 +50,5 @@ fed by the form on standard input (see `tools/installation_run.py`). After
 it, the repository is cloned into the new user's home with a first-steps
 guide, `PRIMI-PASSI.md`; the first start (`tools/first_boot.py`, copied to
 `/usr/local/lib/custosphera-first-boot/` with the packages its window needs)
-is enabled, and the target is unmounted. Restarting sets `BootNext` to the
-new disk.
+is enabled, and the target is unmounted. The new disk becomes the first
+firmware boot entry, and restarting sets `BootNext` to it.

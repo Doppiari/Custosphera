@@ -206,27 +206,52 @@ class BootNext(unittest.TestCase):
     ESP = "5f2b1c3a-0d4e-4f5a-8b6c-7d8e9fa0b1c2"
 
     def lsblk(self, *args, **kwargs):
-        children = [{"partuuid": self.ESP.upper(), "parttype": run.ESP_TYPE},
-                    {"partuuid": "11111111-2222-3333-4444-555555555555", "parttype": "linux"}]
+        children = [{"partuuid": self.ESP.upper(), "parttype": run.ESP_TYPE, "partn": 1, "start": 2048,
+                     "size": 1073741824, "log-sec": 512},
+                    {"partuuid": "11111111-2222-3333-4444-555555555555", "parttype": "linux", "partn": 2,
+                     "start": 2099200, "size": 10 ** 11, "log-sec": 512}]
         return subprocess.CompletedProcess(args, 0, json.dumps({"blockdevices": [
-            {"partuuid": None, "parttype": None, "children": children}]}), "")
+            {"partuuid": None, "parttype": None, "partn": None, "start": None, "size": 2 * 10 ** 11,
+             "log-sec": 512, "children": children}]}), "")
 
-    def test_the_entry_on_the_new_disk_is_started_next(self):
+    @staticmethod
+    def variable(efivars, name):
+        return (efivars / f"{name}-{run.EFI_GLOBAL}").read_bytes()
+
+    def test_an_entry_made_by_bootctl_is_started_next(self):
         with tempfile.TemporaryDirectory() as temp:
             efivars = Path(temp)
             g = run.EFI_GLOBAL
             (efivars / f"Boot0000-{g}").write_bytes(load_option("UEFI USB", "99999999-2222-3333-4444-555555555555"))
             (efivars / f"Boot000A-{g}").write_bytes(load_option("Linux Boot Manager", self.ESP))
-            self.assertEqual(run.load_option_partition((efivars / f"Boot000A-{g}").read_bytes()[4:]), self.ESP)
+            (efivars / f"BootOrder-{g}").write_bytes(bytes([7, 0, 0, 0, 0, 0, 0x0A, 0]))
+            self.assertEqual(run.load_option_partition(self.variable(efivars, "Boot000A")[4:]), self.ESP)
             self.assertTrue(run.set_boot_next("/dev/vda", efivars=efivars, runner=self.lsblk))
-            self.assertEqual((efivars / f"BootNext-{g}").read_bytes(), bytes([7, 0, 0, 0, 0x0A, 0]))
+            self.assertEqual(self.variable(efivars, "BootNext"), bytes([7, 0, 0, 0, 0x0A, 0]))
+            self.assertEqual(self.variable(efivars, "BootOrder"), bytes([7, 0, 0, 0, 0x0A, 0, 0, 0]))
+            self.assertFalse((efivars / f"Boot0001-{g}").exists())
 
-    def test_nothing_is_written_without_a_matching_entry(self):
+    def test_without_an_entry_one_is_made_first_in_the_order(self):
         with tempfile.TemporaryDirectory() as temp:
             efivars = Path(temp)
-            (efivars / f"Boot0001-{run.EFI_GLOBAL}").write_bytes(load_option("Other", "99999999-2222-3333-4444-555555555555"))
-            self.assertFalse(run.set_boot_next("/dev/vda", efivars=efivars, runner=self.lsblk))
-            self.assertFalse(any(path.name.startswith("BootNext") for path in efivars.iterdir()))
+            g = run.EFI_GLOBAL
+            (efivars / f"Boot0000-{g}").write_bytes(load_option("UEFI USB", "99999999-2222-3333-4444-555555555555"))
+            (efivars / f"BootOrder-{g}").write_bytes(bytes([7, 0, 0, 0, 0, 0]))
+            self.assertEqual(run.register_boot_entry("/dev/vda", efivars=efivars, runner=self.lsblk), 1)
+            option = self.variable(efivars, "Boot0001")[4:]
+            self.assertEqual(run.load_option_partition(option), self.ESP)
+            self.assertIn("Custosphera\0".encode("utf-16-le"), option)
+            self.assertIn(run.BOOT_LOADER.encode("utf-16-le"), option)
+            self.assertEqual(self.variable(efivars, "BootOrder"), bytes([7, 0, 0, 0, 1, 0, 0, 0]))
+            self.assertEqual(run.register_boot_entry("/dev/vda", efivars=efivars, runner=self.lsblk), 1)
+            self.assertEqual(len(list(efivars.glob("Boot0*"))), 2)
+
+    def test_no_system_partition_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            efivars = Path(temp)
+            empty = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps({"blockdevices": []}), "")
+            self.assertFalse(run.set_boot_next("/dev/vda", efivars=efivars, runner=empty))
+            self.assertEqual(list(efivars.iterdir()), [])
             self.assertIsNone(run.load_option_partition(b"\x01"))
 
 

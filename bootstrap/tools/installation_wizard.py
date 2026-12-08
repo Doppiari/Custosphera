@@ -98,7 +98,7 @@ TEXT = {
         "summary_warning": "Tutti i dati su {disk} verranno cancellati per sempre.",
         "summary_confirm": "Ho capito: tutto quello che c'è su {name} verrà cancellato.",
         "summary_offline": "Sei offline: torna a «Connessione».",
-        "summary_type": "Scrivi il nome del disco per attivare l’installazione.",
+        "summary_type": "Spunta la conferma per attivare l’installazione.",
         "install_title": "Installazione in corso",
         "install_body": "Non spegnere il computer e non togliere la chiavetta. Ci vogliono circa 10–20 minuti.",
         "phases": {
@@ -120,6 +120,7 @@ TEXT = {
                               "Entra come {user} con la tua password.",
                               "Apri PRIMI-PASSI.md nella tua cartella: contiene i comandi che installano la piattaforma."),
         "first_boot_text_only": "La finestra del primo avvio non è stata preparata: l’avanzamento comparirà come testo.",
+        "boot_entry_failed": "Il firmware non ha accettato la voce di avvio di Custosphera: se riparte la chiavetta, toglila e riavvia.",
         "restart_now": "Riavvia ora",
         "failed_title": "L’installazione si è fermata",
         "failed_body": "Si è fermata durante: {phase}. Puoi riprovare: il disco verrà svuotato di nuovo e ti chiederò ancora password e passphrase.",
@@ -195,7 +196,7 @@ TEXT = {
         "summary_warning": "Every file on {disk} will be erased for good.",
         "summary_confirm": "I understand: everything on {name} will be erased.",
         "summary_offline": "You are offline: go back to “Connection”.",
-        "summary_type": "Type the disk name to enable the installation.",
+        "summary_type": "Tick the confirmation to enable the installation.",
         "install_title": "Installing",
         "install_body": "Keep the computer on and the USB stick in. This takes about 10–20 minutes.",
         "phases": {
@@ -217,6 +218,7 @@ TEXT = {
                               "Log in as {user} with your password.",
                               "Open PRIMI-PASSI.md in your home folder: it lists the commands that install the platform."),
         "first_boot_text_only": "The first-start window was not prepared: its progress will appear as text.",
+        "boot_entry_failed": "The firmware refused Custosphera's boot entry: if the stick starts again, remove it and restart.",
         "restart_now": "Restart now",
         "failed_title": "The installation stopped",
         "failed_body": "It stopped during: {phase}. You can try again: the disk is erased again and the passwords are asked once more.",
@@ -339,7 +341,7 @@ class Wizard(Gtk.ApplicationWindow):
                  installer=run.InstallRun, wipe=run.wipe_disk, rediscover=discover,
                  finalize=run.finalize_target, release=run.release_target,
                  boot_disk=run.boot_medium_disk, describe=disk_label, boot_next=run.set_boot_next,
-                 fullscreen=True):
+                 boot_entry=run.register_boot_entry, fullscreen=True):
         super().__init__(application=app, title="Custosphera")
         self.add_css_class("wz")
         self.set_default_size(1366, 768)
@@ -348,7 +350,8 @@ class Wizard(Gtk.ApplicationWindow):
             self.fullscreen()
         self.observed = observed
         self.deps = {"online": online, "installer": installer, "wipe": wipe, "rediscover": rediscover,
-                     "finalize": finalize, "release": release, "boot_next": boot_next}
+                     "finalize": finalize, "release": release, "boot_next": boot_next,
+                     "boot_entry": boot_entry}
         self.describe = describe
         self.boot_disk = boot_disk()
         try:
@@ -1366,6 +1369,10 @@ class Wizard(Gtk.ApplicationWindow):
                 state["warnings"] = ["repository_failed"]
             if not deps["release"]():
                 state["warnings"].append("release_failed")
+            # bootctl leaves the firmware alone inside arch-chroot: make the
+            # new disk a boot entry, first in the order.
+            if deps["boot_entry"](path) is None:
+                state["warnings"].append("boot_entry_failed")
             GLib.idle_add(self.install_done, user)
 
         installer = deps["installer"](verified, path, user, passphrase, root, password,
