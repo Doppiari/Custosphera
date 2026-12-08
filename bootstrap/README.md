@@ -337,7 +337,10 @@ sanitized hardware observations.
 
 ## License
 
-MIT
+Original work here is available under [GPL-3.0-or-later](LICENSE), as in the
+rest of the Custosphera repository; see [`LICENSING.md`](LICENSING.md).
+Earlier releases keep the MIT terms they were published with
+([`LICENSE-MIT-LEGACY`](LICENSE-MIT-LEGACY)).
 
 The origin of every tracked file and the licences of everything the
 installer fetches: [`docs/third-party-licences.md`](docs/third-party-licences.md).

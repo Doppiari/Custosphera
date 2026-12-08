@@ -253,7 +253,11 @@ give the maintainer.
 
 ## License
 
-[MIT](LICENSE)
+Original Doppiari work in this repository is available under
+[GPL-3.0-or-later](LICENSE); [`LICENSING.md`](LICENSING.md) explains the
+scope. Earlier releases keep the MIT terms they were published with
+([`LICENSE-MIT-LEGACY`](LICENSE-MIT-LEGACY)). The Custosphera and Doppiari
+names and logos follow the [names and logos policy](TRADEMARKS.md).
 
 File origins, third-party licences and the items whose provenance or
 permission is still pending:

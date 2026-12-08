@@ -188,5 +188,6 @@ version 2021-04-18, was read in full on 2026-10-28. The profile has no Arch
 medium identity or artwork; factual package names and upstream notices
 remain. Profile origins and exact upstream hashes are in
 [ORIGIN.tsv](profile/ORIGIN.tsv), against archiso v91 commit
-`723da192226e1c9d5def9168f13332793c82a85e`. Its GPL-3.0-or-later licence stays
-separate from the root MIT licence.
+`723da192226e1c9d5def9168f13332793c82a85e`. Its GPL-3.0-or-later licence and
+upstream notices stay with the profile, in its own `LICENSE`, apart from the
+repository's own notice.

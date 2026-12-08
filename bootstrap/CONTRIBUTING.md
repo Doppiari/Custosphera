@@ -118,9 +118,9 @@ or publishes on anyone's behalf; CI only runs `bash verify.sh`.
 
 ## Rights and notices
 
-The repository is published under the [MIT licence](LICENSE). By
-contributing you confirm that you have the right to submit your work under
-it. There is no contributor licence agreement and no sign-off line.
+The repository is published under [GPL-3.0-or-later](LICENSE) (see
+[`LICENSING.md`](LICENSING.md)). By contributing you confirm that you have
+the right to submit your work under it. There is no contributor licence agreement and no sign-off line.
 
 If any part of a change comes from somewhere else (code, text, a test
 fixture, a configuration snippet), say so in the pull request and in the

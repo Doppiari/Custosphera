@@ -139,6 +139,9 @@ that licence text in
 its own `LICENSE`, and `iso/profile/ORIGIN.tsv` records each file's origin:
 the `releng` path and the SHA-256 of the file at `v91`, or `written here`.
 The root MIT `LICENSE` keeps covering everything outside `iso/profile/`.
+(Later: when the installer moved into the Custosphera repository, its own
+files became GPL-3.0-or-later, see [`LICENSING.md`](../../LICENSING.md); the
+profile keeps its own `LICENSE` and `ORIGIN.tsv` as described here.)
 The `mkarchiso` tool runs only on the builder and is not shipped; the
 `mkinitcpio-archiso` hooks it relies on are an ordinary package of the live
 payload and follow the admission rule.
