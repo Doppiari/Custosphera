@@ -347,13 +347,16 @@ def plan(
         unregistered = unregistered_window(provenance) if rgb_mode == "focus-trust" else None
 
         if identity is None and (unregistered is not None or host_window_answer(provenance)):
-            # A window the host cannot place names no domain: the keyboard
-            # gets the operator's own colours back, not the last trust colour.
-            rgb.update({
-                "action": "restore",
-                "reason": ("focus-unverified-window" if unregistered != "managed-unresolved"
-                           else "focus-managed-surface-unregistered"),
-            })
+            # A window the host cannot place names no domain, and a Host
+            # window paints no colour: the keyboard gets the operator's own
+            # colours back, not the last trust colour.
+            if host_window_answer(provenance):
+                reason = "focus-host-window"
+            elif unregistered == "managed-unresolved":
+                reason = "focus-managed-surface-unregistered"
+            else:
+                reason = "focus-unverified-window"
+            rgb.update({"action": "restore", "reason": reason})
         elif identity is None:
             rgb["reason"] = (
                 "focus-provenance-" + focus_state

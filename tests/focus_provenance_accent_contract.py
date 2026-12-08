@@ -824,6 +824,15 @@ def check_refresh(accent) -> None:
             "a process-backed Host snapshot acquired an accent identity")
     require(accent.focus_identity(desktop) == ("host", "resolved"),
             "the empty desktop lost its Host identity")
+    # Focus-trust gives the keyboard the operator's colours back for a Host
+    # window too, and says so: it is not an unverified one.
+    host_plan = accent.plan(surface={"pid": 7, "app_id": "foot", "window_id": "0x7"},
+                            provenance=host, system_trust=HOST_TRUST_DEV,
+                            rgb_mode="focus-trust", theme="trust-model",
+                            colours=accent.load_trust_map(MAP))
+    require(host_plan["rgb"].get("action") == "restore"
+            and host_plan["rgb"].get("reason") == "focus-host-window",
+            f"a Host window's keyboard plan is not a restore for a host window: {host_plan['rgb']}")
     resolver = load(ROOT / "tools/surface_provenance.py", "accent_host_bound")
     require(accent.refresh_period({"pid": 7}, host) == accent.REFRESH_HOST_SECONDS == 0.5
             and 2 * accent.REFRESH_HOST_SECONDS <= resolver.HOST_EVIDENCE_MAX_AGE
