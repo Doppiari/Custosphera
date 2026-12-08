@@ -406,6 +406,11 @@ def peer_is_owner(conn):
     return int.from_bytes(creds[4:8], sys.byteorder) == os.getuid()
 
 
+def typing_only(data):
+    """Bytes that edit a password line but can never submit or end it."""
+    return all(0x20 <= byte <= 0x7e or byte in (0x08, 0x7f) for byte in data)
+
+
 def relay(child, master, listener, log, log_path, *, header=b"", password_phase=None):
     """Pump PTY output to the transcript and observers until the child exits."""
     clients = []
@@ -505,7 +510,13 @@ def relay(child, master, listener, log, log_path, *, header=b"", password_phase=
                         clients.remove(item)
                         item.close()
                         continue
-                    stop_password_phase()
+                    # Typing the password keeps the phase: printable ASCII,
+                    # backspace and delete cannot submit or end the prompt.
+                    # Any other byte (Enter, Ctrl-C, Ctrl-D, an escape
+                    # sequence, a non-ASCII byte) clears it before it reaches
+                    # the PTY, as any output does.
+                    if not typing_only(data):
+                        stop_password_phase()
                     with contextlib.suppress(OSError):
                         os.write(master, data)
     finally:
@@ -569,7 +580,8 @@ def run(oid):
                 os.close(slave)
                 slave = None
                 # Only a direct reviewed playbook can emit this prompt before
-                # execution. Clear the observation before forwarding any input.
+                # execution. Clear the observation before forwarding any byte
+                # that could submit or end the prompt.
                 direct_playbook = argv[0] == "/usr/bin/ansible-playbook" and "-K" in argv
                 relay(child, master, listener, log, transcript(root, oid),
                       header=header.encode(), password_phase=password_phase if direct_playbook else None)

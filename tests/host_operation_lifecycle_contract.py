@@ -88,8 +88,12 @@ def detach_contract(op, root, base):
             require(command == argv, 'the prompt child did not use the reviewed argv')
             return real_popen(['/usr/bin/python3', '-I', '-c', PROMPT], *args, **kwargs)
 
+        # Typing the password keeps the phase: printable bytes cannot submit
+        # or end the prompt. A byte that can (here the newline) must find the
+        # phase already cleared when it enters the PTY.
         def write(fd, data):
-            if op.os.isatty(fd) and op.read(root, oid)['reason'] == 'awaiting-become-password':
+            if (op.os.isatty(fd) and any(byte < 0x20 for byte in data)
+                    and op.read(root, oid)['reason'] == 'awaiting-become-password'):
                 early_input.set()
             return real_write(fd, data)
 
@@ -139,7 +143,16 @@ def detach_contract(op, root, base):
     second.connect(str(endpoint))
     require(b'BECOME password:' in read_until(second, b'BECOME password:'),
             'reattached observer lost context')
-    second.sendall(b'fixture-secret\n')
+    second.sendall(b'fixture-sec')
+    time.sleep(0.5)
+    typing_kept = op.read(root, oid)['reason'] == 'awaiting-become-password'
+    if not typing_kept:
+        second.close()
+        worker.terminate()
+        worker.join(10)
+        os.kill(observer, 9)
+    require(typing_kept, 'typing printable password bytes ended the password phase')
+    second.sendall(b'ret\n')
     require(b'authenticated' in read_until(second, b'authenticated'), 'input not relayed')
     require(op.read(root, oid)['reason'] != 'awaiting-become-password',
             'the password phase survived input forwarded to the command')
