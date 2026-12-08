@@ -37,6 +37,7 @@ STATE = RUN / "state.json"
 COMMAND = RUN / "command"
 UNIT = "custosphera-first-boot.service"
 WAYLAND = Path("/run/user/0/wayland-0")
+SEATD = Path("/run/seatd.sock")
 RESTART_AFTER = 20
 
 # The playbooks, in order, as README "Start here" runs them on the laptop.
@@ -236,6 +237,29 @@ def apply_all(config: dict, state: State, log, *, popen=subprocess.Popen, is_onl
 
 # ---- display -----------------------------------------------------------------
 
+EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+
+
+def restart_from_this_disk(efivars: Path = Path("/sys/firmware/efi/efivars")) -> bool:
+    """Set BootNext to BootCurrent, so the restart into the desktop starts
+    this disk again even when the firmware puts a plugged-in stick first."""
+    try:
+        current = (efivars / f"BootCurrent-{EFI_GLOBAL}").read_bytes()[4:6]
+        if len(current) != 2:
+            return False
+        target = efivars / f"BootNext-{EFI_GLOBAL}"
+        if target.exists():
+            subprocess.run(["chattr", "-i", str(target)], capture_output=True, check=False)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        try:
+            os.write(fd, (7).to_bytes(4, "little") + current)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    return True
+
+
 def take_command(path: Path = COMMAND) -> str | None:
     try:
         command = path.read_text().strip()
@@ -268,6 +292,12 @@ class Display:
         self.text = False
         if shutil.which("cage") and self.window_available():
             subprocess.run(["systemctl", "start", "seatd.service"], check=False)
+            # The unit counts as started before its socket exists: cage
+            # started in between finds no seat (seen on the first boot).
+            for _ in range(100):
+                if SEATD.exists():
+                    break
+                time.sleep(0.2)
             console(True)
             Thread(target=self.keep_window, daemon=True).start()
         else:
@@ -297,12 +327,15 @@ class Display:
                 return
             if time.monotonic() - started > 60:
                 renderers = [renderer] * 2 + renderers  # it ran: keep this renderer
+            time.sleep(2)
         if not self.stopped:
             console(False)
             self.start_text()
 
     def start_text(self) -> None:
         self.text = True
+        # The kernel's font is tiny on a laptop panel: draw it twice as large.
+        subprocess.run(["setfont", "-d", "-C", "/dev/tty1"], capture_output=True, check=False)
         Thread(target=self.print_text, daemon=True).start()
 
     def print_text(self) -> None:
@@ -377,6 +410,7 @@ def serve() -> int:
                     if wait_command(display, ("reboot",), 1.0):
                         break
                 display.stop()
+                restart_from_this_disk()
                 subprocess.run(["systemctl", "reboot"], check=False)
                 return 0
             log.write(f"\nStopped: {state.data['error']}\n")

@@ -123,6 +123,15 @@ class Apply(unittest.TestCase):
         self.assertEqual(state["changed"], 2)
         self.assertIn("The second pass changed 2 items", log)
 
+    def test_the_restart_starts_the_same_disk_again(self):
+        with tempfile.TemporaryDirectory() as temp:
+            efivars = Path(temp)
+            g = first_boot.EFI_GLOBAL
+            self.assertFalse(first_boot.restart_from_this_disk(efivars))
+            (efivars / f"BootCurrent-{g}").write_bytes(bytes([6, 0, 0, 0, 5, 0]))
+            self.assertTrue(first_boot.restart_from_this_disk(efivars))
+            self.assertEqual((efivars / f"BootNext-{g}").read_bytes(), bytes([7, 0, 0, 0, 5, 0]))
+
     def test_texts_match_between_languages(self):
         italian, english = first_boot.TEXT["it"], first_boot.TEXT["en"]
         self.assertEqual(set(italian), set(english))
