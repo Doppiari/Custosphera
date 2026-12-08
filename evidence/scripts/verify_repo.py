@@ -120,7 +120,7 @@ lease_evidence = ansible_source + "docs/adr/0019-gpu-lease.md"
 campaign_evidence = ansible_source + "docs/release-evidence.md"
 boundary_contract = {
     "v1 host composition": ({"lab.yml", "host-desktop-hyprland.yml", "host-sleep-guard.yml"}, host_evidence),
-    "Desktop staging": ({"no Ly default", "no compositor start", "no login proof"}, host_evidence),
+    "Desktop staging": ({"Hyprland Ly default", "no compositor start", "no login proof"}, host_evidence),
     "Installer ISO": ({"development-only", "unsigned", "signing-ineligible"}, iso_evidence),
     "ISO comparison": ({"two builds", "matching manifests", "unequal image bytes", "mismatch diagnosed"}, iso_evidence),
     "ISO distribution": ({"no admitted payload", "no public download"}, iso_evidence),

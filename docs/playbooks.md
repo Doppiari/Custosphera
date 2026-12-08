@@ -52,10 +52,11 @@ Use this target for a blind host, storage validation or early recovery.
 Builds the v1 host and is the target release convergence measures. It imports
 `lab.yml`, then `host-desktop-hyprland.yml` with
 `host_desktop_hyprland_session_lifecycle_enabled: true` scoped to that import,
-then `host-sleep-guard.yml`. The Hyprland step stages the managed HyperLab
-Hyprland and HyperLab Sway sessions, their user session targets and the
+then `host-sleep-guard.yml`. The Hyprland step stages the managed Hyprland
+and Sway sessions, their user session targets and the
 Quickshell shell bound to the Hyprland session; it starts no compositor or
-display manager and selects no Ly default. Sway stays the recovery session.
+display manager, and Ly starts on Hyprland until the user saves another
+choice. Sway stays the second-choice session.
 
 ```bash
 # Preview the laboratory, the managed Hyprland sessions and the sleep guard.

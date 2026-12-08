@@ -33,9 +33,10 @@ After the root-to-administrator transition, use the existing
 for check/diff and both applies, with `-K` and the same local identity overrides
 as [step 2c](SETUP.md#2c-reconcile-the-existing-laptop-target-stop-before-claiming-v1).
 It includes `lab.yml` (foundation, Sway, Looking Glass), managed
-Hyprland/Quickshell staging and the sleep guard. Staging selects no Ly default,
-starts no compositor and proves no login. Fresh managed Hyprland login, Sway
-recovery and VFIO inhibitor observations remain separate physical gates.
+Hyprland/Quickshell staging and the sleep guard. Staging makes Hyprland the Ly
+default until a choice is saved, starts no compositor and proves no login.
+Fresh managed Hyprland login, the Sway second choice and VFIO inhibitor
+observations remain separate physical gates.
 
 ## Does a prepared campaign mean v1 is qualified?
 

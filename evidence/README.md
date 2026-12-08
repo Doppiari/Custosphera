@@ -43,9 +43,10 @@ NVIDIA dGPU -- VFIO --> one workload VM at a time
 The existing [v1 host target](https://github.com/Doppiari/Custosphera/blob/main/playbooks/v1-host.yml)
 composes `lab.yml` (foundation, Sway and Looking Glass), managed Hyprland/Quickshell
 session staging and the VFIO sleep guard. The iGPU keeps the host usable while
-the dGPU belongs to one running VFIO workload. Hyprland is preferred and Sway
-remains the recovery compositor. Staging selects no Ly default, starts no
-compositor and proves no login; session and Create acceptance remain separate.
+the dGPU belongs to one running VFIO workload. Hyprland is the main session
+and Sway the second choice. Staging makes Hyprland the Ly default until a
+choice is saved, starts no compositor and proves no login; session and Create
+acceptance remain separate.
 Services may use the
 GPU through an explicitly reviewed handoff profile and matching Template/spec.
 The clean → dev → dirty → lab GPU ladder only lowers within a host boot;

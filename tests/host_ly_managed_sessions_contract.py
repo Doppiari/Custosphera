@@ -83,4 +83,14 @@ require(
     "managed Sway session bypasses lifecycle controller",
 )
 
-print("HyperLab Ly managed-session catalog contract: OK")
+for marker in (
+    "dest: /etc/ly/save.txt",
+    "force: false",
+    "host_desktop_hyprland_ly_session_order.index('hyperlab-hyprland.desktop')",
+):
+    require(
+        marker in tasks,
+        f"Ly must start on Hyprland until a choice is saved: {marker}",
+    )
+
+print("Ly managed-session catalog contract: OK")

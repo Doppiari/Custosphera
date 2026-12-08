@@ -355,6 +355,36 @@
   loop: "{{ host_desktop_hyprland_session_entries }}"
   when: host_desktop_hyprland_session_lifecycle_enabled
 
+# Ly lists the catalog in the order the filesystem returns it, which on a new
+# disk may put Sway first, and remembers each user's choice in save.txt by
+# that position. Until a choice is saved, the admin starts on Hyprland.
+- name: Read the order in which Ly lists the managed sessions
+  ansible.builtin.find:
+    paths: /etc/ly/hyperlab-sessions
+    patterns: "*.desktop"
+    file_type: file
+  register: host_desktop_hyprland_ly_sessions
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Name the managed sessions in Ly's order
+  ansible.builtin.set_fact:
+    host_desktop_hyprland_ly_session_order: >-
+      {{ host_desktop_hyprland_ly_sessions.files | default([])
+         | map(attribute='path') | map('basename') | list }}
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Start Ly on Hyprland until the user saves another choice
+  ansible.builtin.copy:
+    dest: /etc/ly/save.txt
+    content: "0\n{{ admin_user }}:{{ host_desktop_hyprland_ly_session_order.index('hyperlab-hyprland.desktop') }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+  when:
+    - host_desktop_hyprland_session_lifecycle_enabled
+    - "'hyperlab-hyprland.desktop' in (host_desktop_hyprland_ly_session_order | default([]))"
+
 - name: Restrict Ly discovery to the managed HyperLab session catalog
   ansible.builtin.lineinfile:
     path: /etc/ly/config.ini

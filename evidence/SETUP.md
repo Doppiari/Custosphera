@@ -28,7 +28,7 @@ transient development artefact names or selecting a release pair here.
 | Item | Current state | Evidence |
 | --- | --- | --- |
 | v1 host composition | `lab.yml`; `host-desktop-hyprland.yml`; `host-sleep-guard.yml` | [v1 host target](https://github.com/Doppiari/Custosphera/blob/main/playbooks/v1-host.yml) |
-| Desktop staging | `no Ly default`; `no compositor start`; `no login proof` | [v1 host target](https://github.com/Doppiari/Custosphera/blob/main/playbooks/v1-host.yml) |
+| Desktop staging | `Hyprland Ly default`; `no compositor start`; `no login proof` | [v1 host target](https://github.com/Doppiari/Custosphera/blob/main/playbooks/v1-host.yml) |
 | Installer ISO | `development-only`; `unsigned`; `signing-ineligible` | [Development result](https://github.com/Doppiari/Custosphera/blob/main/bootstrap/iso/README.md) |
 | ISO comparison | `two builds`; `matching manifests`; `unequal image bytes`; `mismatch diagnosed` | [Development comparison](https://github.com/Doppiari/Custosphera/blob/main/bootstrap/iso/README.md) |
 | ISO distribution | `no admitted payload`; `no public download` | [Distribution stops](https://github.com/Doppiari/Custosphera/blob/main/bootstrap/iso/README.md) |

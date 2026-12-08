@@ -101,9 +101,10 @@ with the managed session lifecycle switched on for that import only, then
 The Hyprland step stages files: the reviewed Hyprland configuration,
 the HyperLab Hyprland and HyperLab Sway sessions in Ly's private catalog, their
 user session targets and the Quickshell shell bound to the Hyprland session.
-It starts no compositor or display manager, selects no Ly default and leaves
-the global shell replacement gates closed. Sway, Waybar and the GTK surfaces
-stay installed and selectable as the recovery session. The sleep guard keeps
+Ly starts on Hyprland until the user saves another choice. The step
+starts no compositor or display manager and leaves the global shell
+replacement gates closed. Sway, Waybar and the GTK surfaces stay installed and
+selectable as the second-choice session. The sleep guard keeps
 the host awake while a VFIO Machine runs.
 
 USBGuard, QEMU AppArmor confinement, measured boot, the security plane and

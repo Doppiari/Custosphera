@@ -130,7 +130,8 @@ Compare the saved check/diff and both apply commands: all three must name
 
 The [v1 host target](https://github.com/Doppiari/Custosphera/blob/main/playbooks/v1-host.yml)
 also stages managed Hyprland/Quickshell sessions and the VFIO sleep guard.
-Staging selects no Ly default, starts no compositor and proves no login.
+Staging makes Hyprland the Ly default until a choice is saved, starts no
+compositor and proves no login.
 Log out normally, choose the managed Hyprland session in Ly, and keep managed
 Sway as recovery.
 An already running managed shell may be refreshed during apply; that is no
