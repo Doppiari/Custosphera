@@ -382,8 +382,9 @@
     group: root
     mode: "0755"
 
-# Static Guardian assets are built from the approved artwork. The staged
-# backgrounds carry no session data or trust state.
+# Static Guardian assets are stills of the original Guardian shader
+# (tools/wallpaper/render_guardian_stills.py). The staged backgrounds carry
+# no session data or trust state.
 - name: Install the host Guardian desktop wallpaper
   ansible.builtin.copy:
     src: wallpapers/guardian-host-3840x2160.png
@@ -392,18 +393,20 @@
     group: root
     mode: "0644"
 
-# Swaylock places its own authentication indicator at the center. Hyprlock
-# uses the separate transparent symbol with fixed-size layout.
+# Both lockers draw the same image: the sleeping Guardian sits low, below
+# Swaylock's centred indicator and Hyprlock's clock, date and input.
 - name: Install the static Guardian lock artwork
   ansible.builtin.copy:
-    src: "wallpapers/{{ item.src }}"
-    dest: "/usr/share/backgrounds/hyperlab/{{ item.dest }}"
+    src: wallpapers/guardian-lock-3840x2160.png
+    dest: /usr/share/backgrounds/hyperlab/lock.png
     owner: root
     group: root
     mode: "0644"
-  loop:
-    - { src: guardian-lock-3840x2160.png, dest: lock.png }
-    - { src: guardian-lock-symbol-480x420.png, dest: guardian-lock-symbol.png }
+
+- name: Remove the lock symbol of the superseded Guardian
+  ansible.builtin.file:
+    path: /usr/share/backgrounds/hyperlab/guardian-lock-symbol.png
+    state: absent
 
 - name: Retain the previous identity artwork for rollback
   ansible.builtin.copy:

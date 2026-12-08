@@ -1278,8 +1278,9 @@ together with the repository transition of
       and the guidelines remain open.
 - [ ] **Guardian wallpapers software verification.** The original
       procedural hooded Guardian (owner decision of 2026-12-08; the static
-      art staged on 2026-12-05 is superseded) is the
-      sole official wallpaper family, with a silver host sphere, guest
+      art staged on 2026-12-05 is superseded, and the candidate now stages
+      stills of the original shader, `tests/guardian_wallpaper_contract.py`)
+      is the sole official wallpaper family, with a silver host sphere, guest
       colours from the authoritative network definitions, custom colours
       and an explicit rule for a Machine on more than one network. First
       login, restoring the defaults, and retention of the user's choice

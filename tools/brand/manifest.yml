@@ -42,7 +42,9 @@ guardian-network-identity:
   exports: custosphera-{clean,dev,dirty,lab,services}.svg and -256.png
 
 guardian-animated:
-  status: approved 2026-12-08, port pending (autopilot brief 003)
+  status: approved 2026-12-08; shader ported, living wallpaper pending
+    (autopilot brief 003)
+  source: tools/wallpaper/guardian/shaders/guardian.frag
   role: host wallpaper, lock screen (asleep), centre of the Interactive
     Universe; never a small icon
   reference: the original procedural hooded Guardian, shaders/custode.frag
@@ -53,9 +55,14 @@ guardian-animated:
     static fallback; never rendered on a GPU lent to a guest
 
 guardian-static:
-  status: approved 2026-12-08, renders pending (autopilot briefs 003, 110)
-  role: deterministic renders of the original Guardian for guests and for
-    surfaces that cannot animate; the network colour on the held sphere
+  status: approved 2026-12-08, software-verified
+  role: stills of the original Guardian for the host desktop, both lockers
+    (asleep) and guests, and for surfaces that cannot animate; the network
+    colour on the held sphere
+  renderer: tools/wallpaper/render_guardian_stills.py
+  digests: tools/wallpaper/guardian/STILLS.sha256
+  custom_colours: tools/wallpaper/render_guardian.py composes any colour from
+    the black and white bases, in pure Python
 
 interactive-universe:
   status: approved 2026-12-08, native implementation pending (autopilot
@@ -84,8 +91,7 @@ unchanged:
   fabrisphera: the mechanical sphere and "Forge of Possibilities."
 
 superseded:
-  - the cat-like Guardian of the 2026-12-05 handoff (wallpapers until brief
-    003 lands, then only Git history)
+  - the cat-like Guardian of the 2026-12-05 handoff (only in Git history)
   - Guardian of realms
   - additional official wallpaper families
   - planetary Universe, glass chamber, Glass Habitat and motherboard Atlas

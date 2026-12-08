@@ -247,15 +247,20 @@ RGB value such as `'#d480ae'`. The same field colors the Interactive Map
 station. The image's existing network allowlist still governs which Machines
 can be provisioned on that network. Server profile runs skip these assets.
 
-The role copies one root-owned desktop image. No package is needed inside the
-guest to render the approved SVG. For a custom network color, the Ansible
-controller uses `rsvg-convert`, stages one temporary PNG, and copies it through
-the existing strict guest inventory. The controller removes the staging file
-after the copy. Without a color, an unbundled network uses neutral artwork.
-Reproduce the bundled PNGs with:
+The role copies one root-owned desktop image: a still of the original
+Guardian with the network's colour on its sphere. No package is needed inside
+the guest. For a custom network color, the Ansible controller composes the
+still with `tools/wallpaper/render_guardian.py`, using only Python: the shader
+adds the sphere's colour linearly before its tone curve, so two committed
+stills with a black and a white sphere give any colour back, within a level of
+a real render. It stages one temporary PNG and copies it through the existing
+strict guest inventory, then removes the staging file. Without a color, an
+unbundled network uses the neutral still. The bundled stills are frames of
+`tools/wallpaper/guardian/shaders/guardian.frag`, drawn by Mesa's software
+rasteriser; reproduce them (on a machine with `qml6` and `xvfb-run`) with:
 
 ```bash
-python3 -B tools/wallpaper/render_guardian_guest_assets.py --out /tmp/guardian-guest-wallpapers
+python3 -B tools/wallpaper/render_guardian_stills.py
 ```
 
 A fresh guest defaults to Guardian. An existing recorded wallpaper choice

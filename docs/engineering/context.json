@@ -344,7 +344,8 @@
         "platform:docs/wallpaper-art-direction.md"
       ],
       "sources": [
-        "platform:tools/wallpaper/render_guardian_host_assets.py",
+        "platform:tools/wallpaper/render_guardian_stills.py",
+        "platform:tools/wallpaper/guardian/shaders/guardian.frag",
         "platform:roles/host_desktop_common/tasks/main.yml",
         "platform:roles/host_desktop_common/files/privatestack-lock.sh",
         "platform:roles/host_desktop_sway/files/privatestack-theme.sh",
@@ -355,6 +356,7 @@
       ],
       "checks": [
         "platform:tests/host_identity_asset_contract.py",
+        "platform:tests/guardian_wallpaper_contract.py",
         "platform:tests/test_guardian_wallpaper.py",
         "platform:tests/host_hyprland_parity_contract.py",
         "platform:tests/render.yml"
@@ -374,7 +376,8 @@
         "platform:playbooks/vm-guest-inventory.yml",
         "platform:roles/guest_desktop_hyprland/tasks/main.yml",
         "platform:roles/guest_desktop_hyprland/files/privatestack-guest-theme.py",
-        "platform:tools/wallpaper/render_guardian_guest_assets.py"
+        "platform:tools/wallpaper/render_guardian_stills.py",
+        "platform:tools/wallpaper/render_guardian.py"
       ],
       "contracts": [
         "platform:docs/visual-trust-contract.md"

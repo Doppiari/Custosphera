@@ -28,9 +28,8 @@ TAGLINES = {"en": "Guardian of Spheres.", "it": "Custode delle sfere."}
 SUPERSEDED = ("Guardian of " + "realms", "Custode dei " + "regni")
 # The outline of the rejected cat-like Guardian's head (2026-12-05).
 CAT = "M47 137 Q28 100 59 64"
-# Where the cat may still live until autopilot brief 003 replaces the
-# wallpapers with the original Guardian: the old renderer's source only.
-CAT_ALLOWED = {"tools/wallpaper/assets/custosphera.svg"}
+# The cat survives only in Git history.
+CAT_ALLOWED: set[str] = set()
 SELF = {"tests/brand_identity_contract.py", "tools/brand/manifest.yml"}
 
 

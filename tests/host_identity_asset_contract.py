@@ -23,6 +23,7 @@ ASSETS = ROOT / "roles/host_desktop_common/files/wallpapers"
 GENERATOR = ROOT / "tools/wallpaper/render_isolation_ring.py"
 ROLLBACK = ROOT / "tools/wallpaper/render_contained_planes.py"
 MAX_PNG_BYTES = 5 * 1024 * 1024
+MAX_GUARDIAN_PNG_BYTES = 7 * 1024 * 1024
 
 EXPECTED = {
     "isolation-ring-1920x1080.png":
@@ -46,11 +47,9 @@ EXPECTED = {
 
 GUARDIAN_PNGS = {
     "guardian-host-3840x2160.png": ((3840, 2160),
-        "0129fd31e7a3a0e9c760dfd0af00d796c508f3415bed94a3ce9a16d45114bc9b"),
+        "f87d865e41075e7f09a824dcb5ed1a636dc8399baf32aee5572937b46bef7d76"),
     "guardian-lock-3840x2160.png": ((3840, 2160),
-        "282381c6eb1f5d87b1f72c62956162e756a1b2d95497aa28041f3e5237ad7984"),
-    "guardian-lock-symbol-480x420.png": ((480, 420),
-        "2da8edc7ce595fde1dbcdbc681270dbeada6e6b8ed6d51671c136b63134a5dbe"),
+        "99d587da038a1fb8d903a8bf8b221e6b7959546040449cea2b5979fffb849b4c"),
 }
 
 
@@ -64,8 +63,11 @@ def text(relative: str) -> str:
 
 
 def file_budget_contract(path: Path) -> None:
-    require(path.stat().st_size <= MAX_PNG_BYTES,
-            f"identity PNG exceeds 5 MiB: {path.name}")
+    # The original Guardian is procedural and carries grain: its 4K stills
+    # compress less than flat vector art and get a larger budget.
+    budget = MAX_GUARDIAN_PNG_BYTES if path.name.startswith("guardian-") else MAX_PNG_BYTES
+    require(path.stat().st_size <= budget,
+            f"identity PNG exceeds {budget // (1024 * 1024)} MiB: {path.name}")
 
 
 def configuration_contract(directory: Path) -> dict[str, tuple[int, int]]:
@@ -189,8 +191,6 @@ def guardian_contract(tasks: str) -> None:
         require(struct.unpack(">II", payload[16:24]) == size, f"{name} dimensions changed")
         require(hashlib.sha256(payload).hexdigest() == digest, f"unreviewed Guardian asset: {name}")
         require(name in tasks, f"{name} is not staged by the common role")
-        if "symbol" in name:
-            require(payload[25] == 6, "locker symbol lost the transparent background")
 
 
 def swaylock_contract(directory: Path) -> None:
@@ -260,8 +260,7 @@ def main() -> int:
     guardian_contract(tasks)
     for marker in (
         "dest: /usr/share/backgrounds/hyperlab/product.png",
-        "dest: lock.png",
-        "dest: guardian-lock-symbol.png",
+        "dest: /usr/share/backgrounds/hyperlab/lock.png",
         "dest: isolation-ring.png",
         "dest: isolation-ring-lock.png",
         "dest: /usr/share/backgrounds/hyperlab/contained-planes.png",

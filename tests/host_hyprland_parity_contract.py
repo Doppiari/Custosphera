@@ -662,7 +662,7 @@ def main() -> int:
         "immediate_render = true",
         # A dedicated static product asset, so a locked screen cannot leak a
         # blurred desktop or a rotated trust-pool wallpaper.
-        "path = /usr/share/backgrounds/hyperlab/guardian-lock-symbol.png",
+        "path = /usr/share/backgrounds/hyperlab/lock.png",
         "color = rgb(17, 19, 25)",
         "blur_passes = 0",
         "text = cmd[update:1000] date +%H:%M",
@@ -681,8 +681,8 @@ def main() -> int:
 
     image_paths = [line.strip() for line in hypr_lock_body.splitlines()
                    if line.strip().startswith("path =")]
-    require(image_paths == ["path = /usr/share/backgrounds/hyperlab/guardian-lock-symbol.png"],
-            "Hyprlock gained an image path outside the static Guardian widget")
+    require(image_paths == ["path = /usr/share/backgrounds/hyperlab/lock.png"],
+            "Hyprlock gained an image path outside the static Guardian lock image")
     for forbidden in (
         "screenshot",
         "trust",
@@ -724,7 +724,7 @@ def main() -> int:
         "roles/host_desktop_common/tasks/main.yml"
     )
     require(
-        "dest: guardian-lock-symbol.png" in common_tasks,
+        "dest: /usr/share/backgrounds/hyperlab/lock.png" in common_tasks,
         "the lock surface references an unmanaged identity asset",
     )
     require(

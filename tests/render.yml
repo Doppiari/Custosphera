@@ -998,7 +998,7 @@
           - "'hyprctl' not in render_host_hypr_idle"
           # The lock background is a dedicated static product asset: never a
           # rotated theme wallpaper and never a blurred desktop screenshot.
-          - "'path = /usr/share/backgrounds/hyperlab/guardian-lock-symbol.png' in render_host_hypr_lock"
+          - "'path = /usr/share/backgrounds/hyperlab/lock.png' in render_host_hypr_lock"
           - "'blur_passes = 0' in render_host_hypr_lock"
           - "'color = rgb(17, 19, 25)' in render_host_hypr_lock"
           - "'input-field {' in render_host_hypr_lock"

@@ -1,8 +1,9 @@
 # Managed by hyperlab-ansible.
 # Physical-host candidate only. Not activated by the render gate.
 #
-# The sleeping Guardian sits on a solid graphite background above the input.
-# This surface uses only static approved artwork and the local clock.
+# The original Guardian sleeps at the bottom of a dedicated static lock
+# image, below the clock, the date and the input. This surface uses only that
+# approved artwork and the local clock.
 # Hyprlock owns the session lock and authenticates through PAM.
 
 general {
@@ -13,6 +14,7 @@ general {
 
 background {
     monitor =
+    path = /usr/share/backgrounds/hyperlab/lock.png
     color = rgb(17, 19, 25)
     blur_passes = 0
 }
@@ -41,18 +43,6 @@ label {
     valign = center
 }
 
-# A fixed logical size keeps the illustration clear of the clock and input.
-image {
-    monitor =
-    path = /usr/share/backgrounds/hyperlab/guardian-lock-symbol.png
-    size = 160
-    rounding = 0
-    border_size = 0
-    position = 0, 0
-    halign = center
-    valign = center
-}
-
 input-field {
     monitor =
     size = 320, 48
@@ -70,7 +60,7 @@ input-field {
     fade_on_empty = false
     placeholder_text = <span foreground="##939caa">Password</span>
     fail_text = <span foreground="##f85149">$FAIL</span>
-    position = 0, -116
+    position = 0, -24
     halign = center
     valign = center
 }

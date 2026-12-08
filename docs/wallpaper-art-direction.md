@@ -12,35 +12,41 @@ a second logo, and it never establishes trust.
 
 ## Custosphera Guardian candidate
 
-The staged candidate below still renders the 2026-12-05 art, which the owner
-rejected on 2026-12-08. Its replacement is the original procedural hooded
-Guardian of the owner's mockup, ported by autopilot brief 003 with motion,
-reduced motion and a static form; until it lands, the files and commands
-below describe only what is installed today.
+The owner rejected the 2026-12-05 art on 2026-12-08. The host and guest
+wallpapers and the lock image are now stills of the original procedural
+hooded Guardian of the owner's mockup
+(`tools/wallpaper/guardian/shaders/guardian.frag`, unchanged except two
+placement uniforms). The living form with motion and reduced motion is
+autopilot brief 003.
 
 The approved Guardian is the static host wallpaper in Product mode. The
 compositor receives the usual installed product path. Its central sphere is
 silver. Personal and trust-specific wallpaper pools and their existing
 ordering keep their own configuration.
 
-The lock uses a graphite background with the original sleeping Guardian.
-Hyprlock draws a fixed-size transparent Guardian between its clock and
-password field. Swaylock fits a separate full background whose artwork leaves
-room for its native indicator. If that dedicated file is missing, Swaylock
-still runs on a solid graphite background. Neither path uses a guest,
-personal or rotated desktop image. No artistic asset reads visible windows,
-names, networks or credentials. Authentication stays with the existing locker.
+The lock uses one dedicated image for both lockers: the original Guardian
+asleep (eyes closed, sphere dimmed) at the bottom of a dark frame. Hyprlock
+draws it as its background with the clock, the date and the input above the
+hood; Swaylock fits it to the output with its own indicator at the centre.
+On outputs of 1080 logical lines and more the hood stays below the
+indicator; on smaller ones the indicator touches the tip of the hood. If the
+file is missing, both lockers still run on a solid graphite background.
+Neither path uses a guest, personal or rotated desktop image. No artistic
+asset reads visible windows, names, networks or credentials. Authentication
+stays with the existing locker.
 
-Regenerate the reviewed assets from the canonical SVG and keep the three
-hashes in the host identity asset contract in sync:
+Regenerate every still (host, lock, guests and the two composition bases)
+with `qml6` and `xvfb-run` installed; the tool writes `STILLS.sha256` and
+names the Mesa that drew them, and the host identity asset contract pins
+the two host hashes:
 
 ```bash
-python3 -B tools/wallpaper/render_guardian_host_assets.py --out /tmp/guardian-host-assets
+python3 -B tools/wallpaper/render_guardian_stills.py
 ```
 
-The current candidate was rendered with librsvg 2.62.3. The compiled image
-inputs are portable PNGs and the platform does not need librsvg to install
-or display them. The old Isolation Ring and Contained Planes assets remain
+The current stills were drawn by Mesa's software rasteriser (llvmpipe), so
+they do not depend on a GPU. They are portable PNGs; the platform needs no
+renderer to install or display them. The old Isolation Ring and Contained Planes assets remain
 available as rollback material. Physical lock/unlock, output handling,
 looking-glass workload behavior, and Nitro/Predator evidence remain in the
 [V1 checklist](roadmap.md).

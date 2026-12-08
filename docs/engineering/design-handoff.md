@@ -18,10 +18,11 @@ manifest. It records:
   favicon, the one-colour and light-background forms and one variant per
   network, where only the held sphere takes the network colour.
 - **The original procedural hooded Guardian** of the owner's mockup
-  (`custode.frag`) is the wallpaper, the sleeping lock artwork and the centre
-  of the overview, with motion, reduced motion and a static fallback. The
-  cat-like Guardian of 2026-12-05 is rejected; its wallpapers remain staged
-  only until the port of autopilot brief 003 replaces them.
+  (`tools/wallpaper/guardian/shaders/guardian.frag`) is the wallpaper, the
+  sleeping lock artwork and the centre of the overview. Its stills are the
+  host, lock and guest wallpapers; motion and reduced motion are autopilot
+  brief 003. The cat-like Guardian of 2026-12-05 is rejected and survives
+  only in Git history.
 - The tagline is **"Guardian of Spheres."** / **"Custode delle sfere."**.
 - **One Interactive Universe** replaces both the Sfere seal and the separate
   transit map: the Guardian as the host, procedural network Spheres, named
@@ -33,13 +34,14 @@ manifest. It records:
 
 The Doppiari logo and Fabrisphera are unchanged.
 `tests/brand_identity_contract.py` checks the avatar, its copies and exports,
-the taglines and the absence of the rejected art outside the old renderer.
+the taglines and the absence of the rejected art;
+`tests/guardian_wallpaper_contract.py` checks the stills and the composer.
 
 ## Native implementation slice
 
 | Area | Source | Current validation |
 | --- | --- | --- |
-| Guardian wallpaper | `tools/wallpaper/render_guardian.py` | Original silhouette and geometry checked by SHA-256. Deterministic SVG rendered in software for host and the five built-in network identities. Sleeping variant renders locally. |
+| Guardian wallpaper | `tools/wallpaper/render_guardian_stills.py`, `tools/wallpaper/render_guardian.py` | Stills of the original Guardian shader for the host, the lock, the five built-in networks and neutral, drawn by Mesa's software rasteriser and pinned by SHA-256. A custom network colour is composed in pure Python within a level of a real render. |
 | Interactive Map | `roles/host_desktop_common/files/quickshell/hyperlab/interactive-map/`, `tools/interactive-map/preview.py` | Qt Quick tests cover layout expansion, selection, zoom, search and refusal to infer routes/attachments. Xvfb displayed the complete design fixture and a separate read-only Nitro snapshot. |
 | Installer | `arch-bootstrap` planner and GTK frontend | The Guardian was rendered in Xvfb on the existing read-only review screen. Storage tests cover stale and protected disks. |
 | Studio and Fabrisphera | Separate product and site candidates | The site is the source of the versioned brand manifest. Product assets have local copies and recorded source hashes. |
@@ -64,8 +66,8 @@ samples. An observed zero is shown as zero. Missing, stale, reset or
 unmatched counters show as unavailable. These rates are per network and carry
 no information about the route or destination of packets.
 
-Open the wallpaper preview with
-`python3 -B tools/wallpaper/render_guardian.py --domain dev > guardian-dev.svg`.
+Compose a wallpaper with
+`python3 -B tools/wallpaper/render_guardian.py --domain dev --png-out guardian-dev.png`.
 For additional managed networks, `visual_color` in `network_domains` supplies
 the color to the Map and to Guardian rendering on the Ansible controller.
 The Hyprland workstation profile uses the Machine's

@@ -379,7 +379,7 @@ def deferred_surface_contract() -> None:
     texts = [label["text"] for label in labels if "text" in label]
     require(not any(OLD.search(value) for value in texts) and "Platform" not in texts,
             "host lock restored a retired wordmark")
-    require("/usr/share/backgrounds/hyperlab/guardian-lock-symbol.png" in lock
+    require("/usr/share/backgrounds/hyperlab/lock.png" in lock
             and "input-field {" in lock, "host lock lost the approved Guardian or authentication field")
     guest = ast.parse((ROOT / "roles/guest_desktop_hyprland/files/hyperlab-desk.py").read_text())
     lock_label = next(node for node in guest.body if isinstance(node, ast.FunctionDef)
