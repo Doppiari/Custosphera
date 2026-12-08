@@ -53,16 +53,30 @@ six steps:
    chosen otherwise) and the disk passphrase, printable ASCII and at least 8
    characters because the start-up prompt reads it through the console
    keymap, with a strength guide.
-5. **Summary**: what will happen, a warning naming the disk, and the disk
-   name typed back to enable Install.
+5. **Summary**: what will happen, a warning naming the disk, and a box to
+   tick ("everything on this disk will be erased") that enables Install.
 6. **Installation**: a disk that holds data is erased first; then the plan is
    rebuilt from a fresh observation, validated and reviewed, and
    `bootstrap --reviewed-plan PLAN --single-disk` runs with the answers on
    standard input, never in an argument or the environment. Progress follows
    the stage events on descriptor 3 and pacman's package counts. At the end
-   the repository is cloned into the new user's `~/Custosphera`,
-   `~/PRIMI-PASSI.md` lists the stage-2 commands, a Wi-Fi network joined here
-   is copied to the new system, and the target is unmounted.
+   the repository is cloned into the new user's `~/Custosphera`, a Wi-Fi
+   network joined here is copied to the new system, the first start is left
+   enabled (below) and the target is unmounted. When the repository names
+   another administrator, the chosen account goes into the untracked
+   `group_vars/all/zz-local-identity.yml`. **Restart now** sets the
+   firmware's one-time `BootNext` to the new disk's boot entry, so the stick
+   can stay plugged in.
+7. **First start** (`tools/first_boot.py`, `custosphera-first-boot.service`):
+   after the disk passphrase it waits for the network, then runs
+   `preflight.yml`, `v1-host.yml` and `v1-host.yml` again as root from
+   `~/Custosphera`, full screen under `cage` with the phases, the current
+   task and the log, and restarts into the Hyprland login (Sway stays the
+   second choice). A failure shows Ansible's reason with **Try again** and
+   **Go to login**, and runs again at the next start until it succeeds; the
+   log is `/var/log/custosphera-first-boot.log`. Without a window the
+   progress is printed on tty1. `~/PRIMI-PASSI.md` repeats the manual
+   commands.
 
 The layout is drawn for 1366x768 and scales from 0.75 to 2 with the screen,
 because the live session has no output scaling of its own.

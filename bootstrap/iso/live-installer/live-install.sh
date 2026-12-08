@@ -46,20 +46,41 @@ fcntl.ioctl(fd, 0x4B45, 3)  # K_UNICODE' || true
 }
 release_console
 trap restore_console EXIT
+# The window is drawn by the graphics card (Mesa, GLES for the compositor and
+# GL for GTK) so that pages and animations stay fluid on large screens. A
+# card the live medium cannot drive makes the first start fail: from then on
+# the CPU draws everything (pixman and cairo), slower but always available.
 # A closed window opens again; three crashes in a row hand the screen back
 # to the root console.
+renderer=gpu
 failures=0
 while (( failures < 3 )); do
-    env CUSTOSPHERA_LIVE=1 LIBSEAT_BACKEND=seatd WLR_RENDERER=pixman GDK_BACKEND=wayland \
-        GSK_RENDERER=cairo XDG_RUNTIME_DIR=/run/user/0 XKB_DEFAULT_LAYOUT=it LANG=it_IT.UTF-8 \
+    if [[ $renderer == gpu ]]; then
+        drawing=(GSK_RENDERER=ngl)
+    else
+        drawing=(WLR_RENDERER=pixman GSK_RENDERER=cairo)
+    fi
+    started=$SECONDS
+    env CUSTOSPHERA_LIVE=1 LIBSEAT_BACKEND=seatd GDK_BACKEND=wayland "${drawing[@]}" \
+        XDG_RUNTIME_DIR=/run/user/0 XKB_DEFAULT_LAYOUT=it LANG=it_IT.UTF-8 \
         dbus-run-session -- cage -- python3 -B "$share/tools/installation_plan.py" --installer &
     child=$!
     for _ in {1..20}; do
-        if [[ -S /run/user/0/wayland-0 ]]; then serial CUSTOSPHERA_GRAPHICAL_AUTO_WAYLAND; break; fi
+        if [[ -S /run/user/0/wayland-0 ]]; then serial "CUSTOSPHERA_GRAPHICAL_AUTO_WAYLAND_${renderer^^}"; break; fi
         kill -0 "$child" 2>/dev/null || break
         sleep 1
     done
-    if wait "$child"; then failures=0; else failures=$((failures + 1)); fi
+    if wait "$child"; then
+        failures=0
+    else
+        failures=$((failures + 1))
+        if [[ $renderer == gpu ]] && (( SECONDS - started < 30 )); then
+            renderer=cpu
+            failures=0
+            serial CUSTOSPHERA_GRAPHICAL_FALLBACK_CPU
+        fi
+    fi
+    rm -f /run/user/0/wayland-0 /run/user/0/wayland-0.lock
     serial "CUSTOSPHERA_GRAPHICAL_EXIT_$failures"
     sleep 1
 done

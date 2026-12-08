@@ -29,7 +29,7 @@ for package in packages:
         inputs[f'{share}/packages/{file.name}'] = file
 for name in ('installer', 'bootstrap', 'tools/installation_plan.py', 'tools/installation_run.py',
              'tools/installation_ui.py', 'tools/installation_ui.css', 'tools/installation_wizard.py',
-             'tools/installation_wizard.css', 'tools/assets/custosphera.svg'):
+             'tools/installation_wizard.css', 'tools/first_boot.py', 'tools/assets/custosphera.svg'):
     inputs[f'{share}/{name}'] = repo / 'bootstrap' / name
 inputs[f'{share}/custosphera.bundle'] = new / 'custosphera.bundle'
 

@@ -36,7 +36,10 @@ byte of the partition stays the same.
 
 At start-up `live-install.sh` opens the guided installer
 (`installation_plan.py --installer`) full screen under `cage`, as root, with
-`CUSTOSPHERA_LIVE=1` and the Italian layout. seatd is not bound to a
+`CUSTOSPHERA_LIVE=1` and the Italian layout. The graphics card draws it
+(Mesa: GLES in cage, GL in GTK) so pages stay fluid on large screens; when
+the first start fails within 30 seconds the CPU draws it instead (pixman
+and cairo). seatd is not bound to a
 VT, so the script stops tty1's root shell and parks the console on tty7 with
 its keyboard off: otherwise the keystrokes typed into the installer, the disk
 passphrase included, would also reach that shell. If the installer crashes
@@ -45,4 +48,7 @@ three times in a row, the console comes back on tty1.
 The installation itself is `bootstrap --reviewed-plan PLAN --single-disk`,
 fed by the form on standard input (see `tools/installation_run.py`). After
 it, the repository is cloned into the new user's home with a first-steps
-guide, `PRIMI-PASSI.md`, and the target is unmounted.
+guide, `PRIMI-PASSI.md`; the first start (`tools/first_boot.py`, copied to
+`/usr/local/lib/custosphera-first-boot/` with the packages its window needs)
+is enabled, and the target is unmounted. Restarting sets `BootNext` to the
+new disk.

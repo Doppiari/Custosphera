@@ -81,7 +81,7 @@ TEXT = {
         "passphrase": "Passphrase del disco",
         "keyboard": "La tastiera è italiana, anche quando la scrivi all’avvio.",
         "strength": ("Troppo corta", "Debole", "Discreta", "Buona", "Ottima"),
-        "confirm_mismatch": "Il nome scritto non corrisponde al disco.",
+        "confirm_mismatch": "Spunta la conferma: il disco scelto verrà cancellato.",
         "passphrase_short": "La passphrase deve avere almeno 8 caratteri.",
         "passphrase_ascii": "Usa lettere senza accenti, cifre, spazi e simboli comuni: all’avvio gli altri caratteri potrebbero non essere letti.",
         "passphrase_mismatch": "Le due passphrase sono diverse.",
@@ -96,7 +96,7 @@ TEXT = {
         "summary_network": "Rete", "summary_locale": "Lingua e tastiera",
         "summary_locale_value": "Italiano · tastiera italiana",
         "summary_warning": "Tutti i dati su {disk} verranno cancellati per sempre.",
-        "summary_confirm": "Per confermare, scrivi il nome del disco: {name}",
+        "summary_confirm": "Ho capito: tutto quello che c'è su {name} verrà cancellato.",
         "summary_offline": "Sei offline: torna a «Connessione».",
         "summary_type": "Scrivi il nome del disco per attivare l’installazione.",
         "install_title": "Installazione in corso",
@@ -111,10 +111,15 @@ TEXT = {
         "details": "Dettagli tecnici",
         "done_title": "Custosphera è installato",
         "done_body": "Ecco cosa fare adesso:",
-        "done_steps": ("Premi «Riavvia ora» e togli la chiavetta quando lo schermo si spegne.",
+        "done_steps": ("Premi «Riavvia ora»: il computer riparte dal disco nuovo, la chiavetta può restare inserita.",
                        "All’avvio scrivi la passphrase del disco.",
-                       "Entra come {user} con la tua password.",
-                       "Apri PRIMI-PASSI.md nella tua cartella: contiene i comandi che installano la piattaforma."),
+                       "Custosphera installa da sola la piattaforma, con l’avanzamento a schermo. Serve Internet.",
+                       "Alla fine riavvia: scegli Hyprland ed entra come {user}."),
+        "done_steps_manual": ("Premi «Riavvia ora»: il computer riparte dal disco nuovo, la chiavetta può restare inserita.",
+                              "All’avvio scrivi la passphrase del disco.",
+                              "Entra come {user} con la tua password.",
+                              "Apri PRIMI-PASSI.md nella tua cartella: contiene i comandi che installano la piattaforma."),
+        "first_boot_text_only": "La finestra del primo avvio non è stata preparata: l’avanzamento comparirà come testo.",
         "restart_now": "Riavvia ora",
         "failed_title": "L’installazione si è fermata",
         "failed_body": "Si è fermata durante: {phase}. Puoi riprovare: il disco verrà svuotato di nuovo e ti chiederò ancora password e passphrase.",
@@ -173,7 +178,7 @@ TEXT = {
         "passphrase": "Disk passphrase",
         "keyboard": "The keyboard layout is Italian, also when you type it at start-up.",
         "strength": ("Too short", "Weak", "Fair", "Good", "Strong"),
-        "confirm_mismatch": "The typed name does not match the disk.",
+        "confirm_mismatch": "Tick the confirmation: the chosen disk will be erased.",
         "passphrase_short": "The passphrase needs at least 8 characters.",
         "passphrase_ascii": "Use letters without accents, digits, spaces and common symbols: the start-up prompt may not read others.",
         "passphrase_mismatch": "The two passphrases differ.",
@@ -188,7 +193,7 @@ TEXT = {
         "summary_network": "Network", "summary_locale": "Language and keyboard",
         "summary_locale_value": "English · Italian keyboard",
         "summary_warning": "Every file on {disk} will be erased for good.",
-        "summary_confirm": "To confirm, type the disk name: {name}",
+        "summary_confirm": "I understand: everything on {name} will be erased.",
         "summary_offline": "You are offline: go back to “Connection”.",
         "summary_type": "Type the disk name to enable the installation.",
         "install_title": "Installing",
@@ -203,10 +208,15 @@ TEXT = {
         "details": "Technical details",
         "done_title": "Custosphera is installed",
         "done_body": "What to do now:",
-        "done_steps": ("Press “Restart now” and remove the USB stick when the screen goes dark.",
+        "done_steps": ("Press “Restart now”: the computer starts from the new disk, the USB stick can stay in.",
                        "At start-up, type the disk passphrase.",
-                       "Log in as {user} with your password.",
-                       "Open PRIMI-PASSI.md in your home folder: it lists the commands that install the platform."),
+                       "Custosphera installs the platform by itself, with its progress on screen. Internet is needed.",
+                       "It restarts at the end: choose Hyprland and log in as {user}."),
+        "done_steps_manual": ("Press “Restart now”: the computer starts from the new disk, the USB stick can stay in.",
+                              "At start-up, type the disk passphrase.",
+                              "Log in as {user} with your password.",
+                              "Open PRIMI-PASSI.md in your home folder: it lists the commands that install the platform."),
+        "first_boot_text_only": "The first-start window was not prepared: its progress will appear as text.",
         "restart_now": "Restart now",
         "failed_title": "The installation stopped",
         "failed_body": "It stopped during: {phase}. You can try again: the disk is erased again and the passwords are asked once more.",
@@ -328,7 +338,8 @@ class Wizard(Gtk.ApplicationWindow):
     def __init__(self, app, observed, *, wifi_factory=run.Wifi, online=run.online,
                  installer=run.InstallRun, wipe=run.wipe_disk, rediscover=discover,
                  finalize=run.finalize_target, release=run.release_target,
-                 boot_disk=run.boot_medium_disk, describe=disk_label, fullscreen=True):
+                 boot_disk=run.boot_medium_disk, describe=disk_label, boot_next=run.set_boot_next,
+                 fullscreen=True):
         super().__init__(application=app, title="Custosphera")
         self.add_css_class("wz")
         self.set_default_size(1366, 768)
@@ -337,7 +348,7 @@ class Wizard(Gtk.ApplicationWindow):
             self.fullscreen()
         self.observed = observed
         self.deps = {"online": online, "installer": installer, "wipe": wipe, "rediscover": rediscover,
-                     "finalize": finalize, "release": release}
+                     "finalize": finalize, "release": release, "boot_next": boot_next}
         self.describe = describe
         self.boot_disk = boot_disk()
         try:
@@ -1023,8 +1034,7 @@ class Wizard(Gtk.ApplicationWindow):
                                   v["user"].strip(), v["password"], v["password2"], root, root2)
 
     def confirm_matches(self):
-        typed = self.values["confirm"].strip()
-        return bool(self.disk_path) and typed in {self.disk_path, self.disk_path.removeprefix("/dev/")}
+        return bool(self.disk_path) and self.values["confirm"] == self.disk_path
 
     def field(self, box, caption, key, secret=True):
         box.append(label(caption, "wz-field"))
@@ -1142,14 +1152,18 @@ class Wizard(Gtk.ApplicationWindow):
         warning.append(label(self.t["summary_warning"].format(disk=disk_text), "wz-warning-text"))
         column.append(warning)
         confirm = self.card()
-        confirm.append(label(self.t["summary_confirm"].format(name=name), "wz-field"))
-        entry = Gtk.Entry(placeholder_text=name)
-        entry.set_text(self.values["confirm"])
-        entry.connect("changed", self.value_changed, "confirm")
-        entry.connect("activate", self.advance)
-        confirm.append(entry)
+        check = Gtk.CheckButton(label=self.t["summary_confirm"].format(name=disk_text))
+        check.add_css_class("wz-confirm")
+        check.set_active(self.confirm_matches())
+
+        def toggled(button):
+            self.values["confirm"] = self.disk_path if button.get_active() and self.disk_path else ""
+            self.update_actions()
+
+        check.connect("toggled", toggled)
+        confirm.append(check)
         column.append(confirm)
-        GLib.timeout_add(320, lambda: (entry.grab_focus(), GLib.SOURCE_REMOVE)[1])
+        GLib.timeout_add(320, lambda: (check.grab_focus(), GLib.SOURCE_REMOVE)[1])
         return scroller
 
     # ---- installation -------------------------------------------------------
@@ -1347,7 +1361,7 @@ class Wizard(Gtk.ApplicationWindow):
                 return
             GLib.idle_add(self.set_current, "finish")
             try:
-                state["warnings"] = deps["finalize"](user, log_path=installer.log_path)
+                state["warnings"] = deps["finalize"](user, log_path=installer.log_path, lang=self.lang)
             except (OSError, ValueError, subprocess.SubprocessError):
                 state["warnings"] = ["repository_failed"]
             if not deps["release"]():
@@ -1386,7 +1400,9 @@ class Wizard(Gtk.ApplicationWindow):
         self.step_rows[-1][1].set_text("✓")
         column = self.result_page("done", None, "", self.t["done_title"], self.t["done_body"])
         steps = self.card()
-        for index, text in enumerate(self.t["done_steps"], start=1):
+        automatic = not {"repository_failed", "repository_missing", "home_missing"} & set(
+            self.install_state["warnings"])
+        for index, text in enumerate(self.t["done_steps" if automatic else "done_steps_manual"], start=1):
             row = Gtk.Box(spacing=px(14))
             row.add_css_class("wz-row")
             row.append(label(str(index), "wz-step-num", "wz-done-num", wrap=False, xalign=0.5))
@@ -1397,7 +1413,14 @@ class Wizard(Gtk.ApplicationWindow):
             column.append(label(self.t[key], "wz-warning-text", xalign=0.5))
         restart = Gtk.Button(label=self.t["restart_now"], halign=Gtk.Align.CENTER)
         restart.add_css_class("wz-primary")
-        restart.connect("clicked", lambda _b: subprocess.run(["systemctl", "reboot"], check=False))
+        disk = self.disk_path
+
+        def restart_now(_button):
+            # Once, the firmware starts the new disk even with the stick in.
+            self.deps["boot_next"](disk)
+            subprocess.run(["systemctl", "reboot"], check=False)
+
+        restart.connect("clicked", restart_now)
         column.append(restart)
         self.stack.set_visible_child_name("done")
         return GLib.SOURCE_REMOVE

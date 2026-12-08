@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
 
 SHARE = Path(__file__).resolve().parents[1]
 RUN_DIR = Path("/run/custosphera-install")
@@ -168,29 +169,36 @@ class InstallRun:
 GUIDE = """# Custosphera: primi passi
 
 L'installazione di base è finita: disco cifrato (LUKS2), Arch Linux, rete,
-utente {user} con sudo. La piattaforma si installa ora, dal repository
-già copiato in ~/Custosphera (commit {commit}).
+utente {user} con sudo. Il repository della piattaforma è in ~/Custosphera
+(commit {commit}).
+
+Al primo avvio, dopo la passphrase del disco, Custosphera installa da sola
+la piattaforma a tutto schermo: controllo dell'hardware (preflight.yml),
+installazione (v1-host.yml) e verifica (v1-host.yml una seconda volta, che
+non deve cambiare niente). Poi riavvia: al login scegli Hyprland, la sessione
+principale; Sway resta come seconda scelta. Il registro è in
+/var/log/custosphera-first-boot.log.
 
 Serve Internet. Con il cavo la rete parte da sola, e la rete Wi-Fi scelta
 nell'installatore è già memorizzata. Per un'altra rete Wi-Fi:
 
     iwctl station wlan0 connect "NOME-RETE"
 
-Poi, nella cartella del repository (sono i passi di "Start here" nel
-README):
+Se il primo avvio si ferma, la schermata mostra il motivo: "Riprova" lo
+ripete, "Vai al login" lo rimanda al prossimo avvio. Per lanciarlo a mano:
+
+    sudo systemctl start custosphera-first-boot.service
+
+oppure, nella cartella del repository, i passi di "Start here" nel README:
 
     cd ~/Custosphera
     ansible-playbook -K playbooks/preflight.yml
-    ansible-playbook -K playbooks/v1-host.yml --check --diff
     ansible-playbook -K playbooks/v1-host.yml
     ansible-playbook -K playbooks/v1-host.yml      # la seconda volta: changed=0
 
-v1-host.yml comprende il laboratorio (lab.yml), il desktop Hyprland con la
-shell e la protezione dalla sospensione mentre una Machine usa la GPU.
 Il preflight riconosce il portatile dagli ID PCI (nitro-3060 o
-predator-3070) e si ferma se qualcosa non torna: leggi il motivo prima di
-proseguire. Riavvia dopo la seconda esecuzione.
-
+predator-3070) e si ferma se qualcosa non torna.
+{identity}
 Per aggiornare il repository quando esce una nuova versione:
 
     git -C ~/Custosphera remote add origin https://github.com/Doppiari/Custosphera.git
@@ -201,17 +209,88 @@ attivarlo, metti il firmware in Setup Mode e poi esegui
 `sudo sbctl enroll-keys -m`.
 
 Il registro completo dell'installazione è in /var/log/custosphera-install.log.
-{identity}"""
+"""
 
 IDENTITY_NOTE = """
-Attenzione: la piattaforma usa l'utente indicato in
-group_vars/all/identity.yml (admin_user). Hai scelto {user}: aggiorna quel
-valore prima di eseguire i playbook.
+La piattaforma usa l'utente {user}: lo dice il file locale
+group_vars/all/{local}, scritto dall'installatore e non tracciato da Git
+(il repository nomina un altro utente in identity.yml).
+"""
+
+LOCAL_IDENTITY = "zz-local-identity.yml"
+FIRST_BOOT_DIR = "usr/local/lib/custosphera-first-boot"
+FIRST_BOOT_FILES = ("tools/first_boot.py", "tools/installation_wizard.css", "tools/assets/custosphera.svg")
+# What the first start needs to draw its window; Ansible installs the rest.
+FIRST_BOOT_PACKAGES = ("cage", "seatd", "gtk4", "python-gobject", "mesa", "ttf-dejavu", "adwaita-icon-theme")
+FIRST_BOOT_UNIT = """[Unit]
+Description=Custosphera first start: install the platform
+After=systemd-user-sessions.service systemd-networkd.service iwd.service systemd-resolved.service
+Before=getty@tty1.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/etc/custosphera/first-boot.json
+ConditionPathExists=!/var/lib/custosphera/first-boot.done
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -B /usr/local/lib/custosphera-first-boot/first_boot.py
+ExecStopPost=-/usr/bin/systemctl --no-block start getty@tty1.service
+
+[Install]
+WantedBy=multi-user.target
 """
 
 
+def install_first_boot(user, lang="it", *, mount_root=MOUNT_ROOT, share=SHARE, chroot="arch-chroot"):
+    """Leave the first start on the new system: its program, its window's
+    packages, its settings and its unit, enabled once. Returns warnings."""
+    mount_root, share = Path(mount_root), Path(share)
+    warnings = []
+    packages = subprocess.run([chroot, str(mount_root), "pacman", "-S", "--needed", "--noconfirm",
+                               *FIRST_BOOT_PACKAGES], capture_output=True, text=True, timeout=1800,
+                              check=False)
+    if packages.returncode:
+        warnings.append("first_boot_text_only")
+    target = mount_root / FIRST_BOOT_DIR
+    (target / "assets").mkdir(mode=0o755, parents=True, exist_ok=True)
+    for relative in FIRST_BOOT_FILES:
+        source = share / relative
+        destination = target / ("assets" if "/assets/" in relative else "") / source.name
+        shutil.copyfile(source, destination)
+        destination.chmod(0o644)
+    etc = mount_root / "etc/custosphera"
+    etc.mkdir(mode=0o755, parents=True, exist_ok=True)
+    (etc / "first-boot.json").write_text(json.dumps(
+        {"user": user, "checkout": f"/home/{user}/Custosphera", "lang": lang if lang in ("it", "en") else "it"},
+        indent=2) + "\n", encoding="utf-8")
+    units = mount_root / "etc/systemd/system"
+    (units / "multi-user.target.wants").mkdir(parents=True, exist_ok=True)
+    (units / "custosphera-first-boot.service").write_text(FIRST_BOOT_UNIT, encoding="utf-8")
+    link = units / "multi-user.target.wants/custosphera-first-boot.service"
+    link.unlink(missing_ok=True)
+    link.symlink_to("/etc/systemd/system/custosphera-first-boot.service")
+    return warnings
+
+
+def local_identity(user, checkout, owner):
+    """Name the installed user for the platform when the repository names
+    another one, in a local file Git ignores. Returns its name or None."""
+    identity_file = checkout / "group_vars/all/identity.yml"
+    if not identity_file.is_file() or f"admin_user: {user}\n" in identity_file.read_text():
+        return None
+    local = checkout / "group_vars/all" / LOCAL_IDENTITY
+    local.write_text(f"---\n# Written by the installer: the account created on this machine.\n"
+                     f"admin_user: {user}\n", encoding="utf-8")
+    os.chown(local, *owner)
+    exclude = checkout / ".git/info/exclude"
+    if exclude.parent.is_dir():
+        lines = exclude.read_text().splitlines() if exclude.is_file() else []
+        if f"/group_vars/all/{LOCAL_IDENTITY}" not in lines:
+            exclude.write_text("\n".join([*lines, f"/group_vars/all/{LOCAL_IDENTITY}"]) + "\n")
+    return LOCAL_IDENTITY
+
+
 def finalize_target(user, *, mount_root=MOUNT_ROOT, share=SHARE, log_path=None,
-                    chroot="arch-chroot", iwd_storage=Path("/var/lib/iwd")):
+                    chroot="arch-chroot", iwd_storage=Path("/var/lib/iwd"), lang="it"):
     """Copy the platform repository and the first-steps guide into the new
     system. Returns a list of warnings; none of them undo the installation."""
     warnings = []
@@ -254,9 +333,11 @@ def finalize_target(user, *, mount_root=MOUNT_ROOT, share=SHARE, log_path=None,
 
     guide = home / "PRIMI-PASSI.md"
     identity = ""
-    identity_file = home / "Custosphera/group_vars/all/identity.yml"
-    if identity_file.is_file() and f"admin_user: {user}\n" not in identity_file.read_text():
-        identity = IDENTITY_NOTE.format(user=user)
+    local = local_identity(user, home / "Custosphera", owner)
+    if local:
+        identity = IDENTITY_NOTE.format(user=user, local=local)
+    if (home / "Custosphera/playbooks/v1-host.yml").is_file():
+        warnings += install_first_boot(user, lang, mount_root=mount_root, share=share, chroot=chroot)
     guide.write_text(GUIDE.format(user=user, commit=commit, identity=identity), encoding="utf-8")
     os.chown(guide, *owner)
     # A Wi-Fi network joined in the installer is known to the new system too.
@@ -283,6 +364,84 @@ def release_target(mount_root=MOUNT_ROOT):
     closed = subprocess.run(["cryptsetup", "close", "cryptroot"], capture_output=True,
                             check=False).returncode == 0
     return unmounted and closed
+
+
+EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+EFIVARS = Path("/sys/firmware/efi/efivars")
+
+
+def load_option_partition(data: bytes):
+    """The partition GUID a UEFI Boot#### load option starts from, or None."""
+    if len(data) < 6:
+        return None
+    path_length = int.from_bytes(data[4:6], "little")
+    position = 6
+    while position + 1 < len(data) and data[position:position + 2] != b"\0\0":
+        position += 2
+    path = data[position + 2:position + 2 + path_length]
+    offset = 0
+    while offset + 4 <= len(path):
+        kind, subtype = path[offset], path[offset + 1]
+        length = int.from_bytes(path[offset + 2:offset + 4], "little")
+        if length < 4:
+            return None
+        node = path[offset:offset + length]
+        # Media device path, hard drive: partition number, start, size,
+        # signature, MBR type, signature type (2 = GPT GUID).
+        if kind == 0x04 and subtype == 0x01 and length >= 42 and node[41] == 2:
+            return str(uuid.UUID(bytes_le=bytes(node[24:40])))
+        if kind == 0x7F and subtype == 0xFF:
+            break
+        offset += length
+    return None
+
+
+def esp_partuuid(disk, runner=subprocess.run):
+    listed = runner(["lsblk", "-J", "-o", "PARTUUID,PARTTYPE", disk], capture_output=True, text=True,
+                    check=False)
+    try:
+        devices = json.loads(listed.stdout)["blockdevices"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    pending = list(devices)
+    while pending:
+        device = pending.pop()
+        pending += device.get("children") or []
+        if (device.get("parttype") or "").lower() == ESP_TYPE and device.get("partuuid"):
+            return device["partuuid"].lower()
+    return None
+
+
+def set_boot_next(disk, *, efivars=EFIVARS, runner=subprocess.run):
+    """Make the firmware start the new system once on the next boot, even
+    with the installer's stick still plugged in. True when it is set."""
+    partuuid = esp_partuuid(disk, runner)
+    if not partuuid:
+        return False
+    for variable in sorted(Path(efivars).glob(f"Boot[0-9A-F][0-9A-F][0-9A-F][0-9A-F]-{EFI_GLOBAL}")):
+        try:
+            found = load_option_partition(variable.read_bytes()[4:])
+        except OSError:
+            continue
+        if found == partuuid:
+            number = int(variable.name[4:8], 16)
+            break
+    else:
+        return False
+    target = Path(efivars) / f"BootNext-{EFI_GLOBAL}"
+    if target.exists():
+        runner(["chattr", "-i", str(target)], capture_output=True, check=False)
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        try:
+            # Non-volatile, boot service and runtime access; then the number.
+            os.write(fd, (7).to_bytes(4, "little") + number.to_bytes(2, "little"))
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    return True
 
 
 def boot_medium_disk():

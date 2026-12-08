@@ -27,10 +27,12 @@ Stage 1 installs the encrypted Arch host. Two routes lead there:
 
 - the graphical installer on the
   [development medium](bootstrap/iso/live-installer/README.md): boot it with
-  Secure Boot off, join a network, choose the disk and type its path to
-  confirm, then set the disk passphrase and the passwords. It installs the
-  host, copies this repository to `~/Custosphera` and leaves a first-steps
-  guide in the home folder;
+  Secure Boot off, join a network, choose the disk and tick the erase
+  confirmation, then set the disk passphrase and the passwords. It installs
+  the host, copies this repository to `~/Custosphera` and restarts from the
+  new disk with the stick still in. At the first start the platform installs
+  itself full screen (`preflight.yml`, then `v1-host.yml` twice) and the
+  machine restarts into the Hyprland login;
 - the [bootstrap instructions](bootstrap/README.md) for the terminal route
   and the official ISO.
 

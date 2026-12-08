@@ -187,5 +187,82 @@ class Finalize(unittest.TestCase):
                              ["home_missing"])
 
 
+
+def load_option(description, partuuid):
+    """A UEFI load option as efivarfs shows it: attributes, then the option."""
+    import uuid
+    hard_drive = (bytes([0x04, 0x01]) + (42).to_bytes(2, "little") + (1).to_bytes(4, "little")
+                  + (2048).to_bytes(8, "little") + (1048576).to_bytes(8, "little")
+                  + uuid.UUID(partuuid).bytes_le + bytes([2, 2]))
+    file_path = bytes([0x04, 0x04]) + (4 + 8).to_bytes(2, "little") + "\\a\0".encode("utf-16-le")
+    end = bytes([0x7F, 0xFF, 0x04, 0x00])
+    path = hard_drive + file_path + end
+    option = (1).to_bytes(4, "little") + len(path).to_bytes(2, "little") \
+        + (description + "\0").encode("utf-16-le") + path
+    return (7).to_bytes(4, "little") + option
+
+
+class BootNext(unittest.TestCase):
+    ESP = "5f2b1c3a-0d4e-4f5a-8b6c-7d8e9fa0b1c2"
+
+    def lsblk(self, *args, **kwargs):
+        children = [{"partuuid": self.ESP.upper(), "parttype": run.ESP_TYPE},
+                    {"partuuid": "11111111-2222-3333-4444-555555555555", "parttype": "linux"}]
+        return subprocess.CompletedProcess(args, 0, json.dumps({"blockdevices": [
+            {"partuuid": None, "parttype": None, "children": children}]}), "")
+
+    def test_the_entry_on_the_new_disk_is_started_next(self):
+        with tempfile.TemporaryDirectory() as temp:
+            efivars = Path(temp)
+            g = run.EFI_GLOBAL
+            (efivars / f"Boot0000-{g}").write_bytes(load_option("UEFI USB", "99999999-2222-3333-4444-555555555555"))
+            (efivars / f"Boot000A-{g}").write_bytes(load_option("Linux Boot Manager", self.ESP))
+            self.assertEqual(run.load_option_partition((efivars / f"Boot000A-{g}").read_bytes()[4:]), self.ESP)
+            self.assertTrue(run.set_boot_next("/dev/vda", efivars=efivars, runner=self.lsblk))
+            self.assertEqual((efivars / f"BootNext-{g}").read_bytes(), bytes([7, 0, 0, 0, 0x0A, 0]))
+
+    def test_nothing_is_written_without_a_matching_entry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            efivars = Path(temp)
+            (efivars / f"Boot0001-{run.EFI_GLOBAL}").write_bytes(load_option("Other", "99999999-2222-3333-4444-555555555555"))
+            self.assertFalse(run.set_boot_next("/dev/vda", efivars=efivars, runner=self.lsblk))
+            self.assertFalse(any(path.name.startswith("BootNext") for path in efivars.iterdir()))
+            self.assertIsNone(run.load_option_partition(b"\x01"))
+
+
+class FirstBoot(unittest.TestCase):
+    def test_the_first_start_is_left_enabled_with_its_settings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            warnings = run.install_first_boot("anna", "en", mount_root=root, share=run.SHARE, chroot="/bin/true")
+            self.assertEqual(warnings, [])
+            program = root / run.FIRST_BOOT_DIR
+            self.assertTrue((program / "first_boot.py").is_file())
+            self.assertTrue((program / "installation_wizard.css").is_file())
+            self.assertTrue((program / "assets/custosphera.svg").is_file())
+            config = json.loads((root / "etc/custosphera/first-boot.json").read_text())
+            self.assertEqual(config, {"user": "anna", "checkout": "/home/anna/Custosphera", "lang": "en"})
+            unit = (root / "etc/systemd/system/custosphera-first-boot.service").read_text()
+            self.assertIn("ExecStart=/usr/bin/python3 -B /usr/local/lib/custosphera-first-boot/first_boot.py", unit)
+            self.assertIn("ConditionPathExists=!/var/lib/custosphera/first-boot.done", unit)
+            link = root / "etc/systemd/system/multi-user.target.wants/custosphera-first-boot.service"
+            self.assertEqual(os.readlink(link), "/etc/systemd/system/custosphera-first-boot.service")
+            self.assertEqual(run.install_first_boot("anna", mount_root=root, share=run.SHARE, chroot="/bin/false"),
+                             ["first_boot_text_only"])
+
+    def test_another_user_is_named_in_a_local_file_git_ignores(self):
+        with tempfile.TemporaryDirectory() as temp:
+            checkout = Path(temp)
+            (checkout / "group_vars/all").mkdir(parents=True)
+            (checkout / ".git/info").mkdir(parents=True)
+            (checkout / "group_vars/all/identity.yml").write_text("---\nadmin_user: sid\n")
+            owner = (os.getuid(), os.getgid())
+            self.assertIsNone(run.local_identity("sid", checkout, owner))
+            self.assertEqual(run.local_identity("anna", checkout, owner), run.LOCAL_IDENTITY)
+            self.assertIn("admin_user: anna\n", (checkout / "group_vars/all" / run.LOCAL_IDENTITY).read_text())
+            run.local_identity("anna", checkout, owner)
+            self.assertEqual((checkout / ".git/info/exclude").read_text().count(run.LOCAL_IDENTITY), 1)
+            self.assertEqual((checkout / "group_vars/all/identity.yml").read_text(), "---\nadmin_user: sid\n")
+
 if __name__ == "__main__":
     unittest.main()

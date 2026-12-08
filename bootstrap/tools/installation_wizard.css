@@ -258,3 +258,6 @@ textview.wz-log { padding: 10px; border-radius: 10px; }
 @define-color accent_color #c3b7dd;
 @define-color accent_fg_color #1d1a27;
 :root { --accent-bg-color: #a99bc7; --accent-color: #c3b7dd; --accent-fg-color: #1d1a27; }
+window.wz checkbutton.wz-confirm { font-weight: 600; color: #f0ebe1; padding: 6px 2px; }
+window.wz checkbutton.wz-confirm check { min-width: 22px; min-height: 22px; margin-right: 10px; }
+window.wz checkbutton.wz-confirm check:checked { background-color: #e0a458; border-color: #e0a458; }
