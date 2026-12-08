@@ -449,7 +449,6 @@
       "docs": [
         "docs/engineering/README.md",
         "docs/engineering/audit.md",
-        "docs/engineering/AGENTS.md",
         "docs/engineering/licensing-audit.md"
       ]
     },

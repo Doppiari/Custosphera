@@ -14,8 +14,8 @@ commits. They are provenance leads. They cannot establish copyright title or an 
 | Fabrisphera initial tree | New local source and explicitly licensed ICM adaptations | AGPL-3.0-or-later |
 
 The complete GPLv3 and AGPLv3 texts were downloaded from GNU. The operative project notices
-permit any later version. The original MIT notices remain with earlier releases and are kept
-in each checkout as `LICENSE-MIT-LEGACY`. The current policy makes no claim to own third-party
+permit any later version. The original MIT notices remain with the earlier releases and in
+the Git history. The current policy makes no claim to own third-party
 material. Review non-obvious origins at file level before shipping. The Doppiari name is a
 brand. No corporate transfer or registered trademark is asserted.
 

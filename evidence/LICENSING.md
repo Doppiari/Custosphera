@@ -3,7 +3,8 @@
 Eligible original Doppiari work in this checkout is available under
 GPL-3.0-or-later. You may redistribute and/or modify it under version 3 of
 the GNU GPL or, at your option, any later version. The [GPL text](LICENSE)
-and [historical MIT notice](LICENSE-MIT-LEGACY) are included.
+is included. Copies published before the change were released under MIT
+and keep that licence.
 
 Specific notices and [file provenance](PROVENANCE-AUDIT.md) govern third-party work.
 The project-wide notice does not establish ownership of unresolved files.
