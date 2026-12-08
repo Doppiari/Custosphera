@@ -19,7 +19,7 @@ class SchemaMutationTests(unittest.TestCase):
     def with_repo(self, mutation: Callable[[Path], None]) -> list[str]:
         with tempfile.TemporaryDirectory(prefix="privatestack-schema-") as tmp:
             copy = Path(tmp) / "repo"
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", ".ansible", "__pycache__"))
+            shutil.copytree(ROOT, copy, symlinks=True, ignore=shutil.ignore_patterns(".git", ".ansible", "__pycache__"))
             mutation(copy)
             return validate_repository(copy).errors
 
