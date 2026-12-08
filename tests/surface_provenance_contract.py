@@ -1768,6 +1768,9 @@ def check_host_windows(resolver) -> None:
         def edited(path: Path, old: str, new: str, what: str) -> None:
             saved = path.read_text()
             require(old in saved, f"the fixture has no {old!r} in {path}")
+            # An edit that changes nothing proves nothing (root runs the
+            # suite in the nested lab, where the operator's UID is 0).
+            require(new != old, f"the fixture edit of {path} changes nothing: {old!r}")
             path.write_text(saved.replace(old, new, 1))
             try:
                 require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven", what)
@@ -1784,7 +1787,7 @@ def check_host_windows(resolver) -> None:
         edited(tree.proc / "660/stat", ") S 1 ", ") S 7 ",
                "a browser with internal pipes beside a manager that init did not start")
         edited(tree.proc / "660/status", f"Uid:\t{OWN_UID}\t{OWN_UID}\t{OWN_UID}\t{OWN_UID}",
-               f"Uid:\t{OWN_UID}\t{OWN_UID}\t0\t{OWN_UID}",
+               f"Uid:\t{OWN_UID}\t{OWN_UID}\t{OWN_UID + 1}\t{OWN_UID}",
                "a browser with internal pipes beside a manager with another saved user")
         unreadable_manager(661, 660, ("(sd-pam)",))
         require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
