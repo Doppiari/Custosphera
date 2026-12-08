@@ -7366,7 +7366,7 @@ Host whenever relevant evidence is missing or shows a Machine.
 Operator decision of 2026-12-07 ([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
 amendment of 2026-12-08): a window reads Host only on evidence at most one
 second old, and every Unknown names its reason. Replayed on 2026-12-08 by
-`.lap/mutate.py` (break one exact string, run the check, copy the file
+a small driver (break one exact string, run the check, copy the file
 back, compare byte for byte); every check exited 0 again afterwards.
 Provenance is `python tests/surface_provenance_contract.py`; Runtime is
 `python tests/host_quickshell_runtime_contract.py`; Latency is
