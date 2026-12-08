@@ -1,8 +1,12 @@
 """Offscreen refresh measurement. All process, compositor and actuator I/O is fixture-backed.
 
-An already fullscreen Foot drops dev when SSH exits, then starts a new
-session without a focus event. The replacement answer is held back while
-the bar, ring and accent remain Unknown from the instant SSH starts.
+An already fullscreen Foot drops dev when SSH exits and reads Host, grey,
+with no ring. A new SSH session then starts without a focus event, and the
+answer to the next check is held back for longer than the one-second Host
+evidence bound (operator decision of 2026-12-07). The bar must leave Host
+and the warning ring return no later than one second after the request
+that proved Host, before the held answer shows dev. The accent re-asks the
+Host window every 0.5 s and paints dev within one second of SSH starting.
 """
 
 import json
@@ -16,7 +20,7 @@ import tempfile
 import time
 from pathlib import Path
 from unittest.mock import patch
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,11 +49,35 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
         return req.responseText;
     }
     property int phase: 0
+    property bool expiredSeen: false
     function unknown() {
         const badge = window.find(rail, "provenance-badge");
         return badge && !badge.resolved && badge.identity === ""
             && sharedState.focusedMachine.kind === "unknown"
             && sharedState.fullscreenFrame.visible && !sharedState.fullscreenFrame.resolved;
+    }
+    function host() {
+        const badge = window.find(rail, "provenance-badge");
+        return badge && badge.resolved && badge.kind === "host"
+            && badge.accessibleName === "Focus: Host"
+            && sharedState.focusedMachine.kind === "host"
+            && !sharedState.fullscreenFrame.visible;
+    }
+    // Watch the held phase: the Host answer must give way on its own clock.
+    Timer {
+        running: window.phase === 2 && !window.expiredSeen
+        interval: 5
+        repeat: true
+        onTriggered: {
+            if (window.host()) return;
+            if (!window.unknown()
+                || sharedState.focusedProvenance.reasonCode !== "host-evidence-expired") {
+                Qt.exit(8);
+                return;
+            }
+            window.expiredSeen = true;
+            window.rpc("/expired", "");
+        }
     }
     Connections {
         target: sharedState
@@ -57,12 +85,15 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
             const line = sharedState.provenanceRequestLine;
             if (!line || JSON.parse(line).surface.pid !== 7) return;
             if (window.phase === 2) {
-                if (!window.unknown()) { Qt.exit(3); return; }
+                if (!window.host()) { Qt.exit(3); return; }
                 window.rpc("/refresh", "");
                 const req = new XMLHttpRequest();
                 req.onreadystatechange = function() {
                     if (req.readyState !== XMLHttpRequest.DONE) return;
-                    if (req.status !== 200 || !window.unknown()) { Qt.exit(4); return; }
+                    if (req.status !== 200 || !window.expiredSeen || !window.unknown()) {
+                        Qt.exit(4);
+                        return;
+                    }
                     sharedState.applyProvenancePayload(req.responseText);
                     if (sharedState.focusedMachine.identity !== "dev"
                         || !sharedState.fullscreenFrame.resolved) { Qt.exit(5); return; }
@@ -79,14 +110,14 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
                 window.phase = 1;
                 window.rpc("/exit", "");
             } else if (window.phase === 1) {
-                if (!window.unknown()
-                    || sharedState.focusedProvenance.reasonCode !== "host-snapshot-only") {
+                if (!window.host()) {
                     Qt.exit(6);
                     return;
                 }
+                window.rpc("/host", "");
                 window.phase = 2;
                 window.rpc("/start", "");
-                if (!window.unknown() || sharedState.provenancePending) { Qt.exit(7); return; }
+                if (!window.host() || sharedState.provenancePending) { Qt.exit(7); return; }
             }
         }
     }
@@ -124,12 +155,18 @@ sys.exit(r.main())
             body = self.rfile.read(int(self.headers["Content-Length"])).decode()
             reply = b"ok"
             if self.path == "/request":
+                times["asked"] = time.monotonic()
                 server.stdin.write(body + "\n")
                 server.stdin.flush()
                 reply = server.stdout.readline().encode()
                 if "start" in times:
                     assert json.loads(reply)["provenance"]["trust"] == "dev"
-                    time.sleep(0.5)
+                    # Held past the Host evidence bound of the shown answer.
+                    time.sleep(1.2)
+            elif self.path == "/host":
+                times["host"] = times["asked"]
+            elif self.path == "/expired":
+                times["expired"] = time.monotonic()
             elif self.path == "/exit":
                 tree.remove(9)
                 times["exit"] = time.monotonic()
@@ -167,7 +204,7 @@ sys.exit(r.main())
             env={**os.environ, "XDG_RUNTIME_DIR": str(tree.runtime)},
         ) as server:
             try:
-                with HTTPServer(("127.0.0.1", 0), Handler) as http:
+                with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http:
                     thread = Thread(target=http.serve_forever, daemon=True)
                     thread.start()
                     try:
@@ -189,9 +226,14 @@ sys.exit(r.main())
             finally:
                 server.stdin.close()
             recovered = times["start"] - times["exit"]
+            held = times["expired"] - times["host"]
             assert 0 < recovered < 3
-            assert times["start"] < times["refresh"] <= times["replaced"] - 0.5
-            print(f"bar cleared exited SSH in {recovered:.3f} s and warned before refresh")
+            assert times["host"] < times["start"] < times["refresh"] < times["expired"]
+            assert times["refresh"] - times["host"] < 0.5 + 0.25, "Host was not re-asked in 0.5 s"
+            assert 0.85 < held <= 1.0 + 0.1, f"Host held {held:.3f} s after its request"
+            assert times["expired"] < times["replaced"] - 0.1
+            print(f"bar read Host {recovered:.3f} s after SSH exited, left it {held:.3f} s "
+                  "after its request while the next answer was held")
     finally:
         shutil.rmtree(directory)
 
@@ -235,7 +277,7 @@ def measure_accent(tree: provenance.ProcTree) -> None:
                 times["colour"] = argv[3]
             else:
                 assert argv[3] == times["colour"], "a Host snapshot set an accent"
-                assert "refresh" in times and time.monotonic() - times["refresh"] >= 0.5
+                assert "refresh" in times and time.monotonic() - times["refresh"] >= 0.3
                 times["replaced"] = time.monotonic()
                 signal.setitimer(signal.ITIMER_REAL, 0.02)
         if argv[1] == "focus-accent-clear" and "exit" in times:
@@ -267,7 +309,7 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             times["refresh"] = time.monotonic()
             assert answer["trust"] == "dev"
             assert live_rgb[:4] == baseline, "Host RGB survived into the pending refresh"
-            time.sleep(0.5)
+            time.sleep(0.3)
         return answer
 
     def stop(*args):
@@ -296,9 +338,13 @@ def measure_accent(tree: provenance.ProcTree) -> None:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, saved)
     recovered = times["start"] - times["exit"]
+    painted = times["replaced"] - times["start"]
     assert 0 < recovered < 3
-    assert times["start"] < times["refresh"] <= times["replaced"] - 0.5
-    print(f"accent cleared exited SSH in {recovered:.3f} s and restored RGB before guest access")
+    assert times["start"] < times["refresh"] <= times["replaced"] - 0.3
+    assert times["refresh"] - times["start"] <= module.REFRESH_HOST_SECONDS + 0.1
+    assert painted <= 1.0, f"SSH in a Host window took {painted:.3f} s to paint dev"
+    print(f"accent cleared exited SSH in {recovered:.3f} s, restored RGB before guest access "
+          f"and painted dev {painted:.3f} s after SSH started")
 
 
 def main(runner: str) -> None:

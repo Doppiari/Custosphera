@@ -552,8 +552,9 @@ def main() -> int:
                 f"{unverified['reason']}",
             )
 
-        # A process-backed Host snapshot must hold the live presentation.
-        # The proof reads the reviewed network and Looking Glass files.
+        # A Host window reads Host on the bar for at most a second of
+        # evidence; it never moves wallpaper or RGB, so they hold. The proof
+        # reads the reviewed network and Looking Glass files.
         (repo / "group_vars/all").mkdir(parents=True, exist_ok=True)
         for policy in ("networks.yml", "looking-glass.yml"):
             (repo / "group_vars/all" / policy).write_bytes(
@@ -581,7 +582,7 @@ def main() -> int:
             and window["provenance_resolved"] is False
             and window["wallpaper_action"] == "hold"
             and window["rgb_action"] == "hold",
-            f"a process-backed Host snapshot changed presentation: {window}",
+            f"a Host window moved wallpaper or RGB: {window}",
         )
 
     source = COORDINATOR.read_text(

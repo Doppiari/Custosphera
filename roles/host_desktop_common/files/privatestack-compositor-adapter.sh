@@ -433,8 +433,16 @@ focused_watch_hyprland() {
         esac
     done < <(
         python3 - "${socket_path}" <<'PY_INNER'
+import os
 import socket
 import sys
+
+# This script arrived on the heredoc pipe, now spent. A pipe left open with
+# no writer is a channel the surface provenance proof cannot account for, so
+# the shell would read Unknown: standard input becomes /dev/null.
+spent = os.open(os.devnull, os.O_RDONLY)
+os.dup2(spent, 0)
+os.close(spent)
 
 path = sys.argv[1]
 
@@ -691,8 +699,16 @@ workspace_watch_hyprland() {
         esac
     done < <(
         python3 - "${socket_path}" <<'PY_INNER'
+import os
 import socket
 import sys
+
+# This script arrived on the heredoc pipe, now spent. A pipe left open with
+# no writer is a channel the surface provenance proof cannot account for, so
+# the shell would read Unknown: standard input becomes /dev/null.
+spent = os.open(os.devnull, os.O_RDONLY)
+os.dup2(spent, 0)
+os.close(spent)
 
 path = sys.argv[1]
 

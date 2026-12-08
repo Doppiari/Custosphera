@@ -922,20 +922,23 @@ for owner-managed networks and explicit link permissions.
       (same ADR, software-verified)
 - [ ] the fullscreen ring accepted on Nitro over Looking Glass and the SPICE
       console
-- [x] a stable Wayland process scan can establish a diagnostic Host snapshot
-      (operator rule of 2026-11-25 and proposed evidence in ADR 0039).
-      Resolver fixtures cover Machines, the become-password prompt, a plain
-      terminal and a browser with accounted channels. An indeterminate
-      datagram refuses, including the observed Firefox case. The live bar,
-      fullscreen ring and focus accent keep process-backed snapshots
-      Unknown before the next check and while an answer is pending. A
-      proven guest takes its Machine network. Software-verified by the
-      provenance, Quickshell runtime, bar and focus accent contracts.
+- [x] a host window whose processes the host reads and that reaches no
+      Machine reads live `Focus: Host`, grey, with no fullscreen ring, on
+      evidence at most one second old (operator rule of 2026-11-25 and
+      decision of 2026-12-07, ADR 0039 amendment of 2026-12-08). Resolver
+      fixtures cover Machines, the become-password prompt, a plain
+      terminal and a browser with accounted channels; evidence aged past
+      the bound reads Unknown with its reason. An SSH started in a Host
+      window takes its network, or Unknown with the warning ring, within
+      one second. Every Unknown names its reason; an indeterminate
+      datagram, the observed Firefox case, refuses in plain words.
+      Software-verified by the provenance, Quickshell runtime, bar, live
+      binding and focus accent contracts and the offscreen latency fixture.
 - [ ] on Nitro, accept live `Focus: Host` for Machines, the become-password
-      terminal and plain terminal once access freshness is resolved. Check
-      an accounted browser and the observed Firefox datagram case separately.
-      Test the Machine colour for an SSH session from the terminal and
-      the fullscreen checks in group 12. Replay on Predator.
+      terminal and a plain terminal. Check an accounted browser and the
+      observed Firefox datagram case separately. Test the Machine colour
+      for an SSH session from the terminal within one second and the
+      fullscreen checks in group 12. Replay on Predator.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
       a GPU too (the PipeWire sender captures any guest desktop), one kvmfr
       device per running Machine, SPICE kept as recovery only; Windows needs

@@ -812,20 +812,25 @@ def check_refresh(accent) -> None:
                   "reason": "unregistered-window", "guest_metadata_authoritative": False}
     registered = {"resolved": True, "trust": "dev", "surface_class": "managed-guest",
                   "reason": "managed-surface-resolved", "guest_metadata_authoritative": False}
-    # A host window can start a session at any time: it is re-asked like a
-    # detected one. The empty desktop is not a window and is never polled.
+    # A host window can start a session at any time: it is re-asked every
+    # 0.5 s, inside the resolver's 1 s Host evidence bound, so gained VM
+    # access is painted within a second. Its answer is a process snapshot
+    # and paints no accent. The empty desktop is not a window and is never
+    # polled.
     host = {"resolved": True, "trust": "host", "surface_class": "host-native",
             "reason": "host-process-no-vm-access", "guest_metadata_authoritative": False}
     desktop = {**host, "reason": "no-focused-client"}
     require(accent.focus_identity(host) == (None, "unresolved"),
-            "a process-backed Host snapshot acquired a focus identity")
+            "a process-backed Host snapshot acquired an accent identity")
     require(accent.focus_identity(desktop) == ("host", "resolved"),
             "the empty desktop lost its Host identity")
-    require(accent.refresh_period({"pid": 7}, host) == 2.0
+    resolver = load(ROOT / "tools/surface_provenance.py", "accent_host_bound")
+    require(accent.refresh_period({"pid": 7}, host) == accent.REFRESH_HOST_SECONDS == 0.5
+            and 2 * accent.REFRESH_HOST_SECONDS <= resolver.HOST_EVIDENCE_MAX_AGE
             and accent.refresh_period({"pid": None}, desktop) is None
             and accent.refresh_period({"pid": 7}, desktop) is None
             and accent.refresh_period({"pid": 7}, {**host, "resolved": False}) is None,
-            "a host window is not re-asked every 2 s, or the desktop is polled")
+            "a host window is not re-asked every 0.5 s, or the desktop is polled")
     require(accent.refresh_period({"pid": 7}, detected) == 2.0
             and accent.refresh_period({"pid": 7}, unverified) == 3.0
             and accent.refresh_period({"pid": 7}, registered) is None

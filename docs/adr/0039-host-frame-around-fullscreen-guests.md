@@ -254,7 +254,8 @@ while the operator typed the become password into the product's own
 terminal. This amendment reverses the 2026-11-25 rule that an unregistered
 window is never HOST, for a window the host can read through. The operator rule is accepted.
 
-Evidence and live presentation status: **Proposed**.
+Evidence and live presentation status: Proposed here; accepted with a
+one-second freshness bound by the 2026-12-08 amendment below.
 
 The 2026-12-01 note above says an empty detection is not evidence of HOST
 and that a rule making such windows HOST needs its own positive proof.
@@ -330,9 +331,9 @@ Every relevant channel must be accounted for. The explicit checks include:
 
 `ShellState.validProvenance()` accepts a process-backed snapshot only
 for the requested Wayland PID. The snapshot disables wallpaper and RGB.
-Live focus remains Unknown, with the warning ring in fullscreen and
-the operator's colours in focus-trust mode. The empty desktop keeps its
-separate Host reason.
+Until the 2026-12-08 amendment, live focus remained Unknown, with the
+warning ring in fullscreen and the operator's colours in focus-trust mode.
+The empty desktop keeps its separate Host reason.
 
 A socket or process can change after the final scan. Expiring Host
 before a 2 s refresh still leaves the entire interval before the refresh
@@ -353,3 +354,107 @@ connection, before the next request and during a delayed answer. It
 then verifies the Machine colour. The resolver fixtures cover an
 accounted browser and refuse indeterminate datagrams. The observed
 Firefox case and physical acceptance remain pending.
+The 2026-12-08 amendment below replaces the Unknown-only presentation and
+its checks with Host on evidence at most one second old.
+
+## Amendment: Host on evidence at most one second old (2026-12-08)
+
+Operator decision of 2026-12-07, answering the open question above: live
+Host may rest on bounded freshness of at most one second, "as long as every
+open window is recognised correctly; there must be a solid system behind
+it". This rules out both alternatives the 2026-12-06 amendment left open:
+waiting for an authoritative access-transition event (the host has none
+for `/proc` and socket state) and keeping every process-backed window
+Unknown. The proof itself is unchanged; this amendment accepts it, with
+the bound below, as the basis of live Host.
+
+- One named bound, `HOST_EVIDENCE_MAX_AGE = 1.0` seconds in
+  `tools/surface_provenance.py`, mirrored by `hostEvidenceMaxAgeMs: 1000`
+  in `ShellState.qml`; a contract keeps the two equal.
+- The resolver answers `host-process-no-vm-access` only when the whole
+  proof, its final revalidation of processes, descriptors, socket peers
+  and states under the same inodes, namespace and operation bindings
+  included, completes within the bound of its first read and of the
+  request's arrival on the stream. A slower proof answers Unknown with the
+  refusal `host-evidence-stale`.
+- The shell starts an evidence clock for each request as it sends it. A
+  Host window answer is shown only while the clock of the request that
+  produced it runs (it runs out 50 ms early to absorb timer lateness).
+  Two clocks alternate, so the shown answer keeps its own clock while the
+  next request is out. When it runs out first, the window reads Unknown,
+  `host-evidence-expired`, with the warning ring in fullscreen, until a
+  fresh answer arrives; an answer that arrives after its own clock ran
+  out is never shown as Host.
+- A Host window is re-asked every 500 ms (`provenanceRefreshHostMs`, and
+  `REFRESH_HOST_SECONDS` in the focus accent). An SSH started in it takes
+  its network colour at the next resolution, normally within a second; a
+  slow or held answer cannot extend Host past the bound. The offscreen
+  fixture holds the answer after SSH starts for 1.2 s and requires the bar
+  to leave Host and the ring to return about one second after the request
+  that proved Host, before the held answer paints dev.
+- A Host window carries no focus accent of its own and never moves
+  wallpaper or RGB (`wallpaper_allowed` and `rgb_allowed` stay false), so
+  nothing but the bar and the ring presents it. Painting the Host grey on
+  window borders belongs to the follow-up unit that borders every window.
+- Every Unknown answer carries its reason in plain words. The resolver's
+  refusals (`transport_refusal`) each have a sentence in
+  `ShellState.provenanceRefusals`; an unlisted refusal fails validation,
+  and a contract keeps the list equal to the codes the resolver raises.
+  The unconnected UDP socket observed in Firefox has its own refusal,
+  `datagram-destination-unproven`: "A datagram socket can send to any
+  address, so its destinations cannot be proven". It stays refused until
+  its destinations can be proven.
+
+A read-only probe of the live Machines panel (`qs -c hyperlab`) on the
+development host on 2026-12-08 found that the proof refused it on every
+check, so Host would never have shown for the product's own window:
+
+- the compositor adapter's two Hyprland event readers run as
+  `python3 - <<heredoc` and kept the spent heredoc pipe as standard input,
+  a pipe with no writer anywhere (`pipe-peer-unproven`). They now replace
+  it with `/dev/null`;
+- the operator's systemd user manager and its `(sd-pam)` helper are not
+  dumpable, so the operator cannot read their descriptors, and the pipe
+  check refused every window with an internal pipe because of them. They
+  are now accepted as holding no window's pipe only when bound to the init
+  scope of the operator's `user@` unit, with all four UIDs the operator's,
+  the manager's exact argv and init as parent, and the helper's parent
+  that manager. Any other unreadable operator process still refuses;
+- a process anywhere on the host that ends during the pipe scan, or a
+  child of the window that starts or ends during the proof, spoiled that
+  scan. The pipe scan now reads a fresh process table when a process has
+  ended (three times at most), and `resolve()` repeats a proof refused
+  for such a change (`process-tree-changed`, `socket-state-changed`,
+  `descendant-not-inspectable`, `sockets-unreadable`) up to three times
+  while the window process itself is unchanged, within the same
+  evidence deadline. A replaced window process is never rescanned;
+- the panel's short-lived status bridges spoiled scans in ways that did
+  not say so: a pipe created or handed to a child between two descriptor
+  reads looked one-sided (`pipe-peer-unproven`), a descriptor listing
+  failed as its process ended (`descriptors-unreadable`), and an exited
+  child, gone or a zombie not yet reaped, failed the executable read
+  (`detection-failed`). A one-sided pipe or unreadable pipe flags now read
+  the holders' descriptors and the process table again: if a holder's
+  descriptors changed or a holder has a child the table did not have, the
+  refusal is `process-tree-changed`; otherwise the pipe still refuses. A
+  proof error while a descendant has ended is `process-tree-changed`, and
+  `descriptors-unreadable` is rescanned. Each rescan is a complete proof,
+  so none of this can turn a refusal into Host by itself.
+
+A second probe on 2026-12-08, with the panel's two event-reader stdin
+descriptors hidden from the proof as the new adapter closes them (the
+installed adapter on the development host predates this change), read the
+panel Host on 34-38 of 40 checks, 250 ms apart; every remaining refusal was
+a scan spoiled by status-bridge churn three times in a row
+(`process-tree-changed`, `descendant-not-inspectable`) or a one-sided pipe
+not explained by a change. Six attempts instead of three gained one check
+in 40, so the bound stays three. Plain Foot windows read Host in under
+100 ms; a Foot running a busy command-line agent read Host 18 of 20 times.
+The Machines panel can therefore flicker to Unknown, with its reason, for
+one refresh in about ten while its bridges run; hardware acceptance on
+the Nitro records how often.
+
+Cost: the focused Host window is read twice a second by the shell and by
+the focus accent. The development host measured about 70 ms for Firefox,
+so a focused browser costs a noticeable share of one core while it keeps
+focus. Hardware acceptance on the Nitro records it.

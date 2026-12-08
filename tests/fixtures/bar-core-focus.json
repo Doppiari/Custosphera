@@ -60,8 +60,8 @@
     },
     {
       "name": "terminal",
-      "expect": "unknown",
-      "words": "Focus: unrecognised",
+      "expect": "host",
+      "words": "Focus: Host",
       "sway": {"id": 11, "pid": 900, "app_id": "foot", "name": "ssh dirty-01 (dev-01)", "fullscreen_mode": 0, "shell": "xdg_shell"},
       "hyprland": {"pid": 900, "class": "foot", "address": "0x5a11", "title": "ssh dirty-01 (dev-01)", "fullscreen": 0, "xwayland": false}
     },

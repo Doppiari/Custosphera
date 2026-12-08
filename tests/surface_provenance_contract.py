@@ -1701,7 +1701,8 @@ def check_host_windows(resolver) -> None:
             return read_table(proc_root)
 
         with patch.object(resolver, "process_table", add_companion_child):
-            require_refused(tree.resolve(630, "org.mozilla.firefox"), "process-tree-changed",
+            # The changed scan refuses; the rescan sees the child's VM peer.
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "machine-network-peer",
                             "a socket-pair helper gaining a VM-connected child during the proof")
         tree.remove(652)
 
@@ -1719,7 +1720,7 @@ def check_host_windows(resolver) -> None:
             return result
 
         with patch.object(resolver, "verify_process_tree", connect_socket):
-            require_refused(tree.resolve(630, "org.mozilla.firefox"), "socket-state-changed",
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "machine-network-peer",
                             "an unchanged socket inode connecting to a VM during the proof")
         tree.remove(632)
 
@@ -1735,7 +1736,7 @@ def check_host_windows(resolver) -> None:
             return result
 
         with patch.object(resolver, "verify_process_tree", connect_local_socket):
-            require_refused(tree.resolve(630, "org.mozilla.firefox"), "socket-state-changed",
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "unix-peer-unproven",
                             "an unchanged Unix socket inode connecting to a relay during the proof")
         tree.remove(632)
 
@@ -1749,10 +1750,148 @@ def check_host_windows(resolver) -> None:
             info.mkdir()
             (info / "3").write_text(f"flags:\t{flags}\n")
         require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "a browser with internal pipes")
+
+        # The operator's systemd user manager and its (sd-pam) helper are not
+        # dumpable, so their descriptors cannot be read (seen live on
+        # 2026-12-08). Bound to the user@ unit's init scope, the manager to
+        # init and the helper to the manager, they hold no window's pipe;
+        # any other unreadable operator process still refuses the pipes.
+        scope = f"0::/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/init.scope\n"
+
+        def unreadable_manager(pid: int, parent: int, argv: tuple[str, ...]) -> None:
+            tree.process(pid, parent, "systemd", comm=argv[0], argv=argv, readable=False)
+            (tree.proc / str(pid) / "cgroup").write_text(scope)
+            listing = tree.proc / str(pid) / "fd"
+            listing.rename(listing.with_name("fd.hidden"))
+            listing.write_text("")
+
+        def edited(path: Path, old: str, new: str, what: str) -> None:
+            saved = path.read_text()
+            require(old in saved, f"the fixture has no {old!r} in {path}")
+            path.write_text(saved.replace(old, new, 1))
+            try:
+                require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven", what)
+            finally:
+                path.write_text(saved)
+
+        unreadable_manager(660, 1, tuple(resolver.USER_MANAGER))
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                     "a browser with internal pipes beside the operator's user manager")
+        edited(tree.proc / "660/cgroup", "init.scope", "app.slice/fake.service",
+               "a browser with internal pipes beside an unreadable process outside the init scope")
+        edited(tree.proc / "660/cmdline", "--user", "--system",
+               "a browser with internal pipes beside an unreadable process posing as the manager")
+        edited(tree.proc / "660/stat", ") S 1 ", ") S 7 ",
+               "a browser with internal pipes beside a manager that init did not start")
+        edited(tree.proc / "660/status", f"Uid:\t{OWN_UID}\t{OWN_UID}\t{OWN_UID}\t{OWN_UID}",
+               f"Uid:\t{OWN_UID}\t{OWN_UID}\t0\t{OWN_UID}",
+               "a browser with internal pipes beside a manager with another saved user")
+        unreadable_manager(661, 660, ("(sd-pam)",))
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                     "a browser with internal pipes beside the manager and its (sd-pam)")
+        edited(tree.proc / "661/stat", ") S 660 ", ") S 1 ",
+               "a browser with internal pipes beside an (sd-pam) the manager did not start")
+        edited(tree.proc / "661/cgroup", "init.scope", "app.slice/fake.service",
+               "a browser with internal pipes beside an (sd-pam) outside the init scope")
+        tree.remove(661)
+        tree.remove(660)
+
+        # A process outside the window that ends while the pipes are checked
+        # holds nothing any more: a fresh table is read again. One that never
+        # settles leaves the pipes unproven after a bounded number of scans.
+        tree.process(7000, 1, "python3")
+        original_descriptors = resolver.descriptors
+
+        def ending_descriptors(proc_root, pid, *args, **kwargs):
+            if pid == 7000 and (proc_root / "7000").exists():
+                tree.remove(7000)
+                raise resolver.TransportRefused("process-tree-changed")
+            return original_descriptors(proc_root, pid, *args, **kwargs)
+
+        with patch.object(resolver, "descriptors", ending_descriptors):
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser with internal pipes while another process ends")
+        churn = iter(range(7001, 7030))
+
+        def churning_descriptors(proc_root, pid, *args, **kwargs):
+            if pid >= 7001 and (proc_root / str(pid)).exists():
+                tree.remove(pid)
+                tree.process(next(churn), 1, "python3")
+                raise resolver.TransportRefused("process-tree-changed")
+            return original_descriptors(proc_root, pid, *args, **kwargs)
+
+        tree.process(7001, 1, "python3")
+        with patch.object(resolver, "descriptors", churning_descriptors):
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
+                            "a browser with internal pipes while other processes never settle")
+        for leftover in range(7001, 7030):
+            if (tree.proc / str(leftover)).exists():
+                tree.remove(leftover)
         tree.process(635, 1, "python3", fds=(pipe,), tcp=(("10.10.3.153", "01"),))
         require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
                         "an internal pipe shared with an external VM-connected helper")
         tree.remove(635)
+
+        # Descriptors are read one process at a time. A pipe created and
+        # handed to a child between two reads looks one-sided in that
+        # snapshot (the Machines panel's status bridges, seen live on
+        # 2026-12-08). Read again, the holders' descriptors have changed:
+        # that scan is spoiled, not proof of an outside end, and a settled
+        # rescan proves Host. A pipe that stays one-sided still refuses.
+        listing = resolver.descriptors
+        skewed: list[int] = []
+
+        def writer_not_yet_listed(proc_root, pid, *args, **kwargs):
+            if pid == 634 and kwargs.get("stable") and not skewed:
+                skewed.append(pid)
+                return []
+            return listing(proc_root, pid, *args, **kwargs)
+
+        with patch.object(resolver, "descriptors", writer_not_yet_listed):
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser whose pipe writer was listed after its reader")
+        require(skewed == [634], "the skewed pipe snapshot was not exercised")
+
+        # The same when the writer is a child forked after the process table
+        # was read: the reader alone was in the snapshot, and the table read
+        # again holds a new child of the window's tree.
+        table_reader = resolver.process_table
+        hidden: list[int] = []
+
+        def child_not_yet_forked(proc_root, *args, **kwargs):
+            table = table_reader(proc_root, *args, **kwargs)
+            if not hidden:
+                hidden.append(634)
+                table.pop(634)
+            return table
+
+        with patch.object(resolver, "process_table", child_not_yet_forked):
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser whose pipe writer was forked after the table was read")
+        require(hidden == [634], "the late pipe writer was not exercised")
+
+        # A pipe descriptor that closes between the listing and the read of
+        # its flags leaves a changed listing behind, not an outside end.
+        flags_file = tree.proc / "633/fdinfo/3"
+        saved_flags = flags_file.read_text()
+        flags_file.unlink()
+        closed: list[int] = []
+
+        def closed_after_listing(proc_root, pid, *args, **kwargs):
+            if pid == 633 and not kwargs.get("stable") and not closed:
+                closed.append(pid)
+                flags_file.write_text(saved_flags)
+                return []
+            return listing(proc_root, pid, *args, **kwargs)
+
+        try:
+            with patch.object(resolver, "descriptors", closed_after_listing):
+                require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                             "a browser whose pipe descriptor closed before its flags were read")
+        finally:
+            if not flags_file.exists():
+                flags_file.write_text(saved_flags)
+        require(closed == [633], "the descriptor closing before its flags were read was not exercised")
         tree.remove(634)
         require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
                         "a pipe whose writer cannot be found")
@@ -1875,6 +2014,75 @@ def check_host_windows(resolver) -> None:
         descriptors.unlink()
         moved.rename(descriptors)
 
+        # A listing that fails once (a descriptor closing or a process ending
+        # while it is read, seen live on 2026-12-08) spoils only that scan.
+        listing = resolver.descriptors
+        failed: list[int] = []
+
+        def unreadable_once(proc_root, pid, *args, **kwargs):
+            if pid == 631 and not failed:
+                failed.append(pid)
+                raise resolver.TransportRefused("descriptors-unreadable")
+            return listing(proc_root, pid, *args, **kwargs)
+
+        with patch.object(resolver, "descriptors", unreadable_once):
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser whose content process listing failed once")
+        require(failed == [631], "the transient listing failure was not exercised")
+
+        # A descendant that exits while its executable is read leaves a
+        # changed tree, not an unexplained failure.
+        executable_of = resolver.proc_executable
+        proof = resolver.prove_no_reach
+        proving: list[bool] = []
+
+        def tracked_proof(*args, **kwargs):
+            proving.append(True)
+            try:
+                return proof(*args, **kwargs)
+            finally:
+                proving.pop()
+
+        tree.process(633, 630, "firefox", session=1, comm="Web Content")
+        exited: list[int] = []
+
+        def exits_while_read(proc_root, pid, *args, **kwargs):
+            if pid == 633 and proving and (proc_root / "633").exists():
+                exited.append(pid)
+                tree.remove(633)
+            return executable_of(proc_root, pid, *args, **kwargs)
+
+        with patch.object(resolver, "proc_executable", exits_while_read), \
+                patch.object(resolver, "prove_no_reach", tracked_proof):
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser whose content process exited while its executable was read")
+        require(exited == [633], "the exit during the executable read was not exercised")
+
+        # Not yet reaped, the exited process stays a zombie a little longer:
+        # its stat remains and its executable is unreadable.
+        tree.process(633, 630, "firefox", session=1, comm="Web Content")
+        zombies: list[int] = []
+
+        def zombie_while_read(proc_root, pid, *args, **kwargs):
+            stat_path = proc_root / "633" / "stat"
+            if pid == 633 and (proving or zombies):
+                if not zombies:
+                    stat_path.write_text(stat_path.read_text().replace(") S ", ") Z ", 1))
+                zombies.append(pid)
+                raise resolver.ProvenanceError("process executable unavailable for pid 633")
+            return executable_of(proc_root, pid, *args, **kwargs)
+
+        with patch.object(resolver, "proc_executable", zombie_while_read), \
+                patch.object(resolver, "prove_no_reach", tracked_proof):
+            answer = tree.resolve(630, "org.mozilla.firefox")
+        require(zombies, "the zombie during the executable read was not exercised")
+        # The first scan reports a changed tree, not an unexplained failure,
+        # and the rescans find the zombie not inspectable.
+        require_refused(answer, "descendant-not-inspectable",
+                        "a browser whose content process stays a zombie during every scan")
+        require(len(zombies) > 1, "a zombie during the executable read was not rescanned")
+        tree.remove(633)
+
         # An exit changes the snapshot. The next complete scan may prove Host.
         original = resolver.inspect_process
 
@@ -1889,8 +2097,9 @@ def check_host_windows(resolver) -> None:
         tree.process(633, 630, "firefox", session=1, comm="Web Content")
         resolver.inspect_process = ending(633)
         try:
-            require_refused(tree.resolve(630, "org.mozilla.firefox"), "process-tree-changed",
-                            "a browser whose content process ended meanwhile")
+            # That scan refuses; the rescan of the settled tree proves Host.
+            require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                         "a browser whose content process ended meanwhile")
         finally:
             resolver.inspect_process = original
         tree.terminal(640, 641)
@@ -1933,7 +2142,7 @@ def check_host_proof_refusals(resolver) -> None:
         udp = tree.proc / "802/net/udp"
         udp.write_text("header\n 1: 00000000:0000 00000000:0000 07 0 0 0 "
                        f"{OWN_UID} 0 {inode}\n")
-        require_refused(tree.resolve(800), "network-peer-unproven", "unconnected datagrams")
+        require_refused(tree.resolve(800), "datagram-destination-unproven", "unconnected datagrams")
         (tree.proc / "802/fd/90").unlink()
         udp.unlink()
 
@@ -1974,12 +2183,101 @@ def check_host_proof_refusals(resolver) -> None:
         with patch.object(resolver.os, "readlink",
                           lambda path, **kwargs: change_during_scan(path, change=connect_child)
                           if not kwargs else original_readlink(path, **kwargs)):
-            require_refused(tree.resolve(800), "process-tree-changed", "a new connected child")
+            # The changed scan is refused; the rescan sees the child's VM peer.
+            require_refused(tree.resolve(800), "machine-network-peer", "a new connected child")
 
         with patch.object(resolver.os, "readlink",
                           lambda path, **kwargs: change_during_scan(path, change=lambda: tree.remove(800))
                           if not kwargs else original_readlink(path, **kwargs)):
             require_refused(tree.resolve(800), "window-process-gone", "a window gone after fd listing")
+
+
+class AgedClock:
+    """evidence_clock() for one resolution that ages during final revalidation.
+
+    The first read starts the proof, the second (before the final
+    revalidation) is still well inside the bound, and every later read is
+    `age` after the start: only the check after the revalidation sees it.
+    """
+
+    def __init__(self, age: float) -> None:
+        self.start = 5000.0
+        self.age = age
+        self.reads = 0
+
+    def __call__(self) -> float:
+        self.reads += 1
+        if self.reads == 1:
+            return self.start
+        return self.start + (self.age / 2 if self.reads == 2 else self.age)
+
+
+def check_host_evidence_freshness(resolver) -> None:
+    """Operator decision of 2026-12-07: Host rests on evidence at most 1 s old.
+
+    The proof that a window reaches no Machine is a snapshot. It is read
+    again just before the answer, and the answer is Host only if that whole
+    proof finished within HOST_EVIDENCE_MAX_AGE of its first read and before
+    the caller's deadline. Older evidence reads Unknown with its reason.
+    """
+    require(resolver.HOST_EVIDENCE_MAX_AGE == 1.0,
+            f"the Host freshness bound is not one second: {resolver.HOST_EVIDENCE_MAX_AGE!r}")
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-fresh-") as name:
+        tree = ProcTree(Path(name), resolver)
+        tree.terminal(800, 801)
+        require_host(tree.resolve(800), 800, "a plain foot")
+
+        original = resolver.evidence_clock
+        try:
+            resolver.evidence_clock = AgedClock(resolver.HOST_EVIDENCE_MAX_AGE)
+            require_host(tree.resolve(800), 800, "a foot proven exactly at the bound")
+            for age in (resolver.HOST_EVIDENCE_MAX_AGE + 0.001, 1.9):
+                clock = resolver.evidence_clock = AgedClock(age)
+                require_refused(tree.resolve(800), "host-evidence-stale",
+                                f"a foot whose proof took {age} s")
+                require(clock.reads >= 3, "the proof did not read the clock after revalidating")
+
+            # The caller's deadline binds too: the stream's request time, or
+            # the instant the accent's previous Host answer expires.
+            resolver.evidence_clock = lambda: 7000.0
+            for deadline, host in ((6999.999, False), (7000.0, True), (7000.5, True)):
+                answer = resolver.resolve(
+                    repo=tree.checkout,
+                    surface={"pid": 800, "app_id": "foot", "window_id": "0x320",
+                             "xwayland": False},
+                    registry={"version": 1, "entries": []},
+                    proc_root=tree.proc, runtime_dir=tree.runtime,
+                    evidence_deadline=deadline)
+                if host:
+                    require_host(answer, 800, f"a foot proven before its deadline {deadline}")
+                else:
+                    require_refused(answer, "host-evidence-stale",
+                                    f"a foot proven after its deadline {deadline}")
+
+            # The stream starts the clock when the request arrives.
+            ticks = iter([100.0, 100.2, 100.4, 101.2, 101.3, 101.4])
+            resolver.evidence_clock = lambda: next(ticks, 102.0)
+            with patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(tree.runtime)}):
+                reply = resolver.stream_answer(
+                    repo=tree.checkout,
+                    raw=json.dumps({"request": 3, "surface": {
+                        "pid": 800, "app_id": "foot", "window_id": "0x320",
+                        "xwayland": False}}),
+                    registry_path=None, proc_root=tree.proc)
+            require(reply["status"] == "ok" and reply["request"] == 3,
+                    f"the stream did not answer the aged request: {reply}")
+            require_refused(reply["provenance"], "host-evidence-stale",
+                            "a stream answer completed 1.2 s after its request")
+        finally:
+            resolver.evidence_clock = original
+
+        # Fresh evidence after the window gains VM access: the next answer
+        # is its network, not Host.
+        tree.ssh(802, 801, 801, "sid")
+        require_detected(tree.resolve(800), "dev", "sid", "ssh",
+                         "a foot that started SSH after reading Host")
+        tree.remove(802)
+        require_host(tree.resolve(800), 800, "a foot whose SSH session ended")
 
 
 def check_compositor_socket() -> None:
@@ -2492,6 +2790,7 @@ def main() -> int:
     check_display_connections(load_module())
     check_detected_shell_and_viewers(load_module())
     check_host_proof_refusals(load_module())
+    check_host_evidence_freshness(load_module())
     check_host_windows(load_module())
     check_kernel_socket_table()
     check_compositor_socket()

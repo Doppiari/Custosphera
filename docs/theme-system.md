@@ -215,10 +215,10 @@ Guest-controlled title text, application names and other presentation metadata
 never assign trust.
 
 The empty desktop (a focus snapshot with no PID, app id or window id)
-resolves to neutral `HOST`. A stable Wayland process scan can report a
-diagnostic Host snapshot with wallpaper and RGB disabled
-([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
-2026-12-06). A process running on the host does not establish the
+resolves to neutral `HOST`. A stable Wayland process scan makes a window
+read `HOST` on evidence at most one second old, with wallpaper and RGB
+left as they are ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
+amendments of 2026-12-06 and 2026-12-08). A process running on the host does not establish the
 provenance of what its window shows by its name, so a window with neither a
 verified registration, nor a proven active transport, nor that proof is an
 unverified window (`unregistered-window`): no trust identity, no wallpaper

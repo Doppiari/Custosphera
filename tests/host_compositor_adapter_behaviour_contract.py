@@ -466,6 +466,44 @@ def lock_does_not_wait(base_env: dict, bindir: Path, scratch: Path) -> None:
           "the lock helper no longer notifies the shell through the fixed receiver")
 
 
+def readers_hold_no_spent_pipe(base_env: dict, scratch: Path) -> None:
+    """The long-lived event readers keep no heredoc pipe as standard input.
+
+    The script reaches `python3 -` on a pipe that is spent once read. Left
+    open with no writer, the surface provenance proof cannot account for it
+    and the Machines panel reads Unknown (seen live on 2026-12-08); the
+    readers replace it with /dev/null.
+    """
+    bindir = scratch / "stdinbin"
+    bindir.mkdir()
+    fake_hyprctl_state(bindir)
+    env = dict(base_env, PATH=str(bindir) + os.pathsep + base_env["PATH"])
+    for command in ("focused-window-watch", "workspace-watch"):
+        seen: list[str] = []
+
+        def feed(connection: socket.socket, started: float, *, name=command,
+                 seen=seen) -> None:
+            del connection
+            marker = f"/stdin-{name}/hypr/"
+            deadline = started + 5
+            while not seen and time.monotonic() < deadline:
+                for entry in Path("/proc").iterdir():
+                    if not entry.name.isdigit():
+                        continue
+                    try:
+                        argv = (entry / "cmdline").read_bytes().split(b"\0")
+                        if (argv[:2] == [b"python3", b"-"] and len(argv) > 2
+                                and marker in argv[2].decode()):
+                            seen.append(os.readlink(entry / "fd/0"))
+                    except (OSError, UnicodeDecodeError):
+                        continue
+                time.sleep(0.05)
+
+        hypr_watch(env, scratch, "stdin-" + command, command, 30, 1.0, feed)
+        check(len(seen) == 1 and seen[0] == os.devnull,
+              f"{command}: the socket reader's standard input is {seen}, not {os.devnull}")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="hyperlab-adapter-") as scratch_name:
         scratch = Path(scratch_name)
@@ -480,6 +518,7 @@ def main() -> int:
         hyprland_heartbeat(base_env, scratch)
         owner_bound_focus(base_env, bindir, scratch)
         lock_does_not_wait(base_env, bindir, scratch)
+        readers_hold_no_spent_pipe(base_env, scratch)
 
     if FAILURES:
         for failure in FAILURES:

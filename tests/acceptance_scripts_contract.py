@@ -999,24 +999,28 @@ def check_16_phases_run() -> None:
 
 def check_12_run() -> None:
     # ADR 0039: the ring over a fullscreen Looking Glass window and over a
-    # fullscreen SPICE console in dev's colour, plus the same warning on
-    # the idle terminal and at the start of SSH with an unproven peer.
+    # fullscreen SPICE console in dev's colour; no ring over the idle plain
+    # terminal, which reads Host; the warning once SSH with an unproven peer
+    # starts in it, and no ring again once that SSH ends.
     report = run_12(FAKE_HYPERLABCTL_OK)[0]
     steps = ["PASS  ring around the fullscreen guest (operator)",
-             "PASS  warning ring around the idle fullscreen terminal (operator)",
+             "PASS  no ring around the idle fullscreen host terminal (operator)",
              "PASS  warning ring around the fullscreen terminal (operator)",
+             "PASS  no ring once the unproven ssh ends (operator)",
              "hyperlabctl open console dev-01",
              "PASS  ring around the fullscreen SPICE console (operator)",
-             "group 12-fullscreen-ring: 6 passed, 0 failed, 0 skipped"]
+             "group 12-fullscreen-ring: 7 passed, 0 failed, 0 skipped"]
     stream = report.find("PASS  health is ok before the ring checks")
     require(0 <= stream < report.find("(operator)"),
             f"12 asks about the ring before dev-01's stream is healthy: {report}")
     found = [report.find(step) for step in steps]
-    require(found[4] >= 0, f"12 does not check the ring over a fullscreen SPICE console: {report}")
+    require(found[5] >= 0, f"12 does not check the ring over a fullscreen SPICE console: {report}")
     require(all(f >= 0 for f in found) and found == sorted(found),
             f"12's steps are missing or out of order: {report}")
-    require("close Looking Glass" in report[found[2]:found[3]],
+    require("close Looking Glass" in report[found[3]:found[4]],
             f"12 opens the console without closing Looking Glass first: {report}")
+    require("Ctrl+C" in report[found[2]:found[3]] and "within a second" in report[found[1]:found[2]],
+            f"12 does not bound the terminal's ring changes to a second: {report}")
 
     require("plain terminal" in report[found[0]:found[1]],
             f"12 does not ask for a plain terminal before the host-window check: {report}")
@@ -1026,25 +1030,28 @@ def check_12_run() -> None:
     require("ssh -o ProxyCommand='sleep 120'" in unproven,
             f"12 does not make the terminal unproven before the warning ring: {report}")
 
-    # Each question is answered by its own words; a "no" to either terminal
+    # Each question is answered by its own words; a "no" to any terminal
     # question fails exactly that step and the run.
     answers = {
         "Is there a 4 px ring in dev's colour around the screen? [y/n]": "y",
         "Do clicks at the screen edges reach the guest? [y/n]": "y",
-        "Is there an amber warning ring around the idle fullscreen terminal? [y/n]": "y",
+        "Is there no ring at all around the idle fullscreen terminal? [y/n]": "y",
         "Is there a 4 px ring in the warning colour (amber), not dev's colour, "
         "around the fullscreen terminal? [y/n]": "y",
+        "Within about a second of Ctrl+C, is the ring gone again? [y/n]": "y",
         "Is there a 4 px ring in dev's colour around the fullscreen console? [y/n]": "y",
     }
     for question, step in (
         ("Is there a 4 px ring in the warning colour (amber), not dev's colour, "
          "around the fullscreen terminal? [y/n]", "warning ring around the fullscreen terminal"),
-        ("Is there an amber warning ring around the idle fullscreen terminal? [y/n]",
-         "warning ring around the idle fullscreen terminal"),
+        ("Is there no ring at all around the idle fullscreen terminal? [y/n]",
+         "no ring around the idle fullscreen host terminal"),
+        ("Within about a second of Ctrl+C, is the ring gone again? [y/n]",
+         "no ring once the unproven ssh ends"),
     ):
         refused = run_12(FAKE_HYPERLABCTL_OK, answers={**answers, question: "n"})[0]
         require(f"FAIL  {step} (operator)" in refused
-                and refused.rstrip().endswith("group 12-fullscreen-ring: 5 passed, 1 failed, 0 skipped"),
+                and refused.rstrip().endswith("group 12-fullscreen-ring: 6 passed, 1 failed, 0 skipped"),
                 f"a 'no' to {step!r} did not fail 12: {refused}")
 
     # As group 16 (problems/looking-glass-acceptance-asked-before-the-stream.md):

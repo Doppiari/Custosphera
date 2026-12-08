@@ -32,16 +32,43 @@ operation attachment uses the installed isolated Python argv and a
 duplicate-free record for the runner's initial echo-disabled become
 prompt. Verify Existing can relay a guest session and stays Unknown.
 
-Live process-backed Host is withheld as long as a new connection can
-start between polls without invalidating the presentation. The
-diagnostic Host snapshot remains available.
+A new connection can start between polls without any event. The
+operator decided on 2026-12-07 that live Host may rest on evidence at
+most one second old (ADR 0039, amendment of 2026-12-08): the resolver
+refuses a proof that took longer, and the shell shows a Host answer only
+until one second after it asked, re-asking every 500 ms.
+
+## Live finding (2026-12-08)
+
+A read-only probe of the running Machines panel refused it on every
+check: two adapter event readers kept a spent heredoc pipe as stdin, the
+operator's non-dumpable systemd user manager made every internal pipe
+unprovable, and any process ending during the scan spoiled the pipe
+proof. The fixtures had every process readable and the process table
+still, so none of this showed. The adapter readers now use `/dev/null`
+as stdin, the user manager and `(sd-pam)` are bound to the `user@` init
+scope, and a scan spoiled by a change is repeated a bounded number of
+times. A second probe found scans spoiled by the panel's status bridges
+that did not say so: a pipe whose second end was listed late or held by a
+child forked after the table was read, a descriptor listing failing as its
+process ended, and a zombie child failing the executable read. These now
+refuse as `process-tree-changed` and are rescanned. Probe live processes
+read-only after changing the proof.
 
 ## Regression proof
 
 The surface provenance contract exercises same-user relays, pipe peers,
 companion descendants, a stable inode whose peer changes, the operation
 prompt and Verify Existing, and both phases of the real status bridge.
-The fullscreen latency fixture starts SSH without changing focus. It
-checks that the bar, ring, accent and keyboard baseline already indicate
-Unknown before a request is sent and stay that way until the delayed
-guest answer arrives.
+The fullscreen latency fixture starts SSH without changing focus in a
+terminal that reads Host, holds the next answer back for 1.2 s, and
+requires the bar to leave Host and the ring to return within one second
+of the request that proved Host, before the answer paints dev. A
+resolver fixture ages the evidence past the bound and requires
+`host-evidence-stale`. The provenance contract binds the user manager
+fixtures and their refusals, the ending and churning processes, and the
+compositor adapter contract checks that both event readers hold
+`/dev/null` as standard input. It also covers a pipe writer listed after
+its reader, a writer forked after the table was read, a pipe descriptor
+closing before its flags are read, a listing that fails once, and a
+descendant that exits or stays a zombie while its executable is read.

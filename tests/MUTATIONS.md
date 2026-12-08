@@ -7238,7 +7238,7 @@ command and the `stream` command.
 | `no-ring-for-unverified` | `ShellState.fullscreenFrame` hides the ring for `unregistered-window` and `window-without-pid` (replayed on 2026-12-06 beside the host-window clause). | runtime `fullscreen-frame` | `fullscreen-frame: what + " did not get the warning ring"` |
 | `accent-for-unverified` | `focus_accent.focus_identity()` answers `host` for an `unverified-window`. | `python tests/focus_provenance_accent_contract.py` | `foot got an accent in off: {... 'identity': 'host', 'state': 'resolved', ...}` |
 | `coordinator-plans-unverified` | `build_plan()` treats an `unverified-window` as resolved HOST with wallpaper and RGB allowed (replayed on 2026-12-06). | `python tests/trust_presentation_coordinator_contract.py` | `the unverified foot window planned presentation: {... 'mode': 'planned', ...}` |
-| `group-12-no-ring` (2026-12-06) | Group 12 keeps only the warning prompt for the idle fullscreen terminal: the unproven `ssh -o ProxyCommand='sleep 120'` step and its warning-ring question are deleted. | `python tests/acceptance_scripts_contract.py` | `12's steps are missing or out of order: ... group 12-fullscreen-ring: 5 passed, 0 failed, 0 skipped` |
+| `group-12-host-ring` (2026-12-08) | Group 12 asks for the amber warning ring around the idle fullscreen plain terminal again, instead of no ring for that Host terminal. | `python tests/acceptance_scripts_contract.py` | `12's steps are missing or out of order: ... group 12-fullscreen-ring: 7 passed, 0 failed, 0 skipped` |
 | `unverified-holds-keyboard` | `focus_accent.plan()` loses its `unregistered_window()` branch, so focus-trust holds the previous trust colour on a window nobody registered. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ... 'reason': 'focus-provenance-unresolved'}` |
 | `restore-ignored-by-actuator` | `apply_rgb()` treats only `rgb-mode-off` and `theme-not-trust-model` as restoring, not `action == "restore"`. | `python tests/focus_provenance_accent_contract.py` | `foot: the keyboard kept a trust colour instead of the operator's saved colours: []` |
 | `unverified-class-dropped` | `UNREGISTERED_REASONS` loses its `unverified-window` entry. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ...}` |
@@ -7306,8 +7306,8 @@ copied back byte for byte and the named check passed again.
 | `window-start-time-ignored` | Ignore the start time in the process table. | `python tests/surface_provenance_contract.py` | A replaced window PID gained a trusted identity or presentation. |
 | `late-child-ignored` | Recheck only existing processes and miss new descendants. | `python tests/surface_provenance_contract.py` | A new connected child gained a trusted identity or presentation. |
 | `host-window-x11` | Drop the Wayland check for a Host snapshot in ShellState. | Runtime `provenance` | A host-window answer was presented where it does not hold. |
-| `host-window-not-polled` | Remove Host snapshots from the ShellState refresh rule. | Runtime `provenance` | A host window is not re-asked every 2 s. |
-| `accent-host-not-polled` | Stop re-asking about Host snapshots in focus accent. | `python tests/focus_provenance_accent_contract.py` | A host window is not re-asked every 2 s, or the desktop is polled. |
+| `host-refresh-two-seconds` (2026-12-08) | `provenanceRefreshHostMs` becomes 2000 in ShellState. | Runtime `provenance` (latency stubbed, see below) | `provenance: "the Host evidence bound is not 1 s with a 500 ms refresh"` |
+| `accent-host-not-polled` (2026-12-08) | `REFRESH_HOST_SECONDS` becomes 2.0 in focus accent. | `python tests/focus_provenance_accent_contract.py` | `a host window is not re-asked every 0.5 s, or the desktop is polled` |
 
 ### Stable channels and live presentation
 
@@ -7334,8 +7334,8 @@ a byte-identical file and a green check. The provenance check is
 | `socket-state-ignored` | Keep the first Internet rows while rechecking an unchanged inode. | Provenance | An unchanged socket inode connecting to a VM during the proof gained a trusted identity or presentation. |
 | `unix-socket-state-ignored` | Keep the first Unix socket rows while rechecking an unchanged inode. | Provenance | An unchanged Unix socket inode connecting to a relay during the proof gained a trusted identity or presentation. |
 | `operation-phase-recheck-ignored` | Skip the final operation endpoint and prompt-phase check. | Provenance | An operation leaving its password phase during the proof gained a trusted identity or presentation. |
-| `live-bar-host-snapshot` | Let a process-backed Host snapshot resolve live in `ShellState.qml`. | Latency | The scene exits 6 because the snapshot suppressed the warning before SSH started. |
-| `live-accent-host-snapshot` | Let a process-backed Host snapshot acquire an accent in `focus_accent.py`. | Latency | A Host snapshot set an accent. |
+| `expired-host-kept` (2026-12-08) | `provenanceEvidenceExpired()` keeps the Host observation when its clock runs out. | Latency | The scene exits 4: the held answer arrived while the bar still read Host after one second. |
+| `live-accent-host-snapshot` (replayed 2026-12-08) | Let a Host window answer acquire an accent in `focus_accent.py`. | Latency | `a Host snapshot set an accent` |
 
 The companion-socket replay keeps the reciprocal pair and skips only the
 helper's other Unix channel into the named daemon. The benign helper
@@ -7347,10 +7347,11 @@ holder-only replay truncated the tree and caused
 `process-tree-changed`; limiting only the channel scan exposed the unsafe
 Host result.
 
-The live presentation mutations replace the refresh-expiry and
-Host-terminal presentation mutations. The empty desktop still presents
-Host. A process-backed snapshot cannot hide the warning ring or apply
-the Host accent at any point in the refresh cycle.
+Until 2026-12-08 the bar and ring kept a process-backed Host answer
+Unknown (`live-bar-host-snapshot`). The operator decision of 2026-12-07
+replaced that rule with a one-second evidence bound, and
+`expired-host-kept` replaces that row; the next section holds the rest.
+The accent still paints no Host colour.
 
 The former foreign-owner loopback mutation is now
 `same-user-tcp-relay-is-host`; UID alone cannot clear a loopback peer.
@@ -7359,6 +7360,61 @@ The unreadable-descriptor, descendant-channel, relay and freshness rows
 exercise the same rule from different points in the proof. Each refuses
 Host whenever relevant evidence is missing or shows a Machine.
 
+
+### Host evidence at most one second old (2026-12-08)
+
+Operator decision of 2026-12-07 ([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-12-08): a window reads Host only on evidence at most one
+second old, and every Unknown names its reason. Replayed on 2026-12-08 by
+`.lap/mutate.py` (break one exact string, run the check, copy the file
+back, compare byte for byte); every check exited 0 again afterwards.
+Provenance is `python tests/surface_provenance_contract.py`; Runtime is
+`python tests/host_quickshell_runtime_contract.py`; Latency is
+`python tests/fixtures/surface_exit_latency.py /usr/lib/qt6/bin/qmlscene`.
+The runtime contract runs the latency fixture before its scenarios, so a
+ShellState break that both catch turns it red at the fixture. Those breaks
+were replayed a second time with the latency subprocess stubbed, to show
+the scenario's own check; the table gives that diagnostic.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `stale-proof-accepted` | `prove_no_reach()` loses its clock check after the final revalidation. | Provenance | `a foot whose proof took 1.001 s gained a trusted identity or presentation` |
+| `caller-deadline-ignored` | `detect_transport()` ignores `evidence_deadline`. | Provenance | `a foot proven after its deadline 6999.999 gained a trusted identity or presentation` |
+| `stream-deadline-dropped` | `stream_answer()` stops passing the request's deadline. | Provenance | `a stream answer completed 1.2 s after its request gained a trusted identity or presentation` |
+| `bound-two-seconds` | `HOST_EVIDENCE_MAX_AGE = 2.0`. | Provenance | `the Host freshness bound is not one second: 2.0` |
+| `datagram-reason-generic` | An unconnected UDP socket refuses as `network-peer-unproven` again. | Provenance | `unconnected datagrams: refusal 'network-peer-unproven', not 'datagram-destination-unproven'` |
+| `expired-host-kept` | `provenanceEvidenceExpired()` keeps the Host observation. | Runtime `provenance` | `provenance: what + " kept Host on old evidence, or lost its reason"` |
+| `late-host-shown` | `applyProvenancePayload()` shows Host for an answer whose clock already ran out (`if (false)`). | Runtime `provenance` | `provenance: what + " kept Host on old evidence, or lost its reason"` (the late answer) |
+| `one-evidence-clock` | `startEvidenceClock()` always uses clock A, restarting the shown answer's clock. | Runtime `provenance` | `provenance: "the refresh restarted the shown answer's evidence clock"` |
+| `refresh-clock-not-started` | `refreshProvenance()` sends without starting a clock. | Runtime `provenance` | `provenance: "the refresh restarted the shown answer's evidence clock"` |
+| `unlisted-refusal-shown` | `validProvenance()` accepts any `transport_refusal`. | Runtime `provenance` | `provenance: "an unlisted refusal was shown: " + refused` |
+| `refusal-words-dropped` | An unresolved answer keeps the generic reason instead of its refusal's words. | Runtime `provenance` | `provenance: "a browser's datagram refusal was not explained"` |
+| `clock-full-second-late` | Clock A runs for `hostEvidenceMaxAgeMs + 300`. | Latency | `Host held 1.321 s after its request` |
+| `clock-interval-unchecked` | Clock B runs for `hostEvidenceMaxAgeMs + 300`. | `python tests/surface_provenance_live_binding_contract.py` | `ShellState shows a Host window answer without its evidence clock` |
+| `bar-host-window-unknown` | `validProvenance()` answers a Host window as unresolved again (the old rule). | `python tests/bar_core_focus_contract.py` | `sway: "Unknown has no distinct unresolved warning, or shows it for another state"` (the terminal state) |
+| `accent-host-slow` | `REFRESH_HOST_SECONDS = 0.9`. | Latency | `SSH in a Host window took 2.311 s to paint dev` |
+| `reader-spent-stdin` | The first Hyprland event reader of the compositor adapter keeps its heredoc pipe (`os.dup2(spent, 0)` dropped). | `python tests/host_compositor_adapter_behaviour_contract.py` | `focused-window-watch: the socket reader's standard input is ['pipe:[...]'], not /dev/null` |
+| `user-manager-any-argv` | `user_manager()` accepts any argv starting with the manager's executable. | Provenance | `a browser with internal pipes beside an unreadable process posing as the manager gained a trusted identity or presentation` |
+| `user-manager-any-scope` | `user_manager()` accepts any cgroup under the operator's user slice. | Provenance | `a browser with internal pipes beside an unreadable process outside the init scope gained a trusted identity or presentation` |
+| `user-manager-any-parent` | `user_manager()` accepts the manager whatever its parent. | Provenance | `a browser with internal pipes beside a manager that init did not start gained a trusted identity or presentation` |
+| `vanished-not-rescanned` | A process that ends during the pipe scan is skipped without reading a fresh table. | Provenance | `a browser with internal pipes while other processes never settle gained a trusted identity or presentation` |
+| `vanished-refuses` | A process that ends during the pipe scan refuses the pipes again (the behaviour before 2026-12-08). | Provenance | `a browser with internal pipes while another process ends is not a host window` |
+| `rescan-replaced-window` | `resolve()` rescans even when the window process changed. | Provenance | `a replaced window PID gained a trusted identity or presentation` |
+| `no-rescan` | `DETECTION_ATTEMPTS = 1`. | Provenance | `a new connected child: refusal 'process-tree-changed', not 'machine-network-peer'` |
+| `listing-failure-not-rescanned` | `RESCANNED_REFUSALS` loses `descriptors-unreadable`. | Provenance | `a browser whose content process listing failed once is not a host window` |
+| `pipe-skew-refuses` | A one-sided pipe refuses as `pipe-peer-unproven` without reading its holders again. | Provenance | `a browser whose pipe writer was listed after its reader is not a host window` |
+| `pipe-flags-closed-refuses` | A pipe whose flags cannot be read refuses as `pipe-peer-unproven` without reading its holders again. | Provenance | `a browser whose pipe descriptor closed before its flags were read is not a host window` |
+| `late-child-not-checked` | `verify_pipes()` no longer looks for a child forked after the table was read. | Provenance | `a browser whose pipe writer was forked after the table was read is not a host window` |
+| `exit-during-read-unexplained` | `detect_transport()` no longer turns a proof error into `process-tree-changed` when a descendant ended. | Provenance | `a browser whose content process exited while its executable was read is not a host window` |
+| `zombie-not-ended` | `process_ended()` treats a zombie as running. | Provenance | `a browser whose content process stays a zombie during every scan: refusal 'detection-failed', not 'descendant-not-inspectable'` |
+
+The resolver's clock check before the final revalidation is an early exit
+only and has no row: the check after the revalidation decides, and the
+contract's `AgedClock` ages the evidence exactly during the revalidation.
+The brief's two required breaks, Host for a window with an unreadable
+descendant and Host for a window whose descendant reaches a VM, are
+`unreadable-descendant-is-host` and `descendant-reach-unread` above,
+replayed on 2026-12-06; this lap left the code they break unchanged.
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 

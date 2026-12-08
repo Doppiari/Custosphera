@@ -161,7 +161,18 @@ def adapt_state(source: str) -> str:
                               source, re.M | re.S)
     nitro_deadline = re.search(r"    Timer \{\n        id: nitroDeadline\n.*?^    \}\n",
                                source, re.M | re.S)
+    evidence_clocks = re.findall(r"    Timer \{\n        id: provenanceEvidenceClock[AB]\n.*?^    \}\n",
+                                 source, re.M | re.S)
     source = strip_blocks(source, "Process", "FileView", "SystemClock", "Timer")
+    # The Host evidence clocks stay real: a scenario reads which request each
+    # one times and expires them through provenanceEvidenceExpired().
+    if len(evidence_clocks) == 2:
+        source = source.replace("    id: state\n", "    id: state\n" + "".join(evidence_clocks) + """
+    function provenanceFixtureClocks() {
+        return [[provenanceEvidenceClockA.running, provenanceEvidenceClockA.request],
+                [provenanceEvidenceClockB.running, provenanceEvidenceClockB.request]];
+    }
+""", 1)
     source = source.replace(
         '    property string productRaw: ""',
         "    property string productRaw: " + json.dumps((ROOT / "tools/product.yml").read_text(encoding="utf-8")),
@@ -3048,6 +3059,10 @@ PROVENANCE = """
                       && sharedState.focusedProvenance.domain === ""
                       && sharedState.focusedProvenance.reasonCode === code,
                       what + " was not presented as an unverified window");
+                check(sharedState.focusedProvenance.reason.length > 0
+                      && sharedState.focusedMachine.reason === sharedState.focusedProvenance.reason
+                      && badge.Accessible.description === sharedState.focusedProvenance.reason,
+                      what + " reads unresolved without its reason");
                 const prefix = window.find(rail, "focus-prefix");
                 const words = window.find(rail, "focus-words");
                 check(sharedState.focusedMachine.kind === "unknown"
@@ -3106,32 +3121,137 @@ PROVENANCE = """
                   && !badge.unresolved,
                   "the rail badge did not present HOST on the empty desktop");
 
-            // The resolver's Host snapshot has no live presentation authority.
+            // Operator decision of 2026-12-07: a Wayland window the resolver
+            // read through and found reaching no Machine reads Host, grey,
+            // on evidence at most 1 s old. Each request starts an evidence
+            // clock as it is sent; the Host answer holds while it runs.
+            function host(request, what) {
+                check(sharedState.focusedProvenance.state === "resolved"
+                      && sharedState.focusedProvenance.identity === "host"
+                      && sharedState.focusedProvenance.source === "host-native"
+                      && sharedState.focusedProvenance.reasonCode === "host-process-no-vm-access"
+                      && sharedState.focusedProvenance.reason.indexOf("reach no Machine") >= 0
+                      && sharedState.focusedMachine.kind === "host"
+                      && sharedState.provenanceHostRequest === request,
+                      what + " did not read Host");
+                check(badge.resolved && badge.identity === "host" && badge.kind === "host"
+                      && !badge.unresolved && badge.accessibleName === "Focus: Host",
+                      what + ": the rail badge did not say Focus: Host");
+            }
+            function expired(code, what) {
+                check(sharedState.focusedProvenance.state === "unresolved"
+                      && sharedState.focusedProvenance.reasonCode === code
+                      && sharedState.focusedProvenance.reason.indexOf("1 s") >= 0
+                      && sharedState.focusedMachine.kind === "unknown"
+                      && sharedState.provenanceHostRequest === 0
+                      && badge.unresolved && !badge.resolved
+                      && badge.accessibleName === "Focus: unrecognised"
+                      && badge.Accessible.description === sharedState.focusedProvenance.reason,
+                      what + " kept Host on old evidence, or lost its reason");
+            }
+            check(sharedState.hostEvidenceMaxAgeMs === 1000
+                  && sharedState.provenanceRefreshHostMs === 500,
+                  "the Host evidence bound is not 1 s with a 500 ms refresh");
             focusWayland(920, "foot", "0x20");
+            const hostAsked = sharedState.provenanceRequest;
+            let clocks = sharedState.provenanceFixtureClocks();
+            check(clocks[0][0] && clocks[0][1] === hostAsked,
+                  "a request was sent without starting its evidence clock");
             answer(real.host);
-            check(sharedState.focusedProvenance.state === "unresolved"
-                  && sharedState.focusedProvenance.reasonCode === "host-snapshot-only"
-                  && sharedState.focusedMachine.kind === "unknown"
-                  && !badge.resolved && badge.identity === ""
-                  && badge.accessibleName === "Focus: unrecognised",
-                  "a process-backed Host snapshot gained a live Host identity");
-            check(sharedState.provenanceRefreshMs === 2000,
-                  "a host window is not re-asked every 2 s");
+            host(hostAsked, "a plain Foot");
+            check(sharedState.provenanceRefreshMs === 500,
+                  "a Host window is not re-asked every 500 ms");
+
+            // The refresh starts the other clock; the shown answer keeps its own.
             check(sharedState.refreshProvenance() === true
-                  && JSON.parse(sharedState.provenanceRequestLine).surface.pid === 920
-                  && sharedState.focusedMachine.kind === "unknown",
-                  "the Host snapshot was not re-asked as Unknown");
+                  && JSON.parse(sharedState.provenanceRequestLine).surface.pid === 920,
+                  "the Host window was not re-asked");
+            const refreshAsked = sharedState.provenanceRequest;
+            host(hostAsked, "a Foot being re-asked");
+            clocks = sharedState.provenanceFixtureClocks();
+            check(clocks[0][0] && clocks[0][1] === hostAsked
+                  && clocks[1][0] && clocks[1][1] === refreshAsked,
+                  "the refresh restarted the shown answer's evidence clock");
+
+            // Its clock runs out before the fresh answer: Unknown, with why.
+            sharedState.provenanceEvidenceExpired(hostAsked);
+            expired("host-evidence-expired", "a Foot whose Host answer is 1 s old");
+            answer(real.host);
+            host(refreshAsked, "a Foot with a fresh answer");
+
+            // The next refresh uses the clock that ran out, never the one
+            // guarding the answer on screen.
+            sharedState.refreshProvenance();
+            const sshAsked = sharedState.provenanceRequest;
+            clocks = sharedState.provenanceFixtureClocks();
+            check(clocks[1][1] === refreshAsked && clocks[0][1] === sshAsked && clocks[0][0],
+                  "the evidence clocks did not alternate");
             answer(forgedFrom(real.dev, v => {
                 v.pid = 920; v.surface_class = "detected-guest";
                 v.reason = "detected-transport-resolved"; v.surface_kind = "ssh";
                 v.domain = "sid"; v.machines = ["sid"]; }));
             check(sharedState.focusedProvenance.identity === "dev"
-                  && sharedState.focusedMachine.kind === "machine",
+                  && sharedState.focusedMachine.kind === "machine"
+                  && sharedState.provenanceHostRequest === 0,
                   "an ssh started in a host window did not take its Machine's network");
+            sharedState.provenanceEvidenceExpired(refreshAsked);
+            sharedState.provenanceEvidenceExpired(sshAsked);
+            check(sharedState.focusedProvenance.identity === "dev",
+                  "an old Host clock changed a Machine answer");
             sharedState.refreshProvenance();
             answer(real.host);
-            check(sharedState.focusedMachine.kind === "unknown",
-                  "an exited SSH session gained a live Host identity");
+            host(sharedState.provenanceRequest, "a Foot whose SSH session exited");
+
+            // An answer that arrives after its own clock ran out never shows Host.
+            sharedState.refreshProvenance();
+            const lateAsked = sharedState.provenanceRequest;
+            sharedState.provenanceEvidenceExpired(lateAsked);
+            host(lateAsked - 1, "a Foot whose next answer is late");
+            answer(real.host);
+            expired("host-evidence-expired", "a Host answer that arrived after 1 s");
+            check(sharedState.provenanceRefreshMs === 500,
+                  "an expired Host window is no longer re-asked every 500 ms");
+            sharedState.refreshProvenance();
+            answer(real.host);
+            host(sharedState.provenanceRequest, "a Foot after a late answer");
+
+            // A new focus, a stopped resolver and a timeout drop the clock's hold.
+            focusWayland(920, "foot", "0x20");
+            check(sharedState.provenanceHostRequest === 0
+                  && sharedState.focusedMachine.kind === "unknown",
+                  "a new focus snapshot kept the previous Host answer");
+            answer(real.host);
+            sharedState.provenanceStopped();
+            check(sharedState.provenanceHostRequest === 0
+                  && sharedState.focusedMachine.kind === "unknown",
+                  "a stopped resolver kept Host");
+            focusWayland(920, "foot", "0x20");
+            answer(real.host);
+            host(sharedState.provenanceRequest, "a Foot after the resolver restarted");
+            sharedState.refreshProvenance();
+            check(sharedState.provenanceTimedOut()
+                  && sharedState.provenanceHostRequest === 0
+                  && sharedState.focusedMachine.kind === "unknown",
+                  "a resolver timeout kept Host");
+
+            // Every refusal reads Unknown with its reason in plain words, the
+            // observed browser's unconnected datagram socket included.
+            focusWayland(920, "foot", "0x20");
+            answer(forgedFrom(real.windows.foot, v => {
+                v.pid = 920; v.transport_refusal = "datagram-destination-unproven"; }));
+            check(sharedState.focusedProvenance.state === "unresolved"
+                  && sharedState.focusedProvenance.refusal === "datagram-destination-unproven"
+                  && sharedState.focusedProvenance.reason.indexOf("datagram socket") >= 0
+                  && sharedState.focusedMachine.reason === sharedState.focusedProvenance.reason
+                  && badge.unresolved && badge.Accessible.description.indexOf("datagram") >= 0,
+                  "a browser's datagram refusal was not explained");
+            for (const refused of [null, 7, "not-a-refusal", "host-process-no-vm-access"]) {
+                focusWayland(920, "foot", "0x20");
+                answer(forgedFrom(real.windows.foot, v => {
+                    v.pid = 920; v.transport_refusal = refused; }));
+                check(sharedState.focusedProvenance.reasonCode === "resolver-invalid",
+                      "an unlisted refusal was shown: " + refused);
+            }
 
             // The host-window answer is refused for an X11 surface, whose
             // client declares its PID, for another process, and in any
@@ -4062,11 +4182,28 @@ FULLSCREEN = """
                       what + " gave the ring an identity");
             }
 
-            // A process-backed snapshot cannot suppress the warning ring.
+            // A fullscreen Host window gets no ring while its Host answer
+            // is fresh; once its evidence is 1 s old it is warned again.
             focus(920, "foot", "0x20", true, true);
             warned("a fullscreen host window still resolving");
+            const hostAsked = sharedState.provenanceRequest;
             answer(real.host);
-            warned("a fullscreen window with a Host snapshot");
+            check(!fullscreenFrame.visible && !sharedState.fullscreenFrame.visible
+                  && sharedState.focusedMachine.kind === "host",
+                  "a fullscreen Host window got the warning ring");
+            sharedState.provenanceEvidenceExpired(hostAsked);
+            warned("a fullscreen window whose Host answer is 1 s old");
+            sharedState.refreshProvenance();
+            answer(real.host);
+            check(!fullscreenFrame.visible, "a fresh Host answer did not lift the ring");
+            sharedState.refreshProvenance();
+            answer(Object.assign({}, real.dev, {
+                "pid": 920, "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "surface_kind": "ssh",
+                "domain": "sid", "machines": ["sid"] }));
+            check(fullscreenFrame.visible
+                  && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev")),
+                  "SSH started in a fullscreen Host window did not take dev's ring");
             focus(920, "foot", "0x20", true, false);
             answer(real.host);
             warned("a fullscreen X11 window naming a host window's PID");
@@ -4420,6 +4557,29 @@ ROOT_WIRING = (
 )
 
 
+def check_host_window_vocabulary() -> None:
+    """Every refusal the resolver gives has plain words, and the Host bound agrees."""
+    resolver = (ROOT / "tools/surface_provenance.py").read_text(encoding="utf-8")
+    state = (QML / "ShellState.qml").read_text(encoding="utf-8")
+    raised = set(re.findall(r'TransportRefused\("([a-z0-9-]+)"\)', resolver))
+    raised |= set(re.findall(r'"transport_refusal"\] = "([a-z0-9-]+)"', resolver))
+    raised |= set(re.findall(r'refusal = \[\], "([a-z0-9-]+)"', resolver))
+    block = re.search(r"readonly property var provenanceRefusals: \(\{\n(.*?)\n    \}\)", state, re.S)
+    listed = set(re.findall(r'^        "([a-z0-9-]+)":', block[1], re.M)) if block else set()
+    if not raised or raised != listed:
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell's refusal words do not match "
+            f"the resolver's refusals: unlisted {sorted(raised - listed)}, "
+            f"stale {sorted(listed - raised)}")
+    bound = re.search(r"^HOST_EVIDENCE_MAX_AGE = ([0-9.]+)$", resolver, re.M)
+    shell = re.search(r"readonly property int hostEvidenceMaxAgeMs: ([0-9]+)$", state, re.M)
+    if (bound is None or shell is None or float(bound[1]) != 1.0
+            or int(shell[1]) != round(float(bound[1]) * 1000)):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell's Host evidence bound "
+            "is not the resolver's one second")
+
+
 def check_root_wiring() -> None:
     root = (QML / "shell.qml").read_text(encoding="utf-8")
     missing = [marker for marker in ROOT_WIRING if marker not in root]
@@ -4433,6 +4593,7 @@ def check_root_wiring() -> None:
 
 def main() -> int:
     check_root_wiring()
+    check_host_window_vocabulary()
 
     runner = (
         shutil.which("qmlscene", path="/usr/lib/qt6/bin")

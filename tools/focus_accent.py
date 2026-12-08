@@ -21,7 +21,10 @@ resolved identity carries no trust colour. Compositors that cannot bind a
 colour to one window (Sway) get no accent rather than a global one. A
 focused window that reaches a Machine, or that nobody registered, is
 re-resolved while it keeps focus (2 s and 3 s), so an ended SSH session
-takes its colour with it.
+takes its colour with it. A Host window (its processes read and reaching
+no Machine) is re-resolved every 0.5 s, so an SSH started in it takes its
+network colour within one second; it carries no accent of its own, because
+an accent outlives a process snapshot.
 
 Keyboard RGB modes, read from ~/.config/hyperlab/rgb-mode:
 
@@ -100,6 +103,9 @@ TICK_SECONDS = 2.0
 # periods as the shell's.
 REFRESH_DETECTED_SECONDS = 2.0
 REFRESH_UNVERIFIED_SECONDS = 3.0
+# A Host window: well inside the resolver's HOST_EVIDENCE_MAX_AGE (1 s), as
+# in the shell, so gained VM access is painted at the next resolution.
+REFRESH_HOST_SECONDS = 0.5
 RGB_RETRY_SECONDS = 0.3
 RGB_UNAVAILABLE_BACKOFF_SECONDS = 60.0
 COMMAND_TIMEOUT_SECONDS = 5.0
@@ -212,6 +218,8 @@ def focus_identity(provenance: Any) -> tuple[str | None, str]:
     if not isinstance(provenance, dict):
         return None, "unavailable"
 
+    # A Host window's answer is a process snapshot: Host for the bar while it
+    # is fresh, never a colour that stays on the window between checks.
     if provenance.get("resolved") is not True or host_window_answer(provenance):
         return None, "unresolved"
 
@@ -280,7 +288,7 @@ def refresh_period(surface: Any, provenance: Any) -> float | None:
         return REFRESH_DETECTED_SECONDS
 
     if host_window_answer(provenance):
-        return REFRESH_DETECTED_SECONDS
+        return REFRESH_HOST_SECONDS
 
     if (surface_class, provenance.get("reason")) in (
         ("unverified-window", "unregistered-window"),

@@ -20,8 +20,10 @@ Hyprland:
 and reads the captured bar pixels, the runtime properties and the words for
 six states: the empty host desktop, a dev viewer, a dirty viewer, a window
 with no mapping, a plain host terminal and a stale focus source. The
-terminal has a Host snapshot from the resolver, so the fixture checks that
-the bar keeps live focus unresolved until access changes can be observed.
+terminal is a readable foot that reaches no Machine: the real resolver
+answers Host and the bar reads "Focus: Host" in grey, as the empty desktop
+does (operator rule of 2026-11-25, bounded to 1 s evidence by the decision
+of 2026-12-07).
 Every fixture window carries a title that names another Machine, so a
 mapping that read titles would be caught. It also proves the resolver's
 answer does not depend on the title and that the shell's mapping reads
@@ -243,8 +245,7 @@ SCENARIO = r"""
                 if (!event.focusOnly && event.inventoryMode === "stale")
                     sharedState.machinesObservedAt = Date.now() - 600000;
                 check(unresolved !== null
-                      && unresolved.visible === (event.name.endsWith("unmapped")
-                                                  || event.name.endsWith("terminal"))
+                      && unresolved.visible === event.name.endsWith("unmapped")
                       && unresolved.text === "unresolved",
                       "Unknown has no distinct unresolved warning, or shows it for another state");
                 if (sharedState.focusedMachine.kind === "machine")
@@ -428,10 +429,10 @@ def load_fixture() -> dict:
     require(host["sway"] == {} and host["hyprland"] == {},
             "the host state must be the empty desktop")
     terminal = fixture["states"][4]
-    require(terminal["expect"] == "unknown" and terminal["words"] == "Focus: unrecognised"
+    require(terminal["expect"] == "host" and terminal["words"] == "Focus: Host"
             and terminal["hyprland"].get("xwayland") is False
             and terminal["sway"].get("shell") == "xdg_shell",
-            "the terminal state must be an unresolved Wayland host snapshot")
+            "the terminal state must be a Wayland host window that reads Host")
     require(len({machine["name"] for machine in fixture["machines"]}) == len(fixture["machines"]),
             "duplicated fixture Machine")
     require([case["state"] for case in fixture["inventory_states"]] == ["crashed", "unknown"],

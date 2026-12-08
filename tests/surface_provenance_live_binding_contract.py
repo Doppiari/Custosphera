@@ -469,7 +469,7 @@ def check_shell() -> None:
     require(
         len(refresh) == 1
         and "interval: Math.max(state.provenanceRefreshMs, "
-            "state.provenanceRefreshDetectedMs)" in refresh[0]
+            "state.provenanceRefreshHostMs)" in refresh[0]
         and "repeat: true" in refresh[0]
         and "running: state.provenanceRefreshMs > 0 && !state.provenancePending"
             in refresh[0]
@@ -477,11 +477,30 @@ def check_shell() -> None:
         "ShellState no longer re-asks about the focused surface on a bounded period",
     )
     periods = dict(re.findall(
-        r"readonly property int (provenanceRefresh(?:Detected|Unverified)Ms): (\d+)", state))
+        r"readonly property int (provenanceRefresh(?:Detected|Unverified|Host)Ms"
+        r"|hostEvidenceMaxAgeMs): (\d+)", state))
     require(
         periods == {"provenanceRefreshDetectedMs": "2000",
-                    "provenanceRefreshUnverifiedMs": "3000"},
+                    "provenanceRefreshUnverifiedMs": "3000",
+                    "provenanceRefreshHostMs": "500",
+                    "hostEvidenceMaxAgeMs": "1000"},
         f"the shell's refresh periods changed: {periods}",
+    )
+
+    # A Host window answer is shown only while the evidence clock of its
+    # request runs: one clock per request, started as it is sent, ending
+    # inside the resolver's one-second bound.
+    clocks = [block for block in timers if "id: provenanceEvidenceClock" in block]
+    require(
+        len(clocks) == 2
+        and all("interval: state.hostEvidenceMaxAgeMs - 50" in block
+                and "repeat: false" in block
+                and "onTriggered: state.provenanceEvidenceExpired(request)" in block
+                for block in clocks)
+        and state.count("state.startEvidenceClock(state.provenanceRequest);") == 2
+        and "state.provenanceHostRequest = parsed.request;" in state
+        and "parsed.request <= state.provenanceEvidenceSpent" in state,
+        "ShellState shows a Host window answer without its evidence clock",
     )
 
     require(

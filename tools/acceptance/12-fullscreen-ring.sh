@@ -16,16 +16,19 @@ if check "health is ok before the ring checks" health_ok 60; then
     ask "ring around the fullscreen guest" "Is there a 4 px ring in dev's colour around the screen?"
     screenshot "fullscreen guest with ring"
     ask "clicks reach the guest at the edges" "Do clicks at the screen edges reach the guest?"
-    # The warning remains until access changes can be observed (ADR 0039).
+    # A plain terminal the host reads through, reaching no Machine, is Host:
+    # no ring (operator rule of 2026-11-25, on evidence at most 1 s old).
     report "Now open a plain terminal (foot, not a managed ssh window) and make it fullscreen."
-    ask "warning ring around the idle fullscreen terminal" "Is there an amber warning ring around the idle fullscreen terminal?"
-    screenshot "idle fullscreen terminal with warning ring"
+    ask "no ring around the idle fullscreen host terminal" "Is there no ring at all around the idle fullscreen terminal?"
+    screenshot "idle fullscreen host terminal without a ring"
     # An ssh waiting on a ProxyCommand that never connects has no proven
-    # destination: the warning ring must persist. Nothing leaves the host.
-    report "In that terminal run: ssh -o ProxyCommand='sleep 120' unproven-host   (it waits and never connects). Check the ring as it starts and after 3 s."
+    # destination: the warning ring must come within a second and persist.
+    # Nothing leaves the host.
+    report "In that terminal run: ssh -o ProxyCommand='sleep 120' unproven-host   (it waits and never connects). Check the ring within a second of starting it and again after 3 s."
     ask "warning ring around the fullscreen terminal" "Is there a 4 px ring in the warning colour (amber), not dev's colour, around the fullscreen terminal?"
     screenshot "fullscreen terminal with warning ring"
     report "Press Ctrl+C in the terminal."
+    ask "no ring once the unproven ssh ends" "Within about a second of Ctrl+C, is the ring gone again?"
     # ADR 0039 asks for the ring over a fullscreen SPICE console as well: the
     # host names that window from virt-viewer's registered surface, not from
     # Looking Glass.

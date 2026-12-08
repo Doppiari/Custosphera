@@ -148,12 +148,22 @@ this window's terminal. An unreadable or gone process, a window without a
 PID, and an XWayland surface with a client-declared PID read
 `Focus: unrecognised`.
 
-A process-backed Host result describes the scan. Live focus remains
-Unknown because a terminal can start SSH before the next refresh without
-a compositor event. The bar is unrecognised, the fullscreen warning ring
-stays visible and focus-trust restores the operator's colours. A later
-verified SSH answer selects its Machine network. Live Host for a window
-awaits a freshness decision in ADR 0039.
+A Host window reads `Focus: Host` in grey, with no ring when fullscreen,
+on evidence at most one second old (operator decision of 2026-12-07,
+ADR 0039 amendment of 2026-12-08). The resolver's whole proof, its final
+revalidation included, must finish within one second of the request, and
+the shell shows the answer only until one second after it asked. A Host
+window is re-asked every 500 ms, so an SSH started in it takes its
+network, or reads `Focus: unrecognised` with the warning ring, within one
+second. A Host window never moves wallpaper or keyboard RGB: focus-trust
+gives the keyboard the operator's colours, as for an unverified window.
+
+Every window has an explained result: Host, a network, or
+`Focus: unrecognised` with its reason in plain words (the bar's accessible
+description and Diagnostics). The browser case observed on 2026-12-06,
+an unconnected UDP socket, reads "A datagram socket can send to any
+address, so its destinations cannot be proven" and stays Unknown until
+its destinations can be proven.
 
 The canonical visual identities remain:
 
@@ -162,9 +172,10 @@ The canonical visual identities remain:
 - `services`: cyan;
 - `dirty`: orange;
 - `lab`: violet;
-- the empty host desktop: neutral HOST identity with no ring;
-- unverified window or process-backed Host snapshot: neutral outline in
-  the bar and warning ring when fullscreen;
+- the empty host desktop and a Host window: neutral grey HOST identity
+  with no ring;
+- unverified window, or a Host window whose evidence is older than one
+  second: neutral outline in the bar and warning ring when fullscreen;
 - unclassified machines: neutral outline and transparent fill; `external` for
   a domain outside a readable registry, `unclassified` for a registry Machine
   without a resolved identity, `membership unknown` when the registry is
@@ -244,8 +255,9 @@ checked by `tests/machine_sphere_contract.py`).
 Trust-mode keyboard RGB follows the host-resolved provenance of the currently
 focused surface. Focusing a managed guest surface selects that surface's trust
 identity. The empty host desktop selects the neutral host indication.
-An unregistered, unresolved window or a process-backed Host snapshot
-returns the keyboard to the operator's saved colours. A surface
+An unregistered, unresolved window or a Host window returns the keyboard
+to the operator's saved colours: a keyboard write cannot follow a claim
+that lasts one second. A surface
 whose answer is still pending, or a registered process that fails
 verification, holds the current colours.
 

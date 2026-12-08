@@ -117,8 +117,10 @@ entered the pipeline.
     transports to foreground sessions and protected domain/socket evidence;
     the 2026-12-01 one refuses the client-declared PID of an X11 surface and
     states that an empty detection is not evidence of HOST; the 2026-12-06
-    one records the accepted operator rule for Host windows. Its process
-    and channel proof and the decision about live freshness are Proposed.
+    one records the accepted operator rule for Host windows and proposes
+    its process and channel proof; the 2026-12-08 one accepts that proof
+    for live Host on evidence at most one second old (operator decision
+    of 2026-12-07).
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an

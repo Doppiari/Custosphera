@@ -253,12 +253,13 @@ readouts fit.
   [Focused-surface provenance](#focused-surface-provenance) and
   [Bar core](#bar-core)). A verified viewer shows its Machine sphere and
   **Focus: dev-01 · Dev**, for example. The grey host sphere and
-  **Focus: Host** appear for the empty desktop. A process-backed Host
-  snapshot, an unverified window or an unresolved managed surface reads
-  **Focus: unrecognised** with a hollow core and sphere and a second line
-  reading `unresolved`. Pending re-validation and stale-source answers read
-  **Focus: unrecognised** without that marker. The accessible description
-  gives the reason. Activating the segment opens Diagnostics with the
+  **Focus: Host** appear for the empty desktop and for a Host window whose
+  evidence is at most one second old. An unverified window, a Host window
+  whose evidence has aged past one second or an unresolved managed surface
+  reads **Focus: unrecognised** with a hollow core and sphere and a second
+  line reading `unresolved`. Pending re-validation and stale-source answers
+  read **Focus: unrecognised** without that marker. The accessible
+  description gives the reason in plain words, always. Activating the segment opens Diagnostics with the
   resolver's own answer. Context and focus never merge: Looking Glass can
   appear in the context field while the focus segment names the Machine
   whose viewer it is.
@@ -1060,8 +1061,9 @@ window is fullscreen, the shell draws a ring around that window's output on
 the overlay layer, above every window
 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)): in the
 provenance colour of a verified guest viewer, or in the warning colour for
-a surface still resolving, unresolved or unavailable. This includes a
-window with a diagnostic Host snapshot (ADR 0039). The ring
+a surface still resolving, unresolved or unavailable. A Host window gets
+no ring while its evidence is at most one second old, and the warning ring
+once it is older (ADR 0039, amendment of 2026-12-08). The ring
 takes no input and reserves no space; a guest cannot draw over it or turn it
 off.
 
@@ -1114,12 +1116,16 @@ window title never leaves the adapter.
   vocabulary invalidates the answer.
 - The empty snapshot has no PID, app ID or window ID and reads
   `Focus: Host` (reason `no-focused-client`). A Wayland PID whose
-  processes pass the Host scan has a diagnostic snapshot only
-  (`host-process-no-vm-access`). The live bar says `Focus: unrecognised`
-  with `unresolved`, and focus-trust restores the operator's colours.
-  The shell checks that the snapshot belongs to that Wayland PID.
+  processes pass the Host scan reads `Focus: Host`
+  (`host-process-no-vm-access`) on evidence at most one second old; see
+  [Host windows and bounded freshness](#host-windows-and-bounded-freshness).
+  The shell checks that the answer belongs to that Wayland PID.
   On Sway a focused empty workspace reported by node ID still reads
   `Focus: unrecognised`.
+- Every unresolved answer carries its reason in plain words: the
+  resolver's refusal (`transport_refusal`) selects a sentence from
+  `ShellState.provenanceRefusals`, and an unlisted refusal invalidates the
+  answer.
 - The resolver re-reads the per-user registry for every request. An
   untrusted registry, a resolver error, an unanswered request (3 seconds)
   or a stopped resolver is *unavailable*; none of them becomes HOST. The
@@ -1177,11 +1183,12 @@ boundary for this behavior.
 
 ### Unregistered windows are unverified — pending reacceptance
 
-A window with neither a verified registration nor an attributable
-transport has no live focus identity. This includes a diagnostic Host
-snapshot (see [Host window snapshots and live focus](#host-window-snapshots-and-live-focus)).
-The bar reads `Focus: unrecognised` with `unresolved`. The warning ring
-appears when fullscreen and focus-trust restores the operator's colours.
+A window with neither a verified registration, an attributable transport
+nor a fresh Host proof (see
+[Host windows and bounded freshness](#host-windows-and-bounded-freshness))
+has no live focus identity. The bar reads `Focus: unrecognised` with
+`unresolved` and the reason. The warning ring appears when fullscreen and
+focus-trust restores the operator's colours.
 The surface provenance, live binding, Quickshell runtime, bar,
 presentation coordinator and focus accent contracts exercise these
 states. Nitro and Predator acceptance remains pending.
@@ -1232,17 +1239,19 @@ for an X11 surface and answers as an unverified window, with
 `transport_refusal: x11-pid-unverifiable`.
 
 A session can start or end while its window keeps focus. The shell and
-accent service refresh a detected guest or a Host snapshot after 2 s
-and an unverified window after 3 s. Live focus stays Unknown on a Host
-snapshot throughout the interval. Registered surfaces and the empty
-desktop use focus events.
+accent service refresh a detected guest after 2 s, a Host window after
+500 ms and an unverified window after 3 s. Registered surfaces and the
+empty desktop use focus events.
 
 `tests/fixtures/surface_exit_latency.py` starts a fresh SSH session in
-an already focused fullscreen terminal after an earlier session exits.
-It checks the bar, warning ring, accent and baseline colours before the
-next refresh and while holding its answer back for 500 ms.
+an already focused fullscreen terminal that reads Host after an earlier
+session exits. It holds the next answer back for 1.2 s and requires the
+bar to leave Host and the warning ring to return within one second of the
+request that proved Host, before the answer paints dev; the accent paints
+dev within one second of SSH starting, with the operator's keyboard
+colours kept meanwhile.
 
-### Host window snapshots and live focus
+### Host windows and bounded freshness
 
 Operator rule of 2026-11-25 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
 amendment of 2026-12-06): a host window that reaches no VM reads Host, in
@@ -1265,8 +1274,10 @@ and its descendants are checked like the window's own processes.
 A browser holding an unconnected UDP socket reads Unknown, as the proof
 requires: such a socket can send to a Machine without naming it. On the
 development host on 2026-12-06 the running Firefox held one (`0.0.0.0`,
-state 07) in its main process and read `network-peer-unproven`; a plain
-Foot with no relay read Host.
+state 07) in its main process; a plain Foot with no relay read Host. Its
+refusal is `datagram-destination-unproven`, and the bar's reason says "A
+datagram socket can send to any address, so its destinations cannot be
+proven". It stays refused until its destinations can be proven.
 
 The Machines panel's status queries use reviewed system-libvirt commands
 and the fixed, noninteractive Looking Glass health probe. The
@@ -1276,8 +1287,34 @@ runner clears that phase before forwarding input. Verify Existing relays
 guest work and remains Unknown. The resolver fixtures cover a plain
 terminal and an accounted browser. The observed Firefox datagram refusal
 still needs hardware acceptance separately from the accounted fixture.
-The bar, fullscreen warning ring and accent keep process-backed
-snapshots Unknown pending the freshness decision in ADR 0039.
+
+Operator decision of 2026-12-07 (ADR 0039, amendment of 2026-12-08): live
+Host rests on evidence at most one second old.
+
+- The resolver's bound is `HOST_EVIDENCE_MAX_AGE = 1.0`. The whole proof,
+  its final revalidation of processes, descriptors and socket peers and
+  states included, must finish within it, counted from the request's
+  arrival; otherwise the answer is Unknown, `host-evidence-stale`.
+- The shell starts an evidence clock for every request it sends and
+  re-asks a Host window every 500 ms. The Host answer is shown only while
+  its own request's clock runs; when it runs out first the window reads
+  `Focus: unrecognised` (`host-evidence-expired`) with the warning ring in
+  fullscreen, until a fresh answer arrives. An answer that arrives after
+  its clock ran out is never shown as Host.
+- An SSH started in a Host window therefore takes its network, or reads
+  Unknown, within one second. The offscreen fixture holds the answer
+  after SSH starts for 1.2 s and requires the bar to leave Host about one
+  second after the request that proved it.
+- The focus accent re-asks a Host window every 0.5 s and paints gained
+  VM access at the next resolution. It paints no accent for Host itself,
+  and a Host window never moves wallpaper or keyboard RGB.
+- The live Machines panel needed three more facts (ADR 0039, amendment of
+  2026-12-08): the adapter's Hyprland event readers drop their spent
+  heredoc stdin, the operator's non-dumpable systemd user manager and its
+  `(sd-pam)` helper are bound to their `user@` init scope instead of
+  refusing every internal pipe, and a proof spoiled by a process starting
+  or ending during the scan is repeated (three times at most) while the
+  window process is unchanged.
 
 ## Launcher
 

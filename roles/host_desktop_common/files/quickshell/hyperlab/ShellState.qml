@@ -662,7 +662,7 @@ Scope {
     readonly property var provenanceReasons: ({
         "no-focused-client": "No focused window",
         "host-process-no-vm-access":
-            "Host process snapshot",
+            "Host window: its processes were read and reach no Machine",
         "unregistered-window": "Window without a host registration",
         "window-without-pid": "Window without a process identity",
         "managed-surface-resolved": "Registered managed surface",
@@ -690,6 +690,65 @@ Scope {
             "VM specification does not permit Looking Glass"
     })
 
+    // Why the resolver could not place a window, in plain words: every
+    // refusal it can give (transport_refusal) is listed, so no window reads
+    // unresolved without its reason. An unlisted refusal fails validation.
+    readonly property var provenanceRefusals: ({
+        "arguments-unproven":
+            "A transport's command line does not prove where it connects",
+        "arguments-unreadable": "A process's command line cannot be read",
+        "console-attachment-unproven":
+            "A serial console's Machine cannot be proven from the host",
+        "datagram-destination-unproven":
+            "A datagram socket can send to any address, so its destinations cannot be proven",
+        "descendant-not-inspectable":
+            "A process of this window cannot be read by the host",
+        "descriptors-unreadable": "A process's open files cannot be read",
+        "destination-ambiguous": "A connection could belong to more than one Machine",
+        "destination-unmatched": "A connection matches no reviewed Machine",
+        "detection-failed": "The host could not finish reading this window",
+        "display-connection-unproven": "A display connection's Machine cannot be proven",
+        "domain-record-unsafe": "A Machine's runtime record is not safe to read",
+        "host-evidence-stale":
+            "Reading this window took longer than 1 s, so the result is too old to show Host",
+        "inventory-unsafe": "The Machine address inventory is not safe to read",
+        "looking-glass-contract-unavailable": "The Looking Glass policy cannot be read",
+        "looking-glass-device-held": "A process holds the Looking Glass device",
+        "looking-glass-device-not-held": "A viewer does not hold the Looking Glass device",
+        "looking-glass-holder-unproven":
+            "The Looking Glass device is not held by exactly one Machine",
+        "looking-glass-spec-policy-mismatch":
+            "The Machine's specification does not permit Looking Glass",
+        "loopback-peer-unproven": "A local network connection's other end cannot be proven",
+        "machine-display-connected": "A process is connected to a Machine's display",
+        "machine-network-peer": "A process is connected into a Machine network",
+        "machine-table-unavailable": "The Machine specifications cannot be read",
+        "multiplexer-client": "A terminal multiplexer shows sessions the host cannot follow",
+        "neighbour-table-unreadable": "The host's neighbour table cannot be read",
+        "network-peer-unproven": "A network connection's destination cannot be proven",
+        "network-table-unavailable": "The reviewed network policy cannot be read",
+        "peer-not-current": "A connection's Machine address is no longer current",
+        "peer-outside-network": "A connection's address is outside its Machine's network",
+        "pipe-peer-unproven": "A pipe connects this window to a process outside it",
+        "process-table-unreadable": "The host process table cannot be read",
+        "process-tree-changed": "The window's processes changed while they were read",
+        "relayed-session": "A relay shows a session the host cannot follow",
+        "runtime-directory-unsafe": "The runtime directory is not safe to read",
+        "session-outside-window": "A process of the window's session runs outside the window",
+        "shared-process": "One process draws several surfaces",
+        "socket-state-changed": "A connection changed while it was read",
+        "socket-unaccounted": "A socket of an unknown kind is open",
+        "sockets-unreadable": "The host's socket tables cannot be read",
+        "ssh-peer-unproven": "An SSH connection's destination cannot be proven",
+        "surface-binding-unproven": "A window opened from this one cannot be told apart",
+        "unaccounted-transport": "A transport without a proven destination is running",
+        "unattributable-session": "A session cannot be tied to this window",
+        "unix-peer-unproven": "A local socket's other end cannot be proven",
+        "unsupported-network-profile": "A Machine has no reviewed network profile",
+        "window-process-gone": "The window's process ended or is hidden",
+        "x11-pid-unverifiable": "An X11 window names its own process, which proves nothing"
+    })
+
     // The request the shell is waiting on, and the line handed to the
     // resolver process for it.
     property int provenanceRequest: 0
@@ -705,10 +764,23 @@ Scope {
     property string provenanceAnswerReason: ""
 
     // Sessions can start or end without a focus event. Recheck detected
-    // guests and process-backed Host snapshots after 2 s and other
-    // unregistered windows after 3 s.
+    // guests after 2 s and other unregistered windows after 3 s. A Host
+    // window is rechecked after 500 ms: operator decision of 2026-12-07,
+    // it reads Host on process evidence no older than hostEvidenceMaxAgeMs
+    // (the resolver's HOST_EVIDENCE_MAX_AGE). Each request starts an
+    // evidence clock when it is sent; its Host answer is shown only until
+    // that clock runs out, then the window reads Unknown with that reason
+    // until a fresh answer arrives. So an SSH started in a Host window
+    // shows its network, or Unknown, within one second.
     readonly property int provenanceRefreshDetectedMs: 2000
     readonly property int provenanceRefreshUnverifiedMs: 3000
+    readonly property int provenanceRefreshHostMs: 500
+    readonly property int hostEvidenceMaxAgeMs: 1000
+
+    // The request whose Host window answer is shown (0: none), and the
+    // newest request whose evidence clock has run out.
+    property int provenanceHostRequest: 0
+    property int provenanceEvidenceSpent: 0
 
     readonly property int provenanceRefreshMs: {
         if (state.focusSourceState !== "ok" || state.focusPayload.pid === null
@@ -716,9 +788,11 @@ Scope {
             || state.provenanceSurfaceKey !== state.provenanceSurfaceKeyFor(state.focusPayload))
             return 0;
 
-        if (state.provenanceAnswerClass === "detected-guest"
-            || (state.provenanceAnswerClass === "host-native"
-                && state.provenanceAnswerReason === "host-process-no-vm-access"))
+        if (state.provenanceAnswerClass === "host-native"
+            && state.provenanceAnswerReason === "host-process-no-vm-access")
+            return state.provenanceRefreshHostMs;
+
+        if (state.provenanceAnswerClass === "detected-guest")
             return state.provenanceRefreshDetectedMs;
 
         if ((state.provenanceAnswerClass === "unverified-window"
@@ -866,7 +940,7 @@ Scope {
         };
     }
 
-    function provenanceResult(status, identity, source, domain, code, reason) {
+    function provenanceResult(status, identity, source, domain, code, reason, refusal) {
         const labels = {
             "loading": "Waiting",
             "resolving": "Resolving",
@@ -883,7 +957,8 @@ Scope {
             "source": source,
             "domain": domain,
             "reasonCode": code,
-            "reason": reason
+            "reason": reason,
+            "refusal": refusal === undefined ? "" : refusal
         };
     }
 
@@ -908,10 +983,37 @@ Scope {
         };
     }
 
+    // Each request starts an evidence clock as it is sent. The clock of the
+    // Host answer on screen keeps running while the next request is out, so
+    // the two clocks alternate.
+    function startEvidenceClock(request) {
+        const clock = provenanceEvidenceClockA.running
+            && provenanceEvidenceClockA.request === state.provenanceHostRequest
+            ? provenanceEvidenceClockB : provenanceEvidenceClockA;
+        clock.request = request;
+        clock.restart();
+    }
+
+    // A request's clock ran out. A Host answer it produced is now too old.
+    function provenanceEvidenceExpired(request) {
+        state.provenanceEvidenceSpent = Math.max(state.provenanceEvidenceSpent, request);
+
+        if (request <= 0 || request !== state.provenanceHostRequest)
+            return;
+
+        state.provenanceHostRequest = 0;
+        state.provenanceObservation = state.provenanceResult(
+            "unresolved", "", "", "", "host-evidence-expired",
+            "The Host reading is older than 1 s and no fresh one has arrived"
+        );
+    }
+
     function requestProvenance() {
         const surface = state.focusPayload;
         const key = state.provenanceSurfaceKeyFor(surface);
         state.provenanceRequest += 1;
+        state.provenanceHostRequest = 0;
+        state.startEvidenceClock(state.provenanceRequest);
 
         // Even an identical PID/window tuple may have been reused. Only a
         // fresh resolver check may restore the identity for this snapshot.
@@ -940,6 +1042,7 @@ Scope {
             return false;
 
         state.provenanceRequest += 1;
+        state.startEvidenceClock(state.provenanceRequest);
         state.provenancePending = true;
         state.provenanceRequestLine = JSON.stringify({
             "request": state.provenanceRequest,
@@ -952,6 +1055,7 @@ Scope {
     // The resolver process ended. Whatever it was answering is unknown.
     function provenanceStopped() {
         state.provenanceRequest += 1;
+        state.provenanceHostRequest = 0;
         state.provenancePending = false;
         state.provenanceSurfaceKey = "";
         state.provenanceAnswerClass = "";
@@ -969,6 +1073,7 @@ Scope {
             return false;
 
         state.provenanceRequest += 1;
+        state.provenanceHostRequest = 0;
         state.provenancePending = false;
         state.provenanceSurfaceKey = "";
         state.provenanceAnswerClass = "";
@@ -1010,6 +1115,12 @@ Scope {
 
         if (!value.resolved) {
             const unverified = unverifiedCodes.indexOf(code) >= 0;
+            const refusal = value.transport_refusal;
+
+            if (refusal !== undefined
+                && (typeof refusal !== "string"
+                    || !Object.prototype.hasOwnProperty.call(state.provenanceRefusals, refusal)))
+                return invalid;
 
             if (value.surface_class !== (unverified ? "unverified-window" : "managed-unresolved")
                 || value.trust !== null
@@ -1024,12 +1135,16 @@ Scope {
                 return invalid;
 
             return state.provenanceResult(
-                "unresolved", "", "", "", code, reason
+                "unresolved", "", "", "", code,
+                refusal === undefined ? reason : state.provenanceRefusals[refusal],
+                refusal === undefined ? "" : refusal
             );
         }
 
-        // A process snapshot can expire without a compositor event.
-        // Keep live focus unresolved until access transitions can be observed.
+        // The empty desktop, or a Wayland window whose processes the
+        // resolver read and found reaching no Machine. The window's answer
+        // is Host only while its evidence clock runs (see above); it never
+        // moves wallpaper or RGB.
         if (value.surface_class === "host-native") {
             const desktop = code === "no-focused-client"
                 && value.pid === null
@@ -1046,12 +1161,6 @@ Scope {
                 || value.wallpaper_allowed !== desktop || value.rgb_allowed !== desktop
                 || !(desktop || window))
                 return invalid;
-
-            if (window)
-                return state.provenanceResult(
-                    "unresolved", "", "", "", "host-snapshot-only",
-                    "Window access can change between checks"
-                );
 
             return state.provenanceResult(
                 "resolved", "host", "host-native", "", code, reason
@@ -1109,6 +1218,7 @@ Scope {
 
         if (parsed === null || !Number.isInteger(parsed.request)) {
             state.provenancePending = false;
+            state.provenanceHostRequest = 0;
             state.provenanceAnswerClass = "";
             state.provenanceAnswerReason = "";
             state.provenanceObservation = state.provenanceUnavailable(
@@ -1121,6 +1231,7 @@ Scope {
             return;
 
         state.provenancePending = false;
+        state.provenanceHostRequest = 0;
 
         // Only a valid answer can keep the surface re-asked.
         state.provenanceAnswerClass = "";
@@ -1154,6 +1265,17 @@ Scope {
 
         const accepted = state.provenanceObservation.state === "resolved"
             || state.provenanceObservation.state === "unresolved";
+
+        if (state.provenanceObservation.state === "resolved"
+            && state.provenanceObservation.reasonCode === "host-process-no-vm-access") {
+            if (parsed.request <= state.provenanceEvidenceSpent)
+                state.provenanceObservation = state.provenanceResult(
+                    "unresolved", "", "", "", "host-evidence-expired",
+                    "The Host reading arrived more than 1 s after it was asked for"
+                );
+            else
+                state.provenanceHostRequest = parsed.request;
+        }
 
         state.provenanceAnswerClass = accepted
             ? String(parsed.provenance.surface_class) : "";
@@ -3520,11 +3642,32 @@ Scope {
     // after every answer, so requests are never closer than its period.
     Timer {
         id: provenanceRefresh
-        interval: Math.max(state.provenanceRefreshMs, state.provenanceRefreshDetectedMs)
+        interval: Math.max(state.provenanceRefreshMs, state.provenanceRefreshHostMs)
         repeat: true
         running: state.provenanceRefreshMs > 0 && !state.provenancePending
 
         onTriggered: state.refreshProvenance()
+    }
+
+    // The evidence clocks of startEvidenceClock(): each runs once for one
+    // request, from the moment it is sent. A timer may fire a little late,
+    // so each runs out 50 ms early: Host never outlives its evidence bound.
+    Timer {
+        id: provenanceEvidenceClockA
+        property int request: 0
+        interval: state.hostEvidenceMaxAgeMs - 50
+        repeat: false
+
+        onTriggered: state.provenanceEvidenceExpired(request)
+    }
+
+    Timer {
+        id: provenanceEvidenceClockB
+        property int request: 0
+        interval: state.hostEvidenceMaxAgeMs - 50
+        repeat: false
+
+        onTriggered: state.provenanceEvidenceExpired(request)
     }
 
     Timer {

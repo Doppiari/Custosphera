@@ -32,7 +32,10 @@ reaches:
 It is the host's own window (Host) only when the host proves the opposite:
 it read a stable process tree and accounted for its transports, display
 devices and socket peers. Unproven local relays and datagram destinations
-leave the window unverified.
+leave the window unverified. That proof is a snapshot: it holds only while
+it is fresh. Every piece of it is read again just before the answer is
+published, and the whole proof must complete within HOST_EVIDENCE_MAX_AGE
+of the request, or the window stays unverified (host-evidence-stale).
 
 Anything not proven either way (an unmatched or ambiguous destination, a
 proxy, a multiplexer, a process the host cannot inspect, two sessions in
@@ -62,6 +65,12 @@ import yaml
 
 
 SCHEMA_VERSION = 1
+
+# Operator decision of 2026-12-07: a window may read Host on evidence no
+# older than one second. The resolver refuses a proof that took longer, and
+# the shell and the accent stop presenting Host one second after the
+# request that produced it, unless a fresh answer has replaced it.
+HOST_EVIDENCE_MAX_AGE = 1.0
 GENERATED_SPECS = ".generated"
 MANAGED_MACHINE_TAG = "managed-machine"
 
@@ -180,6 +189,11 @@ TCP_ESTABLISHED = "01"
 
 # /proc/net/arp flag of a complete neighbour entry.
 ARP_COMPLETE = 0x2
+
+def evidence_clock() -> float:
+    """The monotonic clock that ages host-window evidence."""
+    return time.monotonic()
+
 
 class ProvenanceError(ValueError):
     pass
@@ -721,7 +735,12 @@ def host_window(
     *,
     surface: dict[str, Any],
 ) -> dict[str, Any]:
-    """A diagnostic snapshot of a Wayland window that reached no Machine."""
+    """A Wayland window that reached no Machine, on fresh evidence.
+
+    The answer is Host for HOST_EVIDENCE_MAX_AGE after the request only:
+    the consumer re-asks well inside that and presents Unknown once it
+    passes without a fresh answer. It never moves wallpaper or RGB.
+    """
     require(
         isinstance(surface["pid"], int)
         and surface["xwayland"] is False,
@@ -791,6 +810,16 @@ def read_process(
 
     parent, group, session, tty, foreground = map(int, fields[1:6])
     return ProcessState(parent, group, session, tty, foreground, fields[19])
+
+
+def process_ended(proc_root: Path, pid: int) -> bool:
+    """The process is gone, or a zombie whose exit its parent has not reaped."""
+    try:
+        text = (proc_root / str(pid) / "stat").read_text(encoding="utf-8")
+    except OSError:
+        return True
+    fields = text[text.rfind(")") + 2:].split()
+    return not fields or fields[0] in ("Z", "X")
 
 
 def process_table(
@@ -1923,6 +1952,39 @@ def held_sockets(fds: list[tuple[str, str]]) -> set[int]:
     return sockets
 
 
+PIPE_SCAN_ATTEMPTS = 3
+USER_MANAGER = ["/usr/lib/systemd/systemd", "--user"]
+
+
+def user_manager(proc_root: Path, table: dict[int, ProcessState], pid: int) -> bool:
+    """The operator's systemd user manager, or its (sd-pam) helper.
+
+    Both are not dumpable, so the operator cannot read their descriptors.
+    They hold no pipe a window creates: a service receives its standard
+    streams from the manager when it starts, and a pipe it opens later
+    stays its own unless it sends it over a socket. Both are bound to
+    the init scope of the operator's user@ unit, the manager to init as its
+    parent and the helper to that manager. The scan does not defend against
+    code running as the operator (ADR 0039).
+    """
+    uid = os.getuid()
+    row = table.get(pid)
+    try:
+        cgroup = (proc_root / str(pid) / "cgroup").read_text(encoding="utf-8")
+        argv = process_argv(proc_root, pid)
+        uids = process_uids(proc_root, pid)
+    except (OSError, UnicodeDecodeError, ProvenanceError):
+        return False
+    if (row is None or set(uids) != {str(uid)}
+            or cgroup != f"0::/user.slice/user-{uid}.slice/user@{uid}.service/init.scope\n"):
+        return False
+    if argv == USER_MANAGER:
+        return row.parent == 1
+    return argv == ["(sd-pam)"] and row.parent != pid and argv != USER_MANAGER and (
+        row.parent in table and table[row.parent].parent == 1
+        and user_manager(proc_root, table, row.parent))
+
+
 def verify_pipes(
     proc_root: Path,
     table: dict[int, ProcessState],
@@ -1930,6 +1992,24 @@ def verify_pipes(
     relevant: set[int],
 ) -> None:
     """Prove both ends of each anonymous pipe stay inside the inspected scope."""
+
+    def unsettled() -> str:
+        # Descriptors are read one process at a time: a pipe created, a child
+        # forked after the table was read or a process ending between two
+        # reads looks one-sided. If any holder's descriptors differ now, or
+        # a holder has a child the table did not have, the scan is spoiled,
+        # not proof of an outside end; resolve() may scan again. Otherwise
+        # the pipe refuses.
+        try:
+            if any(descriptors(proc_root, current) != fds[current] for current in relevant):
+                return "process-tree-changed"
+            if any(state.parent in relevant and table.get(child) != state
+                   for child, state in process_table(proc_root).items()):
+                return "process-tree-changed"
+        except TransportRefused:
+            return "process-tree-changed"
+        return "pipe-peer-unproven"
+
     modes: dict[str, set[int]] = {}
     for pid in relevant:
         for target, number in fds[pid]:
@@ -1944,7 +2024,7 @@ def verify_pipes(
                         raise ValueError("descriptor cannot read or write")
                     mode = flags & os.O_ACCMODE
                 except (OSError, ValueError) as exc:
-                    raise TransportRefused("pipe-peer-unproven") from exc
+                    raise TransportRefused(unsettled()) from exc
                 modes.setdefault(target, set()).add(mode)
             elif target.startswith("/") and not re.fullmatch(r"/dev/pts/[0-9]+", target):
                 # Named FIFOs can acquire new writers independently of this tree.
@@ -1957,17 +2037,33 @@ def verify_pipes(
     if not modes:
         return
     if any(ends != {os.O_RDONLY, os.O_WRONLY} for ends in modes.values()):
-        raise TransportRefused("pipe-peer-unproven")
+        raise TransportRefused(unsettled())
 
-    for other in table.keys() - relevant:
-        try:
-            entries = fds[other] if other in fds else descriptors(proc_root, other, stable=True)
-        except TransportRefused:
-            if read_process(proc_root, other) != table[other] or str(os.getuid()) in process_uids(proc_root, other):
-                raise TransportRefused("pipe-peer-unproven") from None
-            continue
-        if any(target in modes for target, _ in entries):
-            raise TransportRefused("pipe-peer-unproven")
+    # Every other process is read for the same pipes. One that ends during
+    # the scan holds nothing any more, but it may have started a process the
+    # table predates: scan a fresh table again, a bounded number of times.
+    for attempt in range(PIPE_SCAN_ATTEMPTS):
+        if attempt:
+            table = process_table(proc_root)
+        vanished = False
+        for other in table.keys() - relevant:
+            try:
+                entries = fds[other] if other in fds else descriptors(proc_root, other, stable=True)
+            except TransportRefused:
+                current = read_process(proc_root, other)
+                if current is None:
+                    vanished = True
+                    continue
+                if current != table[other] or (
+                        str(os.getuid()) in process_uids(proc_root, other)
+                        and not user_manager(proc_root, table, other)):
+                    raise TransportRefused("pipe-peer-unproven") from None
+                continue
+            if any(target in modes for target, _ in entries):
+                raise TransportRefused("pipe-peer-unproven")
+        if not vanished:
+            return
+    raise TransportRefused("pipe-peer-unproven")
 
 
 def peer_processes(
@@ -2240,8 +2336,13 @@ def prove_no_reach(
     kinds: dict[int, str | None],
     sessions: list[int],
     window_id: str,
+    not_after: float,
 ) -> None:
-    """Refuse unless every relevant process and channel is accounted for."""
+    """Refuse unless every relevant process and channel is accounted for.
+
+    The proof must be complete, final validation included, by `not_after`
+    on evidence_clock(); a slower one is stale and refuses.
+    """
     proc_root = context.proc_root
     networks = [subnet for subnet, _ in context.networks().values()]
     device, root = context.looking_glass()
@@ -2341,6 +2442,8 @@ def prove_no_reach(
                 elif inode not in kernel:
                     raise TransportRefused("socket-unaccounted")
 
+    if evidence_clock() > not_after:
+        raise TransportRefused("host-evidence-stale")
     if candidates:
         current_bindings = mapped_surfaces(context)
         if any(current_bindings.get(candidate) != bindings.get(candidate) for candidate in candidates):
@@ -2370,6 +2473,9 @@ def prove_no_reach(
             or any(process_argv(proc_root, current) != argv for current, argv in operators.items())
             or read_process(proc_root, pid) != tree[pid]):
         raise TransportRefused("process-tree-changed")
+    # Everything above was read again; only now may it count as fresh.
+    if evidence_clock() > not_after:
+        raise TransportRefused("host-evidence-stale")
 
 
 COMPANION_LIMIT = 64
@@ -2438,6 +2544,11 @@ def check_network_peer(row: InetSocket, networks: list[Any], others: list[InetSo
     if address.is_unspecified:
         if row.table in ("tcp", "tcp6") and row.state in ("07", "0A"):
             return
+        # An unconnected datagram socket can send to any address, a
+        # Machine's included, and nothing the host reads passively says
+        # where it sent (the browser case observed on 2026-12-06).
+        if row.table in ("udp", "udp6", "udplite", "udplite6"):
+            raise TransportRefused("datagram-destination-unproven")
         raise TransportRefused("network-peer-unproven")
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
@@ -2479,6 +2590,7 @@ def detect_transport(
     pid: int,
     runtime_dir: Path,
     window_id: str = "",
+    evidence_deadline: float | None = None,
 ) -> list[Destination]:
     """Every Machine the window of `pid` provably reaches.
 
@@ -2489,7 +2601,13 @@ def detect_transport(
     [], only for a window whose terminal sessions are wholly inside its
     process tree and contain no transport, multiplexer or relay the reviewed
     table names, and whose every process prove_no_reach() read and cleared.
+    That last answer holds only if the proof finished within
+    HOST_EVIDENCE_MAX_AGE of its first read, and before `evidence_deadline`
+    when the caller gives one.
     """
+    not_after = evidence_clock() + HOST_EVIDENCE_MAX_AGE
+    if evidence_deadline is not None:
+        not_after = min(not_after, evidence_deadline)
     context = DetectionContext(
         repo=repo,
         proc_root=proc_root,
@@ -2573,10 +2691,14 @@ def detect_transport(
         # Nothing here names a Machine. That is not yet evidence that the
         # window is the host's own: the rest of its processes must prove it.
         try:
-            prove_no_reach(context, table, tree, pid, kinds, sessions, window_id)
+            prove_no_reach(context, table, tree, pid, kinds, sessions, window_id, not_after)
         except (ProvenanceError, OSError):
             if not (proc_root / str(pid)).exists():
                 raise TransportRefused("window-process-gone") from None
+            # A descendant that ended while it was read, gone or not yet
+            # reaped, spoils this scan only; resolve() may scan again.
+            if any(process_ended(proc_root, current) for current in tree):
+                raise TransportRefused("process-tree-changed") from None
             raise
         return []
 
@@ -2663,6 +2785,17 @@ def detected(
     }
 
 
+# Refusals a process starting or ending during the scan can cause. A
+# descriptor listing fails when its process ends or a descriptor closes
+# while it is read (seen live on 2026-12-08); a lasting failure refuses
+# again on every attempt.
+RESCANNED_REFUSALS = frozenset({
+    "process-tree-changed", "socket-state-changed", "descendant-not-inspectable",
+    "sockets-unreadable", "descriptors-unreadable",
+})
+DETECTION_ATTEMPTS = 3
+
+
 def resolve(
     *,
     repo: Path,
@@ -2670,7 +2803,16 @@ def resolve(
     registry: dict[str, Any],
     proc_root: Path,
     runtime_dir: Path | None = None,
+    evidence_deadline: float | None = None,
 ) -> dict[str, Any]:
+    """The provenance answer for one compositor snapshot.
+
+    `evidence_deadline` (evidence_clock() seconds) bounds a Host answer for
+    a window: its proof must be complete by then. The caller passes the
+    instant its presentation of the previous answer expires, or one
+    HOST_EVIDENCE_MAX_AGE after the request; the resolver never lets a
+    proof run past HOST_EVIDENCE_MAX_AGE from its own first read.
+    """
     surface = validate_surface(surface)
 
     pid = surface["pid"]
@@ -2730,24 +2872,41 @@ def resolve(
         # Nobody registered this process. It may still provably reach one
         # product Machine; that proof, never its app id, can name one. The
         # proof that it reaches none makes it a host window.
+        # A busy desktop starts and ends processes all the time; one doing
+        # so during the scan spoils only that scan. While the window process
+        # itself is unchanged, a fresh complete scan is as good as the next
+        # poll, so a few are tried within the same evidence deadline.
         refusal: str | None = None
-
         try:
-            destinations = detect_transport(
-                repo=repo,
-                proc_root=proc_root,
-                pid=pid,
-                window_id=surface["window_id"],
-                runtime_dir=(
-                    runtime_dir
-                    if runtime_dir is not None
-                    else default_runtime_dir()
-                ),
-            )
-        except TransportRefused as exc:
-            destinations, refusal = [], exc.code
-        except (OSError, ValueError, TypeError, KeyError, IndexError):
-            destinations, refusal = [], "detection-failed"
+            window = read_process(proc_root, pid)
+        except ProvenanceError:
+            window = None
+
+        for _attempt in range(DETECTION_ATTEMPTS):
+            refusal = None
+            try:
+                destinations = detect_transport(
+                    repo=repo,
+                    proc_root=proc_root,
+                    pid=pid,
+                    window_id=surface["window_id"],
+                    evidence_deadline=evidence_deadline,
+                    runtime_dir=(
+                        runtime_dir
+                        if runtime_dir is not None
+                        else default_runtime_dir()
+                    ),
+                )
+            except TransportRefused as exc:
+                destinations, refusal = [], exc.code
+            except (OSError, ValueError, TypeError, KeyError, IndexError):
+                destinations, refusal = [], "detection-failed"
+            try:
+                unchanged = window is not None and read_process(proc_root, pid) == window
+            except ProvenanceError:
+                unchanged = False
+            if refusal not in RESCANNED_REFUSALS or not unchanged:
+                break
 
         if destinations:
             return detected(
@@ -2906,6 +3065,8 @@ def stream_answer(
     observed on the next focus event instead of being cached.
     """
     request: int | None = None
+    # A Host answer must rest on evidence read after this request arrived.
+    deadline = evidence_clock() + HOST_EVIDENCE_MAX_AGE
 
     try:
         require(
@@ -2942,6 +3103,7 @@ def stream_answer(
             surface=message["surface"],
             registry=optional_registry(registry_path),
             proc_root=proc_root,
+            evidence_deadline=deadline,
         )
     except (
         OSError,
