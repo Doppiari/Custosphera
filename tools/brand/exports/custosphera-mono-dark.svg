@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><defs><mask id="stencil" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240"><path d="M75 101 Q79 48 120 18 Q161 48 165 101 L190 211 H50Z" fill="white" stroke="white" stroke-width="1.5" />
+<path d="M92 79 Q96 46 120 32 Q144 46 148 79 Q120 106 92 79Z" fill="black" />
+<path d="M104 70 Q109 76 114 70 M126 70 Q131 76 136 70" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" />
+<path d="M88 86 A75 75 0 0 0 88 218 L88 186 A48 48 0 0 1 88 118Z" fill="white" stroke="black" stroke-width="4" />
+<path d="M152 86 A75 75 0 0 1 152 218 L152 186 A48 48 0 0 0 152 118Z" fill="white" stroke="black" stroke-width="4" />
+<circle cx="120" cy="152" r="44" stroke="white" stroke-width="1" fill="black" />
+<circle cx="120" cy="152" r="30" fill="white" />
+<circle cx="120" cy="152" r="24" stroke="black" stroke-width=".6" fill="none" />
+</mask></defs><rect width="240" height="240" fill="#12161d" mask="url(#stencil)" /></svg>

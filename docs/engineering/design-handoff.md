@@ -1,10 +1,39 @@
 # Owner-approved visual handoff
 
 The 2026-12-05 Doppiari design handoff and its checksum ledger are the source
-for the approved artwork and interaction reference. The implementation uses
+for the approved artwork and interaction reference, except where the owner's
+decisions of 2026-12-08 replace them. The implementation uses
 the existing [Custosphera V1 checklist](../roadmap.md). The reference HTML
 uses simulated data and provides no evidence of deployed routing, isolation
 or successful installation.
+
+## Owner decisions of 2026-12-08
+
+[`tools/brand/manifest.yml`](../../tools/brand/manifest.yml) is the one design
+manifest. It records:
+
+- **Avatar 01** (`tools/brand/custosphera.svg`, exact geometry) is the
+  official logo for icons, window provenance, the installer, the website and
+  the documentation. `tools/brand/build_avatar.py` derives the PNG sizes, the
+  favicon, the one-colour and light-background forms and one variant per
+  network, where only the held sphere takes the network colour.
+- **The original procedural hooded Guardian** of the owner's mockup
+  (`custode.frag`) is the wallpaper, the sleeping lock artwork and the centre
+  of the overview, with motion, reduced motion and a static fallback. The
+  cat-like Guardian of 2026-12-05 is rejected; its wallpapers remain staged
+  only until the port of autopilot brief 003 replaces them.
+- The tagline is **"Guardian of Spheres."** / **"Custode delle sfere."**.
+- **One Interactive Universe** replaces both the Sfere seal and the separate
+  transit map: the Guardian as the host, procedural network Spheres, named
+  Machine nodes, sys-net and the Internet above, Environments, Internet and
+  Host control modes, real inventory only.
+- **Spheres** are networks the user creates, colours, edits and deletes
+  safely; Clean, Dev, Dirty, Lab, Services and Staging are recommended,
+  removable defaults.
+
+The Doppiari logo and Fabrisphera are unchanged.
+`tests/brand_identity_contract.py` checks the avatar, its copies and exports,
+the taglines and the absence of the rejected art outside the old renderer.
 
 ## Native implementation slice
 
@@ -44,8 +73,8 @@ declared network from the existing managed inventory as its presentation
 identity, independent of additional attachments. It uses neutral artwork
 if the declaration provides neither a built-in variant nor a custom color.
 Fresh guests receive the
-managed Guardian and existing wallpaper choices are retained. The fixed
-corporate logo remains jade. Actual trust and provenance come from the
+managed Guardian and existing wallpaper choices are retained. The corporate
+avatar keeps its silver sphere. Actual trust and provenance come from the
 platform's existing checks.
 
 A disposable Wayland session exercised first wallpaper application, selected a
@@ -53,9 +82,10 @@ personal image in the actual file picker, changed the staged network variant,
 started a new session and restored Guardian. The personal image survived the
 change. Real Machine Factory first login remains a separate acceptance gate.
 
-The older roofed or hooded guardian, alternative official wallpaper families,
+Alternative official wallpaper families,
 glass/planetary/orbital/Atlas topology and motherboard compositions are
-historical. Their runtime implementation, evidentiary references and
+historical; on 2026-12-08 the owner brought back the original hooded
+Guardian and rejected the cat-like one. Their runtime implementation, evidentiary references and
 commits still describe what shipped at the time. Machine Factory, locks,
 provenance, hardware, sys-net, sys-usb, accessibility and recording gates
 remain governed by the V1 checklist.

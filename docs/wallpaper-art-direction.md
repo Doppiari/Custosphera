@@ -12,6 +12,12 @@ a second logo, and it never establishes trust.
 
 ## Custosphera Guardian candidate
 
+The staged candidate below still renders the 2026-12-05 art, which the owner
+rejected on 2026-12-08. Its replacement is the original procedural hooded
+Guardian of the owner's mockup, ported by autopilot brief 003 with motion,
+reduced motion and a static form; until it lands, the files and commands
+below describe only what is installed today.
+
 The approved Guardian is the static host wallpaper in Product mode. The
 compositor receives the usual installed product path. Its central sphere is
 silver. Personal and trust-specific wallpaper pools and their existing

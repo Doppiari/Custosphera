@@ -138,7 +138,7 @@ class PlannerWindow(Gtk.ApplicationWindow):
         guardian = Gtk.Picture.new_for_filename(
             str(Path(__file__).with_name("assets") / "custosphera.svg")
         )
-        guardian.set_size_request(76, 67)
+        guardian.set_size_request(72, 72)
         guardian.set_valign(Gtk.Align.CENTER)
         guardian.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
         heading_row.append(guardian)

@@ -331,7 +331,7 @@ V1_ROADMAP_GATES = {
         "Product and studio surfaces",
     ),
     "V1 Interactive Map": (
-        "Native transit-map overview",
+        "Native Interactive Universe overview",
         "Topology and planes",
         "Navigation and actions",
         "Interactive Map software verification",

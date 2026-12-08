@@ -1,0 +1,97 @@
+# Custosphera design manifest: the one authoritative record of the approved
+# identity. Owner decisions of 2026-12-08 (avatar 01, the original hooded
+# Guardian, "Guardian of Spheres.", the unified Interactive Universe) supersede
+# the 2026-12-05 handoff where they conflict. Colours of networks are not
+# repeated here: tools/palette/palette.yml is the only colour registry.
+# tests/brand_identity_contract.py checks this file against the repository.
+---
+product:
+  name: Custosphera
+  byline: by Doppiari
+  # tools/product.yml stays the name and byline every surface reads.
+  identity_source: tools/product.yml
+
+official-taglines:
+  en: Guardian of Spheres.
+  it: Custode delle sfere.
+  # A marketing line, never a replacement for the tagline.
+  secondary_en: One computer. Many worlds.
+  superseded:
+    - Guardian of realms
+
+guardian-avatar:
+  status: approved 2026-12-08
+  role: official logo, app and window icons, window provenance, installer,
+    website, documentation; small surfaces only
+  source: tools/brand/custosphera.svg
+  sha256: 6a286ab5540bcb8471b820d1b962191c2d1136104a5b8b196a69233cbf13f7d0
+  geometry: exact; tools/brand/build_avatar.py GEOMETRY lists every shape
+  corporate_sphere: "#c8ced6"
+  copies:
+    - bootstrap/tools/assets/custosphera.svg
+  exports: tools/brand/exports/SHA256SUMS
+  builder: tools/brand/build_avatar.py
+
+guardian-network-identity:
+  status: approved 2026-12-08
+  rule: only the held sphere takes the network colour; hood, face, eyes,
+    arcs and rings keep the canonical colours
+  colours: tools/palette/palette.yml domains
+  multi_network: an explicitly configured identity, otherwise the silver
+    corporate sphere
+  exports: custosphera-{clean,dev,dirty,lab,services}.svg and -256.png
+
+guardian-animated:
+  status: approved 2026-12-08, port pending (autopilot brief 003)
+  role: host wallpaper, lock screen (asleep), centre of the Interactive
+    Universe; never a small icon
+  reference: the original procedural hooded Guardian, shaders/custode.frag
+    and main.qml of the owner's custosphera-mockup on the Nitro (snapshot
+    custosphera-mockup-snapshot.tar.gz of 2026-12-08)
+  requirements: breathing, blinking, eye and pointer reaction, sphere light,
+    particles, sleep and wake; intensity off/subtle/full, reduced motion,
+    static fallback; never rendered on a GPU lent to a guest
+
+guardian-static:
+  status: approved 2026-12-08, renders pending (autopilot briefs 003, 110)
+  role: deterministic renders of the original Guardian for guests and for
+    surfaces that cannot animate; the network colour on the held sphere
+
+interactive-universe:
+  status: approved 2026-12-08, native implementation pending (autopilot
+    brief 004)
+  composition: the original Guardian at the centre as the Host, the
+    procedural network Spheres around it, named Machine nodes outside each
+    Sphere, sys-net above the Host and the Internet outside the perimeter
+  modes: [Environments, Internet, Host control]
+  data: real inventory only; no fixture is ever shown as live data
+
+sphere-default-templates:
+  status: approved 2026-12-08 as recommended defaults, editable and removable
+  spheres: [Clean, Dev, Dirty, Lab, Services, Staging]
+  # Staging has no network yet; its colour (#ff7ce5 in the owner's
+  # directive) enters tools/palette/palette.yml with the network registry of
+  # autopilot brief 106, not before.
+  pending_registry: [Staging]
+
+sphere-runtime-inventory:
+  source: hyperlabctl and the network definitions; Spheres appear and
+    disappear only on confirmed backend events
+
+unchanged:
+  doppiari: the Doppiari logo and "Where dimensions converge." (no new
+    studio logo has been chosen)
+  fabrisphera: the mechanical sphere and "Forge of Possibilities."
+
+superseded:
+  - the cat-like Guardian of the 2026-12-05 handoff (wallpapers until brief
+    003 lands, then only Git history)
+  - Guardian of realms
+  - additional official wallpaper families
+  - planetary Universe, glass chamber, Glass Habitat and motherboard Atlas
+  - a separate transit-map-only overview
+
+pending:
+  - wordmarks (horizontal and vertical lockups with the avatar)
+  - Custosphera_Installer_Handoff.zip was not found on the Nitro on
+    2026-12-08; the installer keeps its flow and takes this identity

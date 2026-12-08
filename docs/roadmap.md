@@ -109,7 +109,11 @@ or work that is not on `main` does not raise it.
   implementation, and the recording and its privacy review are open.
 - **Installation and accessibility, Guardian, Interactive Map and repository
   consolidation (14):** added to the V1 checklist by the operator on
-  2026-12-05. Every added gate is open.
+  2026-12-05. Every added gate is open. The owner's decisions of 2026-12-08
+  make avatar 01 the official logo, bring back the original hooded Guardian
+  for wallpapers, lock and overview, set the tagline "Guardian of Spheres." /
+  "Custode delle sfere." and merge the map into one Interactive Universe
+  ([design manifest](../tools/brand/manifest.yml)).
 - **Qualification gap:** the checked-in release order of milestone 14
   (`release/acceptance.v2.yml`) remains historical and cannot qualify v1.
   The separate `release/acceptance.v3.yml` describes the selected scope
@@ -1267,8 +1271,14 @@ together with the repository transition of
       ×, the Guardian and the mechanical sphere from the approved design
       source: one manifest, deterministic exports, contrast and small-icon
       checks, guidelines in Italian and English, and the provenance of every
-      artwork.
-- [ ] **Guardian wallpapers software verification.** The Guardian is the
+      artwork. The Guardian's part is software-verified: avatar 01 with its
+      exact geometry, the installer's copy, the exports and the taglines in
+      [`tools/brand/manifest.yml`](../tools/brand/manifest.yml)
+      (`tests/brand_identity_contract.py`). The studio mark, the wordmarks
+      and the guidelines remain open.
+- [ ] **Guardian wallpapers software verification.** The original
+      procedural hooded Guardian (owner decision of 2026-12-08; the static
+      art staged on 2026-12-05 is superseded) is the
       sole official wallpaper family, with a silver host sphere, guest
       colours from the authoritative network definitions, custom colours
       and an explicit rule for a Machine on more than one network. First
@@ -1295,7 +1305,8 @@ together with the repository transition of
       with the GPU at home and lent. Check motion and reduced motion,
       observe Looking Glass behaviour, and record CPU, GPU and memory.
       Replay on Predator with the same frozen inputs.
-- [ ] **Trusted window provenance.** A host-authored Guardian badge naming
+- [ ] **Trusted window provenance.** A host-authored badge, avatar 01 with
+      the network's colour on its sphere, naming
       the network, the Machine and, where known, the application of
       supported VM windows and seamless applications. It adds to the host
       frame, ring and bar core of milestone 11
@@ -1305,7 +1316,8 @@ together with the repository transition of
       names.
 - [ ] **Product and studio surfaces.** The approved identity applied to the
       shell, installer, recovery, onboarding, the GitHub pages, Fabrisphera,
-      the studio site and the documentation, with Italian and English
+      the studio site and the documentation, with the taglines "Guardian of
+      Spheres." and "Custode delle sfere.", Italian and English
       navigation, desktop and mobile rendering, keyboard access and current
       product names verified. Media Studio takes the identity from the
       shared manifest, and recording stays gated. The visible name
@@ -1314,12 +1326,14 @@ together with the repository transition of
 
 #### V1 Interactive Map
 
-- [ ] **Native transit-map overview.** The approved 2D composition: the
-      Internet outside the perimeter, a separate sys-net
-      ([ADR 0042](adr/0042-network-device-machine.md)), the host, one
-      station per network and one node per Machine; stable identities with
-      a dynamic layout, accessible text, and unknown, stale and external
-      inventory shown as such.
+- [ ] **Native Interactive Universe overview.** The composition approved
+      on 2026-12-08: the original Guardian at the centre as the host, the
+      procedural network Spheres around it, one named node per Machine
+      outside its Sphere, a separate sys-net
+      ([ADR 0042](adr/0042-network-device-machine.md)) above the host and the
+      Internet outside the perimeter; Environments, Internet and Host control
+      modes; stable identities with a dynamic layout, accessible text, and
+      unknown, stale and external inventory shown as such.
 - [ ] **Topology and planes.** Internet paths, the implementation status of
       sys-net, uplink identity, permitted and isolated policy and host
       management each covered by its own software checks. Keep management
@@ -1347,13 +1361,16 @@ together with the repository transition of
       inputs.
 
 The 2026-12-05 handoff retires the planetary Universe, orbital Guardian
-topology, glass Habitat, isometric chamber Atlas and motherboard Atlas.
-The Guardian supersedes hooded art and the Astral, Geometry and Relic
-collections. For future work it replaces the Isolation Ring product
-wallpaper and trust pool v3, with Contained Planes and v2 as their
-rollback. The Interactive Map replaces the artwork of the Sfere map,
-seal and live layer. Shipped artwork stays documented and available until
-its replacement is software-verified. The acceptance boxes of those
+topology, glass Habitat, isometric chamber Atlas and motherboard Atlas, and
+the Astral, Geometry and Relic collections. The owner's decisions of
+2026-12-08 reject that handoff's cat-like Guardian: avatar 01 is the logo
+and the original procedural hooded Guardian of the owner's mockup is the
+wallpaper, the lock artwork and the centre of the overview. For future work
+the Guardian replaces the Isolation Ring product wallpaper and trust pool
+v3, with Contained Planes and v2 as their rollback. The one Interactive
+Universe replaces the artwork of the Sfere map, seal and live layer and the
+separate transit-map design. Shipped artwork stays documented and available
+until its replacement is software-verified. The acceptance boxes of those
 surfaces in milestones 8 and 11 stay open pending their observations.
 Their technical and security requirements carry over to the replacement.
 The [sys-usb gate in milestone 10](#sys-usb-gate) remains in force.

@@ -58,6 +58,7 @@ window.wz {
 .wz-welcome { margin: 24px 0; }
 .wz-result { margin: 8px 0; }
 .wz-hero-title { font-size: 38px; font-weight: 800; color: #f6f1e7; margin-top: 14px; letter-spacing: -0.4px; }
+.wz-hero-tagline { font-size: 17px; font-weight: 600; color: #c8ced6; letter-spacing: 0.3px; }
 .wz-hero-body { font-size: 18px; color: #bdb5cd; margin: 4px 0 18px 0; }
 .wz-result .wz-row { padding: 9px 14px; }
 

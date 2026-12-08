@@ -40,6 +40,7 @@ TEXT = {
         "power_off": "Spegni", "restart": "Riavvia",
         "back": "Indietro", "next": "Avanti", "start": "Inizia", "install": "Installa Custosphera",
         "welcome_title": "Benvenuto in Custosphera",
+        "tagline": "Custode delle sfere.",
         "welcome_body": "Una postazione sicura a compartimenti: ogni attività vive nella sua macchina "
                         "isolata, e il computer resta tuo. In pochi passi prepariamo questo computer.",
         "language": "Lingua",
@@ -138,6 +139,7 @@ TEXT = {
         "power_off": "Power off", "restart": "Restart",
         "back": "Back", "next": "Next", "start": "Start", "install": "Install Custosphera",
         "welcome_title": "Welcome to Custosphera",
+        "tagline": "Guardian of Spheres.",
         "welcome_body": "A compartmentalized, secure workstation: every activity lives in its own "
                         "isolated machine, and the computer stays yours. A few steps prepare this computer.",
         "language": "Language",
@@ -569,6 +571,7 @@ class Wizard(Gtk.ApplicationWindow):
         column.add_css_class("wz-welcome")
         column.append(guardian(168))
         column.append(label(self.t["welcome_title"], "wz-hero-title", xalign=0.5))
+        column.append(label(self.t["tagline"], "wz-hero-tagline", xalign=0.5))
         column.append(label(self.t["welcome_body"], "wz-hero-body", xalign=0.5, chars=64))
         languages = Gtk.Box(spacing=0, halign=Gtk.Align.CENTER)
         languages.add_css_class("wz-segmented")

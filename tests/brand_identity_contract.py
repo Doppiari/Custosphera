@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Check the approved Custosphera identity of 2026-12-08 across the repository.
+
+Avatar 01 is the official logo: one canonical SVG with exact geometry, a
+byte-identical copy for the installer, deterministic exports and a manifest
+that names them. The official taglines come from the manifest, and the
+superseded tagline and the rejected cat-like art may not come back.
+"""
+from __future__ import annotations
+
+import ast
+import importlib.util
+from pathlib import Path
+import subprocess
+import sys
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+BRAND = ROOT / "tools/brand"
+MANIFEST = BRAND / "manifest.yml"
+WIZARD = ROOT / "bootstrap/tools/installation_wizard.py"
+KEYS = ("official-taglines", "guardian-avatar", "guardian-network-identity", "guardian-animated",
+        "guardian-static", "interactive-universe", "sphere-default-templates",
+        "sphere-runtime-inventory", "unchanged", "superseded")
+TAGLINES = {"en": "Guardian of Spheres.", "it": "Custode delle sfere."}
+# The superseded tagline, spelled so that this file does not match itself.
+SUPERSEDED = ("Guardian of " + "realms", "Custode dei " + "regni")
+# The outline of the rejected cat-like Guardian's head (2026-12-05).
+CAT = "M47 137 Q28 100 59 64"
+# Where the cat may still live until autopilot brief 003 replaces the
+# wallpapers with the original Guardian: the old renderer's source only.
+CAT_ALLOWED = {"tools/wallpaper/assets/custosphera.svg"}
+SELF = {"tests/brand_identity_contract.py", "tools/brand/manifest.yml"}
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"Brand identity contract: {message}")
+
+
+def builder():
+    spec = importlib.util.spec_from_file_location("build_avatar", BRAND / "build_avatar.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def avatar_contract(build) -> None:
+    source = build.canonical()
+    build.shapes(source)
+    for relative in yaml.safe_load(MANIFEST.read_text())["guardian-avatar"]["copies"]:
+        require((ROOT / relative).read_bytes() == source, f"{relative} is not the canonical avatar 01")
+    # The geometry check must refuse a single moved point.
+    moved = source.replace(b"M75 101 Q79 48", b"M75 101 Q79 49")
+    require(moved != source, "the mutation did not change the avatar")
+    try:
+        build.shapes(moved)
+    except ValueError:
+        pass
+    else:
+        require(False, "a moved point in the hood was accepted as avatar 01")
+    require(build.check() == 0, "the exports differ from tools/brand/build_avatar.py")
+
+
+def manifest_contract(build) -> dict:
+    manifest = yaml.safe_load(MANIFEST.read_text())
+    for key in KEYS:
+        require(key in manifest, f"manifest lacks {key}")
+    taglines = manifest["official-taglines"]
+    require({k: taglines[k] for k in TAGLINES} == TAGLINES, "official taglines changed")
+    require(manifest["guardian-avatar"]["sha256"] == build.CANONICAL_SHA256,
+            "manifest and builder name different avatars")
+    require(manifest["guardian-avatar"]["source"] == "tools/brand/custosphera.svg",
+            "manifest names another avatar source")
+    product = yaml.safe_load((ROOT / "tools/product.yml").read_text())
+    require(product == {"name": manifest["product"]["name"], "byline": manifest["product"]["byline"]},
+            "tools/product.yml and the manifest name different products")
+    return manifest
+
+
+def installer_contract() -> None:
+    tree = ast.parse(WIZARD.read_text())
+    text = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "TEXT" for t in node.targets):
+            text = ast.literal_eval(node.value)
+    require(text is not None, "the installer has no TEXT table")
+    for language, tagline in TAGLINES.items():
+        require(text[language].get("tagline") == tagline, f"the installer's {language} tagline differs")
+    require('self.t["tagline"]' in WIZARD.read_text(), "the welcome page does not show the tagline")
+
+
+def tracked_text() -> dict[str, str]:
+    names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True,
+                           check=True).stdout.decode().split("\0")
+    files = {}
+    for name in filter(None, names):
+        path = ROOT / name
+        if name in SELF or not path.is_file():
+            continue
+        try:
+            files[name] = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+    return files
+
+
+def history_contract() -> None:
+    files = tracked_text()
+    for name, content in files.items():
+        for phrase in SUPERSEDED:
+            require(phrase not in content, f"{name} still uses the superseded tagline")
+    cats = {name for name, content in files.items() if CAT in content}
+    require(cats <= CAT_ALLOWED, "the rejected cat-like Guardian is back in " + ", ".join(sorted(cats - CAT_ALLOWED)))
+
+
+def main() -> int:
+    if not (ROOT / ".git").exists():
+        print("Brand identity contract: SKIP (not a Git checkout)")
+        return 0
+    build = builder()
+    manifest_contract(build)
+    avatar_contract(build)
+    installer_contract()
+    history_contract()
+    print("Brand identity contract: OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
