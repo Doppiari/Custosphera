@@ -437,8 +437,11 @@ read latency still needs measurement on Nitro.
 
 The host line describes the policy in the flow matrix. The host can reach
 every network. Guests have DHCP and DNS at their own gateway. Other
-guest-initiated access to the host requires a rule. The current shell
-sources supply no host name, so the line reads **Host name unknown**.
+guest-initiated access to the host requires a rule. The line starts with
+the host's name, the kernel's own, as the telemetry bridge reports it, for
+example **hypervisor-01 · reaches every network**. When the bridge cannot
+read a valid name, or its reading is no longer current, the title **Host**
+stands alone and the line starts with **reaches every network**.
 [Allowed network flows](network-flows.md)
 
 With the Networks view enabled (the default), the band shows one card per

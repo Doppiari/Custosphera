@@ -7637,3 +7637,28 @@ write" test and stayed green: the rename of the empty temporary file had
 already emptied the first record, so the byte copy taken before the failed
 write was empty too. The whole file turns it red, and the honest in-place
 break (`hook-in-place-no-rename`) is red on the atomicity test itself.
+
+## The Machines band names the host
+
+`roles/host_desktop_common/files/privatestack-telemetry.py` reports the
+kernel's host name, `ShellState.qml` exposes it as `hostName` while
+telemetry is current, and `NetworkBand.qml` starts the host line with it.
+See [the problem note](../problems/machines-band-host-name-was-a-literal.md).
+Save the file, apply one break, run the check, restore the saved copy
+byte-for-byte and run the same check again. The bridge and field cases use
+`python tests/host_quickshell_telemetry_contract.py` (the field case also
+`python tests/host_quickshell_shared_shell_contract.py`); the shell cases
+use `python tests/machine_showcase_contract.py`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `host-name-trimmed` | The bridge strips the kernel value instead of removing its one newline. | `host payload for b' hypervisor-01\n' named 'hypervisor-01', not None` | Restored, OK. |
+| `host-name-any-label` | The bridge drops the RFC 1123 label check. | `host payload for b'(none)\n' named '(none)', not None` | Restored, OK. |
+| `host-not-in-snapshot` | The snapshot omits `host`. | `snapshot must carry the host name after the other fields` | Restored, OK. |
+| `host-field-undeclared` | `telemetry_fields` loses `host`. | `telemetry field contract changed`; `shared shell stage invariant changed: telemetry_fields` | Restored, OK. |
+| `shell-any-host-name` | `parseHostName` accepts any string. | `"a name with a space was shown as the host's name"` | Restored, OK. |
+| `shell-host-name-not-current` | `hostName` ignores `telemetryCurrent`. | `"malformed telemetry left the previous host name shown"` | Restored, OK. |
+| `shell-host-name-kept` | A reading without `host` keeps the previous name. | `"a reading without a host kept or invented a name"` | Restored, OK. |
+| `band-host-name-unknown` | The band prints "Host name unknown · " when no name is known. | `"a reading without a host kept or invented a name"` | Restored, OK. |
+
+These observations are software verification only.

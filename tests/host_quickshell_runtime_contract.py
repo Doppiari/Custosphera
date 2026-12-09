@@ -972,6 +972,10 @@ def scenario_source(
                     "text": "80%", "class": "", "detail": "Discharging",
                     "present": True, "capacity": 80,
                 },
+                "host": {
+                    "text": "fixture-host-01", "class": "",
+                    "detail": "kernel host name", "name": "fixture-host-01",
+                },
             }),
         )
         .replace(

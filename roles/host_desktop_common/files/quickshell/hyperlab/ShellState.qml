@@ -2561,6 +2561,21 @@ Scope {
         ? state.batteryPresenceObserved
         : ({ "present": false, "known": false })
 
+    // The kernel's name for this host, from the telemetry bridge. Empty
+    // when the bridge could not read it, sent something that is not an
+    // RFC 1123 host name, or is no longer current.
+    property string hostNameObserved: ""
+
+    readonly property string hostName:
+        state.telemetryCurrent ? state.hostNameObserved : ""
+
+    function parseHostName(reading) {
+        const name = reading && typeof reading.name === "string" ? reading.name : "";
+        const label = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+        return name.length > 0 && name.length <= 253
+            && name.split(".").every(part => label.test(part)) ? name : "";
+    }
+
     readonly property var secondaryPayloads: [
         state.temperaturePayload,
         state.networkPayload,
@@ -2898,6 +2913,7 @@ Scope {
             return;
         }
 
+        state.hostNameObserved = state.parseHostName(parsed.host);
         state.temperatureObserved =
             state.normalizeStatusPayload(parsed.temperature, "");
         state.networkObserved =

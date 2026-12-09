@@ -182,8 +182,8 @@ CHECKS = r'''
                 }
             }
             check(band.Accessible.role === Accessible.List
-                  && visibleText(band, "Host name unknown · reaches every network · from a network only DHCP and DNS on its own gateway, nothing else unless a rule says so"),
-                  "missing host reachability or keyboard list");
+                  && visibleText(band, "fixture-host-01 · " + @@REACH@@),
+                  "missing host name, host reachability or keyboard list");
             entry("clean").forceActiveFocus();
             keyEvents.keyClick(Qt.Key_Right);
             check(entry("dev").activeFocus, "arrow did not focus next network");
@@ -844,6 +844,57 @@ REFRESH = r'''
 '''
 
 
+# The host's reachability, from the flow matrix in docs/network-flows.md.
+REACH = ("reaches every network · from a network only DHCP and DNS on its own gateway,"
+         " nothing else unless a rule says so")
+
+# The host's name comes from the kernel through the telemetry bridge. A
+# name that is missing, invalid, malformed or stale leaves "Host" alone.
+HOST_NAME = r'''
+            const band = find(stage, "network-band");
+            const title = find(band, "band-host-title");
+            const line = find(band, "band-host-line");
+            const reach = @@REACH@@;
+            function shows(name) {
+                const wanted = name ? name + " · " + reach : reach;
+                return title !== null && line !== null && title.visible && line.visible
+                    && title.text === "Host" && line.text === wanted && visibleText(band, wanted)
+                    && !/unknown/i.test(title.text + " " + line.text);
+            }
+            function observe(host) {
+                const payload = {battery: {text: "80%", class: "", present: true, capacity: 80}};
+                if (host !== undefined) payload.host = host;
+                sharedState.applyTelemetryPayload(JSON.stringify(payload));
+            }
+            check(shows("fixture-host-01"), "the band must name the fixture host from telemetry");
+            observe(undefined);
+            check(shows(""), "a reading without a host kept or invented a name");
+            observe({text: "fixture-host-01", class: "", name: "fixture-host-01"});
+            check(shows("fixture-host-01"), "a fresh host name was not shown again");
+            observe(null);
+            check(shows(""), "a null host reading named the host");
+            observe({text: "—", tooltip: "The host name could not be read", class: "unavailable", name: null});
+            check(shows(""), "the bridge's unreadable reading named the host");
+            observe({text: "bad name", class: "", name: "bad name"});
+            check(shows(""), "a name with a space was shown as the host's name");
+            observe({text: "-lab", class: "", name: "-lab"});
+            check(shows(""), "a label starting with a hyphen was shown as the host's name");
+            observe({text: "x", class: "", name: "a".repeat(64)});
+            check(shows(""), "a 64-character label was shown as the host's name");
+            observe({text: "x", class: "", name: Array(5).fill("a".repeat(63)).join(".")});
+            check(shows(""), "a name over 253 characters was shown as the host's name");
+            observe({text: "7", class: "", name: 7});
+            check(shows(""), "a number was shown as the host's name");
+            observe({text: "fixture-host-01", class: "", name: "fixture-host-01"});
+            sharedState.applyTelemetryPayload("not json");
+            check(shows(""), "malformed telemetry left the previous host name shown");
+            observe({text: "fixture-host-01", class: "", name: "fixture-host-01"});
+            check(shows("fixture-host-01"), "a valid host name after a failure was not shown");
+            sharedState.observationNow = Date.now() + 200000;
+            check(shows(""), "a stale host name was shown as current");
+'''.replace("@@REACH@@", json.dumps(REACH))
+
+
 def native(output: Path | None) -> None:
     runner = shutil.which("qmlscene6") or shutil.which("qmlscene")
     require(runner is not None, "Qt QML runner is required")
@@ -927,12 +978,13 @@ def native(output: Path | None) -> None:
                    .replace("@@UNRESOLVED@@", json.dumps([bridge_rows({}), bridge_rows(ambiguous)])),
             RUNNING.replace("@@THIRTY@@", json.dumps(seal.rows_for(thirty))),
             EGRESS, ATTACHMENTS.replace("@@ROW@@", json.dumps(ROWS[1])),
-            DENSE_EXTERNAL.replace("@@EXTERNAL@@", json.dumps(EXTERNAL)), REFRESH,
+            DENSE_EXTERNAL.replace("@@EXTERNAL@@", json.dumps(EXTERNAL)), REFRESH, HOST_NAME,
         ):
             scenario(1920, 1080, ROWS, body, "")
         for width, height in ((1440, 900), (1920, 1080)):
             destination = str(output / f"native-showcase-{width}x{height}.png") if output else ""
-            scenario(width, height, ROWS, CHECKS.replace("@@EGRESS@@", json.dumps(matrix_captions())), destination)
+            scenario(width, height, ROWS, CHECKS.replace("@@EGRESS@@", json.dumps(matrix_captions()))
+                     .replace("@@REACH@@", json.dumps(REACH)), destination)
             if output:
                 captures = {
                     "lower": 'const view = viewportFor(tile("lab-desk")); view.contentY = view.contentHeight - view.height;',

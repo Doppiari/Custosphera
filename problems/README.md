@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`machines-band-host-name-was-a-literal.md`](machines-band-host-name-was-a-literal.md):
+  the Machines band read "Host name unknown" on every host because the words
+  were a literal and no read carried the name; the telemetry bridge now
+  reports the kernel's host name and the band shows it, or "Host" alone.
 - [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
   a CI release download was answered with status 618, which
   `curl --retry` does not count as transient, and the toolchain step stopped;
@@ -610,8 +614,9 @@ proof.
 - Updating the shared network inventory could trigger a QML binding loop in
   the seal panel's rule label. [Rule label height](seal-rule-height-bound-to-layout.md)
 - [`sfere-seal-host-name-has-no-source.md`](sfere-seal-host-name-has-no-source.md):
-  the seal's host label should read the host's name, but no read the shell
-  makes carries it; it carries only words true of every host until one does.
+  the seal's host label should read the host's name; the telemetry bridge now
+  carries it, and the label still shows only words true of every host until
+  the seal is wired to that reading.
 - [`sfere-seal-clock-under-session-lock.md`](sfere-seal-clock-under-session-lock.md):
   the seal's clock stops on a hidden tab or window but not behind the locker,
   because the shell keeps no locked state and hears no unlock.
