@@ -12,6 +12,14 @@ from pathlib import Path
 
 WPCTL = Path("/usr/bin/wpctl")
 
+# The kernel's own name for this host, set at boot from /etc/hostname.
+HOSTNAME = Path("/proc/sys/kernel/hostname")
+
+# RFC 1123: dot-separated labels of letters, digits and inner hyphens,
+# at most 63 characters each and 253 in all.
+HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+HOST_NAME_MAXIMUM = 253
+
 
 def payload(
     text: str,
@@ -319,6 +327,49 @@ def battery_payload() -> dict[str, object]:
     )
 
 
+def host_name(raw: str) -> str | None:
+    """Return ``raw`` as a host name only when it is one.
+
+    The kernel ends the value with one newline. Anything else around it,
+    and every value that is not an RFC 1123 name (the kernel's "(none)"
+    included), is refused rather than trimmed into a name.
+    """
+    name = raw.removesuffix("\n")
+
+    if not 0 < len(name) <= HOST_NAME_MAXIMUM:
+        return None
+
+    if not all(HOST_LABEL.fullmatch(label) for label in name.split(".")):
+        return None
+
+    return name
+
+
+def host_payload() -> dict[str, object]:
+    try:
+        raw = HOSTNAME.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raw = ""
+
+    name = host_name(raw)
+
+    if name is None:
+        return payload(
+            "—",
+            "The host name could not be read",
+            "unavailable",
+            name=None,
+        )
+
+    return payload(
+        name,
+        f"Host name: {name}",
+        "",
+        "kernel host name",
+        name=name,
+    )
+
+
 def snapshot() -> dict[str, dict[str, object]]:
     """Build one compositor-independent telemetry snapshot."""
     return {
@@ -326,6 +377,7 @@ def snapshot() -> dict[str, dict[str, object]]:
         "network": network_payload(),
         "audio": audio_payload(),
         "battery": battery_payload(),
+        "host": host_payload(),
     }
 
 

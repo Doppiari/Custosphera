@@ -87,7 +87,7 @@
       - host_desktop_common_shell_stage.telemetry_poll_seconds == 30
       - >-
         host_desktop_common_shell_stage.telemetry_fields
-        == ['temperature', 'network', 'audio', 'battery']
+        == ['temperature', 'network', 'audio', 'battery', 'host']
       - host_desktop_common_shell_stage.session_controls_enabled
       - >-
         host_desktop_common_shell_stage.session_action_bridge

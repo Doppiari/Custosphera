@@ -135,6 +135,7 @@ host_desktop_common_shell_stage:
     - network
     - audio
     - battery
+    - host
   session_controls_enabled: true
   session_action_bridge: /usr/local/bin/privatestack-shell-actions
   session_state_transport: file-watch

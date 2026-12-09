@@ -254,14 +254,16 @@ inside QML. Semantic domain colours remain invariant across appearance themes.
 ### Shared host telemetry
 
 The shared HyperLab Shell presents temperature, network state, default audio
-volume and battery state through one reviewed read-only bridge:
-`/usr/local/bin/privatestack-telemetry`.
+volume, battery state and the host's name through one reviewed read-only
+bridge: `/usr/local/bin/privatestack-telemetry`.
 
 Quickshell does not read kernel telemetry paths or invoke audio/network tooling
 directly. The bridge owns that boundary and emits one narrow JSON snapshot.
 Temperature, network and battery state are read from host-local kernel status
-surfaces; audio uses `wpctl` without a shell. The bridge has no privileged or
-write operation.
+surfaces; audio uses `wpctl` without a shell. The host's name is the kernel's
+(`/proc/sys/kernel/hostname`, set at boot from `/etc/hostname`), reported only
+when it is an RFC 1123 host name; anything else is reported as unreadable. The
+bridge has no privileged or write operation.
 
 Telemetry follows the existing slow 30-second shell cadence. Critical
 temperature and low-battery states use the semantic warning/error palette while
