@@ -97,8 +97,9 @@ Item {
         "close-access": {
             "title": "Close access on this machine?",
             "consequence": "Close access runs the reviewed close-access step on this machine: "
-                + "its guest agent keeps only the calls HyperLab uses, and sudo asks for the "
-                + "password when the account has one. Verify again afterwards to record it.",
+                + "its guest agent keeps only the calls the host needs, and administration in "
+                + "the guest asks for the account's password when it has one. Verify again "
+                + "afterwards to record it.",
             "requiresName": false
         }
     })
