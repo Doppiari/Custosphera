@@ -31,7 +31,7 @@ class GuardianWallpaperTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(f"{GUEST_DIR}/{name}.png", table)
         self.assertEqual(table[f"{GUEST_DIR}/neutral.png"]["colour"], NEUTRAL_GUEST)
-        self.assertEqual(table[f"{HOST_DIR}/guardian-host-3840x2160.png"]["colour"], HOST)
+        self.assertEqual(table[f"{HOST_DIR}/guardian-host-3200x1800.png"]["colour"], HOST)
         lock = table[f"{HOST_DIR}/guardian-lock-3840x2160.png"]
         self.assertEqual((lock["eyes"], lock["colour"]), ("0", HOST))
 

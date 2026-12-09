@@ -41,7 +41,9 @@ HOOD_ABOVE_SPHERE = 1.25 * 0.29
 
 def stills() -> dict[str, dict[str, str]]:
     table = {
-        f"{HOST_DIR}/guardian-host-3840x2160.png": {"width": "3840", "height": "2160", "colour": HOST},
+        # 3200x1800 fills 2560x1600 without enlarging and keeps the grain of
+        # the original under the repository's 5 MiB limit for one file.
+        f"{HOST_DIR}/guardian-host-3200x1800.png": {"width": "3200", "height": "1800", "colour": HOST},
         f"{HOST_DIR}/guardian-lock-3840x2160.png": {"width": "3840", "height": "2160", "colour": HOST, **LOCK},
     }
     guests = {token.removeprefix("dom_"): colour for token, colour in palette_domains().items()
