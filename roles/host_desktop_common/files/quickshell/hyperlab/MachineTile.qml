@@ -35,13 +35,21 @@ ShellCard {
             + (tile.relation === "held" || tile.relation === "configured" ? " · " + tile.hardwareText : "")
         : tile.hardwareText
     // Only a product Machine has a provisioning; without a reading, or with
-    // one that is not hyperlabctl's, it is unknown, never provisioned.
+    // one that is not hyperlabctl's, it is unknown, never provisioned. A
+    // Machine with no receipt at all has one action, Verify, in its pane; one
+    // verified with the operator's assertion says it was set up by hand,
+    // never that the factory provisioned it (ADR 0073).
     readonly property var provisioning: tile.machine.provisioning
+    readonly property bool setUpByHand: tile.machine.product_managed === true
+        && tile.machine.state !== "not-created"
+        && tile.provisioning?.status === "verified" && tile.provisioning?.asserted === true
     readonly property string provisioningText: {
         if (tile.machine.product_managed !== true) return "";
         const absent = tile.machine.state === "not-created";
         const reading = tile.provisioning;
+        if (tile.setUpByHand) return "Verified · set up by hand";
         if (!absent && (reading?.status === "finished" || reading?.status === "verified")) return "";
+        if (!absent && reading?.status === "unknown" && reading?.receipt === "missing") return "Not verified yet";
         if (reading?.status === "incomplete" && typeof reading.text === "string"
             && reading.text.startsWith("Provisioning incomplete: step ")
             && !/[\r\n/]|\bcd\s/.test(reading.text))
@@ -168,7 +176,7 @@ ShellCard {
             elide: Text.ElideRight
             maximumLineCount: 1
             text: tile.provisioningText
-            color: tile.theme.semanticStatusColor("warn")
+            color: tile.setUpByHand ? tile.theme.textSecondary : tile.theme.semanticStatusColor("warn")
         }
     }
 

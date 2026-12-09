@@ -29,11 +29,14 @@ from ..machine_factory import (
     write_projected_vm_spec,
 )
 from ..machine_provision import (
+    ACCESS_OPEN,
     PROVISIONER,
     SERVER_WORKSPACE,
+    agent_exec_enabled,
     agent_matches_close_access,
     capture_reached,
     check_existing_provisioning,
+    close_access_step,
     creation_plan,
     provision_steps,
     provisioning_running,
@@ -236,6 +239,7 @@ def machine_provisioning(
             "step": None, "steps": None, "label": None, "step_ids": None,
             "running": False, "text": "Provisioning unknown", "resume": None,
             "log": None, "reason": f"the Machine record cannot be read again: {exc}",
+            "checks": None, "asserted": False, "next": None,
         }
 
     return provisioning_status(
@@ -917,6 +921,16 @@ class MachineCommand(Command):
 
         existing = sub.add_parser("verify-existing", help="Verify an existing Machine and record the checks")
         existing.add_argument("machine_id")
+        existing.add_argument(
+            "--asserted-earlier-steps", action="store_true",
+            help="when every check passes, also record the earlier provisioning steps as done by hand",
+        )
+
+        close = sub.add_parser(
+            "close-access",
+            help="run the reviewed close-access step after a verification found the access open",
+        )
+        close.add_argument("machine_id")
 
         verify = sub.add_parser(
             "verify-provisioning",
@@ -988,6 +1002,12 @@ class MachineCommand(Command):
         if action == "verify-existing":
             try:
                 return self._verify_existing(args, ctx)
+            except OSError as exc:
+                raise Unavailable(f"cannot access verification state: {exc}") from exc
+
+        if action == "close-access":
+            try:
+                return self._close_access(args, ctx)
             except OSError as exc:
                 raise Unavailable(f"cannot access verification state: {exc}") from exc
 
@@ -1445,25 +1465,40 @@ class MachineCommand(Command):
                 # agent lists it as disabled, so it never reaches an agent
                 # that would run it.
                 info = _guest_agent_call(name, {"execute": "guest-info"})
+                if info.returncode == 0 and agent_exec_enabled(info.stdout):
+                    raise Unavailable(ACCESS_OPEN)
                 if info.returncode != 0 or not agent_matches_close_access(info.stdout):
                     raise Unavailable("guest-info did not confirm the close-access allow-list and disabled guest-exec")
                 result = _guest_agent_call(name, {"execute": "guest-exec", "arguments": {"path": "/bin/true"}})
                 if result.returncode == 0 or "guest-exec has been disabled" not in result.stderr.lower():
                     raise Unavailable("the agent did not refuse guest-exec as disabled")
 
+            def account() -> str:
+                status = subprocess.run([*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "passwd", "-S"],
+                                        capture_output=True, text=True, timeout=30, check=False)
+                fields = status.stdout.split()
+                if (status.returncode or len(status.stdout.splitlines()) != 1 or len(fields) < 2
+                        or fields[0] != ssh[-1].split("@")[0] or fields[1] not in ("L", "LK", "NP", "P", "PS")):
+                    raise Unavailable("passwd -S did not confirm the account password status")
+                return fields[1]
+
             def sudo() -> None:
+                password = None
                 if record["presentation"]["workspace_profile"] == SERVER_WORKSPACE:
-                    status = subprocess.run([*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "passwd", "-S"],
-                                            capture_output=True, text=True, timeout=30, check=False)
-                    fields = status.stdout.split()
-                    if (status.returncode or len(status.stdout.splitlines()) != 1 or len(fields) < 2
-                            or fields[0] != ssh[-1].split("@")[0] or fields[1] not in ("L", "LK", "NP", "P", "PS")):
-                        raise Unavailable("passwd -S did not confirm the server account password status")
-                    if fields[1] in ("L", "LK", "NP"):
+                    password = account()
+                    if password in ("L", "LK", "NP"):
                         return
                 result = _guest_sudo_probe(ssh)
-                if sudo_verdict(result.returncode, result.stderr) != "refused":
-                    raise Unavailable("sudo did not require a password")
+                verdict = sudo_verdict(result.returncode, result.stderr)
+                if verdict == "refused":
+                    return
+                if verdict == "passwordless":
+                    # Only an account with a usable password is one that
+                    # close-access would take passwordless sudo from.
+                    if (password or account()) in ("P", "PS"):
+                        raise Unavailable(ACCESS_OPEN)
+                    raise Unavailable("sudo runs without a password and the account has none to ask for")
+                raise Unavailable("sudo did not require a password")
 
             def capture() -> None:
                 if not capture_reached(looking_glass.health(ctx, name, ssh_argv=ssh)):
@@ -1471,13 +1506,52 @@ class MachineCommand(Command):
 
             probes = {"domain": domain, "inventory": inventory, "ssh": pinned_ssh,
                 "agent": agent, "sudo": sudo, "capture": capture}
-            receipt = check_existing_provisioning(record, digest, probes, _created_at)
+            receipt = check_existing_provisioning(record, digest, probes, _created_at,
+                                                  asserted=args.asserted_earlier_steps)
             if record_sha256(name) != digest:
                 raise ContractError("the Machine record changed during verification")
             write_verification(path, receipt)
             reading = provisioning_status(record, record_sha256=digest)
-            print(json.dumps(reading, indent=2) if args.json else reading["text"])
+            if args.json:
+                print(json.dumps(reading, indent=2))
+            else:
+                print(reading["text"])
+                if reading["reason"]:
+                    print(reading["reason"])
+                if reading["next"] == "close-access":
+                    print(f"Next: Close access in the Machine's pane, or {reading['resume']}.")
             return 0 if reading["status"] == "verified" else 1
+
+    def _close_access(self, args, ctx):
+        """The provisioner's close-access step on its own, for a Machine whose
+        verification found the access open. It records nothing: the next
+        verification observes what it changed."""
+        from .open import _publish_runtime_inventory, _runtime_inventory_path, _validate_runtime_inventory
+
+        name = args.machine_id
+        digest = record_sha256(name)  # Validates the name before constructing state paths.
+        root = _repo_root(ctx)
+        with verification_lock(name):
+            record = read_machine(name)
+            if provisioning_status(record, record_sha256=digest)["next"] != "close-access":
+                raise ContractError("close-access runs only after a verification of this record found its access open")
+            if (os.path.lexists(root / "vm-specs" / f"{name}.yml")
+                    or not same_document(read_generated_spec(root, name), project_vm_spec(root, record))):
+                raise ContractError("the generated spec is not the unique projection of this Machine")
+            target = _runtime_inventory_path(name)
+            argv = close_access_step(str(target))["argv"]
+            play = Path(argv[-1])
+            if not (root / play).is_file() or (root / play).resolve() != root / play:
+                raise ContractError("the close-access playbook is missing or redirected")
+            if os.path.lexists(target):
+                _validate_runtime_inventory(target, name)
+            _publish_runtime_inventory(ctx, name, target)
+            result = subprocess.run(["/usr/bin/ansible-playbook", *argv[1:]], cwd=root, check=False)
+            if result.returncode != 0:
+                print(f"{name}: close-access failed (exit {result.returncode}); nothing was recorded.")
+                return 1
+            print(f"{name}: access closed. Verify again to record it.")
+            return 0
 
     def _verify_provisioning(self, args, ctx):
         # Imported here: the guest channels live with the commands that

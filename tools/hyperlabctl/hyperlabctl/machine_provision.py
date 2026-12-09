@@ -10,7 +10,9 @@ The provisioner leaves a receipt of every run below
 $XDG_STATE_HOME/hyperlab/provisioning/; `provisioning_status` reads it, and
 only a receipt that says every step of this record's plan ended with 0 reads
 as provisioned. An existing Machine can instead earn a dated verification
-receipt. A missing, unreadable or foreign receipt reads "unknown".
+receipt; with the operator's assertion, the earlier steps are recorded as
+set up by hand (ADR 0073). A missing receipt reads "Not verified yet"; an
+unreadable or foreign one reads "unknown".
 """
 
 from __future__ import annotations
@@ -71,6 +73,13 @@ ACCESS_FILE = "{access_file}"
 SERVER_STEP_IDS = ("create-domain", "inventory", "close-access")
 WORKSTATION_STEP_IDS = ("create-domain", "inventory", "profile-first", "profile-second",
                         "close-access", "verify")
+STEP_LABELS = {
+    "create-domain": "Create and start the domain",
+    "inventory": "Publish the inventory and pin the SSH host key",
+    "profile-first": "Apply the profile and set the password",
+    "profile-second": "Apply the profile again (expect no changes)",
+    "close-access": "Restrict the guest agent and end passwordless sudo",
+}
 
 
 def guest_key(home: Path) -> dict[str, str]:
@@ -230,13 +239,13 @@ def provision_steps(repo_root: Path | str, machine_id: str, *, home: Path,
     inventory = str(runtime / f"{machine_id}.ini")
 
     steps = [
-        {"id": "create-domain", "label": "Create and start the domain",
+        {"id": "create-domain", "label": STEP_LABELS["create-domain"],
          "password": False,
          "argv": ["ansible-playbook", "playbooks/vm-create.yml", "-K",
                   "-e", f"guest_spec={spec}", "-e", "guest_start_after_create=true",
                   "-e", json.dumps({"guest_cloud_init_ssh_public_keys": [key["line"]]},
                                    separators=(",", ":"))]},
-        {"id": "inventory", "label": "Publish the inventory and pin the SSH host key",
+        {"id": "inventory", "label": STEP_LABELS["inventory"],
          "password": False,
          "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-K",
                   "-e", f"guest_spec={spec}"]},
@@ -244,21 +253,24 @@ def provision_steps(repo_root: Path | str, machine_id: str, *, home: Path,
     playbook = provision["profile_playbook"]
     if playbook is not None:
         profile = ["ansible-playbook", "-i", "inventory.ini", "-i", inventory, playbook]
-        steps.append({"id": "profile-first", "label": "Apply the profile and set the password",
+        steps.append({"id": "profile-first", "label": STEP_LABELS["profile-first"],
                       "password": True, "argv": [*profile, "-e", "@" + ACCESS_FILE]})
-        steps.append({"id": "profile-second", "label": "Apply the profile again (expect no changes)",
+        steps.append({"id": "profile-second", "label": STEP_LABELS["profile-second"],
                       "password": False, "argv": profile})
-    # Once the host key is pinned and the profile has run: restrict the guest
-    # agent, and end passwordless sudo when the account has a password.
-    steps.append({"id": "close-access",
-                  "label": "Restrict the guest agent and end passwordless sudo",
-                  "password": False,
-                  "argv": ["ansible-playbook", "-i", "inventory.ini", "-i", inventory,
-                           "playbooks/guest-close-access.yml"]})
+    steps.append(close_access_step(inventory))
     if playbook is not None:
         steps.append({"id": "verify", "label": verify_label(record), "password": False,
                       "argv": ["hyperlabctl", "machine", "verify-provisioning", machine_id]})
     return {"schema": 1, "machine": machine_id, "spec": spec, "steps": steps}
+
+
+def close_access_step(inventory: str) -> dict[str, Any]:
+    """Once the host key is pinned and the profile has run: restrict the
+    guest agent, and end passwordless sudo when the account has a password.
+    The provisioner runs it as a step; `machine close-access` runs it alone."""
+    return {"id": "close-access", "label": STEP_LABELS["close-access"], "password": False,
+            "argv": ["ansible-playbook", "-i", "inventory.ini", "-i", inventory,
+                     "playbooks/guest-close-access.yml"]}
 
 
 def step_ids(record: dict[str, Any]) -> list[str] | None:
@@ -268,6 +280,13 @@ def step_ids(record: dict[str, Any]) -> list[str] | None:
     if "blocked_reason" in provision:
         return None
     return list(WORKSTATION_STEP_IDS if provision["profile_playbook"] else SERVER_STEP_IDS)
+
+
+def earlier_step_ids(record: dict[str, Any]) -> list[str] | None:
+    """The run steps an operator may assert were done by hand: every step but
+    the workstation's last, whose proofs the verification itself observes."""
+    ids = step_ids(record)
+    return None if ids is None else [step for step in ids if step != "verify"]
 
 
 def looking_glass_proof(record: dict[str, Any]) -> bool:
@@ -293,12 +312,20 @@ RECEIPT_KEYS = {"schema", "machine", "record_sha256", "state", "started_at", "en
                 "from_step", "reason", "steps"}
 RECEIPT_STEP_KEYS = {"id", "label", "result", "exit"}
 RECEIPT_STATES = ("running", "finished", "failed", "interrupted", "verified", "verification-failed")
-STEP_RESULTS = ("pending", "running", "ok", "failed", "interrupted")
+# A step the operator asserted was done by hand. Only a verified receipt
+# holds one, before every observed check; it is never a run's own step.
+ASSERTED = "operator-asserted"
+STEP_RESULTS = ("pending", "running", "ok", "failed", "interrupted", ASSERTED)
 # The result the first unfinished step may have in each state of the run.
 UNFINISHED_RESULT = {"verification-failed": ("failed",), "running": ("running", "pending"), "failed": ("failed",),
                      "interrupted": ("interrupted", "pending")}
 PROBE_ERRORS = (HyperlabError, OSError, subprocess.TimeoutExpired)
 PROVISIONER = "privatestack-machine-provision"
+# The one sentence a verification records when it finds the access that
+# close-access removes still open; its reading names close-access next.
+ACCESS_OPEN = ("Access is still open: close-access has not run on this Machine "
+               "(its guest agent can run commands, or sudo asks for no password).")
+OPEN_ACCESS_CHECKS = ("agent", "sudo")
 TIME_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -362,8 +389,15 @@ def receipt_problem(document: Any, machine_id: str) -> str:
             return "a step that has not ended has an exit status"
         if step["result"] == "failed" and step["exit"] == 0:
             return "a failed step has exit status 0"
+        if step["result"] == ASSERTED and step["exit"] is not None:
+            return "an asserted step has an exit status"
     results = [step["result"] for step in steps]
-    unfinished = next((index for index, result in enumerate(results) if result != "ok"), None)
+    asserted = next((index for index, result in enumerate(results) if result != ASSERTED), len(results))
+    if ASSERTED in results[asserted:]:
+        return "an asserted step follows an observed one"
+    if asserted and (state != "verified" or asserted == len(results)):
+        return f"a {state} receipt holds asserted steps"
+    unfinished = next((index for index, result in enumerate(results) if result not in ("ok", ASSERTED)), None)
     if state in ("finished", "verified"):
         return "" if unfinished is None else f"a {state} receipt has a step that did not end with 0"
     if (unfinished is None or results[unfinished] not in UNFINISHED_RESULT[state]
@@ -461,8 +495,12 @@ def verification_lock(machine_id: str) -> Iterator[Path]:
 
 
 def check_existing_provisioning(record: dict[str, Any], digest: str, probes: dict[str, Callable[[], object]],
-                                timestamp: Callable[[], str]) -> dict[str, Any]:
-    """Observe the checks in order. Keep later checks pending after the first refusal."""
+                                timestamp: Callable[[], str], *, asserted: bool = False) -> dict[str, Any]:
+    """Observe the checks in order. Keep later checks pending after the first refusal.
+
+    With `asserted`, a verification in which every check passed also records
+    the run's earlier steps as asserted by the operator; a failed check
+    records no assertion."""
     steps = [{"id": key, "label": label, "result": "pending", "exit": None}
              for key, label in verification_checks(record).items()]
     started = timestamp()
@@ -475,6 +513,10 @@ def check_existing_provisioning(record: dict[str, Any], digest: str, probes: dic
             step.update(result="failed", exit=1)
             break
         step.update(result="ok", exit=0)
+    earlier = earlier_step_ids(record)
+    if asserted and not reason and earlier:
+        steps = [{"id": step, "label": STEP_LABELS[step], "result": ASSERTED, "exit": None}
+                 for step in earlier] + steps
     return {"schema": RECEIPT_SCHEMA, "machine": record["id"], "record_sha256": digest,
             "state": "verification-failed" if reason else "verified", "started_at": started,
             "ended_at": timestamp(), "from_step": 1, "reason": reason[:1000], "steps": steps}
@@ -508,7 +550,7 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
             log = None
     except (HyperlabError, OSError):
         log = None
-    verify_command = f"hyperlabctl machine verify-existing {machine_id}"
+    verify_command = f"hyperlabctl machine verify-existing {machine_id} --asserted-earlier-steps"
     provision_command = f"{PROVISIONER} {machine_id}"
     status: dict[str, Any] = {
         "status": "unknown", "receipt": "missing", "record_sha256": record_sha256,
@@ -516,6 +558,9 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
         "step_ids": expected, "running": False, "text": "Provisioning unknown",
         "resume": provision_command if expected else None,
         "log": str(log) if log is not None else None, "reason": "",
+        # What Verify observes, so the shell can say it before it runs.
+        "checks": list(verification_checks(record).values()) if expected else None,
+        "asserted": False, "next": None,
     }
     if expected is None:
         status.update(receipt="unreadable", reason="this Template has no reviewed provisioning")
@@ -523,7 +568,7 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
     receipt, problem = read_receipt(machine_id, state_home=state_home)
     if receipt is None:
         if problem == "missing":
-            status["resume"] = verify_command
+            status.update(resume=verify_command, text="Not verified yet")
         status.update(receipt="missing" if problem == "missing" else "unreadable",
                       reason=("no provisioning receipt: provisioned before receipts existed, "
                               "or never provisioned") if problem == "missing" else problem)
@@ -532,16 +577,18 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
         status.update(receipt="stale", reason="the receipt belongs to another Machine record of this name")
         return status
     verification = receipt["state"] in ("verified", "verification-failed")
+    asserted = any(step["result"] == ASSERTED for step in receipt["steps"])
     if verification:
         checks = verification_checks(record)
-        expected = list(checks)
+        expected = ((earlier_step_ids(record) or []) if asserted else []) + list(checks)
         status.update(step_ids=expected, steps=len(expected))
     if [step["id"] for step in receipt["steps"]] != expected:
         status.update(receipt="stale", reason="the receipt's steps are not the ones this Machine calls for")
         return status
     if receipt["state"] == "verified":
-        status.update(status="verified", receipt="verified", resume=None,
-                      text=f"Provisioning verified {receipt['ended_at'][:10]}")
+        status.update(status="verified", receipt="verified", resume=None, asserted=asserted,
+                      text="Verified · set up by hand" if asserted
+                      else f"Provisioning verified {receipt['ended_at'][:10]}")
         return status
     if receipt["state"] == "finished":
         status.update(status="finished", receipt="finished", text="Provisioned", resume=None)
@@ -567,6 +614,8 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
                   resume=(verify_command if verification else provision_command
                           + (f" --from {index + 1}" if index else "")),
                   text=f"Provisioning incomplete: step {index + 1} of {len(expected)} ({label})")
+    if state == "verification-failed" and reason == ACCESS_OPEN and step["id"] in OPEN_ACCESS_CHECKS:
+        status.update(next="close-access", resume=f"hyperlabctl machine close-access {machine_id}")
     return status
 
 
@@ -621,27 +670,42 @@ CLOSE_ACCESS_RPCS = frozenset({
 })
 
 
-def agent_matches_close_access(stdout: str) -> bool:
-    """Require the reviewed enabled calls and an explicitly disabled guest-exec."""
+def _agent_commands(stdout: str) -> dict[str, bool] | None:
+    """The calls a `guest-info` answer lists, or None when it is malformed."""
     try:
         document = json.loads(stdout, object_pairs_hook=_unique_object)
     except ValueError:
-        return False
+        return None
     answer = document.get("return") if isinstance(document, dict) else None
     supported = answer.get("supported_commands") if isinstance(answer, dict) else None
     if not isinstance(supported, list):
-        return False
+        return None
     commands: dict[str, bool] = {}
     for entry in supported:
         if not isinstance(entry, dict):
-            return False
+            return None
         name = entry.get("name")
         enabled = entry.get("enabled")
         if not isinstance(name, str) or not name or name in commands or not isinstance(enabled, bool):
-            return False
+            return None
         commands[name] = enabled
+    return commands
+
+
+def agent_matches_close_access(stdout: str) -> bool:
+    """Require the reviewed enabled calls and an explicitly disabled guest-exec."""
+    commands = _agent_commands(stdout)
+    if commands is None:
+        return False
     enabled_calls = {name for name, enabled in commands.items() if enabled}
     return commands.get("guest-exec") is False and enabled_calls == CLOSE_ACCESS_RPCS
+
+
+def agent_exec_enabled(stdout: str) -> bool:
+    """A well-formed `guest-info` that lists guest-exec as enabled: an agent
+    close-access never restricted. Any other mismatch is not explained."""
+    commands = _agent_commands(stdout)
+    return commands is not None and commands.get("guest-exec") is True
 
 
 def verify_provisioning(record: dict[str, Any], *, sudo_probe: Callable[[], tuple[int, str]],

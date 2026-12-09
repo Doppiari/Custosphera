@@ -202,7 +202,8 @@ DIGEST = "ab" * 32
 def record(machine: str, template: str, workspace: str, provisioning: dict | None = None) -> dict:
     """The part of a Machine record the provisioner reads."""
     return {"schema_version": 1, "id": machine, "template": {"id": template, "version": 1},
-            "presentation": {"workspace_profile": workspace},
+            "device_capability": "standard",
+            "presentation": {"workspace_profile": workspace, "looking_glass_mode": "disabled"},
             "provisioning": provisioning or {"status": "unknown", "receipt": "missing",
                                              "record_sha256": DIGEST}}
 
@@ -700,8 +701,8 @@ def check_real_cli(module) -> None:
         factory("machine", "create", "server-arch", "srv-05", "--resource-profile", "custom",
                 "--memory-mb", "2048", "--vcpus", "2", "--disk-gib", "16", "--project")
         unknown = shown("srv-05")
-        require(unknown["status"] == "unknown" and unknown["text"] == "Provisioning unknown"
-                and unknown["resume"] == "hyperlabctl machine verify-existing srv-05",
+        require(unknown["status"] == "unknown" and unknown["text"] == "Not verified yet"
+                and unknown["resume"] == "hyperlabctl machine verify-existing srv-05 --asserted-earlier-steps",
                 f"machine show reads a Machine without a receipt as {unknown}")
 
         # A run that died without a word (SIGKILL, power loss) leaves its
@@ -1303,8 +1304,12 @@ def check_reader(module) -> None:
         fixture = Fixture(Path(temp), steps("dev-v", True, Path(temp) / "runtime"))
         shown = reading(fixture, "dev-v")
         require(shown["status"] == "unknown" and shown["receipt"] == "missing"
-                and shown["text"] == "Provisioning unknown"
-                and shown["resume"] == "hyperlabctl machine verify-existing dev-v",
+                and shown["text"] == "Not verified yet" and shown["asserted"] is False
+                and shown["next"] is None
+                and shown["checks"] == ["Domain matches spec", "Publish strict inventory",
+                                        "SSH with the pinned key", "Guest execution disabled",
+                                        "Passwordless sudo closed"]
+                and shown["resume"] == "hyperlabctl machine verify-existing dev-v --asserted-earlier-steps",
                 f"a Machine without a receipt reads {shown}")
         rc, _, _, _ = run(module, fixture, ["dev-v"], passwords=[SECRET, SECRET])
         require(rc == 0 and reading(fixture, "dev-v")["status"] == "finished", "fixture: no finished receipt")
@@ -1379,6 +1384,94 @@ def check_reader(module) -> None:
                     os.environ.pop(name, None)
                 require(module.state_dir() == receipt_directory(None),
                         f"the provisioner and hyperlabctl disagree on the receipts: {environment}")
+
+
+
+EARLIER = ("create-domain", "inventory", "profile-first", "profile-second", "close-access")
+CHECK_IDS = ("domain", "inventory", "ssh", "agent", "sudo")
+
+
+def verification_receipt(state: str = "verified", asserted: tuple = EARLIER, *, failed: str = "",
+                         reason: str = "") -> dict:
+    """A verification receipt of dev-v, a workstation without Looking Glass."""
+    steps_ = [{"id": step, "label": step, "result": "operator-asserted", "exit": None} for step in asserted]
+    for step in CHECK_IDS:
+        if failed and any(item["result"] in ("failed", "pending") for item in steps_):
+            steps_.append({"id": step, "label": step, "result": "pending", "exit": None})
+        elif step == failed:
+            steps_.append({"id": step, "label": step, "result": "failed", "exit": 1})
+        else:
+            steps_.append({"id": step, "label": step, "result": "ok", "exit": 0})
+    return {"schema": 1, "machine": "dev-v", "record_sha256": DIGEST, "state": state,
+            "started_at": "2026-12-01T10:00:00Z", "ended_at": "2026-12-01T10:01:00Z", "from_step": 1,
+            "reason": reason, "steps": steps_}
+
+
+def check_asserted_reader() -> None:
+    """An operator-asserted step is read only in a verified receipt, before
+    the observed checks; anywhere else the receipt is unreadable. A check
+    that found access open names close-access as the next action."""
+    from hyperlabctl.machine_provision import ACCESS_OPEN
+
+    with tempfile.TemporaryDirectory() as temp:
+        fixture = Fixture(Path(temp))
+        fixture.receipts.mkdir(parents=True, mode=0o700)
+        path = fixture.receipts / "dev-v.json"
+
+        def shown(document: dict) -> dict:
+            path.unlink(missing_ok=True)
+            path.write_text(json.dumps(document))
+            path.chmod(0o600)
+            return reading(fixture, "dev-v")
+
+        by_hand = shown(verification_receipt())
+        require(by_hand["status"] == "verified" and by_hand["receipt"] == "verified"
+                and by_hand["asserted"] is True and by_hand["text"] == "Verified · set up by hand"
+                and by_hand["resume"] is None and by_hand["next"] is None,
+                f"an asserted verification reads {by_hand}")
+        observed = shown(verification_receipt(asserted=()))
+        require(observed["status"] == "verified" and observed["asserted"] is False
+                and observed["text"] == "Provisioning verified 2026-12-01",
+                f"a verification without assertion reads {observed}")
+        run_ids = (*EARLIER, "verify")
+        factory = {"schema": 1, "machine": "dev-v", "record_sha256": DIGEST, "state": "finished",
+                   "started_at": "2026-12-01T10:00:00Z", "ended_at": "2026-12-01T10:01:00Z", "from_step": 1,
+                   "reason": "", "steps": [{"id": step, "label": step, "result": "operator-asserted", "exit": None}
+                                           for step in run_ids[:5]] + [
+                       {"id": "verify", "label": "verify", "result": "ok", "exit": 0}]}
+        unreadable = {
+            "a finished run with asserted steps": factory,
+            "a failed verification with asserted steps": verification_receipt(
+                "verification-failed", failed="agent", reason="no"),
+            "an asserted step after an observed one": dict(verification_receipt(), steps=[
+                *verification_receipt(asserted=())["steps"][:1],
+                {"id": "create-domain", "label": "x", "result": "operator-asserted", "exit": None},
+                *verification_receipt(asserted=())["steps"][1:]]),
+            "an asserted step with an exit status": dict(verification_receipt(), steps=[
+                {"id": "create-domain", "label": "x", "result": "operator-asserted", "exit": 0},
+                *verification_receipt()["steps"][1:]]),
+            "only asserted steps": dict(verification_receipt(), steps=verification_receipt()["steps"][:5]),
+        }
+        for label, document in unreadable.items():
+            value = shown(document)
+            require(value["status"] == "unknown" and value["receipt"] == "unreadable"
+                    and value["asserted"] is False and value["text"] == "Provisioning unknown",
+                    f"a receipt with {label} reads {value}")
+        value = shown(verification_receipt(asserted=EARLIER[:3]))
+        require(value["status"] == "unknown" and value["receipt"] == "stale",
+                f"a receipt asserting other steps than the plan's reads {value}")
+
+        for failed in ("agent", "sudo"):
+            value = shown(verification_receipt("verification-failed", (), failed=failed, reason=ACCESS_OPEN))
+            require(value["status"] == "incomplete" and value["next"] == "close-access"
+                    and value["reason"] == ACCESS_OPEN
+                    and value["resume"] == "hyperlabctl machine close-access dev-v",
+                    f"access found open at {failed} reads {value}")
+        for failed, reason in (("domain", ACCESS_OPEN), ("agent", "the agent did not answer")):
+            value = shown(verification_receipt("verification-failed", (), failed=failed, reason=reason))
+            require(value["status"] == "incomplete" and value["next"] is None
+                    and value["resume"] == "hyperlabctl machine verify-existing dev-v --asserted-earlier-steps",
+                    f"a failed {failed} check with {reason!r} offered close-access: {value}")
 
 
 # --- the last step -----------------------------------------------------------
@@ -1488,7 +1581,7 @@ def allowed_agent_entries() -> list[dict]:
 
 
 def check_existing() -> None:
-    from hyperlabctl.machine_provision import agent_matches_close_access
+    from hyperlabctl.machine_provision import agent_exec_enabled, agent_matches_close_access
 
     def info(*entries: object) -> str:
         return json.dumps({"return": {"supported_commands": list(entries)}})
@@ -1505,9 +1598,17 @@ def check_existing() -> None:
                    '{"return": []}', '{"return": {"supported_commands": {}}}', "[]", "", "not json",
                    '{"return": {"supported_commands": []}, "return": {}}'):
         require(not agent_matches_close_access(answer), f"guest-info {answer!r} was read as a closed agent")
+        # Only an agent that lists guest-exec as enabled is open; anything
+        # else that is not closed is unexplained, not a missing close-access.
+        require(agent_exec_enabled(answer) == (answer == info(*allowed, {"name": "guest-exec", "enabled": True})),
+                f"guest-info {answer!r} was read wrongly as an open agent")
     for failure in ("sudo", "sudo-unreadable", "sudo-unknown", "ssh-strict", "ssh-path",
                     "ssh-conflict", "ssh-account", "ssh-host", "domain-duplex"):
         check_existing_case(True, failure)
+    # Recording the earlier steps as set up by hand takes every check green.
+    for server, failure in ((False, ""), (True, ""), (False, "sudo"), (True, "agent-open"), (False, "capture")):
+        check_existing_case(server, failure, asserted=True)
+    check_existing_case(False, "sudo-nopassword")
     check_existing_case(True, "", server_status="PS")
     check_existing_case(False, "capture-connecting")
     for server, failure in ((False, ""), (False, "sudo"), (False, "capture"),
@@ -1546,11 +1647,12 @@ def verification_codec_result(base: Path, codec: str, run) -> int:
     return int(not all(check(**facts) for check in conditions))
 
 
-def check_existing_case(server: bool, failure: str, *, server_status: str = "L") -> None:
+def check_existing_case(server: bool, failure: str, *, server_status: str = "L", asserted: bool = False) -> None:
     from types import SimpleNamespace
 
     from hyperlabctl.cli import main as cli_main
     from hyperlabctl.commands import machine, open as connections
+    from hyperlabctl.machine_provision import ACCESS_OPEN
 
     with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
         base = Path(temp)
@@ -1624,20 +1726,24 @@ def check_existing_case(server: bool, failure: str, *, server_status: str = "L")
                 require(failure != "agent-extra", "guest-exec reached an agent outside the close-access allow-list")
                 detail = "agent transport disabled" if failure == "agent-transport" else "guest-exec has been disabled"
                 return subprocess.CompletedProcess(argv, int(failure != "agent"), "", detail)
-            if server and argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "passwd", "-S"]:
-                state = {"sudo": "P", "sudo-unknown": "?"}.get(failure, server_status)
+            if argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "passwd", "-S"]:
+                # A workstation's account is read only once sudo ran without a password.
+                require(server or failure in ("sudo", "sudo-nopassword"), "read a workstation's account needlessly")
+                state = {"sudo": "P", "sudo-unknown": "?", "sudo-nopassword": "NP"}.get(failure, server_status)
                 return subprocess.CompletedProcess(argv, int(failure == "sudo-unreadable"),
                                                    f"test {state} 2026-01-01 0 99999 7 -1", "")
             if argv == [*ssh[:-1], "-T", ssh[-1], "env", "LC_ALL=C", "sudo", "-n", "true"]:
                 require(not server or failure == "sudo" or server_status == "PS", "probed sudo without a usable server password")
-                return subprocess.CompletedProcess(argv, int(failure != "sudo"), "", "sudo: a password is required")
+                return subprocess.CompletedProcess(argv, int(failure not in ("sudo", "sudo-nopassword")), "",
+                                                   "sudo: a password is required")
             raise AssertionError(f"unexpected verification command: {argv}")
 
         commands = mock(subprocess, "run", side_effect=run_probe)
 
         def verify() -> int:
             with contextlib.redirect_stdout(io.StringIO()):
-                return cli_main(["--json", "machine", "verify-existing", name],
+                return cli_main(["--json", "machine", "verify-existing", name,
+                                 *(["--asserted-earlier-steps"] if asserted else [])],
                                 SimpleNamespace(config=SimpleNamespace(repo_root=base)))
 
         with verification_lock(name), contextlib.redirect_stderr(io.StringIO()):
@@ -1656,15 +1762,31 @@ def check_existing_case(server: bool, failure: str, *, server_status: str = "L")
             return
         result = verify()
         verdict = provisioning_status(value, record_sha256=DIGEST)
+        written = json.loads((receipt_directory() / f"{name}.json").read_text())
+        earlier = ["create-domain", "inventory", "close-access"] if server else list(EARLIER)
+        if failure or not asserted:
+            require(all(step["result"] != "operator-asserted" for step in written["steps"]),
+                    f"{failure}: an assertion was recorded without a passing verification: {written}")
+        else:
+            require(written["state"] == "verified"
+                    and [step["id"] for step in written["steps"] if step["result"] == "operator-asserted"] == earlier
+                    and [step["result"] for step in written["steps"]][:len(earlier)] == ["operator-asserted"] * len(earlier)
+                    and verdict["asserted"] is True and verdict["text"] == "Verified · set up by hand",
+                    f"the asserted verification was not recorded as set up by hand: {written} {verdict}")
         if failure.startswith("ssh-"):
             require(all(call.args[0][0] != "ssh" for call in commands.call_args_list),
                     "connected before verifying the resolved SSH settings")
         require((result == 0) == (not failure), f"{failure}: unexpected exit {result}")
         if failure:
             require(verdict["status"] == "incomplete" and verdict["receipt"] == "verification-failed"
-                    and verdict["step_ids"][verdict["step"] - 1] == failure.split("-")[0]
-                    and verdict["resume"] == f"hyperlabctl machine verify-existing {name}",
+                    and verdict["step_ids"][verdict["step"] - 1] == failure.split("-")[0],
                     f"{failure}: wrong failed check: {verdict}")
+            opened = failure in ("agent-open", "sudo")
+            require((verdict["next"] == "close-access") == opened
+                    and (verdict["reason"] == ACCESS_OPEN) == opened
+                    and verdict["resume"] == (f"hyperlabctl machine close-access {name}" if opened else
+                                              f"hyperlabctl machine verify-existing {name} --asserted-earlier-steps"),
+                    f"{failure}: wrong next action after the failed check: {verdict}")
             if failure.startswith("domain"):
                 require(not publish.called and commands.call_count == 1, "continued after a domain refusal")
             if failure == "domain-refusal":
@@ -1673,10 +1795,13 @@ def check_existing_case(server: bool, failure: str, *, server_status: str = "L")
             failure = ""
             publish.side_effect = None
             health.return_value = health_from(CAPTURED)
-            require(verify() == 0 and provisioning_status(value, record_sha256=DIGEST)["status"] == "verified",
-                    "a corrected Machine could not complete verification")
+            corrected = verify()
+            verdict = provisioning_status(value, record_sha256=DIGEST)
+            require(corrected == 0 and verdict["status"] == "verified" and verdict["asserted"] is asserted,
+                    f"a corrected Machine could not complete verification: {verdict}")
         else:
-            require(verdict["status"] == "verified" and verdict["text"].startswith("Provisioning verified ")
+            require(verdict["status"] == "verified"
+                    and (asserted or verdict["text"].startswith("Provisioning verified "))
                     and publish.called and health.called == (not server),
                     f"missing verification proof: {verdict}")
             if not server:
@@ -1687,6 +1812,101 @@ def check_existing_case(server: bool, failure: str, *, server_status: str = "L")
                         "a second verification replaced a successful receipt")
             require(commands.call_count == (7 if server_status == "PS" else 6), "verification skipped or repeated a command")
 
+
+
+
+def check_close_access() -> None:
+    """`machine close-access` runs the provisioner's own close-access step,
+    and only after a verification of this record found the access open."""
+    from types import SimpleNamespace
+
+    from hyperlabctl.cli import main as cli_main
+    from hyperlabctl.commands import machine, open as connections
+    from hyperlabctl.machine_provision import ACCESS_OPEN, close_access_step
+
+    with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+        base = Path(temp)
+        (base / "playbooks").mkdir()
+        (base / "playbooks/guest-close-access.yml").touch()
+        value = lg_record()
+        name = value["id"]
+        stack.enter_context(patch.dict(os.environ, {"XDG_STATE_HOME": temp}))
+
+        def mock(obj, key, **kwargs):
+            return stack.enter_context(patch.object(obj, key, **kwargs))
+
+        mock(machine, "read_machine", return_value=value)
+        digest = mock(machine, "record_sha256", return_value=DIGEST)
+        mock(machine, "project_vm_spec", return_value={"name": name})
+        stored = mock(machine, "read_generated_spec", return_value={"name": name})
+        mock(connections, "_runtime_inventory_path", return_value=base / "guest.ini")
+        publish = mock(connections, "_publish_runtime_inventory")
+        commands = mock(subprocess, "run", return_value=subprocess.CompletedProcess([], 0))
+        expected = ["/usr/bin/ansible-playbook", "-i", "inventory.ini", "-i", str(base / "guest.ini"),
+                    "playbooks/guest-close-access.yml"]
+        require(close_access_step(str(base / "guest.ini"))["argv"] == ["ansible-playbook", *expected[1:]],
+                "close-access is not the provisioner's reviewed step")
+
+        def close() -> int:
+            commands.reset_mock()
+            publish.reset_mock()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return cli_main(["machine", "close-access", name],
+                                SimpleNamespace(config=SimpleNamespace(repo_root=base)))
+
+        directory = receipt_directory()
+        path = directory / f"{name}.json"
+
+        def receipt(document: dict | None) -> None:
+            path.unlink(missing_ok=True)
+            if document is not None:
+                with verification_lock(name):
+                    pass
+                path.write_text(json.dumps(document))
+                path.chmod(0o600)
+
+        def failed(step: str, reason: str) -> dict:
+            ids = ["domain", "inventory", "ssh", "agent", "sudo", "capture"]
+            index = ids.index(step)
+            return {"schema": 1, "machine": name, "record_sha256": DIGEST, "state": "verification-failed",
+                    "started_at": "2026-12-01T10:00:00Z", "ended_at": "2026-12-01T10:01:00Z", "from_step": 1,
+                    "reason": reason, "steps": [
+                        {"id": item, "label": item, "result": "ok" if i < index else
+                         "failed" if i == index else "pending", "exit": 0 if i < index else 1 if i == index else None}
+                        for i, item in enumerate(ids)]}
+
+        refusals = {
+            "no receipt": None,
+            "a failure that is not open access": failed("agent", "the agent did not answer"),
+            "open access read at another check": failed("domain", ACCESS_OPEN),
+        }
+        for label, document in refusals.items():
+            receipt(document)
+            require(close() != 0 and not commands.called and not publish.called,
+                    f"close-access ran with {label}")
+        opened = failed("sudo", ACCESS_OPEN)
+        receipt(opened)
+        before = path.read_bytes()
+        with verification_lock(name):
+            require(close() != 0 and not commands.called, "close-access raced a provisioning or verification")
+        stored.return_value = {"name": "edited"}
+        require(close() != 0 and not commands.called, "close-access ran on a spec that is not the projection")
+        stored.return_value = {"name": name}
+        digest.return_value = "cd" * 32
+        require(close() != 0 and not commands.called, "close-access ran for another record's receipt")
+        digest.return_value = DIGEST
+        (base / "playbooks/guest-close-access.yml").unlink()
+        (base / "playbooks/guest-close-access.yml").symlink_to(base / "playbooks/vm-other.yml")
+        (base / "playbooks/vm-other.yml").touch()
+        require(close() != 0 and not commands.called, "close-access ran a redirected playbook")
+        (base / "playbooks/guest-close-access.yml").unlink()
+        (base / "playbooks/guest-close-access.yml").touch()
+        require(close() == 0 and publish.called and commands.call_count == 1
+                and commands.call_args.args[0] == expected and commands.call_args.kwargs.get("cwd") == base,
+                f"close-access did not run exactly the reviewed step: {commands.call_args}")
+        require(path.read_bytes() == before, "close-access wrote a receipt; only a verification records")
+        commands.return_value = subprocess.CompletedProcess([], 2)
+        require(close() != 0 and path.read_bytes() == before, "a failed close-access read as done")
 
 
 # --- the card ----------------------------------------------------------------
@@ -1778,6 +1998,14 @@ def check_card() -> None:
         dict(base, name="absent-01", state="not-created"),
         dict(base, name="invalid-01", provisioning={"status": "incomplete",
              "text": f"Provisioning incomplete: step 2 of 3 ({resume})"}),
+        dict(base, name="riri", provisioning={"status": "unknown", "receipt": "missing",
+             "text": "Not verified yet", "resume": "hyperlabctl machine verify-existing riri --asserted-earlier-steps"}),
+        dict(base, name="hand-01", provisioning={"status": "verified", "receipt": "verified", "asserted": True,
+             "text": "Verified · set up by hand", "resume": None}),
+        dict(base, name="claim-01", provisioning={"status": "verified", "receipt": "verified", "asserted": "yes",
+             "text": "Verified · set up by hand"}),
+        dict(base, name="stale-01", provisioning={"status": "unknown", "receipt": "stale",
+             "text": "Not verified yet"}),
     ]
     checks = """
             const done = tiles.itemAt(0), sid = tiles.itemAt(1), old = tiles.itemAt(2);
@@ -1800,6 +2028,18 @@ def check_card() -> None:
                   "a malformed reading is shown as given");
             check(outside.provisioningText === "",
                   "a domain that is not a product Machine shows provisioning");
+            const riri = tiles.itemAt(8), hand = tiles.itemAt(9), claim = tiles.itemAt(10);
+            const stale = tiles.itemAt(11);
+            check(window.visibleText(riri, "Not verified yet") && !window.visibleText(riri, "Provisioning unknown")
+                  && riri.accessibleName.indexOf("Not verified yet") >= 0,
+                  "a Machine without a receipt does not read Not verified yet");
+            check(window.visibleText(hand, "Verified · set up by hand")
+                  && hand.accessibleName.indexOf("Verified · set up by hand") >= 0,
+                  "an asserted verification is not shown as set up by hand");
+            check(claim.provisioningText === "",
+                  "a malformed assertion is shown as set up by hand");
+            check(window.visibleText(stale, "Provisioning unknown"),
+                  "a stale receipt reads Not verified yet, which Verify cannot replace");
     """
     numbered, messages = runtime.number_checks(checks)
     directory = runtime.stage()
@@ -1830,8 +2070,10 @@ def main() -> int:
     check_resume(module)
     check_lock(module)
     check_reader(module)
+    check_asserted_reader()
     check_verify()
     check_existing()
+    check_close_access()
     check_card()
 
     source = SOURCE.read_text(encoding="utf-8")
