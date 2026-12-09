@@ -74,6 +74,35 @@ Item {
         return pane.shellState.capabilityFor(pane.identifier, verb);
     }
 
+    // Provisioning as hyperlabctl read it (ADR 0073). An unverified product
+    // Machine still starts and opens Looking Glass: the pane only says so.
+    readonly property var provisioning: pane.present ? pane.machine.provisioning : null
+    readonly property bool unverified: pane.present && pane.machine.product_managed === true
+        && pane.machine.state !== "not-created"
+        && pane.provisioning?.status !== "finished" && pane.provisioning?.status !== "verified"
+    readonly property bool verifiable: pane.present && pane.machine.state !== "not-created"
+        && ["missing", "verification-failed"].includes(pane.provisioning?.receipt)
+    readonly property bool accessOpen: pane.verifiable
+        && pane.provisioning.receipt === "verification-failed" && pane.provisioning.next === "close-access"
+
+    // What the shared confirmation says for each verb that needs one.
+    readonly property var confirmations: ({
+        "force-stop": {
+            "title": "Force stop this machine?",
+            "consequence": "Force stop cuts power to the guest without asking it to "
+                + "shut down. Unsaved guest data is lost, and a VFIO guest "
+                + "may need its devices re-attached.",
+            "requiresName": true
+        },
+        "close-access": {
+            "title": "Close access on this machine?",
+            "consequence": "Close access runs the reviewed close-access step on this machine: "
+                + "its guest agent keeps only the calls HyperLab uses, and sudo asks for the "
+                + "password when the account has one. Verify again afterwards to record it.",
+            "requiresName": false
+        }
+    })
+
     // Stream health (ADR 0045): shown only while the bridge offers to
     // restart this machine's capture, which it does only for a running Linux
     // Looking Glass guest. Checked on a timer while shown, and again after a
@@ -163,8 +192,13 @@ Item {
             return;
         }
 
-        if (!pane.machineActions.destructive(verb)) {
-            pane.machineActions.invoke(verb, pane.identifier);
+        // A verb the pane has confirmation words for always stops there;
+        // one the transport calls destructive without them is not run.
+        const confirmation = pane.confirmations[verb];
+
+        if (confirmation === undefined) {
+            if (!pane.machineActions.destructive(verb))
+                pane.machineActions.invoke(verb, pane.identifier);
             return;
         }
 
@@ -173,13 +207,10 @@ Item {
             "actionId": verb,
             "targetId": pane.identifier,
             "targetName": pane.identifier,
-            "title": pane.machineActions.labelFor(verb) + " this machine?",
-            "consequence":
-                "Force stop cuts power to the guest without asking it to "
-                + "shut down. Unsaved guest data is lost, and a VFIO guest "
-                + "may need its devices re-attached.",
+            "title": confirmation.title,
+            "consequence": confirmation.consequence,
             "confirmLabel": pane.machineActions.labelFor(verb),
-            "requiresName": true,
+            "requiresName": confirmation.requiresName,
             "generation": pane.shellState.machinesGeneration
         });
     }
@@ -386,6 +417,7 @@ Item {
 
                         readonly property var entry: pane.capability(modelData)
 
+                        objectName: "machine-connect-" + modelData
                         width: parent.width
                         tokens: pane.tokens
                         theme: pane.theme
@@ -418,7 +450,9 @@ Item {
                             ? (connected
                                 ? "open now · emulated display"
                                 : "boot and login · desktop is on Looking Glass or the GPU output")
-                            : (connected ? "open now" : "open")
+                            : (connected ? "open now"
+                                : modelData === "looking-glass" && pane.unverified
+                                ? "not verified yet" : "open")
 
                         onActivated: pane.request(modelData)
                     }
@@ -515,6 +549,7 @@ Item {
 
                         readonly property var entry: pane.capability(modelData)
 
+                        objectName: "machine-power-" + modelData
                         width: parent.width
                         tokens: pane.tokens
                         theme: pane.theme
@@ -524,7 +559,7 @@ Item {
                         enabled: entry.available
                         busy: pane.machineActions.busyFor(pane.identifier)
                         disabledReason: entry.reason
-                        hint: "run"
+                        hint: modelData === "start" && pane.unverified ? "not verified yet" : "run"
 
                         onActivated: pane.request(modelData)
                     }
@@ -655,7 +690,7 @@ Item {
                 role: "body"
                 wrapMode: Text.WrapAnywhere
                 textFormat: Text.PlainText
-                readonly property var reading: pane.present ? pane.machine.provisioning : null
+                readonly property var reading: pane.provisioning
                 readonly property bool absent: pane.present && pane.machine.state === "not-created"
                 readonly property string guidance: absent && !["matching", "missing"].includes(pane.machine.projection)
                     ? "Check generated spec" : ""
@@ -674,7 +709,10 @@ Item {
                     }
                     const hint = reading?.resume;
                     if (typeof hint !== "string") return "";
-                    if (hint === "hyperlabctl machine verify-existing " + pane.identifier) return hint;
+                    if (["hyperlabctl machine verify-existing " + pane.identifier,
+                         "hyperlabctl machine verify-existing " + pane.identifier + " --asserted-earlier-steps",
+                         "hyperlabctl machine close-access " + pane.identifier].includes(hint))
+                        return hint;
                     // Earlier inventories prefixed the command with an absolute cd.
                     const match = /(?:^| && )privatestack-machine-provision ([a-z0-9-]+)( --from [1-9][0-9]*)?$/.exec(hint);
                     if (!match || match[1] !== pane.identifier) return "";
@@ -685,19 +723,70 @@ Item {
                 color: pane.theme.textPrimary
             }
 
+            // The one sentence a verification records when it finds the
+            // access open; close-access is the next action.
+            ShellLabel {
+                objectName: "machine-access-finding"
+                width: parent.width
+                tokens: pane.tokens
+                role: "body"
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                visible: pane.accessOpen && text.length > 0
+                text: pane.accessOpen && typeof pane.provisioning.reason === "string" ? pane.provisioning.reason : ""
+                color: pane.theme.semanticStatusColor("warn")
+            }
+
+            PanelRow {
+                objectName: "machine-close-access"
+                readonly property var entry: pane.capability("close-access")
+                width: parent.width
+                tokens: pane.tokens
+                theme: pane.theme
+                glyph: pane.icons.warning
+                tone: "danger"
+                title: pane.machineActions.labelFor("close-access")
+                hint: "asks to confirm"
+                visible: pane.accessOpen
+                enabled: visible && entry.available && !pane.machineActions.busyFor(pane.identifier)
+                disabledReason: entry.reason
+                interactive: true
+                onActivated: pane.request("close-access")
+            }
+
             PanelRow {
                 objectName: "machine-verify-provisioning"
                 readonly property var entry: pane.capability("verify-existing")
                 width: parent.width
                 tokens: pane.tokens
                 theme: pane.theme
-                title: "Verify provisioning"
-                visible: pane.present && pane.machine.state !== "not-created"
-                    && ["missing", "verification-failed"].includes(pane.machine.provisioning?.receipt)
+                title: pane.machineActions.labelFor("verify-existing")
+                hint: "password needed"
+                visible: pane.verifiable
                 enabled: visible && entry.available && !pane.machineActions.busyFor(pane.identifier)
                 disabledReason: entry.reason
                 interactive: true
                 onActivated: pane.request("verify-existing")
+            }
+
+            ShellLabel {
+                objectName: "machine-verify-explanation"
+                width: parent.width
+                tokens: pane.tokens
+                role: "meta"
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                visible: pane.verifiable
+                // The checks come from hyperlabctl's reading of this record;
+                // a list it did not give is not invented here.
+                readonly property var checks: pane.provisioning?.checks
+                readonly property bool listed: Array.isArray(checks) && checks.length > 0
+                    && checks.every(check => typeof check === "string" && check.length > 0 && !/[\r\n]/.test(check))
+                text: (listed ? "Verify checks: " + checks.join(", ") + ". "
+                       : "Verify runs the read-only checks a provisioning ends with. ")
+                    + "When every check passes, it records the earlier steps as set up by hand. "
+                    + "It asks for the administrator password."
+                color: pane.theme.textQuiet
             }
 
             Grid {

@@ -48,6 +48,9 @@ proof.
   every Machine older than receipts read "Provisioning unknown" for good and
   its card printed a command with the home path; an existing Machine can now
   be verified by read-only checks, and the card shows one line, no command.
+  Machines finished by hand then read "Not verified yet" with one Verify
+  action that records the earlier steps as set up by hand, and open access
+  offers the reviewed close-access step next.
 - [`hyprland-watch-heartbeat-postponed-by-ignored-events.md`](hyprland-watch-heartbeat-postponed-by-ignored-events.md):
   title changes and other ignored Hyprland events restarted the watchers'
   heartbeat, so a busy session read "Workspaces unavailable"; the heartbeat

@@ -80,3 +80,67 @@ The domain check needs the become password, so verification is a
 privileged, non-destructive operation. Whether the checks are enough on
 real hardware is the operator's verification of `dev-01` and `srv-tz-01` on
 Nitro.
+
+## Amendment (2026-12-09): one Verify action, set up by hand, close access next
+
+The following amendment is proposed.
+
+Machines finished by hand (`sid`, `riri` on Nitro) kept reading "Provisioning
+unknown" on every card, and nothing said what would change it: Verify
+needed close-access on the guest and the administrator password, and a red
+check left a bare failure.
+
+- **Wording.** A product Machine with no receipt reads `Not verified yet`
+  on its card and in Details, with one **Verify** action in the pane. The
+  pane says what Verify checks (the reading carries the labels of this
+  record's checks), that it records the earlier steps as set up by hand, and
+  that it asks for the administrator password. An unreadable, linked or
+  foreign receipt, which Verify cannot replace, still reads `Provisioning
+  unknown`.
+- **Asserted earlier steps.** `hyperlabctl machine verify-existing NAME
+  --asserted-earlier-steps` runs the same checks. Only when every check
+  passes does its `verified` receipt also list the run's earlier steps
+  (every step of the record's plan except a workstation's own `verify`),
+  first and in plan order, with the result `operator-asserted` and no exit
+  status. A failed check writes the plain `verification-failed` receipt and
+  records no assertion. A reader accepts an asserted step only in a
+  `verified` receipt, only before every observed check, and only when they
+  are exactly the plan's earlier steps; anywhere else the receipt is
+  unreadable. The reading adds `asserted: true` and reads `Verified · set up
+  by hand`, on the card too, never `Provisioned`. The pane's Verify runs this
+  form; the runner accepts exactly `[hyperlabctl, machine, verify-existing,
+  NAME, --asserted-earlier-steps]`. Without the flag the command keeps the
+  earlier behaviour.
+- **Access found open.** The agent check reads the agent as open when
+  `guest-info` lists `guest-exec` as enabled; the sudo check when `sudo -n
+  true` runs and `passwd -S` reports a usable password. Either fails the
+  check with one fixed sentence, and the reading of that receipt names
+  `close-access` as `next`, with the command `hyperlabctl machine
+  close-access NAME`. Any other mismatch (an extra enabled call, an account
+  with no password) stays a plain failure: close-access would not explain or
+  fix it.
+- **Close access.** `hyperlabctl machine close-access NAME` holds the
+  per-Machine lock, refuses unless the reading of this record says
+  `next: close-access`, requires the generated spec to be the record's
+  projection and the playbook to be in place, publishes the strict runtime
+  inventory and runs exactly the provisioner's `close-access` step. It
+  records nothing; the next Verify observes the result. The pane offers it
+  as **Close access** behind the shared confirmation, and the runner accepts
+  exactly `[hyperlabctl, machine, close-access, NAME]`. Its success settles
+  as unverified until a verification reads it.
+- **Start and Looking Glass warn, never refuse.** On a product Machine whose
+  provisioning is neither finished nor verified, their rows say `not
+  verified yet` and stay available as the bridge answers.
+
+Ruled out: asserting without a passing verification (the assertion would
+claim steps whose end state nobody observed); a `finished` receipt from an
+assertion (it would read as a factory run); offering close-access for every
+red agent or sudo check (it changes the guest, and only open access is what
+it is for); refusing Start or Looking Glass on an unverified Machine (it
+would lock the operator out of Machines that work).
+
+Consequences: an asserted receipt is an operator's statement about the past
+plus an observation of the present, and the shell says so. The difference
+from a factory run stays visible for as long as the receipt stands. Whether
+the wording and the close-access path hold on real hardware is the
+operator's check of `sid` on Nitro.

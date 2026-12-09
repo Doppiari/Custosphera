@@ -1711,6 +1711,7 @@ Scope {
         "looking-glass",
         "restart-capture",
         "verify-existing",
+        "close-access",
         "force-stop",
         "diagnostics"
     ]

@@ -21,7 +21,7 @@ QtObject {
         "vm.managed-start": "start", "vm.managed-shutdown": "shutdown",
         "vm.managed-reboot": "reboot", "vm.force-stop": "force-stop",
         "vm.power-cycle": "power-cycle", "vm.reset": "reset",
-        "machine.verify-existing": "verify-existing",
+        "machine.verify-existing": "verify-existing", "machine.close-access": "close-access",
         "machine.provision": "provision", "workbench.seal": "seal",
         "usb.allow": "usb-allow"
     })
@@ -190,6 +190,11 @@ QtObject {
                 } else {
                     continue;
                 }
+            } else if (record.verb === "close-access") {
+                // Closing access records nothing the inventory could show;
+                // only the next verification observes it.
+                record.phase = "unverified";
+                record.detail = "Execution succeeded; verify again to record the closed access";
             } else if (needsTransitionProof) {
                 record.phase = "unverified";
                 record.detail =

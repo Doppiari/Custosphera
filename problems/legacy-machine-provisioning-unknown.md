@@ -52,3 +52,34 @@ Two things, both in the reading of a receipt:
 workstations with every check green and with each check red (open
 passwordless sudo, a sender waiting for source selection, an agent that
 lists `guest-exec` as enabled) and renders the card offscreen.
+
+## Follow-up (2026-12-09): the warning gave no way out
+
+This follow-up is corrected in source and covered by the provisioner,
+operation, bridge and shell runtime contracts; software-verified.
+Verifying `sid` from the pane on Nitro is pending.
+
+The Machines finished by hand (`sid`, `riri`) still read "Provisioning
+unknown" on every card after the correction above. The words did not say
+what was missing or what would change it: Verify needed close-access on the
+guest and the administrator password, and a check that found the agent or
+sudo still open ended in a bare failure.
+
+- A Machine with no receipt now reads `Not verified yet`, with one
+  **Verify** action whose pane line names the checks, says that the earlier
+  steps are recorded as set up by hand and that it asks for the
+  administrator password. Unreadable or foreign receipts, which Verify
+  cannot replace, keep `Provisioning unknown`.
+- `verify-existing --asserted-earlier-steps` (the pane's Verify) records the
+  earlier steps as `operator-asserted` only when every check passes, and the
+  card reads `Verified · set up by hand`. The receipt reader refuses an
+  asserted step anywhere else, so an assertion can never read as a
+  provisioning run.
+- An agent that lists `guest-exec` as enabled, or passwordless sudo on an
+  account with a usable password, fails with one sentence that says the
+  access is still open and names **Close access** as the next action. It
+  runs the provisioner's own close-access step behind its own confirmation
+  and records nothing; the next Verify observes it.
+- Start and Looking Glass keep working on such a Machine and only say `not
+  verified yet` ([ADR 0073, amendment](../docs/adr/0073-existing-machine-verification.md)).
+

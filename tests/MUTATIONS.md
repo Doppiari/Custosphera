@@ -7172,7 +7172,7 @@ check, restore the copy byte-for-byte and run it again.
 | `power-as-proof` | `OperationTracker.qml` settles a verification on a fresh Running reading instead of the `verified` receipt (`host_operation_qml_contract.py`). | `operation-lifecycle: "running power state substituted for verified provisioning"` | Exit 0, contract OK. |
 | `bridge-ignores-power` | `choose_action` in `privatestack-machine-actions.py` drops `not running` for `verify-existing` (`host_machine_actions_bridge_contract.py`). | `Verify provisioning was offered to a Machine that is shut off` | Exit 0, contract OK. |
 | `runner-any-cli-argv` | `resolve` in `privatestack-operation.py` accepts any argv starting with the CLI for `machine.verify-existing` (`host_operation_lifecycle_contract.py`). | `the runner accepted a verification command with extra argument` | Exit 0, contract OK. |
-| `details-without-command` | `MachineContextPane.qml`'s Details show the reading's text without its command (`host_quickshell_runtime_contract.py`). | `machine-verification: "verification command is missing from Details"` | Exit 0, contract OK. |
+| `details-without-command` | `MachineContextPane.qml`'s Details show the reading's text without its command (`host_quickshell_runtime_contract.py`). | `machine-verification: "a Machine without a receipt does not read Not verified yet with its command"` (replayed on 2026-12-09 after the wording change; first observed as `verification command is missing from Details`) | Exit 0, contract OK. |
 | `legacy-checkout-in-details` | Return a legacy resume hint beginning with `cd ` verbatim in Details. | `machine-verification: "Details exposed the legacy checkout path"` | Exit 0, scenario OK. |
 
 Each break turned its check red with the diagnostic shown; restoring the
@@ -7611,6 +7611,46 @@ saved file byte-for-byte made it pass again. The first replay of
 group, and an early run read a half-written heartbeat; the fixture now gives
 every group its member list and the stand-in client replaces its count
 whole, and the replay above is the corrected one.
+
+## A Machine finished by hand: one Verify, asserted steps, close access next
+
+`check_asserted_reader`, `check_existing` (with `--asserted-earlier-steps`
+and the access-open cases), `check_close_access` and `check_card` in
+`tests/host_machine_provision_contract.py` hold the receipt reader, the
+verification, the close-access command and the card;
+`tests/host_operation_lifecycle_contract.py`,
+`tests/host_machine_actions_bridge_contract.py`,
+`tests/host_operation_qml_contract.py` and the `machine-verification`
+scenario of `tests/host_quickshell_runtime_contract.py` hold the runner,
+the bridge, the tracker and the pane. See
+[ADR 0073, amendment](../docs/adr/0073-existing-machine-verification.md) and
+[the problem note](../problems/legacy-machine-provisioning-unknown.md).
+
+Each break is one edit from a saved copy; the named check ran alone (for
+the provisioner contract, only the named `check_*` function; for the pane,
+only the `machine-verification` scenario); the copy was restored
+byte-for-byte and compared. The whole contracts then passed again.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `asserted-in-finished` | `receipt_problem` in `machine_provision.py` accepts asserted steps in any state but an all-asserted one. | `a receipt with a finished run with asserted steps reads {'status': 'finished', ... 'text': 'Provisioned'` | Restored, OK. |
+| `asserted-anywhere` | `receipt_problem` accepts an asserted step after an observed one. | `a receipt with an asserted step after an observed one reads {'status': 'unknown', 'receipt': 'stale', ...` (still refused, as stale rather than unreadable) | Restored, OK. |
+| `assert-on-failure` | `check_existing_provisioning` records the asserted steps whether or not a check failed. | `sudo: an assertion was recorded without a passing verification` | Restored, OK. |
+| `assert-without-flag` | `_verify_existing` in `commands/machine.py` always asserts. | `a corrected Machine could not complete verification: {... 'text': 'Verified · set up by hand'` | Restored, OK. |
+| `open-access-unnamed` | `provisioning_status` never names close-access next. | `sudo: wrong next action after the failed check` | Restored, OK. |
+| `any-agent-failure-is-open` | The agent check reads every agent that is not closed as open. | `agent-extra: wrong next action after the failed check` | Restored, OK. |
+| `nopassword-is-open` | The sudo check reads passwordless sudo as open whatever the account's password status. | `sudo-nopassword: wrong next action after the failed check` | Restored, OK. |
+| `close-access-unguarded` | `_close_access` drops the requirement that the reading names close-access next. | `close-access ran with no receipt` | Restored, OK. |
+| `close-access-become` | `_close_access` adds `-K` to the reviewed step. | `close-access did not run exactly the reviewed step` | Restored, OK. |
+| `tile-hand-as-plain` | `MachineTile.qml` shows nothing for an asserted verification. | `provisioning card: "an asserted verification is not shown as set up by hand"` | Restored, OK. |
+| `tile-missing-unknown` | `MachineTile.qml` drops the `Not verified yet` line. | `provisioning card: "a Machine without a receipt does not read Not verified yet"` | Restored, OK. |
+| `pane-close-access-always` | `MachineContextPane.qml` shows Close access whenever Verify is offered. | `machine-verification: "close-access was offered before a verification found access open"` | Restored, OK. |
+| `close-access-unconfirmed` | The pane has no confirmation words for close-access. | `machine-verification: "close-access ran without its own confirmation"` | Restored, OK. |
+| `unverified-refuses-glass` | The Connect rows are disabled on an unverified Machine. | `machine-verification: "Start or Looking Glass on an unverified Machine has no note, or is refused"` | Restored, OK. |
+| `tracker-close-completed` | `OperationTracker.qml` settles a close-access success as completed. | `operation-lifecycle: "a close-access success claimed verified access or kept the Machine busy"` | Restored, OK. |
+| `runner-verify-without-assertion` | `resolve` in `privatestack-operation.py` accepts any verify-existing argv that starts with the CLI and NAME. | `the runner accepted a verification command with extra argument` | Restored, OK. |
+| `runner-close-any-argv` | `resolve` accepts any close-access argv that starts with the CLI. | `the runner accepted a close-access command with extra argument` | Restored, OK. |
+| `bridge-close-not-destructive` | `privatestack-machine-actions.py` drops close-access from `DESTRUCTIVE_VERBS`. | `Close access is not confirmed first or not run as a durable operation` | Restored, OK. |
 
 ## The qemu hook records its ladder refusal
 

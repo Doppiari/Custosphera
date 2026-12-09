@@ -303,14 +303,19 @@ def provision_contract(op, root, repo, specs, fake_cli):
     # Verifying an existing Machine is exactly the CLI's verify-existing on
     # that Machine's own projection; nothing a changed resolver answers
     # instead is run.
+    # The pane's Verify records the earlier steps as set up by hand when
+    # every check passes (ADR 0073); that is the one form the runner runs.
     argv, _, spec_hash = op.resolve('machine.verify-existing', 'made-01', repo)
-    require(argv == ['/usr/local/bin/hyperlabctl', 'machine', 'verify-existing', 'made-01'],
-            'verification command is not exactly the reviewed CLI and NAME: %r' % argv)
+    require(argv == ['/usr/local/bin/hyperlabctl', 'machine', 'verify-existing', 'made-01',
+                     '--asserted-earlier-steps'],
+            'verification command is not exactly the reviewed CLI, NAME and assertion: %r' % argv)
     require(spec_hash == op.digest((repo / 'vm-specs/.generated/made-01.yml').read_bytes()),
             'verification does not pin the projected spec')
     answers = {
-        'extra argument': [op.CLI, 'machine', 'verify-existing', 'made-01', '--json'],
-        'another Machine': [op.CLI, 'machine', 'verify-existing', 'made-02'],
+        'extra argument': [op.CLI, 'machine', 'verify-existing', 'made-01', '--asserted-earlier-steps',
+                           '--json'],
+        'no assertion': [op.CLI, 'machine', 'verify-existing', 'made-01'],
+        'another Machine': [op.CLI, 'machine', 'verify-existing', 'made-02', '--asserted-earlier-steps'],
         'the provisioning check': [op.CLI, 'machine', 'verify-provisioning', 'made-01'],
         'relative CLI': ['hyperlabctl', 'machine', 'verify-existing', 'made-01'],
         'the provisioner': [op.PROVISION, 'made-01'],
@@ -330,6 +335,35 @@ def provision_contract(op, root, repo, specs, fake_cli):
                         '%s refused for the wrong reason: %s' % (label, error))
             else:
                 raise AssertionError('the runner accepted a verification command with %s' % label)
+
+    # Closing access is exactly the CLI's close-access on that Machine's own
+    # projection; the CLI itself runs only the provisioner's reviewed step.
+    argv, _, spec_hash = op.resolve('machine.close-access', 'made-01', repo)
+    require(argv == ['/usr/local/bin/hyperlabctl', 'machine', 'close-access', 'made-01'],
+            'close-access command is not exactly the reviewed CLI and NAME: %r' % argv)
+    require(spec_hash == op.digest((repo / 'vm-specs/.generated/made-01.yml').read_bytes()),
+            'close-access does not pin the projected spec')
+    answers = {
+        'extra argument': [op.CLI, 'machine', 'close-access', 'made-01', '--json'],
+        'another Machine': [op.CLI, 'machine', 'close-access', 'made-02'],
+        'relative CLI': ['hyperlabctl', 'machine', 'close-access', 'made-01'],
+        'the verification': [op.CLI, 'machine', 'verify-existing', 'made-01', '--asserted-earlier-steps'],
+        'the playbook itself': ['ansible-playbook', '-i', 'inventory.ini', '-i', '/run/user/1000/made-01.ini',
+                                'playbooks/guest-close-access.yml'],
+    }
+    for label, answer in answers.items():
+        def closing(root_arg, *args, answer=answer):
+            if args[:3] == ('actions', '--resolve', 'machine.close-access'):
+                return list(answer)
+            return fake_cli(root_arg, *args)
+        with patch.object(op, 'cli', closing):
+            try:
+                op.resolve('machine.close-access', 'made-01', repo)
+            except ValueError as error:
+                require(str(error) == 'invalid-reviewed-command',
+                        '%s refused for the wrong reason: %s' % (label, error))
+            else:
+                raise AssertionError('the runner accepted a close-access command with %s' % label)
 
     # The other actions keep their reviewed playbook commands.
     argv, _, _ = op.resolve('vm.managed-start', 'made-01', repo)
@@ -369,7 +403,8 @@ def stop_deadline_contract(op, root, base):
     provisioner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(provisioner)
     targets = dict.fromkeys(op.ACTIONS, 'one')
-    targets.update({'machine.provision': 'made-01', 'machine.verify-existing': 'made-01', 'usb.allow': 'usb:1-9:once:0781:5581'})
+    targets.update({'machine.provision': 'made-01', 'machine.verify-existing': 'made-01',
+                    'machine.close-access': 'made-01', 'usb.allow': 'usb:1-9:once:0781:5581'})
     seen = {}
     stubborn = []
     for action, target in targets.items():
@@ -432,6 +467,7 @@ def main():
             (repo / f'playbooks/vm-{name}.yml').write_text('---\n')
         (repo / 'playbooks/workbench-seal.yml').write_text('---\n')
         (repo / 'playbooks/host-usb-allow.yml').write_text('---\n')
+        (repo / 'playbooks/guest-close-access.yml').write_text('---\n')
         for machine in ('one', 'two'):
             (repo / f'vm-specs/{machine}.yml').write_text(f'name: {machine}\n')
         (repo / 'vm-specs/.generated').mkdir()
@@ -611,8 +647,14 @@ def main():
                 if action == 'machine.verify-existing':
                     refused(lambda: op.resolve('machine.verify-existing', 'two', repo))
                     argv, _, _ = op.resolve(action, 'made-01', repo)
-                    require(argv == [op.CLI, 'machine', 'verify-existing', 'made-01'],
+                    require(argv == [op.CLI, 'machine', 'verify-existing', 'made-01', '--asserted-earlier-steps'],
                             'verification left its reviewed command')
+                    continue
+                if action == 'machine.close-access':
+                    refused(lambda: op.resolve('machine.close-access', 'two', repo))
+                    argv, _, _ = op.resolve(action, 'made-01', repo)
+                    require(argv == [op.CLI, 'machine', 'close-access', 'made-01'],
+                            'close-access left its reviewed command')
                     continue
                 if action in ('machine.provision', 'usb.allow'):
                     continue

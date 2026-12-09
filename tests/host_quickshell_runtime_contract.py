@@ -512,7 +512,7 @@ Window {
         }
 
         readonly property var verbs: ["start", "shutdown", "reboot",
-            "console", "ssh", "looking-glass", "restart-capture", "verify-existing", "force-stop"]
+            "console", "ssh", "looking-glass", "restart-capture", "verify-existing", "close-access", "force-stop"]
         readonly property var connectVerbs: ["console", "ssh", "looking-glass"]
         readonly property var streamVerbs: ["restart-capture"]
 
@@ -568,12 +568,14 @@ Window {
             case "looking-glass": return "Looking Glass";
             case "restart-capture": return "Restart capture";
             case "force-stop": return "Force stop";
+            case "verify-existing": return "Verify";
+            case "close-access": return "Close access";
             case "seal": return "Seal";
             default: return "Operation";
             }
         }
 
-        function destructive(verb) { return String(verb) === "force-stop"; }
+        function destructive(verb) { return ["force-stop", "close-access"].indexOf(String(verb)) >= 0; }
 
         function reply(machine) {
             return JSON.stringify({
@@ -903,6 +905,7 @@ def scenario_source(
             "reason": "only a Linux Looking Glass capture can be restarted",
         },
         "verify-existing": {"available": True, "reason": ""},
+        "close-access": {"available": True, "reason": ""},
         "force-stop": {"available": True, "reason": ""},
         "diagnostics": {"available": True, "reason": ""},
     })
@@ -4098,15 +4101,64 @@ MACHINE_VERIFICATION = r"""
             sharedSurfaces.openWorkspace("machines");
             sharedSurfaces.selectMachine("fixture-000");
             const details = find(workspaceSurface, "machine-provisioning-details");
-            check(details && details.visible
-                  && details.text === "Provisioning unknown\nhyperlabctl machine verify-existing fixture-000",
-                  "verification command is missing from Details");
+            check(details && details.visible && details.text === "Not verified yet\n"
+                  + "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps",
+                  "a Machine without a receipt does not read Not verified yet with its command");
             const verify = find(workspaceSurface, "machine-verify-provisioning");
-            check(verify && verify.visible && verify.enabled && verify.title === "Verify provisioning",
-                  "verification action unavailable");
+            check(verify && verify.visible && verify.enabled && verify.title === "Verify"
+                  && verify.hint === "password needed",
+                  "the one Verify action is unavailable or does not say it asks for the password");
+            const explained = find(workspaceSurface, "machine-verify-explanation");
+            check(explained && explained.visible && explained.text
+                  === "Verify checks: Domain matches spec, SSH with the pinned key, Guest execution disabled. "
+                  + "When every check passes, it records the earlier steps as set up by hand. "
+                  + "It asks for the administrator password.",
+                  "the pane does not say what Verify checks and records");
+            const closing = find(workspaceSurface, "machine-close-access");
+            check(closing && !closing.visible, "close-access was offered before a verification found access open");
+            // Start and Looking Glass warn, never refuse.
+            const start = find(workspaceSurface, "machine-power-start");
+            const glass = find(workspaceSurface, "machine-connect-looking-glass");
+            check(start && start.hint === "not verified yet"
+                  && glass && glass.enabled && glass.hint === "not verified yet",
+                  "Start or Looking Glass on an unverified Machine has no note, or is refused");
             if (verify) verify.activate();
             check(sharedMachineActions.operations.join(",") === "verify-existing:fixture-000",
                   "verification was not dispatched for the selected Machine");
+            // A verification that found the access open offers close-access
+            // next, behind its own confirmation, and Verify again.
+            sharedSurfaces.selectMachine("fixture-003");
+            const open = find(workspaceSurface, "machine-provisioning-details");
+            check(open && open.text === "Provisioning incomplete: step 3 of 3 (Guest execution disabled)\n"
+                  + "hyperlabctl machine close-access fixture-003",
+                  "the open access result does not give its next command");
+            const finding = find(workspaceSurface, "machine-access-finding");
+            check(finding && finding.visible
+                  && finding.text === "Access is still open: close-access has not run on this Machine.",
+                  "the open access result is not said in one sentence");
+            const next = find(workspaceSurface, "machine-close-access");
+            check(next && next.visible && next.enabled && next.title === "Close access",
+                  "close-access is not offered after a verification found access open");
+            check(find(workspaceSurface, "machine-verify-provisioning").visible,
+                  "Verify is not offered again after a failed verification");
+            if (next) next.activate();
+            const asked = sharedSurfaces.confirmation;
+            check(asked !== null && asked.actionId === "close-access" && asked.targetId === "fixture-003"
+                  && asked.confirmLabel === "Close access" && asked.requiresName === false
+                  && asked.consequence.indexOf("Verify again") >= 0,
+                  "close-access ran without its own confirmation");
+            check(sharedMachineActions.operations.join(",") === "verify-existing:fixture-000",
+                  "close-access was dispatched before it was confirmed");
+            sharedSurfaces.cancelConfirmation();
+            // Verified with the operator's assertion: set up by hand, nothing to do.
+            sharedSurfaces.selectMachine("fixture-004");
+            const hand = find(workspaceSurface, "machine-provisioning-details");
+            check(hand && hand.text === "Verified · set up by hand", "an asserted verification is not set up by hand");
+            check(!find(workspaceSurface, "machine-verify-provisioning").visible
+                  && !find(workspaceSurface, "machine-close-access").visible
+                  && !find(workspaceSurface, "machine-access-finding").visible
+                  && find(workspaceSurface, "machine-power-start").hint === "run",
+                  "a verified Machine still offers Verify, close-access or the unverified note");
             // A stopped run resumes with the provisioner, in the checkout,
             // whose path the pane never prints; it is not verified instead.
             sharedSurfaces.selectMachine("fixture-001");
@@ -4292,8 +4344,9 @@ def main() -> int:
             ("destinations", 1920, 1080, populated, DESTINATIONS),
             ("selection", 1920, 1080, populated, SELECTION),
             ("machine-verification", 1920, 1080, [dict(populated[0], product_managed=True,
-             provisioning={"status": "unknown", "text": "Provisioning unknown", "receipt": "missing",
-                           "resume": "hyperlabctl machine verify-existing fixture-000"}),
+             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
+                           "checks": ["Domain matches spec", "SSH with the pinned key", "Guest execution disabled"],
+                           "resume": "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps"}),
              dict(populated[1], product_managed=True,
              provisioning={"status": "incomplete", "receipt": "failed", "step": 3,
                            "text": "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)",
@@ -4301,7 +4354,15 @@ def main() -> int:
              dict(populated[2], product_managed=True,
              provisioning={"status": "incomplete", "receipt": "failed", "step": 2,
                            "text": "Provisioning incomplete: step 2 of 3 (Inventory)",
-                           "resume": "cd '/home/example/old checkout' && privatestack-machine-provision fixture-002 --from 2"})],
+                           "resume": "cd '/home/example/old checkout' && privatestack-machine-provision fixture-002 --from 2"}),
+             dict(populated[3], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "verification-failed", "step": 3,
+                           "text": "Provisioning incomplete: step 3 of 3 (Guest execution disabled)",
+                           "reason": "Access is still open: close-access has not run on this Machine.",
+                           "next": "close-access", "resume": "hyperlabctl machine close-access fixture-003"}),
+             dict(populated[4], product_managed=True,
+             provisioning={"status": "verified", "receipt": "verified", "asserted": True,
+                           "text": "Verified · set up by hand", "resume": None})],
              MACHINE_VERIFICATION),
             ("machine-diagnostics", 1920, 1080, populated, MACHINE_DIAGNOSTICS),
             ("confirmation", 1920, 1080, populated, CONFIRMATION),

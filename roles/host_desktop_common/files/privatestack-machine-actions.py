@@ -87,13 +87,15 @@ VERBS = (
     "looking-glass",
     "restart-capture",
     "verify-existing",
+    "close-access",
     "force-stop",
     "diagnostics",
 )
 
-# Operations that hand the guest a signal it cannot negotiate. The shell
-# confirms them and the registry enforces them; both layers apply.
-DESTRUCTIVE_VERBS = ("force-stop",)
+# Operations that hand the guest a signal it cannot negotiate, or change its
+# access controls. The shell confirms them and the registry enforces them;
+# both layers apply.
+DESTRUCTIVE_VERBS = ("force-stop", "close-access")
 
 # Transports. Each one becomes the client process it opens, so the shell owns
 # one runner per open connection and never serializes lifecycle behind them.
@@ -124,7 +126,7 @@ UNIT_NAME_LIMIT = 255
 
 # Actions that are launched in their own terminal and outlive this process.
 DETACHED_PREFIXES = ("vm.managed-",)
-DETACHED_ACTIONS = ("vm.force-stop", "machine.verify-existing")
+DETACHED_ACTIONS = ("vm.force-stop", "machine.verify-existing", "machine.close-access")
 
 # libvirt states from which a start is meaningful. Anything else -- paused,
 # in shutdown, pmsuspended, unknown -- is reported as such, never as
@@ -301,12 +303,16 @@ def choose_action(
     state = str(machine.get("state") or "unknown").lower()
     running = state == "running"
 
-    if verb == "verify-existing":
+    if verb in ("verify-existing", "close-access"):
+        # Both reach the guest of a product Machine through its own
+        # projection; hyperlabctl decides whether close-access is due.
         if (not running or machine.get("product_managed") is not True
                 or not managed_identity(machine, spec_row)
                 or spec_row.get("path") != f"vm-specs/.generated/{name}.yml"):
-            raise Refused("verification requires a running product Machine with its generated spec")
-        return "machine.verify-existing"
+            raise Refused("verification requires a running product Machine with its generated spec"
+                          if verb == "verify-existing"
+                          else "closing access requires a running product Machine with its generated spec")
+        return "machine.verify-existing" if verb == "verify-existing" else "machine.close-access"
 
     if verb == "diagnostics":
         return diagnostics_action(name, machine, spec_row)

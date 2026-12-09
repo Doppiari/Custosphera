@@ -44,6 +44,7 @@ Scope {
         "looking-glass",
         "restart-capture",
         "verify-existing",
+        "close-access",
         "force-stop"
     ]
 
@@ -128,7 +129,9 @@ Scope {
         case "reset":
             return "Reset";
         case "verify-existing":
-            return "Verify provisioning";
+            return "Verify";
+        case "close-access":
+            return "Close access";
         case "provision":
             return "Provision";
         case "seal":
@@ -142,8 +145,11 @@ Scope {
         }
     }
 
+    // Verbs that stop at the shared confirmation: the Advanced ones, and
+    // close-access, which changes the guest's access controls.
     function destructive(verb) {
-        return machineActions.advancedVerbs.indexOf(String(verb)) >= 0;
+        return machineActions.advancedVerbs.indexOf(String(verb)) >= 0
+            || String(verb) === "close-access";
     }
 
     function isConnection(verb) {

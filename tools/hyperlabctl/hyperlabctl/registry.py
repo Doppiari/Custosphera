@@ -219,11 +219,25 @@ ACTIONS = [
     {
         "id": "machine.verify-existing",
         "label": "Verify provisioning",
-        "command": ["/usr/local/bin/hyperlabctl", "machine", "verify-existing", "{domain}"],
+        # When every check passes, the earlier steps are recorded as set up
+        # by hand, never as a provisioning run (ADR 0073).
+        "command": ["/usr/local/bin/hyperlabctl", "machine", "verify-existing", "{domain}",
+                    "--asserted-earlier-steps"],
         "privileged": True,
         "destructive": False,
         "target": "spec",
         "requires": "playbooks/vm-validate.yml",
+    },
+    {
+        "id": "machine.close-access",
+        "label": "Close a Machine's provisioning access",
+        # The provisioner's close-access step alone, after a verification
+        # found the access open; the CLI refuses it otherwise (ADR 0073).
+        "command": ["/usr/local/bin/hyperlabctl", "machine", "close-access", "{domain}"],
+        "privileged": True,
+        "destructive": True,
+        "target": "spec",
+        "requires": "playbooks/guest-close-access.yml",
     },
     {
         "id": "machine.provision",

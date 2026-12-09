@@ -124,6 +124,13 @@ def choose_action_cases(bridge) -> None:
             ("another Machine's spec", product, dict(generated, path="vm-specs/.generated/dev-02.yml"))):
         check(outcome(bridge, "verify-existing", machine, spec_row).startswith("refused"),
               "Verify provisioning was offered to a Machine that is %s" % label)
+        # Closing access reaches the same guest: the same Machines only.
+        check(outcome(bridge, "close-access", machine, spec_row).startswith("refused"),
+              "Close access was offered to a Machine that is %s" % label)
+    check(outcome(bridge, "close-access", product, generated) == "machine.close-access",
+          "a running product Machine was not offered Close access")
+    check("close-access" in bridge.DESTRUCTIVE_VERBS and bridge.detached("machine.close-access"),
+          "Close access is not confirmed first or not run as a durable operation")
 
     # Valid paths still resolve to the reviewed actions.
     check(outcome(bridge, "shutdown", running_external, None) == "vm.stop",
@@ -845,16 +852,17 @@ def diagnostics_cases() -> None:
                                  for action in ("vm.managed-shutdown", "vm.managed-reboot")]
                     expected += [("actions", "--resolve", action, "--domain", "dev-01")
                                  for action in ("vm.console", "vm.ssh")]
-                    # A running product Machine may verify its provisioning.
-                    expected += [("actions", "--resolve", "machine.verify-existing", "--spec", spec["path"],
-                                  "--domain", "dev-01")]
+                    # A running product Machine may verify its provisioning
+                    # and close its access.
+                    expected += [("actions", "--resolve", action, "--spec", spec["path"], "--domain", "dev-01")
+                                 for action in ("machine.verify-existing", "machine.close-access")]
                 else:
                     expected += [("actions", "--resolve", "vm.managed-start", "--spec", spec["path"],
                                   "--domain", "dev-01")]
                 expected += [("machine", "inventory"), ("actions", "--resolve",
                              "machine.diagnostics" if state == "running" else "machine.diagnostics-host",
                              "--domain", "dev-01")]
-                check(calls == expected and len(calls) == (9 if state == "running" else 5),
+                check(calls == expected and len(calls) == (10 if state == "running" else 5),
                       "diagnostics capability CLI probe cost changed: %r" % (calls,))
                 result = execute()
                 check(result is not None, "valid diagnostics did not return saved metadata")

@@ -179,6 +179,21 @@ BODY = r'''
             check(recovery.records[0].phase === "completed",
                   "the verified receipt did not settle the operation");
 
+            // Closing access records nothing the inventory could show: its
+            // success settles as unverified until a verification reads it.
+            recovery.records = [];
+            const closing = "3".repeat(32);
+            check(recovery.snapshot({schema: 1, operations: [
+                payload(closing, "made-01", "running", 1, null, "machine.close-access")]}),
+                  "a close-access record made the operation snapshot unknown");
+            check(recovery.known && recovery.busyFor("made-01") && recovery.records[0].verb === "close-access",
+                  "close-access was not tracked as its own operation");
+            recovery.apply(payload(closing, "made-01", "succeeded", 2, 0, "machine.close-access"), closing);
+            check(recovery.records[0].phase === "unverified"
+                  && recovery.records[0].detail.indexOf("verify again") >= 0
+                  && !recovery.busyFor("made-01"),
+                  "a close-access success claimed verified access or kept the Machine busy");
+
             // A Workbench seal is its own known operation. The domain stays
             // shut off, so only a fresh Workbench registry reading that shows
             // the candidate captured verifies it.

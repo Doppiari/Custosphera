@@ -173,17 +173,20 @@ read the receipt:
 | Receipt | Reads |
 | --- | --- |
 | `finished`, for this record and its Template's steps | `Provisioned` |
+| `verified` with the earlier steps asserted, for this record and all its verification checks | `Verified · set up by hand` (card and Details) |
 | `verified`, for this record and all its verification checks | `Provisioning verified YYYY-MM-DD` (Details; nothing on the card) |
 | `verification-failed` at check N | `Provisioning incomplete: step N of M (label)` |
 | `failed` at step N | `Provisioning incomplete: step N of M (label)` |
 | `interrupted` (Ctrl-C, a stopped operation, a closed terminal) | the same, at the step that was cut short |
 | `running`, while its lock is held | the same, `running now`, with no resume command |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
-| missing, unreadable, linked, of another record or other steps | `Provisioning unknown` |
+| missing | `Not verified yet` |
+| unreadable, linked, of another record or other steps | `Provisioning unknown` |
 
-The card shows one status line and never a command: `Provisioning
-unknown`, `Provisioning incomplete: step N of M (label)`, `Not created`, or
-nothing for a finished or verified Machine. The command that goes on lives
+The card shows one status line and never a command: `Not verified yet`,
+`Provisioning unknown`, `Provisioning incomplete: step N of M (label)`,
+`Verified · set up by hand`, `Not created`, or nothing for a finished or
+verified Machine. The command that goes on lives
 in the pane's Details and in `machine show`. A stopped run is resumed in the
 checkout, which Details writes as `<checkout>` rather than printing its
 path:
@@ -197,12 +200,15 @@ The terminal prints the bare retry command for use inside the checkout.
 steps, at or before its first step that did not end with 0, and runs every
 step from N on.
 
-For a running Machine that predates receipts, select **Verify provisioning**
-in its pane or run the same check by hand:
+For a running Machine that predates receipts, or one finished by hand,
+select **Verify** in its pane or run the same check by hand:
 
 ```bash
-hyperlabctl machine verify-existing dev-01
+hyperlabctl machine verify-existing dev-01 --asserted-earlier-steps
 ```
+
+Start and Looking Glass stay available on a Machine that is not verified;
+their rows only say `not verified yet`.
 
 It runs only the read-only checks a provisioning run ends with, in this
 order, and stops at the first that fails:
@@ -218,11 +224,14 @@ order, and stops at the first that fails:
 | Looking Glass capture | VFIO with Linux Looking Glass only: the sender reports Capture Start or resumed frames; open the client and log in first, the check reads its health and never restarts it |
 
 A server has five checks, ending with its account sudo policy. Verification never runs a
-step that changes the guest and never writes `finished`: all checks green write a `verified` receipt, and the pane
+step that changes the guest and never writes `finished`: all checks green write a `verified` receipt.
+With `--asserted-earlier-steps` (the pane's Verify) that receipt also
+records the earlier provisioning steps as `operator-asserted`, set up by
+hand, and the card reads `Verified · set up by hand`; without it the pane
 reads `Provisioning verified YYYY-MM-DD`. A red check writes
-`verification-failed` at that check, and the card reads `Provisioning
-incomplete: step N of M (label)`. After correcting it, repeat **Verify
-provisioning**. Only a missing receipt or an earlier failed verification can
+`verification-failed` at that check and records no assertion, and the card
+reads `Provisioning incomplete: step N of M (label)`. After correcting it,
+repeat **Verify**. Only a missing receipt or an earlier failed verification can
 be replaced this way; a run's own receipt keeps its evidence and its
 `--from`.
 
@@ -241,17 +250,30 @@ Run the correction from the checkout, substituting the affected Machine's name.
 | Server account sudo policy | Check `LC_ALL=C passwd -S` over pinned SSH as the Machine account. For a usable password and open sudo, run the same close-access playbook. Resolve an unreadable account status before retrying. |
 | Looking Glass capture | Open the Looking Glass client, sign in to the graphical session and complete source selection. Check the sender with `hyperlabctl looking-glass health dev-01`. |
 
-For example, after an agent failure on the server, use its published inventory:
+When the check found the access open (the agent lists `guest-exec` as
+enabled, or sudo runs without a password for an account that has one), the
+result says so in one sentence and offers **Close access** as the next
+action, behind its own confirmation. It runs the provisioner's own
+close-access step and records nothing; verify again afterwards:
+
+```bash
+hyperlabctl machine close-access srv-tz-01
+hyperlabctl machine verify-existing srv-tz-01 --asserted-earlier-steps
+```
+
+`close-access` refuses unless the last verification of this record found the
+access open. For any other agent or sudo failure, apply the playbook by hand
+with the Machine's published inventory:
 
 ```bash
 ansible-playbook -i inventory.ini -i "$XDG_RUNTIME_DIR/srv-tz-01.ini" playbooks/guest-close-access.yml
-hyperlabctl machine verify-existing srv-tz-01
 ```
 
 On the workstation use `$XDG_RUNTIME_DIR/dev-01.ini` and verify `dev-01`.
 If guest sudo already requires a password, add `-K` to the playbook command
-and enter the Machine account's password. Applying close-access changes the
-guest. The pane's **Verify provisioning** action only checks the result.
+and enter the Machine account's password; **Close access** runs without
+`-K`, like the provisioner's step. Applying close-access changes the guest.
+The pane's **Verify** action only checks the result.
 
 ## A server Machine
 

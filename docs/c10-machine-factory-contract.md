@@ -158,13 +158,18 @@ capture. Every provisioning run keeps a receipt below
 `machine show` and `machine inventory` report it as the Machine's
 `provisioning`: `finished` only when every step of this record's plan ended
 with 0. For a Machine without a receipt, `machine verify-existing ID`
-(the pane's **Verify provisioning**) runs only read-only checks and records
-`verified` and the date when the domain, inventory, pinned SSH and closed
-guest access pass, sudo and capture included where required
+runs only read-only checks and records `verified` and the date when the
+domain, inventory, pinned SSH and closed guest access pass, sudo and capture
+included where required
 ([ADR 0073](adr/0073-existing-machine-verification.md)); it never writes
-`finished`. A failed run or check reads "Provisioning incomplete: step N of
-M (label)"; missing or unreadable evidence reads "Provisioning unknown". The
-card carries that one line and no command: the resume or verify command is
+`finished`. The pane's **Verify** adds `--asserted-earlier-steps`: when
+every check passes, the receipt also records the earlier steps as
+`operator-asserted`, read "Verified · set up by hand". A check that finds the
+access open names `machine close-access ID` (the pane's **Close access**)
+as the next action. A failed run or check reads "Provisioning incomplete:
+step N of M (label)"; a missing receipt reads "Not verified yet" and
+unreadable evidence "Provisioning unknown". The card carries that one line
+and no command: the resume or verify command is
 in the pane's Details, with the checkout written as `<checkout>`, and in
 `machine show`. A receipt is an observation of a run, not Machine intent: it
 never changes the record and the record never carries it

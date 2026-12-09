@@ -849,11 +849,16 @@ remain.
 
 - [ADR 0073](0073-existing-machine-verification.md)
   - Decision: proposed.
-  - Built: built — dated verification receipts and the reviewed Machine action.
-  - Activation: on request — select Verify provisioning or run the CLI command.
+  - Built: built — dated verification receipts, the reviewed Verify and
+    Close access actions, and receipts that record earlier steps as set up
+    by hand (amendment of 2026-12-09, proposed).
+  - Activation: on request — select Verify or Close access, or run the CLI
+    command.
   - Source: [`machine.py`](../../tools/hyperlabctl/hyperlabctl/commands/machine.py),
     [`host_machine_provision_contract.py`](../../tests/host_machine_provision_contract.py)
-  - Prerequisites: verify an existing workstation and server on Nitro.
+  - Prerequisites: verify an existing workstation and server on Nitro;
+    verify `sid` from the pane until its card reads "Verified · set up by
+    hand".
 
 - [ADR 0074](0074-refuse-before-shell-code-changes.md)
   - Decision: proposed.
