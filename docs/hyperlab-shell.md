@@ -1584,9 +1584,16 @@ animation, the reviewed uniform block, `time` read once behind the lit
 gate), a software sheet of the six characters lit and dark at 48, 96 and 192
 pixels, and, where Xvfb is installed, the same sheet through OpenGL on Mesa
 llvmpipe with the shader, the fallbacks and the lit gate. `--sheet` and
-`--rhi-sheet` write the sheets. `verify.sh` level 0j runs the whole
-contract and prints its verdicts, so the log says whether the rebuild and
-the RHI render ran or why they were skipped. The nested lab host installs
+`--rhi-sheet` write the sheets. That Xvfb never chooses its own display: the
+contract names one from :99 that has no lock file and no entry in
+`/tmp/.X11-unix`, and starts the server with `-nolisten unix`, so it only
+has an abstract socket and cannot take or unlink the session's `X0`
+([`xvfb-took-the-session-display.md`](../problems/xvfb-took-the-session-display.md)).
+A stand-in Xvfb checks those arguments everywhere. Where Xvfb and `bwrap`
+are installed, a sandbox with a stand-in Xwayland on :0 checks the real
+server. `verify.sh` level 0j runs the whole contract and prints its
+verdicts, so the log says whether the rebuild, the private display sandbox
+and the RHI render ran or why they were skipped. The nested lab host installs
 `qsb` but not Xvfb, so there the RHI part reports its skip
 ([`rhi-render-offscreen-was-software.md`](../problems/rhi-render-offscreen-was-software.md)).
 The shader's look on the Nitro's GPU is a hardware check.

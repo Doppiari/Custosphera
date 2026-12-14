@@ -6883,9 +6883,19 @@ before the shader manifest and the components existed.
 | `rebuild-not-compared` | `tools/build-shaders.sh`: the `! cmp -s` test becomes `false`. | `--manifest`: a qsb of another version that builds other bytes must be refused | Exit 0, OK. |
 | `tinted-constant` | `shaders/sphere.frag`: `GLASS_FLOOR` becomes `vec3(0.02, 0.011, 0.011)`, rebuilt. | constant vec3 outside the reviewed list (a tint not from colour?) | Exit 0, OK. |
 | `symlink-accepted` | `tools/build-shaders.sh`: `digest` drops `! -L`. | `--manifest`: the shader check accepted a .qsb redirected through a symlink | Exit 0, OK. |
+| `private-display-auto-number` | `tests/network_sphere_contract.py`: `PrivateDisplay` goes back to the bare `-displayfd` (no `:{n}`, no `-nolisten unix`) and takes the number Xvfb reports. | Xvfb was started without an explicit display from :99: ['-displayfd', '4', '-nolisten', 'tcp', '-screen', '0', '1600x1200x24']; the sandbox alone: the private display took :0 from the live Xwayland | Exit 0, OK. |
+| `private-display-ignores-lock` | `tests/network_sphere_contract.py`: delete the `display_named` skip in `PrivateDisplay`. | a display with a lock or a socket entry was tried: [99, 100, 101]; the sandbox alone: the private display is :99, not :101 | Exit 0, OK. |
+| `private-display-unix-socket` | `tests/network_sphere_contract.py`: drop `"-nolisten", "unix"` from the Xvfb arguments. | Xvfb must listen neither on TCP nor on a path socket; the sandbox alone: the private display wrote into /tmp/.X11-unix: ['X0', 'X0_', 'X100', 'X101'] | Exit 0, OK. |
+| `private-display-no-retry` | `tests/network_sphere_contract.py`: `if reported == str(number):` becomes `if True:`. | a refused or misreported start must move to a higher display: [101]; the sandbox alone: a second private display is :101, not :102 | Exit 0, OK. |
 
-All eighteen breaks exited 1 with the diagnostic listed; every restored copy
-was byte-identical and exited 0. The rebuild breaks are caught by fixtures
+All twenty-two breaks exited 1 with the diagnostic listed; every restored copy
+was byte-identical and exited 0. The four `private-display-*` breaks fail
+in the stand-in Xvfb case, which runs on any machine (Xvfb hidden from PATH
+too), before any Xvfb of the contract starts on the real `/tmp`. Each is red
+in the `bwrap` sandbox as well, run alone with
+`bwrap --unshare-net --die-with-parent --dev-bind / / --tmpfs /tmp -- python tests/network_sphere_contract.py --display-sandbox "$(command -v Xvfb)"`;
+the private network namespace keeps even a broken server off the session's
+abstract sockets. The rebuild breaks are caught by fixtures
 that stand in a `qsb` of another version (one writing the committed bytes,
 one writing other bytes) and hide every `qsb` from the search, so they turn
 red on any machine, with or without Qt Shader Tools. Where a real `qsb` is

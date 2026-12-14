@@ -636,6 +636,10 @@ proof.
 - [`rhi-render-offscreen-was-software.md`](rhi-render-offscreen-was-software.md):
   an offscreen OpenGL request silently rendered with the software backend; the
   sphere contract uses a private Xvfb and claims a shader render only on OpenGL.
+- [`xvfb-took-the-session-display.md`](xvfb-took-the-session-display.md):
+  the sphere contract's Xvfb chose its own display, took :0 from a Xwayland
+  listening on path sockets only and unlinked `X0`; it now names a display
+  from :99 that has no lock or socket name, with no path socket of its own.
 - [`qml-identifier-reserved-by-older-qt.md`](qml-identifier-reserved-by-older-qt.md):
   a navigation route answer named a local `transient`, which CI's Qt 6.10.2
   reserves and Arch's Qt 6.11.2 accepts; every QML file is now checked for

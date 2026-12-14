@@ -705,6 +705,14 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [ ] the same on Nitro: a host apply restarts the shell while a Looking
       Glass window opened from it keeps running and the bar still names
       its Machine
+- [x] the sphere contract's private Xvfb never takes a display it did not
+      name: from :99, skipping any lock or socket name, with no path socket
+      of its own, so a `verify.sh` run cannot unlink the session's
+      `/tmp/.X11-unix/X0`
+      ([problem](../problems/xvfb-took-the-session-display.md);
+      `tests/network_sphere_contract.py`, software-verified)
+- [ ] the same on Nitro: after several `verify.sh` runs a new X11 client
+      still opens on the Hyprland session's Xwayland
 - [x] Looking Glass stream health in the host shell: the guest agent's
       answer, the sender and the stream state on the selected Machine's pane,
       and a capture restart (sender and portals, the guest keeps running)
