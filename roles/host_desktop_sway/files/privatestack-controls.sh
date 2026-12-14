@@ -17,10 +17,7 @@ menu() {
 
 title_case() {
     case ${1:-} in
-        green) printf 'Green\n' ;;
-        violet) printf 'Violet\n' ;;
-        blue) printf 'Blue\n' ;;
-        red) printf 'Red\n' ;;
+        trust-model) printf 'Trust Model\n' ;;
         public) printf 'Public\n' ;;
         personal) printf 'Personal\n' ;;
         *) printf '%s\n' "${1:-Unknown}" ;;

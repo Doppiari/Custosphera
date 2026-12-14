@@ -163,6 +163,11 @@
         )
         if
           (host_desktop_hyprland_theme_state.stat.exists | default(false))
+          and (
+            host_desktop_hyprland_theme_content.content
+            | b64decode
+            | trim
+          ) not in host_desktop_hyprland_removed_palettes
         else
           host_desktop_hyprland_palette_fallback
       }}
@@ -326,7 +331,121 @@
     mode: "0755"
   when: host_desktop_hyprland_session_lifecycle_enabled
 
-- name: Install selectable HyperLab host sessions
+- name: Create the private Custosphera Ly session catalog
+  ansible.builtin.file:
+    path: /etc/ly/hyperlab-sessions
+    state: directory
+    follow: false
+    owner: root
+    group: root
+    mode: "0755"
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+# Ly saves an index per user. Replacing .desktop files in the original flat
+# directory can invert readdir order. Leave that directory's entries intact
+# until cutover and keep the order in custom_sessions across later upgrades.
+- name: Read Ly discovery settings before migrating the catalog
+  ansible.builtin.slurp:
+    src: /etc/ly/config.ini
+  register: host_desktop_hyprland_ly_config
+  no_log: true
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Read the original flat Ly catalog in filesystem order
+  ansible.builtin.find:
+    paths: /etc/ly/hyperlab-sessions
+    patterns: "*.desktop"
+    file_type: any
+    hidden: true
+  register: host_desktop_hyprland_ly_flat
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Identify the previous Ly catalog and session positions
+  ansible.builtin.set_fact:
+    host_desktop_hyprland_ly_previous: >-
+      {{ host_desktop_hyprland_ly_config.content | b64decode
+         | regex_findall('(?m)^[ \t]*custom_sessions[ \t]*=[ \t]*(.*)$') | map('trim') | list }}
+    host_desktop_hyprland_ly_flat_order: >-
+      {{ host_desktop_hyprland_ly_flat.files | map(attribute='path') | map('basename') | list }}
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Check for existing Ly preferences without reading user data
+  ansible.builtin.stat:
+    path: /etc/ly/save.txt
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: host_desktop_hyprland_ly_save
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Refuse ambiguous Ly discovery or an incomplete active flat catalog
+  ansible.builtin.assert:
+    that:
+      - host_desktop_hyprland_ly_previous | length == 1
+      - >-
+        not host_desktop_hyprland_ly_save.stat.exists or
+        (host_desktop_hyprland_ly_save.stat.isreg and
+         host_desktop_hyprland_ly_previous[0] != '/etc/ly/custom-sessions')
+      - >-
+        host_desktop_hyprland_ly_previous[0] in
+        ['/etc/ly/custom-sessions', '/etc/ly/hyperlab-sessions',
+         '/etc/ly/hyperlab-sessions/hyprland:/etc/ly/hyperlab-sessions/sway',
+         '/etc/ly/hyperlab-sessions/sway:/etc/ly/hyperlab-sessions/hyprland']
+      - >-
+        host_desktop_hyprland_ly_previous[0] != '/etc/ly/hyperlab-sessions' or
+        (host_desktop_hyprland_ly_flat_order | sort == host_desktop_hyprland_session_entries
+         and host_desktop_hyprland_ly_flat.files | rejectattr('isreg') | list | length == 0
+         and not host_desktop_hyprland_ly_flat.skipped_paths)
+    fail_msg: Cannot preserve the Ly session order. Review custom_sessions, the private catalog and save.txt.
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Preserve the previous Ly order or start a fresh catalog with Hyprland
+  ansible.builtin.set_fact:
+    host_desktop_hyprland_ly_session_order: >-
+      {{ host_desktop_hyprland_ly_flat_order
+         if host_desktop_hyprland_ly_previous[0] == '/etc/ly/hyperlab-sessions'
+         else (host_desktop_hyprland_session_entries | reverse | list
+               if host_desktop_hyprland_ly_previous[0].startswith('/etc/ly/hyperlab-sessions/sway:')
+               else host_desktop_hyprland_session_entries) }}
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Create one private Ly directory per managed session
+  ansible.builtin.file:
+    path: "/etc/ly/hyperlab-sessions/{{ item }}"
+    state: directory
+    follow: false
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [hyprland, sway]
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Inspect both private Ly directories before populating them
+  ansible.builtin.find:
+    paths: "/etc/ly/hyperlab-sessions/{{ item }}"
+    file_type: any
+    hidden: true
+  register: host_desktop_hyprland_ly_directories
+  loop: [hyprland, sway]
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Refuse extra or redirected entries in a managed Ly directory
+  ansible.builtin.assert:
+    that:
+      - ansible_check_mode or not item.skipped_paths
+      - >-
+        not item.files or
+        (item.files | length == 1 and item.files[0].isreg and
+         item.files[0].path | basename == 'hyperlab-' ~ item.item ~ '.desktop')
+    fail_msg: Inspect the unexpected contents of the private Ly session directory.
+    quiet: true
+  loop: "{{ host_desktop_hyprland_ly_directories.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: host_desktop_hyprland_session_lifecycle_enabled
+
+- name: Install selectable Custosphera host sessions
   ansible.builtin.copy:
     src: "{{ item }}"
     dest: "/usr/share/wayland-sessions/{{ item }}"
@@ -336,41 +455,34 @@
   loop: "{{ host_desktop_hyprland_session_entries }}"
   when: host_desktop_hyprland_session_lifecycle_enabled
 
-- name: Create the private HyperLab Ly session catalog
-  ansible.builtin.file:
-    path: /etc/ly/hyperlab-sessions
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  when: host_desktop_hyprland_session_lifecycle_enabled
-
-- name: Install only managed HyperLab sessions into the Ly catalog
+- name: Install only managed Custosphera sessions into the Ly catalog
   ansible.builtin.copy:
-    src: "{{ item }}"
-    dest: "/etc/ly/hyperlab-sessions/{{ item }}"
+    src: "hyperlab-{{ item }}.desktop"
+    dest: "/etc/ly/hyperlab-sessions/{{ item }}/hyperlab-{{ item }}.desktop"
     owner: root
     group: root
     mode: "0644"
-  loop: "{{ host_desktop_hyprland_session_entries }}"
+  loop: [hyprland, sway]
   when: host_desktop_hyprland_session_lifecycle_enabled
 
-# Ly lists the catalog in the order the filesystem returns it, which on a new
-# disk may put Sway first, and remembers each user's choice in save.txt by
-# that position. Until a choice is saved, the admin starts on Hyprland.
-- name: Read the order in which Ly lists the managed sessions
-  ansible.builtin.find:
-    paths: /etc/ly/hyperlab-sessions
-    patterns: "*.desktop"
-    file_type: file
-  register: host_desktop_hyprland_ly_sessions
-  when: host_desktop_hyprland_session_lifecycle_enabled
-
-- name: Name the managed sessions in Ly's order
-  ansible.builtin.set_fact:
-    host_desktop_hyprland_ly_session_order: >-
-      {{ host_desktop_hyprland_ly_sessions.files | default([])
-         | map(attribute='path') | map('basename') | list }}
+- name: Restrict Ly discovery to the managed Custosphera session catalog
+  ansible.builtin.lineinfile:
+    path: /etc/ly/config.ini
+    regexp: '^{{ item.key | regex_escape }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+    backup: false
+  loop:
+    - key: custom_sessions
+      value: >-
+        {{ '/etc/ly/hyperlab-sessions/sway:/etc/ly/hyperlab-sessions/hyprland'
+           if host_desktop_hyprland_ly_session_order[0] == 'hyperlab-sway.desktop'
+           else '/etc/ly/hyperlab-sessions/hyprland:/etc/ly/hyperlab-sessions/sway' }}
+    - { key: waylandsessions, value: "null" }
+    - { key: xsessions, value: "null" }
+    - { key: xinitrc, value: "null" }
+    - { key: shell, value: "false" }
+  loop_control:
+    label: "{{ item.key }}"
   when: host_desktop_hyprland_session_lifecycle_enabled
 
 - name: Start Ly on Hyprland until the user saves another choice
@@ -384,22 +496,6 @@
   when:
     - host_desktop_hyprland_session_lifecycle_enabled
     - "'hyperlab-hyprland.desktop' in (host_desktop_hyprland_ly_session_order | default([]))"
-
-- name: Restrict Ly discovery to the managed HyperLab session catalog
-  ansible.builtin.lineinfile:
-    path: /etc/ly/config.ini
-    regexp: '^{{ item.key | regex_escape }}\s*='
-    line: "{{ item.key }} = {{ item.value }}"
-    backup: false
-  loop:
-    - { key: custom_sessions, value: "/etc/ly/hyperlab-sessions" }
-    - { key: waylandsessions, value: "null" }
-    - { key: xsessions, value: "null" }
-    - { key: xinitrc, value: "null" }
-    - { key: shell, value: "false" }
-  loop_control:
-    label: "{{ item.key }}"
-  when: host_desktop_hyprland_session_lifecycle_enabled
 
 - name: Install the HyperLab Hyprland session target
   ansible.builtin.copy:

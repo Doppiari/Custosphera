@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify palette fragments and every tokenised desktop surface."""
+"""Verify every installed theme's palette fragments and every tokenised desktop surface."""
 
 from __future__ import annotations
 
@@ -7,8 +7,12 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-from render_palette import SURFACE_TOKENS  # noqa: E402
+# The appearance tokens and the canonical trust colours every theme defines.
+SURFACE_TOKENS = (
+    "base", "mantle", "surface", "overlay", "text", "subtext",
+    "accent", "accent2", "ok", "warn", "bad",
+    "dom_host", "dom_clean", "dom_dev", "dom_lab", "dom_dirty", "dom_services",
+)
 
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -69,7 +73,6 @@ def verify_hyprland_module(
 ) -> None:
     module = (
         fragments
-        / variant
         / "hyperlab-palette-hyprland.lua"
     )
 
@@ -122,10 +125,10 @@ def verify_hyprland_module(
 
 
 def main(argv: list[str]) -> int:
-    fragments = (
+    themes = (
         Path(argv[1])
         if len(argv) > 1
-        else SURFACES / "palette"
+        else REPO / "themes"
     )
 
     known = {
@@ -135,22 +138,23 @@ def main(argv: list[str]) -> int:
 
     print("=== fragments define every token")
 
-    variants = sorted(
-        path.name
-        for path in fragments.iterdir()
+    # Each theme's renderer writes its fragments to themes/<id>/rendered.
+    rendered = {
+        path.parent.name: path
+        for path in sorted(themes.glob("*/rendered"))
         if path.is_dir()
-    )
+    }
+    variants = sorted(rendered)
 
     check(
-        "at least two variants",
-        len(variants) >= 2,
+        "at least one installed theme",
+        len(variants) >= 1,
         f"found {variants}",
     )
 
     for variant in variants:
         gtk = (
-            fragments
-            / variant
+            rendered[variant]
             / "hyperlab-palette-gtk.css"
         )
 
@@ -168,30 +172,9 @@ def main(argv: list[str]) -> int:
         )
 
         verify_hyprland_module(
-            fragments,
+            rendered[variant],
             variant,
         )
-
-    shapes = {
-        re.sub(
-            r"#[0-9a-fA-F]{6}",
-            "X",
-            (
-                fragments
-                / variant
-                / "hyperlab-palette-gtk.css"
-            ).read_text()
-        ).replace(
-            f"palette: {variant}",
-            "palette: V",
-        )
-        for variant in variants
-    }
-
-    check(
-        "variants are identical except for colours",
-        len(shapes) == 1,
-    )
 
     print(
         "\n=== surfaces reference only existing tokens"

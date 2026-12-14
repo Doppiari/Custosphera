@@ -29,7 +29,7 @@
     name: "{{ host_desktop_sway_removed_packages }}"
     state: absent
 
-- name: Validate the dedicated HyperLab Gate theme
+- name: Validate the dedicated Custosphera login theme
   ansible.builtin.assert:
     that:
       - ly_theming == 'now'
@@ -43,11 +43,11 @@
       - host_desktop_sway_ly_gate_theme.box_title is match('^[A-Za-z0-9 _-]{1,64}$')
       - host_desktop_sway_ly_gate_theme.initial_info_text is match('^[A-Za-z0-9 _-]{1,64}$')
     fail_msg: >-
-      HyperLab Gate requires strict Ly colour values and safe presentation
+      Custosphera login requires strict Ly colour values and safe presentation
       strings. The login surface must remain independent from desktop_palette.
     quiet: true
 
-- name: Assemble the dedicated HyperLab Gate entries
+- name: Assemble the dedicated Custosphera login entries
   ansible.builtin.set_fact:
     host_desktop_sway_ly_managed_entries:
       - { key: full_color, value: "true" }
@@ -80,7 +80,7 @@
       - { key: clock, value: "%a %d %b %H:%M" }
   changed_when: false
 
-- name: Deploy the HyperLab Ly terminal-palette hook
+- name: Deploy the Custosphera Ly terminal-palette hook
   ansible.builtin.template:
     src: ly-hyperlab-startup.sh.j2
     dest: /etc/ly/hyperlab-startup.sh
@@ -103,7 +103,7 @@
         length) == 1
     fail_msg: >-
       /etc/ly/config.ini must contain exactly one {{ item.key }} assignment
-      before HyperLab applies a targeted palette edit.
+      before Custosphera applies a targeted palette edit.
     quiet: true
   loop: "{{ host_desktop_sway_ly_managed_entries }}"
   loop_control:
@@ -125,6 +125,8 @@
   register: host_desktop_sway_ly_config_after
   changed_when: false
 
+# Check mode reports the edits without writing them, so the file still holds
+# the previous values: only a real apply can prove that each edit landed.
 - name: Verify every Ly palette edit landed exactly once
   ansible.builtin.assert:
     that:
@@ -139,6 +141,7 @@
   loop: "{{ host_desktop_sway_ly_managed_entries }}"
   loop_control:
     label: "{{ item.key }}"
+  when: not ansible_check_mode
 
 - name: Enable ly on tty2 (starts at next boot - never yank a live TTY)
   ansible.builtin.systemd_service:
@@ -268,41 +271,24 @@
     group: root
     mode: "0644"
 
-- name: Remove legacy pre-Green theme directories
+# Trust Model is the only theme (2026-12-09). The palettes and public
+# wallpaper pools of Frog, Green, Violet, Blue and Red leave the host; the
+# user's own wallpapers under ~/.local/share are never touched.
+- name: Remove the palettes and wallpaper pools of the removed themes
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
   loop:
     - /usr/share/hyperlab/palettes/frog
+    - /usr/share/hyperlab/palettes/green
+    - /usr/share/hyperlab/palettes/violet
+    - /usr/share/hyperlab/palettes/blue
+    - /usr/share/hyperlab/palettes/red
     - /usr/share/backgrounds/privatestack/public/frog
-
-- name: Create every public wallpaper pool directory
-  ansible.builtin.file:
-    path: "/usr/share/backgrounds/privatestack/public/{{ item }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  loop:
-    - green
-    - violet
-    - blue
-    - red
-
-- name: Deploy every public nature-only wallpaper pool
-  ansible.builtin.copy:
-    src: "wallpapers/{{ item.0 }}/{{ item.1 }}.png"
-    dest: "/usr/share/backgrounds/privatestack/public/{{ item.0 }}/{{ item.1 }}.png"
-    owner: root
-    group: root
-    mode: "0644"
-  loop: >-
-    {{
-      ['green', 'violet', 'blue', 'red']
-      | product(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10',
-                 '11', '12', '13', '14', '15', '16', '17', '18', '19', '20'])
-      | list
-    }}
+    - /usr/share/backgrounds/privatestack/public/green
+    - /usr/share/backgrounds/privatestack/public/violet
+    - /usr/share/backgrounds/privatestack/public/blue
+    - /usr/share/backgrounds/privatestack/public/red
 
 - name: Create the config directories
   ansible.builtin.file:

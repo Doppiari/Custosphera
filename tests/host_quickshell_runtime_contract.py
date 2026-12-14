@@ -2114,7 +2114,7 @@ LAUNCHER = """
 
             // A reviewed command reaches the bridge, and only by identifier.
             sharedSurfaces.openLauncher("");
-            launcher.query = "cycle theme";
+            launcher.query = "cycle wallpaper mode";
             for (let index = 0; index < launcher.selectable.length; index++) {
                 if (launcher.results[launcher.selectable[index]].kind
                     === "command") {
@@ -2122,8 +2122,14 @@ LAUNCHER = """
                     break;
                 }
             }
-            check(sharedActions.invoked.indexOf("theme-cycle") >= 0,
+            check(sharedActions.invoked.indexOf("wallpaper-mode-toggle") >= 0,
                   "a reviewed command did not reach the bridge");
+            // One theme is installed: the launcher offers nothing to cycle.
+            sharedSurfaces.openLauncher("");
+            launcher.query = "cycle theme";
+            for (let index = 0; index < launcher.selectable.length; index++)
+                check(launcher.results[launcher.selectable[index]].action !== "theme-cycle",
+                      "the launcher still offers a theme cycle");
 """
 
 TRANSIENTS = """
@@ -3519,6 +3525,17 @@ CONTROL_CENTER_APPEARANCE = """
             sharedSurfaces.openWorkspacePage("controls", "appearance");
             check(sharedSurfaces.subpage === "appearance",
                   "the Control Center did not open on appearance");
+            const themeRow = find(workspaceSurface, "controls-theme-status");
+            check(themeRow !== null && themeRow.visible && themeRow.value === "Trust Model"
+                  && !themeRow.actionable && !themeRow.activeFocusOnTab,
+                  "the Control Center's sole theme must read as status");
+            sharedState.applyWallpaperMode("personal");
+            check(sharedState.wallpaperLabel() === "Personal",
+                  "Trust Model hid the selected personal wallpaper");
+            sharedState.applyWallpaperMode("public");
+            check(sharedState.wallpaperLabel() === "Trust pool",
+                  "the old public preference no longer names the trust pool");
+            sharedState.applyWallpaperMode("product");
 """
 
 DIAGNOSTICS_OVERVIEW = """
@@ -4045,6 +4062,10 @@ PANEL_OPEN = """
             sharedState.applyWallpaperMode("product");
             sharedSurfaces.openSystemPanel("");
             check(systemPanel.visible, "the system panel is not visible");
+            const themeRow = find(systemPanel, "system-theme-status");
+            check(themeRow !== null && themeRow.visible && themeRow.value === "Trust Model"
+                  && !themeRow.actionable && !themeRow.activeFocusOnTab,
+                  "the system panel's sole theme must read as status");
 """
 
 AMBIENT_MOTION = r"""

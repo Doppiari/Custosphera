@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yaml
-from jinja2 import Environment, nodes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,16 +30,15 @@ APPEARANCE = {
     "base", "mantle", "surface", "overlay", "text", "subtext",
     "accent", "accent2", "ok", "warn", "bad",
 }
-PRESETS = {"green", "violet", "blue", "red", "trust-model"}
+# Trust Model is the only installed theme (2026-12-09). The checks that need
+# several rows add a second declarative theme, as a user or the owner would.
+PRESETS = {"trust-model"}
+FIXTURE = "fixture-dusk"
 PALETTES = {
-    name: (
-        "themes/trust-model/rendered/hyperlab-palette-quickshell.json"
-        if name == "trust-model" else
-        f"roles/host_desktop_sway/files/palette/{name}/hyperlab-palette-quickshell.json"
-    )
-    for name in PRESETS
+    name: f"themes/{name}/rendered/hyperlab-palette-quickshell.json"
+    for name in (*PRESETS, FIXTURE)
 }
-INPUTS = (CHOICES, GENERATED, PALETTE, MANIFEST, *sorted(PALETTES.values()))
+INPUTS = (CHOICES, GENERATED, PALETTE, MANIFEST, *sorted(PALETTES[name] for name in PRESETS))
 
 
 def require(condition: bool, message: str) -> None:
@@ -65,6 +63,22 @@ def change_palette(repo: Path, name: str, edit: Callable[[dict[str, Any]], None]
     doc = json.loads(path.read_text(encoding="utf-8"))
     edit(doc)
     path.write_text(json.dumps(doc), encoding="utf-8")
+
+
+def add_theme(repo: Path, theme_id: str = FIXTURE, colours: str = "replaced") -> None:
+    """Install a second declarative theme the way a new one would arrive."""
+    manifest = yaml_doc(repo, MANIFEST)
+    manifest.update(id=theme_id, name="Fixture Dusk")
+    manifest["trust"]["colours"] = colours
+    directory = repo / "themes" / theme_id
+    (directory / "rendered").mkdir(parents=True)
+    (directory / "theme.yml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    palette = json.loads((repo / PALETTES["trust-model"]).read_text(encoding="utf-8"))
+    palette.update(name=theme_id, base="#101418", accent="#c0a080")
+    (repo / PALETTES[theme_id]).write_text(json.dumps(palette), encoding="utf-8")
+    change_yaml(repo, CHOICES, lambda doc:
+                doc["choices"]["desktop_palette"]["options"].update({theme_id: "Fixture"}))
+    change_yaml(repo, GENERATED, lambda doc: doc["desktop_palette_options"].append(theme_id))
 
 
 def fixture(sandbox: Path) -> Path:
@@ -141,18 +155,17 @@ except SystemExit:
 
 def expected_preview(repo: Path) -> dict[str, Any]:
     # Expectations come from independent input documents, never exporter code.
-    variants = yaml_doc(repo, PALETTE)["variants"]
-    manifest = yaml_doc(repo, MANIFEST)
     rows = []
-    for name in sorted(PRESETS):
+    for name in sorted(yaml_doc(repo, GENERATED)["desktop_palette_options"]):
+        manifest = yaml_doc(repo, f"themes/{name}/theme.yml")
         colours = json.loads((repo / PALETTES[name]).read_text(encoding="utf-8"))
-        declarative = name == "trust-model"
         rows.append({
             "id": name,
-            "label": manifest["name"] if declarative else variants[name]["label"],
-            "source_kind": "declarative" if declarative else "legacy",
-            "manifest_status": manifest["status"] if declarative else None,
-            "manifest_visible": manifest["selector"]["visible"] if declarative else None,
+            "label": manifest["name"],
+            "source_kind": "declarative",
+            "manifest_status": manifest["status"],
+            "manifest_visible": manifest["selector"]["visible"],
+            "trust_colours": manifest["trust"]["colours"],
             "appearance": {key: colours[key] for key in APPEARANCE},
         })
     return {"version": 1, "scope": "source-runtime-presets", "presets": rows}
@@ -165,7 +178,8 @@ def successful_preview(repo: Path, sandbox: Path) -> str:
     require(type(payload["version"]) is int, "preview version must be an integer")
     require(payload == expected_preview(repo), "preview differs from exact per-preset sources/metadata")
     require(
-        len({tuple(sorted(row["appearance"].items())) for row in payload["presets"]}) == 5,
+        len({tuple(sorted(row["appearance"].items())) for row in payload["presets"]})
+        == len(payload["presets"]),
         "preview reused appearance across presets",
     )
     for row in payload["presets"]:
@@ -190,30 +204,25 @@ def refused_preview(edit: Callable[[Path], None], diagnostic: str, name: str) ->
                 f"{name}: wrong refusal diagnostic: {result.stderr}")
 
 
-def check_legacy_installer(repo: Path) -> None:
+def check_installer(repo: Path) -> None:
     tasks = yaml.safe_load((repo / INSTALLER).read_text(encoding="utf-8"))
-    installers = [task for task in tasks if task.get("name") == "Install every runtime palette fragment"]
-    require(len(installers) == 1, "legacy palette installer must be unique")
-    loop = Environment().parse(installers[0]["loop"])
-    products = [node for node in loop.find_all(nodes.Filter) if node.name == "product"]
-    require(len(products) == 1 and isinstance(products[0].node, nodes.List),
-            "legacy palette installer must use an explicit product list")
-    items = products[0].node.items
-    require(all(isinstance(item, nodes.Const) and isinstance(item.value, str) for item in items),
-            "legacy palette installer ids must be string literals")
-    installed = [item.value for item in items]
-    options = yaml_doc(repo, CHOICES)["choices"]["desktop_palette"]["options"]
-    variants = yaml_doc(repo, PALETTE)["variants"]
-    legacy = set(options) & set(variants)
-    require(len(installed) == len(set(installed)) and legacy == set(installed),
-            "legacy runtime presets differ from the installer loop")
+    names = [task.get("name") for task in tasks]
+    require("Install every runtime palette fragment" not in names,
+            "the installer still installs the removed legacy palettes")
+    require(names.count("Install the rendered trust-model runtime palette") == 1,
+            "the installer must install the Trust Model palette exactly once")
+    text = (repo / INSTALLER).read_text(encoding="utf-8")
+    for removed in ("'green'", "'violet'", "'blue'", "'red'"):
+        require(removed not in text, f"the installer still names {removed}")
 
 
 def check_palette_summaries() -> None:
     # Test this before success parsing so a streaming exporter fails specifically
     # for partial stdout when its last row is invalid.
-    refused_preview(lambda repo: change_palette(repo, "violet", lambda doc: doc.update(accent="invalid")),
-                    "colour", "invalid last row")
+    def invalid_last_row(repo: Path) -> None:
+        add_theme(repo)
+        change_palette(repo, "trust-model", lambda doc: doc.update(accent="invalid"))
+    refused_preview(invalid_last_row, "colour", "invalid last row")
     with tempfile.TemporaryDirectory(prefix="hyperlab-palette-success-") as temporary:
         sandbox = Path(temporary)
         repo = fixture(sandbox)
@@ -225,13 +234,18 @@ def check_palette_summaries() -> None:
         audited = preview(repo, sandbox, audit_root=True)
         require(audited.returncode == 0 and audited.stderr == "" and audited.stdout == baseline,
                 f"root descriptor audit failed: {audited.stderr}")
-        change_palette(repo, "blue", lambda doc: doc.update(accent="#a1B2c3"))
+        # A second theme arrives as a declarative package and gets its row.
+        add_theme(repo)
+        added = successful_preview(repo, sandbox)
+        require([row["id"] for row in json.loads(added)["presets"]] == [FIXTURE, "trust-model"]
+                and json.loads(added)["presets"][0]["trust_colours"] == "replaced",
+                "an added theme did not get its own row with its trust-colours kind")
+        change_palette(repo, FIXTURE, lambda doc: doc.update(accent="#a1B2c3"))
         changed = successful_preview(repo, sandbox)
-        before_rows = json.loads(baseline)["presets"]
+        before_rows = json.loads(added)["presets"]
         after_rows = json.loads(changed)["presets"]
-        require([a["id"] for a, b in zip(after_rows, before_rows, strict=True) if a != b] == ["blue"],
+        require([a["id"] for a, b in zip(after_rows, before_rows, strict=True) if a != b] == [FIXTURE],
                 "a valid appearance edit affected another row")
-        change_yaml(repo, PALETTE, lambda doc: doc["variants"]["green"].update(label="Fixture green"))
         change_yaml(repo, MANIFEST, lambda doc: doc.update(name="Fixture Trust Model"))
         successful_preview(repo, sandbox)
         change_yaml(repo, MANIFEST, lambda doc: doc.update(status="retired"))
@@ -263,10 +277,10 @@ def check_palette_summaries() -> None:
         alias.symlink_to(repo, target_is_directory=True)
         successful_preview(alias, sandbox)
         expected = expected_preview(repo)
-        expected["presets"] = [row for row in expected["presets"] if row["id"] != "blue"]
-        change_yaml(repo, CHOICES, lambda doc: doc["choices"]["desktop_palette"]["options"].pop("blue"))
-        change_yaml(repo, GENERATED, lambda doc: doc["desktop_palette_options"].remove("blue"))
-        (repo / PALETTES["blue"]).unlink()
+        expected["presets"] = [row for row in expected["presets"] if row["id"] != FIXTURE]
+        change_yaml(repo, CHOICES, lambda doc: doc["choices"]["desktop_palette"]["options"].pop(FIXTURE))
+        change_yaml(repo, GENERATED, lambda doc: doc["desktop_palette_options"].remove(FIXTURE))
+        (repo / PALETTES[FIXTURE]).unlink()
         result = preview(repo, sandbox)
         require(result.returncode == 0 and result.stderr == "" and json.loads(result.stdout) == expected,
                 "preview did not derive its rows/reads from the runtime option set")
@@ -306,8 +320,8 @@ def check_palette_summaries() -> None:
             "[" * 100000, encoding="utf-8"), "", f"excessive JSON nesting {name}")
 
     for relative, addition in (
-        (CHOICES, "version: 1\n"), (GENERATED, "desktop_palette: green\n"),
-        (PALETTE, "default: green\n"), (MANIFEST, "id: trust-model\n"),
+        (CHOICES, "version: 1\n"), (GENERATED, "desktop_palette: trust-model\n"),
+        (PALETTE, "domains: {}\n"), (MANIFEST, "id: trust-model\n"),
     ):
         def duplicate(repo: Path, relative: str = relative, addition: str = addition) -> None:
             with (repo / relative).open("a", encoding="utf-8") as stream:
@@ -317,7 +331,7 @@ def check_palette_summaries() -> None:
     def duplicate_source_id(repo: Path) -> None:
         path = repo / CHOICES
         content = path.read_text(encoding="utf-8")
-        content = content.replace("    options:\n", "    options:\n      green: duplicate\n", 1)
+        content = content.replace("    options:\n", "    options:\n      trust-model: duplicate\n", 1)
         path.write_text(content, encoding="utf-8")
     refused_preview(duplicate_source_id, "duplicate", "duplicate source id")
 
@@ -374,9 +388,9 @@ def check_palette_summaries() -> None:
             change_yaml(repo, GENERATED, lambda doc: doc.update(desktop_palette_options=[value]))
         refused_preview(agreeing_invalid_ids, "id", f"agreeing invalid ids {bad_id!r}")
     refused_preview(lambda repo: change_yaml(repo, GENERATED, lambda doc:
-                    doc["desktop_palette_options"].append("green")), "duplicate", "duplicate generated id")
+                    doc["desktop_palette_options"].append("trust-model")), "duplicate", "duplicate generated id")
     refused_preview(lambda repo: change_yaml(repo, GENERATED, lambda doc:
-                    doc["desktop_palette_options"].remove("red")), "disagree", "option disagreement")
+                    doc["desktop_palette_options"].append("other-theme")), "disagree", "option disagreement")
 
     def unknown_option(repo: Path) -> None:
         change_yaml(repo, CHOICES, lambda doc:
@@ -392,10 +406,6 @@ def check_palette_summaries() -> None:
     refused_preview(lambda repo: change_yaml(repo, CHOICES, lambda doc:
                     doc.pop("choices")), "choices", "missing choices")
     refused_preview(lambda repo: change_yaml(repo, PALETTE, lambda doc:
-                    doc["variants"]["green"].update(label=12)), "label", "non-string legacy label")
-    refused_preview(lambda repo: change_yaml(repo, PALETTE, lambda doc:
-                    doc["variants"]["green"].update(label=" ")), "label", "blank legacy label")
-    refused_preview(lambda repo: change_yaml(repo, PALETTE, lambda doc:
                     doc["domains"].pop("dom_host")), "key set", "missing canonical domain")
     refused_preview(lambda repo: change_yaml(repo, PALETTE, lambda doc:
                     doc["domains"].update(dom_host=12)), "colour", "invalid canonical domain")
@@ -404,15 +414,10 @@ def check_palette_summaries() -> None:
         lambda doc: doc.update(status="unknown"), lambda doc: doc.update(status=[]),
         lambda doc: doc["selector"].update(visible="false"),
         lambda doc: doc.update(security={"exec": "bad"}),
+        lambda doc: doc["trust"].update(colours="partly"),
+        lambda doc: doc["trust"].pop("colours"),
     ):
         refused_preview(lambda repo, edit=edit: change_yaml(repo, MANIFEST, edit), "", "invalid manifest")
-
-    def redirected_parent(repo: Path) -> None:
-        path = repo / "roles/host_desktop_sway/files/palette"
-        external = repo.parent / "external-palettes"
-        path.rename(external)
-        path.symlink_to(external, target_is_directory=True)
-    refused_preview(redirected_parent, "", "redirected palette ancestor")
 
     def redirected_themes(repo: Path) -> None:
         path = repo / "themes"
@@ -422,13 +427,13 @@ def check_palette_summaries() -> None:
     refused_preview(redirected_themes, "", "redirected manifest ancestor")
 
     def input_directory(repo: Path) -> None:
-        path = repo / PALETTES["green"]
+        path = repo / PALETTES["trust-model"]
         path.unlink()
         path.mkdir()
     refused_preview(input_directory, "", "directory instead of palette")
 
     def input_fifo(repo: Path) -> None:
-        path = repo / PALETTES["green"]
+        path = repo / PALETTES["trust-model"]
         path.unlink()
         os.mkfifo(path)
     refused_preview(input_fifo, "regular file", "FIFO instead of palette")
@@ -503,6 +508,7 @@ def main() -> int:
             "authority": "host-owned",
             "source": "hyperlab-trust-state",
             "appearance_binding": "dynamic",
+            "colours": "kept",
             "identities": {
                 "host": "neutral",
                 "clean": "dom_clean",
@@ -626,7 +632,7 @@ def main() -> int:
         "legacy palettes were registered as plugin themes",
     )
 
-    check_legacy_installer(ROOT)
+    check_installer(ROOT)
     check_palette_summaries()
 
     print("HyperLab declarative theme registry contract: OK")

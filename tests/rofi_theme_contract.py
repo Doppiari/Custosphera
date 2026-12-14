@@ -15,7 +15,7 @@ config = (FILES / "rofi-config.rasi").read_text(encoding="utf-8")
 launcher = (FILES / "rofi-launcher.rasi").read_text(encoding="utf-8")
 hyperlab = (FILES / "rofi-hyperlab.rasi").read_text(encoding="utf-8")
 mocha = (FILES / "rofi-mocha.rasi").read_text(encoding="utf-8")
-green = (FILES / "palette/green/hyperlab-palette.rasi").read_text(encoding="utf-8")
+trust_model = (ROOT / "themes/trust-model/rendered/hyperlab-palette.rasi").read_text(encoding="utf-8")
 sway = (FILES / "sway.config").read_text(encoding="utf-8")
 
 require('set $menu rofi -show drun' in sway, "Mod+D launcher command drifted")
@@ -31,7 +31,7 @@ require('@import "rofi-launcher.rasi"' not in config, "launcher import fallback 
 require('@import "rofi-mocha.rasi"' in launcher, "launcher palette import is missing")
 require("accent:      @hl-accent;" in mocha, "launcher accent alias is not palette-primary")
 require("accent2:     @hl-accent2;" in mocha, "secondary accent alias is not palette-driven")
-require("hl-accent: #7ee787;" in green, "Green primary accent is not green")
+require("hl-accent: #d0d7de;" in trust_model, "Trust Model primary accent is not its neutral silver")
 require("border-color:     @accent;" in launcher, "Mod+D selection does not use the primary accent")
 require("text-color:       @accent;" in launcher, "Mod+D prompt does not use the primary accent")
 
@@ -53,8 +53,8 @@ require('element normal.normal {' in hyperlab, "HyperLab normal state is not exp
 require('element alternate.normal {' in hyperlab, "HyperLab alternate state is not explicit")
 require('element selected.normal {' in hyperlab, "HyperLab selection state is not explicit")
 
-for variant in ("blue", "red"):
-    require((FILES / f"palette/{variant}/hyperlab-palette.rasi").is_file(),
-            f"{variant} Rofi palette missing")
+for removed in ("green", "violet", "blue", "red"):
+    require(not (FILES / f"palette/{removed}").exists(),
+            f"the removed {removed} Rofi palette is back")
 
 print("rofi theme contract: OK")

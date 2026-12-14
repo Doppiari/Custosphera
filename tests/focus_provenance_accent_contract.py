@@ -29,6 +29,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1180,15 +1181,22 @@ def check_border_fallback() -> None:
         fake.chmod(0o755)
         palette = root / "palettes"
         palette.mkdir()
-        for theme in ("green", "violet", "trust-model"):
-            source = (ROOT / "themes/trust-model/rendered" if theme == "trust-model" else
-                      ROOT / "roles/host_desktop_sway/files/palette" / theme)
-            (palette / theme).symlink_to(source, target_is_directory=True)
+        # A copy, so the step below can change the installed palette in place.
+        shutil.copytree(ROOT / "themes/trust-model/rendered", palette / "trust-model")
+        module = palette / "trust-model/hyperlab-palette-hyprland.lua"
         env = dict(os.environ, XDG_CONFIG_HOME=str(config.parent),
                    HYPERLAB_PALETTE_ROOT=str(palette), PATH=str(bindir) + ":" + os.environ["PATH"],
                    HYPERLAB_COMPOSITOR_BACKEND="hyprland")
-        for theme, colour in (("green", "7ee787ff"), ("trust-model", "d0d7deff"),
-                              ("violet", "9d6cffff"), ("trust-model", "d0d7deff")):
+        # A removed theme reads as Trust Model; a palette rewritten in place
+        # is read again, never served from the previous read.
+        for theme, colour, border in (("green", "d0d7deff", None), ("trust-model", "d0d7deff", None),
+                                      ("trust-model", "123456ff", "123456ff"),
+                                      ("violet", "123456ff", None)):
+            if border is not None:
+                text = module.read_text()
+                module.write_text(text.replace('active_border = "rgba(d0d7deff)"',
+                                               f'active_border = "rgba({border})"'))
+                os.utime(module, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
             (config / "theme").write_text(theme)
             actuator = load(TOOL, "fallback_actuator").Actuator(
                 ROOT, config, root / "runtime/registry.json", root / "state")
@@ -1310,8 +1318,19 @@ def check_repaint_bound(accent) -> None:
                     "capacity fixture did not fill")
             require(a.state.window is None, "untracked accent created at capacity")
             # Per-call repaint work stays bounded, without evicting live owned windows.
-            for theme, colour in (("green", "#7ee787ff"), ("trust-model", "#d0d7deff"),
-                                  ("violet", "#9d6cffff"), ("trust-model", "#d0d7deff")):
+            # One theme is installed: the appearance changes when its palette
+            # is rewritten in place, and a removed theme's name reads as it.
+            palettes = root / "palettes"
+            shutil.copytree(ROOT / "themes/trust-model/rendered", palettes / "trust-model")
+            module = palettes / "trust-model/hyperlab-palette-hyprland.lua"
+            a.palette_root = palettes
+            shown = "d0d7deff"
+            for step, (theme, border) in enumerate((("green", "123456ff"), ("trust-model", "d0d7deff"),
+                                                   ("violet", "abcdefff"), ("trust-model", "d0d7deff"))):
+                module.write_text(module.read_text().replace(f'active_border = "rgba({shown})"',
+                                                             f'active_border = "rgba({border})"'))
+                os.utime(module, ns=(time.time_ns() + (step + 1) * 10**9,) * 2)
+                shown, colour = border, f"#{border}"
                 (config / "theme").write_text(theme)
                 a.read_settings()
                 before = len(writes)
@@ -1324,6 +1343,9 @@ def check_repaint_bound(accent) -> None:
                         and all(cmd[3] == colour for cmd in writes[before:]),
                         "live modified windows failed to follow appearance cycles")
             # New input wins before the next repaint, even with a full queue.
+            module.write_text(module.read_text().replace(f'active_border = "rgba({shown})"',
+                                                         'active_border = "rgba(fedcbaff)"'))
+            os.utime(module, ns=(time.time_ns() + 9 * 10**9,) * 2)
             (config / "theme").write_text("green")
             a.read_settings()
             token = a.correlation()
@@ -1348,7 +1370,7 @@ def check_repaint_bound(accent) -> None:
             for _ in range(20):
                 a.sync_neutralized(a.correlation())
             require((len(writes), len(reads)) == before, "missing palette spawned retry storm")
-            path = a.palette_root / "green/hyperlab-palette-hyprland.lua"
+            path = a.palette_root / "trust-model/hyperlab-palette-hyprland.lua"
             path.parent.mkdir(parents=True)
             path.write_text("bad palette")
             for _ in range(20):
@@ -1481,10 +1503,8 @@ def main() -> int:
     os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = "contract-instance"
     with tempfile.TemporaryDirectory() as name:
         palette = Path(name)
-        for theme in ("green", "violet", "blue", "red", "trust-model"):
-            source = (ROOT / "themes/trust-model/rendered" if theme == "trust-model" else
-                      ROOT / "roles/host_desktop_sway/files/palette" / theme)
-            (palette / theme).symlink_to(source, target_is_directory=True)
+        (palette / "trust-model").symlink_to(ROOT / "themes/trust-model/rendered",
+                                             target_is_directory=True)
         with patch.dict(os.environ, HYPERLAB_PALETTE_ROOT=str(palette)):
             return run_checks()
 

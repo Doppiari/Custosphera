@@ -23,7 +23,7 @@ CI = ".github/workflows/ci.yml"
 SHELL_CHECK = "sh tools/shell-tests/run.sh"
 PALETTE_AND_CHOICES = (
     "python3 tools/palette/audit_palette.py tools/palette/palette.yml",
-    "python3 tools/palette/verify_surfaces.py roles/host_desktop_sway/files/palette",
+    "python3 tools/palette/verify_surfaces.py themes",
     "python3 tools/choices/choices.py check",
     "python3 tools/choices/test_choices.py",
     "python3 tools/choices/test_consistency.py",
@@ -588,8 +588,8 @@ class CiVerifyParityMutationTests(unittest.TestCase):
         self.assert_parity_fails(
             lambda root: self.replace_once(
                 root / CI,
-                "verify_surfaces.py roles/host_desktop_sway/files/palette\n",
-                "verify_surfaces.py roles/host_desktop_sway/files\n",
+                f"{PALETTE_AND_CHOICES[1]}\n",
+                "python3 tools/palette/verify_surfaces.py roles/host_desktop_sway/files\n",
             ),
             f"CI did not run {PALETTE_AND_CHOICES[1]}",
         )

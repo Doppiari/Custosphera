@@ -1567,7 +1567,7 @@ manual break and restore those copies afterward.
 | `test_ci_drops_any_palette_or_choices_command` | Remove each of the five 0g commands separately. | `CI did not run` followed by the exact removed argv |
 | `test_a_required_command_may_not_run_twice` | Duplicate the palette invocation in either entrypoint. | That path `ran` the command `2 times` |
 | `test_ci_palette_argument_changes` | Change `tools/palette/palette.yml` to `tools/palette/palette.yaml`. | Missing original palette argv and unexpected changed argv |
-| `test_ci_surfaces_argument_changes` | Change the surfaces argument from `roles/host_desktop_sway/files/palette` to `roles/host_desktop_sway/files`. | Missing original surfaces argv and unexpected changed argv |
+| `test_ci_surfaces_argument_changes` | Change the surfaces argument from `themes` to `roles/host_desktop_sway/files`. | Missing original surfaces argv and unexpected changed argv |
 | `test_matching_wrong_arguments_in_both_paths_are_refused` | Change the palette argument in both entrypoints. | Missing original palette argv despite matching execution lists |
 | `test_ci_palette_step_may_not_continue_on_error` | Add `continue-on-error: true` to the palette step. | Step `sets 'continue-on-error'` |
 | `test_ci_shell_step_may_not_wait_for_a_manual_event` | Add `if: github.event_name == 'workflow_dispatch'` to the shell step. | Step `sets 'if'` |

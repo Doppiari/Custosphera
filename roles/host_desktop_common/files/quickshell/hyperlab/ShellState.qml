@@ -2643,31 +2643,21 @@ Scope {
         if (!state.themeState.known)
             return "Unknown";
 
-        const value = state.themeState.value;
-
-        return value === "trust-model"
+        return state.themeState.value === "trust-model"
             ? "Trust Model"
-            : value.charAt(0).toUpperCase() + value.slice(1);
+            : "Unknown";
     }
 
     function wallpaperLabel() {
         if (!state.wallpaperState.known)
             return "Unknown";
 
-        // An explicit product selection wins over every theme's own pool,
-        // exactly as the theme controller resolves it.
         if (state.wallpaperState.value === "product")
             return state.productName;
 
-        if (!state.themeState.known)
-            return "Unknown";
-
-        if (state.themeState.value === "trust-model")
-            return "Trust pool";
-
         return state.wallpaperState.value === "personal"
             ? "Personal"
-            : "Public";
+            : "Trust pool";
     }
 
     // ------------------------------------------------------ emergency stop
@@ -3016,17 +3006,20 @@ Scope {
         state.wallpaperState = { "value": "", "known": false };
     }
 
+    // Trust Model is the only installed theme. A file that still names one
+    // of the themes removed on 2026-12-09 reads as Trust Model, exactly as
+    // the theme controller reads it before it rewrites the file.
     function applyThemeName(raw) {
         const candidate = String(raw).trim();
 
         if (
-            candidate === "green"
+            candidate === "trust-model"
+            || candidate === "green"
             || candidate === "violet"
             || candidate === "blue"
             || candidate === "red"
-            || candidate === "trust-model"
         ) {
-            state.themeState = { "value": candidate, "known": true };
+            state.themeState = { "value": "trust-model", "known": true };
             return;
         }
 

@@ -187,8 +187,8 @@ def main() -> int:
     for marker in ('block("keyboard"', 'block("controls"', 'block("temperature"'):
         require(marker in fallback, f"native Swaybar fallback missing: {marker}")
 
-    for variant in ("green", "violet", "blue", "red"):
-        lock = text(f"roles/host_desktop_sway/files/palette/{variant}/hyperlab-palette-swaylock.conf")
+    for variant in ("trust-model",):
+        lock = text(f"themes/{variant}/rendered/hyperlab-palette-swaylock.conf")
         require("\\n" not in lock, f"{variant} Swaylock theme contains literal newline escapes")
         require(lock.count("\n") > 20, f"{variant} Swaylock theme is not a real multi-line file")
 

@@ -761,18 +761,9 @@ Item {
                         theme: view.theme
                         glyph: view.icons.theme
                         title: "Theme"
+                        objectName: "controls-theme-status"
                         value: view.shellState.themeLabel()
-                        hint: "cycle"
-                        interactive: true
-                        busy: view.shellActions.busy
-                        onActivated: {
-                            view.shellSurfaces.showActionOsd(
-                                "theme",
-                                "theme-cycle",
-                                view.shellActions.invoke("theme-cycle"),
-                                ""
-                            );
-                        }
+                        hint: "only theme · keeps trust colours"
                     }
 
                     PanelRow {
@@ -782,11 +773,7 @@ Item {
                         glyph: view.icons.wallpaper
                         title: "Wallpaper source"
                         value: view.shellState.wallpaperLabel()
-                        hint:
-                            view.shellState.themeState.known
-                            && view.shellState.themeState.value === "trust-model"
-                            ? "trust pool"
-                            : "public · personal · " + view.shellState.productName
+                        hint: "next source"
                         interactive: true
                         busy: view.shellActions.busy
                         onActivated: {

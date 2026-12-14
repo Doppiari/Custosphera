@@ -30,7 +30,6 @@ QML = runtime.QML
 GUEST_QML = ROOT / "roles/guest_desktop_hyprland/files/quickshell/hyperlab-workspace"
 PRODUCT = ROOT / "tools/product.yml"
 HISTORY = "The product was called HyperLab before 2026-11."
-SESSIONS = "the HyperLab Hyprland and HyperLab Sway sessions in Ly's private catalog"
 OLD = re.compile(r"HyperLab|Hyperlab|HYPERLAB")
 # Tokenize comments separately: internal component identifiers and input
 # parsing regexes are not presentation strings. Include nested JS strings.
@@ -263,21 +262,23 @@ def docs_contract(name: str) -> None:
         require(name in source.splitlines()[0], f"{filename}: product heading missing")
         require(source.count(HISTORY) == 1, f"{filename}: history line missing or duplicated")
         if filename == "README.md":
-            require(source.count(SESSIONS) == 1, "README does not name the installed greeter sessions")
-            source = source.replace(SESSIONS, "")
+            sessions = f"the {name} Hyprland and {name} Sway sessions in Ly's private catalog"
+            require(source.count(sessions) == 1, "README does not name the installed greeter sessions")
         # Code identifiers such as HYPERLAB_REQUIRE_QML_RUNTIME keep their
         # spelling; a product word in prose or a diagram does not.
         require(not re.search(r"\b(?:HyperLab|Hyperlab|HYPERLAB)\b", source.replace(HISTORY, "")),
                 f"{filename}: old product prose")
 
 
-def deferred_surface_contract() -> None:
-    """Pin the documented visible exceptions while their migration is pending."""
-    entries = {
+def desktop_surface_contract(name: str) -> None:
+    """Pin migrated Host labels to the shared identity and track all remaining exceptions."""
+    host_entries = {
         "roles/host_desktop_hyprland/files/hyperlab-hyprland.desktop": (
-            "HyperLab Hyprland", "HyperLab primary managed host session"),
+            f"{name} Hyprland", f"{name} primary host session"),
         "roles/host_desktop_hyprland/files/hyperlab-sway.desktop": (
-            "HyperLab Sway", "HyperLab recovery managed host session"),
+            f"{name} Sway", f"{name} recovery session"),
+    }
+    entries = {
         "roles/host_desktop_sway/files/hyperlab-control-center.desktop": (
             "HyperLab Control Center", "Manage the complete isolated virtualization laboratory"),
         "roles/guest_desktop_hyprland/templates/hyperlab-hyprland.desktop.j2": (
@@ -285,9 +286,8 @@ def deferred_surface_contract() -> None:
     }
     desktops = {str(path.relative_to(ROOT)) for pattern in ("*.desktop", "*.desktop.j2")
                 for path in (ROOT / "roles").rglob(pattern)}
-    require(desktops == set(entries), "desktop entry inventory differs from repository desktop sources")
+    require(desktops == set(host_entries) | set(entries), "desktop entry inventory differs from repository desktop sources")
     deferred_labels = {
-        "roles/host_desktop_sway/defaults/main.yml": ("HyperLab Gate", "HyperLab host gateway"),
         str((GUEST_QML / "DesktopLayer.qml").relative_to(ROOT)): ("HYPERLAB WORKSTATION",),
         "roles/host_desktop_sway/files/privatestack-keyboard.sh": (
             "HyperLab: compositor rejected keyboard layout %s (index %s, order %s).",),
@@ -395,8 +395,8 @@ def deferred_surface_contract() -> None:
             "deferred guest Ly text changed without updating inventory")
     defaults = yaml.safe_load((ROOT / "roles/host_desktop_sway/defaults/main.yml").read_text())
     gate = defaults["host_desktop_sway_ly_gate_theme"]
-    require((gate["box_title"], gate["initial_info_text"]) == deferred_labels["roles/host_desktop_sway/defaults/main.yml"],
-            "deferred host Ly gate text changed without updating inventory")
+    require((gate["box_title"], gate["initial_info_text"]) == (name, json.loads(PRODUCT.read_text())["byline"]),
+            "host Ly labels differ from the shared product identity")
     for filename in ("roles/host_desktop_sway/files/privatestack-keyboard.sh",
                      "roles/guest_desktop_hyprland/templates/ly-guest-login.sh.j2"):
         tokens = shlex.split((ROOT / filename).read_text().replace("\\\n", ""), comments=True)
@@ -410,7 +410,7 @@ def deferred_surface_contract() -> None:
                          and node.func.attr == "ArgumentParser" for keyword in node.keywords
                          if keyword.arg == "description" and isinstance(keyword.value, ast.Constant))
     require(descriptions == deferred_labels[filename], "deferred root Gaming Mode help changed without updating inventory")
-    for filename, expected in entries.items():
+    for filename, expected in (host_entries | entries).items():
         parser = configparser.ConfigParser(interpolation=None, strict=True)
         parser.read_string((ROOT / filename).read_text())
         require((parser["Desktop Entry"]["Name"], parser["Desktop Entry"]["Comment"]) == expected,
@@ -568,6 +568,7 @@ valid_rgb_mode() { return 0; }
 write_atomic() { printf '%s\n' "$2" > "$1"; }
 install_active_palette() { :; }
 set_desktop_wallpaper() { :; }
+migrate_theme() { :; }
 reload_palette_consumers() { :; }
 signal_quickshell_appearance() { :; }
 signal_wallpaper_mode() { :; }
@@ -576,7 +577,7 @@ current_theme() { printf 'green'; }
 current_mode() { printf 'public'; }
 read_index() { printf '0'; }
 active_wallpaper_count() { printf '20'; }
-personal_wallpaper_path() { printf '/nonexistent'; }
+personal_wallpaper_count() { printf '0'; }
 '''
         for call in ('set_theme blue', 'set_mode public', 'set_mode personal',
                      'set_rgb_mode off', 'set_rgb_mode focus-trust', 'next_wallpaper'):
@@ -829,7 +830,7 @@ def main() -> int:
     name = cli_contract()
     deployment_contract()
     docs_contract(name)
-    deferred_surface_contract()
+    desktop_surface_contract(name)
     bash_reader_contract()
     reader_contract()
     notification_contract(name)

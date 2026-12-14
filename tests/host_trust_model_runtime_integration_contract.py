@@ -101,14 +101,14 @@ def main() -> int:
         text("group_vars/all/choices.yml")
     )
 
+    # The owner made Trust Model the default and only theme on 2026-12-09.
     require(
-        choices["desktop_palette"] == "green",
-        "repository default promoted too early",
+        choices["desktop_palette"] == "trust-model",
+        "Trust Model is no longer the repository default",
     )
     require(
-        "trust-model"
-        in choices["desktop_palette_options"],
-        "trust-model not supported by runtime",
+        choices["desktop_palette_options"] == ["trust-model"],
+        "a theme other than Trust Model is installed",
     )
 
     tasks = text(
@@ -132,8 +132,8 @@ def main() -> int:
     )
 
     for marker in (
-        "green violet blue red trust-model",
-        "green|violet|blue|red|trust-model",
+        "readonly themes=(trust-model)",
+        "valid_theme() { case ${1:-} in trust-model) return 0",
         "trust_wallpaper_count=2",
         "trust_rotation_seconds=1800",
         "/usr/share/hyperlab/themes/"
@@ -190,9 +190,9 @@ def main() -> int:
     )
     require(
         "function wallpaperLabel()" in state
-        and 'candidate === "trust-model"' in state
-        and 'return "Trust pool";' in state,
-        "trust-model wallpaper presentation changed",
+        and '? "Personal"' in state
+        and ': "Trust pool";' in state,
+        "wallpaper presentation hides the selected source",
     )
 
     rendered = json.loads(

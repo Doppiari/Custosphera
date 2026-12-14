@@ -69,12 +69,12 @@ def main() -> int:
         "dirty": "#ff9d45",
         "lab": "#b184ff",
     }
-    for theme in ("green", "violet", "blue", "red"):
+    for theme in ("trust-model",):
         palette = (
             Path(__file__).resolve().parents[1]
-            / "roles/host_desktop_sway/files/palette"
+            / "themes"
             / theme
-            / "hyperlab-palette-gtk.css"
+            / "rendered/hyperlab-palette-gtk.css"
         ).read_text(encoding="utf-8")
         for domain_id, color in domain_colors.items():
             marker = "@define-color hl_dom_%s %s;" % (domain_id, color)

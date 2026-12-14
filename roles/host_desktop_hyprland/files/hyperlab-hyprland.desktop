@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=HyperLab Hyprland
-Comment=HyperLab primary managed host session
+Name=Custosphera Hyprland
+Comment=Custosphera primary host session
 Exec=/usr/local/bin/privatestack-session-lifecycle launch hyprland
 TryExec=/usr/local/bin/privatestack-session-lifecycle
 Type=Application

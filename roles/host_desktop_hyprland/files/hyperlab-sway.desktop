@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=HyperLab Sway
-Comment=HyperLab recovery managed host session
+Name=Custosphera Sway
+Comment=Custosphera recovery session
 Exec=/usr/local/bin/privatestack-session-lifecycle launch sway
 TryExec=/usr/local/bin/privatestack-session-lifecycle
 Type=Application

@@ -27,7 +27,8 @@ QML = ROOT / "roles/host_desktop_common/files/quickshell/hyperlab"
 COMPONENT = QML / "MachineSphere.qml"
 ADR = ROOT / "docs/adr/0064-spheres-are-machines.md"
 PALETTE = ROOT / "themes/trust-model/rendered/hyperlab-palette-quickshell.json"
-VARIANTS = ROOT / "roles/host_desktop_sway/files/palette"
+# Every installed theme writes its palette to themes/<id>/rendered.
+VARIANTS = ROOT / "themes"
 DOMAINS = ("host", "clean", "dev", "services", "dirty", "lab")
 SIZES = (12, 16, 32, 64, 128, 256)
 SHEET_SIZES = (16, 32, 64, 128)
@@ -548,13 +549,13 @@ def main() -> int:
         # Themes never touch a sphere: identical drawings on every appearance.
         # The neutral outline is the appearance text tone, and under every
         # appearance it stays far from the HOST grey and every domain colour.
-        variants = sorted(path.name for path in VARIANTS.iterdir() if path.is_dir())
+        variants = sorted(path.parent.name for path in VARIANTS.glob("*/rendered") if path.is_dir())
         require(bool(variants), "no appearance variants to compare")
         outline = [{"domain": domain, "state": state, "size": 128, "x": 4 + index * 136, "y": 4}
                    for index, (domain, state) in enumerate(
                        (domain, state) for domain in DOMAINS for state in NEUTRAL)]
         for variant in variants:
-            appearance = json.loads((VARIANTS / variant / "hyperlab-palette-quickshell.json")
+            appearance = json.loads((VARIANTS / variant / "rendered/hyperlab-palette-quickshell.json")
                                     .read_text(encoding="utf-8"))
             appearance["base"] = palette["base"]
             _, frames, width = render(directory, rows, appearance)

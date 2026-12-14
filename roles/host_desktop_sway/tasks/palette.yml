@@ -1,7 +1,10 @@
 ---
-# All palettes are installed read-only. The session controller copies the
-# selected fragments into user-owned active files, so the Swaybar theme button
-# never needs sudo and Ansible remains the source of truth.
+# Trust Model is the only installed theme. Its palette is installed
+# read-only; the session controller copies it into user-owned active files,
+# so no theme control needs sudo and Ansible remains the source of truth.
+# Green, Violet, Blue and Red were removed on 2026-12-09: a host that still
+# carries them loses their files, and a user who had chosen one moves to
+# Trust Model.
 
 - name: Refuse a palette that is not one of the declared variants
   ansible.builtin.assert:
@@ -23,20 +26,7 @@
   loop:
     - "{{ desktop_palette_install_root }}"
     - "{{ desktop_palette_install_root }}/palettes"
-    - "{{ desktop_palette_install_root }}/palettes/green"
-    - "{{ desktop_palette_install_root }}/palettes/violet"
-    - "{{ desktop_palette_install_root }}/palettes/blue"
-    - "{{ desktop_palette_install_root }}/palettes/red"
     - "{{ desktop_palette_install_root }}/palettes/trust-model"
-
-- name: Install every runtime palette fragment
-  ansible.builtin.copy:
-    src: "{{ desktop_palette_fragments }}/{{ item.0 }}/{{ item.1 }}"
-    dest: "{{ desktop_palette_install_root }}/palettes/{{ item.0 }}/{{ item.1 }}"
-    owner: root
-    group: root
-    mode: "0644"
-  loop: "{{ ['green', 'violet', 'blue', 'red'] | product(host_desktop_sway_palette_runtime_fragments) | list }}"
 
 - name: Install the rendered trust-model runtime palette
   ansible.builtin.copy:
@@ -83,12 +73,7 @@
 - name: Keep the selected root palette aliases for diagnostic Waybar assets
   ansible.builtin.copy:
     src: >-
-      {{
-        ((playbook_dir | dirname) ~ '/themes/trust-model/rendered/' ~ item)
-        if desktop_palette == 'trust-model'
-        else
-        (desktop_palette_fragments ~ '/' ~ desktop_palette ~ '/' ~ item)
-      }}
+      {{ playbook_dir | dirname }}/themes/{{ desktop_palette }}/rendered/{{ item }}
     dest: "{{ desktop_palette_install_root }}/{{ item | regex_replace('^hyperlab-palette', 'palette') }}"
     owner: root
     group: root
@@ -108,9 +93,9 @@
   changed_when: false
   when: host_desktop_sway_runtime_theme_stat.stat.exists
 
-- name: Resolve the active runtime palette
+- name: Resolve the persisted runtime theme
   ansible.builtin.set_fact:
-    host_desktop_sway_active_palette: >-
+    host_desktop_sway_persisted_palette: >-
       {{
         (host_desktop_sway_runtime_theme_read.content | b64decode | trim)
         if host_desktop_sway_runtime_theme_stat.stat.exists
@@ -121,12 +106,26 @@
 - name: Refuse an invalid persisted runtime palette
   ansible.builtin.assert:
     that:
-      - host_desktop_sway_active_palette in desktop_palette_options
+      - >-
+        host_desktop_sway_persisted_palette in desktop_palette_options
+        or host_desktop_sway_persisted_palette in host_desktop_sway_removed_palettes
     fail_msg: >-
       The persisted HyperLab theme is invalid:
-      {{ host_desktop_sway_active_palette }}.
+      {{ host_desktop_sway_persisted_palette }}.
     quiet: true
 
+- name: Resolve the active runtime palette
+  ansible.builtin.set_fact:
+    host_desktop_sway_active_palette: >-
+      {{
+        desktop_palette
+        if host_desktop_sway_persisted_palette in host_desktop_sway_removed_palettes
+        else host_desktop_sway_persisted_palette
+      }}
+  changed_when: false
+
+# The desktop session migrates an older choice after remembering its
+# personal wallpaper directory. Keep that choice available until login.
 - name: Seed the persisted runtime theme without overwriting a user toggle
   ansible.builtin.copy:
     content: "{{ desktop_palette }}\n"
@@ -136,15 +135,19 @@
     mode: "0644"
     force: false
 
+- name: Seed the wallpaper preference without overwriting the user's choice
+  ansible.builtin.copy:
+    content: "product\n"
+    dest: "/home/{{ admin_user }}/.config/hyperlab/wallpaper-mode"
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0644"
+    force: false
+
 - name: Install the selected palette into user-owned active files
   ansible.builtin.copy:
     src: >-
-      {{
-        ((playbook_dir | dirname) ~ '/themes/trust-model/rendered/' ~ item.src)
-        if host_desktop_sway_active_palette == 'trust-model'
-        else
-        (desktop_palette_fragments ~ '/' ~ host_desktop_sway_active_palette ~ '/' ~ item.src)
-      }}
+      {{ playbook_dir | dirname }}/themes/{{ host_desktop_sway_active_palette }}/rendered/{{ item.src }}
     dest: "/home/{{ admin_user }}/.config/{{ item.dest }}"
     owner: "{{ admin_user }}"
     group: "{{ admin_user }}"

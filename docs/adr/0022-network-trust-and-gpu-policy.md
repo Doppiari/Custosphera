@@ -48,6 +48,13 @@ and [`0019`](0019-gpu-lease.md).
 
 ## Consequences
 
+The [dynamic Spheres requirements](../roadmap.md#dynamic-spheres-and-network-policy)
+treat the display name and colour as presentation metadata. Rename or recolour
+a Sphere without changing the stable network identity, granted services,
+Template allowlists, or GPU trust ceiling. New and removed Spheres still need
+reviewed network policy and fail-closed reconciliation. Verify the policy and
+the presentation independently when a Sphere changes.
+
 - A local inference service can live on `services` with a `dev` or lower
   GPU class, without renaming its network or inventing a services rung.
 - The trust colour on screen is always the network identity; the GPU class
