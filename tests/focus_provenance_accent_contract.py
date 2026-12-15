@@ -11,6 +11,9 @@ and never originate an identity:
   * keyboard RGB defaults to off, follows the host claim or the focused
     surface only when chosen, only under the trust-model theme, with runtime
     scope and the operator's brightness;
+  * in focus-trust a window proven Host on evidence under one second old
+    sets the keyboard to the Host colour, like the empty desktop, and that
+    grey is never held for a window without the proof;
   * anything that is not a validated identity holds, except in focus-trust
     a consistent answer for a window nobody registered (unverified, or
     managed-looking without a registration), which restores the operator's
@@ -804,6 +807,197 @@ def check_x11_flag(accent) -> None:
                 f"focus {focus} reached the resolver as {asked}")
 
 
+HOST_WINDOW = {"resolved": True, "trust": "host", "surface_class": "host-native",
+               "reason": "host-process-no-vm-access", "guest_metadata_authoritative": False}
+
+
+def check_host_window_plan(accent, colours) -> None:
+    """Operator rule of 2026-12-15: focus-trust paints a Host window Host grey."""
+    window = {"pid": 7, "app_id": "foot", "window_id": "0x7"}
+
+    def rgb(prov, surface=window, mode="focus-trust", **age):
+        return accent.plan(surface=surface, provenance=prov, system_trust=HOST_TRUST_DEV,
+                           rgb_mode=mode, theme="trust-model", colours=colours, **age)["rgb"]
+
+    desktop = rgb({**HOST_WINDOW, "reason": "no-focused-client"},
+                  {"pid": None, "app_id": "", "window_id": ""})
+    host = rgb(HOST_WINDOW)
+    require(host == {"mode": "focus-trust", "action": "set", "identity": "host",
+                     "zones": [colours["host"]] * 4, "reason": "focus-host-window"},
+            f"focus-trust did not set the Host colour for a Host window: {host}")
+    require({**host, "reason": ""} == {**desktop, "reason": ""},
+            f"a Host window and the empty desktop ask for different keyboards: {host} {desktop}")
+    require(rgb(HOST_WINDOW, mode="system-trust")["identity"] == "dev"
+            and rgb(HOST_WINDOW, mode="off")["action"] == "hold",
+            "a Host window drove the keyboard outside focus-trust")
+
+    # One second is the resolver's bound for Host evidence; a plan made from
+    # anything older, or from an answer whose fields disagree, is no Host.
+    resolver = load(ROOT / "tools/surface_provenance.py", "accent_host_plan_bound")
+    require(accent.HOST_EVIDENCE_MAX_AGE == resolver.HOST_EVIDENCE_MAX_AGE == 1.0,
+            "the keyboard's Host evidence bound is not the resolver's one second")
+    require(rgb(HOST_WINDOW, host_evidence_age=0.999)["action"] == "set",
+            "Host evidence inside the bound did not set the keyboard")
+    for what, decided in (
+        ("evidence one second old", rgb(HOST_WINDOW, host_evidence_age=1.0)),
+        ("guest metadata", rgb({**HOST_WINDOW, "guest_metadata_authoritative": True})),
+        ("another trust", rgb({**HOST_WINDOW, "trust": "dev"})),
+        ("no PID", rgb(HOST_WINDOW, {**window, "pid": None})),
+    ):
+        require(decided["action"] == "restore" and decided["identity"] is None
+                and decided["zones"] is None and decided["reason"] == "focus-host-window-unproven",
+                f"a Host answer with {what} was not refused the keyboard: {decided}")
+
+
+def check_host_window_keyboard(accent, colours) -> None:
+    """The actuator around a Host window: grey while proven, never longer."""
+    operator = ["fff00f", "ff00ff", "fff00f", "ff00ff"]
+    grey, dev = [colours["host"]] * 4, [colours["dev"]] * 4
+    detected = {"resolved": True, "trust": "dev", "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "guest_metadata_authoritative": False}
+    unverified = {"resolved": False, "trust": None, "surface_class": "unverified-window",
+                  "reason": "unregistered-window", "guest_metadata_authoritative": False}
+    failed = {"resolved": False, "trust": None, "surface_class": "managed-unresolved",
+              "reason": "registered-pid-start-time-mismatch",
+              "guest_metadata_authoritative": False}
+
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name)
+        config = root / "config"
+        config.mkdir()
+        (config / "rgb-mode").write_text("focus-trust")
+        (config / "theme").write_text("trust-model")
+        live = [*operator, "37"]
+        clock = [1000.0]
+        answer: list[object] = [HOST_WINDOW]
+        proof_seconds = [0.1]
+        status_seconds = [0.0]
+        deadlines: list[float | None] = []
+        broken = [False]
+        accents: list[list[str]] = []
+
+        def command(argv):
+            snapshot = live_fixture(argv)
+            if snapshot is not None:
+                return snapshot
+            accents.append(argv)
+            return type("Result", (), {"returncode": 0})()
+
+        def nitro(argv):
+            if broken[0]:
+                return None
+            if argv[0] == "status":
+                clock[0] += status_seconds[0]
+                return {"ok": True, "status": {"capabilities": {"per_zone": True},
+                        "runtime": {"per_zone": ",".join(live)}}}
+            live[:] = [*argv[2:6], argv[1]]
+            return {"ok": True}
+
+        class Resolver:
+            @staticmethod
+            def optional_registry(path):
+                return {"version": 1, "entries": []}
+
+            @staticmethod
+            def resolve(*, repo, surface, registry, proc_root, evidence_deadline=None):
+                deadlines.append(evidence_deadline)
+                clock[0] += proof_seconds[0]
+                return answer[0]
+
+        with patch.object(accent, "run_command", command), \
+             patch.object(accent, "nitro", nitro), \
+             patch.object(accent.time, "monotonic", lambda: clock[0]):
+            actuator = accent.Actuator(ROOT, config, root / "runtime" / "registry.json",
+                                       config / "state")
+            actuator.resolver = Resolver
+            actuator.read_settings()
+
+            def focus(window, value):
+                answer[0] = value
+                actuator.on_focus(json.dumps({"pid": 7, "window_id": window,
+                                              "xwayland": False}))
+                actuator.apply()
+
+            def due(value):
+                answer[0] = value
+                clock[0] += actuator.refresh_wait()
+                actuator.apply()
+
+            focus("0x7", HOST_WINDOW)
+            asked = clock[0] - proof_seconds[0]
+            require(live == [*grey, "37"],
+                    f"a Host window did not turn the keyboard Host grey: {live}")
+            require(not any(c[1] == "focus-accent-set" for c in accents),
+                    "a Host window got a window accent")
+            # Asked again half a second after the question, not the answer.
+            require(abs(actuator.refresh_wait() - (asked + 0.5 - clock[0])) < 1e-6,
+                    f"a Host window is due in {actuator.refresh_wait()} s, not 0.5 s after "
+                    "its request")
+
+            # The window gains VM access right after the proof began.
+            due(detected)
+            require(live == [*dev, "37"] and clock[0] - asked <= accent.HOST_EVIDENCE_MAX_AGE,
+                    f"a Host window that gained VM access kept {live} for "
+                    f"{clock[0] - asked:.3f} s")
+            require(deadlines[0] is None and deadlines[1] is not None
+                    and abs(deadlines[1] - (asked + 1.0)) < 1e-6,
+                    f"the refresh did not have to finish before the shown proof expires: "
+                    f"{deadlines}")
+
+            # No grey stays on a window without the proof, whatever the answer:
+            # unknown, no answer at all, or a registered process that failed.
+            for what, lost in (("an unknown window", unverified), ("no answer", None),
+                               ("a failed registration", failed)):
+                for how in ("refresh", "focus"):
+                    focus("0x7", HOST_WINDOW)
+                    require(live[:4] == grey, "the Host window lost its grey")
+                    if how == "refresh":
+                        due(lost)
+                    else:
+                        focus("0x8", lost)
+                    require(live == [*operator, "37"] and actuator.state.baseline is None,
+                            f"{what} kept the Host grey after a {how}: {live}")
+            # The empty desktop's grey, taken over by a Host window without a
+            # write, is that window's grey from then on.
+            answer[0] = {**HOST_WINDOW, "reason": "no-focused-client"}
+            actuator.on_focus(json.dumps({"pid": None, "app_id": "", "window_id": ""}))
+            actuator.apply()
+            require(live[:4] == grey, "the empty desktop is not Host grey")
+            focus("0x7", HOST_WINDOW)
+            focus("0x8", failed)
+            require(live[:4] == operator, f"a failed registration kept a Host window's grey: {live}")
+            # Any other colour is still held for them.
+            focus("0x9", detected)
+            focus("0x8", failed)
+            require(live[:4] == dev, "a failed registration stopped holding a network colour")
+
+            # A proof older than the bound never paints Host, and does not
+            # leave the previous window's colour either.
+            proof_seconds[0] = 1.0
+            focus("0x7", HOST_WINDOW)
+            require(live[:4] == operator,
+                    f"one-second-old Host evidence did not return the operator's colours: {live}")
+            # The same when the proof expires while the broker answers.
+            proof_seconds[0], status_seconds[0] = 0.1, 0.9
+            focus("0x7", HOST_WINDOW)
+            require(live[:4] == operator, f"Host evidence that expired before the write "
+                    f"painted Host: {live}")
+            status_seconds[0] = 0.0
+
+            # The broker failing once must not keep grey on a Machine for the
+            # usual minute.
+            focus("0x7", HOST_WINDOW)
+            broken[0] = True
+            due(detected)
+            require(live[:4] == grey, "the broken broker wrote")
+            broken[0] = False
+            clock[0] += accent.TICK_SECONDS
+            actuator.apply()
+            require(live[:4] == dev,
+                    "a failed write left the Host grey on a Machine past one tick")
+            actuator.shutdown()
+
+
 def check_refresh(accent) -> None:
     """An unchanged focused window is re-resolved; an ended session drops its colour."""
     detected = {"resolved": True, "trust": "dev", "surface_class": "detected-guest",
@@ -817,22 +1011,12 @@ def check_refresh(accent) -> None:
     # access is painted within a second. Its answer is a process snapshot
     # and paints no accent. The empty desktop is not a window and is never
     # polled.
-    host = {"resolved": True, "trust": "host", "surface_class": "host-native",
-            "reason": "host-process-no-vm-access", "guest_metadata_authoritative": False}
+    host = HOST_WINDOW
     desktop = {**host, "reason": "no-focused-client"}
     require(accent.focus_identity(host) == (None, "unresolved"),
             "a process-backed Host snapshot acquired an accent identity")
     require(accent.focus_identity(desktop) == ("host", "resolved"),
             "the empty desktop lost its Host identity")
-    # Focus-trust gives the keyboard the operator's colours back for a Host
-    # window too, and says so: it is not an unverified one.
-    host_plan = accent.plan(surface={"pid": 7, "app_id": "foot", "window_id": "0x7"},
-                            provenance=host, system_trust=HOST_TRUST_DEV,
-                            rgb_mode="focus-trust", theme="trust-model",
-                            colours=accent.load_trust_map(MAP))
-    require(host_plan["rgb"].get("action") == "restore"
-            and host_plan["rgb"].get("reason") == "focus-host-window",
-            f"a Host window's keyboard plan is not a restore for a host window: {host_plan['rgb']}")
     resolver = load(ROOT / "tools/surface_provenance.py", "accent_host_bound")
     require(accent.refresh_period({"pid": 7}, host) == accent.REFRESH_HOST_SECONDS == 0.5
             and 2 * accent.REFRESH_HOST_SECONDS <= resolver.HOST_EVIDENCE_MAX_AGE
@@ -1547,6 +1731,8 @@ def run_checks() -> int:
     check_sessions(accent)
     check_generations(accent)
     check_x11_flag(accent)
+    check_host_window_plan(accent, colours)
+    check_host_window_keyboard(accent, colours)
     check_refresh(accent)
     check_service_shutdown(accent)
     check_hardening(accent)

@@ -23,8 +23,7 @@ focused window that reaches a Machine, or that nobody registered, is
 re-resolved while it keeps focus (2 s and 3 s), so an ended SSH session
 takes its colour with it. A Host window (its processes read and reaching
 no Machine) is re-resolved every 0.5 s, so an SSH started in it takes its
-network colour within one second; it carries no accent of its own, because
-an accent outlives a process snapshot.
+network colour within one second; it carries no accent of its own.
 
 Keyboard RGB modes, read from ~/.config/hyperlab/rgb-mode:
 
@@ -33,10 +32,13 @@ Keyboard RGB modes, read from ~/.config/hyperlab/rgb-mode:
   focus-trust    follow the resolved identity of the focused surface
 
 RGB is only driven while the trust-model theme is active, is written with
-runtime scope only and keeps the operator's brightness. Anything that is not
-a validated identity holds the current colours, except in focus-trust a
-window nobody registered (unverified, or managed-looking without a
-registration): it names no domain, so the operator's saved colours return.
+runtime scope only and keeps the operator's brightness. In focus-trust a
+Host window sets the Host colour, as the empty desktop does, on evidence
+less than one second old. Anything that is not a validated identity holds
+the current colours, except in focus-trust a window nobody registered
+(unverified, or managed-looking without a registration): it names no domain,
+so the operator's saved colours return. The Host colour shown for a Host
+window is never held: without a fresh proof the operator's colours return.
 """
 
 from __future__ import annotations
@@ -106,6 +108,9 @@ REFRESH_UNVERIFIED_SECONDS = 3.0
 # A Host window: well inside the resolver's HOST_EVIDENCE_MAX_AGE (1 s), as
 # in the shell, so gained VM access is painted at the next resolution.
 REFRESH_HOST_SECONDS = 0.5
+# The resolver's HOST_EVIDENCE_MAX_AGE, counted here from the request: an
+# answer for a Host window speaks for that window no longer than this.
+HOST_EVIDENCE_MAX_AGE = 1.0
 RGB_RETRY_SECONDS = 0.3
 RGB_UNAVAILABLE_BACKOFF_SECONDS = 60.0
 COMMAND_TIMEOUT_SECONDS = 5.0
@@ -218,8 +223,8 @@ def focus_identity(provenance: Any) -> tuple[str | None, str]:
     if not isinstance(provenance, dict):
         return None, "unavailable"
 
-    # A Host window's answer is a process snapshot: Host for the bar while it
-    # is fresh, never a colour that stays on the window between checks.
+    # A Host window's answer is a process snapshot: Host for the bar and the
+    # keyboard while it is fresh, never an accent bound to the window.
     if provenance.get("resolved") is not True or host_window_answer(provenance):
         return None, "unresolved"
 
@@ -267,6 +272,18 @@ def host_window_answer(provenance: Any) -> bool:
     )
 
 
+def proven_host_window(surface: Any, provenance: Any, evidence_age: float) -> bool:
+    """A consistent Host answer for an actual window, on fresh evidence."""
+    return (
+        host_window_answer(provenance)
+        and provenance.get("trust") == "host"
+        and provenance.get("guest_metadata_authoritative") is False
+        and isinstance(surface, dict)
+        and surface.get("pid") is not None
+        and evidence_age < HOST_EVIDENCE_MAX_AGE
+    )
+
+
 def refresh_period(surface: Any, provenance: Any) -> float | None:
     """How often an unchanged focused surface is re-resolved; None for never.
 
@@ -310,6 +327,7 @@ def plan(
     rgb_mode: str,
     theme: str,
     colours: dict[str, str],
+    host_evidence_age: float = 0.0,
 ) -> dict[str, Any]:
     window_id = ""
 
@@ -346,12 +364,24 @@ def plan(
 
         unregistered = unregistered_window(provenance) if rgb_mode == "focus-trust" else None
 
-        if identity is None and (unregistered is not None or host_window_answer(provenance)):
-            # A window the host cannot place names no domain, and a Host
-            # window paints no colour: the keyboard gets the operator's own
-            # colours back, not the last trust colour.
-            if host_window_answer(provenance):
-                reason = "focus-host-window"
+        host_window = rgb_mode == "focus-trust" and host_window_answer(provenance)
+
+        if host_window and proven_host_window(surface, provenance, host_evidence_age):
+            # The host read the window through and it reaches no Machine:
+            # Host grey, exactly as for the empty desktop.
+            rgb.update({
+                "action": "set",
+                "identity": "host",
+                "zones": [colours["host"]] * 4,
+                "reason": "focus-host-window",
+            })
+        elif host_window or unregistered is not None:
+            # A window the host cannot place, or a Host answer too old or
+            # inconsistent to stand for one, names no domain and is never
+            # painted Host: the keyboard gets the operator's own colours
+            # back, not the last trust colour.
+            if host_window:
+                reason = "focus-host-window-unproven"
             elif unregistered == "managed-unresolved":
                 reason = "focus-managed-surface-unregistered"
             else:
@@ -399,7 +429,10 @@ def resolve_focus(
     repo: Path,
     surface: dict[str, Any],
     registry: Path,
+    evidence_deadline: float | None = None,
 ) -> Any:
+    """The resolver's answer; a Host proof must finish by `evidence_deadline`."""
+    bound = {} if evidence_deadline is None else {"evidence_deadline": evidence_deadline}
     try:
         return resolver.resolve(
             repo=repo,
@@ -413,6 +446,7 @@ def resolve_focus(
             },
             registry=resolver.optional_registry(registry),
             proc_root=Path("/proc"),
+            **bound,
         )
     except (OSError, TypeError, ValueError):
         return None
@@ -698,6 +732,8 @@ class Actuator:
         self.surface: dict[str, Any] | None = None
         self.provenance: Any = None
         self.resolved_at = 0.0
+        # When the presented answer was asked for: the age of its evidence.
+        self.asked_at = 0.0
         self.system_trust: Any = None
         self.rgb_mode = DEFAULT_RGB_MODE
         self.theme = ""
@@ -722,6 +758,8 @@ class Actuator:
         self.rgb_applied: list[str] | None = None
         self.rgb_retry_at = 0.0
         self.rgb_unavailable_until = 0.0
+        # The keyboard may show Host grey on the strength of a Host window.
+        self.host_grey = False
 
     def read_settings(self) -> bool:
         mode = read_choice(self.mode_path, RGB_MODES, DEFAULT_RGB_MODE)
@@ -803,20 +841,27 @@ class Actuator:
         if self.focus_pending:
             surface = dict(self.surface)
             self.ensure_current_resolver()
+            asked_at = time.monotonic()
             answer = resolve_focus(self.resolver, self.repo, surface, self.registry)
             self.resolved_at = time.monotonic()
             if not self.current(token):
                 return
+            self.asked_at = asked_at
             self.provenance = answer
             self.focus_pending = False
         elif refresh_due:
             # Same window, same focus: only a changed answer is a new decision.
             surface = dict(self.surface or {})
             self.ensure_current_resolver()
-            answer = resolve_focus(self.resolver, self.repo, surface, self.registry)
+            # A new Host proof must finish before the one it replaces expires.
+            bound = ({"evidence_deadline": self.asked_at + HOST_EVIDENCE_MAX_AGE}
+                     if host_window_answer(self.provenance) else {})
+            asked_at = time.monotonic()
+            answer = resolve_focus(self.resolver, self.repo, surface, self.registry, **bound)
             self.resolved_at = time.monotonic()
             if not self.current(token):
                 return
+            self.asked_at = asked_at
             if answer != self.provenance:
                 self.provenance = answer
                 self.invalidate_intent()
@@ -831,6 +876,7 @@ class Actuator:
             rgb_mode=self.rgb_mode,
             theme=self.theme,
             colours=self.colours,
+            host_evidence_age=time.monotonic() - self.asked_at,
         )
         if not self.current(token):
             return
@@ -1032,8 +1078,14 @@ class Actuator:
         if self.state.rgb.degraded:
             self.rgb_retry_at = 0.0
             return
+        if rgb["reason"] == "focus-host-window":
+            # Before any write: the empty desktop may have left the same grey,
+            # and a write reported failed may have landed.
+            self.host_grey = True
         restoring = (rgb["reason"] in ("rgb-mode-off", "theme-not-trust-model")
-                     or rgb["action"] == "restore")
+                     or rgb["action"] == "restore"
+                     # A Host window's grey stands for a proof: never held.
+                     or (rgb["action"] == "hold" and self.host_grey))
         zones = self.state.baseline if restoring else rgb["zones"]
         if zones is None or (not restoring and
                              (rgb["action"] != "set" or zones == self.rgb_applied)):
@@ -1071,7 +1123,7 @@ class Actuator:
             or not parts[4].isdigit()
             or not 0 <= int(parts[4]) <= 100
         ):
-            self.rgb_unavailable_until = now + RGB_UNAVAILABLE_BACKOFF_SECONDS
+            self.rgb_unavailable_until = now + self.rgb_backoff()
             emit("rgb-unavailable", {})
             return
 
@@ -1083,6 +1135,9 @@ class Actuator:
             self.state.save()
         if not self.current(token):
             return
+        if (rgb["reason"] == "focus-host-window"
+                and time.monotonic() - self.asked_at >= HOST_EVIDENCE_MAX_AGE):
+            return  # The proof expired meanwhile; the next pass asks again.
         answer = nitro(["rgb", parts[4], *zones, "--scope", "runtime"])
         if not self.current(token):
             # Ownership stays journalled, but obsolete results cannot schedule retries.
@@ -1092,6 +1147,7 @@ class Actuator:
         if answer is not None and answer.get("ok") is True:
             self.rgb_retry_at = 0.0
             self.rgb_applied = None if restoring else list(zones)
+            self.host_grey = rgb["reason"] == "focus-host-window"
             if restoring:
                 self.state.baseline = None
                 self.state.save()
@@ -1102,8 +1158,12 @@ class Actuator:
             self.rgb_retry_at = now + RGB_RETRY_SECONDS
             return
 
-        self.rgb_unavailable_until = now + RGB_UNAVAILABLE_BACKOFF_SECONDS
+        self.rgb_unavailable_until = now + self.rgb_backoff()
         emit("rgb-failed", {"identity": rgb["identity"]})
+
+    def rgb_backoff(self) -> float:
+        """Host grey must not wait a minute on a window that stopped being Host."""
+        return TICK_SECONDS if self.host_grey else RGB_UNAVAILABLE_BACKOFF_SECONDS
 
     def refresh_wait(self) -> float | None:
         """Seconds until the focused surface is due again; None for never."""
@@ -1112,7 +1172,9 @@ class Actuator:
         period = refresh_period(self.surface, self.provenance)
         if period is None:
             return None
-        return max(0.0, self.resolved_at + period - time.monotonic())
+        # A Host proof ages from its request, so its refresh is due from there.
+        since = self.asked_at if host_window_answer(self.provenance) else self.resolved_at
+        return max(0.0, since + period - time.monotonic())
 
     def pending(self) -> bool:
         return (self.focus_pending or self.rgb_retry_at > 0.0

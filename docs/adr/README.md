@@ -119,9 +119,11 @@ entered the pipeline.
     states that an empty detection is not evidence of HOST; the 2026-12-06
     one records the accepted operator rule for Host windows; the
     2026-12-08 one records the accepted operator decision of 2026-12-07,
-    live Host on evidence at most one second old. The process and channel
-    proof that carries both (2026-12-06 and 2026-12-08) is proposed,
-    pending acceptance on the Nitro.
+    live Host on evidence at most one second old; the 2026-12-15 one
+    records the accepted operator rule that a Host window turns the
+    focus-trust keyboard Host grey. The process and channel proof that
+    carries them (2026-12-06 and 2026-12-08) and the keyboard's freshness
+    design (2026-12-15) are proposed, pending acceptance on the Nitro.
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an

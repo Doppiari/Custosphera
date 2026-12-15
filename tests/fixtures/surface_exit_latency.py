@@ -5,8 +5,10 @@ with no ring. A new SSH session then starts without a focus event, and the
 answer to the next check is held back for longer than the one-second Host
 evidence bound (operator decision of 2026-12-07). The bar must leave Host
 and the warning ring return no later than one second after the request
-that proved Host, before the held answer shows dev. The accent re-asks the
-Host window every 0.5 s and paints dev within one second of SSH starting.
+that proved Host, before the held answer shows dev. The accent service sets
+the keyboard to Host grey for the Host window, re-asks it every 0.5 s and
+turns both the window accent and the keyboard dev within one second of SSH
+starting.
 """
 
 import json
@@ -279,36 +281,48 @@ def measure_accent(tree: provenance.ProcTree) -> None:
                 assert argv[3] == times["colour"], "a Host snapshot set an accent"
                 assert "refresh" in times and time.monotonic() - times["refresh"] >= 0.3
                 times["replaced"] = time.monotonic()
-                signal.setitimer(signal.ITIMER_REAL, 0.02)
         if argv[1] == "focus-accent-clear" and "exit" in times:
             times["cleared"] = time.monotonic()
         return subprocess.CompletedProcess(argv, 0, "")
 
-    baseline = ["123456", "234567", "345678", "456789"]
-    live_rgb = [*baseline, "42"]
+    colours = module.load_trust_map(accent_contract.MAP)
+    grey, dev = [colours["host"]] * 4, [colours["dev"]] * 4
+    live_rgb = ["123456", "234567", "345678", "456789", "42"]
 
     def nitro(argv):
         if argv == ["status"]:
             return {"ok": True, "status": {"capabilities": {"per_zone": True},
                                           "runtime": {"per_zone": ",".join(live_rgb)}}}
         live_rgb[:] = [*argv[2:6], argv[1]]
+        assert live_rgb[4] == "42", "the operator's brightness changed"
         if "exit" not in times:
+            assert live_rgb[:4] == dev, "the SSH window did not turn the keyboard dev"
             tree.remove(9)
             times["exit"] = time.monotonic()
         elif "start" not in times:
-            assert live_rgb[:4] == baseline, "a Host snapshot set keyboard RGB"
+            assert live_rgb[:4] == grey, "a Host window did not turn the keyboard Host grey"
             assert "cleared" in times, "the previous accent survived before the next timer"
             times["start"] = time.monotonic()
             tree.ssh(9, 8, 8, "sid")
+        else:
+            assert live_rgb[:4] == dev, "the keyboard left Host grey for another colour than dev"
+            assert "replaced" in times, "the keyboard changed before the window accent"
+            times["keyboard"] = time.monotonic()
+            signal.setitimer(signal.ITIMER_REAL, 0.02)
         return {"ok": True}
 
-    def resolve(_resolver, _repo, surface, _registry):
+    def resolve(_resolver, _repo, surface, _registry, evidence_deadline=None):
+        if "start" in times:
+            # The Host proof on the keyboard expires one second after its
+            # request: the next one is told to finish by then.
+            assert evidence_deadline is not None
+            assert evidence_deadline - module.HOST_EVIDENCE_MAX_AGE <= times["start"]
         answer = tree.resolve(surface["pid"])
         if "start" in times:
             assert times["cleared"] <= times["start"]
             times["refresh"] = time.monotonic()
             assert answer["trust"] == "dev"
-            assert live_rgb[:4] == baseline, "Host RGB survived into the pending refresh"
+            assert live_rgb[:4] == grey, "the keyboard left Host grey without an answer"
             time.sleep(0.3)
         return answer
 
@@ -342,9 +356,11 @@ def measure_accent(tree: provenance.ProcTree) -> None:
     assert 0 < recovered < 3
     assert times["start"] < times["refresh"] <= times["replaced"] - 0.3
     assert times["refresh"] - times["start"] <= module.REFRESH_HOST_SECONDS + 0.1
+    keyboard = times["keyboard"] - times["start"]
     assert painted <= 1.0, f"SSH in a Host window took {painted:.3f} s to paint dev"
-    print(f"accent cleared exited SSH in {recovered:.3f} s, restored RGB before guest access "
-          f"and painted dev {painted:.3f} s after SSH started")
+    assert keyboard <= 1.0, f"the keyboard kept Host grey {keyboard:.3f} s after SSH started"
+    print(f"accent cleared exited SSH in {recovered:.3f} s with the keyboard Host grey, "
+          f"then painted dev {painted:.3f} s and the keyboard {keyboard:.3f} s after SSH started")
 
 
 def main(runner: str) -> None:

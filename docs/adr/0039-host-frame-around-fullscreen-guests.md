@@ -403,7 +403,8 @@ operator cannot read stay unread.
   that proved Host, before the held answer paints dev.
 - A Host window carries no focus accent of its own and never moves
   wallpaper or RGB (`wallpaper_allowed` and `rgb_allowed` stay false), so
-  nothing but the bar and the ring presents it. Painting the Host grey on
+  nothing but the bar and the ring presents it (superseded for the
+  keyboard by the 2026-12-15 amendment below). Painting the Host grey on
   window borders belongs to the follow-up unit that borders every window.
 - Every Unknown answer carries its reason in plain words. The resolver's
   refusals (`transport_refusal`) each have a sentence in
@@ -492,3 +493,51 @@ descriptor list for its pseudo-terminal: the development host measured up
 to 400 ms for a busy Foot, inside the bound. The development host measured about 70 ms for Firefox,
 so a focused browser costs a noticeable share of one core while it keeps
 focus. Hardware acceptance on the Nitro records it.
+
+## Amendment: a Host window turns the keyboard Host grey (2026-12-15)
+
+Operator report from the Nitro, focus-trust mode: on an empty workspace the
+keyboard is Host grey, on the workspace with a plain Foot it went back to the
+colours it held before focus-trust took over. The 2026-12-08 amendment chose
+that restore; the operator calls it a defect and decided the rule. Accepted:
+a focused window whose fresh answer is `host-process-no-vm-access` sets the
+keyboard to the Host colour of the trust map, as the empty desktop does;
+when the window gains VM access the keyboard takes the network colour at the
+next resolution, within the one-second bound; a window that reads Unknown
+keeps the restore and is never set to Host grey.
+
+A keyboard colour stays until something writes another, unlike the bar,
+whose answer runs out on a clock of its own. The design that carries the rule,
+proposed pending acceptance on the Nitro with the rest of the proof:
+
+- The focus accent ages an answer from the instant it asked and treats it
+  as Host for `HOST_EVIDENCE_MAX_AGE`, one second, a contract keeping the
+  value equal to the resolver's. An older answer, or one whose trust,
+  metadata or PID disagree, restores the operator's colours; the age is
+  checked again just before the write.
+- The next question is due 0.5 s after the previous question, not after its
+  answer, and the resolver gets the instant the shown proof expires as its
+  `evidence_deadline`. A slow host therefore reads Unknown, with the
+  operator's colours, instead of stretching the grey.
+- Grey shown for a Host window is never held. Where another colour would be
+  held (no answer, a registered process that fails verification), the
+  operator's colours return.
+- A write that fails while the grey is shown is tried again after 2 s, not
+  after the usual 60 s.
+
+`rgb_allowed` stays false in the resolver's answer: it grants a lasting
+presentation to consumers that do not keep asking, such as the trust
+presentation coordinator. The alternative, setting it true, would have let
+them plan Host from a proof that lasts one second. A Host window still gets
+no window accent and never moves the wallpaper.
+
+Limits: a service that is stopped or blocked, or a broker that keeps
+failing, leaves the last colour on the keyboard. The keyboard is an
+additional signal; the bar and the ring expire without it. A proof spoiled
+three times in a row by short-lived processes, which the Machines panel
+showed in about one check in ten, reads Unknown, so the keyboard shows the
+operator's colours until the next check, 3 s later.
+
+Software-verified by `tests/focus_provenance_accent_contract.py` and, with
+the real resolver and the service loop, by
+`tests/fixtures/surface_exit_latency.py`.

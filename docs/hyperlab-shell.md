@@ -1247,9 +1247,9 @@ empty desktop use focus events.
 an already focused fullscreen terminal that reads Host after an earlier
 session exits. It holds the next answer back for 1.2 s and requires the
 bar to leave Host and the warning ring to return within one second of the
-request that proved Host, before the answer paints dev; the accent paints
-dev within one second of SSH starting, with the operator's keyboard
-colours kept meanwhile.
+request that proved Host, before the answer paints dev. The accent service
+turns the keyboard Host grey for that window, then paints the window border
+and the keyboard dev within one second of SSH starting.
 
 ### Host windows and bounded freshness
 
@@ -1311,8 +1311,11 @@ Host rests on evidence at most one second old.
   after SSH starts for 1.2 s and requires the bar to leave Host about one
   second after the request that proved it.
 - The focus accent re-asks a Host window every 0.5 s and paints gained
-  VM access at the next resolution. It paints no accent for Host itself,
-  and a Host window never moves wallpaper or keyboard RGB.
+  VM access at the next resolution. It paints no window accent for Host
+  itself and a Host window never moves wallpaper. In `focus-trust` the
+  keyboard turns the Host grey, as for the empty desktop, and keeps it only
+  while a proof less than one second old stands (operator rule of
+  2026-12-15; [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb)).
 - The live Machines panel needed three more facts (ADR 0039, amendment of
   2026-12-08): the adapter's Hyprland event readers drop their spent
   heredoc stdin, the operator's non-dumpable systemd user manager and its

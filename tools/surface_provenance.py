@@ -739,7 +739,9 @@ def host_window(
 
     The answer is Host for HOST_EVIDENCE_MAX_AGE after the request only:
     the consumer re-asks well inside that and presents Unknown once it
-    passes without a fresh answer. It never moves wallpaper or RGB.
+    passes without a fresh answer. It grants no lasting presentation, so
+    `wallpaper_allowed` and `rgb_allowed` stay false; the focus accent may
+    show Host on the keyboard only while it keeps asking within that bound.
     """
     require(
         isinstance(surface["pid"], int)

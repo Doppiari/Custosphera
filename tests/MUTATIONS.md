@@ -7239,7 +7239,7 @@ command and the `stream` command.
 | `accent-for-unverified` | `focus_accent.focus_identity()` answers `host` for an `unverified-window`. | `python tests/focus_provenance_accent_contract.py` | `foot got an accent in off: {... 'identity': 'host', 'state': 'resolved', ...}` |
 | `coordinator-plans-unverified` | `build_plan()` treats an `unverified-window` as resolved HOST with wallpaper and RGB allowed (replayed on 2026-12-06). | `python tests/trust_presentation_coordinator_contract.py` | `the unverified foot window planned presentation: {... 'mode': 'planned', ...}` |
 | `group-12-host-ring` (2026-12-08) | Group 12 asks for the amber warning ring around the idle fullscreen plain terminal again, instead of no ring for that Host terminal. | `python tests/acceptance_scripts_contract.py` | `12's steps are missing or out of order: ... group 12-fullscreen-ring: 7 passed, 0 failed, 0 skipped` |
-| `unverified-holds-keyboard` | `focus_accent.plan()` loses its `unregistered_window()` branch, so focus-trust holds the previous trust colour on a window nobody registered. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ... 'reason': 'focus-provenance-unresolved'}` |
+| `unverified-holds-keyboard` (2026-12-15) | `focus_accent.plan()` loses its `unregistered_window()` branch (the restore branch keeps only `host_window`), so focus-trust holds the previous trust colour on a window nobody registered. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ... 'reason': 'focus-provenance-unresolved'}` |
 | `restore-ignored-by-actuator` | `apply_rgb()` treats only `rgb-mode-off` and `theme-not-trust-model` as restoring, not `action == "restore"`. | `python tests/focus_provenance_accent_contract.py` | `foot: the keyboard kept a trust colour instead of the operator's saved colours: []` |
 | `unverified-class-dropped` | `UNREGISTERED_REASONS` loses its `unverified-window` entry. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for foot: {... 'action': 'hold', ...}` |
 | `managed-unregistered-holds` | `UNREGISTERED_REASONS` loses its `managed-unresolved` entry. | `python tests/focus_provenance_accent_contract.py` | `focus-trust did not plan the operator's colours for managed-surface-not-registered: {... 'action': 'hold', ...}` |
@@ -7351,7 +7351,8 @@ Until 2026-12-08 the bar and ring kept a process-backed Host answer
 Unknown (`live-bar-host-snapshot`). The operator decision of 2026-12-07
 replaced that rule with a one-second evidence bound, and
 `expired-host-kept` replaces that row; the next section holds the rest.
-The accent still paints no Host colour.
+The focus accent still paints no Host border; the keyboard rule is in
+"A Host window turns the keyboard Host grey" below.
 
 The former foreign-owner loopback mutation is now
 `same-user-tcp-relay-is-host`; UID alone cannot clear a loopback peer.
@@ -7392,7 +7393,7 @@ the scenario's own check; the table gives that diagnostic.
 | `clock-full-second-late` | Clock A runs for `hostEvidenceMaxAgeMs + 300`. | Latency | `Host held 1.321 s after its request` |
 | `clock-interval-unchecked` | Clock B runs for `hostEvidenceMaxAgeMs + 300`. | `python tests/surface_provenance_live_binding_contract.py` | `ShellState shows a Host window answer without its evidence clock` |
 | `bar-host-window-unknown` | `validProvenance()` answers a Host window as unresolved again (the old rule). | `python tests/bar_core_focus_contract.py` | `sway: "Unknown has no distinct unresolved warning, or shows it for another state"` (the terminal state) |
-| `accent-host-slow` | `REFRESH_HOST_SECONDS = 0.9`. | Latency | `SSH in a Host window took 2.311 s to paint dev` |
+| `accent-host-slow` (2026-12-15) | `REFRESH_HOST_SECONDS = 0.9`. | Latency | `SSH in a Host window took 1.225 s to paint dev` |
 | `reader-spent-stdin` | The first Hyprland event reader of the compositor adapter keeps its heredoc pipe (`os.dup2(spent, 0)` dropped). | `python tests/host_compositor_adapter_behaviour_contract.py` | `focused-window-watch: the socket reader's standard input is ['pipe:[...]'], not /dev/null` |
 | `user-manager-any-argv` | `user_manager()` accepts any argv starting with the manager's executable. | Provenance | `a browser with internal pipes beside an unreadable process posing as the manager gained a trusted identity or presentation` |
 | `user-manager-any-scope` | `user_manager()` accepts any cgroup under the operator's user slice. | Provenance | `a browser with internal pipes beside an unreadable process outside the init scope gained a trusted identity or presentation` |
@@ -7410,7 +7411,6 @@ the scenario's own check; the table gives that diagnostic.
 | `zombie-not-ended` | `process_ended()` treats a zombie as running. | Provenance | `a browser whose content process stays a zombie during every scan: refusal 'detection-failed', not 'descendant-not-inspectable'` |
 | `terminal-holders-unscanned` | `verify_terminal_holders()` returns before scanning. | Provenance | `a foot whose terminal a setsid ssh outside its tree holds gained a trusted identity or presentation` |
 | `terminal-holders-unread-accepted` | An operator process whose descriptors cannot be read is skipped by the terminal scan. | Provenance | `a foot beside an operator process whose descriptors cannot be read gained a trusted identity or presentation` |
-| `host-restore-reason` | Focus-trust restores the keyboard for a Host window with the reason `focus-unverified-window`. | `python tests/focus_provenance_accent_contract.py` | `a Host window's keyboard plan is not a restore for a host window` |
 | `typing-clears-phase` | The operation runner clears the password phase on every forwarded chunk again. | `python tests/host_operation_lifecycle_contract.py` | `typing printable password bytes ended the password phase` |
 | `newline-cleared-after-write` | The runner clears the phase only after writing the chunk that holds the newline. | Lifecycle | `the password phase still held when input entered the PTY` |
 | `control-bytes-typed` | `typing_only()` accepts every byte. | Lifecycle | `the password phase still held when input entered the PTY` |
@@ -7432,6 +7432,45 @@ red changed:
 | --- | --- | --- | --- |
 | `unreadable-descendant-is-host` (2026-12-08) | `descriptors()` returns an empty list when a listing fails. | Provenance | `a foot beside an operator process whose descriptors cannot be read gained a trusted identity or presentation` |
 | `descendant-reach-unread` (2026-12-08) | The Host proof reads the channels of the window process only (`held` keeps `pid` alone). | Provenance | `a shell without a controlling terminal gained a trusted identity or presentation` |
+
+### A Host window turns the keyboard Host grey (2026-12-15)
+
+Operator rule of 2026-12-15 ([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of that date): in focus-trust a window proven Host sets the
+keyboard to the Host colour, as the empty desktop does; a window that reads
+Unknown keeps the restore and is never set to Host. The two
+`host-restore-reason` rows replace the row of 2026-12-08 that required a
+restore for a Host window. Every break is one exact string in
+`tools/focus_accent.py`, replayed on 2026-12-15: save a copy, break, run the
+check, copy the file back, compare byte for byte; both checks exited 0 on the
+restored file. Delete `tools/__pycache__/focus_accent*` after each break: one
+that keeps the file's size, applied within the same second, otherwise runs
+the cached bytecode of the previous version and looks green. Accent is
+`python tests/focus_provenance_accent_contract.py`; Latency is
+`python tests/fixtures/surface_exit_latency.py /usr/lib/qt6/bin/qmlscene`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `host-restore-reason` (restore for a Host window) | `plan()` never takes its `focus-host-window` branch, so a Host window gets `restore` again. | Accent; Latency | `focus-trust did not set the Host colour for a Host window: {... 'action': 'restore', ...}`; `a Host window did not turn the keyboard Host grey` |
+| `host-restore-reason` (Host for an Unknown window) | `plan()` sets the Host zones in the branch that restores for an unregistered window. | Accent | `focus-trust did not plan the operator's colours for foot: {... 'action': 'set', 'identity': 'host', ...}` |
+| `keyboard-old-evidence` | `proven_host_window()` drops its `evidence_age` test. | Accent | `a Host answer with evidence one second old was not refused the keyboard: {... 'action': 'set', ...}` |
+| `keyboard-age-not-passed` | `present()` gives `plan()` an age of zero. | Accent | `one-second-old Host evidence did not return the operator's colours: ['5b8cff', ...]` |
+| `keyboard-write-unchecked` | `apply_rgb()` drops the age check just before the write. | Accent | `Host evidence that expired before the write painted Host: ['8b949e', ...]` |
+| `keyboard-bound-two-seconds` | `HOST_EVIDENCE_MAX_AGE = 2.0` in `focus_accent.py`. | Accent | `the keyboard's Host evidence bound is not the resolver's one second` |
+| `keyboard-host-any-trust` | `proven_host_window()` drops `trust == "host"`. | Accent | `a Host answer with another trust was not refused the keyboard` |
+| `keyboard-host-guest-metadata` | `proven_host_window()` drops `guest_metadata_authoritative is False`. | Accent | `a Host answer with guest metadata was not refused the keyboard` |
+| `keyboard-host-without-pid` | `proven_host_window()` drops the PID test. | Accent | `a Host answer with no PID was not refused the keyboard` |
+| `host-grey-held` | `apply_rgb()` holds the grey of a Host window like any other colour. | Accent | `no answer kept the Host grey after a refresh: ['8b949e', ...]` |
+| `host-grey-only-when-written` | The grey counts as a Host window's only when that window's answer wrote it, not when the empty desktop had. | Accent | `a failed registration kept a Host window's grey: ['8b949e', ...]` |
+| `keyboard-deadline-dropped` | The refresh no longer passes the shown proof's expiry to the resolver. | Accent | `the refresh did not have to finish before the shown proof expires: [None, None]` |
+| `host-refresh-from-answer` | The refresh of a Host window is due 0.5 s after its answer instead of its request. | Accent | `a Host window is due in 0.5 s, not 0.5 s after its request` |
+| `host-grey-minute` | A failed write waits 60 s even while the grey is shown. | Accent | `a failed write left the Host grey on a Machine past one tick` |
+
+The first replay of `accent-host-slow` stayed green for the cached-bytecode
+reason above. `keyboard-age-not-passed` and `keyboard-write-unchecked` also
+stayed green at first, each hidden by the other; the fixture now starts from
+a Machine's colour for the first and ages the proof during the broker's
+status answer for the second.
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 

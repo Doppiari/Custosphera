@@ -1144,8 +1144,9 @@ Scope {
 
         // The empty desktop, or a Wayland window whose processes the
         // resolver read and found reaching no Machine. The window's answer
-        // is Host only while its evidence clock runs (see above); it never
-        // moves wallpaper or RGB.
+        // is Host only while its evidence clock runs (see above); it grants
+        // no lasting wallpaper or RGB. The focus accent shows Host on the
+        // keyboard under the same one-second bound.
         if (value.surface_class === "host-native") {
             const desktop = code === "no-focused-client"
                 && value.pid === null

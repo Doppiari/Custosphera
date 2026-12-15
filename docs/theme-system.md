@@ -131,9 +131,10 @@ outline.
 
 The focused host-owned provenance drives Trust-mode keyboard RGB. On the Nitro
 four-zone backend every zone carries the same canonical identity colour. The
-empty desktop (nothing has focus) returns the keyboard to the neutral host
-indication. A window nobody registered, a plain terminal or a managed-looking
-viewer included, never receives a colour of its own: in `focus-trust` the
+empty desktop (nothing has focus) and a Host window, a plain terminal that
+reaches no Machine for example, turn the keyboard to the neutral host
+indication. A window the host cannot place, a managed-looking viewer nobody
+registered included, never receives a colour of its own: in `focus-trust` the
 keyboard gets the operator's saved colours back (see the mode table below).
 Of the windows the resolver has answered, only a registered process that
 fails verification holds the current colours.
@@ -216,9 +217,10 @@ never assign trust.
 
 The empty desktop (a focus snapshot with no PID, app id or window id)
 resolves to neutral `HOST`. A stable Wayland process scan makes a window
-read `HOST` on evidence at most one second old, with wallpaper and RGB
-left as they are ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
-amendments of 2026-12-06 and 2026-12-08). A process running on the host does not establish the
+read `HOST` on evidence at most one second old; it leaves the wallpaper as
+it is and, in `focus-trust`, turns the keyboard Host grey
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
+amendments of 2026-12-06, 2026-12-08 and 2026-12-15). A process running on the host does not establish the
 provenance of what its window shows by its name, so a window with neither a
 verified registration, nor a proven active transport, nor that proof is an
 unverified window (`unregistered-window`): no trust identity, no wallpaper
@@ -372,14 +374,26 @@ the Control Center):
 |---|---|
 | `off` (default) | restore saved operator zones, then release RGB ownership |
 | `system-trust` | the host trust claim; an unclaimed GPU is HOST |
-| `focus-trust` | the resolved identity of the focused surface; the saved operator zones for a window nobody registered |
+| `focus-trust` | the resolved identity of the focused surface, Host grey for a Host window; the saved operator zones for a window the host cannot place |
 
 RGB is only driven while the trust-model theme is active, is written with
 runtime scope through `hyperlab-nitro-control` (never persistent), keeps the
 operator's current brightness, and respects the broker's rate limit. An
 answer still pending, an invalid claim or an unavailable broker holds the
-current colours. In `focus-trust` a window nobody registered names no
-domain: an unverified window (`unregistered-window`, `window-without-pid`, a
+current colours. In `focus-trust` a Host window
+(`host-process-no-vm-access`) sets the Host colour exactly as the empty
+desktop does, with no window accent. Its proof counts for one second from the
+request: the service asks again after 0.5 s and the next proof must finish
+before the shown one expires. When the window gains VM access the keyboard
+takes the network colour at that resolution. The grey is never held past its
+proof: an older or inconsistent answer, no answer, or a registered process
+that fails verification gives the operator's saved zones back, and a write
+the broker refused while the grey is shown is tried again after 2 s instead
+of 60 s. A stopped service, or a broker that keeps failing, cannot change the
+keyboard; the bar and the fullscreen ring expire on their own clock.
+
+In `focus-trust` a window nobody registered that the host cannot read
+through names no domain: an unverified window (`unregistered-window`, `window-without-pid`, a
 terminal the host cannot read through included) or a managed-looking one
 without a registration
 (`managed-surface-not-registered`, `managed-surface-without-pid`). It clears
@@ -387,7 +401,7 @@ the accent the previous window owned, gets none, and the keyboard gets the
 operator's saved zones back through the same restore that `off` uses, which
 also releases RGB ownership; the next resolved surface captures them again.
 A registered process that fails verification (start time, executable or
-spec) holds the current colours. `system-trust` keeps following the host
+spec) holds the current colours, a Host window's grey excepted. `system-trust` keeps following the host
 claim whatever has focus.
 
 Window cleanup metadata remains in the private runtime Custosphera directory.

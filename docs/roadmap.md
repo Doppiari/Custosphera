@@ -930,15 +930,19 @@ for owner-managed networks and explicit link permissions.
       terminal and a browser with accounted channels; evidence aged past
       the bound reads Unknown with its reason. An SSH started in a Host
       window takes its network, or Unknown with the warning ring, within
-      one second. Every Unknown names its reason; an indeterminate
-      datagram, the observed Firefox case, refuses in plain words.
+      one second; in focus-trust the keyboard shows the same Host grey and
+      follows within the same second (operator rule of 2026-12-15). Every
+      Unknown names its reason; an indeterminate datagram, the observed
+      Firefox case, refuses in plain words.
       Software-verified by the provenance, Quickshell runtime, bar, live
       binding and focus accent contracts and the offscreen latency fixture.
 - [ ] on Nitro, accept live `Focus: Host` for Machines, the become-password
       terminal and a plain terminal. Check an accounted browser and the
       observed Firefox datagram case separately. Test the Machine colour
-      for an SSH session from the terminal within one second and the
-      fullscreen checks in group 12. Replay on Predator.
+      for an SSH session from the terminal within one second, on the bar
+      and, in focus-trust, on the keyboard (grey on the plain terminal,
+      never the colours it had before), and the fullscreen checks in
+      group 12. Replay on Predator.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
       a GPU too (the PipeWire sender captures any guest desktop), one kvmfr
       device per running Machine, SPICE kept as recovery only; Windows needs
