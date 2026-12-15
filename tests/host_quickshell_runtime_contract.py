@@ -3543,7 +3543,10 @@ PROVENANCE = """
             // A scan spoiled by a starting or ending process is repeated at
             // the Host pace; any other refusal keeps the 3 s period.
             const refusals = [["process-tree-changed", 500], ["descriptors-unreadable", 500],
+                              ["host-processes-unsettled", 500],
                               ["descendant-not-inspectable", 3000],
+                              ["other-process-unreadable", 3000],
+                              ["ssh-peer-unproven", 3000], ["unattributable-session", 3000],
                               ["pipe-peer-unproven", 3000], ["host-evidence-stale", 3000]];
             for (let index = 0; index < refusals.length; index++) {
                 sharedState.refreshProvenance();
@@ -4590,8 +4593,9 @@ def check_host_window_vocabulary() -> None:
     if (rescanned is None or spoiled is None
             # An unreadable descendant (sudo) can last: it keeps the 3 s.
             or set(re.findall(r'"([a-z-]+)"', rescanned[1]))
+            | {"host-processes-unsettled"}
             != {*re.findall(r'"([a-z-]+)"', spoiled[1]), "descendant-not-inspectable"}
-            or len(re.findall(r'"([a-z-]+)"', spoiled[1])) != 4):
+            or len(re.findall(r'"([a-z-]+)"', spoiled[1])) != 5):
         raise SystemExit(
             "HyperLab Quickshell runtime contract: the shell's spoiled scans are not "
             "the resolver's rescanned refusals")

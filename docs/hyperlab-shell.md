@@ -1241,8 +1241,8 @@ for an X11 surface and answers as an unverified window, with
 A session can start or end while its window keeps focus. The shell and
 accent service refresh a detected guest after 2 s, a Host window after
 500 ms and an unverified window after 3 s, or after 500 ms when the answer
-only says that a process started or ended during the scan. Registered surfaces and the
-empty desktop use focus events.
+only says that processes started or ended during the scan. Registered
+surfaces and the empty desktop use focus events.
 
 `tests/fixtures/surface_exit_latency.py` starts a fresh SSH session in
 an already focused fullscreen terminal that reads Host after an earlier
@@ -1289,7 +1289,12 @@ characters, backspace and delete keep that phase, and the runner clears it
 on any output and before forwarding Enter or any other byte that could
 submit or end the prompt. A process outside the window that holds its
 terminal (`setsid ssh` typed in a Foot) makes it Unknown
-(`session-outside-window`). Verify Existing relays
+(`session-outside-window`), and so does a separate window started from a
+terminal inside this one (`script`) that still holds that inner terminal. A
+process of the operator's that cannot be read, or others that never settle
+during the scan, make it Unknown with a reason of their own
+(`other-process-unreadable`, `host-processes-unsettled`): nobody was found
+holding anything. Verify Existing relays
 guest work and remains Unknown. The resolver fixtures cover a plain
 terminal and an accounted browser. The observed Firefox datagram refusal
 still needs hardware acceptance separately from the accounted fixture.

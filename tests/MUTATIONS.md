@@ -7501,6 +7501,24 @@ a trusted identity or presentation`.
 | `shell-spoiled-scan-slow` | `provenanceRefreshMs` gives a spoiled scan the 3 s period. | Runtime | `provenance: "a window refused for " + refusals[index][0] + " is re-asked every " ...` |
 | `shell-lasting-refusal-fast` | `provenanceSpoiledScans` gains `pipe-peer-unproven`. | Runtime | `the shell's spoiled scans are not the resolver's rescanned refusals` |
 
+### Inner terminals and honest refusals (2026-12-15)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), the
+two review cases of the 2026-12-15 amendment. Same procedure and the same
+names for the checks.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `separate-window-terminal-unread` | `verify_terminal_holders()` leaves out every process of the window's tree, as before. | Provenance | `a foot whose inner terminal process 813 of a separate window holds gained a trusted identity or presentation` |
+| `unreadable-named-holder` | The terminal scan refuses an unreadable process as `session-outside-window`. | Provenance | `a foot beside an operator process whose descriptors cannot be read: refusal 'session-outside-window', not 'other-process-unreadable'` |
+| `unreadable-named-pipe` | The pipe scan refuses an unreadable process as `pipe-peer-unproven`. | Provenance | `refusal 'pipe-peer-unproven', not 'other-process-unreadable'` |
+| `unsettled-named-holder` | The terminal scan's last refusal is `session-outside-window`. | Provenance | `a foot while other processes never settle: refusal 'session-outside-window', not 'host-processes-unsettled'` |
+| `unsettled-named-pipe` | The pipe scan's last refusal is `pipe-peer-unproven`. | Provenance | `refusal 'pipe-peer-unproven', not 'host-processes-unsettled'` |
+
+An SSH client below the separate window has no row: it is refused by name
+(`unattributable-session`) before the scan, so only a program the table does
+not name shows the break.
+
 ## Documentation captures: navigation IPC, live walk and demo renders
 
 The check is `python tests/documentation_capture_contract.py`. QML

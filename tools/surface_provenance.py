@@ -2103,19 +2103,18 @@ def verify_pipes(
                 if current != table[other] or (
                         str(os.getuid()) in process_uids(proc_root, other)
                         and not accounted_unread(proc_root, table, other)):
-                    raise TransportRefused("pipe-peer-unproven") from None
+                    raise TransportRefused("other-process-unreadable") from None
                 continue
             if any(target in modes for target, _ in entries):
                 raise TransportRefused("pipe-peer-unproven")
         if not vanished:
             return
-    raise TransportRefused("pipe-peer-unproven")
+    raise TransportRefused("host-processes-unsettled")
 
 
 def verify_terminal_holders(
     proc_root: Path,
     table: dict[int, ProcessState],
-    fds: dict[int, list[tuple[str, str]]],
     relevant: set[int],
 ) -> None:
     """No process outside the window holds a terminal the window draws.
@@ -2124,9 +2123,14 @@ def verify_terminal_holders(
     but not one that only holds it: `setsid ssh` typed in a terminal leaves
     the shell's session and tree, and its standard streams stay on the
     terminal, which then shows the remote session. So every other process
-    is read for the slave of each master the window's processes hold. As
-    for pipes, an operator process whose descriptors cannot be read
-    refuses, and one that ends during the scan makes it read a fresh table.
+    is read for the slave of each master the window's processes hold. That
+    includes the processes of a separate window started from this one: it
+    accounts for its own channels, but what it writes to a terminal this
+    window draws is shown here, so even one that only inherited an inner
+    terminal (script) on its streams refuses. As for pipes, an operator
+    process whose descriptors cannot be read refuses, and one that ends
+    during the scan makes it read a fresh table. Neither says that a holder
+    was found, so each has its own code.
     """
     terminals = {f"/dev/pts/{index}" for pid in relevant
                  for index in terminal_masters(proc_root, pid)}
@@ -2136,7 +2140,7 @@ def verify_terminal_holders(
         if attempt:
             table = process_table(proc_root)
         vanished = False
-        for other in table.keys() - fds.keys():
+        for other in table.keys() - relevant:
             try:
                 entries = descriptors(proc_root, other, stable=True)
             except TransportRefused:
@@ -2147,13 +2151,13 @@ def verify_terminal_holders(
                 if current != table[other] or (
                         str(os.getuid()) in process_uids(proc_root, other)
                         and not accounted_unread(proc_root, table, other)):
-                    raise TransportRefused("session-outside-window") from None
+                    raise TransportRefused("other-process-unreadable") from None
                 continue
             if any(target in terminals for target, _ in entries):
                 raise TransportRefused("session-outside-window")
         if not vanished:
             return
-    raise TransportRefused("session-outside-window")
+    raise TransportRefused("host-processes-unsettled")
 
 
 def peer_processes(
@@ -2532,7 +2536,7 @@ def prove_no_reach(
                 elif inode not in kernel:
                     raise TransportRefused("socket-unaccounted")
 
-    verify_terminal_holders(proc_root, table, fds, set(held))
+    verify_terminal_holders(proc_root, table, set(held))
     if evidence_clock() > not_after:
         raise TransportRefused("host-evidence-stale")
     if candidates:
@@ -2542,7 +2546,7 @@ def prove_no_reach(
         bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
     current_table = verify_process_tree(proc_root, pid, tree, sessions, fds, companion_trees)
     verify_pipes(proc_root, current_table, fds, set(held))
-    verify_terminal_holders(proc_root, current_table, fds, set(held))
+    verify_terminal_holders(proc_root, current_table, set(held))
     if connected:
         refreshed_unix = context.unix_sockets(refresh=True)
         if unix_evidence(refreshed_unix, connected) != unix_evidence(unix, connected):

@@ -711,6 +711,8 @@ Scope {
         "domain-record-unsafe": "A Machine's runtime record is not safe to read",
         "host-evidence-stale":
             "Reading this window took longer than 1 s, so the result is too old to show Host",
+        "host-processes-unsettled":
+            "Other processes kept starting and ending while this window was read",
         "inventory-unsafe": "The Machine address inventory is not safe to read",
         "looking-glass-contract-unavailable": "The Looking Glass policy cannot be read",
         "looking-glass-device-held": "A process holds the Looking Glass device",
@@ -729,7 +731,9 @@ Scope {
         "network-table-unavailable": "The reviewed network policy cannot be read",
         "peer-not-current": "A connection's Machine address is no longer current",
         "peer-outside-network": "A connection's address is outside its Machine's network",
-        "pipe-peer-unproven": "A pipe connects this window to a process outside it",
+        "other-process-unreadable":
+            "Another process of yours cannot be read, so it could hold this window's terminal or pipes",
+        "pipe-peer-unproven": "A pipe's other end cannot be proven to stay inside this window",
         "process-table-unreadable": "The host process table cannot be read",
         "process-tree-changed": "The window's processes changed while they were read",
         "relayed-session": "A relay shows a session the host cannot follow",
@@ -775,10 +779,11 @@ Scope {
     // shows its network, or Unknown, within one second. A scan spoiled by a
     // process that started or ended meanwhile (the resolver's
     // RESCANNED_REFUSALS, without the unreadable descendant, which can
-    // last) says nothing about the window: asked again at the Host pace.
+    // last, and with other host processes that kept ending) says nothing
+    // about the window: asked again at the Host pace.
     readonly property var provenanceSpoiledScans: [
-        "descriptors-unreadable", "process-tree-changed",
-        "socket-state-changed", "sockets-unreadable"
+        "descriptors-unreadable", "host-processes-unsettled",
+        "process-tree-changed", "socket-state-changed", "sockets-unreadable"
     ]
     readonly property int provenanceRefreshDetectedMs: 2000
     readonly property int provenanceRefreshUnverifiedMs: 3000

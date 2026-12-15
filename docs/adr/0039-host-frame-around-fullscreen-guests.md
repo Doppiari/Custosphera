@@ -556,15 +556,34 @@ Two findings from a read-only probe of the live session on the Nitro on
   defend against code running as the operator, as before.
 - A spoiled scan cost 3 s of Unknown. The refusals that only say a process
   started or ended during the scan (`process-tree-changed`,
-  `socket-state-changed`, `sockets-unreadable`, `descriptors-unreadable`)
-  are asked again after 500 ms by the shell and the focus accent. The
-  window reads Unknown meanwhile. `descendant-not-inspectable` can last
-  (`sudo` in a terminal) and keeps the 3 s.
+  `socket-state-changed`, `sockets-unreadable`, `descriptors-unreadable`,
+  and `host-processes-unsettled` below) are asked again after 500 ms by the
+  shell and the focus accent. The window reads Unknown meanwhile.
+  `descendant-not-inspectable` can last (`sudo` in a terminal) and keeps
+  the 3 s.
 
-After both, a Foot running a busy command-line program read Host on 78 of
-80 checks on the Nitro; before, on none of 20. The Machines panel, probed with the
-standard input the new adapter no longer holds left out, read Host on 36 of
-40. These are probes of the resolver on live processes, not acceptance.
+Two cases from the review of this amendment:
+
+- A reason that claimed too much. An unrelated process that could not be
+  read, or others that kept ending during the scan, refused as a holder of
+  the terminal or the other end of a pipe, which nobody had found. They are
+  now `other-process-unreadable` and `host-processes-unsettled`, and
+  `pipe-peer-unproven` says only that the other end cannot be proven.
+- An inner terminal held by a separate window. The 2026-12-08 scan left out
+  the processes of a separate window started below this one, which account
+  for their own channels. A program in the Foot that opens a terminal of its
+  own (`script`) draws it on the Foot, and a process connected to a Machine
+  below such a window, holding that inner terminal, left the Foot reading
+  Host. The scan now reads those processes too. A separate window that only
+  inherited the inner terminal on its streams can write there, so it makes
+  the outer window Unknown as well; accepting it would have needed a proof
+  that it never writes.
+
+After all of these, a Foot running a busy command-line program read Host
+on 78 of 80 checks on the Nitro; before, on none of 20. The Machines
+panel, probed with the standard input the new adapter no longer holds left
+out, read Host on 38 of 40. These are probes of the resolver on live
+processes, not acceptance.
 
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,

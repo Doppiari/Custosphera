@@ -1815,7 +1815,7 @@ def check_host_windows(resolver) -> None:
             require(new != old, f"the fixture edit of {path} changes nothing: {old!r}")
             path.write_text(saved.replace(old, new, 1))
             try:
-                require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven", what)
+                require_refused(tree.resolve(630, "org.mozilla.firefox"), "other-process-unreadable", what)
             finally:
                 path.write_text(saved)
 
@@ -1874,7 +1874,7 @@ def check_host_windows(resolver) -> None:
 
         tree.process(7001, 1, "python3")
         with patch.object(resolver, "descriptors", churning_descriptors):
-            require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "host-processes-unsettled",
                             "a browser with internal pipes while other processes never settle")
         for leftover in range(7001, 7030):
             if (tree.proc / str(leftover)).exists():
@@ -2348,10 +2348,62 @@ def check_host_evidence_freshness(resolver) -> None:
         listing = tree.proc / "804/fd"
         listing.rename(listing.with_name("fd.hidden"))
         listing.write_text("")
-        require_refused(tree.resolve(800), "session-outside-window",
+        require_refused(tree.resolve(800), "other-process-unreadable",
                         "a foot beside an operator process whose descriptors cannot be read")
         tree.remove(804)
         require_host(tree.resolve(800), 800, "a foot whose terminal nobody else holds")
+
+        # Other processes that keep ending while the terminal is checked
+        # leave it unproven, without naming a holder nobody found.
+        read_descriptors = resolver.descriptors
+        churn = iter(range(7002, 7030))
+
+        def never_settling(proc_root, pid, *args, **kwargs):
+            if pid >= 7001 and (proc_root / str(pid)).exists():
+                tree.remove(pid)
+                tree.process(next(churn), 1, "python3")
+                raise resolver.TransportRefused("process-tree-changed")
+            return read_descriptors(proc_root, pid, *args, **kwargs)
+
+        tree.process(7001, 1, "python3")
+        with patch.object(resolver, "descriptors", never_settling):
+            require_refused(tree.resolve(800), "host-processes-unsettled",
+                            "a foot while other processes never settle")
+        for leftover in range(7001, 7030):
+            if (tree.proc / str(leftover)).exists():
+                tree.remove(leftover)
+
+        # A program inside the foot that opens a terminal of its own (script)
+        # draws it on the foot. A separate window below it accounts for its
+        # own channels only while nothing of it holds that inner terminal:
+        # what is written there is shown by the foot. One that merely
+        # inherited the inner terminal on its streams could write there, so
+        # the foot reads Unknown too.
+        tree.process(810, 801, "python3", session=801, tty=PTS_A, fds=("/dev/ptmx",))
+        tree.master(810, 3, PTS_D)
+        tree.process(811, 810, "bash", tty=PTS_D)
+        tree.process(812, 811, "foot")
+        tree.process(813, 812, "python3", session=812, tcp=(("10.10.3.153", "01"),))
+        tree.bindings = {800: [("0x320", True)], 812: [("0x32c", True)]}
+        require_host(tree.resolve(800), 800,
+                     "a foot beside a separate window with channels of its own")
+        for holder in (813, 812):
+            stream = tree.proc / str(holder) / "fd/1"
+            stream.unlink()
+            stream.symlink_to(f"/dev/pts/{PTS_D - PTS_A}")
+            require_refused(tree.resolve(800), "session-outside-window",
+                            f"a foot whose inner terminal process {holder} of a separate "
+                            "window holds")
+            stream.unlink()
+            stream.symlink_to("/dev/null")
+        tree.remove(813)
+        tree.ssh(813, 812, 812, "sid", tty=0)
+        require_refused(tree.resolve(800), "unattributable-session",
+                        "a foot with an ssh below a separate window")
+        tree.bindings = {}
+        for number in (813, 812, 811, 810):
+            tree.remove(number)
+        require_host(tree.resolve(800), 800, "a foot without its inner terminal")
 
         # Every desktop session that uses the document portal keeps its
         # set-user-ID fusermount3 running, which the operator cannot read
@@ -2379,13 +2431,13 @@ def check_host_evidence_freshness(resolver) -> None:
             saved = file.read_text()
             require(old in saved and new != old, f"the fixture edit of {path} changes nothing")
             file.write_text(saved.replace(old, new, 1))
-            require_refused(tree.resolve(800), "session-outside-window",
+            require_refused(tree.resolve(800), "other-process-unreadable",
                             f"a foot beside a FUSE helper {what}")
             file.write_text(saved)
         executable = tree.proc / "671/exe"
         executable.unlink()
         executable.symlink_to(tree.exe["python3"])
-        require_refused(tree.resolve(800), "session-outside-window",
+        require_refused(tree.resolve(800), "other-process-unreadable",
                         "a foot beside a FUSE helper whose daemon is another program")
         executable.unlink()
         executable.symlink_to(tree.exe["xdg-document-portal"])

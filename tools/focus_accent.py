@@ -110,10 +110,11 @@ REFRESH_UNVERIFIED_SECONDS = 3.0
 REFRESH_HOST_SECONDS = 0.5
 # The resolver's RESCANNED_REFUSALS that cannot last: a process started or
 # ended during the scan, which says nothing about the window. Asked again at
-# the Host pace. An unreadable descendant (sudo) lasts and is not among them.
+# the Host pace. An unreadable descendant (sudo) lasts and is not among them;
+# other host processes that kept ending during the scan say as little.
 SPOILED_SCANS = frozenset({
     "process-tree-changed", "socket-state-changed",
-    "sockets-unreadable", "descriptors-unreadable",
+    "sockets-unreadable", "descriptors-unreadable", "host-processes-unsettled",
 })
 # The resolver's HOST_EVIDENCE_MAX_AGE, counted here from the request: an
 # answer for a Host window speaks for that window no longer than this.

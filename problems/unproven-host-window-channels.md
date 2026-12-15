@@ -108,3 +108,14 @@ window, read the resolver's `other` local at the refusal, and check that the
 refusal is raised for that process and not after the bounded rescans ran
 out, where `other` is only the last one read. Repeat the live probe after
 every change to a whole-host scan.
+
+## Review findings (2026-12-15)
+
+- The scan for terminal holders skipped the processes of a separate window
+  started below the Foot. With a terminal inside the terminal (`script`), a
+  relay to a Machine under that window could write to the inner one while the
+  Foot read Host. An SSH client there was already refused by name; any other
+  program was not. The fixture uses both.
+- The refusals for a process that cannot be read, and for processes that
+  never settle, named a holder nobody had found. A wrong reason sends the
+  reader to the wrong process, as it would have for `fusermount3`.
