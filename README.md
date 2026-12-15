@@ -99,7 +99,7 @@ with the managed session lifecycle switched on for that import only, then
 `host-sleep-guard.yml`. It copies no role.
 
 The Hyprland step stages files: the reviewed Hyprland configuration,
-the HyperLab Hyprland and HyperLab Sway sessions in Ly's private catalog, their
+the Custosphera Hyprland and Custosphera Sway sessions in Ly's private catalog, their
 user session targets and the Quickshell shell bound to the Hyprland session.
 Ly starts on Hyprland until the user saves another choice. The step
 starts no compositor or display manager and leaves the global shell

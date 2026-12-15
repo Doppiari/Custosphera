@@ -43,7 +43,7 @@ EXPECTED: tuple[tuple[str, ...], ...] = (
     (
         "python3",
         "tools/palette/verify_surfaces.py",
-        "roles/host_desktop_sway/files/palette",
+        "themes",
     ),
     ("python3", "tools/choices/choices.py", "check"),
     ("python3", "tools/choices/test_choices.py"),

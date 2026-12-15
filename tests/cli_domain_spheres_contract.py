@@ -294,8 +294,8 @@ def unsafe_palette_contract(root: Path, original: str) -> None:
     palette = yaml.safe_load(original)
     malformed = [original + "domains: {}\n", original.replace("  dom_dev:", "  dom_clean:"),
                  original + yaml.safe_dump({"domains": palette["domains"]}),
-                 original.replace("variants:\n", "  dom_dev: "
-                                  + repr(palette["domains"]["dom_dev"]) + "\nvariants:\n", 1),
+                 # domains is the file's last block: a repeated key inside it.
+                 original + "  dom_dev: " + repr(palette["domains"]["dom_dev"]) + "\n",
                  yaml.safe_dump({**palette, "domains": {"dom_dev": "#123456"}}),
                  yaml.safe_dump({**palette, "domains": {**palette["domains"],
                                                        "dom_unknown": palette["domains"]["dom_dev"]}}),

@@ -10,14 +10,17 @@ from pathlib import Path
 import re
 import sys
 
+import yaml
+
 root = Path(sys.argv[1])
 main = (root / "roles/host_desktop_sway/files/foot.ini").read_text()
 assert re.search(r"(?m)^include=~/.config/hyperlab/palette-foot\.ini$", main)
 assert "[colors]" not in main
 assert "[cursor]" not in main
 
-fragments = sorted((root / "roles/host_desktop_sway/files/palette").glob("*/hyperlab-palette-foot.ini"))
-assert len(fragments) >= 2
+options = yaml.safe_load((root / "group_vars/all/choices.yml").read_text())["desktop_palette_options"]
+fragments = sorted((root / "themes").glob("*/rendered/hyperlab-palette-foot.ini"))
+assert options and [path.parent.parent.name for path in fragments] == sorted(options), fragments
 for path in fragments:
     text = path.read_text()
     sections = re.findall(r"(?m)^\[([^]]+)\]$", text)
@@ -27,7 +30,10 @@ for path in fragments:
     assert re.search(r"(?m)^alpha=0\.[0-9]+$", text), path
     assert re.search(r"(?m)^cursor=\S+\s+\S+$", text), path
 PY
-  [ "$status" -eq 0 ]
+  if [ "$status" -ne 0 ]; then
+    printf '%s\n' "$output" >&2
+    return 1
+  fi
 }
 
 @test "Sway loads only the rendered per-machine input file" {

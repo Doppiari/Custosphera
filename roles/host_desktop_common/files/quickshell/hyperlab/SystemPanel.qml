@@ -361,18 +361,9 @@ PanelWindow {
                     theme: panel.theme
                     glyph: panel.icons.theme
                     title: "Theme"
+                    objectName: "system-theme-status"
                     value: panel.shellState.themeLabel()
-                    hint: "cycle"
-                    interactive: true
-                    busy: panel.shellActions.busy
-                    onActivated: {
-                        panel.shellSurfaces.showActionOsd(
-                            "theme",
-                            "theme-cycle",
-                            panel.shellActions.invoke("theme-cycle"),
-                            panel.outputName
-                        );
-                    }
+                    hint: "only theme · keeps trust colours"
                 }
 
                 PanelRow {
@@ -382,11 +373,7 @@ PanelWindow {
                     glyph: panel.icons.wallpaper
                     title: "Wallpaper"
                     value: panel.shellState.wallpaperLabel()
-                    hint:
-                        panel.shellState.themeState.known
-                        && panel.shellState.themeState.value === "trust-model"
-                        ? "next"
-                        : "public · personal · " + panel.shellState.productName
+                    hint: "next source"
                     interactive: true
                     busy: panel.shellActions.busy
                     onActivated: {

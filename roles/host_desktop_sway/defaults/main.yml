@@ -116,8 +116,16 @@ host_desktop_sway_packages:
   - wayland-utils
   - btop
 
-# Files copied into both read-only runtime palette pools. The active theme is a
-# user-owned copy selected by privatestack-theme.
+# Themes removed on 2026-12-09. A persisted choice of one of them moves to
+# desktop_palette instead of failing the apply.
+host_desktop_sway_removed_palettes:
+  - green
+  - violet
+  - blue
+  - red
+
+# Files copied into the read-only runtime palette of the installed theme. The
+# active theme is a user-owned copy selected by privatestack-theme.
 host_desktop_sway_palette_runtime_fragments:
   - hyperlab-palette-gtk.css
   - hyperlab-palette-waybar.css
@@ -129,9 +137,8 @@ host_desktop_sway_palette_runtime_fragments:
   - hyperlab-palette-swaylock.conf
 
 
-# Ly 1.x accepts 24-bit 0xSSRRGGBB values. HyperLab Gate is a stable
-# host-login identity and intentionally does not follow the selected desktop
-# Green/Violet/Blue/Red palette.
+# Keep the Ly title and byline in sync with tools/product.yml. The login
+# colours (0xSSRRGGBB) stay independent of the desktop theme.
 host_desktop_sway_ly_gate_theme:
   bg: "0x00070608"
   fg: "0x00D8DADF"
@@ -140,5 +147,5 @@ host_desktop_sway_ly_gate_theme:
   error_fg: "0x01FF5870"
   matrix_fg: "0x0080192C"
   matrix_head_col: "0x01FF3657"
-  box_title: "HyperLab Gate"
-  initial_info_text: "HyperLab host gateway"
+  box_title: "Custosphera"
+  initial_info_text: "by Doppiari"

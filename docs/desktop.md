@@ -1,10 +1,12 @@
-# Host desktop
+# Custosphera host desktop
 
-`host_desktop_sway` installs the Sway session used on the physical laptop. It is
-part of `playbooks/lab.yml` and is applied before the Looking Glass host role.
-The headless foundation does not depend on it.
+The [V1 host playbook](../playbooks/v1-host.yml) stages Hyprland with the
+[native shell](#the-native-custosphera-shell) alongside Sway. Hyprland is
+the preferred session. Sway remains available for recovery. The controls
+below describe the Sway recovery session. The headless foundation can run
+independently of either desktop.
 
-## HyperLab surfaces
+## Sway recovery surfaces
 
 The resident GTK4 process owns two Layer Shell surfaces:
 
@@ -16,33 +18,33 @@ is 37 pixels high, so the drawer uses the left screen edge and begins immediatel
 below the bar: top margin `0`, left margin `0`. Waybar's exclusive zone already
 provides the 37-pixel vertical offset; the drawer does not reserve work area.
 
-Waybar routes the HyperLab controls consistently:
+The Waybar brand button opens the same controls as the keyboard shortcuts.
 
 | Input | Result |
 | --- | --- |
-| left click on `HyperLab` | compact VMs drawer |
-| right click on `HyperLab` | compact System drawer |
-| middle click on `HyperLab` | full Control Center |
+| left click on the brand button | compact VMs drawer |
+| right click on the brand button | compact System drawer |
+| middle click on the brand button | full Control Center |
 | left or right click on `TRUST` | compact System drawer |
 | middle click on `TRUST` | full Control Center, System section |
 
 Closing a surface hides it. The resident process stays warm so the next open does
 not import GTK and rebuild the model from scratch.
 
-## Keyboard controls
+## Sway recovery shortcuts
 
 | Action | Shortcut |
 | --- | --- |
-| HyperLab action palette | `Mod+F1` |
+| Custosphera action palette | `Mod+F1` |
 | System drawer | `Mod+F2` |
 | diagnostics terminal | `Mod+F3` |
 | VMs drawer | `Mod+F4` |
 | application launcher | `Mod+d` |
 | fullscreen | `Mod+F` |
 | file manager | `Mod+Shift+F` |
-| cycle palette | `Mod+Shift+T` |
-| cycle palette on the Nitro 5 | physical Nitro key (`XF86Presentation`) |
-| switch public/personal wallpaper pool | `Mod+Shift+W` |
+| show the installed theme | `Mod+Shift+T` |
+| show the installed theme on the Nitro 5 | physical Nitro key (`XF86Presentation`) |
+| next wallpaper source | `Mod+Shift+W` |
 | cycle keyboard layout | `Mod+Ctrl+Space` |
 | toggle Waybar | `Mod+Shift+B` |
 | lock | `Mod+Escape` |
@@ -51,13 +53,19 @@ Fullscreen uses Sway directly. There is no second fullscreen controller.
 
 ## Themes and wallpapers
 
-Green, Violet, Blue and Red share one palette across Sway, Waybar, Rofi, Foot,
-GTK, Swaylock and the HyperLab surfaces. The selected runtime state lives under
-`~/.config/hyperlab/`.
+Trust Model is the only built-in theme. The Sway theme shortcut reports the
+current theme. Quickshell displays the same status in its system panel and
+Control Center. Use the wallpaper control to cycle through Guardian, Trust
+pool and Personal. The cycle skips Personal when no images are available.
 
-Public wallpaper pools are installed by the role. Personal pools stay in the
-user home and never enter Git. Missing personal images fall back to the matching
-public palette instead of leaving the session without a background.
+For a new profile, place consecutively numbered files such as `01.png` and
+`02.png` under `~/.local/share/hyperlab/wallpapers/personal/trust-model/`.
+If you previously selected a retired theme, the controller keeps using its
+original personal directory. The saved directory name is in
+`~/.config/hyperlab/personal-wallpaper-pool`. A missing image collection
+leaves the Personal preference in place and shows the Trust pool.
+See [theme migration](theme-system.md#migration) for startup and upgrade
+behaviour.
 
 ## Waybar fallback
 
@@ -87,15 +95,17 @@ boundary. Hyprland exited cleanly and Sway IPC remained functional after
 recovery.
 
 The follow-up session-lifecycle milestone is accepted on the Nitro host.
-HyperLab now owns compositor-specific user targets for Hyprland and Sway,
+Custosphera now owns compositor-specific user targets for Hyprland and Sway,
 publishes and clears compositor environment through the lifecycle wrapper, and
 publishes the IPC socket belonging to the exact active Sway PID.
 
-Ly exposes only the managed `HyperLab Hyprland` and `HyperLab Sway` entries.
-Native package session files remain installed but cannot bypass the HyperLab
-wrapper from Ly.
+Ly offers **Custosphera Hyprland** and **Custosphera Sway**. Both use the
+managed session wrapper. Native package sessions remain installed and
+excluded from Ly. Hyprland is the initial choice on a fresh install.
+[ADR 0059](adr/0059-visible-name-migration-boundary.md) describes the
+upgrade from the previous private catalog.
 
-A physical Sway → Hyprland → Sway round-trip passed managed environment,
+An earlier physical Sway → Hyprland → Sway round-trip passed managed environment,
 target ownership, teardown, helper and IPC checks. The real closeout re-apply
 was idempotent at `changed=0`.
 
@@ -103,44 +113,44 @@ Sway remains the recovery compositor. Detailed session-lifecycle evidence is
 recorded in
 [`host-hyprland-session-lifecycle-acceptance-2026-09-18.md`](host-hyprland-session-lifecycle-acceptance-2026-09-18.md).
 
-## HyperLab Gate
+## Ly login appearance
 
-The Nitro host login surface now has a dedicated HyperLab identity rather than
-following the selected Green, Violet, Blue or Red desktop palette. Ly renders a
-near-black Gate with a crimson Matrix animation, cool neutral text and the
-`HyperLab Gate` login box. The Matrix frame delay is 25 ms after physical visual
-tuning on the Nitro host.
+The Host title is **Custosphera**. The initial Ly message is **by Doppiari**
+in the information line, which also carries status and error messages.
+The near-black background, crimson Matrix animation and neutral text are
+independent of Trust Model and Sphere policy. [Installer colour selection
+and laptop suggestions](roadmap.md#naming-sessions-and-appearance) remain open.
 
-The Gate changes presentation only. Session provenance, authentication,
-compositor ownership and the curated `HyperLab Hyprland` / `HyperLab Sway`
-catalog remain owned by the session-lifecycle contract.
+Ly remembers a session number per user. Replacing files in the former flat
+catalog could reverse the two choices. Upgrades now list one private
+directory per session in the original order and leave existing
+`/etc/ly/save.txt` bytes alone. If migration stops, review the active
+`custom_sessions` setting and the original entries before retrying.
+Keep the saved choices intact. A custom installation may use different
+session numbers.
 
-The Gate was applied twice on the Nitro host with the second pass at
+With Ly 1.4.1 in an isolated pseudo-terminal, the title and selected
+session appeared on a fresh install and in all four combinations of
+previous order and saved choice. A keyboard status warning occupied the
+information line. The byline was checked in the generated configuration.
+On Nitro and then Predator, inspect both lines on a real console, log in
+to each session, reboot and confirm the saved choice and Sway recovery.
+These checks remain open for the updated catalog.
+
+The earlier login configuration was applied twice on the Nitro host with the second pass at
 `changed=0`, then exercised through a real logout and return to managed Sway.
 Detailed evidence and the validation-harness note are recorded in
 [`host-ly-gate-acceptance-2026-09-18.md`](host-ly-gate-acceptance-2026-09-18.md).
 
 ## Dual-compositor product contract
 
-HyperLab is one desktop product with two first-class compositor backends.
-Hyprland is the preferred day-to-day compositor, while Sway remains fully
-supported and is also the recovery compositor.
+Both compositors share the Custosphera trust model, VM workflows, wallpaper
+and keyboard policies, lock and power controls. The adapter translates
+compositor-specific operations. A limitation must remain visible and the
+corresponding acceptance check stays open until both sessions pass.
 
-Choosing `HyperLab Hyprland` or `HyperLab Sway` must preserve the same HyperLab
-product semantics: trust model, themes, HyperLab Shell, Control Center, drawers,
-VM workflows, wallpaper policy, keyboard policy, lock/power controls and
-security meaning. Only compositor-native implementation primitives may differ
-behind the shared adapter.
-
-A feature is not complete when it works only on Hyprland. Cross-compositor
-parity is a release contract. Sway may expose a compositor limitation through a
-different truthful presentation, but it must not silently lose the HyperLab
-function.
-
-Quickshell is the shared HyperLab Shell target for both compositors. It is not a
-Hyprland-specific shell and it does not become an operational authority;
-`hyperlabctl`, reviewed specifications and contracts remain authoritative.
-
+Quickshell is the shared shell target. `hyperlabctl`, reviewed specifications
+and contracts retain operational authority.
 
 ### Shared shell migration
 
@@ -149,14 +159,14 @@ Phase 2A stages the first compositor-neutral Quickshell source under
 
 The stage is deliberately non-active. It installs the reviewed Quickshell 0.3
 runtime and a generic 37-pixel Layer Shell foundation, but does not launch it,
-replace Waybar, replace the resident GTK HyperLab surfaces, or introduce
+replace Waybar, replace the resident GTK Custosphera surfaces, or introduce
 compositor-specific imports.
 
 Waybar and the GTK drawer/Control Center remain the authoritative live surfaces
 until the Quickshell implementation reaches functional parity and passes real
 validation under both managed Hyprland and managed Sway sessions.
 
-No placeholder control is allowed to impersonate a working HyperLab action.
+No placeholder control is allowed to impersonate a working Custosphera action.
 Operational controls move only when they are wired to the existing reviewed
 backend authority.
 
@@ -175,7 +185,7 @@ collision and information-disclosure contract.
 
 ### Hyprland-first shell pilot
 
-HyperLab is migrating to Quickshell on the preferred Hyprland backend first so
+Custosphera is migrating to Quickshell on the preferred Hyprland backend first so
 the validated Nitro host can move to Hyprland as its daily desktop without
 waiting for the later Sway parity campaign.
 
@@ -196,10 +206,10 @@ The Nitro physical-host Hyprland session uses display scale `1.0`.
 
 The initial generic `auto` setting selected scale `1.5` on the internal
 1920x1080@144 panel, which reduced the effective desktop workspace too much for
-the HyperLab daily-driver layout. A live Lua-provider test changed the active
+the Custosphera daily-driver layout. A live Lua-provider test changed the active
 `eDP-1` output from `1.5` to `1.0` successfully.
 
-The role keeps the value as an overridable HyperLab variable rather than binding
+The role keeps the value as an overridable Custosphera variable rather than binding
 the configuration to the Nitro output name, so another reviewed hardware
 profile can select a different scale without forking the Hyprland template.
 
@@ -216,7 +226,7 @@ to instantiate successfully and reserve its configured 37-pixel top zone.
 
 ### Shared Quickshell read-only status core
 
-The first real HyperLab Shell data surface is compositor-neutral and read-only.
+The first real Custosphera Shell data surface is compositor-neutral and read-only.
 
 It presents the product identity, host-owned trust state, RAM/GPU/VM summary and
 clock. Trust uses the existing event-driven `hyperlabctl` stream through the
@@ -233,7 +243,7 @@ the first physical runtime acceptance target.
 
 ### Shared workspace state and semantic shell theme
 
-The HyperLab Shell workspace row is compositor-neutral. Shared QML consumes
+The Custosphera Shell workspace row is compositor-neutral. Shared QML consumes
 only the reviewed `privatestack-compositor-adapter workspace-watch` JSON
 stream. The adapter translates Sway workspace events and Hyprland event-socket
 notifications into the same host-local contract.
@@ -242,18 +252,15 @@ Workspace presentation covers numbered workspaces 1 through 9. This phase is
 read-only: navigation remains owned by the existing keyboard contract until
 interactive shell actions are reviewed separately.
 
-Quickshell colours are generated by `tools/palette/render_palette.py` from the
-same palette source used by Sway, Hyprland, GTK, Waybar, Rofi and the terminal.
-The active user copy is
-`~/.config/hyperlab/palette-quickshell.json`.
-
-Quickshell watches that file directly. A theme change therefore updates the
-shared shell without a polling loop and without duplicating colour constants
-inside QML. Semantic domain colours remain invariant across appearance themes.
+The [theme compiler](theme-system.md#theme-compiler) supplies Trust Model
+colours for Quickshell, Hyprland, Sway, GTK, Waybar, Rofi and the terminal.
+The active user copy is `~/.config/hyperlab/palette-quickshell.json`.
+The session helper refreshes Quickshell after installing the active fragments.
+The system panel and Control Center show Trust Model as a status.
 
 ### Shared host telemetry
 
-The shared HyperLab Shell presents temperature, network state, default audio
+The shared Custosphera Shell presents temperature, network state, default audio
 volume, battery state and the host's name through one reviewed read-only
 bridge: `/usr/local/bin/privatestack-telemetry`.
 
@@ -295,7 +302,7 @@ Machine operations go through a second reviewed boundary,
 and nothing else: what may be done to a machine right now
 (`capabilities NAME`), and one reviewed operation on it (`VERB NAME`). Both
 answers are re-derived from live state — the libvirt inventory, the checked
-HyperLab spec, the strict runtime SSH inventory and the action registry — so
+Custosphera spec, the strict runtime SSH inventory and the action registry — so
 the shell never reconstructs a lifecycle rule. A managed operation runs in
 its own terminal and is reported as *accepted*, never as *completed*.
 
@@ -307,7 +314,7 @@ watches the existing user state files and validates their enum values before
 presenting them. A value the host has not published reads as Unknown rather
 than defaulting to one.
 
-### HyperLab Platform — the native product shell
+### The native Custosphera shell
 
 The permanently visible cockpit is retired. The idle desktop is wallpaper,
 the rail, and one line about host observability when a reviewed source is not
@@ -330,11 +337,11 @@ pointer reaches, on Hyprland and Sway alike:
 | `SUPER + X`, `SUPER + SHIFT + P` | `qs -c hyperlab ipc call workspace controls` |
 | `SUPER + SHIFT + B` | `qs -c hyperlab ipc call bar toggle` |
 
-No detached HyperLab drawer, overlay or control-center process is bound in
+No detached Custosphera drawer, overlay or control-center process is bound in
 the preferred session. The GTK surfaces remain deployed as Sway recovery
 tools and are documented as migration routes, not as product navigation.
 `SUPER + D` keeps Rofi as a transitional **application** launcher for
-applications outside the reviewed catalogue; the HyperLab launcher starts the
+applications outside the reviewed catalogue; the Custosphera launcher starts the
 catalogue's applications through the typed bridge.
 
 See `docs/hyperlab-shell.md` for the visual and behavioural system and

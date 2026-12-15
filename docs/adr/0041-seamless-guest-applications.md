@@ -43,3 +43,9 @@ always one window with one frame.
 C until the host frame holds in every case (ADR 0039) and QEMU confinement
 is decided (ADR 0037); then A for Linux Machines, with the confinement and
 the clipboard filter proved first. B only if Windows Machines need it.
+
+Track catalogue discovery, launch readiness, Host-labelled origin and
+clipboard/file controls in the [owner acceptance rows](../roadmap.md#seamless-applications-and-explicit-crossings).
+Verify transfer refusals for every advertised seamless or console backend,
+including clipboard, primary selection, drag-and-drop and redirected storage.
+Candidate backends remain research until reviewed and proven for that path.

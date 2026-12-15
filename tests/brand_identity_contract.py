@@ -45,10 +45,31 @@ def builder():
     return module
 
 
+def exported_away(relative: str) -> bool:
+    """True when a .gitattributes beside the copy keeps it out of `git archive`.
+
+    bootstrap/iso/build requires the installer's copy to be tracked and
+    export-ignored, so a tree made with `git archive` (the nested lab gate)
+    has no such file: that absence is the rule, not a missing copy.
+    """
+    path = Path(relative)
+    for parent in path.parents:
+        attributes = ROOT / parent / ".gitattributes"
+        if attributes.is_file():
+            pattern = "/" + path.relative_to(parent).as_posix()
+            return any(line.split()[:2] == [pattern, "export-ignore"]
+                       for line in attributes.read_text().splitlines())
+    return False
+
+
 def avatar_contract(build) -> None:
     source = build.canonical()
     build.shapes(source)
     for relative in yaml.safe_load(MANIFEST.read_text())["guardian-avatar"]["copies"]:
+        if not (ROOT / relative).exists():
+            require(exported_away(relative), f"{relative} is missing")
+            print(f"Brand identity contract: {relative} is export-ignored and absent from this tree")
+            continue
         require((ROOT / relative).read_bytes() == source, f"{relative} is not the canonical avatar 01")
     # The geometry check must refuse a single moved point.
     moved = source.replace(b"M75 101 Q79 48", b"M75 101 Q79 49")

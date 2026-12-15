@@ -802,18 +802,18 @@ def verify_palette_modules() -> None:
         "dom_services",
     )
 
-    for variant, values in (
-        document["variants"].items()
-    ):
-        palette = dict(values)
-        palette.update(domains)
-
-        module = (
-            ROOT
-            / "roles/host_desktop_sway/files/palette"
-            / variant
-            / "hyperlab-palette-hyprland.lua"
+    # Every installed theme: its renderer's palette and its Lua module.
+    for rendered in sorted(ROOT.glob("themes/*/rendered")):
+        variant = rendered.parent.name
+        palette = json.loads(
+            (rendered / "hyperlab-palette-quickshell.json").read_text(encoding="utf-8")
         )
+        require(
+            all(palette[key] == value for key, value in domains.items()),
+            f"{variant} changes a canonical trust colour",
+        )
+
+        module = rendered / "hyperlab-palette-hyprland.lua"
 
         require(
             module.is_file(),

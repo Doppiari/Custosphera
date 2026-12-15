@@ -2,6 +2,18 @@
 
 Status: proposed. Nothing is built; the hardware test below decides it.
 
+The [protected Host requirements](../roadmap.md#protected-host-and-device-ownership)
+require separate detection of Wi-Fi and Bluetooth. A separate Bluetooth
+Machine is a candidate only where device ownership and reset can be verified.
+On Nitro the Bluetooth function is downstream of the same controller as the
+camera and external ports. Treat a network grant as a policy constraint on a
+specific permitted consumer. Require an explicit action to route a device to
+that consumer and make the assignment revocable. If the IOMMU group, controller
+tree, reset path or retained local input cannot be verified, refuse the
+assignment and display the reason. Keep the existing fallback and tests.
+The [recovery design](0036-machine-snapshots-and-backups.md) also tracks a
+restore path that avoids a direct Host USB mount.
+
 ## Context
 
 Roadmap milestone 10. USBGuard ([ADR 0038](0038-host-usb-device-policy.md))

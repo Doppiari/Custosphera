@@ -1,7 +1,6 @@
-# HyperLab theme system
+# Custosphera theme system
 
-The HyperLab Shell uses a registry of declarative theme packages rather than a
-hard-coded list of colour variants.
+Custosphera separates declarative desktop appearance from host-owned provenance.
 
 ## Ownership
 
@@ -46,13 +45,35 @@ terminal onto both environments.
 
 ## Migration
 
-Green, Violet, Blue and Red and their legacy wallpaper pools are migration
-inputs only. They will be deleted once the registry, new visual assets,
-Quickshell selector and physical Nitro acceptance are complete.
+The Trust Model candidate ships one default, `trust-model`. A saved Green,
+Violet, Blue or Red selection resolves to Trust Model. An update keeps the
+old identifier until session startup. The wallpaper controller remembers
+its personal image directory before saving the new theme. It uses the old
+index and keeps personal images in place. A fresh install starts on the
+Guardian and uses `wallpapers/personal/trust-model/` for personal assets.
+
+The wallpaper control cycles Guardian, Trust pool and Personal when images
+are available. A saved Personal choice with missing images falls back to the
+Trust pool and retains the preference. A failed request to change source
+leaves the previous preference and image index intact. Upgrades retire only
+the named system wallpaper pools and keep unrelated directories.
+Hyprland restores the selected image
+through its wallpaper service at login. Sway restores it through the session
+startup script. Both use the same controller and compositor adapter.
+
+The manifest declares `trust.colours` as `kept` or `replaced`. Trust Model
+uses `kept`. Future user themes are an empty catalogue at install time.
+A future selector must label the two kinds, require explicit confirmation
+before activating a theme that replaces provenance colours, and let the user
+return directly to Trust Model. Trusted textual identity, the underlying
+classification and enforcement stay host-owned in either mode. The declaration
+exists in source previews. A replacement-colour activation path is still open.
+Until an independent provenance cue has been verified across supported
+surfaces, keep the canonical colours active.
 
 ## Canonical visual assets
 
-`themes/assets/hyperlab-symbols-v1/` is the first canonical HyperLab visual
+`themes/assets/hyperlab-symbols-v1/` is the first canonical Custosphera visual
 asset set.
 
 Its ten PNG files are pinned byte-for-byte by SHA256. The images replace the
@@ -61,10 +82,6 @@ inferred from filename, dominant colour or appearance.
 
 `trust-model` may consume the set only after its semantic mapping has been
 explicitly reviewed.
-
-The old Green/Violet/Blue/Red wallpaper pools remain only as rollback material
-during migration and are deleted after the new theme path passes physical Nitro
-acceptance.
 
 ## Trust Model visual contract
 
@@ -84,8 +101,8 @@ The canonical identities are:
 - dirty: orange `#ff9d45` — rung 1;
 - lab: violet `#b184ff` — rung 0.
 
-Every variant publishes all six as `dom_*`, including the legacy Green, Violet,
-Blue and Red appearances, so provenance means the same thing under every theme.
+Trust Model publishes all six as `dom_*`. The same values apply to themes
+declared as keeping provenance colours.
 `tools/palette/audit_palette.py` holds the five trust domains apart by hue and
 checks HOST only for readability, because HOST carries no hue claim.
 
@@ -138,7 +155,7 @@ These assets carry no provenance. See
 ## Theme compiler
 
 `tools/theme_render.py` compiles a declarative theme into the formats consumed
-by HyperLab.
+by Custosphera.
 
 The Trust Model currently renders:
 
@@ -186,7 +203,7 @@ Trust Model presentation follows host-resolved focused-surface provenance.
 
 A managed graphical guest surface is resolved through this chain:
 
-`focused host PID -> HyperLab launcher registration -> managed VM name ->
+`focused host PID -> Custosphera launcher registration -> managed VM name ->
 reviewed vm-spec -> network_profile -> trust identity`.
 
 The resolver verifies process start time as well as the approved host executable,
@@ -224,7 +241,7 @@ unverified window (`window-without-pid`); it is not the empty desktop.
 
 ## Managed surface runtime binding
 
-HyperLab launchers publish managed graphical provenance before replacing
+Custosphera launchers publish managed graphical provenance before replacing
 themselves with the reviewed graphical client.
 
 Because exec preserves the process ID and process start time, the runtime
@@ -368,7 +385,7 @@ A registered process that fails verification (start time, executable or
 spec) holds the current colours. `system-trust` keeps following the host
 claim whatever has focus.
 
-Window cleanup metadata remains in the private runtime HyperLab directory.
+Window cleanup metadata remains in the private runtime Custosphera directory.
 The session manager must already have created the user-owned `XDG_RUNTIME_DIR`;
 the actuator creates only its `hyperlab` child, mode 0700. The window journal
 contains schema, backend, exact compositor instance, current owned address and
@@ -405,7 +422,7 @@ release qualification rather than an open C9.4 focus-accent defect.
 
 ## Shell visual roles
 
-The HyperLab Shell derives every surface tone from the reviewed palette
+The Custosphera Shell derives every surface tone from the reviewed palette
 instead of introducing colours of its own: hairlines, control fills, dim and
 ghost text, the rail scrim and floating surfaces are the palette foreground
 or base at fixed alphas (`Theme.qml`). A theme therefore restyles the whole
@@ -418,10 +435,9 @@ explicit host claim).
 Switching a theme never changes what a provenance colour means, and the
 shell backdrop and lock surface carry no trust colour at all.
 
-The theme picker and wallpaper picker are staged: the command surface
-exposes `theme-cycle` and `wallpaper-mode-toggle` with the current state, and
-a visual browser remains pending. The source preview interface below supplies
-the palette data for review before that browser can consume it.
+The Quickshell system panel and Control Center show Trust Model as a status.
+The wallpaper action remains available. The source preview interface below
+supplies palette data for review before a future theme browser can consume it.
 
 ## Source runtime palette summaries
 
@@ -436,13 +452,10 @@ This read-only command describes the source palette artifacts that
 installed palette pool, active user files or the running session. It cannot
 select a theme or change wallpapers, keyboard RGB or compositor state.
 
-The two catalogues remain distinct. Runtime choices currently allow `blue`,
-`green`, `red`, `trust-model` and `violet`. The declarative registry still
-contains only `trust-model`, with status `scaffold` and selector visibility
-`false`; the legacy appearances are not plugin manifests. `validate` and
-`list --json` retain that declarative meaning. A runtime preview confers no
-acceptance, installation, activation, plugin eligibility or redistribution
-rights. Asset provenance remains a separate review.
+The runtime choices and the declarative registry both ship `trust-model`.
+Its manifest has status `scaffold` and selector visibility `false`.
+`validate` and `list --json` describe the manifest. A runtime preview is
+for review of source values only. Asset provenance remains a separate review.
 
 Successful stdout contains exactly one JSON document followed by a newline:
 
@@ -452,8 +465,9 @@ Successful stdout contains exactly one JSON document followed by a newline:
 | `scope` | `source-runtime-presets` |
 | `presets` | Rows sorted lexically by `id` |
 | Row `id`, `label` | Runtime option id and its source label |
-| Row `source_kind` | `legacy` or `declarative` |
-| Row `manifest_status`, `manifest_visible` | Both `null` for legacy rows; validated manifest status and selector boolean for declarative rows |
+| Row `source_kind` | `declarative` |
+| Row `manifest_status`, `manifest_visible` | Validated manifest status and selector boolean |
+| Row `trust_colours` | `kept` or `replaced` from the manifest |
 | Row `appearance` | Exactly `base`, `mantle`, `surface`, `overlay`, `text`, `subtext`, `accent`, `accent2`, `ok`, `warn`, `bad` |
 
 Each appearance value is a six-digit `#RRGGBB` string. Source letter case is
@@ -469,8 +483,7 @@ another appearance.
 
 | Source | Used for |
 | --- | --- |
-| `tools/palette/palette.yml` | Legacy `variants.<id>.label` and the canonical six `domains` values |
-| `roles/host_desktop_sway/files/palette/<id>/hyperlab-palette-quickshell.json` | Green, Violet, Blue and Red appearance values |
+| `tools/palette/palette.yml` | The canonical six `domains` values |
 | `themes/trust-model/theme.yml` | Trust Model label, status and selector visibility, through the existing manifest validator |
 | `themes/trust-model/rendered/hyperlab-palette-quickshell.json` | Trust Model appearance values |
 
@@ -501,10 +514,10 @@ also produce the ordinary refusal diagnostic without a traceback.
 `python tests/theme_registry_contract.py` exercises the real CLI with
 temporary independent inputs, per-preset expectations, an unlisted manifest,
 malformed inputs and byte/entry snapshots proving no writes in those runs.
-The contract also compares the legacy runtime ids with the installer's
-loop, parsed from task YAML and its Jinja expression, and audits that the
-CLI opens the resolved repository root exactly once. Adding a legacy runtime
-variant without extending the installer fails this source contract.
+The contract checks that the installer deploys the rendered Trust Model
+palette once and omits the retired variants. A second fixture theme exercises
+the `replaced` declaration without installing it. A separate check verifies
+that the CLI opens the resolved repository root exactly once.
 
 The palette-export prerequisite requires successful verification and review;
 it does not close the roadmap's visual theme and wallpaper browser checkbox.

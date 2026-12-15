@@ -633,7 +633,7 @@
           - "'[colors]' not in render_foot"
           - "'[cursor]' not in render_foot"
           - "'[colors-dark]' in render_foot_palette"
-          - "'alpha=0.72' in render_foot_palette"
+          - "render_foot_palette is search('(?m)^alpha=0\\.84$')"
           - "render_foot_palette is search('(?m)^cursor=\\S+\\s+\\S+$')"
           - "'<svg' in render_hyperlab_logo"
           - "'<svg' in render_hyperlab_wallpaper"
@@ -644,19 +644,16 @@
           - "render_rofi_missing == []"
           - "render_desktop_wall_dest == ['/usr/share/backgrounds/privatestack/default.png']"
           - "render_lockscreen_wall_dest == ['/usr/share/backgrounds/privatestack/lockscreen.png']"
-          - "'/usr/share/backgrounds/privatestack/public/green/01.png' in render_sway"
+          - "'/usr/share/backgrounds/hyperlab/product.png' in render_sway"
           - "'image=' not in render_swaylock"
-          - "'Deploy every public nature-only wallpaper pool' in (render_cockpit.results[1].content | b64decode)"
-          - "'Deploy the HyperLab Ly terminal-palette hook' in (render_cockpit.results[1].content | b64decode)"
+          - "'Remove the palettes and wallpaper pools of the removed themes' in (render_cockpit.results[1].content | b64decode)"
+          - "'Deploy every public nature-only wallpaper pool' not in (render_cockpit.results[1].content | b64decode)"
+          - "'Deploy the Custosphera Ly terminal-palette hook' in (render_cockpit.results[1].content | b64decode)"
           - "'animation, value: \"matrix\"' in (render_cockpit.results[1].content | b64decode)"
           - "'start_cmd, value: \"/etc/ly/hyperlab-startup.sh\"' in (render_cockpit.results[1].content | b64decode)"
-          - "'src: \"wallpapers/' in (render_cockpit.results[1].content | b64decode)"
-          - "'dest: \"/usr/share/backgrounds/privatestack/public/' in (render_cockpit.results[1].content | b64decode)"
-          - "render_public_green_wallpapers | length == 20"
-          - "render_public_violet_wallpapers | length == 20"
-          - "render_public_blue_wallpapers | length == 20"
-          - "render_public_red_wallpapers | length == 20"
-          - "'public_wallpaper_count=20' in render_theme_helper"
+          - "'dest: \"/usr/share/backgrounds/privatestack/public/' not in (render_cockpit.results[1].content | b64decode)"
+          - "render_public_wallpapers | length == 0"
+          - "'readonly themes=(trust-model)' in render_theme_helper"
           - "'personal_wallpaper_count' in render_theme_helper"
           - "'active_wallpaper_count' in render_theme_helper"
           - "'/usr/share/backgrounds/hyperlab/lock.png' in render_theme_helper"
@@ -717,14 +714,8 @@
              | selectattr('src', 'defined')
              | selectattr('src', 'equalto', 'wallpaper-lockscreen.png')
              | map(attribute='dest') | list }}
-        render_public_green_wallpapers: >-
-          {{ query('fileglob', repo_root ~ '/roles/host_desktop_sway/files/wallpapers/green/*.png') }}
-        render_public_violet_wallpapers: >-
-          {{ query('fileglob', repo_root ~ '/roles/host_desktop_sway/files/wallpapers/violet/*.png') }}
-        render_public_blue_wallpapers: >-
-          {{ query('fileglob', repo_root ~ '/roles/host_desktop_sway/files/wallpapers/blue/*.png') }}
-        render_public_red_wallpapers: >-
-          {{ query('fileglob', repo_root ~ '/roles/host_desktop_sway/files/wallpapers/red/*.png') }}
+        render_public_wallpapers: >-
+          {{ query('fileglob', repo_root ~ '/roles/host_desktop_sway/files/wallpapers/*/*.png') }}
         render_sway: "{{ render_cockpit.results[6].content | b64decode }}"
         render_waybar: >-
           {{ render_cockpit.results[7].content | b64decode
@@ -740,7 +731,7 @@
         render_foot: "{{ render_cockpit.results[15].content | b64decode }}"
         render_foot_palette: >-
           {{ lookup('file', repo_root ~
-             '/roles/host_desktop_sway/files/palette/green/hyperlab-palette-foot.ini') }}
+             '/themes/trust-model/rendered/hyperlab-palette-foot.ini') }}
         render_hyperlab_logo: "{{ render_cockpit.results[16].content | b64decode }}"
         render_hyperlab_wallpaper: "{{ render_cockpit.results[17].content | b64decode }}"
         render_hyperlab_gtk: "{{ render_cockpit.results[18].content | b64decode }}"
@@ -955,7 +946,7 @@
     - name: Supply a generated palette module to the offline Lua graph
       ansible.builtin.copy:
         src: >-
-          {{ repo_root }}/roles/host_desktop_sway/files/palette/green/hyperlab-palette-hyprland.lua
+          {{ repo_root }}/themes/trust-model/rendered/hyperlab-palette-hyprland.lua
         dest: "{{ render_host_hypr_ws.path }}/hyperlab_palette.lua"
         mode: "0600"
 

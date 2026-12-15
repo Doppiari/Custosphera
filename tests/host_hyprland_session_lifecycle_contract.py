@@ -164,7 +164,7 @@ def main() -> int:
         if name
         and (
             "lifecycle" in name.lower()
-            or name.startswith("Install selectable HyperLab")
+            or name.startswith("Install selectable Custosphera")
             or name.startswith("Install the HyperLab Hyprland")
             or name.startswith("Install HyperLab Hyprland")
             or name.startswith("Create HyperLab Hyprland")

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Runtime theme + wallpaper controller. Root-owned public pools are safe to
-# publish. User-owned personal pools are never read by Ansible and never enter Git.
+# Runtime theme and wallpaper controller. Only the desktop session reads
+# the user's personal wallpaper files.
 
 readonly palette_root=${HYPERLAB_PALETTE_ROOT:-/usr/share/hyperlab/palettes}
-readonly public_wallpaper_root=${HYPERLAB_PUBLIC_WALLPAPER_ROOT:-/usr/share/backgrounds/privatestack/public}
 readonly trust_wallpaper_root=${HYPERLAB_TRUST_WALLPAPER_ROOT:-/usr/share/hyperlab/themes/trust-model/wallpapers}
 # The static host Guardian wallpaper: one theme-independent
 # image, selectable as its own mode. It carries no trust or policy meaning.
@@ -23,6 +22,7 @@ readonly config_dir=${config_home}/hyperlab
 readonly state_dir=${state_home}/hyperlab
 readonly theme_file=${config_dir}/theme
 readonly wallpaper_mode_file=${config_dir}/wallpaper-mode
+readonly personal_pool_file=${config_dir}/personal-wallpaper-pool
 # What keyboard RGB follows. Absent means off: operator colours are untouched.
 readonly rgb_mode_file=${config_dir}/rgb-mode
 readonly desktop_index_file=${state_dir}/wallpaper-index
@@ -30,9 +30,11 @@ readonly desktop_path_file=${state_dir}/desktop-wallpaper
 readonly compositor_session=${HYPRLAND_INSTANCE_SIGNATURE:-${SWAYSOCK:-${WAYLAND_DISPLAY:-wayland}}}
 readonly daemon_key=${compositor_session//\//_}
 readonly daemon_lock=${XDG_RUNTIME_DIR:-${state_dir}}/hyperlab-wallpaper-${daemon_key:-wayland}.lock
-readonly public_wallpaper_count=20
 readonly rotation_seconds=${HYPERLAB_WALLPAPER_INTERVAL:-60}
-readonly themes=(green violet blue red trust-model)
+# Trust Model is the only installed theme (2026-12-09). A theme file that
+# still names a removed one reads as Trust Model and is rewritten at the
+# next session start.
+readonly themes=(trust-model)
 readonly compositor_adapter=${HYPERLAB_COMPOSITOR_ADAPTER:-/usr/local/bin/privatestack-compositor-adapter}
 
 mkdir -p "${config_dir}" "${state_dir}" "${personal_wallpaper_root}"
@@ -74,35 +76,48 @@ notify() {
     notify-send --app-name "${product_name}" "${product_name}" "$1" || return 1
 }
 
-valid_theme() { case ${1:-} in green|violet|blue|red|trust-model) return 0 ;; *) return 1 ;; esac; }
+valid_theme() { case ${1:-} in trust-model) return 0 ;; *) return 1 ;; esac; }
+removed_theme() { case ${1:-} in green|violet|blue|red) return 0 ;; *) return 1 ;; esac; }
 valid_mode() { case ${1:-} in public|personal|product) return 0 ;; *) return 1 ;; esac; }
 valid_rgb_mode() { case ${1:-} in off|system-trust|focus-trust) return 0 ;; *) return 1 ;; esac; }
 
-current_theme() {
-    local value=green
+saved_theme() {
+    local value=
     if [[ -r ${theme_file} ]]; then
         IFS= read -r value <"${theme_file}" || true
     fi
-    valid_theme "${value}" || value=green
     printf '%s\n' "${value}"
 }
 
+current_theme() {
+    local value
+    value=$(saved_theme)
+    valid_theme "${value}" || value=trust-model
+    printf '%s\n' "${value}"
+}
+
+# A new install shows the Guardian: absent or unreadable state is the product
+# wallpaper, never a pool the user did not choose.
 current_mode() {
-    local value=public
+    local value=product
     if [[ -r ${wallpaper_mode_file} ]]; then
         IFS= read -r value <"${wallpaper_mode_file}" || true
     fi
-    valid_mode "${value}" || value=public
+    valid_mode "${value}" || value=product
     printf '%s\n' "${value}"
 }
 
 write_atomic() {
     local destination=$1 value=$2 temporary
-    mkdir -p "$(dirname "${destination}")"
-    temporary="${destination}.tmp.$$"
-    printf '%s\n' "${value}" >"${temporary}"
-    chmod 0644 "${temporary}"
-    mv -f "${temporary}" "${destination}"
+    mkdir -p "$(dirname "${destination}")" || return
+    temporary=$(mktemp "${destination}.tmp.XXXXXX") || return
+    if printf '%s\n' "${value}" >"${temporary}" &&
+        chmod 0644 "${temporary}" &&
+        mv -fT -- "${temporary}" "${destination}"; then
+        return 0
+    fi
+    rm -f -- "${temporary}"
+    return 1
 }
 
 copy_atomic() {
@@ -115,80 +130,59 @@ copy_atomic() {
     mv -f "${temporary}" "${destination}"
 }
 
+personal_pool() {
+    local pool=
+    if [[ -r ${personal_pool_file} ]]; then
+        IFS= read -r pool <"${personal_pool_file}" || true
+    fi
+    if ! removed_theme "${pool}"; then
+        pool=$(saved_theme)
+    fi
+    removed_theme "${pool}" || pool=trust-model
+    printf '%s/%s\n' "${personal_wallpaper_root}" "${pool}"
+}
+
 personal_wallpaper_count() {
-    local theme=$1 count=0 image
+    local pool count=0 image
+    pool=$(personal_pool)
     while (( count < 99 )); do
-        printf -v image '%s/%s/%02d.png' \
-            "${personal_wallpaper_root}" "${theme}" "$(( count + 1 ))"
-        [[ -r ${image} ]] || break
+        printf -v image '%s/%02d.png' "${pool}" "$(( count + 1 ))"
+        [[ -f ${image} && -r ${image} ]] || break
         (( count += 1 ))
     done
     printf '%s\n' "${count}"
 }
 
-# An explicit product wallpaper selection wins over every theme's own pool,
-# including the trust-model rotation, so the neutral HyperLab Platform
-# combination -- trust-model chrome with the Isolation Ring -- is a real,
-# selectable state rather than one the trust pool silently overrides.
-product_selected() {
-    [[ $(current_mode) == product ]] && [[ -r ${product_wallpaper} ]]
-}
-
 active_wallpaper_count() {
-    local theme=$1 count
-    if product_selected; then
-        printf '1\n'
-        return 0
-    fi
-    if [[ ${theme} == trust-model ]]; then
-        printf '%s\n' "${trust_wallpaper_count}"
-        return 0
-    fi
-    if [[ $(current_mode) == personal ]]; then
-        count=$(personal_wallpaper_count "${theme}")
-        if (( count > 0 )); then
-            printf '%s\n' "${count}"
-            return 0
-        fi
-    fi
-    printf '%s\n' "${public_wallpaper_count}"
+    local count=0
+    case $1 in
+        product) [[ ! -r ${product_wallpaper} ]] || count=1 ;;
+        personal) count=$(personal_wallpaper_count) ;;
+    esac
+    printf '%s\n' "$(( count > 0 ? count : trust_wallpaper_count ))"
 }
 
 read_index() {
-    local theme=${1:-$(current_theme)} value=0 count
+    local count=$1 value=0
     if [[ -r ${desktop_index_file} ]]; then
         IFS= read -r value <"${desktop_index_file}" || true
     fi
-    [[ ${value} =~ ^[0-9]+$ ]] || value=0
-    count=$(active_wallpaper_count "${theme}")
-    printf '%s\n' "$(( value % count ))"
+    [[ ${value} =~ ^[0-9]{1,9}$ ]] || value=0
+    printf '%s\n' "$(( 10#${value} % count ))"
 }
 
-public_wallpaper_path() { printf '%s/%s/%02d.png\n' "${public_wallpaper_root}" "$1" "$(( $2 + 1 ))"; }
-personal_wallpaper_path() { printf '%s/%s/%02d.png\n' "${personal_wallpaper_root}" "$1" "$(( $2 + 1 ))"; }
-
 wallpaper_path() {
-    local theme=$1 index=$2 mode image
-    if product_selected; then
+    local mode=$1 index=$2 image
+    if [[ ${mode} == product && -r ${product_wallpaper} ]]; then
         printf '%s\n' "${product_wallpaper}"
         return 0
     fi
-    if [[ ${theme} == trust-model ]]; then
-        printf -v image '%s/host/%02d.png' "${trust_wallpaper_root}" "$(( index + 1 ))"
-        [[ -r ${image} ]] || {
-            printf 'HyperLab: missing trust-model wallpaper: %s\n' "${image}" >&2
-            return 1
-        }
-        printf '%s\n' "${image}"
-        return 0
-    fi
-    mode=$(current_mode)
     if [[ ${mode} == personal ]]; then
-        image=$(personal_wallpaper_path "${theme}" "${index}")
-        if [[ -r ${image} ]]; then printf '%s\n' "${image}"; return 0; fi
+        printf -v image '%s/%02d.png' "$(personal_pool)" "$(( index + 1 ))"
+        if [[ -f ${image} && -r ${image} ]]; then printf '%s\n' "${image}"; return 0; fi
     fi
-    image=$(public_wallpaper_path "${theme}" "${index}")
-    [[ -r ${image} ]] || { printf 'HyperLab: missing public wallpaper: %s\n' "${image}" >&2; return 1; }
+    printf -v image '%s/host/%02d.png' "${trust_wallpaper_root}" "$(( index + 1 ))"
+    [[ -r ${image} ]] || { printf 'Missing Trust Model wallpaper: %s\n' "${image}" >&2; return 1; }
     printf '%s\n' "${image}"
 }
 
@@ -206,11 +200,11 @@ install_active_palette() {
 }
 
 set_desktop_wallpaper() {
-    local theme=$1 index=$2 image
-    image=$(wallpaper_path "${theme}" "${index}")
-    write_atomic "${desktop_index_file}" "${index}"
+    local mode=$1 index=$2 image
+    image=$(wallpaper_path "${mode}" "${index}") || return
+    "${compositor_adapter}" wallpaper-set "${image}" >/dev/null || return
+    write_atomic "${desktop_index_file}" "${index}" || return
     write_atomic "${desktop_path_file}" "${image}"
-    "${compositor_adapter}" wallpaper-set "${image}" >/dev/null
 }
 
 reload_palette_consumers() {
@@ -231,11 +225,34 @@ signal_quickshell_appearance() {
     /usr/bin/qs -c hyperlab ipc call appearance refresh >/dev/null 2>&1 || true
 }
 
+migrate_theme() {
+    local stored
+    stored=$(saved_theme)
+    if removed_theme "${stored}"; then
+        write_atomic "${personal_pool_file}" "${stored}"
+        write_atomic "${theme_file}" trust-model
+    fi
+}
+
+wallpaper_start() {
+    local mode index count attempt
+    migrate_theme
+    mode=$(current_mode)
+    count=$(active_wallpaper_count "${mode}")
+    index=$(read_index "${count}")
+    for attempt in {1..10}; do
+        if set_desktop_wallpaper "${mode}" "${index}"; then
+            return 0
+        fi
+        [[ ${attempt} == 10 ]] || sleep 0.2
+    done
+    printf 'Could not set the session wallpaper.\n' >&2
+    return 1
+}
+
 session_start() {
-    local theme index
-    theme=$(current_theme); index=$(read_index "${theme}")
-    install_active_palette "${theme}"
-    set_desktop_wallpaper "${theme}" "${index}"
+    install_active_palette "$(current_theme)"
+    wallpaper_start
     reload_palette_consumers
     signal_quickshell_appearance
     signal_wallpaper_mode
@@ -243,12 +260,14 @@ session_start() {
 }
 
 set_theme() {
-    local theme=$1
-    valid_theme "${theme}" || { printf 'usage: %s set green|violet|blue|red|trust-model\n' "$0" >&2; return 2; }
+    local theme=$1 mode count
+    valid_theme "${theme}" || { printf 'usage: %s set %s\n' "$0" "${themes[*]}" >&2; return 2; }
+    migrate_theme
     write_atomic "${theme_file}" "${theme}"
-    write_atomic "${desktop_index_file}" 0
+    mode=$(current_mode)
+    count=$(active_wallpaper_count "${mode}")
     install_active_palette "${theme}"
-    set_desktop_wallpaper "${theme}" 0
+    set_desktop_wallpaper "${mode}" "$(read_index "${count}")"
     reload_palette_consumers
     signal_quickshell_appearance
     signal_wallpaper_mode
@@ -265,7 +284,13 @@ set_theme() {
 }
 
 cycle_theme() {
-    local current next=green i
+    local current next=trust-model i
+    # One installed theme: nothing to cycle, and nothing to reload.
+    if (( ${#themes[@]} == 1 )); then
+        notify "Theme: ${themes[0]^^} is the only installed theme" ||
+            printf 'notification withheld: product name unavailable or delivery failed\n' >&2
+        return 0
+    fi
     current=$(current_theme)
     for i in "${!themes[@]}"; do
         if [[ ${themes[$i]} == "${current}" ]]; then next=${themes[$(( (i + 1) % ${#themes[@]} ))]}; break; fi
@@ -274,16 +299,16 @@ cycle_theme() {
 }
 
 set_mode() {
-    local mode=$1 theme index
+    local mode=$1 count
     valid_mode "${mode}" || { printf 'usage: %s mode-set public|personal|product\n' "$0" >&2; return 2; }
+    count=$(active_wallpaper_count "${mode}")
+    set_desktop_wallpaper "${mode}" "$(read_index "${count}")" || return
     write_atomic "${wallpaper_mode_file}" "${mode}"
-    theme=$(current_theme); index=$(read_index "${theme}")
-    set_desktop_wallpaper "${theme}" "${index}"
     signal_quickshell_appearance
     signal_wallpaper_mode
     signal_controls
-    if [[ ${mode} == personal ]] && [[ ! -r $(personal_wallpaper_path "${theme}" "${index}") ]]; then
-        notify "PERSONAL mode is active but its local asset is missing; using the ${theme^^} public fallback." ||
+    if [[ ${mode} == personal ]] && (( $(personal_wallpaper_count) == 0 )); then
+        notify "Personal wallpaper unavailable. Showing the Trust Model pool." ||
             printf 'notification withheld: product name unavailable or delivery failed\n' >&2
     else
         notify "Wallpaper: ${mode^^}" ||
@@ -292,42 +317,35 @@ set_mode() {
 }
 
 toggle_mode() {
-    # Trust-model has two wallpaper sources: the neutral product ring and the
-    # reviewed trust pool (recorded as "public"). Toggling moves between them.
-    if [[ $(current_theme) == trust-model ]]; then
-        case $(current_mode) in
-            product) set_mode public ;;
-            *) set_mode product ;;
-        esac
-        return 0
-    fi
     case $(current_mode) in
-        public) set_mode personal ;;
+        public)
+            if (( $(personal_wallpaper_count) > 0 )); then
+                set_mode personal
+            else
+                set_mode product
+            fi
+            ;;
         personal) set_mode product ;;
         *) set_mode public ;;
     esac
 }
 
 mode_json() {
-    local mode theme sample available=true
-    mode=$(current_mode); theme=$(current_theme)
-    if [[ ${mode} == product ]]; then
-        printf '{"text":" HL","tooltip":"HyperLab product wallpaper · click: next source","class":"product"}\n'
-        return 0
-    fi
-    if [[ ${theme} == trust-model ]]; then
-        printf '{"text":"AUTO","tooltip":"Trust-model wallpaper pool · next reviewed HOST candidate on rotation · click: HyperLab product wallpaper","class":"trust-model"}\n'
-        return 0
-    fi
-    sample=$(personal_wallpaper_path "${theme}" "$(read_index "${theme}")")
-    [[ ${mode} == personal && ! -r ${sample} ]] && available=false
-    if [[ ${mode} == public ]]; then
-        printf '{"text":" PUB","tooltip":"Public / chill wallpaper · click: personal","class":"public"}\n'
-    elif [[ ${available} == true ]]; then
-        printf '{"text":" PVT","tooltip":"Local personal wallpaper · click: public","class":"personal"}\n'
-    else
-        printf '{"text":" PVT?","tooltip":"PERSONAL is selected but the local pool is missing; using the public fallback","class":"fallback"}\n'
-    fi
+    case $(current_mode) in
+        product)
+            printf '{"text":"Guardian","tooltip":"Custosphera wallpaper · click: next source","class":"product"}\n'
+            ;;
+        public)
+            printf '{"text":"AUTO","tooltip":"Trust Model pool · next reviewed HOST candidate on rotation · click: next source","class":"trust-model"}\n'
+            ;;
+        personal)
+            if (( $(personal_wallpaper_count) > 0 )); then
+                printf '{"text":"PVT","tooltip":"Local personal wallpaper · click: next source","class":"personal"}\n'
+            else
+                printf '{"text":"PVT?","tooltip":"Personal wallpaper unavailable · showing the Trust Model pool","class":"fallback"}\n'
+            fi
+            ;;
+    esac
 }
 
 current_rgb_mode() {
@@ -364,13 +382,13 @@ toggle_rgb_mode() {
 }
 
 next_wallpaper() {
-    local quiet=${1:-} theme index count
-    theme=$(current_theme)
-    count=$(active_wallpaper_count "${theme}")
-    index=$(( ($(read_index "${theme}") + 1) % count ))
-    set_desktop_wallpaper "${theme}" "${index}"
+    local quiet=${1:-} mode index count
+    mode=$(current_mode)
+    count=$(active_wallpaper_count "${mode}")
+    index=$(( ($(read_index "${count}") + 1) % count ))
+    set_desktop_wallpaper "${mode}" "${index}"
     [[ ${quiet} == --quiet ]] ||
-        notify "Wallpaper ${theme^^}/$(current_mode) $(( index + 1 ))/${count}" ||
+        notify "Wallpaper ${mode^^} $(( index + 1 ))/${count}" ||
             printf 'notification withheld: product name unavailable or delivery failed\n' >&2
 }
 
@@ -385,7 +403,7 @@ run_daemon() {
     exec 9>"${daemon_lock}"; flock -n 9 || exit 0
     while true; do
         delay=${rotation_seconds}
-        if [[ $(current_theme) == trust-model ]]; then
+        if [[ $(current_mode) != personal ]]; then
             delay=${trust_rotation_seconds}
         fi
         sleep "${delay}"
@@ -396,6 +414,7 @@ run_daemon() {
 case ${1:-status} in
     status|current) current_theme ;;
     session-start|apply) session_start ;;
+    wallpaper-start) wallpaper_start ;;
     set) set_theme "${2:-}" ;;
     toggle|cycle) cycle_theme ;;
     next) next_wallpaper ;;
@@ -408,5 +427,5 @@ case ${1:-status} in
     rgb-mode-set) set_rgb_mode "${2:-}" ;;
     rgb-mode-toggle) toggle_rgb_mode ;;
     daemon) run_daemon ;;
-    *) printf 'usage: %s {status|session-start|set THEME|cycle|next|lock-image|mode|mode-set MODE|mode-toggle|mode-json|rgb-mode|rgb-mode-set MODE|rgb-mode-toggle|daemon}\n' "$0" >&2; exit 2 ;;
+    *) printf 'usage: %s {status|session-start|wallpaper-start|set THEME|cycle|next|lock-image|mode|mode-set MODE|mode-toggle|mode-json|rgb-mode|rgb-mode-set MODE|rgb-mode-toggle|daemon}\n' "$0" >&2; exit 2 ;;
 esac

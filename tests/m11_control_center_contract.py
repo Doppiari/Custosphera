@@ -237,7 +237,7 @@ def main():
     require("superfile/theme/hyperlab.toml" not in palette_tasks and
             "hyperlab-palette-superfile.toml" not in palette_tasks,
             "retired Superfile palette still has active ownership")
-    require("Install every runtime palette fragment" in palette_tasks and
+    require("Install the rendered trust-model runtime palette" in palette_tasks and
             "Install the selected palette into user-owned active files" in palette_tasks and
             "hyperlab-palette-gtk.css" in palette_tasks and
             "hyperlab-palette-swaylock.conf" in palette_tasks,
@@ -259,8 +259,8 @@ def main():
         require(marker in gtk_theme, "global GTK visual token missing: %s" % marker)
 
     sway = text("roles/host_desktop_sway/files/sway.config")
-    require("output * bg /usr/share/backgrounds/privatestack/public/green/01.png fill" in sway,
-            "Green wallpaper pool fallback path missing")
+    require("output * bg /usr/share/backgrounds/hyperlab/product.png fill" in sway,
+            "the Sway fallback background is not the Guardian product wallpaper")
     require("rofi -show drun -theme ~/.config/rofi/rofi-launcher.rasi" in sway,
             "Mod+d does not select the HyperLab Rofi theme explicitly")
     require("set $filemanager nemo" in sway and
@@ -311,14 +311,13 @@ def main():
             '["/usr/local/bin/privatestack-theme", "cycle"]' in swaybar_status,
             "native Swaybar status lacks the clickable theme control")
     theme_helper = text("roles/host_desktop_sway/files/privatestack-theme.sh")
-    require("public_wallpaper_count=20" in theme_helper and
-            "personal_wallpaper_count" in theme_helper and
+    require("personal_wallpaper_count" in theme_helper and
             "active_wallpaper_count" in theme_helper and
-            "readonly themes=(green violet blue red trust-model)" in theme_helper and
+            "readonly themes=(trust-model)" in theme_helper and
             "wallpaper_mode_file" in theme_helper and
             "/usr/share/backgrounds/hyperlab/lock.png" in theme_helper and
             "HYPERLAB_WALLPAPER_INTERVAL" in theme_helper,
-            "theme helper lacks four themes, source mode, rotation or lock separation")
+            "theme helper lacks Trust Model, source mode, rotation or lock separation")
     lock_helper = text("roles/host_desktop_common/files/privatestack-lock.sh")
     swaylock_helper = text("roles/host_desktop_sway/files/privatestack-swaylock.sh")
     require("privatestack-theme lock-image" in lock_helper and
@@ -418,13 +417,13 @@ def main():
             "Foot is disconnected from the runtime-selected palette")
     require("[colors]" not in foot and "[cursor]" not in foot,
             "Foot main config reintroduced obsolete colour sections")
-    for variant in ("green", "violet", "blue", "red"):
+    for variant in ("trust-model",):
         palette_foot = text(
-            f"roles/host_desktop_sway/files/palette/{variant}/hyperlab-palette-foot.ini"
+            f"themes/{variant}/rendered/hyperlab-palette-foot.ini"
         )
         require("[colors-dark]" in palette_foot,
                 f"{variant} Foot palette is not using 1.26 colors-dark syntax")
-        require("alpha=0.72" in palette_foot,
+        require(re.search(r"(?m)^alpha=0\.\d+$", palette_foot) is not None,
                 f"{variant} transparent HyperLab terminal alpha missing")
         require(re.search(r"(?m)^cursor=\S+\s+\S+$", palette_foot) is not None,
                 f"{variant} Foot cursor is not a parse-clean colour pair")
@@ -456,7 +455,7 @@ def main():
             "Ly virtual-terminal palette hook is incomplete")
     require("host_desktop_sway_ly_gate_theme" in ly_startup and
             "desktop_palette" not in ly_startup,
-            "Ly virtual-terminal palette is not dedicated to HyperLab Gate")
+            "Ly virtual-terminal palette is not dedicated to the Custosphera login screen")
 
     require("set $filemanager nemo" in sway,
             "Nemo is not the canonical host file manager")
@@ -483,11 +482,11 @@ def main():
     swaylock = text("roles/host_desktop_sway/files/swaylock.conf")
     require("image=" not in swaylock,
             "static lockscreen image bypasses the distinct-image wrapper")
-    for variant in ("green", "violet", "blue", "red"):
-        for number in range(1, 21):
-            wallpaper = ROOT / f"roles/host_desktop_sway/files/wallpapers/{variant}/{number:02d}.png"
+    for identity in ("host", "clean", "dev", "services", "dirty", "lab"):
+        for number in range(1, 3):
+            wallpaper = ROOT / f"themes/assets/trust-pool-v3/images/{identity}/{number:02d}.png"
             require(wallpaper.is_file() and wallpaper.stat().st_size > 25000,
-                    f"wallpaper pool asset missing or suspiciously small: {variant}/{number:02d}")
+                    f"trust pool asset missing or suspiciously small: {identity}/{number:02d}")
 
     render = text("tests/render.yml")
     for marker in (
@@ -498,7 +497,7 @@ def main():
         "'pipewire-audio' in render_desk_pkgs",
         "'vulkan-intel' in render_desk_pkgs",
         "'intel-media-driver' in render_desk_pkgs",
-        "alpha=0.72", "hyperlab-wallpaper.svg",
+        r"render_foot_palette is search('(?m)^alpha=0\\.84$')", "hyperlab-wallpaper.svg",
         "gtk-3.0/gtk.css", "gtk-4.0/gtk.css",
         "background-color: alpha(@hl_base, 0.48);",
     ):

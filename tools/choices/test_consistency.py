@@ -94,20 +94,15 @@ def main() -> int:
         enumeration = "vm_only" if "qrexec" not in source else "guest_agent"
         check("drawer_app_enumeration", doc["drawer_app_enumeration"]["value"], enumeration)
 
-    palette = REPO / "tools/palette/palette.yml"
-    if palette.is_file():
-        import yaml
-        variants = set(yaml.safe_load(palette.read_text())["variants"])
-        # Legacy palette.yml variants are migration inputs. Registry themes
-        # under themes/<name>/theme.yml are equally selectable.
-        variants |= {
-            theme.parent.name
-            for theme in (REPO / "themes").glob("*/theme.yml")
-        }
-        check("desktop_palette exists",
-              doc["desktop_palette"]["value"] in variants, True)
-        check("all desktop_palette alternatives exist",
-              set(map(str, doc["desktop_palette"]["options"])) <= variants, True)
+    themes = {
+        manifest.parent.name
+        for manifest in (REPO / "themes").glob("*/theme.yml")
+        if (manifest.parent / "rendered/hyperlab-palette-quickshell.json").is_file()
+    }
+    check("desktop_palette exists",
+          doc["desktop_palette"]["value"] in themes, True)
+    check("all desktop_palette alternatives exist",
+          set(map(str, doc["desktop_palette"]["options"])) <= themes, True)
 
     print(f"\n{'=' * 74}\npassed {len(PASSED)}, failed {len(FAILED)}")
     if FAILED:

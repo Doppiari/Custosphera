@@ -48,12 +48,14 @@ host_desktop_hyprland_theme_state_file: >-
 
 host_desktop_hyprland_palette_root: /usr/share/hyperlab/palettes
 host_desktop_hyprland_palette_variants:
+  - trust-model
+host_desktop_hyprland_palette_fallback: trust-model
+# Removed on 2026-12-09: a persisted choice of one reads as the fallback.
+host_desktop_hyprland_removed_palettes:
   - green
   - violet
   - blue
   - red
-  - trust-model
-host_desktop_hyprland_palette_fallback: green
 
 # hyperlabctl remains the source of operational truth. Future host integration
 # must point at the same reviewed checkout contract used by the Sway cockpit.

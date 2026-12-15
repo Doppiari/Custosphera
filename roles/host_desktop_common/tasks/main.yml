@@ -387,7 +387,7 @@
 # no session data or trust state.
 - name: Install the host Guardian desktop wallpaper
   ansible.builtin.copy:
-    src: wallpapers/guardian-host-3840x2160.png
+    src: wallpapers/guardian-host-3200x1800.png
     dest: /usr/share/backgrounds/hyperlab/product.png
     owner: root
     group: root

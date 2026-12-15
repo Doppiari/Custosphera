@@ -35,8 +35,9 @@ def sha256(path: Path) -> str:
 
 
 def create_bundle(root: Path) -> Path:
+    # Any distinct reviewed PNGs serve as fixture images.
     sources = sorted(
-        (ROOT / "roles/host_desktop_sway/files/wallpapers").glob("*/*.png")
+        (ROOT / "themes/assets").glob("**/*.png")
     )
     assert len(sources) >= len(THEMES) * len(SURFACES)
     manifest: dict[str, object] = {"schema_version": 1, "themes": {}}

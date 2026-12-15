@@ -4,6 +4,13 @@ Status: proposed. The operator chooses before any of it is built; today only
 registered services have backups, offline, local and unencrypted
 (`docs/service-vm-contract.md`).
 
+The [owner's research requirements](../roadmap.md#integration-research-and-qualification)
+keep restic as a candidate. Evaluate a reviewed restore path that works
+without mounting a USB device directly on the Host. Include readback on a
+clean target, explicit source and destination and a refusal for an
+unauthorized reader. This needs a storage and device-boundary design
+consistent with [sys-usb](0043-usb-controller-machine.md).
+
 ## Context
 
 Roadmap milestone 7 asks for snapshots of permanent Machines from the shell

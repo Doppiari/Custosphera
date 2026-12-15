@@ -276,7 +276,7 @@ LAUNCH_ACTIONS = {
 INACTIVE_ASSERT = "Keep host Hyprland configuration side-by-side and inactive"
 BOUNDARY_ASSERT = "Validate the optional Host Hyprland session lifecycle boundary"
 LY_KEYS = {
-    "custom_sessions": "/etc/ly/hyperlab-sessions",
+    "custom_sessions": "/etc/ly/hyperlab-sessions/hyprland:/etc/ly/hyperlab-sessions/sway",
     "waylandsessions": "null",
     "xsessions": "null",
     "xinitrc": "null",
@@ -315,9 +315,9 @@ def evaluate_playbook(root: Path, entry: str) -> Evaluation:
     The installed Ansible engine loads the playbook with its imports, role
     defaults, inventory and group_vars, then templates the ``when``, loop
     and arguments of every file-writing task with the variables Ansible
-    gives that task. Two runtime results are fixed explicitly: a real apply
-    (``ansible_check_mode`` false) and no persisted theme, so the palette
-    is the reviewed fallback. Nothing is executed.
+    gives that task. Model a real apply with the fallback palette and a
+    fresh Hyprland-first Ly catalog. The managed-session contract separately
+    exercises both upgrade orders. Nothing is executed.
     """
     global _ENGINE_READY
     from ansible.inventory.manager import InventoryManager
@@ -360,6 +360,7 @@ def evaluate_playbook(root: Path, entry: str) -> Evaluation:
             variables["ansible_check_mode"] = False
             if role == "host_desktop_hyprland":
                 result.lifecycle.append(variables[LIFECYCLE])
+                variables["host_desktop_hyprland_ly_session_order"] = list(SESSIONS)
                 variables["host_desktop_hyprland_active_theme"] = variables[
                     "host_desktop_hyprland_palette_fallback"
                 ]
@@ -409,7 +410,11 @@ def managed_lifecycle_gaps(evaluation: Evaluation) -> list[str]:
     if not has("file", "/etc/ly/hyperlab-sessions", state="directory"):
         gaps.append("managed Ly session catalog directory is not staged")
     for session in SESSIONS:
-        if not has("copy", f"/etc/ly/hyperlab-sessions/{session}", src=session):
+        backend = session.removeprefix("hyperlab-").removesuffix(".desktop")
+        directory = f"/etc/ly/hyperlab-sessions/{backend}"
+        if not has("file", directory, state="directory"):
+            gaps.append(f"private directory missing for {session}")
+        if not has("copy", f"{directory}/{session}", src=session):
             gaps.append(f"managed catalog does not receive {session}")
     ly_lines = {
         item.line.split(" = ", 1)[0]: item.line.split(" = ", 1)[1]

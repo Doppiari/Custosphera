@@ -2,6 +2,17 @@
 
 Status: Proposed.
 
+The owner requires Custosphera across current product surfaces, including the
+installer, Ly, guest, native and fallback shell surfaces, generated files and
+current documentation. The inventory below is the migration baseline. Keep
+existing saved session choices readable while migrating internal identifiers,
+keep Hyprland as the fresh default, and preserve Sway as the second choice.
+Follow the [naming and appearance acceptance rows](../roadmap.md#naming-sessions-and-appearance).
+Ly accent selection is a separate installer preference with per-laptop
+suggestions, a free choice of colour and persistence after reboot and upgrade.
+Its storage and renderer must remain independent of Sphere identity and
+enforcement.
+
 ## Context
 
 QML-owned shell labels and CLI help/version read the shared product identity.
@@ -22,7 +33,7 @@ each one in an open release-roadmap item. Keep the physical presentation
 gate open. The software checkbox covers QML-owned labels/titles, CLI
 help/version and application names in the three host theme, keyboard and
 fallback-bar notification helpers. It excludes bridge-provided reasons,
-operation terminals, lock and login labels, helper diagnostics, vault dialogs,
+operation terminals, lock and guest login labels, helper diagnostics, vault dialogs,
 guest notifications and CLI runtime diagnostics; the visible migration remains
 incomplete.
 
@@ -60,24 +71,37 @@ requires at least one non-C UTF-8 locale whose unguarded Bash ranges accept
 an accented word; C/C.utf8 alone refuses verification rather than hiding
 an unexercised widening case.
 
-Correct the documentation check with one exact README sentence naming the
-installed Ly sessions. Parse the desktop entries to pin those names, and
-parse the Waybar brand/tooltip to keep the deferred inventory explicit.
-All other old product prose remains rejected except the history sentence.
-This exception documents existing behavior; it does not permit additional
-old-name strings or change command names, paths or session identifiers.
+## Host login and saved sessions
+
+The Host login title is `Custosphera` and the initial information line is
+`by Doppiari`. The two entries are `Custosphera Hyprland` and `Custosphera Sway`.
+The product test checks the static defaults, entry names, comments and README
+against `tools/product.yml`. Login has no new runtime dependency on this file.
+The only old product prose allowed in the README is the history sentence.
+
+Ly 1.4.1 saves each user's numeric session position. In a flat directory,
+atomic replacement of the two desktop files inverted their enumeration in
+an isolated upgrade. The role now reads the old order before staging the
+two entries in separate private directories. It stores that order explicitly
+in `custom_sessions`. Later applies use this setting even if the old directory
+order changes. The old flat entries remain outside discovery. Both public
+and private entries keep their filenames, desktop identifiers and controller
+commands. The broader [namespace transition](0062-sfere-namespace-and-release-transition.md)
+remains a separate proposal.
+
+A fresh catalog puts Hyprland first. Only the initial seed may create
+`save.txt`, with `force: false`. An unknown or duplicate setting, a stock
+catalog with saved preferences, an incomplete managed flat catalog or an
+unexpected private entry stops migration before the discovery switch.
+See the [desktop guide](../desktop.md#ly-login-appearance) for the limits
+of the isolated rehearsal and the outstanding physical checks.
 
 ## Deferred surface inventory
 
-These are known remaining surfaces at `db7c99b`, including the additional
-host login, guest desktop/session and helper labels identified below. This is
-a baseline inventory, not an exhaustive claim about every visible string in
-the tree. The contract
-requires each known file in the open roadmap item; later discoveries must be
-added to both records before the physical presentation gate can close.
+These surfaces remain from the inventory at `db7c99b` and follow-up checks.
+The contract requires each known file in the open roadmap item. Add further
+discoveries to both records before closing the physical presentation gate.
 
-- `hyperlab-hyprland.desktop` and `hyperlab-sway.desktop`: Ly session names
-  and comments under `roles/host_desktop_hyprland/files/`.
 - `hyperlab-control-center.desktop`: application name and keywords under
   `roles/host_desktop_sway/files/`.
 - `privatestack-hyperlab-domains.py`: retained GTK Control Center title.
@@ -126,9 +150,6 @@ added to both records before the physical presentation gate can close.
   and the desk-qualified lock label under `roles/guest_desktop_hyprland/files/`.
 - `roles/guest_desktop_hyprland/tasks/main.yml`: the guest Ly
   `initial_info_text` value `HyperLab guest workstation`.
-- `roles/host_desktop_sway/defaults/main.yml`: host Ly `box_title`
-  `HyperLab Gate` and `initial_info_text` `HyperLab host gateway`, deployed
-  by `roles/host_desktop_sway/tasks/main.yml` into the host login screen.
 - `DesktopLayer.qml` under
   `roles/guest_desktop_hyprland/files/quickshell/hyperlab-workspace/`: guest
   idle-desktop fallback `HYPERLAB WORKSTATION` when no desk is named.
@@ -150,7 +171,7 @@ in this inventory in the open roadmap item, and these bridge refusal literals
 through an AST scan. The same scan checks shell-action stderr prefixes;
 parsed host hyprlock label blocks, the guest lock-label function and guest
 Ly task data pin the known lock/login strings. Parsed host Ly defaults pin
-both host gate labels. Every repository desktop source, including the guest
+both Host labels to the current identity. Every repository desktop source, including the guest
 template, must be inventoried with its parsed Name and Comment. The QML scan
 covers the host shell and guest workspace recursively, allowing exactly one
 instance of the pinned guest desktop fallback in its existing file. Shell

@@ -61,6 +61,7 @@ STATUSES = {
     "retired",
 }
 
+TRUST_COLOURS = {"kept", "replaced"}
 TRUST_IDENTITIES = {
     "host": "neutral",
     "clean": "dom_clean",
@@ -257,8 +258,19 @@ def validate_theme(path: Path, raw: Any) -> dict[str, Any]:
             "source",
             "appearance_binding",
             "identities",
+            "colours",
         },
         f"{path}: trust",
+    )
+    # The two kinds of theme. "kept": window borders, provenance marks,
+    # spheres and keyboard light keep the canonical trust colours. "replaced":
+    # the theme recolours them, so colour no longer tells which network a
+    # window belongs to; choosing such a theme must be an explicit,
+    # confirmed act (docs/theme-system.md).
+    require(
+        isinstance(trust["colours"], str)
+        and trust["colours"] in TRUST_COLOURS,
+        f"{path}: trust colours must be one of {sorted(TRUST_COLOURS)}",
     )
     require(
         trust["authority"] == "host-owned",
@@ -344,6 +356,7 @@ def compact_theme(manifest: dict[str, Any]) -> dict[str, Any]:
             "brightness": manifest["keyboard_rgb"]["brightness"],
         },
         "trust_binding": manifest["trust"]["appearance_binding"],
+        "trust_colours": manifest["trust"]["colours"],
     }
 
 
@@ -513,7 +526,6 @@ def source_palette_summaries(repo: Path, root_fd: int) -> dict[str, Any]:
     require(set(options) == set(generated_options), "source and generated runtime options disagree")
 
     palette_source = source_yaml(root_fd, "tools/palette/palette.yml")
-    variants = mapping_field(palette_source, "variants")
     domains = mapping_field(palette_source, "domains")
     exact_keys(domains, DOMAIN_KEYS, "canonical domains")
     for key, value in domains.items():
@@ -521,22 +533,11 @@ def source_palette_summaries(repo: Path, root_fd: int) -> dict[str, Any]:
 
     rows = []
     for theme_id in sorted(options):
-        if theme_id in variants:
-            variant = mapping_field(variants, theme_id)
-            label = variant.get("label")
-            require(isinstance(label, str) and bool(label.strip()), f"{theme_id}: invalid label")
-            source_kind = "legacy"
-            manifest_status = None
-            manifest_visible = None
-            relative = f"roles/host_desktop_sway/files/palette/{theme_id}/hyperlab-palette-quickshell.json"
-        else:
-            relative_manifest = f"themes/{theme_id}/theme.yml"
-            manifest = validate_theme(repo / relative_manifest, source_yaml(root_fd, relative_manifest))
-            label = manifest["name"]
-            source_kind = "declarative"
-            manifest_status = manifest["status"]
-            manifest_visible = manifest["selector"]["visible"]
-            relative = f"themes/{theme_id}/rendered/hyperlab-palette-quickshell.json"
+        # Every installed theme is a declarative package under themes/.
+        relative_manifest = f"themes/{theme_id}/theme.yml"
+        manifest = validate_theme(repo / relative_manifest, source_yaml(root_fd, relative_manifest))
+        label = manifest["name"]
+        relative = f"themes/{theme_id}/rendered/hyperlab-palette-quickshell.json"
 
         palette = source_json(root_fd, relative)
         exact_keys(palette, APPEARANCE_KEYS | DOMAIN_KEYS | {"name"}, theme_id)
@@ -548,9 +549,10 @@ def source_palette_summaries(repo: Path, root_fd: int) -> dict[str, Any]:
         rows.append({
             "id": theme_id,
             "label": label,
-            "source_kind": source_kind,
-            "manifest_status": manifest_status,
-            "manifest_visible": manifest_visible,
+            "source_kind": "declarative",
+            "manifest_status": manifest["status"],
+            "manifest_visible": manifest["selector"]["visible"],
+            "trust_colours": manifest["trust"]["colours"],
             "appearance": {key: palette[key] for key in sorted(APPEARANCE_KEYS)},
         })
     return {"version": 1, "scope": "source-runtime-presets", "presets": rows}
