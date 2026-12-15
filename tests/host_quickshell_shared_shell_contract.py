@@ -80,6 +80,7 @@ def main() -> int:
             "network",
             "audio",
             "battery",
+            "host",
         ],
         "session_controls_enabled": True,
         "session_action_bridge": "/usr/local/bin/privatestack-shell-actions",

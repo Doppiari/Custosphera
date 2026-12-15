@@ -266,10 +266,15 @@ def main() -> int:
             marker in shell_actions,
             f"typed action missing from ShellActions: {marker}",
         )
-        require(
-            marker in presentation,
-            f"presentation action wiring missing: {marker}",
-        )
+        if action != "theme-cycle":
+            require(
+                marker in presentation,
+                f"presentation action wiring missing: {marker}",
+            )
+    require(
+        '"theme-cycle"' not in presentation,
+        "presentation offers a cycle with only one installed theme",
+    )
 
     for marker in (
         "keyboardStateFile",

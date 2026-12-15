@@ -205,13 +205,17 @@ def main() -> int:
         "reviewed physical-host Hyprland scale changed",
     )
     require(
-        defaults["host_desktop_hyprland_palette_variants"]
-        == ["green", "violet", "blue", "red", "trust-model"],
-        "Host Hyprland palette parity changed",
+        defaults["host_desktop_hyprland_palette_variants"] == ["trust-model"],
+        "Host Hyprland palette parity changed: Trust Model is the only theme",
     )
     require(
-        defaults["host_desktop_hyprland_palette_fallback"] == "green",
+        defaults["host_desktop_hyprland_palette_fallback"] == "trust-model",
         "Host Hyprland palette fallback changed",
+    )
+    require(
+        defaults["host_desktop_hyprland_removed_palettes"]
+        == ["green", "violet", "blue", "red"],
+        "a persisted removed theme no longer falls back to Trust Model",
     )
     require(
         (
@@ -350,7 +354,7 @@ def main() -> int:
         ly_policy_task.get("name")
         == (
             "Restrict Ly discovery to the managed "
-            "HyperLab session catalog"
+            "Custosphera session catalog"
         ),
         "unexpected lineinfile mutation entered the role",
     )
@@ -390,7 +394,11 @@ def main() -> int:
         == [
             {
                 "key": "custom_sessions",
-                "value": "/etc/ly/hyperlab-sessions",
+                "value": (
+                    "{{ '/etc/ly/hyperlab-sessions/sway:/etc/ly/hyperlab-sessions/hyprland'\n"
+                    "   if host_desktop_hyprland_ly_session_order[0] == 'hyperlab-sway.desktop'\n"
+                    "   else '/etc/ly/hyperlab-sessions/hyprland:/etc/ly/hyperlab-sessions/sway' }}"
+                ),
             },
             {
                 "key": "waylandsessions",

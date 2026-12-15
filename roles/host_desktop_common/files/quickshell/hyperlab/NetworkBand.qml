@@ -79,17 +79,22 @@ Column {
         }
         ShellLabel {
             id: hostTitle
+            objectName: "band-host-title"
             anchors.verticalCenter: parent.verticalCenter
             tokens: band.tokens
             text: "Host"
             role: "section"
             color: band.theme.textPrimary
         }
+        // The kernel's name for this host when the shell has a current one;
+        // otherwise the title "Host" stands alone.
         ShellLabel {
+            objectName: "band-host-line"
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - host.width - hostTitle.width - parent.spacing * 2
             tokens: band.tokens
-            text: "Host name unknown · reaches every network · from a network only DHCP and DNS on its own gateway, nothing else unless a rule says so"
+            text: (band.shellState.hostName ? band.shellState.hostName + " · " : "")
+                + "reaches every network · from a network only DHCP and DNS on its own gateway, nothing else unless a rule says so"
             role: "meta"
             color: band.theme.textSecondary
             wrapMode: Text.WordWrap

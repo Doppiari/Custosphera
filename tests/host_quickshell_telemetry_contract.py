@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
+import tempfile
+from types import ModuleType
+from unittest.mock import patch
 
 import yaml
 
@@ -22,6 +26,69 @@ def require(condition: bool, message: str) -> None:
 
 def text(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
+
+
+def load_helper(path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location("privatestack_telemetry", path)
+    require(spec is not None and spec.loader is not None, "telemetry bridge cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# What the kernel file may hold, and the name the bridge must report.
+HOST_NAMES: list[tuple[bytes | None, str | None]] = [
+    (b"hypervisor-01\n", "hypervisor-01"),
+    (b"hypervisor-01", "hypervisor-01"),
+    (b"lab.example.test\n", "lab.example.test"),
+    (b"a" * 63 + b"\n", "a" * 63),
+    (None, None),
+    (b"", None),
+    (b"\n", None),
+    (b"(none)\n", None),
+    (b"bad name\n", None),
+    (b" hypervisor-01\n", None),
+    (b"hypervisor-01 \n", None),
+    (b"hypervisor-01\n\n", None),
+    (b"-hypervisor\n", None),
+    (b"hypervisor-\n", None),
+    (b"lab..test\n", None),
+    (b"a" * 64 + b"\n", None),
+    (b".".join([b"a" * 63] * 4) + b"\n", None),
+    (b"hyper\xffvisor\n", None),
+    (b"hyper\x1bvisor\n", None),
+]
+
+
+def host_contract(helper: ModuleType) -> None:
+    """The kernel's host name is reported only when it is one."""
+    require(Path("/proc/sys/kernel/hostname") == helper.HOSTNAME,
+            "host name must come from the kernel")
+    with tempfile.TemporaryDirectory(prefix="hyperlab-hostname-") as tmp:
+        for index, (raw, expected) in enumerate(HOST_NAMES):
+            source = Path(tmp) / f"hostname-{index}"
+            if raw is not None:
+                source.write_bytes(raw)
+            with patch.object(helper, "HOSTNAME", source):
+                reading = helper.host_payload()
+            require(reading.get("name") == expected,
+                    f"host payload for {raw!r} named {reading.get('name')!r}, not {expected!r}")
+            if expected is None:
+                require(reading["class"] == "unavailable" and "unknown" not in reading["text"],
+                        f"unreadable host name {raw!r} must be unavailable without guessing")
+            else:
+                require(reading["text"] == expected and reading["class"] == "",
+                        f"host name {expected!r} must be its own display text")
+        # A directory where the file should be is unreadable, not a name.
+        with patch.object(helper, "HOSTNAME", Path(tmp)):
+            require(helper.host_payload().get("name") is None,
+                    "an unreadable host name source produced a name")
+        with patch.object(helper, "HOSTNAME", Path(tmp) / "hostname-0"), \
+                patch.object(helper, "audio_payload", lambda: {}):
+            reading = helper.snapshot()
+        require(list(reading) == ["temperature", "network", "audio", "battery", "host"]
+                and reading["host"].get("name") == "hypervisor-01",
+                "snapshot must carry the host name after the other fields")
 
 
 def main() -> int:
@@ -50,6 +117,7 @@ def main() -> int:
             "network",
             "audio",
             "battery",
+            "host",
         ],
         "telemetry field contract changed",
     )
@@ -71,6 +139,7 @@ def main() -> int:
         "privatestack-telemetry.py"
     )
     helper = helper_path.read_text(encoding="utf-8")
+    host_contract(load_helper(helper_path))
     tasks = text("roles/host_desktop_common/tasks/main.yml")
 
     for marker in (

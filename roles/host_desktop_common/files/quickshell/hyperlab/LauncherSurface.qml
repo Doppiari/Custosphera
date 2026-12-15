@@ -91,10 +91,6 @@ PanelWindow {
     // The reviewed command catalogue. Section, hint and context are
     // presentation; action is the only thing that leaves the shell.
     readonly property var commands: [
-        { title: "Cycle theme",
-          hint: "Current  " + launcher.shellState.themeLabel(),
-          context: "host appearance",
-          glyph: launcher.icons.theme, action: "theme-cycle", osd: "theme" },
         { title: "Cycle wallpaper mode",
           hint: "Current  " + launcher.shellState.wallpaperLabel(),
           context: "host appearance",

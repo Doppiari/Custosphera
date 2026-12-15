@@ -19,10 +19,6 @@ HOME = Path.home()
 THEME_FILE = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "hyperlab/theme"
 
 PALETTES: dict[str, dict[str, str]] = {
-    "green": {"base":"#0c1512","mantle":"#111d18","surface":"#1a2b23","overlay":"#2b453a","text":"#dcf3e4","subtext":"#93b3a3","accent":"#7ee787","accent2":"#35e4dd","ok":"#72f2a5","warn":"#ffd275","bad":"#ff668f"},
-    "violet": {"base":"#0a0a16","mantle":"#12122a","surface":"#1b1b3a","overlay":"#2f2f5c","text":"#e2e0ff","subtext":"#9d9dc4","accent":"#9d6cff","accent2":"#43d8ff","ok":"#72f2a5","warn":"#ffd275","bad":"#ff668f"},
-    "blue": {"base":"#08131f","mantle":"#0d1c2b","surface":"#142a3e","overlay":"#254866","text":"#deefff","subtext":"#8eacc4","accent":"#4da3ff","accent2":"#55d6ff","ok":"#62d9a6","warn":"#ffd166","bad":"#ff6b7a"},
-    "red": {"base":"#180b0d","mantle":"#241013","surface":"#35171b","overlay":"#5a2a31","text":"#ffe7e9","subtext":"#c49a9f","accent":"#ff5d6c","accent2":"#ff9f43","ok":"#72f2a5","warn":"#ffd166","bad":"#ff3d5a"},
     "trust-model": {"base":"#07090d","mantle":"#0d1117","surface":"#151b23","overlay":"#232d3a","text":"#f0f6fc","subtext":"#9aa7b5","accent":"#d0d7de","accent2":"#8b949e","ok":"#3fb950","warn":"#d29922","bad":"#f85149"},
 }
 WALLPAPER_MODE_FILE = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "hyperlab/wallpaper-mode"
@@ -33,26 +29,22 @@ def current_theme() -> str:
     try:
         theme = THEME_FILE.read_text(encoding="utf-8").strip()
     except OSError:
-        theme = "green"
-    return theme if theme in PALETTES else "green"
+        theme = "trust-model"
+    return theme if theme in PALETTES else "trust-model"
 
 
 def current_wallpaper_mode() -> str:
     try:
         mode = WALLPAPER_MODE_FILE.read_text(encoding="utf-8").strip()
     except OSError:
-        mode = "public"
-    return mode if mode in {"public", "personal", "product"} else "public"
-
-
+        mode = "product"
+    return mode if mode in {"public", "personal", "product"} else "product"
 
 def wallpaper_label() -> str:
-    if current_theme() == "trust-model":
-        return "AUTO"
     mode = current_wallpaper_mode()
     if mode == "product":
-        return "HYPERLAB"
-    return "CHILL" if mode == "public" else "PERSONAL"
+        return "GUARDIAN"
+    return "AUTO" if mode == "public" else "PERSONAL"
 
 
 def current_keyboard_layout() -> str:

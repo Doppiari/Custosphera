@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HyperLab // Gate host Ly presentation contract."""
+"""Custosphera host Ly presentation contract."""
 
 from pathlib import Path
 
@@ -40,12 +40,12 @@ def main():
         'error_fg: "0x01FF5870"',
         'matrix_fg: "0x0080192C"',
         'matrix_head_col: "0x01FF3657"',
-        'box_title: "HyperLab Gate"',
-        'initial_info_text: "HyperLab host gateway"',
+        'box_title: "Custosphera"',
+        'initial_info_text: "by Doppiari"',
     ):
         require(marker in defaults, f"Gate default missing: {marker}")
 
-    start = tasks.index("- name: Validate the dedicated HyperLab Gate theme")
+    start = tasks.index("- name: Validate the dedicated Custosphera login theme")
     end = tasks.index("- name: Enable ly on tty2")
     ly_section = tasks[start:end]
 

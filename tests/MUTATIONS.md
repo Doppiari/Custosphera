@@ -1567,7 +1567,7 @@ manual break and restore those copies afterward.
 | `test_ci_drops_any_palette_or_choices_command` | Remove each of the five 0g commands separately. | `CI did not run` followed by the exact removed argv |
 | `test_a_required_command_may_not_run_twice` | Duplicate the palette invocation in either entrypoint. | That path `ran` the command `2 times` |
 | `test_ci_palette_argument_changes` | Change `tools/palette/palette.yml` to `tools/palette/palette.yaml`. | Missing original palette argv and unexpected changed argv |
-| `test_ci_surfaces_argument_changes` | Change the surfaces argument from `roles/host_desktop_sway/files/palette` to `roles/host_desktop_sway/files`. | Missing original surfaces argv and unexpected changed argv |
+| `test_ci_surfaces_argument_changes` | Change the surfaces argument from `themes` to `roles/host_desktop_sway/files`. | Missing original surfaces argv and unexpected changed argv |
 | `test_matching_wrong_arguments_in_both_paths_are_refused` | Change the palette argument in both entrypoints. | Missing original palette argv despite matching execution lists |
 | `test_ci_palette_step_may_not_continue_on_error` | Add `continue-on-error: true` to the palette step. | Step `sets 'continue-on-error'` |
 | `test_ci_shell_step_may_not_wait_for_a_manual_event` | Add `if: github.event_name == 'workflow_dispatch'` to the shell step. | Step `sets 'if'` |
@@ -6883,9 +6883,19 @@ before the shader manifest and the components existed.
 | `rebuild-not-compared` | `tools/build-shaders.sh`: the `! cmp -s` test becomes `false`. | `--manifest`: a qsb of another version that builds other bytes must be refused | Exit 0, OK. |
 | `tinted-constant` | `shaders/sphere.frag`: `GLASS_FLOOR` becomes `vec3(0.02, 0.011, 0.011)`, rebuilt. | constant vec3 outside the reviewed list (a tint not from colour?) | Exit 0, OK. |
 | `symlink-accepted` | `tools/build-shaders.sh`: `digest` drops `! -L`. | `--manifest`: the shader check accepted a .qsb redirected through a symlink | Exit 0, OK. |
+| `private-display-auto-number` | `tests/network_sphere_contract.py`: `PrivateDisplay` goes back to the bare `-displayfd` (no `:{n}`, no `-nolisten unix`) and takes the number Xvfb reports. | Xvfb was started without an explicit display from :99: ['-displayfd', '4', '-nolisten', 'tcp', '-screen', '0', '1600x1200x24']; the sandbox alone: the private display took :0 from the live Xwayland | Exit 0, OK. |
+| `private-display-ignores-lock` | `tests/network_sphere_contract.py`: delete the `display_named` skip in `PrivateDisplay`. | a display with a lock or a socket entry was tried: [99, 100, 101]; the sandbox alone: the private display is :99, not :101 | Exit 0, OK. |
+| `private-display-unix-socket` | `tests/network_sphere_contract.py`: drop `"-nolisten", "unix"` from the Xvfb arguments. | Xvfb must listen neither on TCP nor on a path socket; the sandbox alone: the private display wrote into /tmp/.X11-unix: ['X0', 'X0_', 'X100', 'X101'] | Exit 0, OK. |
+| `private-display-no-retry` | `tests/network_sphere_contract.py`: `if reported == str(number):` becomes `if True:`. | a refused or misreported start must move to a higher display: [101]; the sandbox alone: a second private display is :101, not :102 | Exit 0, OK. |
 
-All eighteen breaks exited 1 with the diagnostic listed; every restored copy
-was byte-identical and exited 0. The rebuild breaks are caught by fixtures
+All twenty-two breaks exited 1 with the diagnostic listed; every restored copy
+was byte-identical and exited 0. The four `private-display-*` breaks fail
+in the stand-in Xvfb case, which runs on any machine (Xvfb hidden from PATH
+too), before any Xvfb of the contract starts on the real `/tmp`. Each is red
+in the `bwrap` sandbox as well, run alone with
+`bwrap --unshare-net --die-with-parent --dev-bind / / --tmpfs /tmp -- python tests/network_sphere_contract.py --display-sandbox "$(command -v Xvfb)"`;
+the private network namespace keeps even a broken server off the session's
+abstract sockets. The rebuild breaks are caught by fixtures
 that stand in a `qsb` of another version (one writing the committed bytes,
 one writing other bytes) and hide every `qsb` from the search, so they turn
 red on any machine, with or without Qt Shader Tools. Where a real `qsb` is
@@ -7677,3 +7687,28 @@ write" test and stayed green: the rename of the empty temporary file had
 already emptied the first record, so the byte copy taken before the failed
 write was empty too. The whole file turns it red, and the honest in-place
 break (`hook-in-place-no-rename`) is red on the atomicity test itself.
+
+## The Machines band names the host
+
+`roles/host_desktop_common/files/privatestack-telemetry.py` reports the
+kernel's host name, `ShellState.qml` exposes it as `hostName` while
+telemetry is current, and `NetworkBand.qml` starts the host line with it.
+See [the problem note](../problems/machines-band-host-name-was-a-literal.md).
+Save the file, apply one break, run the check, restore the saved copy
+byte-for-byte and run the same check again. The bridge and field cases use
+`python tests/host_quickshell_telemetry_contract.py` (the field case also
+`python tests/host_quickshell_shared_shell_contract.py`); the shell cases
+use `python tests/machine_showcase_contract.py`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `host-name-trimmed` | The bridge strips the kernel value instead of removing its one newline. | `host payload for b' hypervisor-01\n' named 'hypervisor-01', not None` | Restored, OK. |
+| `host-name-any-label` | The bridge drops the RFC 1123 label check. | `host payload for b'(none)\n' named '(none)', not None` | Restored, OK. |
+| `host-not-in-snapshot` | The snapshot omits `host`. | `snapshot must carry the host name after the other fields` | Restored, OK. |
+| `host-field-undeclared` | `telemetry_fields` loses `host`. | `telemetry field contract changed`; `shared shell stage invariant changed: telemetry_fields` | Restored, OK. |
+| `shell-any-host-name` | `parseHostName` accepts any string. | `"a name with a space was shown as the host's name"` | Restored, OK. |
+| `shell-host-name-not-current` | `hostName` ignores `telemetryCurrent`. | `"malformed telemetry left the previous host name shown"` | Restored, OK. |
+| `shell-host-name-kept` | A reading without `host` keeps the previous name. | `"a reading without a host kept or invented a name"` | Restored, OK. |
+| `band-host-name-unknown` | The band prints "Host name unknown · " when no name is known. | `"a reading without a host kept or invented a name"` | Restored, OK. |
+
+These observations are software verification only.

@@ -37,8 +37,10 @@ def check(doc: dict) -> list[str]:
             if field not in entry:
                 problems.append(f"{name}: missing `{field}`")
         options = entry.get("options") or {}
-        if len(options) < 2:
-            problems.append(f"{name}: at least two alternatives are required, found {len(options)}")
+        # The desktop palette options are also the installed theme catalogue.
+        minimum = 1 if name == "desktop_palette" else 2
+        if len(options) < minimum:
+            problems.append(f"{name}: expected at least {minimum} options, found {len(options)}")
         value = entry.get("value")
         if options and str(value) not in {str(key) for key in options}:
             problems.append(
@@ -115,7 +117,7 @@ def panel(doc: dict) -> str:
     deferred = sum(1 for entry in doc["choices"].values() if entry["decided_by"] == "deferred")
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>HyperLab · choices</title>
+<title>Custosphera · choices</title>
 <style>
 :root {{ --base:#0c1512; --mantle:#111d18; --surface:#1a2b23; --overlay:#2b453a;
          --text:#dcf3e4; --subtext:#93b3a3; --accent:#7ee787; }}
@@ -146,12 +148,12 @@ summary {{ cursor:pointer }}
 footer {{ color:var(--subtext); font-size:.8rem; margin-top:2rem;
           border-top:1px solid var(--overlay); padding-top:1rem }}
 </style></head><body><main>
-<h1>HyperLab · choices</h1>
+<h1>Custosphera · choices</h1>
 <p class="lede">{len(doc['choices'])} decisions: {selected} selected, {deferred} deferred.
 This page is generated from <code>choices.yml</code>; editing the HTML changes nothing.</p>
 {''.join(rows)}
 <footer>To change a choice:
-<code>python3 choices.py set desktop_palette blue</code> &mdash;
+<code>python3 choices.py set lab_marking colour_and_shape</code> &mdash;
 then <code>python3 choices.py vars &gt; group_vars/all/choices.yml</code>.</footer>
 </main></body></html>
 """

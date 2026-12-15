@@ -2562,6 +2562,21 @@ Scope {
         ? state.batteryPresenceObserved
         : ({ "present": false, "known": false })
 
+    // The kernel's name for this host, from the telemetry bridge. Empty
+    // when the bridge could not read it, sent something that is not an
+    // RFC 1123 host name, or is no longer current.
+    property string hostNameObserved: ""
+
+    readonly property string hostName:
+        state.telemetryCurrent ? state.hostNameObserved : ""
+
+    function parseHostName(reading) {
+        const name = reading && typeof reading.name === "string" ? reading.name : "";
+        const label = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+        return name.length > 0 && name.length <= 253
+            && name.split(".").every(part => label.test(part)) ? name : "";
+    }
+
     readonly property var secondaryPayloads: [
         state.temperaturePayload,
         state.networkPayload,
@@ -2644,31 +2659,21 @@ Scope {
         if (!state.themeState.known)
             return "Unknown";
 
-        const value = state.themeState.value;
-
-        return value === "trust-model"
+        return state.themeState.value === "trust-model"
             ? "Trust Model"
-            : value.charAt(0).toUpperCase() + value.slice(1);
+            : "Unknown";
     }
 
     function wallpaperLabel() {
         if (!state.wallpaperState.known)
             return "Unknown";
 
-        // An explicit product selection wins over every theme's own pool,
-        // exactly as the theme controller resolves it.
         if (state.wallpaperState.value === "product")
             return state.productName;
 
-        if (!state.themeState.known)
-            return "Unknown";
-
-        if (state.themeState.value === "trust-model")
-            return "Trust pool";
-
         return state.wallpaperState.value === "personal"
             ? "Personal"
-            : "Public";
+            : "Trust pool";
     }
 
     // ------------------------------------------------------ emergency stop
@@ -2899,6 +2904,7 @@ Scope {
             return;
         }
 
+        state.hostNameObserved = state.parseHostName(parsed.host);
         state.temperatureObserved =
             state.normalizeStatusPayload(parsed.temperature, "");
         state.networkObserved =
@@ -3017,17 +3023,20 @@ Scope {
         state.wallpaperState = { "value": "", "known": false };
     }
 
+    // Trust Model is the only installed theme. A file that still names one
+    // of the themes removed on 2026-12-09 reads as Trust Model, exactly as
+    // the theme controller reads it before it rewrites the file.
     function applyThemeName(raw) {
         const candidate = String(raw).trim();
 
         if (
-            candidate === "green"
+            candidate === "trust-model"
+            || candidate === "green"
             || candidate === "violet"
             || candidate === "blue"
             || candidate === "red"
-            || candidate === "trust-model"
         ) {
-            state.themeState = { "value": candidate, "known": true };
+            state.themeState = { "value": "trust-model", "known": true };
             return;
         }
 

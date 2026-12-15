@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>HyperLab · choices</title>
+<title>Custosphera · choices</title>
 <style>
 :root { --base:#0c1512; --mantle:#111d18; --surface:#1a2b23; --overlay:#2b453a;
          --text:#dcf3e4; --subtext:#93b3a3; --accent:#7ee787; }
@@ -31,17 +31,17 @@ summary { cursor:pointer }
 footer { color:var(--subtext); font-size:.8rem; margin-top:2rem;
           border-top:1px solid var(--overlay); padding-top:1rem }
 </style></head><body><main>
-<h1>HyperLab · choices</h1>
+<h1>Custosphera · choices</h1>
 <p class="lede">9 decisions: 7 selected, 2 deferred.
 This page is generated from <code>choices.yml</code>; editing the HTML changes nothing.</p>
 
   <section>
-    <h2>Which HyperLab palette should be the default?
+    <h2>Which theme does the desktop use?
       <span class="badge" style="border-color:#7ee787;color:#7ee787">Selected by Sid</span>
     </h2>
-    <p class="key"><code>desktop_palette</code> = <b>green</b></p>
-    <ul class="opts"><li class="on"><code>green</code> <b>· active</b><p>Green as the primary focus, teal as the secondary accent, and violet reserved for the Lab domain.</p></li><li class="off"><code>violet</code><p>Violet ambience with cyan accents; the Lab domain moves to magenta and keeps a shape marker.</p></li><li class="off"><code>blue</code><p>Deep blue with electric-blue and cyan accents; a cool, high-contrast variant.</p></li><li class="off"><code>red</code><p>Deep red with coral and amber accents while keeping every trust domain distinguishable.</p></li><li class="off"><code>trust-model</code><p>Near-black HyperLab presentation driven by host-owned trust provenance, canonical trust colours and the reviewed trust-pool-v3 wallpaper pool.</p></li></ul>
-    <details><summary>Affected files</summary><ul class="files"><li><code>tools/palette/palette.yml</code></li><li><code>roles/host_desktop_sway/files/palette/</code></li><li><code>roles/host_desktop_sway/defaults/main.yml</code></li></ul></details>
+    <p class="key"><code>desktop_palette</code> = <b>trust-model</b></p>
+    <ul class="opts"><li class="on"><code>trust-model</code> <b>· active</b><p>The only installed theme: near-black presentation driven by host-owned trust provenance and the canonical trust colours. Green, Violet, Blue and Red were removed on 2026-12-09; new themes are made later by users or the owner, as described in docs/theme-system.md.</p></li></ul>
+    <details><summary>Affected files</summary><ul class="files"><li><code>themes/trust-model/</code></li><li><code>roles/host_desktop_sway/tasks/palette.yml</code></li><li><code>roles/host_desktop_hyprland/defaults/main.yml</code></li></ul></details>
   </section>
   <section>
     <h2>Should the Lab domain use colour only or colour plus shape?
@@ -108,6 +108,6 @@ This page is generated from <code>choices.yml</code>; editing the HTML changes n
     <details><summary>Affected files</summary><ul class="files"><li><code>roles/host_desktop_sway/defaults/main.yml</code></li><li><code>roles/host_desktop_sway/tasks/main.yml</code></li><li><code>/etc/ly/config.ini</code></li></ul></details>
   </section>
 <footer>To change a choice:
-<code>python3 choices.py set desktop_palette blue</code> &mdash;
+<code>python3 choices.py set lab_marking colour_and_shape</code> &mdash;
 then <code>python3 choices.py vars &gt; group_vars/all/choices.yml</code>.</footer>
 </main></body></html>

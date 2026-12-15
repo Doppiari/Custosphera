@@ -2,7 +2,7 @@
 
 Author: [importriri](https://github.com/importriri).
 
-The Nitro page is part of the resident HyperLab Control Center. It is a
+The Nitro page is part of the resident Custosphera Control Center. It is a
 normal-user frontend for `/usr/local/bin/hyperlab-nitro-control`; it does not
 write sysfs, call `sudo`, or receive a generic privileged command primitive.
 
@@ -44,13 +44,10 @@ the existing broker rate limit without widening the privileged protocol.
 The visible `Nitro` rail item opens one integrated Nitro Control Board rather
 than a separate hardware utility.
 
-The board includes direct Green, Violet, Blue, Red and Trust Model desktop
-theme selection through the existing normal-user `privatestack-theme`
-transaction. The board offers exactly the themes the helper accepts, so a host
-already running Trust Model keeps a usable selector instead of reporting an
-unknown theme. Theme
-selection changes presentation only. The semantic clean/dev/services/dirty/lab
-trust colors remain fixed across every appearance theme.
+The board offers Trust Model through the normal-user `privatestack-theme`
+helper. Former themes resolve to Trust Model during
+[session migration](theme-system.md#migration). The board cannot assign
+trust identities or change network policy.
 
 Fan, battery limiter and four-zone keyboard RGB retain the existing narrow
 Nitro broker boundary. The GUI still receives no sysfs path and no generic
@@ -99,18 +96,12 @@ Sway reload behavior.
 
 ## Nitro runtime validation
 
-The integrated Control Board has been exercised on the Acer Nitro AN515-55
-after deployment through `host-desktop-sway.yml`.
-
-Green, Violet, Blue and Red desktop themes can be selected from the board while
-the same overlay remains mapped and responsive. Theme writes stay in the
-normal-user desktop helper; fan, battery and keyboard RGB remain behind the
-Nitro broker.
-
-The board deliberately keeps Sway reload deferred while it is visible. Several
-theme selections can therefore occur inside one interaction. The final reload
-is released only after intentional dismissal, at which point the warm resident
-manager can be replaced without interrupting the active control session.
+The earlier Acer Nitro AN515-55 campaign exercised the integrated board
+after deployment through `host-desktop-sway.yml`. It covered the old
+multi-theme selector. The overlay remained responsive while switching
+themes, and Sway reloaded after dismissal. The
+[current Trust Model candidate](roadmap.md#naming-sessions-and-appearance)
+still needs a fresh login, upgrade and restart on both laptops.
 
 The runtime campaign also verified that desktop theme changes do not mutate
 Nitro hardware state. During the test, fan state remained `100,100`, the

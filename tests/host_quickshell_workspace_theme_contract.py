@@ -107,12 +107,12 @@ def main() -> int:
             f"workspace adapter gained privilege surface: {forbidden}",
         )
 
-    renderer = text("tools/palette/render_palette.py")
+    renderer = text("tools/theme_render.py")
 
     require(
         "hyperlab-palette-quickshell.json" in renderer
-        and "quickshell_json" in renderer,
-        "palette renderer does not own Quickshell output",
+        and "def quickshell(" in renderer,
+        "theme renderer does not own Quickshell output",
     )
 
     defaults = text(
@@ -140,11 +140,12 @@ def main() -> int:
 
     domain_contract = None
 
-    for variant in ("green", "violet", "blue", "red"):
+    for variant in sorted(path.parent.name for path in ROOT.glob("themes/*/rendered")):
         path = (
             ROOT
-            / "roles/host_desktop_sway/files/palette"
+            / "themes"
             / variant
+            / "rendered"
             / "hyperlab-palette-quickshell.json"
         )
 

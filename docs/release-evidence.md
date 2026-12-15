@@ -12,6 +12,23 @@ The v4 campaign requires an eligible commit on canonical `main`. Its
 software verifier and physical Nitro and Predator observations are
 independent release gates.
 
+**Open qualification issue.** [ADR 0076](adr/0076-one-custosphera-repository.md)
+selects one product commit for v4. The [V1 review](#9-qualify-v1) and
+`check_v1_qualification_receipt` in [the documentation contract](../tests/docs_contract.py)
+still require two frozen component commits and distinct Nitro and Predator
+v3 receipt digests. A v4 campaign alone cannot close that review. Keep the
+existing gates pending until the receipt transition is explicitly resolved.
+Never relabel a v4 receipt, copy a pass between campaigns or use a
+pre-freeze trial as qualification evidence.
+
+Use the [owner acceptance rows](roadmap.md#owner-requirements-and-acceptance-evidence)
+to trace individual evidence and pending dependencies against the existing
+roadmap. Review the exact artifact and freeze media digest, source, profile
+and procedure before Nitro. Replay those inputs on Predator and seal separate
+hardware observations. The development ISO and the Windows-familiar user
+walkthrough each have their own acceptance checks. Keep the manifest's existing
+order, scope and refusal policy.
+
 The 19-gate v3 campaign uses [`acceptance.v3.yml`](../release/acceptance.v3.yml)
 (schema version 3), proposed in [ADR 0063](adr/0063-v1-acceptance-campaign.md).
 V1 qualification includes a [roadmap review](#9-qualify-v1) after both campaigns.

@@ -428,9 +428,9 @@ def native() -> None:
     _vm_list, raw, product = inventory()
     directory = runtime.stage()
     try:
-        palette = yaml.safe_load((ROOT / "tools/palette/palette.yml").read_text())
-        palettes = [{**variant, **palette["domains"], "name": name}
-                    for name, variant in palette["variants"].items()]
+        # Every installed theme's palette, as its renderer wrote it.
+        palettes = [json.loads(path.read_text()) for path in
+                    sorted(ROOT.glob("themes/*/rendered/hyperlab-palette-quickshell.json"))]
         palettes.append(json.loads(runtime.PALETTE.read_text()))
         for width, height in ((1920, 1080), (800, 600)):
             body = NATIVE.replace("@@RAW@@", json.dumps(raw["machines"])) \
@@ -460,7 +460,7 @@ def identity_styles(gtk: object, source: str, roots: list[object]) -> None:
     selected_before = [item.has_css_class("selected") for item in tiles]
     display = Gdk.Display.get_default()
     gtk.Settings.get_default().set_property("gtk-enable-animations", False)
-    palettes = sorted((ROOT / "roles/host_desktop_sway/files/palette").glob("*/hyperlab-palette-gtk.css"))
+    palettes = sorted(ROOT.glob("themes/*/rendered/hyperlab-palette-gtk.css"))
     assert palettes, "GTK external style probe has no appearance palettes"
     palette_spec = yaml.safe_load((ROOT / "tools/palette/palette.yml").read_text())
     identities = palette_spec["domains"]
@@ -491,7 +491,7 @@ def identity_styles(gtk: object, source: str, roots: list[object]) -> None:
                         assert not neutral.equal(color), \
                             "GTK external neutral token borrowed a host or domain colour: " + label
                     expected_neutral = Gdk.RGBA()
-                    assert expected_neutral.parse(palette_spec["variants"][palette.parent.name]["text"])
+                    assert expected_neutral.parse(json.loads((palette.parent / "hyperlab-palette-quickshell.json").read_text())["text"])
                     assert neutral.equal(expected_neutral), \
                         "GTK external style probe ignored its appearance palette: " + label
                     background = gtk.Snapshot()

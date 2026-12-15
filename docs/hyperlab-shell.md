@@ -437,8 +437,11 @@ read latency still needs measurement on Nitro.
 
 The host line describes the policy in the flow matrix. The host can reach
 every network. Guests have DHCP and DNS at their own gateway. Other
-guest-initiated access to the host requires a rule. The current shell
-sources supply no host name, so the line reads **Host name unknown**.
+guest-initiated access to the host requires a rule. The line starts with
+the host's name, the kernel's own, as the telemetry bridge reports it, for
+example **hypervisor-01 · reaches every network**. When the bridge cannot
+read a valid name, or its reading is no longer current, the title **Host**
+stands alone and the line starts with **reaches every network**.
 [Allowed network flows](network-flows.md)
 
 With the Networks view enabled (the default), the band shows one card per
@@ -1584,9 +1587,16 @@ animation, the reviewed uniform block, `time` read once behind the lit
 gate), a software sheet of the six characters lit and dark at 48, 96 and 192
 pixels, and, where Xvfb is installed, the same sheet through OpenGL on Mesa
 llvmpipe with the shader, the fallbacks and the lit gate. `--sheet` and
-`--rhi-sheet` write the sheets. `verify.sh` level 0j runs the whole
-contract and prints its verdicts, so the log says whether the rebuild and
-the RHI render ran or why they were skipped. The nested lab host installs
+`--rhi-sheet` write the sheets. That Xvfb never chooses its own display: the
+contract names one from :99 that has no lock file and no entry in
+`/tmp/.X11-unix`, and starts the server with `-nolisten unix`, so it only
+has an abstract socket and cannot take or unlink the session's `X0`
+([`xvfb-took-the-session-display.md`](../problems/xvfb-took-the-session-display.md)).
+A stand-in Xvfb checks those arguments everywhere. Where Xvfb and `bwrap`
+are installed, a sandbox with a stand-in Xwayland on :0 checks the real
+server. `verify.sh` level 0j runs the whole contract and prints its
+verdicts, so the log says whether the rebuild, the private display sandbox
+and the RHI render ran or why they were skipped. The nested lab host installs
 `qsb` but not Xvfb, so there the RHI part reports its skip
 ([`rhi-render-offscreen-was-software.md`](../problems/rhi-render-offscreen-was-software.md)).
 The shader's look on the Nitro's GPU is a hardware check.

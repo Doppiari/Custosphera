@@ -23,16 +23,29 @@ Checks, in order:
    use): every sphere chooses the still form, every one is drawn, the six
    characters differ lit and dark at three sizes, the colour follows its
    input, and a dark sphere ignores time.
-4. RHI render (OpenGL on a private Xvfb display, Mesa llvmpipe), when Xvfb is
+4. Private display, before any Xvfb of ours meets the real /tmp. A stand-in
+   Xvfb shows that every start names a display from :99 with neither TCP
+   nor a path socket, and that a refused or misreported start moves to the
+   next number. Where Xvfb and bwrap are installed, a private /tmp and
+   network namespace holds a stand-in Xwayland on the path sockets X0 and
+   X0_ with a live lock: two private displays must take :101 and :102 (a
+   lock on :99 and an entry X100 are skipped), write nothing into
+   /tmp/.X11-unix, and leave X0 the same socket, still accepting
+   connections. Without Xvfb or bwrap the contract says that it skipped the
+   sandbox.
+5. RHI render (OpenGL on a private Xvfb display, Mesa llvmpipe), when Xvfb is
    installed: the shader form is chosen; forceStill, a missing and a corrupt
    .qsb choose the still form; a dark sphere ignores time and a lit one
    moves. Without Xvfb the contract says that it skipped this part.
 
 verify.sh level 0j runs the whole contract and shows its verdicts (the
-rebuild and the RHI render), so a skipped part is visible in its log.
+rebuild, the private display and the RHI render), so a skipped part is
+visible in its log.
 
 `--sheet PATH` writes the software fixture sheet, `--rhi-sheet PATH` the
 shader sheet (only when the RHI render runs).
+`--display-sandbox XVFB` is the inside of the bwrap sandbox of check 4; it
+refuses to run on a /tmp that is not empty.
 """
 from __future__ import annotations
 
@@ -42,6 +55,8 @@ import os
 import re
 import shutil
 import signal
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -530,26 +545,264 @@ def software_contract(directory: Path, palette: dict, sheet: Path | None) -> Non
 
 # --------------------------------------------------------------------- RHI
 
-class PrivateDisplay:
-    """An Xvfb server of our own, for an OpenGL (llvmpipe) RHI render."""
+# The X server's lock files are TMP/.X{n}-lock and its path sockets live in
+# SOCKET_DIR. The private display is chosen from FIRST_DISPLAY up, with at
+# most STARTS servers started before the contract gives up.
+TMP = Path("/tmp")
+SOCKET_DIR = TMP / ".X11-unix"
+FIRST_DISPLAY = 99
+LAST_DISPLAY = 999
+STARTS = 8
 
-    def __init__(self, binary: str) -> None:
+
+def display_named(number: int, tmp: Path) -> bool:
+    """True when display :number has a lock file or any socket entry.
+
+    Only a missing path counts as free; any other error is raised.
+    """
+    for path in (tmp / f".X{number}-lock", tmp / ".X11-unix" / f"X{number}"):
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            continue
+        return True
+    return False
+
+
+def stop_server(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is None:
+        os.killpg(process.pid, signal.SIGTERM)
+    process.wait(timeout=20)
+
+
+class PrivateDisplay:
+    """An Xvfb server of our own, for an OpenGL (llvmpipe) RHI render.
+
+    Never let Xvfb choose: given -displayfd and no display, it probes from :0,
+    and Xtrans unlinks a path socket before binding its own. Beside an
+    Xwayland that listens on path sockets only (Hyprland's), it takes :0 and
+    unlinks /tmp/.X11-unix/X0 again when it exits, and no new X11 client
+    reaches Xwayland until the session restarts. So the display is named,
+    from :99 up, skipping every number with a lock or a socket entry. That
+    skip is the only lock check: given -displayfd, Xvfb neither reads nor
+    writes a lock, even for a named display. -nolisten unix leaves the server
+    only its abstract socket, so the shared socket directory is never
+    written. A server that exits (its abstract socket is held by another
+    server) or reports another number is stopped, and the next one is tried.
+    """
+
+    def __init__(self, binary: str, tmp: Path = TMP) -> None:
+        # tmp is where the names are looked up; Xvfb itself always uses
+        # /tmp, so only the stand-in server's case points it elsewhere.
+        starts = 0
+        for number in range(FIRST_DISPLAY, LAST_DISPLAY + 1):
+            if display_named(number, tmp):
+                continue
+            process, reported = self.start(binary, number)
+            if reported == str(number):
+                self.process = process
+                self.display = f":{number}"
+                return
+            stop_server(process)
+            starts += 1
+            if starts == STARTS:
+                break
+        raise SystemExit(f"Network sphere contract: Xvfb did not take a free display from "
+                         f":{FIRST_DISPLAY} ({starts} starts refused)")
+
+    @staticmethod
+    def start(binary: str, number: int) -> tuple[subprocess.Popen[bytes], str]:
         reader, writer = os.pipe()
-        self.process = subprocess.Popen(
-            [binary, "-displayfd", str(writer), "-nolisten", "tcp", "-screen", "0", "1600x1200x24"],
-            pass_fds=(writer,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        os.close(writer)
+        try:
+            process = subprocess.Popen(
+                [binary, f":{number}", "-displayfd", str(writer), "-nolisten", "tcp",
+                 "-nolisten", "unix", "-screen", "0", "1600x1200x24"],
+                pass_fds=(writer,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError:
+            os.close(reader)
+            raise
+        finally:
+            os.close(writer)
         with os.fdopen(reader) as stream:
-            number = stream.readline().strip()
-        require(number.isdigit(), "Xvfb did not report its display")
-        self.display = ":" + number
+            return process, stream.readline().strip()
 
     def close(self) -> None:
-        if self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGTERM)
-            self.process.wait(timeout=20)
+        stop_server(self.process)
+
+
+# A stand-in Xvfb: it logs its arguments, exits on its first start (as a
+# server whose display is taken does), reports another display on its second
+# and answers on its third.
+FAKE_XVFB = """import json, os, sys, time
+LOG = __LOG__
+arguments = sys.argv[1:]
+with open(LOG, "a", encoding="utf-8") as stream:
+    stream.write(json.dumps({"argv": arguments, "pid": os.getpid()}) + "\\n")
+with open(LOG, encoding="utf-8") as stream:
+    attempt = len(stream.readlines())
+fd = int(arguments[arguments.index("-displayfd") + 1])
+named = [argument for argument in arguments if argument.startswith(":")]
+number = int(named[0][1:]) if named else 0
+if attempt == 1:
+    sys.exit(1)
+os.write(fd, b"%d\\n" % (number + 1 if attempt == 2 else number))
+os.close(fd)
+time.sleep(600)
+"""
+
+
+def gone(pid: int) -> bool:
+    """True when pid is neither running nor an unreaped child."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def fake_display_case(directory: Path) -> str:
+    directory.mkdir(parents=True)
+    log = directory / "starts.jsonl"
+    fake = directory / "Xvfb"
+    fake.write_text(f"#!{sys.executable}\n" + FAKE_XVFB.replace("__LOG__", repr(str(log))),
+                    encoding="utf-8")
+    fake.chmod(0o755)
+    # A held lock on :99 and a stale entry X100 in a stand-in /tmp.
+    tmp = directory / "tmp"
+    (tmp / ".X11-unix").mkdir(parents=True)
+    (tmp / f".X{FIRST_DISPLAY}-lock").write_text(f"{os.getpid():10d}\n", encoding="utf-8")
+    (tmp / ".X11-unix" / f"X{FIRST_DISPLAY + 1}").write_text("", encoding="utf-8")
+    screen: PrivateDisplay | None = None
+    failure = ""
+    try:
+        screen = PrivateDisplay(str(fake), tmp)
+    except SystemExit as refusal:
+        failure = str(refusal)
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] \
+        if log.exists() else []
+    numbers = []
+    for record in records:
+        argv = record["argv"]
+        named = [argument for argument in argv if argument.startswith(":")]
+        require(len(named) == 1 and named[0][1:].isdigit() and int(named[0][1:]) >= FIRST_DISPLAY,
+                f"Xvfb was started without an explicit display from :{FIRST_DISPLAY}: {argv}")
+        require("-displayfd" in argv, f"Xvfb was started without -displayfd: {argv}")
+        listeners = {argv[index + 1] for index, argument in enumerate(argv[:-1])
+                     if argument == "-nolisten"}
+        require({"tcp", "unix"} <= listeners,
+                f"Xvfb must listen neither on TCP nor on a path socket: {argv}")
+        numbers.append(int(named[0][1:]))
+    if screen is None:
+        raise SystemExit(failure)
+    try:
+        require(numbers[:1] == [FIRST_DISPLAY + 2],
+                f"a display with a lock or a socket entry was tried: {numbers} (:{FIRST_DISPLAY} "
+                f"has a lock, X{FIRST_DISPLAY + 1} an entry)")
+        require(len(records) == 3 and numbers == sorted(set(numbers)),
+                f"a refused or misreported start must move to a higher display: {numbers}")
+        require(screen.display == f":{numbers[-1]}",
+                f"the display is not the one the answering server was given: {screen.display}, {numbers}")
+        require(gone(records[0]["pid"]) and gone(records[1]["pid"]),
+                "a refused or misreported server was left running or unreaped")
+    finally:
+        screen.close()
+    require(gone(records[2]["pid"]), "the private display outlived close()")
+    return ("Private display: Xvfb is given a display from :99 without a lock or socket name, and no "
+            "path socket; a refused or misreported start moves to the next number")
+
+
+def display_sandbox(binary: str) -> None:
+    """Run inside a private /tmp and network namespace (bwrap): a fake
+    Xwayland on :0, a lock on :99, a stale entry X100, then two private
+    displays. Prints "display sandbox: ok" or exits with the failure."""
+    require(not any(Path("/tmp").iterdir()), "the display sandbox's /tmp is not private and empty")
+    SOCKET_DIR.mkdir()
+    SOCKET_DIR.chmod(0o1777)
+    # Hyprland's Xwayland listens on the path sockets X0 and X0_ only.
+    listeners = []
+    for name in ("X0_", "X0"):
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(str(SOCKET_DIR / name))
+        listener.listen(4)
+        listeners.append(listener)
+    live = f"{os.getpid():10d}\n"
+    lock = Path("/tmp/.X0-lock")
+    lock.write_text(live, encoding="utf-8")
+    Path(f"/tmp/.X{FIRST_DISPLAY}-lock").write_text(live, encoding="utf-8")
+    (SOCKET_DIR / f"X{FIRST_DISPLAY + 1}").write_text("", encoding="utf-8")
+    expected = f":{FIRST_DISPLAY + 2}"
+    names = sorted(os.listdir(SOCKET_DIR))
+    inode = (SOCKET_DIR / "X0").lstat().st_ino
+
+    screen = PrivateDisplay(binary)
+    try:
+        require(screen.display != ":0", "the private display took :0 from the live Xwayland")
+        require(screen.display == expected,
+                f"the private display is {screen.display}, not {expected} (a lock on "
+                f":{FIRST_DISPLAY} and an entry X{FIRST_DISPLAY + 1} must be skipped)")
+        require(sorted(os.listdir(SOCKET_DIR)) == names,
+                f"the private display wrote into {SOCKET_DIR}: {sorted(os.listdir(SOCKET_DIR))}")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(5)
+            client.connect("\0" + str(SOCKET_DIR / f"X{screen.display[1:]}"))
+        # A second contract at the same time finds no lock and no entry for
+        # the first one's display; that server holds its abstract socket, so
+        # the second server exits and the next number is tried.
+        second = PrivateDisplay(binary)
+        try:
+            require(second.display == f":{FIRST_DISPLAY + 3}",
+                    f"a second private display is {second.display}, not :{FIRST_DISPLAY + 3}")
+        finally:
+            second.close()
+    finally:
+        screen.close()
+
+    try:
+        after = (SOCKET_DIR / "X0").lstat()
+    except FileNotFoundError:
+        raise SystemExit("Network sphere contract: the private display unlinked "
+                         f"{SOCKET_DIR}/X0 of the live Xwayland") from None
+    require(stat.S_ISSOCK(after.st_mode) and after.st_ino == inode,
+            f"{SOCKET_DIR}/X0 is no longer the live Xwayland's socket")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(5)
+        client.connect(str(SOCKET_DIR / "X0"))
+        listeners[1].settimeout(5)
+        accepted, _ = listeners[1].accept()
+        accepted.close()
+    require(lock.read_text(encoding="utf-8") == live, "the live Xwayland's lock changed")
+    require(sorted(os.listdir(SOCKET_DIR)) == names,
+            f"the private display left {SOCKET_DIR} changed: {sorted(os.listdir(SOCKET_DIR))}")
+    for listener in listeners:
+        listener.close()
+    print("display sandbox: ok")
+
+
+def private_display_contract(directory: Path) -> list[str]:
+    verdicts = [fake_display_case(directory / "fake-xvfb")]
+    binary = shutil.which("Xvfb")
+    if binary is None:
+        verdicts.append("Private display sandbox skipped: Xvfb is not installed (no RHI render runs)")
+        return verdicts
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        verdicts.append("Private display sandbox skipped: bwrap is not installed")
+        return verdicts
+    xvfb = Path(binary).resolve()
+    command = [bwrap, "--unshare-net", "--die-with-parent", "--dev-bind", "/", "/", "--tmpfs", "/tmp"]
+    # The private /tmp hides whatever lives under the real one.
+    for needed in sorted({ROOT, Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve(), xvfb.parent}):
+        if needed.is_relative_to("/tmp"):
+            command += ["--ro-bind", str(needed), str(needed)]
+    command += ["--", sys.executable, str(Path(__file__).resolve()), "--display-sandbox", str(xvfb)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
+    require(result.returncode == 0 and result.stdout.splitlines()[-1:] == ["display sandbox: ok"],
+            "display sandbox: " + (result.stderr.strip() or result.stdout.strip()
+                                   or f"exit {result.returncode}"))
+    return verdicts + [f"Private display sandbox: :{FIRST_DISPLAY + 2} and :{FIRST_DISPLAY + 3} beside a "
+                       "live Xwayland on :0, X0 kept and reachable, no path socket written"]
 
 
 def rhi_contract(directory: Path, palette: dict, sheet: Path | None) -> str:
@@ -598,7 +851,12 @@ def main() -> int:
     parser.add_argument("--manifest", action="store_true", help="check the compiled shaders only")
     parser.add_argument("--sheet", type=Path)
     parser.add_argument("--rhi-sheet", type=Path)
+    parser.add_argument("--display-sandbox", metavar="XVFB", help=argparse.SUPPRESS)
     args = parser.parse_args()
+
+    if args.display_sandbox:
+        display_sandbox(args.display_sandbox)
+        return 0
 
     verdicts = manifest_contract()
     if args.manifest:
@@ -611,6 +869,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="network-sphere-") as temporary:
         directory = Path(temporary)
         software_contract(prepare(directory / "software"), palette, args.sheet)
+        # Before any Xvfb of ours meets the real /tmp.
+        verdicts += private_display_contract(directory)
         verdicts.append(rhi_contract(directory, palette, args.rhi_sheet))
     for line in verdicts:
         print(line)

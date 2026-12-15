@@ -1,4 +1,4 @@
-# HyperLab roadmap
+# Custosphera roadmap
 
 Software verification and hardware evidence are separate. CI can prove that a
 repository contract holds; only a named machine can prove that the hardware path
@@ -25,7 +25,11 @@ enough for the claim.
 - **Host KVM, networks and VFIO:** live Nitro validation passed.
 - **Sway host desktop:** functional and idempotent on Nitro. The corrected drawer
   placement needs one visual recheck after cleanup.
-- **Host desktop / Hyprland migration:** the controlled first launch, managed Ly/session lifecycle and dedicated HyperLab Gate login theme are accepted on Nitro. The dual-compositor product contract remains frozen: Hyprland is preferred, Sway is first-class and the recovery compositor. Quickshell Phase 2A is installed and the Hyprland-first pilot now arms the shared shell inside the managed Hyprland session while preserving Sway/Waybar/GTK recovery.
+- **Host desktop:** Hyprland is the primary session and Sway the second
+  choice. The controlled first launch and the managed Ly/session lifecycle
+  have scoped Nitro evidence. The native shell runs in the managed Hyprland
+  session, with Sway/Waybar/GTK available for recovery. Physical Ly review
+  remains open under [ADR 0059](adr/0059-visible-name-migration-boundary.md).
 - **Windows workshop:** the workflow exists; private master evidence stays local.
 - **Arch standard guest:** Nitro lifecycle gate passed.
 - **Arch VFIO guest:** NVIDIA, kvmfr and Looking Glass video are proven. Final
@@ -37,18 +41,20 @@ enough for the claim.
 
 ## Release order
 
-1. finish repository cleanup without changing hardware claims and publish each
-   software-verified integration milestone directly on `main`;
-2. run the complete software verifiers and focused idempotence checks on the final
-   clean automation trees;
-3. freeze the exact public `arch-bootstrap` and `hyperlab-ansible` `main` commits
-   in the release acceptance plan;
-4. run the remaining Nitro desktop and `arch-dev-vfio` hardware gates against
-   those frozen commits;
+1. finish repository cleanup and run the complete software verifiers on the
+   clean candidate;
+2. keep authorized pre-publication trials separate from qualification.
+   Publish the reviewed candidate on `main` only with authorization.
+3. review the artifacts and freeze the exact public Custosphera commit and
+   media in the [v4 monorepo procedure](release-evidence.md). Resolve the
+   open v3 receipt dependency before claiming V1 qualification.
+4. follow the ordered campaign on Nitro with the frozen inputs. Include
+   `playbooks/v1-host.yml` check/diff, apply and repeat with `changed=0`,
+   then the desktop and `arch-dev-vfio` hardware observations.
 5. publish sanitized Nitro evidence and compatibility status only after every
    required Nitro gate is green;
-6. replay Predator with the same frozen `arch-bootstrap` and `hyperlab-ansible`
-   commits;
+6. replay Predator with the same frozen source revision, reviewed media and
+   campaign inputs;
 7. publish Predator evidence separately;
 8. start reusable workstation or golden-image work only after the host release is
    coherent.
@@ -297,6 +303,10 @@ Procedure: [`golden-image-workbench.md`](golden-image-workbench.md).
       (`tests/sealed_base_use_contract.py`, software-verified)
 
 ### 4. Templates
+
+The [owner's catalogue acceptance rows](#installation-and-operating-system-catalogue)
+track the proposed desktop choices and the evidence missing from the
+existing catalogue.
 
 Every Template pins one Golden Image digest, one network identity and the GPU
 profiles it allows; the ceiling rule applies.
@@ -705,6 +715,14 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
 - [ ] the same on Nitro: a host apply restarts the shell while a Looking
       Glass window opened from it keeps running and the bar still names
       its Machine
+- [x] the sphere contract's private Xvfb never takes a display it did not
+      name: from :99, skipping any lock or socket name, with no path socket
+      of its own, so a `verify.sh` run cannot unlink the session's
+      `/tmp/.X11-unix/X0`
+      ([problem](../problems/xvfb-took-the-session-display.md);
+      `tests/network_sphere_contract.py`, software-verified)
+- [ ] the same on Nitro: after several `verify.sh` runs a new X11 client
+      still opens on the Hyprland session's Xwayland
 - [x] Looking Glass stream health in the host shell: the guest agent's
       answer, the sender and the stream state on the selected Machine's pane,
       and a capture restart (sender and portals, the guest keeps running)
@@ -736,6 +754,9 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       Nitro observation is still pending)
 
 ### 9. Network security topology
+
+See the [dynamic Spheres requirements](#dynamic-spheres-and-network-policy)
+for owner-managed networks and explicit link permissions.
 
 - [x] frozen allowed-flow matrix between clean, dev, dirty, lab and services
       ([`network-flows.md`](network-flows.md),
@@ -806,9 +827,10 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       (the shell action is built and software-verified: the USB devices view,
       `playbooks/host-usb-allow.yml`, `tests/host_usbguard_contract.py`;
       Nitro acceptance remains)
-- [ ] Wi-Fi card in a sys-net Machine through VFIO, the host routing the five
-      networks through it and keeping their isolation, with a tested way to
-      give the card back to the host
+- [ ] Wi-Fi card in a sys-net Machine through VFIO, with permitted networks
+      using it while the Host stays offline by default. Keep the existing
+      isolation, reset and explicit local recovery tests, and observe loss
+      of sys-net without a direct fallback
       ([ADR 0042](adr/0042-network-device-machine.md), proposed; IOMMU group
       checked: the card is alone in its group)
 - [ ] USB controller in a sys-usb Machine, devices handed to Machines through
@@ -993,17 +1015,17 @@ Measured with the complete security plane active.
 
 ### 14. Release qualification and the Doppiari release
 
-- [x] Sfere display name from one shared repository value: QML-owned shell
+- [x] Custosphera display name from one shared repository value: QML-owned shell
       labels/titles and CLI help/version; application names in the host theme,
       keyboard and fallback-bar notification helpers; shared maker byline,
       deployed-file focus and notification identity. Bridge-provided reasons,
-      operation terminals, lock/login labels, helper diagnostics, vault dialogs,
+      operation terminals, lock and guest login labels, helper diagnostics, vault dialogs,
       guest notifications and CLI runtime diagnostics remain in the open migration
       below. Internal names stay unchanged (`tests/product_display_name_contract.py`,
       software-verified)
-- [ ] Finish the visible name migration, including bridge-provided shell text: Ly's
-      `hyperlab-hyprland.desktop` and `hyperlab-sway.desktop` session names and
-      comments; the `hyperlab-control-center.desktop` application name/keywords
+- [ ] Finish the visible name migration, including bridge-provided shell text.
+      Remaining surfaces include the
+      `hyperlab-control-center.desktop` application name/keywords
       and GTK title in `privatestack-hyperlab-domains.py`; Waybar's brand and
       drawer tooltip in `waybar.jsonc`; the native Sway bar brand in
       `privatestack-swaybar-status.py`; wallpaper product tooltips in
@@ -1022,8 +1044,8 @@ Measured with the complete security plane active.
       `hyperlab-gaming-mode.py`; session shutdown refusal in
       `privatestack-hyperlab-session.sh`; guest lock labels in `hyperlab-desk.py`
       and guest Ly info text in `roles/guest_desktop_hyprland/tasks/main.yml`.
-      Host Ly gate labels in `roles/host_desktop_sway/defaults/main.yml`:
-      `HyperLab Gate`, `HyperLab host gateway`; guest idle fallback in
+      Host Ly now needs physical checks of the updated labels and both
+      saved choices (L1, L1h, L1s and L3). Guest idle fallback in
       `DesktopLayer.qml`: `HYPERLAB WORKSTATION`; guest Ly session in
       `hyperlab-hyprland.desktop.j2`: `HyperLab Hyprland`,
       `Deterministic Hyprland session for the HyperLab VFIO guest`;
@@ -1032,8 +1054,8 @@ Measured with the complete security plane active.
       root Gaming Mode help in `hyperlab-gaming-mode-root.py`:
       `Root guard for HyperLab Gaming Mode`; guest login stderr in
       `ly-guest-login.sh.j2`: `HyperLab: NVIDIA DRM device did not become ready: %s`.
-      These are known at `db7c99b`, not an exhaustive tree-wide inventory;
-      they still display the previous name
+      The remaining legacy labels come from the inventory at `db7c99b`
+      and follow-up checks
       ([ADR 0059](adr/0059-visible-name-migration-boundary.md), proposed).
 - [ ] Sfere presentation on Nitro: bar, idle desktop, workspace,
       notification and CLI help; then the frozen Predator replay
@@ -1088,7 +1110,7 @@ Measured with the complete security plane active.
         task inputs with the Ansible engine, and `tests/docs_contract.py`;
         software-verified, no apply of this target observed)
   - [ ] the three `playbooks/v1-host.yml` transcripts on the Nitro with a
-        second pass at `changed=0`, then a managed HyperLab Hyprland login
+        second pass at `changed=0`, then a managed Custosphera Hyprland login
         with the shell, managed Sway recovery and the sleep inhibitor held
         by a running VFIO guest
 - [ ] V1 qualification review. Review both v3 campaign receipts on the same
@@ -1171,12 +1193,13 @@ Fabrisphera as a separately distributed, optional onboarding component.
 - [ ] **Graphical Installer.** In Italian and English, exercise a complete
       supported flow, keyboard and screen-reader navigation and safe graphics
       fallback in disposable UEFI.
-      On the development medium the planner, run as root, asks for the typed
-      disk path, the disk passphrase and the account passwords, runs the
-      reviewed single-disk bootstrap and copies the repository into the new
-      home. In disposable UEFI booted as a USB stick it completed an
-      installation, and the installed system unlocked with the Italian
-      layout and logged in.
+      The development medium's guided installer shows the target disk and
+      requires explicit erase confirmation, runs the reviewed single-disk
+      bootstrap and copies the repository to the new user's home. In
+      disposable UEFI it completed installation, unlocked with the Italian
+      layout and ran platform setup after an explicit VM profile override.
+      The latest owner observation and pending installed-desktop checks are
+      in the [owner acceptance rows](#naming-sessions-and-appearance).
 - [ ] **Secure Boot Installation Workflow.** Test firmware prerequisite
       checks and explanations of Windows and BitLocker consequences. Qualify
       the media and installed boot chain separately, with the laptop
@@ -1392,6 +1415,225 @@ The [sys-usb gate in milestone 10](#sys-usb-gate) remains in force.
   providing Qubes OS security properties; its shape is
   [ADR 0041](adr/0041-seamless-guest-applications.md), proposed.
 - Sway native parity acceptance (Sway remains the recovery session)
+
+## Owner requirements and acceptance evidence
+
+The December requirements below refine the existing milestones. Existing V1
+gates and campaign fixtures still apply. An item without a prior reference is
+marked **missing reference** and recorded here for tracking. Any extension
+beyond selected V1 needs an explicit scope decision before entering its
+checklist or manifest. Research rows authorize evaluation only.
+
+The scope baseline is public `b4868da`; the local theme candidate starts at
+`5b20a09`. The latter's saved bootstrap and monorepo reports are green for
+the Guardian fix. The theme edits were still staged and unstaged and have
+their own validation. Focused checks cover the source choice catalogue,
+reading old selections and the read-only status in both Quickshell panels.
+The December 9 development ISO exercised guided
+installation, disk boot and first start in UEFI with simulated Wi-Fi and the
+named no-passthrough override for the full platform apply. A separate VM
+session captured Hyprland and Super+Enter, along with a green border and a
+black wallpaper. The owner reported that the Predator reached the installed
+platform, with Trust colours, theme selection and Super failing. This is
+operator-observed, unpublished evidence for that attempt. Both full-pipeline
+rows in the [compatibility matrix](../evidence/hardware/compatibility.yml)
+are pending. The [release evidence runbook](release-evidence.md) owns
+qualification and evidence review.
+
+### Product experience and priorities
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| P1. Visible isolation and explicit transitions | [Security rules](#security-rules-every-milestone-keeps), [visual provenance](#11-visual-provenance-and-trust-model) | Partial; host provenance and crossings have software contracts | Exercise host, unmanaged and Machine windows, and each crossing. Review source, destination and ownership cues. |
+| P2. Responsive keyboard-first desktop | [Guest shell](#guest-workspace-shell), [performance](#13-performance-and-gaming-tuning) | Partial; Hyprland/Sway paths exist and the Predator Super report remains open | Measure key-to-action latency and frame pacing. Replay Super, launcher, navigation, focus and recovery on both laptops. |
+| P3. Security and recovery take precedence | [Security rules](#security-rules-every-milestone-keeps), [recovery](#7-snapshots-backups-and-recovery-m12-second-half) | Planned acceptance; all existing refusal and recovery gates apply | Exercise stale inputs and unavailable backends. Demonstrate local recovery and review UX changes against the existing boundaries. |
+| P4. Owner's daily Nitro workflow | **Missing reference**; tracked here | Missing observed workflow | Observe login, keyboard navigation, Machine start and access, network separation, lock and recovery with the owner on Nitro. Record friction and timings. |
+| P5. Qubes and Omarchy are UX references | [ADR 0041](adr/0041-seamless-guest-applications.md) for the Qubes boundary; **missing reference** for the paired UX comparison | Documented intent | Review product, installer and docs copy for accurate capability claims. |
+
+### Dynamic Spheres and network policy
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| N1. Create a Sphere | [Topology and navigation](#v1-interactive-map) | Partial; current definitions and reconciliation, native owner action open | Create a network through the UI, reload, and compare persisted state with libvirt and policy. |
+| N2. Rename a Sphere | **Missing reference** for rename semantics; [milestone 9](#9-network-security-topology) | Missing; keep stable IDs and existing memberships | Rename with attached Machines and verify IDs, grants and membership survive. |
+| N3. Remove a Sphere | [Milestone 9](#9-network-security-topology), [design handoff](engineering/design-handoff.md) | Planned; safe dependency checks open | Refuse removal with active dependants, then remove after authorized detach and verify rules and routes are gone. |
+| N4. Edit or remove recommended Spheres | [Design handoff](engineering/design-handoff.md) | Planned; shipped definitions are the baseline | Change and remove a suggested default, then reconcile and reboot without restoring the removed default. |
+| N5. Custom colour expresses identity only | [ADR 0022](adr/0022-network-trust-and-gpu-policy.md), [design handoff](engineering/design-handoff.md) | Partial; colour metadata is consumed; editing and policy-invariance replay open | Change colour and check UI, firewall, GPU ceilings and existing grants independently. |
+| N6. Attach a Machine within Template policy | [Templates](#4-templates), [ADR 0029](adr/0029-template-review-gate.md) | Software verification exists for allowlists | Accept an offered network and refuse a prohibited one through the real creation/configuration path. |
+| N7. Explicit, revocable VM/network/physical-PC links | [Flow matrix](network-flows.md), [service exposure](service-vm-contract.md); **missing reference** for general grants | Partial; one reviewed service exposure pattern | Exercise source, destination, direction and service constraints for each kind of endpoint. Revoke and check both new and established flows. |
+| N8. No implicit bridge and default deny | [Flow matrix](network-flows.md), [milestone 9](#9-network-security-topology) | Software-verified for the declared topology; dynamic case open | Probe IPv4/IPv6 across allowed and forbidden paths, an unknown bridge, and after grant revocation and reboot. |
+
+### Protected Host and device ownership
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| H1. Host is the control authority and a protected Sphere in the UI | [Security rules](#security-rules-every-milestone-keeps), [Universe topology](#v1-interactive-map) | Partial; host authority exists, protected representation awaits native Universe | Compare real inventory and UI actions. Ensure the Host has no guest lifecycle controls and guests cannot claim Host identity. |
+| H2. Host Internet off by default | [ADR 0042](adr/0042-network-device-machine.md) | Planned; amendment replaces the earlier default route assumption | Cold boot; verify absence of Host Internet by route and reachability while local controls still work. |
+| H3. USB has no implicit forwarding | [ADR 0034](adr/0034-usb-passthrough.md), [ADR 0038](adr/0038-host-usb-device-policy.md) | Partial. Host admission exists. | Plug in an ungranted device and confirm no guest receives it, including after logout and restart. |
+| H3b. Bluetooth has no implicit forwarding | [ADR 0043](adr/0043-usb-controller-machine.md), H7 | Planned. Requires independent Bluetooth detection. | Pair or reconnect a test device without a recipient grant and verify no implicit handoff after restart. |
+| H4. Devices are explicitly granted to a named eligible recipient and revoked | [ADRs 0034](adr/0034-usb-passthrough.md), [0043](adr/0043-usb-controller-machine.md) | Planned beyond current host admission; network scope is policy, with a specific consumer where applicable | Grant, reject a second or unauthorized recipient, revoke and verify reset/readback. |
+| H5. Dedicated sys-net | [ADR 0042](adr/0042-network-device-machine.md) | Planned; Wi-Fi reset, egress and recovery require physical proof | Confirm actual device owner and transport, DNS and permitted connectivity. |
+| H6. Dedicated sys-usb | [ADR 0043](adr/0043-usb-controller-machine.md) | Planned; Nitro's single controller, shared group and reset coverage are blockers | Inspect controller ownership, downstream devices and reset on each laptop, then test one authorized handoff. |
+| H7. Dedicated Bluetooth VM where feasible | [ADR 0043](adr/0043-usb-controller-machine.md); **missing reference** for a separate Bluetooth owner proposal | Research; a USB function may share a controller | Prove separation and reset; show an explicit refusal when topology precludes it. |
+| H8. Assess IOMMU groups, controllers and downstream devices | [Hardware readiness](adr/0050-hardware-readiness-and-profile.md), [ADRs 0042](adr/0042-network-device-machine.md), [0043](adr/0043-usb-controller-machine.md) | Partial; Nitro topology observations are scoped and dated | Record PCI, groups, controller tree, reset and conflicts on both laptops. Verify unsafe assignments fail with a reason before any claim. |
+| H9. Detect Wi-Fi and Bluetooth independently | [ADRs 0042](adr/0042-network-device-machine.md), [0043](adr/0043-usb-controller-machine.md) | Partial; Nitro CNVi and USB Bluetooth were observed separately | Verify detection with both functions present and with either unavailable; compare Predator inventory. |
+| H10. Authorized guest online while Host offline | **Missing reference** as an independent test; [ADR 0042](adr/0042-network-device-machine.md) | Planned; needs independent forwarding and management policy | Observe simultaneous allowed guest egress, denied Host egress and denied isolated-Sphere egress. |
+| H11. Fail closed on sys-net loss | **Missing reference** as an independent test; [ADR 0042](adr/0042-network-device-machine.md) | Planned; implicit fallback excluded by the amendment | Stop or lose sys-net; check routes, DNS, interface ownership and absence of direct fallback. |
+| H12. Local offline recovery | [Recovery gates](#v1-installation-and-accessibility-gates), [ADR 0042](adr/0042-network-device-machine.md) | Partial. Recovery facilities exist. | With sys-net down, sign in locally, inspect and recover control without an Internet route. |
+| H12m. Explicit maintenance for signed updates | [ADR 0042](adr/0042-network-device-machine.md) | Planned. Depends on protected Host egress policy. | Authorize a bounded maintenance path, reject invalid updates, verify a signed update and confirm egress closes on completion, failure and reboot. |
+
+### Installation and operating-system catalogue
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| I1. Guided install to a usable desktop | [Installation gates](#v1-installation-and-accessibility-gates), [bootstrap](../bootstrap/README.md) | Partial; UEFI VM exercised, Predator usability defects reported | On frozen media replay Wi-Fi, storage review, encryption, unattended platform setup and functional Hyprland. |
+| I2. Hardware detection and actionable unsupported paths | [ADR 0050](adr/0050-hardware-readiness-and-profile.md), [hardware matrix](../evidence/hardware/compatibility.yml) | Partial; profile tests and VM auto refusal observed | Compare detected capabilities on both laptops; replay insufficient IOMMU, GPU or storage and inspect the reason and permitted options. |
+| I3. Arch headless Server | [Templates](#4-templates) | Implemented; prior scoped Nitro SSH observation | Replay headless boot, pinned SSH and no display services on frozen inputs. |
+| I4. Fedora headless Server | [Templates](#4-templates) | Ready Template; Nitro SSH evidence open | Boot the sealed Fedora Server and verify pinned SSH and no desktop. |
+| I5. Debian headless Server | [Templates](#4-templates) | Draft; captured base must include the restricted guest agent | Generalize and seal the base, boot and verify pinned SSH and no desktop. |
+| I6. Arch graphical Workstation defaults to no dedicated GPU | [ADR 0019](adr/0019-gpu-lease.md), [Templates](#4-templates) | Partial; the standard Template is draft | Seal the standard base and create with the default. Record boot, display backend and no hostdev. |
+| I7. Fedora graphical Workstation defaults to no dedicated GPU | [Templates](#4-templates) | Planned later; workstation image and Template open | Create from a sealed base and record boot, display backend and absence of hostdev. |
+| I8. Debian graphical Workstation defaults to no dedicated GPU | [Templates](#4-templates) | Planned later; workstation image and Template open | Create from a sealed base and record boot, display backend and absence of hostdev. |
+| I9. Creation offers KDE Plasma independent of Host session | **Missing reference**; [Templates](#4-templates) | Missing catalogue option | Create and boot a KDE guest on different host sessions, and verify graphical access. |
+| I10. Creation offers GNOME independent of Host session | **Missing reference**; [Templates](#4-templates) | Missing catalogue option | Create and boot a GNOME guest on different host sessions, and verify graphical access. |
+| I11. Creation offers Hyprland independent of Host session | [Guest shell](#2-guest-workspace-shell); **missing reference** for chooser | Partial; reference guest exists | Select Hyprland from the catalogue while the Host is in Sway and verify guest access. |
+| I12. Creation offers Sway independent of Host session | **Missing reference**; [Templates](#4-templates) | Missing catalogue option | Select Sway while the Host is in Hyprland and verify guest access. |
+| I13. Distro × desktop × GPU support matrix | **Missing reference**. Added [Workstation combinations](#workstation-combinations) here alongside [Templates](#4-templates) and the [laptop matrix](../evidence/hardware/compatibility.yml). | Recorded. Per-combination qualification open. | For each row verify guest boot, graphical input and the actual display transport on frozen inputs. |
+
+#### Workstation combinations
+
+These are candidate combinations for the catalogue. They add no V1 gates.
+The distribution rows depend on I6–I8 and the guest session on I9–I12.
+GPU off is the requested default. GPU on requires a reviewed VFIO path and
+an authorized lease. Each row needs its own image digest, product revision,
+laptop, Host session, GPU ownership, guest boot and graphical login with
+working input. Identify the backend by an observed stream and record recovery
+separately. A console screenshot cannot establish Looking Glass. Changing the
+Host desktop must leave the chosen guest desktop intact.
+
+| ID | Guest | Desktop | Dedicated GPU | Boot | Graphical access | Effective backend |
+| --- | --- | --- | --- | --- | --- | --- |
+| I13.01 | Arch | KDE Plasma | Off | Unverified | Unverified | Unverified |
+| I13.02 | Arch | KDE Plasma | On | Unverified | Unverified | Unverified |
+| I13.03 | Arch | GNOME | Off | Unverified | Unverified | Unverified |
+| I13.04 | Arch | GNOME | On | Unverified | Unverified | Unverified |
+| I13.05 | Arch | Hyprland | Off | Unverified | Unverified | Unverified |
+| I13.06 | Arch | Hyprland | On | Unverified | Unverified | Unverified |
+| I13.07 | Arch | Sway | Off | Unverified | Unverified | Unverified |
+| I13.08 | Arch | Sway | On | Unverified | Unverified | Unverified |
+| I13.09 | Fedora | KDE Plasma | Off | Unverified | Unverified | Unverified |
+| I13.10 | Fedora | KDE Plasma | On | Unverified | Unverified | Unverified |
+| I13.11 | Fedora | GNOME | Off | Unverified | Unverified | Unverified |
+| I13.12 | Fedora | GNOME | On | Unverified | Unverified | Unverified |
+| I13.13 | Fedora | Hyprland | Off | Unverified | Unverified | Unverified |
+| I13.14 | Fedora | Hyprland | On | Unverified | Unverified | Unverified |
+| I13.15 | Fedora | Sway | Off | Unverified | Unverified | Unverified |
+| I13.16 | Fedora | Sway | On | Unverified | Unverified | Unverified |
+| I13.17 | Debian | KDE Plasma | Off | Unverified | Unverified | Unverified |
+| I13.18 | Debian | KDE Plasma | On | Unverified | Unverified | Unverified |
+| I13.19 | Debian | GNOME | Off | Unverified | Unverified | Unverified |
+| I13.20 | Debian | GNOME | On | Unverified | Unverified | Unverified |
+| I13.21 | Debian | Hyprland | Off | Unverified | Unverified | Unverified |
+| I13.22 | Debian | Hyprland | On | Unverified | Unverified | Unverified |
+| I13.23 | Debian | Sway | Off | Unverified | Unverified | Unverified |
+| I13.24 | Debian | Sway | On | Unverified | Unverified | Unverified |
+
+For I13.06 the [earlier Nitro reference](arch-dev-acceleration.md#completion-acceptance)
+records boot, Hyprland and real Looking Glass for `arch-dev-vfio`, plus
+standalone SPICE recovery. It covers that guest at that time. The new
+catalogue path, optional lease cycle and Predator replay are unverified.
+I13.05 still depends on the [draft standard Template](../templates/workstation-dev-standard.yml).
+For a combination explicitly rejected by hardware or policy, record the
+reason and show it as unavailable in the catalogue.
+
+### Templates and Machine lifecycle
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| T1. Official Template bases immutable by default | [ADR 0021](adr/0021-product-lifecycle.md), [Template review](adr/0029-template-review-gate.md) | Software-verified design and digest checks | Record the sealed digest before and after VM writes and denied base modification. |
+| T2. Custom Template bases immutable by default | [Image provenance](adr/0010-image-provenance-transaction.md), [ADR 0021](adr/0021-product-lifecycle.md) | Partial; sealed-image path exists, owner custom workflow open | Seal a custom version, deny in-place changes and observe separate VM writes. |
+| T3. Permanent clone preserves writes | [ADR 0002](adr/0002-lifecycle-disposable-permanent.md), [Factory](#5-c10-machine-factory-to-product) | Partial; existing scoped lifecycle evidence | Boot, write a marker, shut down and boot the same Machine; verify persistence. |
+| T4. Disposable clone drops writes | [ADR 0018](adr/0018-disposable-discards-on-stop.md) | Software-verified; fresh seed and physical replay open | Observe normal stop, forced stop and power cycle with marker loss plus unchanged base. |
+| T5. Two clones and the base remain independent | [ADR 0021](adr/0021-product-lifecycle.md); **missing reference** for the paired proof | Partial; distinct backing is designed | Record both clone identities and base digest; write on A and compare B and the base, then reverse. |
+| T6. Versioned promotion and existing Machine base pin | [ADR 0021](adr/0021-product-lifecycle.md), [ADR 0029](adr/0029-template-review-gate.md) | Software-verified mechanisms; workflow replay open | Promote a second reviewed version, start existing and new Machines, and verify their respective digests. |
+| T7. Custom publication strips inherited identity and secrets | [ADRs 0010](adr/0010-image-provenance-transaction.md), [0015](adr/0015-golden-image-capture.md) | Partial; generalization and scanner exist | Seed fixture credentials, keys and machine IDs; prove refusal, clean seal/readback and distinct identities at clone boot. |
+
+### Display, GPU and Windows
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| G1. Guided Windows creation with VFIO and shared policy | [Windows workshop](windows-image-workshop.md), [GPU policy](adr/0022-network-trust-and-gpu-policy.md) | Partial; workshop exists, sealed Windows Templates and guided path open | Follow Windows install and creation on an eligible profile, verify network, GPU option and policy refusal. |
+| G2. Linux GPU off → on → off with same Machine | [GPU lease](#5b-gpu-as-a-capability-and-a-boot-scoped-lease), [ADR 0019](adr/0019-gpu-lease.md) | Planned on the first authorized standard Template | At each powered-off change verify the same UUID, storage and data; boot and record effective GPU assignment and backend. Keep the existing ordered release sequence as well. |
+| G3. Windows GPU off → on → off with same Machine | **Missing reference** for Windows optional lease; [Windows workshop](windows-image-workshop.md) | Missing; Windows build and lease scope unresolved | Repeat the same identity, data, boot and backend proof on Windows separately. |
+| G4. Separate SSH action when supported | [Templates](#4-templates), [workstation access gate](release-evidence.md#6-physical-observations-and-pending-prerequisites) | Partial; SSH connection path exists | Inspect actionable labels on Server and Workstation. Verify SSH and display are independently selectable. |
+| G5. Separate Looking Glass action when supported | [ADR 0045](adr/0045-looking-glass-stream-health.md), [visual provenance](#11-visual-provenance-and-trust-model) | Partial; standard/unsupported combinations remain open | Verify a Looking Glass-labelled action reaches a measured shared-memory stream, and cannot dispatch to SPICE. |
+| G6. Actual Looking Glass on Linux with dedicated GPU | [Reference workstation](#1-finish-arch-dev-vfio-the-reference-workstation) | Prior scoped Nitro video evidence; frozen replay open | Prove real frames, input, kvmfr identity and pre-login recovery on frozen Nitro then Predator. |
+| G7. Actual Looking Glass on Linux without dedicated GPU | [Milestone 11](#11-visual-provenance-and-trust-model) | Research; renderer and capture interoperability open | Verify backend provenance and frames on the chosen Linux software path, with sharing controls exercised. |
+| G8. Actual Looking Glass on Windows with dedicated GPU | [Windows workshop](windows-image-workshop.md), [Windows evidence](../evidence/configs/virtual-display-windows.md) | Partial; display configuration exists, selected guided combination open | Record Windows Sender/client versions, actual frames and input on the reviewed VFIO image. |
+| G9. Actual Looking Glass on Windows without dedicated GPU | [Windows workshop](windows-image-workshop.md); research R1 below | Research; no accepted combination here | Verify matched components and actual shared-memory frames, input and cross-boundary configuration on a no-GPU Windows guest. |
+| G10. Display fallback is explicitly named | [ADR 0045](adr/0045-looking-glass-stream-health.md), [ADR 0063](adr/0063-v1-acceptance-campaign.md) | Partial; SPICE is the current fallback for the selected no-GPU gate | Induce missing sender and unavailable display; verify the UI names the actual backend and exposes only supported actions. |
+| G11. Linux GPU lease denial | [ADR 0019](adr/0019-gpu-lease.md), [ADR 0022](adr/0022-network-trust-and-gpu-policy.md) | Partial. Shared ownership and refusal checks exist. | Deny a busy GPU and an ineligible profile. Check the original owner, both Linux Machine states and data. |
+| G11w. Windows GPU lease denial | [ADR 0019](adr/0019-gpu-lease.md), G3 | Planned. Needs an eligible Windows image and optional lease controls. | Repeat occupied and policy-denied leases on Windows. Verify ownership and boot the unchanged VM without the GPU. |
+| G12. Linux display loss and recovery | [ADR 0045](adr/0045-looking-glass-stream-health.md), [release runbook](release-evidence.md#6-physical-observations-and-pending-prerequisites) | Partial. Linux health path exists. | Lose the stream, check explicit recovery console, regain real frames and verify input release. |
+| G12w. Windows display loss and recovery | [Windows workshop](windows-image-workshop.md), G3 | Planned. Windows recovery path remains open. | Interrupt the Windows stream, verify the named recovery path and input release, then restore and observe real frames. |
+| G13. Keep SSH and display actions distinct | [Machine actions](../roles/host_desktop_common/files/quickshell/hyperlab/MachineActions.qml), [connection buttons](../roles/host_desktop_common/files/quickshell/hyperlab/MachineContextPane.qml) | Implemented in shared QML. Per-backend verification open. | Check each available button independently, including simultaneous access. Refuse a generic Open action that silently changes transport. |
+
+G2 and G3 each require the requested off → on → off run. Keep the existing
+[on → off → on gate](release-evidence.md#6-physical-observations-and-pending-prerequisites)
+in one Host boot, with the original trust ladder order and evidence. Neither
+sequence substitutes for the other.
+
+### Seamless applications and explicit crossings
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| A1. Discover only launchable guest apps | **Missing reference** for discovery rules; [ADR 0041](adr/0041-seamless-guest-applications.md) | Planned later; requires a capability/availability contract | Remove an app and disable its backend; verify catalogue withdraws ready state and can launch an available app. |
+| A2. Launch one app window without a full desktop | [ADR 0041](adr/0041-seamless-guest-applications.md) | Planned later; mediated and confined backend required | Open one app per supported OS and observe no full desktop session window. |
+| A3. Origin badge names Machine and Sphere from Host evidence | [Trusted window provenance](#v1-guardian-identity-and-wallpapers), [ADR 0041](adr/0041-seamless-guest-applications.md) | Partial; existing managed viewers have resolver groundwork | Compare true origin with guest-spoofed title/metadata, external windows and stale evidence. |
+| A4. Clipboard action shows source, destination and direction | [Milestone 6](#6-controlled-data-crossing), [ADRs 0020](adr/0020-host-to-guest-clipboard.md), [0032](adr/0032-guest-clipboard-out.md) | Partial; host-to-guest software verification, other directions open | Observe one-shot allowed and denied crossings for all supported directions on the named endpoints. |
+| A5. File action shows source, destination and direction | [ADR 0033](adr/0033-file-transfer-drop-folder.md) | Planned; host-mediated guest inbound design | Exercise allowed and refused files and recipient changes, including every advertised direction. |
+| A6. No automatic clipboard exchange | [Milestone 6](#6-controlled-data-crossing), [ADR 0041](adr/0041-seamless-guest-applications.md) | Partial. Console and seamless coverage open. | Test clipboard and primary selection in each direction without a grant across every backend, including reconnect. Verify the one-shot action separately. |
+| A6f. No automatic file exchange | [Milestone 10](#10-hypervisor-hardening), [ADR 0041](adr/0041-seamless-guest-applications.md) | Partial. SPICE restrictions exist. Other backends and seamless paths remain open. | For each backend and direction, deny drag-and-drop, shared folders and drive redirection without a grant. Confirm one approved transfer grants no further access. |
+
+### Naming, sessions and appearance
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| L1. Ly on the Host shows Custosphera | [ADR 0059](adr/0059-visible-name-migration-boundary.md), [milestone 14](#14-release-qualification-and-the-doppiari-release) | Partial. [Isolated Ly](desktop.md#ly-login-appearance) showed Custosphera. The byline was verified in configuration only. | Inspect both lines on a physical console after install and upgrade, including keyboard status warnings. |
+| L1h. Hyprland session name and comment | [ADR 0059](adr/0059-visible-name-migration-boundary.md), L3 | Partial. Custosphera Hyprland shown in Ly. Comment and launch route checked in the desktop file. | Verify the entry and log in with the preserved session ID on both laptops. |
+| L1s. Sway session name and comment | [ADR 0059](adr/0059-visible-name-migration-boundary.md), L3 | Partial. Custosphera Sway shown in Ly. Comment and recovery route checked in the desktop file. | Verify login as the saved choice and as the recovery session on both laptops. |
+| L2. Installer identity | [ADR 0059](adr/0059-visible-name-migration-boundary.md), [bootstrap](../bootstrap/README.md) | Partial. Final image review open. | Inspect the graphical and terminal routes, errors and installed first-steps guide. |
+| L2s. Host shell identity | [Milestone 14](#14-release-qualification-and-the-doppiari-release), [identity tests](../tests/product_display_name_contract.py) | Partial. Shared labels covered, recovery surfaces and diagnostics open. | Exercise normal, locked, unavailable and fallback states, including notifications and action errors. |
+| L2g. Guest identity | [ADR 0059](adr/0059-visible-name-migration-boundary.md) | Partial. Legacy guest login, desktop and lock labels remain. | Inspect first login, idle, lock, recovery and guest notification text. |
+| L2r. Generated display assets and entries | [Design manifest](../tools/brand/manifest.yml), L3 | Partial. Avatar and tagline exist. | Regenerate and scan deployable files for stale display names. Compare saved identifiers and render at target sizes. |
+| L2d. Current documentation uses Custosphera | [Milestone 14](#14-release-qualification-and-the-doppiari-release) | Partial. Desktop and theme guides updated. | Review user-facing instructions separately from historical evidence, diagnostic quotations and compatibility paths. |
+| L3. Compatible identifier migration and existing Ly choices | [ADR 0059](adr/0059-visible-name-migration-boundary.md), [ADR 0062](adr/0062-sfere-namespace-and-release-transition.md) | Partial. [Catalog contract](../tests/host_ly_managed_sessions_contract.py) and isolated Ly checked both orderings and both choices with unchanged saved data. Namespace changes remain open. | Repeat on Nitro and Predator with saved Hyprland and Sway choices. Check login, restart and fallback. |
+| L4. Free Ly colour choice with Nitro red and Predator blue suggestions | **Missing reference**; [installation gates](#v1-installation-and-accessibility-gates) | Missing; current Ly theme is fixed | During install on both profiles verify suggestions, select a third colour and verify it after reboot and upgrade. |
+| L5. Ly colour changes leave Sphere identity and policy intact | **Missing reference** as a Ly acceptance check; [ADR 0022](adr/0022-network-trust-and-gpu-policy.md) | Planned; depends on L4 | Compare rendered Sphere identities and enforcement before and after changing Ly colour. |
+| L6. Trust Model sole built-in and default, including legacy migration | [Theme system](theme-system.md#migration) | Partial. [Controller tests](../tests/desktop_theme_contract.py) cover all four retired themes and rejected changes. Three headless Sway starts at 640×360 showed Guardian, the migrated Blue personal image and its persistence. Hyprland rendering remains unverified. | Verify fresh login, upgrade and reboot under Hyprland and Sway. Compare the displayed personal image and the saved preference. |
+| L7. User themes start empty with explicit Trust-colour modes | [Theme system](theme-system.md#migration) | Partial; manifest types exist; selector and explicit replacement path open | Verify empty user catalogue, kept-theme rendering, cancelled and confirmed replacement, restoration and unchanged policy. |
+| L8. Predator Trust colours, Super and Guardian wallpaper on fresh installs | [Visual provenance](#11-visual-provenance-and-trust-model), [Guardian](#v1-guardian-identity-and-wallpapers) | Partial; operator failure report and differences in VM; no frozen Predator replay | Compare both compositors, real host/guest focus, Super shortcuts, live reload and wallpaper after login and reboot. Measure window ownership updates against the owner's one-second bound. |
+
+### Integration research and qualification
+
+| Requirement | Existing reference | State and dependency | Acceptance evidence or required test |
+| --- | --- | --- | --- |
+| R0. Optional Fabrisphera with explicit bounded authorization | [Installation gates](#v1-installation-and-accessibility-gates), [ADR 0076](adr/0076-one-custosphera-repository.md) | Planned; integration scope and runtime permissions undecided | Verify deny-by-default, per-action approval, revocation and no implicit Host privileges. |
+| R1. Looking Glass B8-rc1 for no-GPU Windows | [Milestone 11](#11-visual-provenance-and-trust-model); **missing reference** for this release candidate | Research | Pin Sender, Client and transport versions, test real Windows video and verify opt-in/disabled LGMP or fallback file and clipboard paths. Linux needs its own proof. |
+| R2. mkosi for a Fedora Server Image Factory pilot | **Missing reference**; [Image Factory](adr/0021-product-lifecycle.md) | Research | Reproduce and inspect the sealed Fedora Server Image Factory image and verify boot, SSH and provenance. |
+| R3. VirtIO-Win | [Windows workshop](windows-image-workshop.md) | Research candidate for the selected guided configuration | Verify revision, signatures, redistribution terms and boot with approved drivers. |
+| R4. Waypipe | [ADR 0041](adr/0041-seamless-guest-applications.md) | Research | Isolated Linux single-window trial with restricted client and explicit proof of disabled implicit transfers. |
+| R5. WSLg | **Missing reference**; [ADR 0041](adr/0041-seamless-guest-applications.md) | Research | Check applicability to the actual guest/backend and evaluate app, origin and crossing boundaries. |
+| R6. WinApps / FreeRDP | [ADR 0041](adr/0041-seamless-guest-applications.md) for RemoteApp; **missing reference** for WinApps | Research | Prove compatible single-app Windows output, host-owned origin, confinement and disabled implicit redirection. |
+| R7. qrexec as a policy reference | **Missing reference**; [security rules](#security-rules-every-milestone-keeps) | Research | Compare request, explicit authorization, destination binding, refusal and revocation without importing privileges. |
+| R8. Omarchy UX patterns | **Missing reference**; P2 and P5 above | Research | Compare keyboard flows and benchmarks without adopting unreviewed host changes. |
+| R9. Cockpit UX patterns | **Missing reference**; [Control Center](#8-vm-lifecycle-and-control-center-m10-m11) | Research | Compare state and recovery affordances with the current shell using the same workflow. |
+| R10. restic via an explicit restore path without direct Host USB mount | [ADRs 0036](adr/0036-machine-snapshots-and-backups.md), [0043](adr/0043-usb-controller-machine.md) | Research; destination and controller policy unresolved | Restore to a clean target from a reviewed repository without direct Host USB, and verify readback and unauthorized access refusal. |
+| R11. Verify license, provenance and version before reuse | [Licensing audit](engineering/licensing-audit.md), [third-party licenses](third-party-licences.md) | Existing process; candidate reviews open | Record exact upstream version, hash, license and provenance for each proposed reuse; review before adding dependencies. |
+| Q1. Review exact artifacts and freeze inputs | [Release runbook](release-evidence.md#1-freeze-the-candidate), [v4 manifest](../release/acceptance.v4.yml) | Gate open | Bind commit, media checksum, profiles and reviewed artifacts; retain software checks as a distinct gate. |
+| Q2. Nitro clean install, recovery and replay | [Nitro gate](#v1-installation-and-accessibility-gates), [release runbook](release-evidence.md#8-review-nitro-then-replay-predator) | Pipeline pending | Record signed-media and installed boot checks separately, convergence, cold boot, restart, recovery and the frozen campaign receipt. |
+| Q3. Predator clean install and recovery on the same inputs | [Predator gate](#v1-installation-and-accessibility-gates), [release runbook](release-evidence.md#8-review-nitro-then-replay-predator) | Pipeline pending; owner report covers one install attempt | Replay Nitro inputs, observe Predator power/reset and resolve reported defects before sealing a separate receipt. |
+| Q4. Windows-familiar user path | [Nontechnical-user gate](#v1-installation-and-accessibility-gates) | Gate open | Observe finding and creating media, clear storage review, desktop login, isolated Machine creation, update discovery and diagnostic export. |
 
 ## C10 — Machine Factory
 

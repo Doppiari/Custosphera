@@ -1,22 +1,19 @@
 version: 1
 choices:
   desktop_palette:
-    question: Which HyperLab palette should be the default?
-    value: green
+    question: Which theme does the desktop use?
+    value: trust-model
     decided_by: sid
     affects:
-      - tools/palette/palette.yml
-      - roles/host_desktop_sway/files/palette/
-      - roles/host_desktop_sway/defaults/main.yml
+      - themes/trust-model/
+      - roles/host_desktop_sway/tasks/palette.yml
+      - roles/host_desktop_hyprland/defaults/main.yml
     options:
-      green: Green as the primary focus, teal as the secondary accent, and violet reserved for the Lab domain.
-      violet: Violet ambience with cyan accents; the Lab domain moves to magenta and keeps a shape marker.
-      blue: Deep blue with electric-blue and cyan accents; a cool, high-contrast variant.
-      red: Deep red with coral and amber accents while keeping every trust domain distinguishable.
       trust-model: >-
-        Near-black HyperLab presentation driven by host-owned trust
-        provenance, canonical trust colours and the reviewed
-        trust-pool-v3 wallpaper pool.
+        The only installed theme: near-black presentation driven by
+        host-owned trust provenance and the canonical trust colours. Green,
+        Violet, Blue and Red were removed on 2026-12-09; new themes are made
+        later by users or the owner, as described in docs/theme-system.md.
   lab_marking:
     question: Should the Lab domain use colour only or colour plus shape?
     value: colour_and_shape

@@ -2,6 +2,25 @@
 
 Status: proposed. Nothing is built; the hardware test below decides it.
 
+## Owner direction for the protected Host
+
+The [owner's acceptance requirements](../roadmap.md#protected-host-and-device-ownership)
+supersede the default Host Internet route and the use of direct network access
+as an automatic fallback in the original proposal below. Start with the Host
+offline and keep local management and recovery available. sys-net may carry
+egress for expressly permitted Machines and Spheres with the Host still
+offline. The Host controls grants and firewall policy.
+
+Loss of sys-net, including a failed start or device reattachment, must leave
+Host Internet closed. Ensure that a rebound driver, saved iwd configuration,
+networkd or a second Ethernet route cannot silently reopen the path. Explicitly
+authorize and verify a bounded maintenance path for signed updates. Direct
+device recovery, where supported, requires a deliberate local operator action.
+Keep the original reset, suspend, isolated network and recovery tests. Add
+simultaneous Host-offline/guest-online, gateway loss and maintenance close-out
+observations; test Wi-Fi and Ethernet separately. The implementation and both
+laptop observations remain open.
+
 ## Context
 
 Roadmap milestone 10. The host drives the Wi-Fi card itself: `iwlwifi` and
@@ -30,7 +49,7 @@ A CNVi card has its MAC in the chipset and its radio on a companion module.
 Running it in a guest is reported to work on other laptops, but it is
 unproven on Nitro: this ADR stands or falls on the hardware test.
 
-## Options
+## Original options
 
 **A. A sys-net Machine owns the Wi-Fi card, the host routes through it
 (recommended).** A minimal Machine, not offered in the Create view, gets
@@ -58,7 +77,7 @@ domain, but one Wi-Fi card can only belong to one Machine. Rejected for
 this hardware; per-network VPN egress (milestone 9) is the way to separate
 egress later, inside sys-net.
 
-## Giving the card back to the host
+## Original manual recovery procedure
 
 The hostdev is `managed='yes'`: libvirt detaches the card from `iwlwifi`
 when sys-net starts and reattaches it when sys-net stops. The fallback is
@@ -75,7 +94,7 @@ card to `vfio-pci`, so no boot change is needed to fall back. The cost is
 that the host drives the card from boot until sys-net starts; with `iwd`
 disabled it joins nothing in that window.
 
-## Consequences
+## Original consequences
 
 - The host has no network until sys-net is up; sys-net is autostarted first.
 - Captive portals are answered from a disposable browser Machine, whose
@@ -91,11 +110,15 @@ On Nitro, with the commands in the operator's test plan:
 2. sys-net created and started: the card is on `vfio-pci`; inside sys-net
    the card is seen, joins the network and reaches the internet; the
    guest's kernel log shows no firmware error.
-3. Host default route through the uplink; `dev-01` reaches the internet;
-   `lab` stays offline; the live `inet lab_isolation` ruleset matches the
-   frozen flow matrix; a guest still cannot query another network's
-   resolver.
+3. With the Host offline, `dev-01` reaches the Internet through the uplink
+   and `lab` stays offline. The live `inet lab_isolation` ruleset matches the
+   frozen flow matrix and a guest cannot query another network's resolver.
+   Verify the Host route through the uplink during explicitly authorized
+   maintenance, then verify its removal and denied Host egress.
 4. sys-net stopped and started three times: the card works each time (FLR
    is enough to reset it).
 5. Suspend and resume with sys-net running: Wi-Fi comes back.
-6. The fallback above, timed: the host is back on Wi-Fi without a reboot.
+6. With sys-net stopped or unavailable, confirm that route, DNS and device
+   changes grant no direct Internet access. Then time the separately
+   authorized local fallback above and verify the host can use Wi-Fi
+   without a reboot. Close the fallback and confirm the Host is offline.

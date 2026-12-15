@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Audit the palette before it becomes CSS.
+"""Audit the canonical trust colours and every installed theme's palette.
 
 Three invariants, all verifiable without a display:
 
-  1. variant parity       - identical token names, no gaps
+  1. theme parity        - every theme defines the same tokens and keeps the
+                           canonical trust colours unchanged
   2. WCAG contrast       - text remains readable on every background
-  3. domain separation   - the five cubes remain distinguishable and none collides with the accent
+  3. domain separation   - the five domains remain distinguishable and none
+                           collides with a theme's accent
+
+The canonical colours live in tools/palette/palette.yml. A theme's palette is
+the one its renderer wrote to themes/<id>/rendered/hyperlab-palette-quickshell.json.
 """
 from __future__ import annotations
 
@@ -67,42 +72,47 @@ def hue_gap(a: str, b: str) -> float:
     return min(d, 360 - d)
 
 
+APPEARANCE = STRUCTURAL + ("accent", "accent2", "ok", "warn", "bad")
+
+
+def installed_themes(repo: Path) -> dict[str, dict[str, str]]:
+    themes = {}
+    for rendered in sorted(repo.glob("themes/*/rendered/hyperlab-palette-quickshell.json")):
+        themes[rendered.parent.parent.name] = yaml.safe_load(rendered.read_text())
+    return themes
+
+
 def audit(path: Path) -> int:
     doc = yaml.safe_load(path.read_text())
-    variants = doc["variants"]
     domains = doc.get("domains", {})
+    themes = installed_themes(path.resolve().parents[2])
     failures: list[str] = []
     warnings: list[str] = []
 
-    names = {k: {n for n in v if n not in META} for k, v in variants.items()}
-    reference = next(iter(names.values()))
-    print(f"=== 1. variant parity  ({len(variants)} variants, {len(reference)} tokens)")
-    for variant, keys in names.items():
-        missing, extra = sorted(reference - keys), sorted(keys - reference)
-        if missing or extra:
-            failures.append(f"{variant}: missing {missing}, extra {extra}")
-            print(f"  FAIL {variant}: missing {missing} extra {extra}")
-        else:
-            print(f"  ok   {variant}")
-
-    default = doc.get("default")
-    if default not in variants:
-        failures.append(f"default '{default}' is not a variant")
-        print(f"  FAIL default '{default}' does not exist")
-
     required_domains = set(DOMAINS)
     identity_tokens = required_domains | set(NEUTRAL_DOMAINS)
+    print(f"=== 1. theme parity  ({len(themes)} themes, {len(APPEARANCE)} appearance tokens)")
+    if not themes:
+        failures.append("no installed theme under themes/*/rendered")
+        print("  FAIL no installed theme")
     if set(domains) != identity_tokens:
         failures.append(
             "canonical domains: missing %s, extra %s"
             % (sorted(identity_tokens - set(domains)), sorted(set(domains) - identity_tokens))
         )
         print("  FAIL canonical domain token set")
-    for variant, tokens in variants.items():
-        leaked = sorted(set(tokens) & identity_tokens)
-        if leaked:
-            failures.append(f"{variant}: overrides canonical domain tokens {leaked}")
-            print(f"  FAIL {variant}: domain overrides {leaked}")
+    variants: dict[str, dict[str, str]] = {}
+    for theme, palette in themes.items():
+        missing = sorted(set(APPEARANCE) - set(palette))
+        changed = sorted(token for token in identity_tokens
+                         if str(palette.get(token, "")).lower() != str(domains.get(token, "")).lower())
+        if missing or changed:
+            failures.append(f"{theme}: missing {missing}, trust colours changed {changed}")
+            print(f"  FAIL {theme}: missing {missing}, trust colours changed {changed}")
+        else:
+            print(f"  ok   {theme}")
+        variants[theme] = {token: palette[token] for token in APPEARANCE if token in palette}
+    variants = {theme: tokens for theme, tokens in variants.items() if set(tokens) == set(APPEARANCE)}
 
     print("\n=== 2. WCAG contrast (text on every background)")
     for variant, tokens in variants.items():

@@ -36,6 +36,9 @@ trust:
   authority: host-owned
   source: hyperlab-trust-state
   appearance_binding: dynamic
+  # kept: borders, provenance marks, spheres and keyboard light keep the
+  # canonical trust colours. A theme that recolours them says "replaced".
+  colours: kept
   identities:
     host: neutral
     clean: dom_clean

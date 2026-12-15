@@ -813,7 +813,7 @@ class Actuator:
     def neutral_colour(self) -> str | None:
         # Presentation policy belongs here, never in the compositor translator.
         theme = read_theme(self.theme_path)
-        if theme not in ("green", "violet", "blue", "red", "trust-model"):
+        if theme != "trust-model":
             theme = "trust-model"
         path = self.palette_root / theme / "hyperlab-palette-hyprland.lua"
         try:

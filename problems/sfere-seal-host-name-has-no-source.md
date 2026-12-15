@@ -27,12 +27,13 @@ true of every host, so nothing pretends to know a name it was not given.
 The blades, and the words once engraved on them, are no longer drawn
 (operator, 2026-11-30), so the label is the only place the name would go.
 
-The Machines band labels the same gap **Host name unknown**. Its reachability
-sentence comes from the flow matrix.
+The Machines band once labelled the same gap **Host name unknown**. It now
+shows the name the telemetry bridge reads from the kernel
+([the band's note](machines-band-host-name-was-a-literal.md)).
 
 ## To close it
 
-Add the host's name to a read the shell already makes (the status bridge's
-document is the natural place), validate it there like every other field,
-and pass it to the host's label. The Sfere contract should then compare
-the label with the fixture's name.
+The source now exists: the telemetry bridge reports the kernel's name,
+validated there and again in `ShellState.qml`, as `hostName`, empty when
+unreadable or stale. Pass it to the seal's host label, and have the Sfere
+contract compare the label with the fixture's name.

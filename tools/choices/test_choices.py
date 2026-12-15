@@ -24,8 +24,6 @@ def main() -> int:
     doc = mod.load()
     print("=== source invariants")
     check("no structural problems", mod.check(doc) == [], str(mod.check(doc)))
-    check("every choice has at least two alternatives",
-          all(len(entry["options"]) >= 2 for entry in doc["choices"].values()))
     check("every active value is an alternative",
           all(str(entry["value"]) in {str(key) for key in entry["options"]}
               for entry in doc["choices"].values()))
@@ -39,6 +37,11 @@ def main() -> int:
     lonely = {"choices": {"x": {"question": "?", "value": "a", "decided_by": "sid",
                                  "affects": ["f"], "options": {"a": "…"}}}}
     check("rejects a choice with one alternative", mod.check(lonely) != [])
+    check("allows a single installed desktop theme",
+          mod.check({"choices": {"desktop_palette": lonely["choices"]["x"]}}) == [])
+    empty_palette = {**lonely["choices"]["x"], "options": {}}
+    check("rejects an empty desktop theme catalogue",
+          mod.check({"choices": {"desktop_palette": empty_palette}}) != [])
     orphan = {"choices": {"x": {"question": "?", "value": "a", "decided_by": "sid",
                                  "affects": [], "options": {"a": "…", "b": "…"}}}}
     check("rejects a choice with no affected files", mod.check(orphan) != [])
@@ -59,12 +62,12 @@ def main() -> int:
                 check("rejects a missing choice", False)
             except mod.Refused:
                 check("rejects a missing choice", True)
-            mod.set_value("desktop_palette", "violet")
+            mod.set_value("lab_marking", "colour_only")
             after = yaml.safe_load(copy.read_text())
             check("writes an accepted value",
-                  after["choices"]["desktop_palette"]["value"] == "violet")
+                  after["choices"]["lab_marking"]["value"] == "colour_only")
             untouched = {name: entry["value"] for name, entry in doc["choices"].items()
-                         if name != "desktop_palette"}
+                         if name != "lab_marking"}
             check("does not change other choices",
                   all(after["choices"][name]["value"] == value for name, value in untouched.items()))
             check("keeps the source valid and complete",

@@ -23,7 +23,6 @@ ASSETS = ROOT / "roles/host_desktop_common/files/wallpapers"
 GENERATOR = ROOT / "tools/wallpaper/render_isolation_ring.py"
 ROLLBACK = ROOT / "tools/wallpaper/render_contained_planes.py"
 MAX_PNG_BYTES = 5 * 1024 * 1024
-MAX_GUARDIAN_PNG_BYTES = 7 * 1024 * 1024
 
 EXPECTED = {
     "isolation-ring-1920x1080.png":
@@ -46,8 +45,8 @@ EXPECTED = {
 
 
 GUARDIAN_PNGS = {
-    "guardian-host-3840x2160.png": ((3840, 2160),
-        "f87d865e41075e7f09a824dcb5ed1a636dc8399baf32aee5572937b46bef7d76"),
+    "guardian-host-3200x1800.png": ((3200, 1800),
+        "0fc0f7beb5ae1209b6318ff28868b5b82ce0d3f6832f0bb9f5f7c31c5541becb"),
     "guardian-lock-3840x2160.png": ((3840, 2160),
         "99d587da038a1fb8d903a8bf8b221e6b7959546040449cea2b5979fffb849b4c"),
 }
@@ -63,11 +62,8 @@ def text(relative: str) -> str:
 
 
 def file_budget_contract(path: Path) -> None:
-    # The original Guardian is procedural and carries grain: its 4K stills
-    # compress less than flat vector art and get a larger budget.
-    budget = MAX_GUARDIAN_PNG_BYTES if path.name.startswith("guardian-") else MAX_PNG_BYTES
-    require(path.stat().st_size <= budget,
-            f"identity PNG exceeds {budget // (1024 * 1024)} MiB: {path.name}")
+    require(path.stat().st_size <= MAX_PNG_BYTES,
+            f"identity PNG exceeds 5 MiB: {path.name}")
 
 
 def configuration_contract(directory: Path) -> dict[str, tuple[int, int]]:
