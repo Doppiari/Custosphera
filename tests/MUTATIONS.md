@@ -7661,6 +7661,9 @@ byte-for-byte and compared. The whole contracts then passed again.
 | `runner-verify-without-assertion` | `resolve` in `privatestack-operation.py` accepts any verify-existing argv that starts with the CLI and NAME. | `the runner accepted a verification command with extra argument` | Restored, OK. |
 | `runner-close-any-argv` | `resolve` accepts any close-access argv that starts with the CLI. | `the runner accepted a close-access command with extra argument` | Restored, OK. |
 | `bridge-close-not-destructive` | `privatestack-machine-actions.py` drops close-access from `DESTRUCTIVE_VERBS`. | `Close access is not confirmed first or not run as a durable operation` | Restored, OK. |
+| `start-refused-unverified` | `MachineContextPane.qml` disables the Power rows on an unverified Machine. | `machine-verification: "Start on an unverified Machine that is shut off is refused or has no note"` | Restored, OK. |
+| `confirmed-runs-force-stop` | `WorkspaceSurface.qml` runs Force stop for every confirmed Machine action. | `machine-verification: "a confirmed close-access did not run once on its own Machine"` | Restored, OK. |
+| `close-access-silent` | `_close_access` drops the line that says what to do when the guest's sudo already asks for a password. | `a failed close-access gives no way on: 'dev-v: close-access failed (exit 2); nothing was recorded.` | Restored, OK. |
 
 ## The qemu hook records its ladder refusal
 

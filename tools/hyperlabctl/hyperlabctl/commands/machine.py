@@ -1549,6 +1549,8 @@ class MachineCommand(Command):
             result = subprocess.run(["/usr/bin/ansible-playbook", *argv[1:]], cwd=root, check=False)
             if result.returncode != 0:
                 print(f"{name}: close-access failed (exit {result.returncode}); nothing was recorded.")
+                print("If sudo in the guest already asks for a password, run the playbook by hand "
+                      "with -K: docs/first-machine.md.")
                 return 1
             print(f"{name}: access closed. Verify again to record it.")
             return 0

@@ -52,8 +52,9 @@ gone, and a Looking Glass sender that captures.
   leaves `running` with no lock held, which reads as interrupted.
 - `hyperlabctl machine show`, `machine inventory` and the Machines card read
   it: `Provisioning incomplete: step N of M (label)` with
-  `privatestack-machine-provision NAME --from N`, or `Provisioning unknown`
-  for a Machine without a readable receipt of its own.
+  `privatestack-machine-provision NAME --from N`, `Not verified yet` for a
+  Machine without a receipt, or `Provisioning unknown` for one whose receipt
+  is unreadable or not its own.
 - A workstation's last step, `hyperlabctl machine verify-provisioning`,
   fails while `sudo -n true` still runs in the guest and, for VFIO Linux
   Looking Glass, until the restarted sender has started a capture.
@@ -70,8 +71,9 @@ that reached `Capture Start`, and renders the card. The mutations are in
 
 ## Not covered
 
-`sid` itself keeps no receipt and reads `Provisioning unknown`; its
-`close-access` is still pending, so the whole run in the checkout finishes
-it. Whether a real sender logs `Capture Start` within the step's five
+`sid` itself keeps no receipt and reads `Not verified yet`; its
+`close-access` is still pending, so **Verify** in its pane finds the access
+open and offers that step next
+([follow-up](legacy-machine-provisioning-unknown.md)). Whether a real sender logs `Capture Start` within the step's five
 minutes once a client is open, and whether `restart-capture` succeeds right
 after `close-access` restarted the guest agent, are Nitro checks.

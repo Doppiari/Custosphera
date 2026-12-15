@@ -4174,7 +4174,11 @@ MACHINE_VERIFICATION = r"""
                   "close-access ran without its own confirmation");
             check(sharedMachineActions.operations.join(",") === "verify-existing:fixture-000",
                   "close-access was dispatched before it was confirmed");
-            sharedSurfaces.cancelConfirmation();
+            find(workspaceSurface, "confirmation-confirm").activate();
+            check(sharedSurfaces.confirmation === null
+                  && sharedMachineActions.operations.join(",")
+                     === "verify-existing:fixture-000,close-access:fixture-003",
+                  "a confirmed close-access did not run once on its own Machine");
             // Verified with the operator's assertion: set up by hand, nothing to do.
             sharedSurfaces.selectMachine("fixture-004");
             const hand = find(workspaceSurface, "machine-provisioning-details");
@@ -4184,6 +4188,18 @@ MACHINE_VERIFICATION = r"""
                   && !find(workspaceSurface, "machine-access-finding").visible
                   && find(workspaceSurface, "machine-power-start").hint === "run",
                   "a verified Machine still offers Verify, close-access or the unverified note");
+            // A Machine that is shut off and not verified starts at once: the
+            // note neither disables Start nor asks anything first.
+            sharedMachineActions.capabilityVerbs = Object.assign({}, sharedMachineActions.capabilityVerbs,
+                {start: {available: true, reason: ""}});
+            sharedSurfaces.selectMachine("fixture-005");
+            const stopped = find(workspaceSurface, "machine-power-start");
+            check(stopped && stopped.enabled && stopped.hint === "not verified yet",
+                  "Start on an unverified Machine that is shut off is refused or has no note");
+            if (stopped) stopped.activate();
+            check(sharedSurfaces.confirmation === null
+                  && sharedMachineActions.operations.slice(2).join(",") === "start:fixture-005",
+                  "Start on an unverified Machine did not run at once");
             // A stopped run resumes with the provisioner, in the checkout,
             // whose path the pane never prints; it is not verified instead.
             sharedSurfaces.selectMachine("fixture-001");
@@ -4387,7 +4403,10 @@ def main() -> int:
                            "next": "close-access", "resume": "hyperlabctl machine close-access fixture-003"}),
              dict(populated[4], product_managed=True,
              provisioning={"status": "verified", "receipt": "verified", "asserted": True,
-                           "text": "Verified · set up by hand", "resume": None})],
+                           "text": "Verified · set up by hand", "resume": None}),
+             dict(populated[5], product_managed=True, state="shut off",
+             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
+                           "resume": "hyperlabctl machine verify-existing fixture-005 --asserted-earlier-steps"})],
              MACHINE_VERIFICATION),
             ("machine-diagnostics", 1920, 1080, populated, MACHINE_DIAGNOSTICS),
             ("confirmation", 1920, 1080, populated, CONFIRMATION),

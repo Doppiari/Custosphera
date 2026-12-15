@@ -233,8 +233,9 @@ Ruled out:
   steps; the runner keeps accepting exactly `[provisioner, NAME]`, and a
   resume stays a reviewed command typed in a terminal of the checkout.
 
-Consequences: a Machine provisioned before receipts existed reads
-"Provisioning unknown" until a whole run finishes; commands run by hand
+Consequences: a Machine provisioned before receipts existed reads "Not
+verified yet" until a whole run finishes or its verification passes
+([ADR 0073](0073-existing-machine-verification.md)); commands run by hand
 from [`../first-machine.md`](../first-machine.md) write no receipt. The
 receipt layout is held in both programs, like the profile table, and a
 contract keeps them equal. The Looking Glass proof needs an open client,

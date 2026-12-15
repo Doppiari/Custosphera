@@ -272,7 +272,7 @@ ansible-playbook -i inventory.ini -i "$XDG_RUNTIME_DIR/srv-tz-01.ini" playbooks/
 On the workstation use `$XDG_RUNTIME_DIR/dev-01.ini` and verify `dev-01`.
 If guest sudo already requires a password, add `-K` to the playbook command
 and enter the Machine account's password; **Close access** runs without
-`-K`, like the provisioner's step. Applying close-access changes the guest.
+`-K`, like the provisioner's step, and its failure points here. Applying close-access changes the guest.
 The pane's **Verify** action only checks the result.
 
 ## A server Machine

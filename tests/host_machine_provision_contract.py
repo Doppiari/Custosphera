@@ -1847,10 +1847,14 @@ def check_close_access() -> None:
         require(close_access_step(str(base / "guest.ini"))["argv"] == ["ansible-playbook", *expected[1:]],
                 "close-access is not the provisioner's reviewed step")
 
+        said = io.StringIO()
+
         def close() -> int:
             commands.reset_mock()
             publish.reset_mock()
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            said.seek(0)
+            said.truncate(0)
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
                 return cli_main(["machine", "close-access", name],
                                 SimpleNamespace(config=SimpleNamespace(repo_root=base)))
 
@@ -1907,6 +1911,11 @@ def check_close_access() -> None:
         require(path.read_bytes() == before, "close-access wrote a receipt; only a verification records")
         commands.return_value = subprocess.CompletedProcess([], 2)
         require(close() != 0 and path.read_bytes() == before, "a failed close-access read as done")
+        # The step runs without -K: an account whose sudo already asks for a
+        # password needs the same playbook by hand, and the failure says so.
+        require("sudo in the guest already asks for a password" in said.getvalue()
+                and "docs/first-machine.md" in said.getvalue(),
+                f"a failed close-access gives no way on: {said.getvalue()!r}")
 
 
 # --- the card ----------------------------------------------------------------

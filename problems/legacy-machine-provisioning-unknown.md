@@ -82,4 +82,3 @@ sudo still open ended in a bare failure.
   and records nothing; the next Verify observes it.
 - Start and Looking Glass keep working on such a Machine and only say `not
   verified yet` ([ADR 0073, amendment](../docs/adr/0073-existing-machine-verification.md)).
-
