@@ -89,3 +89,22 @@ and a `setsid ssh` or an unreadable operator process holding a Foot's
 terminal from outside its tree. The operation lifecycle contract types
 part of the password, requires the phase to hold, and requires it gone
 before the newline enters the terminal.
+
+## Live finding (2026-12-15)
+
+On the Nitro no Foot could read Host, so the keyboard would have kept the
+operator's old colours on a plain terminal whatever the presentation did.
+The terminal-holder scan of the review finding above refuses an operator
+process it cannot read, and `xdg-document-portal` keeps one for the whole
+session: `fusermount3`, set-user-ID root, real UID the operator's. The
+fixtures had no such process. The probe of 2026-12-08 that read a Foot
+as Host predates that scan.
+
+The helper is now bound to its exact argv and mount, its parent daemon's
+executable and UIDs, the user manager above it and the portal's unit, and
+may stay unread; anything less still refuses. A fixture builds the three
+processes and breaks each fact in turn. To see which process refuses a live
+window, read the resolver's `other` local at the refusal, and check that the
+refusal is raised for that process and not after the bounded rescans ran
+out, where `other` is only the last one read. Repeat the live probe after
+every change to a whole-host scan.

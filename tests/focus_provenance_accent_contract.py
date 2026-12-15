@@ -1024,6 +1024,18 @@ def check_refresh(accent) -> None:
             and accent.refresh_period({"pid": 7}, desktop) is None
             and accent.refresh_period({"pid": 7}, {**host, "resolved": False}) is None,
             "a host window is not re-asked every 0.5 s, or the desktop is polled")
+    # A scan spoiled by a process that started or ended meanwhile says
+    # nothing about the window: asked again as soon as a Host window, so one
+    # spoiled scan does not cost it 3 s of the operator's colours.
+    # An unreadable descendant, sudo for one, can last and keeps the 3 s.
+    require(resolver.RESCANNED_REFUSALS - {"descendant-not-inspectable"} == accent.SPOILED_SCANS
+            and len(accent.SPOILED_SCANS) == 4,
+            "the spoiled scans are not the resolver's")
+    for refusal in (*sorted(resolver.RESCANNED_REFUSALS), "pipe-peer-unproven",
+                    "datagram-destination-unproven", "host-evidence-stale"):
+        period = accent.refresh_period({"pid": 7}, {**unverified, "transport_refusal": refusal})
+        require(period == (0.5 if refusal in accent.SPOILED_SCANS else 3.0),
+                f"a window refused for {refusal} is re-asked every {period} s")
     require(accent.refresh_period({"pid": 7}, detected) == 2.0
             and accent.refresh_period({"pid": 7}, unverified) == 3.0
             and accent.refresh_period({"pid": 7}, registered) is None

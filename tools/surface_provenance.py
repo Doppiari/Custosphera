@@ -1987,6 +1987,50 @@ def user_manager(proc_root: Path, table: dict[int, ProcessState], pid: int) -> b
         and user_manager(proc_root, table, row.parent))
 
 
+PORTAL_DAEMON = "/usr/lib/xdg-document-portal"
+
+
+def portal_mount_helper(proc_root: Path, table: dict[int, ProcessState], pid: int) -> bool:
+    """The set-user-ID fusermount3 of the operator's document portal.
+
+    It runs as root for the whole session, so the operator cannot read its
+    descriptors. It was started by the portal daemon, whose descriptors the
+    caller reads like any other process's, to keep the portal's one FUSE
+    mount; it has no terminal and no window. It is bound to its exact argv,
+    the daemon's reviewed executable as its parent, the user manager as the
+    daemon's, and the portal's unit for both. Any other mount helper still
+    refuses.
+    """
+    uid = str(os.getuid())
+    row = table.get(pid)
+    daemon = table.get(row.parent) if row is not None else None
+    if row is None or daemon is None or row.tty != 0:
+        return False
+    unit = (f"0::/user.slice/user-{uid}.slice/user@{uid}.service/"
+            "session.slice/xdg-document-portal.service\n")
+    try:
+        return (
+            process_uids(proc_root, pid) == [uid, "0", "0", "0"]
+            and process_argv(proc_root, pid) == [
+                "fusermount3", "-o",
+                "rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal",
+                "--", f"/run/user/{uid}/doc"]
+            and all((proc_root / str(member) / "cgroup").read_text(encoding="utf-8") == unit
+                    for member in (pid, row.parent))
+            and process_uids(proc_root, row.parent) == [uid] * 4
+            and proc_executable(proc_root, row.parent) == PORTAL_DAEMON
+            and user_manager(proc_root, table, daemon.parent)
+        )
+    except (OSError, UnicodeDecodeError, ProvenanceError):
+        return False
+
+
+def accounted_unread(proc_root: Path, table: dict[int, ProcessState], pid: int) -> bool:
+    """An operator process that may stay unread: it holds nothing of a window."""
+    return (user_manager(proc_root, table, pid)
+            or portal_mount_helper(proc_root, table, pid))
+
+
 def verify_pipes(
     proc_root: Path,
     table: dict[int, ProcessState],
@@ -2058,7 +2102,7 @@ def verify_pipes(
                     continue
                 if current != table[other] or (
                         str(os.getuid()) in process_uids(proc_root, other)
-                        and not user_manager(proc_root, table, other)):
+                        and not accounted_unread(proc_root, table, other)):
                     raise TransportRefused("pipe-peer-unproven") from None
                 continue
             if any(target in modes for target, _ in entries):
@@ -2102,7 +2146,7 @@ def verify_terminal_holders(
                     continue
                 if current != table[other] or (
                         str(os.getuid()) in process_uids(proc_root, other)
-                        and not user_manager(proc_root, table, other)):
+                        and not accounted_unread(proc_root, table, other)):
                     raise TransportRefused("session-outside-window") from None
                 continue
             if any(target in terminals for target, _ in entries):

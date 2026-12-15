@@ -3540,6 +3540,20 @@ PROVENANCE = """
             check(sharedState.provenanceRefreshMs === 3000
                   && sharedState.provenanceRefreshUnverifiedMs === 3000,
                   "a window nobody registered is not re-asked every 3 s");
+            // A scan spoiled by a starting or ending process is repeated at
+            // the Host pace; any other refusal keeps the 3 s period.
+            const refusals = [["process-tree-changed", 500], ["descriptors-unreadable", 500],
+                              ["descendant-not-inspectable", 3000],
+                              ["pipe-peer-unproven", 3000], ["host-evidence-stale", 3000]];
+            for (let index = 0; index < refusals.length; index++) {
+                sharedState.refreshProvenance();
+                answer(forgedFrom(real.windows.foot, v => {
+                    v.transport_refusal = refusals[index][0]; }));
+                unverified("unregistered-window", "Foot refused for " + refusals[index][0]);
+                check(sharedState.provenanceRefreshMs === refusals[index][1],
+                      "a window refused for " + refusals[index][0] + " is re-asked every "
+                      + sharedState.provenanceRefreshMs + " ms");
+            }
             check(sharedState.refreshProvenance() === true,
                   "a window nobody registered was not re-asked");
             answer(detected);
@@ -4571,6 +4585,16 @@ def check_host_window_vocabulary() -> None:
             "HyperLab Quickshell runtime contract: the shell's refusal words do not match "
             f"the resolver's refusals: unlisted {sorted(raised - listed)}, "
             f"stale {sorted(listed - raised)}")
+    rescanned = re.search(r"^RESCANNED_REFUSALS = frozenset\(\{(.*?)\}\)", resolver, re.M | re.S)
+    spoiled = re.search(r"readonly property var provenanceSpoiledScans: \[(.*?)\]", state, re.S)
+    if (rescanned is None or spoiled is None
+            # An unreadable descendant (sudo) can last: it keeps the 3 s.
+            or set(re.findall(r'"([a-z-]+)"', rescanned[1]))
+            != {*re.findall(r'"([a-z-]+)"', spoiled[1]), "descendant-not-inspectable"}
+            or len(re.findall(r'"([a-z-]+)"', spoiled[1])) != 4):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell's spoiled scans are not "
+            "the resolver's rescanned refusals")
     bound = re.search(r"^HOST_EVIDENCE_MAX_AGE = ([0-9.]+)$", resolver, re.M)
     shell = re.search(r"readonly property int hostEvidenceMaxAgeMs: ([0-9]+)$", state, re.M)
     if (bound is None or shell is None or float(bound[1]) != 1.0

@@ -535,9 +535,38 @@ Limits: a service that is stopped or blocked, or a broker that keeps
 failing, leaves the last colour on the keyboard. The keyboard is an
 additional signal; the bar and the ring expire without it. A proof spoiled
 three times in a row by short-lived processes, which the Machines panel
-showed in about one check in ten, reads Unknown, so the keyboard shows the
-operator's colours until the next check, 3 s later.
+showed in about one check in ten, still reads Unknown until the next check.
 
-Software-verified by `tests/focus_provenance_accent_contract.py` and, with
-the real resolver and the service loop, by
-`tests/fixtures/surface_exit_latency.py`.
+Two findings from a read-only probe of the live session on the Nitro on
+2026-12-15, both changed here and proposed like the rest of the proof:
+
+- No Foot could read Host. `xdg-document-portal` keeps `fusermount3`
+  running for the whole session to hold its one FUSE mount. It is
+  set-user-ID root, so the operator cannot read its descriptors, and both
+  whole-host scans (pipes and terminal holders) refuse an operator process
+  they cannot read. It may now stay unread, like the user manager, when
+  bound by kernel facts: real UID the operator's and the others root, no
+  controlling terminal, the exact argv for `/run/user/UID/doc`, and as
+  parent a process of the operator's whose executable is
+  `/usr/lib/xdg-document-portal` and whose own parent is the user manager,
+  both in the portal's unit. Its descriptors came from that daemon, which
+  the scans do read. This rules out any other unreadable process, another
+  FUSE helper included; the alternative it avoids is that no terminal
+  reads Host in a session that uses the document portal. The scans do not
+  defend against code running as the operator, as before.
+- A spoiled scan cost 3 s of Unknown. The refusals that only say a process
+  started or ended during the scan (`process-tree-changed`,
+  `socket-state-changed`, `sockets-unreadable`, `descriptors-unreadable`)
+  are asked again after 500 ms by the shell and the focus accent. The
+  window reads Unknown meanwhile. `descendant-not-inspectable` can last
+  (`sudo` in a terminal) and keeps the 3 s.
+
+After both, a Foot running a busy command-line program read Host on 78 of
+80 checks on the Nitro; before, on none of 20. The Machines panel, probed with the
+standard input the new adapter no longer holds left out, read Host on 36 of
+40. These are probes of the resolver on live processes, not acceptance.
+
+Software-verified by `tests/focus_provenance_accent_contract.py`,
+`tests/surface_provenance_contract.py`,
+`tests/host_quickshell_runtime_contract.py` and, with the real resolver and
+the service loop, by `tests/fixtures/surface_exit_latency.py`.

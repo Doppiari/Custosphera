@@ -1240,7 +1240,8 @@ for an X11 surface and answers as an unverified window, with
 
 A session can start or end while its window keeps focus. The shell and
 accent service refresh a detected guest after 2 s, a Host window after
-500 ms and an unverified window after 3 s. Registered surfaces and the
+500 ms and an unverified window after 3 s, or after 500 ms when the answer
+only says that a process started or ended during the scan. Registered surfaces and the
 empty desktop use focus events.
 
 `tests/fixtures/surface_exit_latency.py` starts a fresh SSH session in
@@ -1323,6 +1324,10 @@ Host rests on evidence at most one second old.
   refusing every internal pipe, and a proof spoiled by a process starting
   or ending during the scan is repeated (three times at most) while the
   window process is unchanged.
+- The document portal's set-user-ID `fusermount3`, which the operator cannot
+  read and which runs for the whole session, is bound to its daemon, unit
+  and one mount instead of refusing every terminal (ADR 0039, amendment of
+  2026-12-15).
 
 ## Launcher
 

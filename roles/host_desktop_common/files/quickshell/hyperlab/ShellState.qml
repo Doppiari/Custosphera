@@ -772,7 +772,14 @@ Scope {
     // evidence clock when it is sent; its Host answer is shown only until
     // that clock runs out, then the window reads Unknown with that reason
     // until a fresh answer arrives. So an SSH started in a Host window
-    // shows its network, or Unknown, within one second.
+    // shows its network, or Unknown, within one second. A scan spoiled by a
+    // process that started or ended meanwhile (the resolver's
+    // RESCANNED_REFUSALS, without the unreadable descendant, which can
+    // last) says nothing about the window: asked again at the Host pace.
+    readonly property var provenanceSpoiledScans: [
+        "descriptors-unreadable", "process-tree-changed",
+        "socket-state-changed", "sockets-unreadable"
+    ]
     readonly property int provenanceRefreshDetectedMs: 2000
     readonly property int provenanceRefreshUnverifiedMs: 3000
     readonly property int provenanceRefreshHostMs: 500
@@ -800,7 +807,9 @@ Scope {
              && state.provenanceAnswerReason === "unregistered-window")
             || (state.provenanceAnswerClass === "managed-unresolved"
                 && state.provenanceAnswerReason === "managed-surface-not-registered"))
-            return state.provenanceRefreshUnverifiedMs;
+            return state.provenanceSpoiledScans.indexOf(state.provenanceObservation.refusal) >= 0
+                ? state.provenanceRefreshHostMs
+                : state.provenanceRefreshUnverifiedMs;
 
         return 0;
     }

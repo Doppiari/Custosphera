@@ -108,6 +108,13 @@ REFRESH_UNVERIFIED_SECONDS = 3.0
 # A Host window: well inside the resolver's HOST_EVIDENCE_MAX_AGE (1 s), as
 # in the shell, so gained VM access is painted at the next resolution.
 REFRESH_HOST_SECONDS = 0.5
+# The resolver's RESCANNED_REFUSALS that cannot last: a process started or
+# ended during the scan, which says nothing about the window. Asked again at
+# the Host pace. An unreadable descendant (sudo) lasts and is not among them.
+SPOILED_SCANS = frozenset({
+    "process-tree-changed", "socket-state-changed",
+    "sockets-unreadable", "descriptors-unreadable",
+})
 # The resolver's HOST_EVIDENCE_MAX_AGE, counted here from the request: an
 # answer for a Host window speaks for that window no longer than this.
 HOST_EVIDENCE_MAX_AGE = 1.0
@@ -311,6 +318,8 @@ def refresh_period(surface: Any, provenance: Any) -> float | None:
         ("unverified-window", "unregistered-window"),
         ("managed-unresolved", "managed-surface-not-registered"),
     ):
+        if provenance.get("transport_refusal") in SPOILED_SCANS:
+            return REFRESH_HOST_SECONDS
         return REFRESH_UNVERIFIED_SECONDS
 
     return None

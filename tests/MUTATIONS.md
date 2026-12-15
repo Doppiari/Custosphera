@@ -7472,6 +7472,35 @@ stayed green at first, each hidden by the other; the fixture now starts from
 a Machine's colour for the first and ages the proof during the broker's
 status answer for the second.
 
+### The document portal's helper and spoiled scans (2026-12-15)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendment of 2026-12-15: one set-user-ID helper may stay unread, bound by
+kernel facts, and a scan spoiled by a starting or ending process is asked
+again at the Host pace. Same procedure as above. Provenance is
+`python tests/surface_provenance_contract.py`; Accent is
+`python tests/focus_provenance_accent_contract.py`; Runtime is
+`python tests/host_quickshell_runtime_contract.py`. Each Provenance
+diagnostic after the first starts with `a foot beside` and ends with `gained
+a trusted identity or presentation`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `portal-helper-refused` | `accounted_unread()` accepts the user manager only (the behaviour before). | Provenance | `a foot beside the document portal's FUSE helper is not a host window` |
+| `any-unread-accepted` | `accounted_unread()` accepts every unreadable operator process. | Provenance | `an operator process whose descriptors cannot be read` |
+| `portal-helper-any-uid` | `portal_mount_helper()` drops the helper's UID test. | Provenance | `a FUSE helper that does not run as root` |
+| `portal-helper-any-argv` | Only `argv[0]` is compared. | Provenance | `a FUSE helper with another mount point` |
+| `portal-helper-any-unit` | The helper's cgroup is not read. | Provenance | `a FUSE helper outside the portal's unit` |
+| `portal-helper-terminal` | The `row.tty` test is dropped. | Provenance | `a FUSE helper with a terminal` |
+| `portal-daemon-any-unit` | The daemon's cgroup is not read. | Provenance | `a FUSE helper whose daemon is outside its unit` |
+| `portal-daemon-any-uid` | The daemon's UIDs are not compared. | Provenance | `a FUSE helper whose daemon uses files as another user` |
+| `portal-daemon-any-executable` | The daemon's executable is not compared. | Provenance | `a FUSE helper whose daemon is another program` |
+| `portal-daemon-any-parent` | The daemon's parent need not be the user manager. | Provenance | `a FUSE helper whose daemon the user manager did not start` |
+| `accent-spoiled-scan-slow` | `refresh_period()` gives a spoiled scan the 3 s period. | Accent | `a window refused for descriptors-unreadable is re-asked every 3.0 s` |
+| `accent-lasting-refusal-fast` | `SPOILED_SCANS` gains `descendant-not-inspectable`. | Accent | `the spoiled scans are not the resolver's` |
+| `shell-spoiled-scan-slow` | `provenanceRefreshMs` gives a spoiled scan the 3 s period. | Runtime | `provenance: "a window refused for " + refusals[index][0] + " is re-asked every " ...` |
+| `shell-lasting-refusal-fast` | `provenanceSpoiledScans` gains `pipe-peer-unproven`. | Runtime | `the shell's spoiled scans are not the resolver's rescanned refusals` |
+
 ## Documentation captures: navigation IPC, live walk and demo renders
 
 The check is `python tests/documentation_capture_contract.py`. QML

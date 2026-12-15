@@ -443,7 +443,7 @@ class ProcTree:
                      "looking-glass-client", "tmux", "screen-5.0.3", "foot",
                      "bash", "qs", "hyperlabctl", "sudo", "zellij", "abduco",
                      "mosh-client", "systemd-run", "podman", "firefox", "python3",
-                     "pipewire", "crashhelper"):
+                     "pipewire", "crashhelper", "xdg-document-portal"):
             path = self.bin / name
             path.write_text("#!/bin/sh\n", encoding="utf-8")
             self.exe[name] = path
@@ -471,6 +471,7 @@ class ProcTree:
             re.escape(str(self.bin.resolve() / "screen-")) + r"[0-9][0-9.]*")
         resolver.TERMINAL_EXECUTABLES = (str(self.exe["foot"].resolve()),)
         resolver.PYTHON = self.exe["python3"]
+        resolver.PORTAL_DAEMON = str(self.exe["xdg-document-portal"].resolve())
         resolver.LIBVIRT_SOCKETS = {str(self.runtime / "libvirt-sock")}
 
     def inventory(self, name: str, address: str, owner_mode: int = 0o600) -> None:
@@ -542,6 +543,31 @@ class ProcTree:
         lines += [f"{address:<16} 0x1         0x2         {mac:<21} *        {device}"
                   for address, mac, device in arp]
         (net / "arp").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def hide_descriptors(self, pid: int) -> None:
+        """A process whose descriptor listing the operator cannot open."""
+        listing = self.proc / str(pid) / "fd"
+        listing.rename(listing.with_name("fd.hidden"))
+        listing.write_text("")
+
+    def document_portal(self, manager: int, daemon: int, helper: int) -> None:
+        """The user manager, the document portal and its setuid FUSE helper."""
+        unit = f"0::/user.slice/user-{OWN_UID}.slice/user@{OWN_UID}.service/"
+        argv = tuple(self.resolver.USER_MANAGER)
+        self.process(manager, 1, "systemd", argv=argv, readable=False)
+        (self.proc / str(manager) / "cgroup").write_text(unit + "init.scope\n")
+        self.hide_descriptors(manager)
+        self.process(daemon, manager, "xdg-document-portal")
+        self.process(helper, daemon, "fusermount3", readable=False, argv=(
+            "fusermount3", "-o", "rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal",
+            "--", f"/run/user/{OWN_UID}/doc"))
+        for pid in (daemon, helper):
+            (self.proc / str(pid) / "cgroup").write_text(
+                unit + "session.slice/xdg-document-portal.service\n")
+        # Set-user-ID root: started by the operator, running as root.
+        (self.proc / str(helper) / "status").write_text(
+            f"Name:\tfusermount3\nUid:\t{OWN_UID}\t0\t0\t0\n")
+        self.hide_descriptors(helper)
 
     def ssh(self, pid: int, ppid: int, session: int, machine: str | None, *,
             argv: tuple[str, ...] | None = None, peer: str | None = None,
@@ -1814,6 +1840,13 @@ def check_host_windows(resolver) -> None:
                "a browser with internal pipes beside an (sd-pam) outside the init scope")
         tree.remove(661)
         tree.remove(660)
+        tree.document_portal(670, 671, 672)
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                     "a browser with internal pipes beside the document portal's FUSE helper")
+        edited(tree.proc / "672/cgroup", "xdg-document-portal.service", "fake.service",
+               "a browser with internal pipes beside a FUSE helper outside the portal's unit")
+        for number in (672, 671, 670):
+            tree.remove(number)
 
         # A process outside the window that ends while the pipes are checked
         # holds nothing any more: a fresh table is read again. One that never
@@ -2319,6 +2352,51 @@ def check_host_evidence_freshness(resolver) -> None:
                         "a foot beside an operator process whose descriptors cannot be read")
         tree.remove(804)
         require_host(tree.resolve(800), 800, "a foot whose terminal nobody else holds")
+
+        # Every desktop session that uses the document portal keeps its
+        # set-user-ID fusermount3 running, which the operator cannot read
+        # (seen on the Nitro, 2026-12-15: no foot could read Host). Bound to
+        # that daemon, its unit and its one mount, it holds no window's
+        # terminal; anything less still refuses.
+        tree.document_portal(670, 671, 672)
+        require_host(tree.resolve(800), 800, "a foot beside the document portal's FUSE helper")
+
+        unit = "session.slice/xdg-document-portal.service"
+        for path, old, new, what in (
+            ("672/cmdline", "/doc", "/other", "with another mount point"),
+            ("672/cmdline", "subtype=portal", "subtype=sshfs", "with another filesystem"),
+            ("672/status", f"Uid:\t{OWN_UID}\t0\t", f"Uid:\t{OWN_UID}\t{OWN_UID + 1}\t",
+             "that does not run as root"),
+            ("672/stat", ") S 671 ", ") S 1 ", "whose daemon is gone"),
+            ("672/stat", ") S 671 672 672 0 ", f") S 671 672 672 {PTS_A} ", "with a terminal"),
+            ("672/cgroup", unit, "app.slice/fake.service", "outside the portal's unit"),
+            ("671/cgroup", unit, "app.slice/fake.service", "whose daemon is outside its unit"),
+            ("671/stat", ") S 670 ", ") S 1 ", "whose daemon the user manager did not start"),
+            ("671/status", f"\t{OWN_UID}\n", f"\t{OWN_UID + 1}\n",
+             "whose daemon uses files as another user"),
+        ):
+            file = tree.proc / path
+            saved = file.read_text()
+            require(old in saved and new != old, f"the fixture edit of {path} changes nothing")
+            file.write_text(saved.replace(old, new, 1))
+            require_refused(tree.resolve(800), "session-outside-window",
+                            f"a foot beside a FUSE helper {what}")
+            file.write_text(saved)
+        executable = tree.proc / "671/exe"
+        executable.unlink()
+        executable.symlink_to(tree.exe["python3"])
+        require_refused(tree.resolve(800), "session-outside-window",
+                        "a foot beside a FUSE helper whose daemon is another program")
+        executable.unlink()
+        executable.symlink_to(tree.exe["xdg-document-portal"])
+        # The helper's descriptors came from the daemon, which is read.
+        (tree.proc / "671/fd/3").symlink_to("/dev/pts/0")
+        require_refused(tree.resolve(800), "session-outside-window",
+                        "a foot whose terminal the document portal holds")
+        (tree.proc / "671/fd/3").unlink()
+        require_host(tree.resolve(800), 800, "a foot beside the restored document portal")
+        for number in (672, 671, 670):
+            tree.remove(number)
 
 
 def check_compositor_socket() -> None:
