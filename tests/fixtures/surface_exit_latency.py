@@ -9,6 +9,10 @@ that proved Host, before the held answer shows dev. The accent service sets
 the keyboard to Host grey for the Host window, re-asks it every 0.5 s and
 turns both the window accent and the keyboard dev within one second of SSH
 starting.
+
+A second pass asks about a Host window while its SSH client is still
+connecting: the answer names no Machine, and the bar, the accent and the
+keyboard must still show dev within one second of the connection.
 """
 
 import json
@@ -32,7 +36,8 @@ import surface_provenance_contract as provenance  # noqa: E402
 import focus_provenance_accent_contract as accent_contract  # noqa: E402
 
 
-def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
+def stage_bar(script: str) -> tuple[Path, str]:
+    """A staged shell and its scene, with `script` watching a fullscreen Foot."""
     directory = runtime.stage()
     source, _ = runtime.scenario_source(1024, 768, runtime.machines(2), "", out="")
     source = source.replace(
@@ -41,9 +46,7 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
         sharedState.applyFocusPayload(JSON.stringify({pid: 7, window_id: "0x7", app_id: "foot", xwayland: false, fullscreen: true}));
     """,
     )
-    source = source.replace(
-        "    id: window",
-        """    id: window
+    source = source.replace("    id: window", """    id: window
     function rpc(path,data) {
         const req = new XMLHttpRequest();
         req.open("POST", "http://127.0.0.1:PORT" + path, false);
@@ -51,7 +54,6 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
         return req.responseText;
     }
     property int phase: 0
-    property bool expiredSeen: false
     function unknown() {
         const badge = window.find(rail, "provenance-badge");
         return badge && !badge.resolved && badge.identity === ""
@@ -65,6 +67,19 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
             && sharedState.focusedMachine.kind === "host"
             && !sharedState.fullscreenFrame.visible;
     }
+""" + script)
+    staged = directory / "ShellState.qml"
+    production = (runtime.QML / staged.name).read_text()
+    refresh = re.search(
+        r"    Timer \{\n        id: provenanceRefresh\n.*?^    \}\n", production, re.M | re.S
+    )[0]
+    if refresh not in staged.read_text():
+        staged.write_text(staged.read_text().replace("    id: state", refresh + "    id: state", 1))
+    return directory, source
+
+
+HELD_ANSWER = """
+    property bool expiredSeen: false
     // Watch the held phase: the Host answer must give way on its own clock.
     Timer {
         running: window.phase === 2 && !window.expiredSeen
@@ -124,15 +139,56 @@ def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
         }
     }
     Timer { running: true; interval: 7000; onTriggered: Qt.exit(2) }
-""",
-    )
-    staged = directory / "ShellState.qml"
-    production = (runtime.QML / staged.name).read_text()
-    refresh = re.search(
-        r"    Timer \{\n        id: provenanceRefresh\n.*?^    \}\n", production, re.M | re.S
-    )[0]
-    if refresh not in staged.read_text():
-        staged.write_text(staged.read_text().replace("    id: state", refresh + "    id: state", 1))
+"""
+
+CONNECTING = """
+    Connections {
+        target: sharedState
+        function onProvenanceRequestLineChanged() {
+            const line = sharedState.provenanceRequestLine;
+            if (!line || JSON.parse(line).surface.pid !== 7) return;
+            sharedState.applyProvenancePayload(window.rpc("/request", line));
+            if (window.phase === 0) {
+                if (!window.host()) { Qt.exit(3); return; }
+                window.phase = 1;
+                window.rpc("/connecting", "");
+            } else if (window.phase === 1) {
+                if (!window.unknown()
+                    || sharedState.focusedProvenance.refusal !== "ssh-peer-unproven") {
+                    Qt.exit(4);
+                    return;
+                }
+                window.phase = 2;
+                window.rpc("/connected", "");
+            } else if (window.phase === 2) {
+                if (sharedState.focusedMachine.identity !== "dev"
+                    || !sharedState.fullscreenFrame.resolved) { Qt.exit(5); return; }
+                window.phase = 3;
+                window.rpc("/painted", "");
+                Qt.quit();
+            }
+        }
+    }
+    Timer { running: true; interval: 9000; onTriggered: Qt.exit(2) }
+"""
+
+
+def connecting_ssh(tree: provenance.ProcTree) -> None:
+    """An SSH client whose connection has been sent but not answered."""
+    tree.ssh(9, 8, 8, "sid", state="02")
+
+
+def connect_ssh(tree: provenance.ProcTree) -> None:
+    table = tree.proc / "9/net/tcp"
+    rows = table.read_text(encoding="utf-8")
+    connected = rows.replace(":0016 02 ", ":0016 01 ")
+    assert connected != rows, "the fixture's SSH client was not connecting"
+    table.write_text(connected, encoding="utf-8")
+
+
+def run_bar(tree: provenance.ProcTree, runner: str, script: str, route) -> None:
+    """Run the scene against the real resolver; `route` sees every request."""
+    directory, source = stage_bar(script)
     program = f"""
 import sys,importlib.util
 spec=importlib.util.spec_from_file_location('r',{str(provenance.RESOLVER)!r})
@@ -147,7 +203,6 @@ sys.exit(r.main())
     reg = tree.runtime / "registry.json"
     reg.write_text('{"version":1,"entries":[]}')
     reg.chmod(0o600)
-    times = {}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -155,30 +210,13 @@ sys.exit(r.main())
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"])).decode()
-            reply = b"ok"
-            if self.path == "/request":
-                times["asked"] = time.monotonic()
+
+            def ask() -> bytes:
                 server.stdin.write(body + "\n")
                 server.stdin.flush()
-                reply = server.stdout.readline().encode()
-                if "start" in times:
-                    assert json.loads(reply)["provenance"]["trust"] == "dev"
-                    # Held past the Host evidence bound of the shown answer.
-                    time.sleep(1.2)
-            elif self.path == "/host":
-                times["host"] = times["asked"]
-            elif self.path == "/expired":
-                times["expired"] = time.monotonic()
-            elif self.path == "/exit":
-                tree.remove(9)
-                times["exit"] = time.monotonic()
-            elif self.path == "/start":
-                times["start"] = time.monotonic()
-                tree.ssh(9, 8, 8, "sid")
-            elif self.path == "/refresh":
-                times["refresh"] = time.monotonic()
-            elif self.path == "/replaced":
-                times["replaced"] = time.monotonic()
+                return server.stdout.readline().encode()
+
+            reply = route(self.path, ask) or b"ok"
             self.send_response(200)
             self.send_header("Content-Length", str(len(reply)))
             self.end_headers()
@@ -227,28 +265,73 @@ sys.exit(r.main())
                         thread.join()
             finally:
                 server.stdin.close()
-            recovered = times["start"] - times["exit"]
-            held = times["expired"] - times["host"]
-            assert 0 < recovered < 3
-            assert times["host"] < times["start"] < times["refresh"] < times["expired"]
-            assert times["refresh"] - times["host"] < 0.5 + 0.25, "Host was not re-asked in 0.5 s"
-            assert 0.85 < held <= 1.0 + 0.1, f"Host held {held:.3f} s after its request"
-            assert times["expired"] < times["replaced"] - 0.1
-            print(f"bar read Host {recovered:.3f} s after SSH exited, left it {held:.3f} s "
-                  "after its request while the next answer was held")
     finally:
         shutil.rmtree(directory)
 
 
-def measure_accent(tree: provenance.ProcTree) -> None:
-    module = accent_contract.load(accent_contract.TOOL, "measure_accent")
+def measure_bar(tree: provenance.ProcTree, runner: str) -> None:
+    times = {}
+
+    def route(path, ask):
+        if path == "/request":
+            times["asked"] = time.monotonic()
+            reply = ask()
+            if "start" in times:
+                assert json.loads(reply)["provenance"]["trust"] == "dev"
+                # Held past the Host evidence bound of the shown answer.
+                time.sleep(1.2)
+            return reply
+        if path == "/host":
+            times["host"] = times["asked"]
+            return None
+        if path == "/exit":
+            tree.remove(9)
+        times[path[1:]] = time.monotonic()
+        if path == "/start":
+            tree.ssh(9, 8, 8, "sid")
+        return None
+
+    run_bar(tree, runner, HELD_ANSWER, route)
+    recovered = times["start"] - times["exit"]
+    held = times["expired"] - times["host"]
+    assert 0 < recovered < 3
+    assert times["host"] < times["start"] < times["refresh"] < times["expired"]
+    assert times["refresh"] - times["host"] < 0.5 + 0.25, "Host was not re-asked in 0.5 s"
+    assert 0.85 < held <= 1.0 + 0.1, f"Host held {held:.3f} s after its request"
+    assert times["expired"] < times["replaced"] - 0.1
+    print(f"bar read Host {recovered:.3f} s after SSH exited, left it {held:.3f} s "
+          "after its request while the next answer was held")
+
+
+def measure_connecting_bar(tree: provenance.ProcTree, runner: str) -> None:
+    times = {}
+
+    def route(path, ask):
+        if path == "/request":
+            return ask()
+        if path == "/connecting":
+            connecting_ssh(tree)
+        elif path == "/connected":
+            connect_ssh(tree)
+        times[path[1:]] = time.monotonic()
+        return None
+
+    run_bar(tree, runner, CONNECTING, route)
+    painted = times["painted"] - times["connected"]
+    assert painted <= 1.0, f"the bar took the network {painted:.3f} s after SSH connected"
+    print(f"bar painted dev {painted:.3f} s after a connecting SSH was answered")
+
+
+def run_accent(tree: provenance.ProcTree, module, command, nitro, resolve) -> None:
+    """Run the accent service loop until the fixture's alarm stops it."""
     config = tree.temp / "config/hyperlab"
-    config.mkdir(parents=True)
+    config.mkdir(parents=True, exist_ok=True)
     (config / "theme").write_text("trust-model")
     (config / "rgb-mode").write_text("focus-trust")
     palette = tree.temp / "palette"
-    palette.mkdir()
-    (palette / "trust-model").symlink_to(ROOT / "themes/trust-model/rendered")
+    if not palette.exists():
+        palette.mkdir()
+        (palette / "trust-model").symlink_to(ROOT / "themes/trust-model/rendered")
 
     class Pipe:
         def __init__(self, argv):
@@ -267,6 +350,35 @@ def measure_accent(tree: provenance.ProcTree) -> None:
         def poll(self):
             return None
 
+    def stop(*args):
+        raise KeyboardInterrupt()
+
+    saved = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(8)
+    try:
+        with (
+            patch.dict(
+                os.environ,
+                XDG_CONFIG_HOME=str(config.parent),
+                XDG_STATE_HOME=str(tree.temp / "state"),
+                XDG_RUNTIME_DIR=str(tree.runtime),
+                HYPERLAB_PALETTE_ROOT=str(palette),
+                HYPERLAB_COMPOSITOR_BACKEND="hyprland",
+                HYPRLAND_INSTANCE_SIGNATURE="fixture",
+            ),
+            patch.object(module, "spawn", Pipe),
+            patch.object(module, "run_command", command),
+            patch.object(module, "nitro", nitro),
+            patch.object(module, "resolve_focus", resolve),
+        ):
+            module.run(ROOT)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, saved)
+
+
+def measure_accent(tree: provenance.ProcTree) -> None:
+    module = accent_contract.load(accent_contract.TOOL, "measure_accent")
     times = {}
 
     def command(argv):
@@ -326,31 +438,7 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             time.sleep(0.3)
         return answer
 
-    def stop(*args):
-        raise KeyboardInterrupt()
-
-    saved = signal.signal(signal.SIGALRM, stop)
-    signal.alarm(6)
-    try:
-        with (
-            patch.dict(
-                os.environ,
-                XDG_CONFIG_HOME=str(config.parent),
-                XDG_STATE_HOME=str(tree.temp / "state"),
-                XDG_RUNTIME_DIR=str(tree.runtime),
-                HYPERLAB_PALETTE_ROOT=str(palette),
-                HYPERLAB_COMPOSITOR_BACKEND="hyprland",
-                HYPRLAND_INSTANCE_SIGNATURE="fixture",
-            ),
-            patch.object(module, "spawn", Pipe),
-            patch.object(module, "run_command", command),
-            patch.object(module, "nitro", nitro),
-            patch.object(module, "resolve_focus", resolve),
-        ):
-            module.run(ROOT)
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, saved)
+    run_accent(tree, module, command, nitro, resolve)
     recovered = times["start"] - times["exit"]
     painted = times["replaced"] - times["start"]
     assert 0 < recovered < 3
@@ -363,6 +451,58 @@ def measure_accent(tree: provenance.ProcTree) -> None:
           f"then painted dev {painted:.3f} s and the keyboard {keyboard:.3f} s after SSH started")
 
 
+def measure_connecting_accent(tree: provenance.ProcTree) -> None:
+    module = accent_contract.load(accent_contract.TOOL, "measure_connecting_accent")
+    colours = module.load_trust_map(accent_contract.MAP)
+    grey, dev = [colours["host"]] * 4, [colours["dev"]] * 4
+    operator = ["123456", "234567", "345678", "456789"]
+    live_rgb = [*operator, "42"]
+    times = {}
+
+    def command(argv):
+        answer = accent_contract.live_fixture(argv)
+        if answer is not None:
+            return answer
+        if argv[1] == "focus-accent-set":
+            assert "connected" in times, "an accent was set before SSH connected"
+            times["accent"] = time.monotonic()
+        return subprocess.CompletedProcess(argv, 0, "")
+
+    def nitro(argv):
+        if argv == ["status"]:
+            return {"ok": True, "status": {"capabilities": {"per_zone": True},
+                                          "runtime": {"per_zone": ",".join(live_rgb)}}}
+        live_rgb[:] = [*argv[2:6], argv[1]]
+        if "connecting" not in times:
+            assert live_rgb[:4] == grey, "a Host window did not turn the keyboard Host grey"
+            times["connecting"] = time.monotonic()
+            connecting_ssh(tree)
+        elif "connected" not in times:
+            assert live_rgb[:4] == operator, "a connecting SSH kept the Host grey"
+            connect_ssh(tree)
+            times["connected"] = time.monotonic()
+        else:
+            assert live_rgb[:4] == dev, "the keyboard did not take the network"
+            times["keyboard"] = time.monotonic()
+            signal.setitimer(signal.ITIMER_REAL, 0.02)
+        return {"ok": True}
+
+    def resolve(_resolver, _repo, surface, _registry, evidence_deadline=None):
+        answer = tree.resolve(surface["pid"])
+        if "connecting" in times and "connected" not in times:
+            assert answer.get("transport_refusal") == "ssh-peer-unproven", answer
+        return answer
+
+    run_accent(tree, module, command, nitro, resolve)
+    painted = times["accent"] - times["connected"]
+    keyboard = times["keyboard"] - times["connected"]
+    assert max(painted, keyboard) <= 1.0, (
+        f"the accent took the network {painted:.3f} s and the keyboard {keyboard:.3f} s "
+        "after SSH connected")
+    print(f"accent painted dev {painted:.3f} s and the keyboard {keyboard:.3f} s "
+          "after a connecting SSH was answered")
+
+
 def main(runner: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tree = provenance.ProcTree(Path(tmp), provenance.load_module())
@@ -370,6 +510,11 @@ def main(runner: str) -> None:
         tree.ssh(9, 8, 8, "sid")
         measure_bar(tree, runner)
         measure_accent(tree)
+        # The sessions above left SSH running: a plain Host window again.
+        tree.remove(9)
+        measure_connecting_bar(tree, runner)
+        tree.remove(9)
+        measure_connecting_accent(tree)
 
 
 if __name__ == "__main__":

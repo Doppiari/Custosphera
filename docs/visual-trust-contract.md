@@ -258,7 +258,11 @@ focused surface. Focusing a managed guest surface selects that surface's trust
 identity. The empty host desktop and a Host window select the neutral host
 indication. A Host window is asked about again within half a second of the
 last request, so when it gains VM access the keyboard takes the network
-colour at the next resolution, within one second. An unregistered,
+colour at the next resolution, within one second. While an SSH client is
+still connecting the window reads `Focus: unrecognised` and keeps that pace
+for ten seconds after it last read Host; a connection answered later, or one
+in a window that had not read Host, shows its network within about three
+seconds. An unregistered,
 unresolved window returns the keyboard to the operator's saved colours and
 is never painted Host. A surface whose answer is still pending holds the
 current colours, and so does a registered process that fails verification,

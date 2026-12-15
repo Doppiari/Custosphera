@@ -123,7 +123,8 @@ entered the pipeline.
     records the accepted operator rule that a Host window turns the
     focus-trust keyboard Host grey. The process and channel proof that
     carries them (2026-12-06, 2026-12-08 and the portal helper of
-    2026-12-15) and the keyboard's freshness design are proposed, pending acceptance on the Nitro.
+    2026-12-15) and the freshness and pace design of 2026-12-15
+    are proposed, pending acceptance on the Nitro.
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an

@@ -971,6 +971,39 @@ def check_host_window_keyboard(accent, colours) -> None:
             focus("0x8", failed)
             require(live[:4] == dev, "a failed registration stopped holding a network colour")
 
+            # A session still connecting when the window is asked: the Host
+            # pace goes on, also when the terminal changes its title (the
+            # compositor then reports the same window again), and the keyboard
+            # takes the network within a second of the connection.
+            connecting = {**unverified, "transport_refusal": "ssh-peer-unproven"}
+            focus("0x7", HOST_WINDOW)
+            due(connecting)
+            require(live[:4] == operator and abs(actuator.refresh_wait() - 0.5) < 1e-6,
+                    f"a connecting window is due in {actuator.refresh_wait()} s")
+            focus("0x7", connecting)
+            require(abs(actuator.refresh_wait() - 0.5) < 1e-6,
+                    "the same window reported again lost the Host pace")
+            connected = clock[0]
+            due(detected)
+            require(live[:4] == dev and clock[0] - connected <= 1.0,
+                    f"the keyboard took the network {clock[0] - connected:.3f} s after the "
+                    "connection")
+            # A proxy never proves its peer: 3 s once the time is over.
+            focus("0x7", HOST_WINDOW)
+            due(connecting)
+            left = clock[0]
+            while actuator.refresh_wait() <= 0.5 and clock[0] - left < 60:
+                due(connecting)
+            require(8.0 < clock[0] - left <= accent.CONNECTING_SECONDS
+                    and actuator.refresh_wait() > 2.0,
+                    f"a session that never connects kept the Host pace {clock[0] - left:.1f} s")
+            # Another window that was never Host does not inherit the pace.
+            focus("0x7", HOST_WINDOW)
+            focus("0x8", connecting)
+            require(abs(actuator.refresh_wait() - 3.0) < 1e-6,
+                    "a window that was never Host got the Host pace")
+            focus("0x9", detected)
+
             # A proof older than the bound never paints Host, and does not
             # leave the previous window's colour either.
             proof_seconds[0] = 1.0
@@ -1040,6 +1073,20 @@ def check_refresh(accent) -> None:
         period = accent.refresh_period({"pid": 7}, {**unverified, "transport_refusal": refusal})
         require(period == (0.5 if refusal in accent.SPOILED_SCANS else 3.0),
                 f"a window refused for {refusal} is re-asked every {period} s")
+    # A window that was Host moments ago and now shows a session that is
+    # still starting or connecting keeps the Host pace for a short, named
+    # time; a session that never proves its peer falls back to 3 s.
+    require({"ssh-peer-unproven", "unattributable-session"} == accent.CONNECTING_REFUSALS
+            and accent.CONNECTING_SECONDS == 10.0,
+            "the connecting refusals or their time changed")
+    for refusal, since, expected in (
+        ("ssh-peer-unproven", 0.6, 0.5), ("unattributable-session", 9.9, 0.5),
+        ("ssh-peer-unproven", 10.0, 3.0), ("ssh-peer-unproven", None, 3.0),
+        ("destination-unmatched", 0.6, 3.0), ("multiplexer-client", 0.6, 3.0),
+    ):
+        period = accent.refresh_period(
+            {"pid": 7}, {**unverified, "transport_refusal": refusal}, since)
+        require(period == expected, f"{refusal} {since} s after Host is re-asked every {period} s")
     require(accent.refresh_period({"pid": 7}, detected) == 2.0
             and accent.refresh_period({"pid": 7}, unverified) == 3.0
             and accent.refresh_period({"pid": 7}, registered) is None

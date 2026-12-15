@@ -385,7 +385,9 @@ current colours. In `focus-trust` a Host window
 desktop does, with no window accent. Its proof counts for one second from the
 request: the service asks again after 0.5 s and the next proof must finish
 before the shown one expires. When the window gains VM access the keyboard
-takes the network colour at that resolution. The grey is never held past its
+takes the network colour at that resolution; while an SSH client is still
+connecting it shows the operator's zones and the service keeps asking at that
+pace for ten seconds. The grey is never held past its
 proof: an older or inconsistent answer, no answer, or a registered process
 that fails verification gives the operator's saved zones back, and a write
 the broker refused while the grey is shown is tried again after 2 s instead

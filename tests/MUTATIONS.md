@@ -7501,14 +7501,28 @@ a trusted identity or presentation`.
 | `shell-spoiled-scan-slow` | `provenanceRefreshMs` gives a spoiled scan the 3 s period. | Runtime | `provenance: "a window refused for " + refusals[index][0] + " is re-asked every " ...` |
 | `shell-lasting-refusal-fast` | `provenanceSpoiledScans` gains `pipe-peer-unproven`. | Runtime | `the shell's spoiled scans are not the resolver's rescanned refusals` |
 
-### Inner terminals and honest refusals (2026-12-15)
+### Connecting sessions, inner terminals and honest refusals (2026-12-15)
 
 [ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), the
-two review cases of the 2026-12-15 amendment. Same procedure and the same
-names for the checks.
+three review cases of the 2026-12-15 amendment. Same procedure and the same
+names for the checks; Latency is
+`python tests/fixtures/surface_exit_latency.py /usr/lib/qt6/bin/qmlscene`. The
+Runtime contract runs it first, so a break of the shell's pace turns that
+contract red there too.
 
 | Mutation | Break | Check | Observed red diagnostic |
 | --- | --- | --- | --- |
+| `accent-connecting-slow` | `refresh_period()` ignores `since_host`. | Accent; Latency | `a connecting window is due in 3.0 s`; `the accent took the network 3.013 s and the keyboard 3.014 s after SSH connected` |
+| `accent-connecting-for-ever` | `refresh_period()` drops the `CONNECTING_SECONDS` limit. | Accent | `a session that never connects kept the Host pace 60.6 s` |
+| `accent-connecting-any-refusal` | Any refusal after Host keeps the Host pace. | Accent | `destination-unmatched 0.6 s after Host is re-asked every 0.5 s` |
+| `accent-title-forgets-host` | `on_focus()` forgets Host for the same window too. | Accent | `the same window reported again lost the Host pace` |
+| `accent-other-window-inherits` | `on_focus()` keeps Host for another window. | Accent | `a window that was never Host got the Host pace` |
+| `shell-connecting-slow` | `provenanceRefreshMs` ignores `provenanceWasHost`. | Latency | `the bar took the network 3.024 s after SSH connected` |
+| `shell-connecting-for-ever` | `provenanceConnectingExpired()` does nothing. | Runtime | `provenance: "a session that never connects keeps the Host pace"` |
+| `shell-connecting-clock-dropped` | A Host answer no longer starts `provenanceConnectingClock`. | Runtime | `provenance: "a connecting session after Host is not re-asked every 500 ms"` |
+| `shell-title-forgets-host` | `requestProvenance()` forgets Host for the same surface too. | Runtime | `provenance: "the same window reported again lost the Host pace"` |
+| `shell-other-window-inherits` | `requestProvenance()` keeps Host for another surface. | Runtime | `provenance: "a window refused for " + refusals[index][0] + " is re-asked every " ...` (`ssh-peer-unproven`, which must keep 3 s there) |
+| `connecting-rules-disagree` | `provenanceConnectingMs: 20000`. | Runtime | `the shell and the focus accent do not share one rule for a connecting session` |
 | `separate-window-terminal-unread` | `verify_terminal_holders()` leaves out every process of the window's tree, as before. | Provenance | `a foot whose inner terminal process 813 of a separate window holds gained a trusted identity or presentation` |
 | `unreadable-named-holder` | The terminal scan refuses an unreadable process as `session-outside-window`. | Provenance | `a foot beside an operator process whose descriptors cannot be read: refusal 'session-outside-window', not 'other-process-unreadable'` |
 | `unreadable-named-pipe` | The pipe scan refuses an unreadable process as `pipe-peer-unproven`. | Provenance | `refusal 'pipe-peer-unproven', not 'other-process-unreadable'` |

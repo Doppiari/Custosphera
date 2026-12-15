@@ -111,6 +111,11 @@ every change to a whole-host scan.
 
 ## Review findings (2026-12-15)
 
+- A question that landed while SSH was still connecting got an Unknown
+  answer and was not repeated for 3 s, so the network showed 3 s after the
+  connection instead of within one. The latency fixture only ever added an
+  SSH that was already connected. It now has a pass that starts in state
+  `SYN_SENT`.
 - The scan for terminal holders skipped the processes of a separate window
   started below the Foot. With a terminal inside the terminal (`script`), a
   relay to a Machine under that window could write to the inner one while the

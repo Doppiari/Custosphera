@@ -478,11 +478,12 @@ def check_shell() -> None:
     )
     periods = dict(re.findall(
         r"readonly property int (provenanceRefresh(?:Detected|Unverified|Host)Ms"
-        r"|hostEvidenceMaxAgeMs): (\d+)", state))
+        r"|provenanceConnectingMs|hostEvidenceMaxAgeMs): (\d+)", state))
     require(
         periods == {"provenanceRefreshDetectedMs": "2000",
                     "provenanceRefreshUnverifiedMs": "3000",
                     "provenanceRefreshHostMs": "500",
+                    "provenanceConnectingMs": "10000",
                     "hostEvidenceMaxAgeMs": "1000"},
         f"the shell's refresh periods changed: {periods}",
     )

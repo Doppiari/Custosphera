@@ -562,8 +562,19 @@ Two findings from a read-only probe of the live session on the Nitro on
   `descendant-not-inspectable` can last (`sudo` in a terminal) and keeps
   the 3 s.
 
-Two cases from the review of this amendment:
+Three cases from the review of this amendment:
 
+- A session still connecting. The question after an SSH client starts may
+  find it connecting, or not yet in the terminal's foreground, and the
+  answer (`ssh-peer-unproven`, `unattributable-session`) left the next one
+  to the 3 s period: measured, the bar and the keyboard showed the network
+  3.0 s after the connection. A surface that was Host now keeps the Host pace
+  for these two refusals until ten seconds after its last Host answer
+  (`CONNECTING_SECONDS`, `provenanceConnectingMs`), which covers a connection
+  answered by the third TCP retry. The same window reported again, as a new
+  title does, keeps that time; another surface ends it. The limit rules out
+  asking twice a second for ever about an SSH through a proxy, which never
+  proves its peer. The window reads Unknown meanwhile, never Host.
 - A reason that claimed too much. An unrelated process that could not be
   read, or others that kept ending during the scan, refused as a holder of
   the terminal or the other end of a pipe, which nobody had found. They are

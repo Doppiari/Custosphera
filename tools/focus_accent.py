@@ -22,8 +22,10 @@ colour to one window (Sway) get no accent rather than a global one. A
 focused window that reaches a Machine, or that nobody registered, is
 re-resolved while it keeps focus (2 s and 3 s), so an ended SSH session
 takes its colour with it. A Host window (its processes read and reaching
-no Machine) is re-resolved every 0.5 s, so an SSH started in it takes its
-network colour within one second; it carries no accent of its own.
+no Machine) is re-resolved every 0.5 s, and so is, for ten seconds after it
+last read Host, one whose session is still starting or connecting: an SSH
+started in it takes its network colour within one second of connecting. It
+carries no accent of its own.
 
 Keyboard RGB modes, read from ~/.config/hyperlab/rgb-mode:
 
@@ -116,6 +118,13 @@ SPOILED_SCANS = frozenset({
     "process-tree-changed", "socket-state-changed",
     "sockets-unreadable", "descriptors-unreadable", "host-processes-unsettled",
 })
+# What a session that is starting or connecting reads as. A window that was
+# Host keeps the Host pace for CONNECTING_SECONDS after its last Host answer,
+# so it takes the network within a second of the connection. That covers a
+# connection answered by the third TCP retry (after 1, 3 and 7 s); a session
+# that never proves its peer (a proxy) then falls back to the slow pace.
+CONNECTING_REFUSALS = frozenset({"ssh-peer-unproven", "unattributable-session"})
+CONNECTING_SECONDS = 10.0
 # The resolver's HOST_EVIDENCE_MAX_AGE, counted here from the request: an
 # answer for a Host window speaks for that window no longer than this.
 HOST_EVIDENCE_MAX_AGE = 1.0
@@ -292,8 +301,12 @@ def proven_host_window(surface: Any, provenance: Any, evidence_age: float) -> bo
     )
 
 
-def refresh_period(surface: Any, provenance: Any) -> float | None:
+def refresh_period(
+    surface: Any, provenance: Any, since_host: float | None = None,
+) -> float | None:
     """How often an unchanged focused surface is re-resolved; None for never.
+
+    `since_host`: seconds since this surface last read Host, None for never.
 
     A window that reaches a Machine, a host window and a window the resolver
     could not see through can change answer while they keep focus: a session
@@ -319,7 +332,10 @@ def refresh_period(surface: Any, provenance: Any) -> float | None:
         ("unverified-window", "unregistered-window"),
         ("managed-unresolved", "managed-surface-not-registered"),
     ):
-        if provenance.get("transport_refusal") in SPOILED_SCANS:
+        refusal = provenance.get("transport_refusal")
+        if refusal in SPOILED_SCANS or (
+                refusal in CONNECTING_REFUSALS
+                and since_host is not None and since_host < CONNECTING_SECONDS):
             return REFRESH_HOST_SECONDS
         return REFRESH_UNVERIFIED_SECONDS
 
@@ -744,6 +760,8 @@ class Actuator:
         self.resolved_at = 0.0
         # When the presented answer was asked for: the age of its evidence.
         self.asked_at = 0.0
+        # When this surface was last asked about and read Host.
+        self.host_at: float | None = None
         self.system_trust: Any = None
         self.rgb_mode = DEFAULT_RGB_MODE
         self.theme = ""
@@ -828,7 +846,14 @@ class Actuator:
             surface = json.loads(raw)
         except json.JSONDecodeError:
             surface = None
-        self.surface = surface if isinstance(surface, dict) else None
+        surface = surface if isinstance(surface, dict) else None
+        # A new title reports the same window again, which a shell does as it
+        # starts a command: only another surface forgets it was Host.
+        if surface is None or self.surface is None or any(
+                surface.get(key) != self.surface.get(key)
+                for key in ("pid", "app_id", "window_id")):
+            self.host_at = None
+        self.surface = surface
         self.focus_pending = self.surface is not None
         window = self.surface.get("window_id") if self.surface else None
         if window != self.state.window:
@@ -857,6 +882,8 @@ class Actuator:
             if not self.current(token):
                 return
             self.asked_at = asked_at
+            if host_window_answer(answer):
+                self.host_at = asked_at
             self.provenance = answer
             self.focus_pending = False
         elif refresh_due:
@@ -872,6 +899,8 @@ class Actuator:
             if not self.current(token):
                 return
             self.asked_at = asked_at
+            if host_window_answer(answer):
+                self.host_at = asked_at
             if answer != self.provenance:
                 self.provenance = answer
                 self.invalidate_intent()
@@ -1179,12 +1208,14 @@ class Actuator:
         """Seconds until the focused surface is due again; None for never."""
         if self.focus_pending:
             return None
-        period = refresh_period(self.surface, self.provenance)
+        now = time.monotonic()
+        period = refresh_period(self.surface, self.provenance,
+                                None if self.host_at is None else now - self.host_at)
         if period is None:
             return None
         # A Host proof ages from its request, so its refresh is due from there.
         since = self.asked_at if host_window_answer(self.provenance) else self.resolved_at
-        return max(0.0, since + period - time.monotonic())
+        return max(0.0, since + period - now)
 
     def pending(self) -> bool:
         return (self.focus_pending or self.rgb_retry_at > 0.0

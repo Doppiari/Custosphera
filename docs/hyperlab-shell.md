@@ -1244,13 +1244,26 @@ accent service refresh a detected guest after 2 s, a Host window after
 only says that processes started or ended during the scan. Registered
 surfaces and the empty desktop use focus events.
 
+An SSH client that is starting or connecting names no Machine yet
+(`unattributable-session`, `ssh-peer-unproven`). A window that was Host keeps
+the 500 ms for `provenanceConnectingMs`, ten seconds after its last Host
+answer, so the network shows within a second of the connection. A new title
+reports the same window again and does not end that time; another window
+does. Afterwards the 3 s apply: an SSH through a proxy, which never proves
+its peer, is not asked about twice a second for ever, and a connection that
+takes longer than ten seconds, or starts in a window that had not read Host,
+shows its network up to about three seconds late. It never reads Host
+meanwhile.
+
 `tests/fixtures/surface_exit_latency.py` starts a fresh SSH session in
 an already focused fullscreen terminal that reads Host after an earlier
 session exits. It holds the next answer back for 1.2 s and requires the
 bar to leave Host and the warning ring to return within one second of the
 request that proved Host, before the answer paints dev. The accent service
 turns the keyboard Host grey for that window, then paints the window border
-and the keyboard dev within one second of SSH starting.
+and the keyboard dev within one second of SSH starting. A second pass asks
+while the SSH client is still connecting and requires all three to show dev
+within one second of the connection.
 
 ### Host windows and bounded freshness
 

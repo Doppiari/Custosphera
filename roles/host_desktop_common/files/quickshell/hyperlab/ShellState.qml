@@ -785,6 +785,18 @@ Scope {
         "descriptors-unreadable", "host-processes-unsettled",
         "process-tree-changed", "socket-state-changed", "sockets-unreadable"
     ]
+
+    // What a session that is starting or connecting reads as. A surface
+    // that was Host keeps the Host pace for provenanceConnectingMs after its
+    // last Host answer, so it takes the network within a second of the
+    // connection; a session that never proves its peer (a proxy) then falls
+    // back to 3 s.
+    readonly property var provenanceConnectingRefusals: [
+        "ssh-peer-unproven", "unattributable-session"
+    ]
+    readonly property int provenanceConnectingMs: 10000
+    property bool provenanceWasHost: false
+
     readonly property int provenanceRefreshDetectedMs: 2000
     readonly property int provenanceRefreshUnverifiedMs: 3000
     readonly property int provenanceRefreshHostMs: 500
@@ -813,6 +825,9 @@ Scope {
             || (state.provenanceAnswerClass === "managed-unresolved"
                 && state.provenanceAnswerReason === "managed-surface-not-registered"))
             return state.provenanceSpoiledScans.indexOf(state.provenanceObservation.refusal) >= 0
+                || (state.provenanceWasHost
+                    && state.provenanceConnectingRefusals.indexOf(
+                        state.provenanceObservation.refusal) >= 0)
                 ? state.provenanceRefreshHostMs
                 : state.provenanceRefreshUnverifiedMs;
 
@@ -1023,9 +1038,20 @@ Scope {
         );
     }
 
+    // The surface has not read Host for provenanceConnectingMs.
+    function provenanceConnectingExpired() {
+        state.provenanceWasHost = false;
+    }
+
     function requestProvenance() {
         const surface = state.focusPayload;
         const key = state.provenanceSurfaceKeyFor(surface);
+
+        // A new title reports the same window again, which a shell does as
+        // it starts a command: only another surface forgets it was Host.
+        if (key !== state.provenanceSurfaceKey)
+            state.provenanceWasHost = false;
+
         state.provenanceRequest += 1;
         state.provenanceHostRequest = 0;
         state.startEvidenceClock(state.provenanceRequest);
@@ -1284,6 +1310,9 @@ Scope {
 
         if (state.provenanceObservation.state === "resolved"
             && state.provenanceObservation.reasonCode === "host-process-no-vm-access") {
+            state.provenanceWasHost = true;
+            provenanceConnectingClock.restart();
+
             if (parsed.request <= state.provenanceEvidenceSpent)
                 state.provenanceObservation = state.provenanceResult(
                     "unresolved", "", "", "", "host-evidence-expired",
@@ -3684,6 +3713,14 @@ Scope {
         repeat: false
 
         onTriggered: state.provenanceEvidenceExpired(request)
+    }
+
+    Timer {
+        id: provenanceConnectingClock
+        interval: state.provenanceConnectingMs
+        repeat: false
+
+        onTriggered: state.provenanceConnectingExpired()
     }
 
     Timer {

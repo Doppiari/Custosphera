@@ -161,17 +161,21 @@ def adapt_state(source: str) -> str:
                               source, re.M | re.S)
     nitro_deadline = re.search(r"    Timer \{\n        id: nitroDeadline\n.*?^    \}\n",
                                source, re.M | re.S)
-    evidence_clocks = re.findall(r"    Timer \{\n        id: provenanceEvidenceClock[AB]\n.*?^    \}\n",
+    evidence_clocks = re.findall(r"    Timer \{\n        id: provenance(?:EvidenceClock[AB]|ConnectingClock)"
+                                 r"\n.*?^    \}\n",
                                  source, re.M | re.S)
     source = strip_blocks(source, "Process", "FileView", "SystemClock", "Timer")
     # The Host evidence clocks stay real: a scenario reads which request each
-    # one times and expires them through provenanceEvidenceExpired().
-    if len(evidence_clocks) == 2:
+    # one times and expires them through provenanceEvidenceExpired(). So does
+    # the clock that ends the fast period of a window that was Host.
+    if len(evidence_clocks) == 3:
         source = source.replace("    id: state\n", "    id: state\n" + "".join(evidence_clocks) + """
     function provenanceFixtureClocks() {
         return [[provenanceEvidenceClockA.running, provenanceEvidenceClockA.request],
                 [provenanceEvidenceClockB.running, provenanceEvidenceClockB.request]];
     }
+    readonly property bool provenanceFixtureConnecting: provenanceConnectingClock.running
+        && provenanceConnectingClock.interval === state.provenanceConnectingMs
 """, 1)
     source = source.replace(
         '    property string productRaw: ""',
@@ -3557,6 +3561,38 @@ PROVENANCE = """
                       "a window refused for " + refusals[index][0] + " is re-asked every "
                       + sharedState.provenanceRefreshMs + " ms");
             }
+            // A window that was Host a moment ago and whose session is still
+            // starting or connecting keeps the Host pace for a named time,
+            // also when a new title makes the compositor report it again.
+            function refused(code) {
+                answer(forgedFrom(real.windows.foot, v => {
+                    v.pid = 920; v.transport_refusal = code; }));
+                check(sharedState.focusedProvenance.state === "unresolved",
+                      "a connecting window was presented");
+                return sharedState.provenanceRefreshMs;
+            }
+            focusWayland(920, "foot", "0x20");
+            answer(real.host);
+            sharedState.refreshProvenance();
+            check(refused("ssh-peer-unproven") === 500 && sharedState.provenanceFixtureConnecting
+                  && sharedState.provenanceConnectingMs === 10000,
+                  "a connecting session after Host is not re-asked every 500 ms");
+            sharedState.refreshProvenance();
+            check(refused("destination-unmatched") === 3000,
+                  "a lasting refusal after Host is re-asked at the Host pace");
+            focusWayland(920, "foot", "0x20");
+            check(refused("unattributable-session") === 500,
+                  "the same window reported again lost the Host pace");
+            sharedState.provenanceConnectingExpired();
+            check(sharedState.provenanceRefreshMs === 3000,
+                  "a session that never connects keeps the Host pace");
+            sharedState.refreshProvenance();
+            answer(real.host);
+            focusWayland(920, "foot", "0x21");
+            check(refused("ssh-peer-unproven") === 3000,
+                  "a window that was never Host got the Host pace");
+            focus(910, "foot", "0x10");
+            answer(real.windows.foot);
             check(sharedState.refreshProvenance() === true,
                   "a window nobody registered was not re-asked");
             answer(detected);
@@ -4599,6 +4635,21 @@ def check_host_window_vocabulary() -> None:
         raise SystemExit(
             "HyperLab Quickshell runtime contract: the shell's spoiled scans are not "
             "the resolver's rescanned refusals")
+    # The bar and the keyboard must not disagree while a session connects.
+    accent = (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8")
+    words = re.search(r"^CONNECTING_REFUSALS = frozenset\(\{(.*?)\}\)", accent, re.M | re.S)
+    seconds = re.search(r"^CONNECTING_SECONDS = ([0-9.]+)$", accent, re.M)
+    listed_words = re.search(
+        r"readonly property var provenanceConnectingRefusals: \[(.*?)\]", state, re.S)
+    listed_ms = re.search(r"readonly property int provenanceConnectingMs: ([0-9]+)$", state, re.M)
+    if (words is None or seconds is None or listed_words is None or listed_ms is None
+            or not re.findall(r'"([a-z-]+)"', words[1])
+            or set(re.findall(r'"([a-z-]+)"', words[1]))
+            != set(re.findall(r'"([a-z-]+)"', listed_words[1]))
+            or int(listed_ms[1]) != round(float(seconds[1]) * 1000)):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell and the focus accent do not "
+            "share one rule for a connecting session")
     bound = re.search(r"^HOST_EVIDENCE_MAX_AGE = ([0-9.]+)$", resolver, re.M)
     shell = re.search(r"readonly property int hostEvidenceMaxAgeMs: ([0-9]+)$", state, re.M)
     if (bound is None or shell is None or float(bound[1]) != 1.0
@@ -4645,7 +4696,7 @@ def main() -> int:
 
     subprocess.run(
         [sys.executable, str(ROOT / "tests/fixtures/surface_exit_latency.py"), runner],
-        check=True, timeout=30,
+        check=True, timeout=60,
     )
 
     if OUT:
