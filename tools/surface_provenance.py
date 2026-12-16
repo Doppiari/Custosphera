@@ -2050,8 +2050,8 @@ def may_come_from_window(
     before the window's process. Nor when something else started it: an orphan
     is adopted only by init or another ancestor of the process that left it,
     so under any other parent it came from that parent, which the scan judges
-    in its own turn. sudo in another terminal, or a later login, therefore
-    costs this window nothing. Anything unclear may come from the window.
+    in its own turn. A root program below another terminal, or a later login,
+    therefore costs this window nothing. Anything unclear may come from the window.
     Not covered: a program of the operator's that gives the window's terminal
     to another account and then closes its own copy.
     """

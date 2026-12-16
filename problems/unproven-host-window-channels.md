@@ -143,6 +143,7 @@ every change to a whole-host scan.
   `su -c 'setsid -f ssh …'` repeated the setsid defect as root. Slice, start
   and parent are readable for every account and say whether the window can
   have started it. The fixture has both sides: processes that must refuse,
-  and `sudo` elsewhere, a system service and a later login, which must not.
+  and a root program below another terminal, a system service and a later
+  login, which must not.
 - A QEMU started by hand, drawing in a window of its own, read Host. Its
   `/dev/kvm`, KVM objects or executable name refuse it now.

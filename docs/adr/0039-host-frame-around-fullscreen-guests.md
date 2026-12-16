@@ -635,9 +635,11 @@ rest of the proof:
   a parent that could not have adopted an orphan of the window. Only init,
   the user manager and the window's ancestors could; any other parent started
   it, and is judged in its own turn. Refusing on slice and start alone was
-  simpler and is ruled out: every window opened before a `sudo` in another
-  terminal, or before a Machine operation that applies as root, would read
-  Unknown while it runs, the Machines panel included. Limit: a program of the
+  simpler and is ruled out: every window opened before a program ran as root
+  below another terminal, or below a Machine operation, would read Unknown
+  while it runs, the Machines panel included. A set-user-ID program that still
+  carries the operator's UID is an unreadable operator process and refuses as
+  before, wherever it was started. Limit: a program of the
   operator's that hands the window's terminal to another account and then
   closes its own copy; the proof does not defend against code running as the
   operator. A root daemon started from any terminal and left behind makes

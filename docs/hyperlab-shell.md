@@ -1311,10 +1311,10 @@ process that cannot be read, the operator's or one of another account that
 the window may have started (`su -c 'setsid -f ssh …'`), or others that never
 settle during the scan, make it Unknown with a reason of their own
 (`other-process-unreadable`, `host-processes-unsettled`): nobody was found
-holding anything. `sudo` in another terminal, or a play that applies as root,
-does not. A window that runs a hypervisor of its own, such as a QEMU started
-by hand, shows a guest and reads Unknown (`hypervisor-running`). Verify
-Existing relays guest work and remains Unknown. The resolver fixtures cover a
+holding anything. A program already running as root below another terminal,
+or below a Machine operation, does not. A window that runs a hypervisor of
+its own, such as a QEMU started by hand, shows a guest and reads Unknown
+(`hypervisor-running`). Verify Existing relays guest work and remains Unknown. The resolver fixtures cover a
 plain terminal and an accounted browser. The observed Firefox datagram
 refusal still needs hardware acceptance separately from the accounted
 fixture.
