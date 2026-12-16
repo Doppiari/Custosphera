@@ -267,7 +267,8 @@ unresolved window returns the keyboard to the operator's saved colours and
 is never painted Host. A surface whose answer is still pending holds the
 current colours, and so does a registered process that fails verification,
 except that the grey of a Host window is never held: without a fresh proof
-the operator's colours return.
+the operator's colours return within a second, also when the window keeps
+changing its title so that no answer about it counts.
 
 The keyboard is an additional physical trust signal, not the source of truth.
 Control Center state, Waybar/domain indicators, window/seamless-app markers and

@@ -40,7 +40,9 @@ less than one second old. Anything that is not a validated identity holds
 the current colours, except in focus-trust a window nobody registered
 (unverified, or managed-looking without a registration): it names no domain,
 so the operator's saved colours return. The Host colour shown for a Host
-window is never held: without a fresh proof the operator's colours return.
+window is never held: without a fresh proof the operator's colours return,
+within a second of the last one, also while new reports from the focused
+window keep voiding the answers about it.
 """
 
 from __future__ import annotations
@@ -128,6 +130,9 @@ CONNECTING_SECONDS = 10.0
 # The resolver's HOST_EVIDENCE_MAX_AGE, counted here from the request: an
 # answer for a Host window speaks for that window no longer than this.
 HOST_EVIDENCE_MAX_AGE = 1.0
+# The grey goes this much early, as the shell's clocks do: waking up and the
+# broker's write take time of their own.
+HOST_GREY_MARGIN_SECONDS = 0.05
 RGB_RETRY_SECONDS = 0.3
 RGB_UNAVAILABLE_BACKOFF_SECONDS = 60.0
 COMMAND_TIMEOUT_SECONDS = 5.0
@@ -758,6 +763,8 @@ class Actuator:
         self.surface: dict[str, Any] | None = None
         self.provenance: Any = None
         self.resolved_at = 0.0
+        # How long the last resolution took, its answer used or not.
+        self.resolve_seconds = 0.0
         # When the presented answer was asked for: the age of its evidence.
         self.asked_at = 0.0
         # When this surface was last asked about and read Host.
@@ -786,8 +793,9 @@ class Actuator:
         self.rgb_applied: list[str] | None = None
         self.rgb_retry_at = 0.0
         self.rgb_unavailable_until = 0.0
-        # The keyboard may show Host grey on the strength of a Host window.
-        self.host_grey = False
+        # The keyboard may show Host grey on the strength of a Host window:
+        # when the newest answer behind it was asked for. None when it does not.
+        self.host_grey: float | None = None
 
     def read_settings(self) -> bool:
         mode = read_choice(self.mode_path, RGB_MODES, DEFAULT_RGB_MODE)
@@ -810,10 +818,11 @@ class Actuator:
         window = self.surface.get("window_id", "") if self.surface else ""
         return self.focus_generation, window, self.decision_revision
 
-    def current(self, token: tuple[int, str, int]) -> bool:
+    def current(self, token: tuple[int, str, int] | None) -> bool:
         # Drain inputs again after blocking resolver/IPC/status work, before writes.
         self.refresh_inputs()
-        return token == self.correlation()
+        # None: a decision that holds whatever has focus (expire_host_grey()).
+        return token is None or token == self.correlation()
 
     def resolver_file_identity(self) -> tuple[int, int] | None:
         try:
@@ -869,8 +878,35 @@ class Actuator:
             self.system_trust = value
             self.invalidate_intent()
 
+    def host_grey_left(self) -> float | None:
+        """Seconds a Host window's grey may still stay; None when not shown.
+
+        A reported window is resolved before anything is written, and one more
+        report voids that answer: the grey goes before a resolution as long as
+        the last one would outlive its proof.
+        """
+        if self.host_grey is None:
+            return None
+        expiry = self.host_grey + HOST_EVIDENCE_MAX_AGE - HOST_GREY_MARGIN_SECONDS
+        left = expiry - time.monotonic()
+        return left - self.resolve_seconds if self.focus_pending else left
+
+    def expire_host_grey(self) -> None:
+        """Take a Host window's grey away once its last proof is too old.
+
+        Every other decision is dropped when a newer report arrives while it is
+        carried out, and the focused window causes reports: each new title is
+        one, which a guest can set over SSH. So this one is bound to no report.
+        The operator's own colours claim nothing, whatever has focus.
+        """
+        left = self.host_grey_left()
+        if left is not None and left <= 0.0:
+            self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
+                            "zones": None, "reason": "focus-host-window-expired"}, None)
+
     def apply(self) -> None:
         self.refresh_inputs()
+        self.expire_host_grey()
         token = self.correlation()
         refresh_due = self.refresh_wait() == 0.0
         if self.focus_pending:
@@ -879,6 +915,7 @@ class Actuator:
             asked_at = time.monotonic()
             answer = resolve_focus(self.resolver, self.repo, surface, self.registry)
             self.resolved_at = time.monotonic()
+            self.resolve_seconds = self.resolved_at - asked_at
             if not self.current(token):
                 return
             self.asked_at = asked_at
@@ -896,6 +933,7 @@ class Actuator:
             asked_at = time.monotonic()
             answer = resolve_focus(self.resolver, self.repo, surface, self.registry, **bound)
             self.resolved_at = time.monotonic()
+            self.resolve_seconds = self.resolved_at - asked_at
             if not self.current(token):
                 return
             self.asked_at = asked_at
@@ -1111,7 +1149,7 @@ class Actuator:
             self.state.save()
             emit("accent", {k: accent[k] for k in ("identity", "state")})
 
-    def apply_rgb(self, rgb: dict[str, Any], token: tuple[int, str, int]) -> None:
+    def apply_rgb(self, rgb: dict[str, Any], token: tuple[int, str, int] | None) -> None:
         if not self.current(token):
             return
         if self.state.rgb.degraded:
@@ -1120,15 +1158,19 @@ class Actuator:
         if rgb["reason"] == "focus-host-window":
             # Before any write: the empty desktop may have left the same grey,
             # and a write reported failed may have landed.
-            self.host_grey = True
+            self.host_grey = self.asked_at
         restoring = (rgb["reason"] in ("rgb-mode-off", "theme-not-trust-model")
                      or rgb["action"] == "restore"
                      # A Host window's grey stands for a proof: never held.
-                     or (rgb["action"] == "hold" and self.host_grey))
+                     or (rgb["action"] == "hold" and self.host_grey is not None))
         zones = self.state.baseline if restoring else rgb["zones"]
         if zones is None or (not restoring and
                              (rgb["action"] != "set" or zones == self.rgb_applied)):
             self.rgb_retry_at = 0.0
+            if rgb["reason"] != "focus-host-window":
+                # The same grey now stands for the empty desktop or the host's
+                # own claim, or nothing of this service is on the keyboard.
+                self.host_grey = None
             return
 
         now = time.monotonic()
@@ -1186,7 +1228,8 @@ class Actuator:
         if answer is not None and answer.get("ok") is True:
             self.rgb_retry_at = 0.0
             self.rgb_applied = None if restoring else list(zones)
-            self.host_grey = rgb["reason"] == "focus-host-window"
+            if rgb["reason"] != "focus-host-window":
+                self.host_grey = None
             if restoring:
                 self.state.baseline = None
                 self.state.save()
@@ -1202,7 +1245,7 @@ class Actuator:
 
     def rgb_backoff(self) -> float:
         """Host grey must not wait a minute on a window that stopped being Host."""
-        return TICK_SECONDS if self.host_grey else RGB_UNAVAILABLE_BACKOFF_SECONDS
+        return TICK_SECONDS if self.host_grey is not None else RGB_UNAVAILABLE_BACKOFF_SECONDS
 
     def refresh_wait(self) -> float | None:
         """Seconds until the focused surface is due again; None for never."""
@@ -1221,6 +1264,19 @@ class Actuator:
         return (self.focus_pending or self.rgb_retry_at > 0.0
                 or bool(self.repaint_pending and self.palette_colour is not None
                         and time.monotonic() >= self.repaint_retry_at))
+
+    def wait_seconds(self) -> float:
+        """How long the loop may sleep when nothing is reported."""
+        timeout = RGB_RETRY_SECONDS if self.pending() else TICK_SECONDS
+        refresh = self.refresh_wait()
+        if refresh is not None:
+            timeout = min(timeout, refresh)
+        left = self.host_grey_left()
+        if left is not None:
+            # No sooner than the broker may be asked again.
+            blocked = max(self.rgb_unavailable_until, self.rgb_retry_at) - time.monotonic()
+            timeout = min(timeout, max(left, blocked, 0.0))
+        return timeout
 
 
 class SourceEnded(AccentError):
@@ -1292,11 +1348,7 @@ def run(repo: Path) -> int:
             streams.append((process.stdout, callback))
         actuator.refresh_inputs = InputPump(streams, actuator).drain
         while True:
-            timeout = RGB_RETRY_SECONDS if actuator.pending() else TICK_SECONDS
-            refresh = actuator.refresh_wait()
-            if refresh is not None:
-                timeout = min(timeout, refresh)
-            selector.select(timeout)
+            selector.select(actuator.wait_seconds())
             # apply drains all queued focus lines before resolving or retrying.
             actuator.apply()
     except SourceEnded:

@@ -7533,6 +7533,29 @@ An SSH client below the separate window has no row: it is refused by name
 (`unattributable-session`) before the scan, so only a program the table does
 not name shows the break.
 
+### A grey that expires by its own age (2026-12-16)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), the
+review cases of 2026-12-16. The focused window is reported again during every
+resolution and every broker call, with a new title or a new application name,
+while a fake clock runs. Same procedure and names as above; every break is in
+`tools/focus_accent.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `grey-no-expiry` | `expire_host_grey()` never acts. | Accent | `a window whose title keeps changing, now a Machine, kept ['8b949e', ...] for 5.050 s` (the fixture's limit) |
+| `grey-expiry-bound-to-report` | The expiry passes `correlation()` to `apply_rgb()` like any other decision. | Accent | `a window whose title keeps changing, now a Machine, kept ['8b949e', ...] for 5.050 s` |
+| `grey-resolution-not-counted` | `host_grey_left()` ignores how long a resolution takes. | Accent | `... kept ['fff00f', ...] for 1.040 s` |
+| `grey-loop-oversleeps` | `wait_seconds()` ignores the expiry. | Accent | `... kept ['fff00f', ...] for 1.140 s` |
+| `grey-loop-spins` | `wait_seconds()` ignores when the broker may be asked again. | Accent | `the loop waits 0.0 s for a broken broker` |
+| `grey-no-margin` | `HOST_GREY_MARGIN_SECONDS = 0.0`. | Accent | `a window whose application name keeps changing, now a Machine, kept ['fff00f', ...] for 1.040 s` |
+| `desktop-grey-expires` | The empty desktop does not take the grey over from a Host window. | Accent | `the empty desktop lost its Host grey, if only for a moment` |
+| `grey-age-from-first-proof` | The grey ages from the first proof instead of the newest. | Accent | `a Host window lost its grey, if only for a moment` |
+
+The last two stayed green at first: the pass that took the grey away set it
+again at once, and the fixture looked only at the colour left at its end. It
+now also requires that nothing was written.
+
 ## Documentation captures: navigation IPC, live walk and demo renders
 
 The check is `python tests/documentation_capture_contract.py`. QML

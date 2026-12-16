@@ -873,7 +873,9 @@ def check_host_window_keyboard(accent, colours) -> None:
         proof_seconds = [0.1]
         status_seconds = [0.0]
         deadlines: list[float | None] = []
+        meanwhile: list[object] = [None]
         broken = [False]
+        written = [0.0]
         accents: list[list[str]] = []
 
         def command(argv):
@@ -888,9 +890,12 @@ def check_host_window_keyboard(accent, colours) -> None:
                 return None
             if argv[0] == "status":
                 clock[0] += status_seconds[0]
+                if meanwhile[0] is not None:
+                    meanwhile[0]()
                 return {"ok": True, "status": {"capabilities": {"per_zone": True},
                         "runtime": {"per_zone": ",".join(live)}}}
             live[:] = [*argv[2:6], argv[1]]
+            written[0] = clock[0]
             return {"ok": True}
 
         class Resolver:
@@ -902,6 +907,8 @@ def check_host_window_keyboard(accent, colours) -> None:
             def resolve(*, repo, surface, registry, proc_root, evidence_deadline=None):
                 deadlines.append(evidence_deadline)
                 clock[0] += proof_seconds[0]
+                if meanwhile[0] is not None:
+                    meanwhile[0]()
                 return answer[0]
 
         with patch.object(accent, "run_command", command), \
@@ -1016,6 +1023,71 @@ def check_host_window_keyboard(accent, colours) -> None:
             require(live[:4] == operator, f"Host evidence that expired before the write "
                     f"painted Host: {live}")
             status_seconds[0] = 0.0
+
+            # What has focus can hide every answer: a new title or a new
+            # application name reports the window again, so a guest in an SSH
+            # session can void each resolution while it runs. The grey goes by
+            # its own age then, on the loop's own pace, whatever the window
+            # would have read.
+            def report(title, app_id="foot", window="0x7"):
+                actuator.on_focus(json.dumps({"pid": 7, "app_id": app_id, "window_id": window,
+                                              "xwayland": False, "title": title}))
+
+            voided = [(seconds, what, interrupt, waits, reads, value)
+                      for seconds in (0.1, 0.12, 0.3, 0.45)
+                      for what, interrupt in (
+                          ("title", lambda: report(str(clock[0]))),
+                          ("application name", lambda: report("", app_id=str(clock[0]))))
+                      # The loop sleeps between passes, or a report is always ready.
+                      for waits in (True, False)
+                      for reads, value in (("a Machine", detected), ("Host", HOST_WINDOW))]
+            for seconds, what, interrupt, waits, reads, value in voided:
+                meanwhile[0], proof_seconds[0], status_seconds[0] = None, 0.1, 0.0
+                focus("0x7", HOST_WINDOW)
+                shown = actuator.asked_at
+                require(live[:4] == grey, "the Host window lost its grey")
+                answer[0], proof_seconds[0], status_seconds[0] = value, seconds, 0.04
+                meanwhile[0] = interrupt
+                while clock[0] < shown + 5.0 and live[:4] == grey:
+                    clock[0] += actuator.wait_seconds() if waits or not actuator.focus_pending else 0
+                    actuator.apply()
+                require(live[:4] == operator and written[0] - shown <= 1.0,
+                        f"a window whose {what} keeps changing, now {reads}, kept {live} for "
+                        f"{(written[0] if live[:4] == operator else clock[0]) - shown:.3f} s")
+            status_seconds[0] = 0.0
+            # A broker that fails then does not make the loop spin.
+            meanwhile[0], proof_seconds[0] = None, 0.1
+            focus("0x7", HOST_WINDOW)
+            broken[0], meanwhile[0] = True, lambda: report(str(clock[0]))
+            clock[0] += 1.0
+            actuator.apply()
+            require(actuator.wait_seconds() >= 0.25,
+                    f"the loop waits {actuator.wait_seconds()} s for a broken broker")
+            broken[0], meanwhile[0] = False, None
+            clock[0] += accent.TICK_SECONDS
+            actuator.apply()
+            # The empty desktop after a Host window keeps the same grey: its
+            # own answer, which does not age.
+            focus("0x7", HOST_WINDOW)
+            answer[0] = {**HOST_WINDOW, "reason": "no-focused-client"}
+            before = written[0]
+            actuator.on_focus(json.dumps({"pid": None, "app_id": "", "window_id": ""}))
+            for _ in range(4):
+                actuator.apply()
+                require(live[:4] == grey and written[0] == before,
+                        f"the empty desktop lost its Host grey, if only for a moment: {live}")
+                clock[0] += 1.0
+            # A Host window that keeps its focus, or gets one new title at a
+            # time, does not flash the operator's colours.
+            focus("0x7", HOST_WINDOW)
+            before = written[0]
+            for step in range(12):
+                clock[0] += actuator.refresh_wait() if step < 6 else 0.2
+                if step >= 6:
+                    report("prompt")
+                actuator.apply()
+                require(live[:4] == grey and written[0] == before,
+                        f"a Host window lost its grey, if only for a moment: {live}")
 
             # The broker failing once must not keep grey on a Machine for the
             # usual minute.

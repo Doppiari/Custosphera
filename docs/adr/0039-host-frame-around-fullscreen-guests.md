@@ -596,6 +596,23 @@ panel, probed with the standard input the new adapter no longer holds left
 out, read Host on 38 of 40. These are probes of the resolver on live
 processes, not acceptance.
 
+Cases from the next review (2026-12-16), changed here and proposed like the
+rest of the proof:
+
+- A window that voids its own answers. Every report of the focused window
+  makes the focus accent drop what it was doing, and a new title is such a
+  report, so a guest that keeps changing the title over SSH kept the last
+  grey on the keyboard for as long as it went on. The grey now expires by the
+  age of its proof in a step bound to no report: giving the operator's colours
+  back is right whatever has focus. It goes 50 ms early, and before a
+  resolution that, going by the last one, would end too late. While the
+  changes last, the keyboard shows the operator's colours, the bar reads
+  Unknown and a fullscreen window has the warning ring. Dropping a report
+  that only changes the title was the alternative; it trusts the window to
+  have stayed the same, and a guest can change the application name too.
+  Limit: one resolution that suddenly takes longer than the last can stretch
+  the second by that difference.
+
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,
 `tests/host_quickshell_runtime_contract.py` and, with the real resolver and

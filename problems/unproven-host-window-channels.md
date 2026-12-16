@@ -124,3 +124,13 @@ every change to a whole-host scan.
 - The refusals for a process that cannot be read, and for processes that
   never settle, named a holder nobody had found. A wrong reason sends the
   reader to the wrong process, as it would have for `fusermount3`.
+
+## Review findings (2026-12-16)
+
+- The keyboard could hold the Host grey on a Machine's window. The focus
+  accent drops every decision that a newer report overtakes, the one that
+  removes the grey included, and a new title is a report: a guest that kept
+  changing it kept the grey. The fixtures reported the window again only
+  between two passes, never during one. The fixture now reports it during
+  each resolution and each broker call. A limit on how long something may
+  be shown must not depend on the thing that is shown.
