@@ -25,9 +25,10 @@ ShellControl {
     readonly property string identity:
         badge.resolved ? String(badge.provenance.identity) : ""
 
-    // A refused viewer registration, or a window nobody registered (a plain
-    // terminal included), has a visible marker. Diagnostics and the
-    // accessible description give the reason.
+    // A refused viewer registration, or a window nobody registered that the
+    // resolver could not read through, has a visible marker. A window it
+    // proved Host has none. Diagnostics and the accessible description give
+    // the reason.
     readonly property bool unresolved:
         badge.provenance && badge.provenance.state === "unresolved"
 

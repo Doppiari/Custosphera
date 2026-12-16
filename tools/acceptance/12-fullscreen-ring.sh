@@ -27,8 +27,10 @@ if check "health is ok before the ring checks" health_ok 60; then
     report "In that terminal run: ssh -o ProxyCommand='sleep 120' unproven-host   (it waits and never connects). Check the ring within a second of starting it and again after 3 s."
     ask "warning ring around the fullscreen terminal" "Is there a 4 px ring in the warning colour (amber), not dev's colour, around the fullscreen terminal?"
     screenshot "fullscreen terminal with warning ring"
+    # A window that has read Unknown for a while is asked about every 3 s, so
+    # the ring may take that long to go.
     report "Press Ctrl+C in the terminal."
-    ask "no ring once the unproven ssh ends" "Within about a second of Ctrl+C, is the ring gone again?"
+    ask "no ring once the unproven ssh ends" "Within about 3 seconds of Ctrl+C, is the ring gone again?"
     # ADR 0039 asks for the ring over a fullscreen SPICE console as well: the
     # host names that window from virt-viewer's registered surface, not from
     # Looking Glass.

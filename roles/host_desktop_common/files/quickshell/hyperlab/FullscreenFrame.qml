@@ -5,9 +5,10 @@
 // desktop. While the focused window is fullscreen, this ring is drawn
 // around its output on the overlay layer, above every window: in the
 // provenance colour of a verified guest viewer, and in the warning colour
-// for anything else, a plain host terminal included, since a host process
-// does not prove what its window shows. It takes no input and reserves no
-// space. The guest never draws or controls it.
+// for a window the resolver cannot place. A window it proved Host, whose
+// processes it read and which reaches no Machine, gets none while that proof
+// is fresh. It takes no input and reserves no space. The guest never draws
+// or controls it.
 
 import Quickshell
 import Quickshell.Wayland

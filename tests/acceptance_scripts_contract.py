@@ -1020,7 +1020,7 @@ def check_12_run() -> None:
     require("close Looking Glass" in report[found[3]:found[4]],
             f"12 opens the console without closing Looking Glass first: {report}")
     require("Ctrl+C" in report[found[2]:found[3]] and "within a second" in report[found[1]:found[2]],
-            f"12 does not bound the terminal's ring changes to a second: {report}")
+            f"12 does not bound the warning ring's arrival to a second: {report}")
 
     require("plain terminal" in report[found[0]:found[1]],
             f"12 does not ask for a plain terminal before the host-window check: {report}")
@@ -1038,15 +1038,26 @@ def check_12_run() -> None:
         "Is there no ring at all around the idle fullscreen terminal? [y/n]": "y",
         "Is there a 4 px ring in the warning colour (amber), not dev's colour, "
         "around the fullscreen terminal? [y/n]": "y",
-        "Within about a second of Ctrl+C, is the ring gone again? [y/n]": "y",
+        "Within about 3 seconds of Ctrl+C, is the ring gone again? [y/n]": "y",
         "Is there a 4 px ring in dev's colour around the fullscreen console? [y/n]": "y",
     }
+    # The ring goes at the next answer, and a window that reads Unknown is
+    # asked about at the shell's slow period: a shorter bound in the question
+    # would record correct behaviour as a failure.
+    shell = (ROOT / "roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml").read_text(
+        encoding="utf-8")
+    period = re.findall(r"readonly property int provenanceRefreshUnverifiedMs: ([0-9]+)$", shell, re.M)
+    asked = re.findall(r"Within about ([0-9]+) seconds of Ctrl\+C, is the ring gone again\?",
+                       " ".join(answers))
+    require(len(period) == 1 and asked and all(int(bound) * 1000 >= int(period[0]) for bound in asked),
+            f"12 wants the ring gone within {asked} s, sooner than the shell asks again "
+            f"({period} ms)")
     for question, step in (
         ("Is there a 4 px ring in the warning colour (amber), not dev's colour, "
          "around the fullscreen terminal? [y/n]", "warning ring around the fullscreen terminal"),
         ("Is there no ring at all around the idle fullscreen terminal? [y/n]",
          "no ring around the idle fullscreen host terminal"),
-        ("Within about a second of Ctrl+C, is the ring gone again? [y/n]",
+        ("Within about 3 seconds of Ctrl+C, is the ring gone again? [y/n]",
          "no ring once the unproven ssh ends"),
     ):
         refused = run_12(FAKE_HYPERLABCTL_OK, answers={**answers, question: "n"})[0]
