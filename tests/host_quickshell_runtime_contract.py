@@ -3544,6 +3544,9 @@ PROVENANCE = """
             check(sharedState.provenanceRefreshMs === 3000
                   && sharedState.provenanceRefreshUnverifiedMs === 3000,
                   "a window nobody registered is not re-asked every 3 s");
+            check(sharedState.provenanceRefreshDelayMs === 3000,
+                  "a window nobody registered waits " + sharedState.provenanceRefreshDelayMs
+                  + " ms after its answer");
             // A scan spoiled by a starting or ending process is repeated at
             // the Host pace; any other refusal keeps the 3 s period.
             const refusals = [["process-tree-changed", 500], ["descriptors-unreadable", 500],
@@ -3572,7 +3575,16 @@ PROVENANCE = """
                 return sharedState.provenanceRefreshMs;
             }
             focusWayland(920, "foot", "0x20");
-            answer(real.host);
+            // A Host window is due half a second after its request, whatever
+            // its answer took, but never without a pause.
+            for (const took of [[0, 500], [350, 150], [900, 100]]) {
+                sharedState.refreshProvenance();
+                sharedState.provenanceAskedAt = Date.now() - took[0];
+                answer(real.host);
+                check(Math.abs(sharedState.provenanceRefreshDelayMs - took[1]) <= 40,
+                      "a Host window answered in " + took[0] + " ms is asked again "
+                      + sharedState.provenanceRefreshDelayMs + " ms later");
+            }
             sharedState.refreshProvenance();
             check(refused("ssh-peer-unproven") === 500 && sharedState.provenanceFixtureConnecting
                   && sharedState.provenanceConnectingMs === 10000,

@@ -795,7 +795,9 @@ def read_process(
 ) -> ProcessState | None:
     """Parent, session, tty, process group and foreground group from proc stat."""
     try:
-        text = (proc_root / str(pid) / "stat").read_text(encoding="utf-8")
+        # A plain string, as in descriptors(): read for every process.
+        with open(os.path.join(proc_root, str(pid), "stat"), encoding="utf-8") as stream:
+            text = stream.read()
     except (FileNotFoundError, ProcessLookupError):
         return None
     except (OSError, UnicodeDecodeError) as exc:
@@ -1715,18 +1717,23 @@ def terminal_masters(proc_root: Path, pid: int) -> list[int]:
 def descriptors(
     proc_root: Path, pid: int, *, stable: bool = False,
 ) -> list[tuple[str, str]]:
-    """(target, number) of every open descriptor of one process."""
-    directory = proc_root / str(pid) / "fd"
+    """(target, number) of every open descriptor of one process.
+
+    The whole-host scans call this for every process, several times a second:
+    plain strings, because building a path object per descriptor took longer
+    than reading it.
+    """
+    directory = os.path.join(proc_root, str(pid), "fd")
     try:
-        entries = sorted(directory.iterdir())
+        numbers = sorted(os.listdir(directory))
     except OSError as exc:
         if stable and not (proc_root / str(pid)).exists():
             raise TransportRefused("process-tree-changed") from exc
         raise TransportRefused("descriptors-unreadable") from exc
     found: list[tuple[str, str]] = []
-    for entry in entries:
+    for number in numbers:
         try:
-            found.append((os.readlink(entry), entry.name))
+            found.append((os.readlink(os.path.join(directory, number)), number))
         except FileNotFoundError:
             continue
         except OSError as exc:
@@ -2031,11 +2038,80 @@ def accounted_unread(proc_root: Path, table: dict[int, ProcessState], pid: int) 
             or portal_mount_helper(proc_root, table, pid))
 
 
+def may_come_from_window(
+    proc_root: Path, table: dict[int, ProcessState], pid: int, window: int,
+) -> bool:
+    """An unreadable process of another account that the window may have started.
+
+    `su -c 'setsid -f ssh'` leaves one outside the window's tree, with the
+    window's terminal on its streams. The operator cannot read those, but the
+    kernel shows everyone its slice, its start and its parent. It cannot come
+    from the window when it runs outside the operator's slice or started
+    before the window's process. Nor when something else started it: an orphan
+    is adopted only by init or another ancestor of the process that left it,
+    so under any other parent it came from that parent, which the scan judges
+    in its own turn. sudo in another terminal, or a later login, therefore
+    costs this window nothing. Anything unclear may come from the window.
+    Not covered: a program of the operator's that gives the window's terminal
+    to another account and then closes its own copy.
+    """
+    started = table.get(window)
+    if started is None:
+        return True
+    if int(table[pid].start_ticks) < int(started.start_ticks):
+        return False
+    owner = os.getuid()
+    try:
+        cgroup = (proc_root / str(pid) / "cgroup").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return True
+    if (len(cgroup) == 1 and cgroup[0].startswith("0::/")
+            and not cgroup[0].startswith(f"0::/user.slice/user-{owner}.slice/")):
+        return False
+
+    # Init, and every process that could adopt an orphan of the window.
+    adopters = {1}
+    current = started.parent
+    while current in table and current not in adopters:
+        adopters.add(current)
+        current = table[current].parent
+    parent = table[pid].parent
+    return parent not in table or parent in adopters or user_manager(proc_root, table, parent)
+
+
+def require_unread_accounted(
+    proc_root: Path, table: dict[int, ProcessState], pid: int, window: int,
+) -> None:
+    """Refuse a process whose descriptors cannot be read and may matter."""
+    if str(os.getuid()) in process_uids(proc_root, pid):
+        accounted = accounted_unread(proc_root, table, pid)
+    else:
+        accounted = not may_come_from_window(proc_root, table, pid, window)
+    if not accounted:
+        raise TransportRefused("other-process-unreadable")
+
+
+HYPERVISOR = re.compile(r"qemu-system-.+")
+KVM_OBJECT = re.compile(r"/dev/kvm|anon_inode:\[?kvm-.*")
+
+
+def hypervisor(executable: str, fds: list[tuple[str, str]]) -> bool:
+    """A process that runs a guest itself: what it draws is the guest's.
+
+    Managed Machines run below libvirt, under another account. One the
+    operator starts by hand may draw in a window of its own, with nothing
+    open but a compositor socket.
+    """
+    return (HYPERVISOR.fullmatch(Path(executable).name) is not None
+            or any(KVM_OBJECT.fullmatch(target) for target, _ in fds))
+
+
 def verify_pipes(
     proc_root: Path,
     table: dict[int, ProcessState],
     fds: dict[int, list[tuple[str, str]]],
     relevant: set[int],
+    window: int,
 ) -> None:
     """Prove both ends of each anonymous pipe stay inside the inspected scope."""
 
@@ -2100,10 +2176,9 @@ def verify_pipes(
                 if current is None:
                     vanished = True
                     continue
-                if current != table[other] or (
-                        str(os.getuid()) in process_uids(proc_root, other)
-                        and not accounted_unread(proc_root, table, other)):
+                if current != table[other]:
                     raise TransportRefused("other-process-unreadable") from None
+                require_unread_accounted(proc_root, table, other, window)
                 continue
             if any(target in modes for target, _ in entries):
                 raise TransportRefused("pipe-peer-unproven")
@@ -2116,6 +2191,7 @@ def verify_terminal_holders(
     proc_root: Path,
     table: dict[int, ProcessState],
     relevant: set[int],
+    window: int,
 ) -> None:
     """No process outside the window holds a terminal the window draws.
 
@@ -2127,20 +2203,24 @@ def verify_terminal_holders(
     includes the processes of a separate window started from this one: it
     accounts for its own channels, but what it writes to a terminal this
     window draws is shown here, so even one that only inherited an inner
-    terminal (script) on its streams refuses. As for pipes, an operator
-    process whose descriptors cannot be read refuses, and one that ends
-    during the scan makes it read a fresh table. Neither says that a holder
-    was found, so each has its own code.
+    terminal (script) on its streams refuses. A controlling terminal is
+    readable for every account, so one the window draws refuses first. As
+    for pipes, a process whose descriptors cannot be read refuses when it is
+    the operator's or may have been started from the window, and one that
+    ends during the scan makes it read a fresh table. Neither says that a
+    holder was found, so each has its own code.
     """
-    terminals = {f"/dev/pts/{index}" for pid in relevant
-                 for index in terminal_masters(proc_root, pid)}
-    if not terminals:
+    indexes = {index for pid in relevant for index in terminal_masters(proc_root, pid)}
+    if not indexes:
         return
+    terminals = {f"/dev/pts/{index}" for index in indexes}
     for attempt in range(PIPE_SCAN_ATTEMPTS):
         if attempt:
             table = process_table(proc_root)
         vanished = False
         for other in table.keys() - relevant:
+            if pts_index(table[other].tty) in indexes:
+                raise TransportRefused("session-outside-window")
             try:
                 entries = descriptors(proc_root, other, stable=True)
             except TransportRefused:
@@ -2148,10 +2228,9 @@ def verify_terminal_holders(
                 if current is None:
                     vanished = True
                     continue
-                if current != table[other] or (
-                        str(os.getuid()) in process_uids(proc_root, other)
-                        and not accounted_unread(proc_root, table, other)):
+                if current != table[other]:
                     raise TransportRefused("other-process-unreadable") from None
+                require_unread_accounted(proc_root, table, other, window)
                 continue
             if any(target in terminals for target, _ in entries):
                 raise TransportRefused("session-outside-window")
@@ -2457,7 +2536,9 @@ def prove_no_reach(
     held = {current: held_sockets(entries) for current, entries in fds.items() if current not in excluded}
     companion_trees = socket_pair_companions(context, table, tree, held, fds, executables)
     companions = set().union(*companion_trees.values())
-    verify_pipes(proc_root, table, fds, set(held))
+    if any(hypervisor(executables[current], fds[current]) for current in held):
+        raise TransportRefused("hypervisor-running")
+    verify_pipes(proc_root, table, fds, set(held), pid)
     kinds = {**kinds, **dict.fromkeys(companions)}
     operators = {current: process_argv(proc_root, current) for current in held if kinds[current]}
     virsh = {current for current, argv in operators.items() if kinds[current] == "virsh"
@@ -2536,7 +2617,7 @@ def prove_no_reach(
                 elif inode not in kernel:
                     raise TransportRefused("socket-unaccounted")
 
-    verify_terminal_holders(proc_root, table, set(held))
+    verify_terminal_holders(proc_root, table, set(held), pid)
     if evidence_clock() > not_after:
         raise TransportRefused("host-evidence-stale")
     if candidates:
@@ -2545,8 +2626,8 @@ def prove_no_reach(
             raise TransportRefused("surface-binding-unproven")
         bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
     current_table = verify_process_tree(proc_root, pid, tree, sessions, fds, companion_trees)
-    verify_pipes(proc_root, current_table, fds, set(held))
-    verify_terminal_holders(proc_root, current_table, set(held))
+    verify_pipes(proc_root, current_table, fds, set(held), pid)
+    verify_terminal_holders(proc_root, current_table, set(held), pid)
     if connected:
         refreshed_unix = context.unix_sockets(refresh=True)
         if unix_evidence(refreshed_unix, connected) != unix_evidence(unix, connected):

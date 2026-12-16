@@ -240,10 +240,13 @@ readouts fit.
   goes through the reviewed `workspace-select` operation. A snapshot older
   than 90 seconds is stale and reads the same, so the adapter's workspace
   and focus watchers re-publish at least every 30 seconds, measured from
-  the last snapshot they published. On Hyprland the watchers ignore most
-  events (title changes, focus moving inside one workspace); an ignored
-  event publishes nothing and does not postpone that heartbeat, so a busy
-  stream never ages into stale.
+  the last snapshot they published. On Hyprland each watcher ignores the
+  events it has no use for (title events; for the workspaces also focus
+  moving inside one); an ignored event publishes nothing and does not
+  postpone that heartbeat, so a busy stream never ages into stale. The focus watcher does publish on every
+  active-window event, and a new title of the focused window can cause one:
+  it reports the same window again, and the shell and the focus accent ask
+  about it afresh.
 - **Context** is the compositor's own name for the focused host surface. It
   is host metadata about a host process. It is not a provenance claim and it
   is never the GPU trust tooltip wearing a different label.
@@ -1304,13 +1307,17 @@ submit or end the prompt. A process outside the window that holds its
 terminal (`setsid ssh` typed in a Foot) makes it Unknown
 (`session-outside-window`), and so does a separate window started from a
 terminal inside this one (`script`) that still holds that inner terminal. A
-process of the operator's that cannot be read, or others that never settle
-during the scan, make it Unknown with a reason of their own
+process that cannot be read, the operator's or one of another account that
+the window may have started (`su -c 'setsid -f ssh …'`), or others that never
+settle during the scan, make it Unknown with a reason of their own
 (`other-process-unreadable`, `host-processes-unsettled`): nobody was found
-holding anything. Verify Existing relays
-guest work and remains Unknown. The resolver fixtures cover a plain
-terminal and an accounted browser. The observed Firefox datagram refusal
-still needs hardware acceptance separately from the accounted fixture.
+holding anything. `sudo` in another terminal, or a play that applies as root,
+does not. A window that runs a hypervisor of its own, such as a QEMU started
+by hand, shows a guest and reads Unknown (`hypervisor-running`). Verify
+Existing relays guest work and remains Unknown. The resolver fixtures cover a
+plain terminal and an accounted browser. The observed Firefox datagram
+refusal still needs hardware acceptance separately from the accounted
+fixture.
 
 Operator decision of 2026-12-07 (ADR 0039, amendment of 2026-12-08): live
 Host rests on evidence at most one second old.
@@ -1320,11 +1327,13 @@ Host rests on evidence at most one second old.
   states included, must finish within it, counted from the request's
   arrival; otherwise the answer is Unknown, `host-evidence-stale`.
 - The shell starts an evidence clock for every request it sends and
-  re-asks a Host window every 500 ms. The Host answer is shown only while
-  its own request's clock runs; when it runs out first the window reads
-  `Focus: unrecognised` (`host-evidence-expired`) with the warning ring in
-  fullscreen, until a fresh answer arrives. An answer that arrives after
-  its clock ran out is never shown as Host.
+  re-asks a Host window 500 ms after the last request, or 100 ms after its
+  answer when that comes later. Answers that take up to about 0.4 s keep a
+  Host window steady; slower ones leave gaps in which it reads Unknown. The
+  Host answer is shown only while its own request's clock runs; when it runs
+  out first the window reads `Focus: unrecognised` (`host-evidence-expired`)
+  with the warning ring in fullscreen, until a fresh answer arrives. An
+  answer that arrives after its clock ran out is never shown as Host.
 - An SSH started in a Host window therefore takes its network, or reads
   Unknown, within one second. The offscreen fixture holds the answer
   after SSH starts for 1.2 s and requires the bar to leave Host about one
@@ -1333,8 +1342,9 @@ Host rests on evidence at most one second old.
   VM access at the next resolution. It paints no window accent for Host
   itself and a Host window never moves wallpaper. In `focus-trust` the
   keyboard turns the Host grey, as for the empty desktop, and keeps it only
-  while a proof less than one second old stands (operator rule of
-  2026-12-15; [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb)).
+  while a proof less than one second old stands, also while new titles keep
+  voiding the answers (operator rule of 2026-12-15;
+  [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb)).
 - The live Machines panel needed three more facts (ADR 0039, amendment of
   2026-12-08): the adapter's Hyprland event readers drop their spent
   heredoc stdin, the operator's non-dumpable systemd user manager and its
@@ -1695,7 +1705,7 @@ present one of three answers:
 
 | Answer | When | Core | Focus item |
 | --- | --- | --- | --- |
-| host | the resolver named the empty desktop, host-native | filled, HOST grey | host sphere, `Focus: Host` |
+| host | the resolver named the empty desktop, or a window whose processes it read and which reaches no Machine, on evidence less than a second old; both host-native | filled, HOST grey | host sphere, `Focus: Host` |
 | machine | the resolver named one reviewed guest identity from the host-owned VM spec of a registered viewer | filled, the domain colour | the Machine's sphere, `Focus: dev-01 · Dev` |
 | unknown | a window the resolver cannot read through (no PID, X11, a process it cannot read, an unattributed transport), loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
 

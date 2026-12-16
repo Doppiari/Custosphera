@@ -13,6 +13,10 @@ starting.
 A second pass asks about a Host window while its SSH client is still
 connecting: the answer names no Machine, and the bar, the accent and the
 keyboard must still show dev within one second of the connection.
+
+A third pass answers every question about an unchanged Host window slowly:
+the bar must read Host all along, with no ring, because the next answer
+arrives before the shown one is a second old.
 """
 
 import json
@@ -172,6 +176,41 @@ CONNECTING = """
     Timer { running: true; interval: 9000; onTriggered: Qt.exit(2) }
 """
 
+# An unchanged Host window, every answer slow: sampled all along.
+STEADY = """
+    property int answers: 0
+    Timer {
+        running: window.answers > 0
+        interval: 5
+        repeat: true
+        onTriggered: {
+            if (window.host()) return;
+            window.rpc("/lost", sharedState.focusedProvenance.reasonCode);
+            Qt.exit(3);
+        }
+    }
+    Connections {
+        target: sharedState
+        function onProvenanceRequestLineChanged() {
+            const line = sharedState.provenanceRequestLine;
+            if (!line || JSON.parse(line).surface.pid !== 7) return;
+            const req = new XMLHttpRequest();
+            req.onreadystatechange = function() {
+                if (req.readyState !== XMLHttpRequest.DONE) return;
+                sharedState.applyProvenancePayload(req.responseText);
+                if (req.status !== 200 || !window.host()) { Qt.exit(4); return; }
+                window.answers += 1;
+                if (window.answers === 5) Qt.quit();
+            };
+            req.open("POST", "http://127.0.0.1:PORT/request", true);
+            req.send(line);
+        }
+    }
+    Timer { running: true; interval: 9000; onTriggered: Qt.exit(2) }
+"""
+
+SLOW_ANSWER = 0.35
+
 
 def connecting_ssh(tree: provenance.ProcTree) -> None:
     """An SSH client whose connection has been sent but not answered."""
@@ -320,6 +359,33 @@ def measure_connecting_bar(tree: provenance.ProcTree, runner: str) -> None:
     painted = times["painted"] - times["connected"]
     assert painted <= 1.0, f"the bar took the network {painted:.3f} s after SSH connected"
     print(f"bar painted dev {painted:.3f} s after a connecting SSH was answered")
+
+
+def measure_steady_bar(tree: provenance.ProcTree, runner: str) -> None:
+    """Host stays up while each answer takes SLOW_ANSWER, the resolver included."""
+    asked: list[float] = []
+    lost: list[float] = []
+
+    def route(path, ask):
+        if path == "/lost":
+            lost.append(time.monotonic())
+            return None
+        asked.append(time.monotonic())
+        reply = ask()
+        time.sleep(max(0.0, asked[-1] + SLOW_ANSWER - time.monotonic()))
+        return reply
+
+    try:
+        run_bar(tree, runner, STEADY, route)
+    except subprocess.CalledProcessError as error:
+        assert not lost, (
+            f"an unchanged Host window left Host {lost[0] - asked[0]:.3f} s after the first "
+            f"of {len(asked)} questions, each answered in {SLOW_ANSWER} s")
+        raise error
+    gaps = [after - before for before, after in zip(asked, asked[1:])]
+    assert len(gaps) == 4 and min(gaps) >= 0.45, f"the Host window was asked too often: {gaps}"
+    print(f"bar read Host through {len(asked)} answers of {SLOW_ANSWER} s each, "
+          f"asked every {max(gaps):.3f} s at most")
 
 
 def run_accent(tree: provenance.ProcTree, module, command, nitro, resolve) -> None:
@@ -515,6 +581,8 @@ def main(runner: str) -> None:
         measure_connecting_bar(tree, runner)
         tree.remove(9)
         measure_connecting_accent(tree)
+        tree.remove(9)
+        measure_steady_bar(tree, runner)
 
 
 if __name__ == "__main__":

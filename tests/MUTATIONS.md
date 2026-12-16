@@ -7556,6 +7556,39 @@ The last two stayed green at first: the pass that took the grey away set it
 again at once, and the fixture looked only at the colour left at its end. It
 now also requires that nothing was written.
 
+### Slow answers, other accounts and hypervisors (2026-12-16)
+
+The other review cases of the same ADR amendment, same procedure. The
+Provenance breaks are in `tools/surface_provenance.py`, the others in
+`ShellState.qml`. Binding is
+`python tests/surface_provenance_live_binding_contract.py`. A Provenance
+diagnostic that names a process which must refuse ends with `gained a
+trusted identity or presentation`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `host-refresh-from-answer` (shell) | `provenanceRefreshDelayMs` does not subtract what the answer took. | Latency; Runtime | `an unchanged Host window left Host 0.948 s after the first of 2 questions, each answered in 0.35 s` |
+| `host-refresh-no-gap` | `provenanceRefreshGapMs: 1`. | Runtime | `provenance: "a Host window answered in " + took[0] + " ms is asked again " ...` |
+| `refresh-timer-ignores-delay` | The refresh timer uses `provenanceRefreshHostMs` for every window. | Binding | `ShellState no longer re-asks about the focused surface on a bounded period` |
+| `other-account-skipped` | `require_unread_accounted()` accepts every process of another account (the behaviour before). | Provenance | `a foot beside an orphan of another account in the operator's slice` |
+| `pipe-other-account-skipped` | The same, in the pipe scan only. | Provenance | `an orphan of another account that may hold its pipe` |
+| `other-account-any-slice` | The slice is not compared. | Provenance | `a foot beside a system service started later is not a host window` |
+| `other-account-slice-unread` | A slice that cannot be read counts as outside. | Provenance | `a process of another account whose slice cannot be read` |
+| `other-account-any-start` | The start is not compared. | Provenance | `a foot beside the login that started the session is not a host window` |
+| `other-account-same-tick` | A start in the window's own clock tick counts as earlier. | Provenance | `an orphan of another account started in the window's own clock tick` |
+| `other-account-no-lineage` | Every later process in the slice refuses, whatever its parent. | Provenance | `a foot beside a later login of another account is not a host window` |
+| `other-account-parent-gone` | A parent missing from the table counts as another program. | Provenance | `a process of another account whose parent is gone` |
+| `other-account-manager-adopts` | The user manager does not count as an adopter. | Provenance | `an orphan of another account the user manager adopted` |
+| `other-account-launcher-adopts` | The window's ancestors do not count as adopters. | Provenance | `an orphan of another account its own launcher adopted` |
+| `controlling-terminal-unread` | The controlling terminal of other processes is not compared. | Provenance | `a process of another account on its terminal` |
+| `kvm-unread` | `hypervisor()` looks at the executable only. | Provenance | `a window holding /dev/kvm` |
+| `kvm-device-only` | `KVM_OBJECT` matches `/dev/kvm` only. | Provenance | `a window holding anon_inode:kvm-vm` |
+| `qemu-unnamed` | `hypervisor()` looks at the descriptors only. | Provenance | `a window running QEMU without KVM` |
+
+An earlier version followed the parents up to a program of the operator's.
+Its mutation, stopping at the first parent, stayed green, because that parent
+is judged by the same scan; the walk was removed.
+
 ## Documentation captures: navigation IPC, live walk and demo renders
 
 The check is `python tests/documentation_capture_contract.py`. QML

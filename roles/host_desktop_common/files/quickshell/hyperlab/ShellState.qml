@@ -713,6 +713,8 @@ Scope {
             "Reading this window took longer than 1 s, so the result is too old to show Host",
         "host-processes-unsettled":
             "Other processes kept starting and ending while this window was read",
+        "hypervisor-running":
+            "A process of this window runs a virtual machine of its own",
         "inventory-unsafe": "The Machine address inventory is not safe to read",
         "looking-glass-contract-unavailable": "The Looking Glass policy cannot be read",
         "looking-glass-device-held": "A process holds the Looking Glass device",
@@ -732,7 +734,7 @@ Scope {
         "peer-not-current": "A connection's Machine address is no longer current",
         "peer-outside-network": "A connection's address is outside its Machine's network",
         "other-process-unreadable":
-            "Another process of yours cannot be read, so it could hold this window's terminal or pipes",
+            "Another process of your session cannot be read, so it could hold this window's terminal or pipes",
         "pipe-peer-unproven": "A pipe's other end cannot be proven to stay inside this window",
         "process-table-unreadable": "The host process table cannot be read",
         "process-tree-changed": "The window's processes changed while they were read",
@@ -833,6 +835,22 @@ Scope {
 
         return 0;
     }
+
+    // A Host answer ages from its request, so the next request leaves
+    // provenanceRefreshHostMs after the last one was sent, however long the
+    // answer took: counted from the answer, two slow ones in a row would
+    // outlast the evidence. The gap keeps a slow host from being asked
+    // without a pause. A step of the wall clock costs one early or late
+    // request; the evidence clocks do not depend on it.
+    readonly property int provenanceRefreshGapMs: 100
+    property real provenanceAskedAt: 0
+    property int provenanceAnswerMs: 0
+
+    readonly property int provenanceRefreshDelayMs:
+        state.provenanceAnswerClass === "host-native"
+        ? Math.max(state.provenanceRefreshHostMs - state.provenanceAnswerMs,
+                   state.provenanceRefreshGapMs)
+        : Math.max(state.provenanceRefreshMs, state.provenanceRefreshHostMs)
 
     property var provenanceObservation: state.provenanceResult(
         "loading", "", "", "", "resolver-loading",
@@ -1022,6 +1040,7 @@ Scope {
             ? provenanceEvidenceClockB : provenanceEvidenceClockA;
         clock.request = request;
         clock.restart();
+        state.provenanceAskedAt = Date.now();
     }
 
     // A request's clock ran out. A Host answer it produced is now too old.
@@ -1272,6 +1291,8 @@ Scope {
         if (parsed.request !== state.provenanceRequest)
             return;
 
+        state.provenanceAnswerMs = Math.max(0, Math.min(
+            Date.now() - state.provenanceAskedAt, state.provenanceTimeoutMs));
         state.provenancePending = false;
         state.provenanceHostRequest = 0;
 
@@ -3684,10 +3705,12 @@ Scope {
     }
 
     // Bounded re-resolution of the unchanged focused surface. It restarts
-    // after every answer, so requests are never closer than its period.
+    // after every answer and never overlaps one: a Host window is asked again
+    // provenanceRefreshHostMs after its last request, any other window its
+    // period after the last answer.
     Timer {
         id: provenanceRefresh
-        interval: Math.max(state.provenanceRefreshMs, state.provenanceRefreshHostMs)
+        interval: state.provenanceRefreshDelayMs
         repeat: true
         running: state.provenanceRefreshMs > 0 && !state.provenancePending
 

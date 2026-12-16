@@ -490,7 +490,8 @@ Two further cases, from the review of this amendment:
 Cost: the focused Host window is read twice a second by the shell and by
 the focus accent. A terminal window also reads every process's
 descriptor list for its pseudo-terminal: the development host measured up
-to 400 ms for a busy Foot, inside the bound. The development host measured about 70 ms for Firefox,
+to 400 ms for a busy Foot, inside the bound (what that takes of the shell:
+the cases of 2026-12-16 below). The development host measured about 70 ms for Firefox,
 so a focused browser costs a noticeable share of one core while it keeps
 focus. Hardware acceptance on the Nitro records it.
 
@@ -612,6 +613,42 @@ rest of the proof:
   have stayed the same, and a guest can change the application name too.
   Limit: one resolution that suddenly takes longer than the last can stretch
   the second by that difference.
+- A refresh counted from the answer. The shell asked again 500 ms after the
+  last answer, while the evidence ages from the request, so two answers of
+  more than about 225 ms left a gap in which an unchanged Host window read
+  Unknown and, in fullscreen, flashed the ring. The next request now leaves
+  500 ms after the last one, as in the focus accent, and never sooner than
+  100 ms after its answer, which keeps a slow host from being asked without
+  a pause. Limit: answers slower than about 0.4 s still leave gaps. The
+  descriptor and process-table reads of the whole-host scans no longer build
+  a path object for each entry, which took about a fifth off one resolution
+  of a busy Foot on the development host.
+- A holder of another account. The whole-host scans skipped a process they
+  could not read when none of its UIDs was the operator's.
+  `su -c 'setsid -f ssh dev'` typed in a Foot leaves such an ssh outside the
+  window's tree with its streams on the Foot's terminal, the setsid case
+  again. The kernel shows every account's controlling terminal, slice, start
+  and parent. A process whose controlling terminal the window draws now
+  refuses as `session-outside-window`. An unreadable one refuses as
+  `other-process-unreadable` unless it cannot come from the window: it runs
+  outside the operator's slice, started before the window's process, or has
+  a parent that could not have adopted an orphan of the window. Only init,
+  the user manager and the window's ancestors could; any other parent started
+  it, and is judged in its own turn. Refusing on slice and start alone was
+  simpler and is ruled out: every window opened before a `sudo` in another
+  terminal, or before a Machine operation that applies as root, would read
+  Unknown while it runs, the Machines panel included. Limit: a program of the
+  operator's that hands the window's terminal to another account and then
+  closes its own copy; the proof does not defend against code running as the
+  operator. A root daemon started from any terminal and left behind makes
+  every window opened before it Unknown while it lives.
+- A hypervisor in the window. A QEMU the operator starts by hand can draw its
+  guest in a window of its own with nothing open but a compositor socket, and
+  passed the proof: a guest drawing a fake host desktop, the case this ADR
+  exists for. A process of the window that holds `/dev/kvm` or one of the
+  kernel's KVM objects, or whose executable is a `qemu-system-*`, now refuses
+  as `hypervisor-running`. Limit: another emulator that runs without KVM is an
+  ordinary program to the host.
 
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,

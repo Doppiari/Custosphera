@@ -468,8 +468,7 @@ def check_shell() -> None:
     refresh = [block for block in timers if "id: provenanceRefresh\n" in block]
     require(
         len(refresh) == 1
-        and "interval: Math.max(state.provenanceRefreshMs, "
-            "state.provenanceRefreshHostMs)" in refresh[0]
+        and "interval: state.provenanceRefreshDelayMs\n" in refresh[0]
         and "repeat: true" in refresh[0]
         and "running: state.provenanceRefreshMs > 0 && !state.provenancePending"
             in refresh[0]

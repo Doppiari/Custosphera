@@ -443,7 +443,8 @@ class ProcTree:
                      "looking-glass-client", "tmux", "screen-5.0.3", "foot",
                      "bash", "qs", "hyperlabctl", "sudo", "zellij", "abduco",
                      "mosh-client", "systemd-run", "podman", "firefox", "python3",
-                     "pipewire", "crashhelper", "xdg-document-portal"):
+                     "pipewire", "crashhelper", "xdg-document-portal",
+                     "qemu-system-x86_64", "su"):
             path = self.bin / name
             path.write_text("#!/bin/sh\n", encoding="utf-8")
             self.exe[name] = path
@@ -549,6 +550,17 @@ class ProcTree:
         listing = self.proc / str(pid) / "fd"
         listing.rename(listing.with_name("fd.hidden"))
         listing.write_text("")
+
+    def foreign(self, pid: int, parent: int, *, start: int = 4243, tty: int = 0,
+                unit: str = "session-c1.scope", exe: str = "ssh") -> None:
+        """A process of another account in the operator's slice, which the
+        operator cannot read beyond what the kernel shows to everyone."""
+        self.process(pid, parent, exe, uid=OWN_UID + 1, readable=False, tty=tty)
+        stat = self.proc / str(pid) / "stat"
+        stat.write_text(stat.read_text().replace(" 4242 ", f" {start} "))
+        (self.proc / str(pid) / "cgroup").write_text(
+            f"0::/user.slice/user-{OWN_UID}.slice/{unit}\n")
+        self.hide_descriptors(pid)
 
     def document_portal(self, manager: int, daemon: int, helper: int) -> None:
         """The user manager, the document portal and its setuid FUSE helper."""
@@ -2264,6 +2276,121 @@ class AgedClock:
         return self.start + (self.age / 2 if self.reads == 2 else self.age)
 
 
+def check_other_accounts(tree: ProcTree) -> None:
+    """A process of another account, started from the window, may hold its terminal.
+
+    `su -c 'setsid -f ssh dev'` typed in a foot leaves an ssh that belongs to
+    root, outside the window's tree and session, with its streams on the
+    foot's terminal. Its descriptors cannot be read, but its slice, its start
+    and its parents can. It must not go unnoticed; a process that cannot come
+    from the window must not cost every window its Host reading.
+    """
+    def refused(what: str, refusal: str = "other-process-unreadable") -> None:
+        require_refused(tree.resolve(800), refusal, "a foot beside " + what)
+        tree.remove(803)
+
+    # Orphaned: adopted by init, by the user manager, or by a process the
+    # window itself descends from.
+    tree.foreign(803, 1)
+    refused("an orphan of another account in the operator's slice")
+    tree.foreign(803, 1, start=4242)
+    refused("an orphan of another account started in the window's own clock tick")
+    unit = f"user@{OWN_UID}.service/"
+    tree.process(660, 1, "systemd", argv=tuple(tree.resolver.USER_MANAGER), readable=False)
+    (tree.proc / "660/cgroup").write_text(
+        f"0::/user.slice/user-{OWN_UID}.slice/{unit}init.scope\n")
+    tree.hide_descriptors(660)
+    tree.foreign(803, 660)
+    refused("an orphan of another account the user manager adopted")
+    tree.process(805, 1, "python3")
+    parent = tree.proc / "800/stat"
+    saved = parent.read_text()
+    require(") S 1 " in saved, "the fixture's foot is not started by init")
+    parent.write_text(saved.replace(") S 1 ", ") S 805 ", 1))
+    tree.foreign(803, 805)
+    refused("an orphan of another account its own launcher adopted")
+    parent.write_text(saved)
+    # Through another process of that account as well: its parent is judged.
+    tree.foreign(804, 1, exe="su")
+    tree.foreign(803, 804)
+    refused("a child of an orphan of another account")
+    tree.remove(804)
+    # A parent that is gone, or a slice that cannot be read, proves nothing.
+    tree.foreign(803, 899)
+    refused("a process of another account whose parent is gone")
+    tree.foreign(803, 1)
+    (tree.proc / "803/cgroup").unlink()
+    refused("a process of another account whose slice cannot be read")
+    # A controlling terminal the window draws is enough, whoever owns it.
+    tree.foreign(803, 1, start=1, tty=PTS_A)
+    refused("a process of another account on its terminal", "session-outside-window")
+
+    # None of these can come from the window.
+    tree.foreign(803, 1, start=4241)
+    require_host(tree.resolve(800), 800, "a foot beside the login that started the session")
+    tree.remove(803)
+    tree.foreign(803, 1)
+    (tree.proc / "803/cgroup").write_text("0::/system.slice/cups.service\n")
+    require_host(tree.resolve(800), 800, "a foot beside a system service started later")
+    tree.remove(803)
+    tree.foreign(804, 1, start=4241, exe="su")
+    tree.foreign(803, 804)
+    require_host(tree.resolve(800), 800, "a foot beside a later login of another account")
+    tree.remove(803)
+    tree.remove(804)
+    tree.foreign(804, 805, exe="su")
+    tree.foreign(803, 804)
+    require_host(tree.resolve(800), 800,
+                 "a foot beside sudo running below a program outside the window")
+    tree.remove(803)
+    tree.remove(804)
+
+    # The other end of a pipe is looked for in the same way.
+    for number in (802, 806):
+        tree.process(number, 801, "python3", session=801, tty=PTS_A, fds=("pipe:[99902]",))
+        info = tree.proc / str(number) / "fdinfo"
+        info.mkdir()
+        (info / "3").write_text(f"flags:\t{'00' if number == 802 else '01'}\n")
+    require_host(tree.resolve(800), 800, "a foot with an internal pipe")
+    with patch.object(tree.resolver, "terminal_masters", lambda *_args: []):
+        tree.foreign(803, 1)
+        refused("an orphan of another account that may hold its pipe")
+        tree.foreign(803, 805)
+        require_host(tree.resolve(800), 800,
+                     "a foot with a pipe beside another account below another program")
+        tree.remove(803)
+    for number in (802, 805, 806, 660):
+        tree.remove(number)
+
+
+def check_hypervisor_windows(resolver) -> None:
+    """A hypervisor the operator starts by hand draws a guest, never the host.
+
+    Its display window is an ordinary Wayland window holding nothing but a
+    compositor socket, and a guest can draw a fake host desktop in it.
+    """
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-kvm-") as name:
+        tree = ProcTree(Path(name), resolver)
+        for target in ("/dev/kvm", "anon_inode:kvm-vm", "anon_inode:kvm-vcpu:0",
+                       "anon_inode:[kvm-gmem]"):
+            tree.process(820, 1, "python3", fds=(target,))
+            require_refused(tree.resolve(820, "vmm"), "hypervisor-running",
+                            f"a window holding {target}")
+            tree.remove(820)
+        tree.process(820, 1, "qemu-system-x86_64", argv=("qemu-system-x86_64", "-display", "gtk"))
+        require_refused(tree.resolve(820, "qemu"), "hypervisor-running",
+                        "a window running QEMU without KVM")
+        tree.remove(820)
+        # In a terminal it draws on the terminal; a helper draws through it.
+        tree.terminal(800, 801)
+        tree.process(802, 801, "qemu-system-x86_64", session=801, tty=PTS_A)
+        require_refused(tree.resolve(800), "hypervisor-running", "a foot running QEMU")
+        tree.remove(802)
+        tree.process(802, 801, "python3", session=801, tty=PTS_A,
+                     fds=("anon_inode:[eventfd]", "anon_inode:[eventpoll]"))
+        require_host(tree.resolve(800), 800, "a foot whose program holds other kernel objects")
+
+
 def check_host_evidence_freshness(resolver) -> None:
     """Operator decision of 2026-12-07: Host rests on evidence at most 1 s old.
 
@@ -2353,6 +2480,8 @@ def check_host_evidence_freshness(resolver) -> None:
         tree.remove(804)
         require_host(tree.resolve(800), 800, "a foot whose terminal nobody else holds")
 
+        check_other_accounts(tree)
+
         # Other processes that keep ending while the terminal is checked
         # leave it unproven, without naming a holder nobody found.
         read_descriptors = resolver.descriptors
@@ -2420,7 +2549,7 @@ def check_host_evidence_freshness(resolver) -> None:
             ("672/status", f"Uid:\t{OWN_UID}\t0\t", f"Uid:\t{OWN_UID}\t{OWN_UID + 1}\t",
              "that does not run as root"),
             ("672/stat", ") S 671 ", ") S 1 ", "whose daemon is gone"),
-            ("672/stat", ") S 671 672 672 0 ", f") S 671 672 672 {PTS_A} ", "with a terminal"),
+            ("672/stat", ") S 671 672 672 0 ", f") S 671 672 672 {PTS_C} ", "with a terminal"),
             ("672/cgroup", unit, "app.slice/fake.service", "outside the portal's unit"),
             ("671/cgroup", unit, "app.slice/fake.service", "whose daemon is outside its unit"),
             ("671/stat", ") S 670 ", ") S 1 ", "whose daemon the user manager did not start"),
@@ -2962,6 +3091,7 @@ def main() -> int:
     check_detected_shell_and_viewers(load_module())
     check_host_proof_refusals(load_module())
     check_host_evidence_freshness(load_module())
+    check_hypervisor_windows(load_module())
     check_host_windows(load_module())
     check_kernel_socket_table()
     check_compositor_socket()
