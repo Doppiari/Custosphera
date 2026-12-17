@@ -1054,6 +1054,105 @@ def check_host_window_keyboard(accent, colours) -> None:
                 require(live[:4] == operator and written[0] - shown <= 1.0,
                         f"a window whose {what} keeps changing, now {reads}, kept {live} for "
                         f"{(written[0] if live[:4] == operator else clock[0]) - shown:.3f} s")
+            # The empty desktop's grey is nobody's proof, so it starts to age at
+            # the first report of a window over it. Later reports do not start
+            # it again, neither the same window's nor another's.
+            def desktop():
+                meanwhile[0], proof_seconds[0], status_seconds[0] = None, 0.1, 0.0
+                answer[0] = {**HOST_WINDOW, "reason": "no-focused-client"}
+                actuator.on_focus(json.dumps({"pid": None, "app_id": "", "window_id": ""}))
+                actuator.apply()
+                require(live[:4] == grey, "the empty desktop is not Host grey")
+
+            def alternate():
+                report(str(clock[0]), window="0x8" if int(clock[0] * 100) % 2 else "0x7")
+
+            uncovered = [(seconds, what, interrupt, waits)
+                         for seconds in (0.1, 0.12, 0.3, 0.45)
+                         for what, interrupt in (
+                             ("title", lambda: report(str(clock[0]))),
+                             ("application name", lambda: report("", app_id=str(clock[0]))),
+                             ("window", alternate))
+                         for waits in (True, False)]
+            for seconds, what, interrupt, waits in uncovered:
+                desktop()
+                clock[0] += 30.0  # However old the desktop's own answer is.
+                actuator.apply()
+                answer[0], proof_seconds[0], status_seconds[0] = detected, seconds, 0.04
+                shown = clock[0]
+                report("first")
+                meanwhile[0] = interrupt
+                while clock[0] < shown + 5.0 and live[:4] == grey:
+                    clock[0] += actuator.wait_seconds() if waits or not actuator.focus_pending else 0
+                    actuator.apply()
+                require(live[:4] == operator and written[0] - shown <= 1.0,
+                        f"over the desktop's grey, a Machine whose {what} keeps changing kept "
+                        f"{live} for "
+                        f"{(written[0] if live[:4] == operator else clock[0]) - shown:.3f} s")
+            # A report that arrives while the desktop's grey is being written
+            # finds that grey on the keyboard all the same.
+            desktop()
+            focus("0x9", detected)
+            require(live[:4] == dev, "the dev window did not take the keyboard")
+            answer[0], status_seconds[0] = {**HOST_WINDOW, "reason": "no-focused-client"}, 0.04
+            plain_rgb = accent.nitro
+
+            def reported_meanwhile(argv):
+                result = plain_rgb(argv)
+                if argv[0] == "rgb" and meanwhile[0] is None:
+                    answer[0], meanwhile[0] = detected, lambda: report(str(clock[0]))
+                    report("first")
+                return result
+
+            with patch.object(accent, "nitro", reported_meanwhile):
+                actuator.on_focus(json.dumps({"pid": None, "app_id": "", "window_id": ""}))
+                actuator.apply()
+                require(live[:4] == grey and actuator.focus_pending,
+                        "the report during the desktop's write was not exercised")
+                shown = clock[0]
+                while clock[0] < shown + 5.0 and live[:4] == grey:
+                    clock[0] += actuator.wait_seconds()
+                    actuator.apply()
+            require(live[:4] == operator and written[0] - shown <= 1.0,
+                    f"a window reported during the desktop's write kept {live}")
+            # A Host window that takes the desktop's place and answers in time
+            # keeps the grey without a write.
+            meanwhile[0], proof_seconds[0], status_seconds[0] = None, 0.1, 0.0
+            desktop()
+            before = written[0]
+            focus("0x7", HOST_WINDOW)
+            require(live[:4] == grey and written[0] == before,
+                    f"a Host window over the desktop's grey was written again: {live}")
+            # An answer ends the clock: a registered process that failed
+            # verification holds the desktop's grey, as it holds any colour.
+            # No answer at all does not.
+            for what, lost, held in (("a failed registration", failed, grey),
+                                     ("no answer", None, operator)):
+                desktop()
+                focus("0x8", lost)
+                for _ in range(8):
+                    clock[0] += actuator.wait_seconds()
+                    actuator.apply()
+                require(live[:4] == held, f"{what} over the desktop's grey left {live}")
+            # Outside focus-trust the grey is the host's own claim.
+            desktop()
+            (config / "rgb-mode").write_text("system-trust")
+            actuator.read_settings()
+            actuator.on_trust(json.dumps(HOST_TRUST_UNCLAIMED))
+            actuator.apply()
+            require(live[:4] == grey, "the unclaimed host is not Host grey")
+            answer[0], proof_seconds[0], meanwhile[0] = detected, 0.3, lambda: report(str(clock[0]))
+            report("first")
+            for _ in range(8):
+                clock[0] += actuator.wait_seconds()
+                actuator.apply()
+                require(live[:4] == grey, f"a focused window took the host claim's grey away: {live}")
+            meanwhile[0], proof_seconds[0] = None, 0.1
+            (config / "rgb-mode").write_text("focus-trust")
+            actuator.read_settings()
+            focus("0x9", detected)
+            require(live[:4] == dev, "focus-trust did not take the keyboard back")
+
             status_seconds[0] = 0.0
             # A broker that fails then does not make the loop spin.
             meanwhile[0], proof_seconds[0] = None, 0.1
@@ -1100,6 +1199,35 @@ def check_host_window_keyboard(accent, colours) -> None:
             actuator.apply()
             require(live[:4] == dev,
                     "a failed write left the Host grey on a Machine past one tick")
+            # The same over the desktop's grey.
+            desktop()
+            broken[0] = True
+            focus("0x9", detected)
+            require(live[:4] == grey, "the broken broker wrote")
+            broken[0] = False
+            clock[0] += accent.TICK_SECONDS
+            actuator.apply()
+            require(live[:4] == dev,
+                    "a failed write left the desktop's grey on a Machine past one tick")
+            # A service restarted over the desktop's grey does not know which
+            # colour it finds, and bounds it all the same.
+            desktop()
+            actuator.shutdown()
+            actuator = accent.Actuator(ROOT, config, root / "runtime" / "registry.json",
+                                       config / "state")
+            actuator.resolver = Resolver
+            actuator.read_settings()
+            actuator.apply()
+            require(live[:4] == grey, "a restart wrote the keyboard before any report")
+            answer[0], proof_seconds[0] = detected, 0.3
+            shown = clock[0]
+            report("first")
+            meanwhile[0] = lambda: report(str(clock[0]))
+            while clock[0] < shown + 5.0 and live[:4] == grey:
+                clock[0] += actuator.wait_seconds()
+                actuator.apply()
+            require(live[:4] == operator and written[0] - shown <= 1.0,
+                    f"after a restart the desktop's grey stayed on a Machine: {live}")
             actuator.shutdown()
 
 

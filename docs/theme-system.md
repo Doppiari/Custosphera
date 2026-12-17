@@ -391,7 +391,11 @@ pace for ten seconds. The grey is never held past its
 proof, and that limit does not depend on the window's answers: a window that
 keeps changing its title, which a guest can do over SSH, voids each of them,
 and the operator's zones return all the same. They stay until the changes
-pause long enough for one resolution. An older or inconsistent answer, no
+pause long enough for one resolution. The empty desktop's grey does not age
+while nothing has focus; from the first report of a window it has the same
+second, unless an answer about the window is presented first. Another
+window's network colour has no such limit and stays until an answer counts.
+An older or inconsistent answer, no
 answer, or a registered process that fails verification gives the operator's saved zones back, and a write
 the broker refused while the grey is shown is tried again after 2 s instead
 of 60 s. A stopped service, or a broker that keeps failing, cannot change the
@@ -406,7 +410,8 @@ the accent the previous window owned, gets none, and the keyboard gets the
 operator's saved zones back through the same restore that `off` uses, which
 also releases RGB ownership; the next resolved surface captures them again.
 A registered process that fails verification (start time, executable or
-spec) holds the current colours, a Host window's grey excepted. `system-trust` keeps following the host
+spec) holds the current colours, the empty desktop's grey included and a Host
+window's grey excepted. `system-trust` keeps following the host
 claim whatever has focus.
 
 Window cleanup metadata remains in the private runtime Custosphera directory.

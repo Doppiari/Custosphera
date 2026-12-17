@@ -42,7 +42,9 @@ the current colours, except in focus-trust a window nobody registered
 so the operator's saved colours return. The Host colour shown for a Host
 window is never held: without a fresh proof the operator's colours return,
 within a second of the last one, also while new reports from the focused
-window keep voiding the answers about it.
+window keep voiding the answers about it. The empty desktop's grey goes the
+same way, within a second of the first report of a window, unless an answer
+about that window is presented before.
 """
 
 from __future__ import annotations
@@ -796,6 +798,12 @@ class Actuator:
         # The keyboard may show Host grey on the strength of a Host window:
         # when the newest answer behind it was asked for. None when it does not.
         self.host_grey: float | None = None
+        # The keyboard may show Host grey, whatever it stands for. After a
+        # restart the journalled ownership does not say which colour was left.
+        self.grey_shown = self.state.baseline is not None
+        # When a window was first reported over a grey that stood for something
+        # else (the empty desktop). None once an answer decided about it.
+        self.grey_covered: float | None = None
 
     def read_settings(self) -> bool:
         mode = read_choice(self.mode_path, RGB_MODES, DEFAULT_RGB_MODE)
@@ -806,6 +814,7 @@ class Actuator:
         if changed:
             # A new mode or theme is a new decision, not a repeat.
             self.rgb_applied = None
+            self.grey_covered = None
             self.invalidate_intent()
 
         return changed
@@ -864,6 +873,13 @@ class Actuator:
             self.host_at = None
         self.surface = surface
         self.focus_pending = self.surface is not None
+        # The grey of the empty desktop says nothing about a window that takes
+        # its place: it ages from the first report of one, and later reports,
+        # which that window can cause, do not make it any younger.
+        if (self.grey_shown and self.host_grey is None and self.grey_covered is None
+                and self.rgb_mode == "focus-trust" and surface is not None
+                and (surface.get("pid") is not None or surface.get("window_id"))):
+            self.grey_covered = time.monotonic()
         window = self.surface.get("window_id") if self.surface else None
         if window != self.state.window:
             self.clear_accent()
@@ -879,20 +895,23 @@ class Actuator:
             self.invalidate_intent()
 
     def host_grey_left(self) -> float | None:
-        """Seconds a Host window's grey may still stay; None when not shown.
+        """Seconds a grey that may be on a window may still stay; None for no bound.
 
-        A reported window is resolved before anything is written, and one more
-        report voids that answer: the grey goes before a resolution as long as
-        the last one would outlive its proof.
+        It counts from the request behind a Host window's grey, and from the
+        first report of a window over any other grey. A reported window is
+        resolved before anything is written, and one more report voids that
+        answer: the grey goes before a resolution as long as the last one would
+        outlive its second.
         """
-        if self.host_grey is None:
+        since = self.host_grey if self.host_grey is not None else self.grey_covered
+        if since is None:
             return None
-        expiry = self.host_grey + HOST_EVIDENCE_MAX_AGE - HOST_GREY_MARGIN_SECONDS
+        expiry = since + HOST_EVIDENCE_MAX_AGE - HOST_GREY_MARGIN_SECONDS
         left = expiry - time.monotonic()
         return left - self.resolve_seconds if self.focus_pending else left
 
     def expire_host_grey(self) -> None:
-        """Take a Host window's grey away once its last proof is too old.
+        """Take a grey away from a window that no fresh proof gives it to.
 
         Every other decision is dropped when a newer report arrives while it is
         carried out, and the focused window causes reports: each new title is
@@ -1158,7 +1177,11 @@ class Actuator:
         if rgb["reason"] == "focus-host-window":
             # Before any write: the empty desktop may have left the same grey,
             # and a write reported failed may have landed.
-            self.host_grey = self.asked_at
+            self.host_grey, self.grey_covered = self.asked_at, None
+        elif rgb["action"] == "hold" and self.provenance is not None:
+            # An answer that decides nothing holds the desktop's grey, like
+            # any other colour. No answer at all does not end its clock.
+            self.grey_covered = None
         restoring = (rgb["reason"] in ("rgb-mode-off", "theme-not-trust-model")
                      or rgb["action"] == "restore"
                      # A Host window's grey stands for a proof: never held.
@@ -1171,6 +1194,8 @@ class Actuator:
                 # The same grey now stands for the empty desktop or the host's
                 # own claim, or nothing of this service is on the keyboard.
                 self.host_grey = None
+                if rgb["action"] != "hold":
+                    self.grey_covered = None
             return
 
         now = time.monotonic()
@@ -1219,6 +1244,10 @@ class Actuator:
         if (rgb["reason"] == "focus-host-window"
                 and time.monotonic() - self.asked_at >= HOST_EVIDENCE_MAX_AGE):
             return  # The proof expired meanwhile; the next pass asks again.
+        if zones == [self.colours["host"]] * 4:
+            # Before the write: one reported failed may have landed, and the
+            # check after it already takes in the next report.
+            self.grey_shown = True
         answer = nitro(["rgb", parts[4], *zones, "--scope", "runtime"])
         if not self.current(token):
             # Ownership stays journalled, but obsolete results cannot schedule retries.
@@ -1228,6 +1257,8 @@ class Actuator:
         if answer is not None and answer.get("ok") is True:
             self.rgb_retry_at = 0.0
             self.rgb_applied = None if restoring else list(zones)
+            self.grey_covered = None
+            self.grey_shown = not restoring and rgb["identity"] == "host"
             if rgb["reason"] != "focus-host-window":
                 self.host_grey = None
             if restoring:
@@ -1244,8 +1275,9 @@ class Actuator:
         emit("rgb-failed", {"identity": rgb["identity"]})
 
     def rgb_backoff(self) -> float:
-        """Host grey must not wait a minute on a window that stopped being Host."""
-        return TICK_SECONDS if self.host_grey is not None else RGB_UNAVAILABLE_BACKOFF_SECONDS
+        """Host grey must not wait a minute on a window that is not proven Host."""
+        bounded = self.host_grey is not None or self.grey_covered is not None
+        return TICK_SECONDS if bounded else RGB_UNAVAILABLE_BACKOFF_SECONDS
 
     def refresh_wait(self) -> float | None:
         """Seconds until the focused surface is due again; None for never."""
