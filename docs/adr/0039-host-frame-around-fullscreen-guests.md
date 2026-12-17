@@ -315,7 +315,8 @@ Every relevant channel must be accounted for. The explicit checks include:
   and no observable external holder, other than a helper the window left
   behind (2026-12-17 cases below). Unreadable operator process
   descriptors leave the pipe unproven. Named FIFOs can acquire writers
-  independently and are refused.
+  independently and are refused, except the end of an inhibitor lock that
+  only writes (2026-12-17 cases below).
 - The reviewed operation terminal's attach client is bound to the
   private runtime endpoint and running operation record. The process
   holding the peer runs the matching isolated Python invocation in its
@@ -720,6 +721,17 @@ like the rest of the proof:
   drawn there. A connection of Chrome's to a Machine could be shown in the
   terminal, so the Foot reads Host only if Chrome does. A browser opened
   from the launcher is in no terminal's tree.
+- logind's inhibitor lock. This is what refused the live Chrome first: to
+  save its state before a shutdown it holds `/run/systemd/inhibit/N.ref`, a
+  named FIFO, and every named FIFO refused because another writer could bring
+  content in. The window only has the end that writes. It is accepted on four
+  facts the kernel gives: that place, root as the owner, no access for anyone
+  else, and a descriptor opened for writing only. Nothing can reach the window
+  through it, and only root can read the other end, as with the system
+  services already accepted. A lock open for reading, or a FIFO that is the
+  operator's or stands anywhere else, refuses as before. Leaving it refused
+  was the alternative; every program that delays a shutdown would then read
+  Unknown, and so would the terminal it was started from.
 - What still refuses, on purpose. Chrome makes socket pairs inside its
   sandbox, a network namespace whose Unix sockets the host's table does not
   list, so nothing names their peers (`socket-unaccounted`). For part of the

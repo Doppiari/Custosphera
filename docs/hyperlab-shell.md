@@ -1329,7 +1329,9 @@ its own, such as a QEMU started by hand, shows a guest and reads Unknown
 (`-serial pty`) open. A process outside the window that holds one end of a
 socket connection between the window's own processes makes it Unknown
 (`unix-peer-unproven`), and so does one that holds a pipe and is not such a
-helper (`pipe-peer-unproven`). Verify Existing relays guest
+helper (`pipe-peer-unproven`). A named FIFO open in the window does too,
+except the end of a logind inhibitor lock that only writes: root owns it and
+nobody else can open it. Verify Existing relays guest
 work and remains Unknown. The resolver fixtures cover a
 plain terminal and an accounted browser. The observed Firefox datagram
 refusal still needs hardware acceptance separately from the accounted

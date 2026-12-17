@@ -2452,6 +2452,60 @@ def check_browser_helpers(resolver) -> None:
         both_host("with the largest set on a busy host")
 
 
+def check_inhibitor_lock(resolver) -> None:
+    """logind's inhibitor lock is the one named FIFO a Host window may hold.
+
+    Chrome holds one while it runs ("Saving browser state", seen on the Nitro
+    on 2026-12-17). The window only has the end that writes, and only root can
+    open the other: nothing comes in through it and no program of the
+    operator's is behind it. Every other FIFO still refuses.
+    """
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-lock-") as name:
+        tree = ProcTree(Path(name), resolver)
+        locks = tree.temp / "inhibit"
+        locks.mkdir()
+        resolver.INHIBITOR_LOCK = re.compile(re.escape(str(locks)) + r"/[0-9]+\.ref")
+        for path in (locks / "11.ref", locks / "11.fifo", tree.temp / "11.ref"):
+            os.mkfifo(path, 0o600)
+        tree.process(950, 1, "chrome")
+
+        def holds(path: Path, flags: str) -> dict:
+            tree.descriptor(950, 5, str(path), flags)
+            return tree.resolve(950, "google-chrome")
+
+        lock = locks / "11.ref"
+        # The flags logind's lock had on the Nitro.
+        require_host(holds(lock, "02104001"), 950, "a browser with an inhibitor lock")
+        for path, flags, what in (
+            (lock, "00", "reading an inhibitor lock"),
+            (lock, "02", "reading and writing an inhibitor lock"),
+            (lock, "010000000", "naming an inhibitor lock without opening it"),
+            (locks / "11.fifo", "01", "writing another FIFO beside the locks"),
+            (tree.temp / "11.ref", "01", "writing a FIFO named like a lock elsewhere"),
+        ):
+            require_refused(holds(path, flags), "pipe-peer-unproven", f"a browser {what}")
+        for mode in (0o620, 0o640, 0o602, 0o604):
+            lock.chmod(mode)
+            require_refused(holds(lock, "01"), "pipe-peer-unproven",
+                            f"a browser with an inhibitor lock open to others ({mode:o})")
+        lock.chmod(0o600)
+        with patch.object(resolver, "SYSTEM_OWNER", OWN_UID + 1):
+            require_refused(holds(lock, "01"), "pipe-peer-unproven",
+                            "a browser with a FIFO root does not own among the locks")
+        (tree.proc / "950/fdinfo/5").unlink()
+        require_refused(tree.resolve(950, "google-chrome"), "descriptors-unreadable",
+                        "a browser with an inhibitor lock whose flags cannot be read")
+        require_host(holds(lock, "01"), 950, "the browser with its lock again")
+
+    shipped = load_module().INHIBITOR_LOCK
+    require(shipped.fullmatch("/run/systemd/inhibit/11.ref") is not None
+            and all(shipped.fullmatch(path) is None for path in (
+                "/run/systemd/inhibit/11", "/run/systemd/inhibit/../11.ref",
+                "/run/systemd/inhibit/11.ref (deleted)", "/tmp/run/systemd/inhibit/11.ref",
+                f"/run/user/{OWN_UID}/systemd/inhibit/11.ref")),
+            "the inhibitor lock's place is not logind's directory")
+
+
 def check_host_proof_refusals(resolver) -> None:
     with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-proof-") as name:
         tree = ProcTree(Path(name), resolver)
@@ -3403,6 +3457,7 @@ def main() -> int:
     check_detected_shell_and_viewers(load_module())
     check_host_proof_refusals(load_module())
     check_browser_helpers(load_module())
+    check_inhibitor_lock(load_module())
     check_host_evidence_freshness(load_module())
     check_hypervisor_windows(load_module())
     check_host_windows(load_module())

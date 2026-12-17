@@ -2109,6 +2109,33 @@ def hypervisor(executable: str, fds: list[tuple[str, str]]) -> bool:
             or any(KVM_OBJECT.fullmatch(target) for target, _ in fds))
 
 
+def descriptor_access(proc_root: Path, pid: int, number: str) -> int | None:
+    """O_RDONLY, O_WRONLY or O_RDWR; None for one that can do neither (O_PATH)."""
+    info = (proc_root / str(pid) / "fdinfo" / number).read_text(encoding="utf-8")
+    flags, = re.findall(r"^flags:\s*([0-7]+)$", info, re.MULTILINE)
+    return None if int(flags, 8) & os.O_PATH else int(flags, 8) & os.O_ACCMODE
+
+
+INHIBITOR_LOCK = re.compile(r"/run/systemd/inhibit/[0-9]+\.ref")
+
+
+def inhibitor_lock(
+    proc_root: Path, pid: int, number: str, target: str, info: os.stat_result,
+) -> bool:
+    """The end of one of logind's inhibitor locks that logind hands a program.
+
+    A browser holds one to save its state before a shutdown. It is a FIFO
+    logind made: root owns it and nobody else may open it. The program only
+    has the end that writes, so nothing reaches the window through it, and
+    what reads the other end runs as root, like the system services the
+    proof already accepts.
+    """
+    return (INHIBITOR_LOCK.fullmatch(target) is not None
+            and info.st_uid == SYSTEM_OWNER
+            and stat.S_IMODE(info.st_mode) & 0o077 == 0
+            and descriptor_access(proc_root, pid, number) == os.O_WRONLY)
+
+
 def verify_pipes(
     proc_root: Path,
     table: dict[int, ProcessState],
@@ -2148,22 +2175,22 @@ def verify_pipes(
                 if not re.fullmatch(r"pipe:\[[0-9]+\]", target):
                     raise TransportRefused("pipe-peer-unproven")
                 try:
-                    info = (proc_root / str(pid) / "fdinfo" / number).read_text(encoding="utf-8")
-                    flags, = re.findall(r"^flags:\s*([0-7]+)$", info, re.MULTILINE)
-                    flags = int(flags, 8)
-                    if flags & os.O_PATH:
+                    mode = descriptor_access(proc_root, pid, number)
+                    if mode is None:
                         raise ValueError("descriptor cannot read or write")
-                    mode = flags & os.O_ACCMODE
                 except (OSError, ValueError) as exc:
                     raise TransportRefused(unsettled()) from exc
                 modes.setdefault(target, set()).add(mode)
             elif target.startswith("/") and not re.fullmatch(r"/dev/pts/[0-9]+", target):
-                # Named FIFOs can acquire new writers independently of this tree.
+                # Named FIFOs can acquire new writers independently of this tree;
+                # an inhibitor lock is the one the window cannot read from.
                 try:
-                    mode = (proc_root / str(pid) / "fd" / number).stat().st_mode
-                except OSError as exc:
+                    info = (proc_root / str(pid) / "fd" / number).stat()
+                    refused = (stat.S_ISFIFO(info.st_mode)
+                               and not inhibitor_lock(proc_root, pid, number, target, info))
+                except (OSError, ValueError) as exc:
                     raise TransportRefused("descriptors-unreadable") from exc
-                if stat.S_ISFIFO(mode):
+                if refused:
                     raise TransportRefused("pipe-peer-unproven")
     if not modes and not paired:
         return

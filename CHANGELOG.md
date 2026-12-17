@@ -107,6 +107,8 @@ none is a replay of frozen release commits.
 - **Changed** (2026-12-17): a helper program that a window leaves running
   behind it, such as a browser's crash handler, is inspected instead of making
   the window read Unknown, as long as nothing it holds leads to a Machine.
+  Nor does a window read Unknown any more for asking the system to wait for
+  it before a shutdown.
   Chrome and Firefox still read Unknown for other channels that cannot be
   proven, and so does a terminal either was opened from.
 

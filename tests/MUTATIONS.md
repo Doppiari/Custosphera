@@ -7633,7 +7633,8 @@ opened from elsewhere and a hypervisor serving a different one.
 from the live browsers. Same procedure and names as above; every break is in
 `tools/surface_provenance.py` and every check is Provenance. The fixture is
 Chrome opened from a Foot, so each case is asked of both windows; the
-diagnostics below begin with `google-chrome`, the first one asked.
+diagnostics below begin with `google-chrome`, the first one asked. The
+`lock-` cases have a browser of their own.
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
@@ -7647,6 +7648,13 @@ diagnostics below begin with `google-chrome`, the first one asked.
 | `companion-rounds-unbounded` | No limit on the steps from one helper to the next. | `with a chain of 5 helpers gained a trusted identity or presentation` |
 | `companion-count-unbounded` | No limit on the processes. | `with 65 processes outside its tree gained a trusted identity or presentation` |
 | `companion-rounds-cut-short` | The search stops at the last step without refusing. | None: stays green. |
+
+| `lock-any-fifo` | No named FIFO refuses. | `a browser reading an inhibitor lock gained a trusted identity or presentation` |
+| `lock-readable` | `inhibitor_lock()` does not look at how the descriptor was opened. | the same |
+| `lock-any-owner` | It does not look at the owner. | `a browser with a FIFO root does not own among the locks gained a trusted identity or presentation` |
+| `lock-open-to-others` | It does not look at the mode. | `a browser with an inhibitor lock open to others (620) gained a trusted identity or presentation` |
+| `lock-any-place` | It does not look at the path. | `a browser writing another FIFO beside the locks gained a trusted identity or presentation` |
+| `lock-refused` | Every named FIFO refuses (the behaviour before). | `a browser with an inhibitor lock is not a host window` |
 
 `companion-rounds-cut-short` stays green because the pipe scan and the socket
 check that follow refuse the helper left out, with the same two codes. The
