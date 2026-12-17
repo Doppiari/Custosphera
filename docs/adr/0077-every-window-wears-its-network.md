@@ -54,7 +54,10 @@ Proposed, under Hyprland:
    leaving time for the writes themselves. A proof is renewed every 0.5 s.
    One resolver process renews them in turn, so only as many Host windows as
    fit in a proof's second are grey; the rest read Unknown until there is
-   room. Which ones does not alternate.
+   room. Which ones does not alternate. The focused window is proven by the
+   focus loop and has to fit as well: a slow proof is asked for sooner than
+   after 0.5 s, on both paths, then other windows give up their grey for it,
+   and one too slow on its own reads Unknown steadily instead of flashing.
 5. **Windows that cannot be on screen are not asked about.** A window on a
    hidden workspace is asked as soon as it is shown; a Host one reads Unknown
    until then.
@@ -79,6 +82,9 @@ has focus. The `windows-watch` verb answers 3 there, as the accent verbs do.
   focused window's answer and the keyboard.
 - A resolver process for each window: the scans read the whole process table,
   and several at once cost several cores for no fresher answer.
+- Only making other windows give way to a slow focused one: focusing a busy
+  terminal would turn its neighbours Unknown although nothing about them
+  changed.
 - Grey that outlives its second on a window without focus, or grey for all
   Host windows in slower turns: an SSH started in such a window would keep
   reading Host.
@@ -100,8 +106,10 @@ of one answer before its grey returns. A network colour stays until the next
 answer says otherwise (2 s), as on the focused window.
 
 A border stays until something writes another, so the second holds only while
-the service runs and the compositor carries out its writes. If the service is
-killed, the last colours stay until it starts again, which first gives every
+the service runs and the compositor carries out its writes. A refused write
+of a border that may be grey is tried again at least every two seconds, so the
+grey goes within about two seconds of the compositor answering again. If the
+service is killed, the last colours stay until it starts again, which first gives every
 border back to the theme. The bar expires without it.
 
 `tests/focus_provenance_accent_contract.py` runs five windows (a console and

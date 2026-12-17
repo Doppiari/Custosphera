@@ -2164,12 +2164,15 @@ class Desk:
         (self.config / "rgb-mode").write_text(rgb_mode)
         self.surfaces: dict[str, dict] = {}
         self.hidden: tuple[str, ...] = ()
+        # How long the focus loop's own question takes; the painter goes on.
+        self.focus_seconds = 0.0
         self.keyboard = ["123456", "234567", "345678", "456789", "42"]
         self.patches = (
             patch.object(accent, "run_command", compositor.command),
             patch.object(accent, "nitro", self.nitro),
             patch.object(accent, "resolve_focus",
-                         lambda _resolver, _repo, surface, _registry, **_bound: resolve(surface)),
+                         lambda _resolver, _repo, surface, _registry, **_bound:
+                         self.resolve_focused(surface)),
             patch.object(accent.time, "monotonic", lambda: self.clock[0]),
         )
 
@@ -2179,6 +2182,22 @@ class Desk:
                                           "runtime": {"per_zone": ",".join(self.keyboard)}}}
         self.keyboard[:] = [*argv[2:6], argv[1]]
         return {"ok": True}
+
+    def resolve_focused(self, surface: dict) -> object:
+        # The answer is what the host was like when it was asked.
+        answer = self.resolve(surface)
+        end = self.clock[0] + self.focus_seconds
+        while self.clock[0] < end:
+            self.borders.step()
+            self.clock[0] += min(max(self.painter_wait(), 0.001),
+                                 max(end - self.clock[0], 0.0) + 1e-9)
+        return answer
+
+    def painter_wait(self) -> float:
+        wait = self.borders.wait_seconds()
+        if self.worker.pending is not None:
+            wait = min(wait, self.worker.pending[0] - self.clock[0])
+        return wait
 
     def __enter__(self) -> "Desk":
         for item in self.patches:
@@ -2218,9 +2237,7 @@ class Desk:
         end = self.clock[0] + seconds
         while self.clock[0] < end:
             self.actuator.apply()
-            wait = min(self.actuator.wait_seconds(), self.borders.wait_seconds())
-            if self.worker.pending is not None:
-                wait = min(wait, self.worker.pending[0] - self.clock[0])
+            wait = min(self.actuator.wait_seconds(), self.painter_wait())
             self.clock[0] += min(max(wait, 0.001), end - self.clock[0] + 1e-9)
         self.actuator.apply()
 
@@ -2581,9 +2598,21 @@ def check_host_borders(accent, colours) -> None:
         answer = {}
         with desk_of(Path(name), 8, answer) as desk:
             desk.worker.seconds = dict.fromkeys(desk.surfaces, 0.17)
-            desk.listed()
-            desk.run(10.0)
+            said: list[tuple[str, object]] = []
+            with patch.object(accent, "emit", lambda event, payload: said.append((event, payload))):
+                desk.listed()
+                desk.run(10.0)
             shown = desk.colours()
+            # The journal names what the border shows, one line for each write.
+            lines = [payload for event, payload in said if event == "accent"]
+            wrote = [colour for _, _, colour in desk.compositor.history]
+            require(len(lines) == len(wrote) and all(
+                (line["identity"] == "host") is (colour == grey)
+                and (line["state"] == "resolved") is (colour == grey)
+                for line, colour in zip(lines, wrote)),
+                f"the journal says {lines} for {wrote}")
+            require({"identity": None, "state": "capacity"} in lines,
+                    f"no line says that the proofs do not fit: {lines}")
             greys = [w for w, colour in shown.items() if colour == grey]
             require(len(greys) == 2 and set(shown.values()) == {grey, UNKNOWN_BORDER},
                     f"eight slow Host windows wear {shown}")
@@ -2670,6 +2699,88 @@ def check_host_borders(accent, colours) -> None:
                     f"a window that voids its answers wears {desk.colours()}")
 
 
+    # The focused window's proof is renewed by the focus loop, and has to come
+    # in time as well: a slow one is asked for earlier, makes room for itself
+    # among the others, or reads Unknown. Its border never alternates.
+    for seconds, write_seconds, greys in ((0.32, 0.03, 4), (0.36, 0.05, 3), (0.6, 0.02, 3)):
+        with tempfile.TemporaryDirectory() as name:
+            answer = {}
+            with desk_of(Path(name), 4, answer) as desk:
+                what = f"a focused proof of {seconds} s, with writes of {write_seconds} s,"
+                desk.compositor.write_seconds = write_seconds
+                desk.focus_seconds = seconds
+                desk.listed()
+                desk.focus("0x100")
+                desk.run(10.0)
+                shown, writes = desk.colours(), len(desk.compositor.writes)
+                desk.run(20.0)
+                require(len(desk.compositor.writes) == writes,
+                        f"{what} wrote {len(desk.compositor.writes) - writes} borders in 20 s")
+                require(desk.colours() == shown
+                        and list(shown.values()).count(grey) == greys
+                        and (shown["0x100"] == grey) is (seconds < 0.5),
+                        f"{what} left {shown}")
+
+    # A focused window is on screen, whatever a list from before says.
+    with tempfile.TemporaryDirectory() as name:
+        answer = {}
+        with desk_of(Path(name), 1, answer) as desk:
+            desk.hidden = ("0x100",)
+            desk.listed()
+            desk.focus("0x100")
+            desk.run(1.0)
+            require(desk.compositor.colour("0x100") == grey,
+                    "a focused window listed as hidden lost its grey")
+
+
+def check_refused_writes(accent, colours) -> None:
+    """A grey the compositor would not take back goes soon after it answers again."""
+    dev, services = ({**provenance(trust), "surface_class": "detected-guest",
+                      "reason": "detected-transport-resolved"} for trust in ("dev", "services"))
+    for what, before, after, soon in (
+        ("a Host window", HOST_WINDOW, dev, True),
+        ("a network", services, dev, False),
+    ):
+        for restarted in (False, True):
+            answer = {"0x1": before}
+            compositor = Compositor("0x1")
+            with tempfile.TemporaryDirectory() as name, Desk(
+                    accent, Path(name), compositor,
+                    lambda surface, answer=answer: answer[surface["window_id"]]) as desk:
+                desk.surfaces = {"0x1": {"pid": 7, "app_id": "foot", "xwayland": False}}
+                desk.listed()
+                desk.run(5.0)
+                first = compositor.colour("0x1")
+                answer["0x1"] = after
+                compositor.code = 1
+                if restarted:
+                    # What the window wears is then known to nobody.
+                    desk.actuator.state.close()
+                    desk.start()
+                    desk.listed()
+                passes = []
+                step = desk.borders.step
+                desk.borders.step = lambda passes=passes, step=step: (passes.append(1), step())
+                refused = len(compositor.writes)
+                desk.run(40.0)
+                refused = len(compositor.writes) - refused
+                require(compositor.colour("0x1") == first, "a refused write landed")
+                require(len(passes) < 200, f"{what}: {len(passes)} passes in 40 s of refusals")
+                compositor.code = 0
+                back = desk.clock[0]
+                desk.run(70.0)
+                changed = [at for at, _, _ in compositor.history if at >= back]
+                require(changed and compositor.colour("0x1") == "#" + colours["dev"],
+                        f"{what}: the border never recovered")
+                # Nothing says Host for longer than it must; the rest may wait.
+                if soon or restarted:
+                    require(changed[0] - back <= accent.TICK_SECONDS + 0.1,
+                            f"{what}{' over a restart' if restarted else ''} kept its colour "
+                            f"{changed[0] - back:.1f} s after the compositor answered again")
+                else:
+                    require(refused <= 8, f"{what}: {refused} writes in 40 s of refusals")
+
+
 def check_random_desk(accent, colours, seeds: range = range(3)) -> None:
     """Whatever happens, no border shows Host a second after its window last was."""
     grey = "#" + colours["host"]
@@ -2718,6 +2829,7 @@ def check_random_desk(accent, colours, seeds: range = range(3)) -> None:
                             host_until[window] = desk.clock[0]
                         answer[window] = dice.choice(kinds)
                     elif event < 0.7:
+                        desk.focus_seconds = dice.choice((0.0, 0.05, 0.2, 0.35))
                         desk.focus(dice.choice([*live, ""]))
                     elif event < 0.8:
                         desk.hidden = tuple(w for w in live if dice.random() < 0.3)
@@ -2731,9 +2843,10 @@ def check_random_desk(accent, colours, seeds: range = range(3)) -> None:
                             since = (desk.clock[0] if answer[window] is HOST_WINDOW
                                      else host_until.get(window, 0.0))
                             # A refused write is tried again after a moment.
-                            require(compositor.colour(window) != grey or compositor.code
-                                    or desk.borders.rows[window].retry_at
-                                    or desk.clock[0] - since <= 1.0 + 0.1,
+                            refused = desk.borders.rows[window].retry_at
+                            require(compositor.colour(window) != grey
+                                    or desk.clock[0] - since <= 1.0 + 0.1
+                                    + (accent.TICK_SECONDS if refused else 0.0),
                                     f"seed {seed}: {window} shows Host "
                                     f"{desk.clock[0] - since:.3f} s after it last was")
                 desk.set_theme("trust-model")
@@ -3068,6 +3181,7 @@ def run_checks() -> int:
     check_unknown_tone(accent, colours)
     check_every_window(accent, colours)
     check_host_borders(accent, colours)
+    check_refused_writes(accent, colours)
     check_random_desk(accent, colours)
     check_receipt_bound(accent)
     check_static()

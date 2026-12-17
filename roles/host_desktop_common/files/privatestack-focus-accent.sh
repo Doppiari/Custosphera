@@ -8,8 +8,8 @@ set -euo pipefail
 # Runs the reviewed actuator from the HyperLab checkout, the same checkout
 # whose resolver and rendered trust-model map it reads, then replaces itself
 # with it so systemd supervises exactly one process. The actuator decides no
-# identity: it mirrors the resolver and the host trust claim onto the focused
-# window's border and, when enabled, the keyboard RGB.
+# identity: it mirrors the resolver onto each window's border and, when
+# enabled, the resolver or the host trust claim onto the keyboard RGB.
 
 readonly pointer=/etc/hyperlabctl/checkout
 readonly python=/usr/bin/python3

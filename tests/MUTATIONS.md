@@ -8150,6 +8150,36 @@ them, all red. `accent-host-slow` now fails because the border passes through
 Unknown on its way from Host grey to the network, before its time is
 measured.
 
+### Refused writes and the focused window's proof (2026-12-17)
+
+Same procedure and names; every break is in `tools/focus_accent.py` and every
+check is Accent. The focused window's question now takes time in the fixture
+while the painter goes on, as its two threads do. On the code before the
+change the cases gave 40 writes in 20 s, 24.1 s of grey after the compositor
+answered again, 3781 passes in 40 s of refusals, a hidden focused window
+without its grey, and `host` in the journal for a border that showed Unknown.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `grey-retry-backoff` | `write()` lets the delay of a border that may be grey grow to 60 s too. | `a Host window kept its colour 24.1 s after the compositor answered again` |
+| `retry-always-quick` | Every refused border is tried again after 2 s at most. | `a network: 21 writes in 40 s of refusals` |
+| `earlier-run-not-grey` | A border an earlier run left does not count as possibly grey. | `a Host window over a restart kept its colour 23.5 s after the compositor answered again` |
+| `refused-grey-spins` | `wait_seconds()` counts the expiry of a grey that waits for its next try. | `a Host window: 2310 passes in 40 s of refusals` |
+| `focus-proof-asked-late` | The focus loop ignores `focus_period`. | `a focused proof of 0.32 s, with writes of 0.03 s, wrote 40 borders in 20 s` |
+| `focus-makes-no-room` | `admit_hosts()` does not count the focused proof when it admits others. | `a focused proof of 0.36 s, with writes of 0.05 s, wrote 92 borders in 20 s` |
+| `focus-always-admitted` | A focused Host window is grey however long its proof takes. | `a focused proof of 0.6 s, with writes of 0.02 s, wrote 58 borders in 20 s` |
+| `focused-listed-hidden` | `on_screen()` believes only the list of windows. | `a focused window listed as hidden lost its grey` |
+| `journal-host-for-unknown` | `write()` names the answer, not what it painted. | `the journal says [{'identity': 'host', ...}] for [... '#f0f6fc' ...]` |
+| `journal-without-capacity` | A window past the capacity has no state of its own. | `no line says that the proofs do not fit: [...]` |
+
+All the breaks of the section above, and the thirty-two older ones it names,
+were replayed on the changed service: all red. `host-capacity-ignored` is now
+caught first by the journal check. Three were rewritten for code that moved:
+`slow-proof-asked-late` breaks `renewal()`, which both paths share,
+`hidden-windows-polled` breaks `due()`'s use of `on_screen()`, and
+`host-refresh-from-answer` keeps the earlier period and only counts it from
+the answer.
+
 These observations are software verification only. What the colours and the
 halo look like on a real panel is in the Nitro check of the
 [roadmap](../docs/roadmap.md).

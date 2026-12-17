@@ -328,7 +328,12 @@ Machine, 3 s for one the host cannot place. Windows that cannot be on screen
 are asked about when they are shown. Host grey goes before its proof is one
 second old. One process renews the proofs in turn; Host windows past what
 fits in a second read Unknown, and the service reports
-`host-border-capacity` once. Keyboard and bar keep following the focused
+`host-border-capacity` once. The focused window's proof comes from the focus
+loop: when it takes long, the loop asks again sooner than after 0.5 s, so that
+the border neither outlives its proof nor alternates. Each border written is a
+line in the service's journal with the identity it shows; a Host window shown
+as Unknown has the state `capacity` (no room to prove it in time) or
+`expired`. Keyboard and bar keep following the focused
 window only.
 
 Borders are coloured only under `trust-model`. Other themes receive their own
@@ -375,7 +380,9 @@ window's first colour is written. Starting the service, stopping it, or
 another theme writes the theme's border back on every painted window.
 Without a readable palette no new colour is written until the file changes;
 a write the compositor refuses is tried again after half a second, then
-after twice as long each time, up to 60 seconds. Receipts contain
+after twice as long each time, up to 60 seconds. A border that may still show
+Host grey, one an earlier run of the service left included, is tried again at
+least every 2 seconds, as the keyboard is. Receipts contain
 no trust identity and are valid only for the recorded backend and compositor
 instance; a new instance drops them without IPC. Sway cleanup exit 3 is terminal.
 This synchronization requires the presentation service to be running; it also
@@ -397,9 +404,9 @@ operator's current brightness, and respects the broker's rate limit. An
 answer still pending, an invalid claim or an unavailable broker holds the
 current colours. In `focus-trust` a Host window
 (`host-process-no-vm-access`) sets the Host colour exactly as the empty
-desktop does. Its proof counts for one second from the
-request: the service asks again after 0.5 s and the next proof must finish
-before the shown one expires. When the window gains VM access the keyboard
+desktop does. Its proof counts for one second from the request: the service
+asks again after 0.5 s, sooner when a proof takes long, and the next proof
+must finish before the shown one expires. When the window gains VM access the keyboard
 takes the network colour at that resolution; while an SSH client is still
 connecting it shows the operator's zones and the service keeps asking at that
 pace for ten seconds. The grey is never held past its

@@ -146,7 +146,8 @@ COMMAND_TIMEOUT_SECONDS = 5.0
 # Windows whose border this service may have changed at any one time.
 MAX_BORDER_RECEIPTS = 32
 # A border write the compositor refused is tried again after this long, then
-# after twice as long each time.
+# after twice as long each time: never more than a tick for a border that may
+# still show Host, which nothing proves by then.
 BORDER_RETRY_SECONDS = 0.5
 BORDER_RETRY_LIMIT_SECONDS = 60.0
 # What one border write is expected to take before one was measured, and the
@@ -945,6 +946,9 @@ class BorderRow:
         self.host_at: float | None = None
         self.spoiled_at: float | None = None
         self.seconds = 0.0  # What its answers take, the slow ones for longer.
+        # Whether the border may show Host now. Nobody knows what an earlier
+        # run left, and a write reported failed may have landed.
+        self.grey = shown is not None
         self.admitted = False
         # Its Host proof ran out of time once: only a new one brings grey back.
         self.spent = False
@@ -984,6 +988,9 @@ class Borders:
         self.inbox: queue.SimpleQueue[tuple[Any, ...]] = queue.SimpleQueue()
         self.asking: tuple[str, BorderRow, dict[str, Any], float] | None = None
         self.write_seconds = BORDER_WRITE_SECONDS
+        # How old the focused window's Host proof may get before the focus loop
+        # asks again. Written by the painter, read by that loop.
+        self.focus_period = REFRESH_HOST_SECONDS
         self.capacity_told = False
         self.share_told = False
         self.thread: threading.Thread | None = None
@@ -1165,23 +1172,24 @@ class Borders:
         if isinstance(answer, dict):  # A failure says nothing about the cost.
             row.seconds = max(seconds, (3 * row.seconds + seconds) / 4)
 
+    def on_screen(self, window: str, row: BorderRow) -> bool:
+        # The focused window is, whatever a list from before the focus says.
+        return row.visible or window == self.focused
+
     def due(self, window: str, row: BorderRow, now: float) -> float:
         """When the resolver process is to be asked about this window."""
         grace = BORDER_FOCUS_GRACE_SECONDS if window == self.focused else 0.0
         if row.wanted_at is not None and row.known:
             return row.wanted_at + grace
-        if not row.visible or not row.known or not row.answered:
+        if not self.on_screen(window, row) or not row.known or not row.answered:
             return float("inf")
         if row.spoiled_at is not None:
             return row.spoiled_at + BORDER_SPOILED_SECONDS + grace
         if host_window_answer(row.answer):
             if not row.admitted:
                 return row.asked_at + grace + REFRESH_UNVERIFIED_SECONDS
-            # A proof ages from its request, so its refresh is due from there:
-            # sooner when the next one takes long to come.
-            greys = sum(other.admitted for other in self.rows.values())
-            latest = self.proof_seconds(greys) - self.cost(row) - BORDER_HOST_SPARE_SECONDS
-            return row.asked_at + grace + min(REFRESH_HOST_SECONDS, latest)
+            # A proof ages from its request, so its refresh is due from there.
+            return row.asked_at + grace + self.renewal(row)
         if row.answer is None:
             period: float | None = REFRESH_UNVERIFIED_SECONDS
         else:
@@ -1203,19 +1211,38 @@ class Borders:
         writes = (greys + 1) * min(self.write_seconds, BORDER_WRITE_LIMIT_SECONDS)
         return HOST_EVIDENCE_MAX_AGE - HOST_GREY_MARGIN_SECONDS - writes
 
+    def renewal(self, row: BorderRow) -> float:
+        """The age at which this window's Host proof is asked for again.
+
+        Sooner than usual when the next one takes long to come.
+        """
+        greys = sum(other.admitted for other in self.rows.values())
+        latest = self.proof_seconds(greys) - self.cost(row) - BORDER_HOST_SPARE_SECONDS
+        return min(REFRESH_HOST_SECONDS, latest)
+
     def admit_hosts(self) -> None:
         """Choose the Host windows whose proof can be renewed within its second."""
-        hosts, others = [], []
+        focused, hosts, others = None, [], []
         for window, row in self.rows.items():
-            host = row.visible and row.answered and host_window_answer(row.answer)
-            if window == self.focused:
-                row.admitted = host  # The focus loop proves this one.
+            host = (self.on_screen(window, row) and row.answered
+                    and host_window_answer(row.answer))
+            if host and window == self.focused:
+                focused = row
             elif host:
                 hosts.append(row)
             else:
                 row.admitted = False
                 if row.visible or row.wanted_at is not None:
                     others.append(self.cost(row))
+        # The focus loop proves the focused one, and asks again no sooner than
+        # it has the last answer: a proof ages by two of them at least.
+        focus_turn = 0.0
+        if focused is not None:
+            focus_turn = 2 * self.cost(focused)
+            spare = 0.0 if focused.admitted else BORDER_HOST_SPARE_SECONDS
+            focused.admitted = focus_turn + spare <= self.proof_seconds(1)
+            if not focused.admitted:
+                focus_turn = 0.0
         hosts.sort(key=lambda row: (not row.admitted, self.cost(row)))
         count = len(hosts)
         while count:
@@ -1223,14 +1250,17 @@ class Borders:
             turn = sum(chosen) + max(chosen) + max(
                 others + [self.cost(row) for row in hosts[count:]], default=0.0)
             spare = 0.0 if hosts[count - 1].admitted else BORDER_HOST_SPARE_SECONDS
-            if turn + spare <= self.proof_seconds(count + 1):
+            if max(turn, focus_turn) + spare <= self.proof_seconds(count + 1):
                 break
             count -= 1
         for index, row in enumerate(hosts):
             row.admitted = index < count
-        if count < len(hosts) and not self.share_told:
+        withheld = count < len(hosts) or (focused is not None and not focused.admitted)
+        if withheld and not self.share_told:
             emit("host-border-capacity", {"reason": "proofs-take-longer-than-a-second"})
-        self.share_told = count < len(hosts)
+        self.share_told = withheld
+        self.focus_period = (REFRESH_HOST_SECONDS if focused is None or not focused.admitted
+                             else self.renewal(focused))
 
     def next_question(self, now: float) -> str | None:
         """The window to ask about now, if any.
@@ -1312,16 +1342,10 @@ class Borders:
         active, inactive, unknown = ("#" + match.group(1) for match in found if match)
         self.palette = (active, inactive, unknown)
 
-    def grey(self, row: BorderRow) -> bool:
-        """Whether this border may show Host now; a failed write may have landed."""
-        host = "#" + self.colours["host"]
-        return row.shown == (host, host) or (row.shown == UNKNOWN_BORDER
-                                             and row.host_at is not None)
-
     def grey_until(self, row: BorderRow) -> float:
         """When the write that takes this window's grey away has to begin."""
         return row.asked_at + self.proof_seconds(sum(
-            self.grey(other) for other in self.rows.values()))
+            other.grey for other in self.rows.values()))
 
     def wanted_border(self, row: BorderRow) -> tuple[str, str] | None:
         """What this window is to wear now; None to leave it alone."""
@@ -1351,7 +1375,7 @@ class Borders:
             if wanted is None or wanted == row.shown or now < row.retry_at:
                 continue
             # A grey nothing proves goes first, then the window in use.
-            changes.append((not self.grey(row), window != self.focused, window, row, wanted))
+            changes.append((not row.grey, window != self.focused, window, row, wanted))
         if not changes:
             return None
         _, _, window, row, wanted = min(changes, key=lambda change: change[:3])
@@ -1389,14 +1413,25 @@ class Borders:
     def write(self, window: str, row: BorderRow, wanted: tuple[str, str], trusted: bool) -> bool:
         argv = [ADAPTER, "focus-accent-set", window, wanted[0], row.stable] if trusted else [
             ADAPTER, "focus-accent-clear", window, wanted[0], row.stable, wanted[1]]
+        host = wanted[0] == "#" + self.colours["host"]
+        row.grey = row.grey or host
         before = time.monotonic()
         result = run_command(argv)
         now = time.monotonic()
         self.write_seconds = max(now - before, BORDER_WRITE_SECONDS)
         if result is not None and result.returncode == 0:
             row.shown, row.retry_at, row.retry_after = wanted, 0.0, BORDER_RETRY_SECONDS
+            row.grey = host
             if trusted:
-                identity, state = window_identity(row.surface, row.answer, now - row.asked_at)
+                # What the border shows, and why it is not Host when it is not.
+                identity, state = focus_identity(row.answer)
+                if host:
+                    identity, state = "host", "resolved"
+                elif host_window_answer(row.answer) and not row.admitted:
+                    state = "capacity"
+                elif host_window_answer(row.answer) and (
+                        row.spent or now - row.asked_at >= HOST_EVIDENCE_MAX_AGE):
+                    state = "expired"
                 emit("accent", {"identity": identity, "state": state})
             return True
         if result is not None and result.returncode == ACCENT_UNSUPPORTED_EXIT:
@@ -1404,8 +1439,8 @@ class Borders:
             return False
         emit("accent-failed" if trusted else "accent-cleanup-pending", {})
         row.shown = UNKNOWN_BORDER
-        row.retry_at = now + row.retry_after
-        row.retry_after = min(2 * row.retry_after, BORDER_RETRY_LIMIT_SECONDS)
+        delay = min(row.retry_after, TICK_SECONDS if row.grey else BORDER_RETRY_LIMIT_SECONDS)
+        row.retry_at, row.retry_after = now + delay, 2 * delay
         live = self.live_windows()
         if live is not None:
             self.forget_closed(live)  # Perhaps it just closed.
@@ -1465,11 +1500,11 @@ class Borders:
         for window, row in self.rows.items():
             if self.asking is None and self.worker is not None and self.theme == RGB_THEME:
                 timeout = min(timeout, self.due(window, row, now) - now)
-            if self.grey(row):
-                timeout = min(timeout, self.grey_until(row) - now)
             if row.retry_at > now:
                 timeout = min(timeout, row.retry_at - now)
-        # A grey that cannot be written away yet must not make the loop spin.
+            elif row.grey:
+                timeout = min(timeout, self.grey_until(row) - now)
+        # A grey that cannot be written away must not make the loop spin.
         return max(timeout, 0.01)
 
     def run(self) -> None:
@@ -1885,8 +1920,11 @@ class Actuator:
                                 None if self.host_at is None else now - self.host_at)
         if period is None:
             return None
-        # A Host proof ages from its request, so its refresh is due from there.
-        since = self.asked_at if host_window_answer(self.provenance) else self.resolved_at
+        since = self.resolved_at
+        if host_window_answer(self.provenance):
+            # A Host proof ages from its request, so its refresh is due from
+            # there, and sooner when its border needs a slow one in time.
+            since, period = self.asked_at, min(period, self.borders.focus_period)
         return max(0.0, since + period - now)
 
     def pending(self) -> bool:

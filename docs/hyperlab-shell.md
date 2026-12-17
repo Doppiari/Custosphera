@@ -1366,12 +1366,13 @@ Host rests on evidence at most one second old.
   Unknown, within one second. The offscreen fixture holds the answer
   after SSH starts for 1.2 s and requires the bar to leave Host about one
   second after the request that proved it.
-- The focus accent re-asks a Host window every 0.5 s and paints gained
-  VM access at the next resolution. A Host window never moves wallpaper. In `focus-trust` the
-  keyboard turns the Host grey, as for the empty desktop, and keeps it only
-  while a proof less than one second old stands, also while new titles keep
-  voiding the answers; the empty desktop's grey gives way within a second of
-  the first report of a window in the same way (operator rule of 2026-12-15;
+- The focus accent re-asks a Host window every 0.5 s, sooner when its proof
+  takes long, and paints gained VM access at the next resolution. A Host
+  window never moves wallpaper. In `focus-trust` the keyboard turns the Host
+  grey, as for the empty desktop, and keeps it only while a proof less than
+  one second old stands, also while new titles keep voiding the answers; the
+  empty desktop's grey gives way within a second of the first report of a
+  window in the same way (operator rule of 2026-12-15;
   [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb)).
 - The live Machines panel needed three more facts (ADR 0039, amendment of
   2026-12-08): the adapter's Hyprland event readers drop their spent
