@@ -13,8 +13,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** the front page is shorter and shows the desktop. The longer lists
   moved to a [documentation index](docs/README.md), and this page now lists
   changes by day.
-- **Fixed:** the installation commands on the front page put the project in the
-  folder where the desktop setup looks for it.
+- **Changed:** the top bar now says Host, in grey, for a window of the laptop
+  itself once it is shown to reach no Machine. If you open an SSH session to a
+  Machine in it, the bar changes within about a second. A window that cannot be
+  checked still reads as not recognised. The keyboard lights follow the same rule
+  when they show the network in use.
+- **Fixed:** the installation commands on the front page now come after the step
+  that creates your account, and use your settings. Run earlier, or from another
+  folder, they stopped halfway.
 
 ## 2026-12-15
 

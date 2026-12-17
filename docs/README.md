@@ -44,6 +44,8 @@ New here? Read the [project page](../README.md), then the
 ## Follow the project
 
 - [What's new](../CHANGELOG.md)
+- [How to contribute](../CONTRIBUTING.md) and the
+  [development guide](../DEVELOPMENT.md)
 - [Roadmap](roadmap.md)
 - [Draft notes for version 1](release-notes-v1.md)
 - [How a release is tested](release-evidence.md), and the

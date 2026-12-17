@@ -24,8 +24,8 @@ recording of a running laptop.*
   laptop's NVIDIA GPU. Its picture comes back to the desktop through Looking
   Glass.
 - **Shows where a window belongs.** The top bar names the virtual machine and
-  the network of the window you are using. The laptop decides this; a virtual
-  machine cannot change it.
+  the network of the window you are using, or says that it does not recognise
+  it. The laptop decides this; a virtual machine cannot change it.
 - **Creates virtual machines from known images.** Each image has a recorded
   SHA-256 checksum, which is checked again at each use.
 - **Encrypts the disk.** The installer encrypts the system and the virtual
@@ -67,22 +67,22 @@ are not installing to. Then choose a route:
 - **Terminal:** follow the [setup guide](evidence/SETUP.md), which begins with
   the official Arch Linux medium.
 
-On the terminal route, these are the main commands once the encrypted system is
-running. The folder must be `hyperlab-ansible` in your home, because the desktop
-setup looks for it there. The account is the one named in
-[`identity.yml`](group_vars/all/identity.yml); to use another, keep the settings
-file from the setup guide and add `-e "@$LAB_VARS"` to each `ansible-playbook`
-command.
+Before the commands below, finish steps 2a and 2b of the guide. They
+[create your administrator account](evidence/SETUP.md#2b-set-the-account-password-transfer-ownership-log-in-anew),
+put the project in its home folder and save a small settings file with the
+account's name. Then log in with that account and run:
 
 ```bash
-git clone https://github.com/Doppiari/Custosphera.git ~/hyperlab-ansible
 cd ~/hyperlab-ansible
-ansible-galaxy collection install -r collections/requirements.yml
-ansible-playbook -K playbooks/preflight.yml
-ansible-playbook -K playbooks/v1-host.yml --check --diff
-ansible-playbook -K playbooks/v1-host.yml
-ansible-playbook -K playbooks/v1-host.yml
+export LAB_VARS="$HOME/.config/hyperlab/host.yml"
+ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS"
+ansible-playbook -K playbooks/v1-host.yml --check --diff -e "@$LAB_VARS"
+ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"
+ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"
 ```
+
+These commands are for the two laptops in the table above. On another computer,
+the guide says where to stop.
 
 The first playbook checks that the laptop is supported. The next one shows what
 would change. The last run must end with `changed=0`, `failed=0` and
@@ -106,6 +106,10 @@ ansible-playbook -K playbooks/v1-host.yml --check --diff
 ansible-playbook -K playbooks/v1-host.yml
 ansible-playbook -K playbooks/v1-host.yml   # must end with changed=0
 ```
+
+If you installed from the terminal, set `LAB_VARS` again as above and add
+`-e "@$LAB_VARS"` to each of these commands too. Without it they use the account
+name that comes with the project, not yours.
 
 The graphical installer keeps the project in `~/Custosphera`, without a link to
 GitHub. Add it once, with

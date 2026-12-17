@@ -46,6 +46,7 @@ import re
 import shlex
 import shutil
 import subprocess
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
@@ -58,6 +59,9 @@ MARKDOWN = [README, ROOT / "CHANGELOG.md", *sorted(DOCS.rglob("*.md")), ROOT / "
 
 # GitHub shows the images at every visit: 600 KB each is the agreed ceiling.
 MEDIA_LIMIT = 600_000
+# The text of the only changelog heading that is not a day.
+EARLIER_WORK = " Before 2026-12-07"
+ACCOUNT_STEP = "evidence/SETUP.md#2b-set-the-account-password-transfer-ownership-log-in-anew"
 
 UNPUBLISHED = "operator-observed, unpublished"
 HARDWARE_CLAIM = re.compile(
@@ -663,7 +667,7 @@ def check_v1_host_commands(root: Path) -> None:
     release = root / "docs" / "release-evidence.md"
     preflight = ["ansible-playbook", "-K", "playbooks/preflight.yml"]
     for path, heading, expected in (
-        (readme, "## Start here", [preflight, *CONVERGENCE]),
+        (readme, "## Start here", [[*argv, "-e", "@$LAB_VARS"] for argv in (preflight, *CONVERGENCE)]),
         (readme, "### Fast path after the first boot", [preflight, *CONVERGENCE]),
         (playbook_map, "### `playbooks/v1-host.yml`", CONVERGENCE),
         (release, "## 5. Host convergence", CONVERGENCE),
@@ -711,6 +715,11 @@ def check_v1_host_command_parsing() -> None:
             "```\n"
         )
         start = "```bash\nansible-playbook -K playbooks/preflight.yml\n" + block[8:]
+        settings = ' -e "@$LAB_VARS"'
+        first_run = (start.replace("preflight.yml", f"preflight.yml{settings}")
+                     .replace(" --check --diff", f" --check --diff{settings}")
+                     .replace(f"{apply} |&", f"{apply}{settings} |&")
+                     .replace(f"{apply}   #", f"{apply}{settings}   #"))
         lab = block.replace(V1_HOST, "playbooks/lab.yml")
         narrow = "".join(
             f"- `{name}` — component.\n"
@@ -725,7 +734,7 @@ def check_v1_host_command_parsing() -> None:
             "## 5. Host convergence\n\nchanged=0, failed=0 and unreachable=0.\n\n" + block
         )
         (root / "README.md").write_text(
-            f"## Start here\n\n{start}\n### Fast path after the first boot\n\n{start}",
+            f"## Start here\n\n{first_run}\n### Fast path after the first boot\n\n{start}",
             encoding="utf-8",
         )
         (root / "docs" / "playbooks.md").write_text(
@@ -1425,9 +1434,31 @@ def check_v3_release_runbook(root: Path) -> None:
 
 
 def check_changelog_days(text: str) -> None:
-    days = re.findall(r"^## (\d{4}-\d{2}-\d{2})$", text, re.MULTILINE)
+    """Every level-two heading is a real day, but for the one that closes the list."""
+    headings = re.findall(r"^ {0,3}##(?!#)(.*)$", text, re.MULTILINE)
+    require(headings[-1:] == [EARLIER_WORK], f"the changelog does not end with '##{EARLIER_WORK}'")
+    days = headings[:-1]
+    for day in days:
+        try:
+            valid = day == f" {date.fromisoformat(day[1:]).isoformat()}"
+        except ValueError:
+            valid = False
+        require(valid, f"changelog heading is not a day: {day!r}")
     require(bool(days) and days == sorted(set(days), reverse=True),
             "changelog days are missing, repeated or not newest first")
+
+
+def check_first_run_account() -> None:
+    """The terminal commands need the account and the settings file that the
+    setup guide creates first; the update commands may need that file too."""
+    start = "\n".join(markdown_section(README, "## Start here")).split("```bash", 1)[0]
+    require(f"({ACCOUNT_STEP})" in start, "README commands do not name the account step they need")
+    page, anchor = ACCOUNT_STEP.split("#")
+    titles = re.findall(r"^#+ (.+)$", (ROOT / page).read_text(encoding="utf-8"), re.MULTILINE)
+    slugs = [re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-") for title in titles]
+    require(anchor in slugs, f"{page} lost the account step {anchor}")
+    update = "\n".join(markdown_section(README, "### Fast path after the first boot"))
+    require('-e "@$LAB_VARS"' in update, "README update commands do not mention the settings file")
 
 
 def check_media(root: Path) -> None:
@@ -1546,7 +1577,10 @@ def main() -> int:
     require("(docs/README.md)" in readme, "documentation index is not linked from README")
     require("(desktop.md)" in (DOCS / "README.md").read_text(encoding="utf-8"),
             "desktop guide is not linked from the documentation index")
+    require("(../DEVELOPMENT.md)" in (DOCS / "README.md").read_text(encoding="utf-8"),
+            "development guide is not linked from the documentation index")
     check_changelog_days((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    check_first_run_account()
     check_media(ROOT)
     check_refresh_media()
     require(

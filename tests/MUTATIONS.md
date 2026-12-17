@@ -8732,7 +8732,9 @@ Nitro's clock is synchronized after a restart is the operator's check.
 ## The front page, the changelog days and the desktop images
 
 `python tests/docs_contract.py` is the check. It keeps the changelog's days
-in order, the documentation index reachable from the project page, the local
+in order and real, the documentation index and the development guide reachable
+from the project page, its terminal commands tied to the account step and the
+settings file of the setup guide, the local
 links and `<img>` sources of `README.md` and `CHANGELOG.md` real, and
 `docs/media/` down to the two small images that the pages show. It also runs
 `tools/docs/refresh-media` with a stand-in renderer and encoder. Save the file,
@@ -8743,6 +8745,15 @@ again.
 | --- | --- | --- | --- |
 | `day-out-of-order` | Swap two days of `CHANGELOG.md`. | `changelog days are missing, repeated or not newest first` | Restored, OK. |
 | `day-repeated` | Give one day a second heading. | The same message | Restored, OK. |
+| `day-short` | Write a day as `2026-12-9`. | `changelog heading is not a day: ' 2026-12-9'` | Restored, OK. |
+| `day-repeated-space` | Repeat a day with a space after it. | `changelog heading is not a day: ' 2026-12-15 '` | Restored, OK. |
+| `day-impossible` | Write a day as `2026-13-45`. | `changelog heading is not a day: ' 2026-13-45'` | Restored, OK. |
+| `earlier-work-moved` | Add a day below "Before 2026-12-07". | `the changelog does not end with '## Before 2026-12-07'` | Restored, OK. |
+| `account-step-unnamed` | The first commands of `README.md` no longer link the setup guide's account step. | `README commands do not name the account step they need` | Restored, OK. |
+| `account-step-renamed` | Rename that step's heading in `evidence/SETUP.md`. | `evidence/SETUP.md lost the account step 2b-...` | Restored, OK. |
+| `first-run-without-settings` | The first preflight command of `README.md` drops the settings file. | `README.md '## Start here': release host commands are [...]` | Restored, OK. |
+| `update-without-settings` | The update section of `README.md` no longer names the settings file. | `README update commands do not mention the settings file` | Restored, OK. |
+| `development-unlinked` | `docs/README.md` no longer links `DEVELOPMENT.md`. | `development guide is not linked from the documentation index` | Restored, OK. |
 | `index-unlinked` | `README.md` links the playbook map instead of `docs/README.md`. | `documentation index is not linked from README` | Restored, OK. |
 | `changelog-broken-link` | `CHANGELOG.md` links a page that does not exist. | `broken local link in CHANGELOG.md: docs/release-notes.md` | Restored, OK. |
 | `logo-missing` | The `<img>` of `README.md` names a missing file. | `broken local link in README.md: tools/brand/logo.svg` | Restored, OK. |
