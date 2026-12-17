@@ -416,8 +416,9 @@ commit, under the day's date (`## 2026-12-17`), newest day first. Start it with
 **Added**, **Changed**, **Fixed** or **Removed** and say what is different for
 the reader: someone who uses or builds Custosphera. Leave out file names and
 test names. When the day is already there, add to it; `tests/docs_contract.py`
-refuses a repeated day and one out of order. A change only under `tests/`
-needs no line.
+refuses a repeated day, one out of order and an entry without one of those
+words. A change only under `tests/` needs no line. Git keeps both sides when two
+branches change this file, so read the whole page after a merge.
 
 ### Refresh the images
 

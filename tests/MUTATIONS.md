@@ -8749,6 +8749,8 @@ again.
 | `day-repeated-space` | Repeat a day with a space after it. | `changelog heading is not a day: ' 2026-12-15 '` | Restored, OK. |
 | `day-impossible` | Write a day as `2026-13-45`. | `changelog heading is not a day: ' 2026-13-45'` | Restored, OK. |
 | `earlier-work-moved` | Add a day below "Before 2026-12-07". | `the changelog does not end with '## Before 2026-12-07'` | Restored, OK. |
+| `entry-without-kind` | Paste a line of the list this page replaced under a day, as the union merge does. | `changelog entry does not say what kind of change it is: '- Every pair of networks is blocked at the host.'` | Restored, OK. |
+| `earlier-work-grows` | Paste twelve more lines under "Before 2026-12-07". | `the changelog's earlier work is over 60 lines` | Restored, OK. |
 | `account-step-unnamed` | The first commands of `README.md` no longer link the setup guide's account step. | `README commands do not name the account step they need` | Restored, OK. |
 | `account-step-renamed` | Rename that step's heading in `evidence/SETUP.md`. | `evidence/SETUP.md lost the account step 2b-...` | Restored, OK. |
 | `first-run-without-settings` | The first preflight command of `README.md` drops the settings file. | `README.md '## Start here': release host commands are [...]` | Restored, OK. |

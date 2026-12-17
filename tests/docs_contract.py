@@ -61,6 +61,7 @@ MARKDOWN = [README, ROOT / "CHANGELOG.md", *sorted(DOCS.rglob("*.md")), ROOT / "
 MEDIA_LIMIT = 600_000
 # The text of the only changelog heading that is not a day.
 EARLIER_WORK = " Before 2026-12-07"
+EARLIER_LINES = 60
 ACCOUNT_STEP = "evidence/SETUP.md#2b-set-the-account-password-transfer-ownership-log-in-anew"
 
 UNPUBLISHED = "operator-observed, unpublished"
@@ -1446,6 +1447,13 @@ def check_changelog_days(text: str) -> None:
         require(valid, f"changelog heading is not a day: {day!r}")
     require(bool(days) and days == sorted(set(days), reverse=True),
             "changelog days are missing, repeated or not newest first")
+    # The union merge of .gitattributes can paste lines a page no longer has.
+    daily, earlier = text.split(f"\n##{EARLIER_WORK}\n")
+    for entry in re.findall(r"^- .*$", daily, re.MULTILINE):
+        require(re.match(r"- \*\*(Added|Changed|Fixed|Removed)\b", entry) is not None,
+                f"changelog entry does not say what kind of change it is: {entry!r}")
+    require(len(earlier.splitlines()) <= EARLIER_LINES,
+            f"the changelog's earlier work is over {EARLIER_LINES} lines")
 
 
 def check_first_run_account() -> None:
