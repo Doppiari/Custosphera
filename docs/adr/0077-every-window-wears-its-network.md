@@ -96,7 +96,7 @@ has focus. The `windows-watch` verb answers 3 there, as the accent verbs do.
 The keyboard, the bar and the fullscreen ring are unchanged. A Host window
 without focus costs what the focused one does: a proof twice a second while
 it is on screen. Several of them keep one resolver process busy, up to one
-core. Several slow Host windows at once, browsers for example, can exceed
+core. Several slow Host windows at once, with many processes each, can exceed
 what one process renews; those past the limit read Unknown although the bar
 reads Host when they get focus. That is the safe side and is reported once
 as `host-border-capacity`.
