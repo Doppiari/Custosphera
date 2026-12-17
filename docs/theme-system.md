@@ -300,23 +300,38 @@ boundary or filesystem writes. A later actuator gate may consume only reviewed
 under Hyprland and Sway alike) mirrors existing authority onto presentation.
 It decides no identity:
 
-- the focused surface's identity comes from the reviewed surface provenance
+- each window's identity comes from the reviewed surface provenance
   resolver, exactly as for the rail badge;
 - the host trust claim comes from `hyperlabctl watch --field trust`,
   validated at its canonical rung;
 - colours come only from the rendered trust-model map
   (`hyperlab-rgb-map.json`), itself pinned to the canonical trust colours.
 
-**Accent.** A resolved surface's border takes its identity colour, bound to
-that one window through the compositor adapter, so an identity can never
-follow focus onto another window. A surface without a resolved identity
-carries no trust colour, and a window whose provenance is lost returns to
-the theme border. The generic focus token stays neutral. Sway can only
+**Borders.** Every mapped window's border takes the colour of its own answer,
+whether it has focus or not
+([ADR 0077](adr/0077-every-window-wears-its-network.md)): its network, Host
+grey for a Host window, or the theme's `text` tone when the host cannot place
+it. The colour is bound to that one window through the compositor adapter, so
+an identity can never follow focus onto another window. Focus is shown by
+Hyprland's window shadow instead, a soft halo in the theme's neutral
+`active_border` tone (`inactive_border` around the other windows), which the
+compositor moves by itself: changing focus writes no border. Sway can only
 colour whatever is focused, so it reports accents as unsupported and keeps
 its neutral border rather than risk showing one window's identity on the
 next.
 
-Accents are enabled only under `trust-model`. Other themes receive their own
+The adapter's `windows-watch` lists every window when one opens, closes,
+moves or comes on screen. A painter thread owns all the borders, and one
+resolver process answers for the windows without focus, at the same periods
+as for the focused one: 0.5 s for a Host window, 2 s for one that reaches a
+Machine, 3 s for one the host cannot place. Windows that cannot be on screen
+are asked about when they are shown. Host grey goes before its proof is one
+second old. One process renews the proofs in turn; Host windows past what
+fits in a second read Unknown, and the service reports
+`host-border-capacity` once. Keyboard and bar keep following the focused
+window only.
+
+Borders are coloured only under `trust-model`. Other themes receive their own
 appearance border, never a provenance colour. Cleanup does not read the live
 `general:col.active_border`: the theme selection file changes before the
 compositor reload, which can be deferred. The high-level focus actuator instead reads the selected
@@ -353,14 +368,14 @@ receipts for its previously touched windows and synchronizes those exact windows
 on subsequent theme changes. The policy-free `window-identities-json` adapter
 snapshot supplies current addresses and compositor stable IDs. Before repaint,
 closed or reused-address receipts are pruned; writes target `stableid:` rather
-than a recyclable address. At most 32 receipts (including the active accent) are
-retained. If all 32 are live, new accents are declined until pruning frees a slot;
-live cleanup ownership is never silently evicted. Synchronization handles one
-receipt per loop and rechecks current input/correlation around blocking work.
-Missing/invalid palettes suppress all repaint IPC until the selected palette's
-file identity/content stamp or theme changes; backend failures back off for 60
-seconds. These are neutral/appearance overrides, not extra
-active trust accents. Only one window may own a trust accent. Receipts contain
+than a recyclable address. At most 32 windows hold a receipt. If all 32 are
+live, a new window keeps the theme's border until one of them closes; live
+cleanup ownership is never silently evicted. A receipt is on disk before the
+window's first colour is written. Starting the service, stopping it, or
+another theme writes the theme's border back on every painted window.
+Without a readable palette no new colour is written until the file changes;
+a write the compositor refuses is tried again after half a second, then
+after twice as long each time, up to 60 seconds. Receipts contain
 no trust identity and are valid only for the recorded backend and compositor
 instance; a new instance drops them without IPC. Sway cleanup exit 3 is terminal.
 This synchronization requires the presentation service to be running; it also
@@ -382,7 +397,7 @@ operator's current brightness, and respects the broker's rate limit. An
 answer still pending, an invalid claim or an unavailable broker holds the
 current colours. In `focus-trust` a Host window
 (`host-process-no-vm-access`) sets the Host colour exactly as the empty
-desktop does, with no window accent. Its proof counts for one second from the
+desktop does. Its proof counts for one second from the
 request: the service asks again after 0.5 s and the next proof must finish
 before the shown one expires. When the window gains VM access the keyboard
 takes the network colour at that resolution; while an SSH client is still
@@ -405,8 +420,8 @@ In `focus-trust` a window nobody registered that the host cannot read
 through names no domain: an unverified window (`unregistered-window`, `window-without-pid`, a
 terminal the host cannot read through included) or a managed-looking one
 without a registration
-(`managed-surface-not-registered`, `managed-surface-without-pid`). It clears
-the accent the previous window owned, gets none, and the keyboard gets the
+(`managed-surface-not-registered`, `managed-surface-without-pid`). Its border
+shows Unknown, and the keyboard gets the
 operator's saved zones back through the same restore that `off` uses, which
 also releases RGB ownership; the next resolved surface captures them again.
 A registered process that fails verification (start time, executable or
@@ -417,8 +432,9 @@ claim whatever has focus.
 Window cleanup metadata remains in the private runtime Custosphera directory.
 The session manager must already have created the user-owned `XDG_RUNTIME_DIR`;
 the actuator creates only its `hyperlab` child, mode 0700. The window journal
-contains schema, backend, exact compositor instance, current owned address and
-bounded address-to-stable-ID cleanup receipts. Invalid journals are quarantined without using any
+contains schema, backend, exact compositor instance, the painted addresses and
+bounded address-to-stable-ID cleanup receipts. The earlier schema, with one
+painted window, is read and migrated. Invalid journals are quarantined without using any
 address from them.
 
 RGB ownership is separate:
@@ -443,7 +459,9 @@ quarantined RGB entry from the private state directory and restart the service.
 Do not remove quarantine merely to resume automatic lighting: current hardware
 colours may still be the previous managed trust colour.
 
-These probes prove the reset limitation and fallback rendering. Nitro physical
+These probes prove the reset limitation and fallback rendering, with one
+coloured window. Colours on every window and the focus halo are
+software-verified only. Nitro physical
 acceptance of the C9.4 focused-provenance interaction is also complete: rapid
 HOST↔DEV focus switching updated the reviewed border/RGB presentation correctly,
 and operator RGB restore passed. Logout/login remains part of broader session and

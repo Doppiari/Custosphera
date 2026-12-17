@@ -41,6 +41,22 @@ hl.config({
         },
     },
 
+    -- Every window's border keeps the colour of its own network, so the focus
+    -- mark is a halo around the border, in the theme's two focus tones. The
+    -- compositor moves it without changing a border or the size of a window.
+    -- Not sharp: only a soft shadow is cut out behind the window itself, and a
+    -- translucent terminal would otherwise show it through.
+    decoration = {
+        shadow = {
+            enabled = true,
+            sharp = false,
+            range = 4,
+            render_power = 1,
+            color = palette.active_border,
+            color_inactive = palette.inactive_border,
+        },
+    },
+
     input = {
         kb_layout = input.keyboard_layout,
         kb_variant = input.keyboard_variant,

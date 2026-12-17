@@ -161,6 +161,11 @@ virtual machine does not become a Machine, because it exists.
 - The host, never the guest, decides which Machine and network a window
   belongs to, and shows it with a frame colour, also around fullscreen
   guests.
+- Under Hyprland every open window's border shows the colour of its own
+  network, not only the focused one: Host grey for a window that reaches no
+  Machine, a neutral tone for one the host cannot place. A soft halo marks
+  the focused window. The bar and the keyboard still follow the focused
+  window alone. Other themes and Sway keep their neutral borders.
 - Copying from the host to one chosen Machine is an explicit action,
   `SUPER + SHIFT + V`; there is no shared clipboard. `SUPER + F1` shows
   every host key.

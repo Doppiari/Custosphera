@@ -405,7 +405,8 @@ operator cannot read stay unread.
   wallpaper or RGB (`wallpaper_allowed` and `rgb_allowed` stay false), so
   nothing but the bar and the ring presents it (superseded for the
   keyboard by the 2026-12-15 amendment below). Painting the Host grey on
-  window borders belongs to the follow-up unit that borders every window.
+  window borders belongs to the follow-up unit that borders every window
+  ([ADR 0077](0077-every-window-wears-its-network.md)).
 - Every Unknown answer carries its reason in plain words. The resolver's
   refusals (`transport_refusal`) each have a sentence in
   `ShellState.provenanceRefusals`; an unlisted refusal fails validation,
@@ -529,8 +530,9 @@ proposed pending acceptance on the Nitro with the rest of the proof:
 `rgb_allowed` stays false in the resolver's answer: it grants a lasting
 presentation to consumers that do not keep asking, such as the trust
 presentation coordinator. The alternative, setting it true, would have let
-them plan Host from a proof that lasts one second. A Host window still gets
-no window accent and never moves the wallpaper.
+them plan Host from a proof that lasts one second. A Host window never moves
+the wallpaper; its border turns Host grey under the same one-second bound
+since [ADR 0077](0077-every-window-wears-its-network.md).
 
 Limits: a service that is stopped or blocked, or a broker that keeps
 failing, leaves the last colour on the keyboard. The keyboard is an

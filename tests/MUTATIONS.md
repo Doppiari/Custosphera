@@ -7352,8 +7352,11 @@ Until 2026-12-08 the bar and ring kept a process-backed Host answer
 Unknown (`live-bar-host-snapshot`). The operator decision of 2026-12-07
 replaced that rule with a one-second evidence bound, and
 `expired-host-kept` replaces that row; the next section holds the rest.
-The focus accent still paints no Host border; the keyboard rule is in
-"A Host window turns the keyboard Host grey" below.
+The keyboard rule is in "A Host window turns the keyboard Host grey" below.
+`live-accent-host-snapshot` was retired on 2026-12-17: a Host window's border
+is Host grey since [ADR 0077](../docs/adr/0077-every-window-wears-its-network.md),
+and `host-border-without-age` and `host-border-late-expiry` in "Every window
+wears the colour of its network" take its place.
 
 The former foreign-owner loopback mutation is now
 `same-user-tcp-relay-is-host`; UID alone cannot clear a loopback peer.
@@ -8084,3 +8087,69 @@ use `python tests/machine_showcase_contract.py`.
 | `band-host-name-unknown` | The band prints "Host name unknown · " when no name is known. | `"a reading without a host kept or invented a name"` | Restored, OK. |
 
 These observations are software verification only.
+
+## Every window wears the colour of its network
+
+Under Hyprland with the trust-model theme each open window's border keeps its
+own answer's colour, and a halo shows the focus
+([ADR 0077](../docs/adr/0077-every-window-wears-its-network.md)). Replayed on
+2026-12-17, each break one exact string: save a copy, break, run the check,
+copy the file back, compare byte for byte; both checks exited 0 on the
+restored files. Delete `tools/__pycache__/focus_accent*` after each break.
+Breaks are in `tools/focus_accent.py`, the `inactive-border`, `older-service`
+and `windows-` ones in `privatestack-compositor-adapter.sh` and the
+`focus-halo-` ones in `hyprland.lua.j2`. Accent is
+`python tests/focus_provenance_accent_contract.py`; Adapter is
+`python tests/host_compositor_adapter_behaviour_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `borders-focused-only` | `next_border()` looks only at the focused window. | Accent | `the DEV window did not own its border and the keyboard` |
+| `borders-left-after-theme` | `wanted_border()` leaves painted windows alone under another theme. | Accent | `theme exit retained trust ownership` |
+| `borders-not-restored-on-start` | A starting service does not call `restore()`. | Accent | `restart did not give every border back to the theme: {'0xa': '#5b8cff', '0xb': '#35e4dd', '0xc': '#f0f6fc'}` |
+| `borders-not-restored-on-stop` | `shutdown()` does not call `restore()`. | Accent | `shutdown left a border painted` |
+| `closed-window-keeps-receipt` | `forget_closed()` keeps every receipt. | Accent | `a closed window kept its receipt` |
+| `unfocused-never-asked-again` | `due()` never asks again about a window without focus. | Accent | `moving focus to 0x10 wrote [... 'focus-accent-set', '0x40', '#f0f6fc' ...]` (its proof ran out) |
+| `hidden-windows-polled` | `due()` ignores whether the window can be on screen. | Accent | `hidden windows were asked ['0x100', '0x101', '0x102', ...]` |
+| `host-border-without-age` | `proven_host_window()` drops its `evidence_age` test. | Accent | `a Host answer with evidence one second old was not refused the keyboard: {...}`; the border and the keyboard share this test |
+| `host-border-late-expiry` | `proof_seconds()` answers two seconds. | Accent | `the resolver process hangs: grey stayed 1.550 s` |
+| `host-border-writes-uncounted` | `proof_seconds()` ignores how long the writes take. | Accent | `eight slow Host windows wear {...}`, three grey where four are kept |
+| `host-proof-not-final` | A grey taken away comes back for the same proof when the others free time. | Accent | `the painter writes 0x101 without end` |
+| `host-capacity-ignored` | `admit_hosts()` admits every Host window. | Accent | `eight slow Host windows wear {'0x100': '#f0f6fc', ... '0x107': '#8b949e'}` |
+| `host-capacity-without-others` | `admit_hosts()` leaves out a question about another window. | Accent | the same, with three grey |
+| `slow-proof-asked-late` | A slow proof is renewed at the usual 0.5 s or later. | Accent | `a Host window with a slow proof lost its grey` |
+| `others-asked-any-time` | A question about another window never waits for a proof. | Accent | `eight slow Host windows wear {...}`, none grey |
+| `hung-resolver-kept` | `ask()` waits for ever for an answer. | Accent | `a hung resolver process was kept` |
+| `spoiled-scan-drops-host` | A scan spoiled by an unrelated process replaces a standing proof. | Accent | `one spoiled scan took a Host window's border away` |
+| `spoiled-scan-keeps-any` | A spoiled scan keeps any earlier answer, a network included. | Accent | `a spoiled scan kept a network colour` |
+| `receipts-unbounded` | `paint()` ignores `MAX_BORDER_RECEIPTS`. | Accent | `40 receipts for 40 borders` |
+| `receipt-after-colour` | `paint()` does not save the receipt before the colour. | Accent | `restart did not give every border back to the theme: {...}` |
+| `answers-outlive-theme` | Another theme does not void the answers. | Accent | `an answer from before the other theme was shown` |
+| `painter-dies-quietly` | A painter that fails does not end the service. | Accent | `painter: hung` |
+| `window-list-not-followed-again` | An ended window list is not started again. | Accent | `source: hung` |
+| `answer-of-another-question` | `take()` does not compare the request number. | Accent | `an answer to another question was used` |
+| `schema-3-journal-dropped` | The journal of the earlier service is refused. | Accent | `a crashed service's borders were not given back: []` |
+| `unknown-wears-host-like-tone` | Unknown wears the palette's `subtext`. | Accent | `foot: the consumer did not just give this window the Unknown border: [... '#9aa7b5' ...]` |
+| `inactive-border-unpainted` | The adapter writes only the active border state. | Accent | `focus-accent-clear does not write both border states of that one window` |
+| `focus-halo-missing` | `hyprland.lua.j2`: the shadow is off. | Accent | `the focus halo is not visible around the border: {... 'decoration.shadow.enabled': 'false' ...}` |
+| `focus-halo-same-tone` | The halo of every window has the focused tone. | Accent | `the focus halo is not the theme's two focus tones: ('#d0d7deff', '#d0d7deff')` |
+| `focus-halo-sharp` | The halo is sharp, so it is drawn behind a translucent window too. | Accent | `the focus halo is not visible around the border: {... 'decoration.shadow.sharp': 'true' ...}` |
+| `windows-event-dropped` | `windows-watch` ignores `activespecial`. | Adapter | `10 window events published 9 lists` |
+| `windows-published-on-focus` | `windows-watch` publishes on `activewindowv2`. | Adapter | `windows-watch: a snapshot came sooner than the heartbeat with only unrelated events` |
+| `windows-xwayland-dropped` | A window without the XWayland flag reads as a Wayland one. | Adapter | `the list of windows is [...]` |
+| `windows-special-unseen` | An open special workspace does not count as shown. | Adapter | the same |
+| `older-service-refused` | The adapter refuses `focus-accent-clear` without the inactive tone, which a service started before the update sends. | Accent | `fallback copied stale global border or used unproven reset` (nothing was written) |
+| `older-service-half-cleared` | That form writes only the active border state. | Accent | `focus-accent-clear does not write both border states of that one window` |
+| `border-missing-is-wayland` | `Borders.question()` takes a window without the XWayland flag as a Wayland one. | Accent | `windows without focus reached the resolver process as {... '0x3': False, '0x4': False}` |
+
+`border-missing-is-wayland` stayed green at first: only the focus loop's
+question was checked for a missing flag. The check now lists windows without
+focus too. The catalogued keyboard, refresh and desktop-grey breaks above
+were replayed the same day against the reworked contract: thirty-two of
+them, all red. `accent-host-slow` now fails because the border passes through
+Unknown on its way from Host grey to the network, before its time is
+measured.
+
+These observations are software verification only. What the colours and the
+halo look like on a real panel is in the Nitro check of the
+[roadmap](../docs/roadmap.md).

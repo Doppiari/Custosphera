@@ -32,11 +32,25 @@ must not infer the GPU ladder from the visual domain list.
 
 ## Window focus
 
-A focused window keeps the active theme accent.
+Under Hyprland with the trust-model theme, every open window's border keeps
+the colour of its own window at all times, focused or not (operator rule of
+2026-11-25, [ADR 0077](adr/0077-every-window-wears-its-network.md)): its
+network, Host grey for a Host window, or the neutral text tone when the host
+cannot place it. The halo around the border says which window has focus, in
+the theme's own two focus tones: `active_border` for the focused window,
+`inactive_border` for the others. The compositor draws and moves the halo, so
+focus and trust never share one signal, and changing focus changes no border
+and no window size.
 
-That rule makes focus location stable even when several trust domains are
-visible at once. Trust color is used for unfocused/domain indicators where the
-compositor can express that distinction without changing the meaning of focus.
+Host grey on a border is bound like Host everywhere else: it goes before the
+proof behind it is one second old. When there are more Host windows on
+screen than the host can keep proving, those past the limit read Unknown,
+never an old grey. A window on a hidden workspace is not asked about; its
+Host grey goes, and comes back with a new answer when it is shown.
+
+Every other theme, and Sway under any theme, keeps its own neutral borders:
+no window border there says anything about a network. The bar, the fullscreen
+ring and the keyboard follow the focused window only, everywhere.
 
 Compositor limits are part of the contract. Hyprland can apply per-window
 active/inactive border overrides; Sway's standard client color classes are
@@ -243,7 +257,8 @@ fullscreen guest covers the bar; only the ADR 0039 ring remains, see
 focus fixtures through the real adapter, shell state and resolver to the
 captured bar. The spheres inside guest wallpapers are ambience: a guest
 draws its own wallpaper, so they prove nothing. Authority stays with
-host-drawn signals, the bar core and the window borders. No theme or scheme
+host-drawn signals, the bar core and, under Hyprland with the trust-model
+theme, the window borders. No theme or scheme
 changes a sphere colour, the host grey, the bar core or a trust colour. The
 one themed tone on a sphere is the neutral outline of an external or
 unclassified Machine: it is the appearance text tone, as above, so a theme

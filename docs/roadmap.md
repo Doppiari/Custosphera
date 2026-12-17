@@ -943,6 +943,20 @@ for owner-managed networks and explicit link permissions.
       and, in focus-trust, on the keyboard (grey on the plain terminal,
       never the colours it had before), and the fullscreen checks in
       group 12. Replay on Predator.
+- [x] under Hyprland every open window's border keeps the colour of its own
+      answer, focused or not: its network, Host grey on a proof less than one
+      second old, or the neutral text tone for Unknown; a halo marks the
+      focused window; a closed window, a restart or another theme leaves no
+      colour behind; the bar, ring and keyboard follow the focused window only
+      (operator rule of 2026-11-25,
+      [ADR 0077](adr/0077-every-window-wears-its-network.md), proposed).
+      Software-verified by the focus accent and compositor adapter contracts
+      and the offscreen latency fixture.
+- [ ] on Nitro, with a console and an SSH session on one network, a viewer and
+      an SSH session on another and a plain terminal tiled, every border keeps
+      its colour in every focus order, the halo tells the focused window, and
+      an SSH started in the plain terminal turns its border within one second,
+      also without focus. Record the processor cost. Replay on Predator.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
       a GPU too (the PipeWire sender captures any guest desktop), one kvmfr
       device per running Machine, SPICE kept as recovery only; Windows needs

@@ -6,12 +6,12 @@ answer to the next check is held back for longer than the one-second Host
 evidence bound (operator decision of 2026-12-07). The bar must leave Host
 and the warning ring return no later than one second after the request
 that proved Host, before the held answer shows dev. The accent service sets
-the keyboard to Host grey for the Host window, re-asks it every 0.5 s and
-turns both the window accent and the keyboard dev within one second of SSH
-starting.
+the keyboard and the window's border to Host grey for the Host window,
+re-asks it every 0.5 s and turns both dev within one second of SSH starting.
+The two are written by two threads, so neither waits for the other.
 
 A second pass asks about a Host window while its SSH client is still
-connecting: the answer names no Machine, and the bar, the accent and the
+connecting: the answer names no Machine, and the bar, the border and the
 keyboard must still show dev within one second of the connection.
 
 A third pass answers every question about an unchanged Host window slowly:
@@ -406,6 +406,9 @@ def run_accent(tree: provenance.ProcTree, module, command, nitro, resolve) -> No
             self.writer = os.fdopen(w, "wb", buffering=0)
             if argv[1] == "focused-window-watch":
                 self.writer.write(b'{"pid":7,"app_id":"foot","window_id":"0x7","xwayland":false}\n')
+            if argv[1] == "windows-watch":
+                self.writer.write(b'{"windows":[{"pid":7,"app_id":"foot","window_id":"0x7",'
+                                  b'"stable_id":"7","xwayland":false,"visible":true}]}\n')
 
         def terminate(self):
             self.writer.close()
@@ -415,6 +418,24 @@ def run_accent(tree: provenance.ProcTree, module, command, nitro, resolve) -> No
 
         def poll(self):
             return None
+
+    class NoWorker:
+        """The process that answers for other windows; here it never does."""
+
+        def __init__(self, *_args):
+            pass
+
+        def fileno(self):
+            return None
+
+        def ask(self, _surface):
+            return True
+
+        def take(self):
+            return False, None
+
+        def stop(self):
+            pass
 
     def stop(*args):
         raise KeyboardInterrupt()
@@ -436,33 +457,39 @@ def run_accent(tree: provenance.ProcTree, module, command, nitro, resolve) -> No
             patch.object(module, "run_command", command),
             patch.object(module, "nitro", nitro),
             patch.object(module, "resolve_focus", resolve),
+            patch.object(module, "AnswerWorker", NoWorker),
         ):
-            module.run(ROOT)
+            assert module.run(ROOT) == 0, "the border painter failed"
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, saved)
 
 
-def measure_accent(tree: provenance.ProcTree) -> None:
-    module = accent_contract.load(accent_contract.TOOL, "measure_accent")
-    times = {}
-
+def border_writes(borders: list[tuple[float, str]]):
+    """The adapter behind the painter: every border of window 0x7, and when."""
     def command(argv):
         answer = accent_contract.live_fixture(argv)
         if answer is not None:
             return answer
-        if argv[1] == "focus-accent-set":
-            assert argv[2] == "0x7"
-            if "colour" not in times:
-                times["colour"] = argv[3]
-            else:
-                assert argv[3] == times["colour"], "a Host snapshot set an accent"
-                assert "refresh" in times and time.monotonic() - times["refresh"] >= 0.3
-                times["replaced"] = time.monotonic()
-        if argv[1] == "focus-accent-clear" and "exit" in times:
-            times["cleared"] = time.monotonic()
+        assert argv[2] == "0x7", f"another window was written: {argv}"
+        borders.append((time.monotonic(), argv[3] if argv[1] == "focus-accent-set" else "theme"))
         return subprocess.CompletedProcess(argv, 0, "")
+    return command
 
+
+def stop_when(ready) -> None:
+    """Stop the service as soon as both threads wrote what the pass waits for."""
+    def poll():
+        while not ready():
+            time.sleep(0.01)
+        signal.setitimer(signal.ITIMER_REAL, 0.02)
+    Thread(target=poll, daemon=True).start()
+
+
+def measure_accent(tree: provenance.ProcTree) -> None:
+    module = accent_contract.load(accent_contract.TOOL, "measure_accent")
+    times = {}
+    borders: list[tuple[float, str]] = []
     colours = module.load_trust_map(accent_contract.MAP)
     grey, dev = [colours["host"]] * 4, [colours["dev"]] * 4
     live_rgb = ["123456", "234567", "345678", "456789", "42"]
@@ -479,42 +506,44 @@ def measure_accent(tree: provenance.ProcTree) -> None:
             times["exit"] = time.monotonic()
         elif "start" not in times:
             assert live_rgb[:4] == grey, "a Host window did not turn the keyboard Host grey"
-            assert "cleared" in times, "the previous accent survived before the next timer"
             times["start"] = time.monotonic()
             tree.ssh(9, 8, 8, "sid")
         else:
             assert live_rgb[:4] == dev, "the keyboard left Host grey for another colour than dev"
-            assert "replaced" in times, "the keyboard changed before the window accent"
             times["keyboard"] = time.monotonic()
-            signal.setitimer(signal.ITIMER_REAL, 0.02)
         return {"ok": True}
 
     def resolve(_resolver, _repo, surface, _registry, evidence_deadline=None):
         if "start" in times:
             # The Host proof on the keyboard expires one second after its
             # request: the next one is told to finish by then.
-            assert evidence_deadline is not None
-            assert evidence_deadline - module.HOST_EVIDENCE_MAX_AGE <= times["start"]
+            assert evidence_deadline is not None or "keyboard" in times
+            assert "keyboard" in times or (
+                evidence_deadline - module.HOST_EVIDENCE_MAX_AGE <= times["start"])
         answer = tree.resolve(surface["pid"])
-        if "start" in times:
-            assert times["cleared"] <= times["start"]
+        if "start" in times and "refresh" not in times:
             times["refresh"] = time.monotonic()
             assert answer["trust"] == "dev"
             assert live_rgb[:4] == grey, "the keyboard left Host grey without an answer"
             time.sleep(0.3)
         return answer
 
-    run_accent(tree, module, command, nitro, resolve)
-    recovered = times["start"] - times["exit"]
-    painted = times["replaced"] - times["start"]
-    assert 0 < recovered < 3
-    assert times["start"] < times["refresh"] <= times["replaced"] - 0.3
+    stop_when(lambda: "keyboard" in times and borders[-1:]
+              and borders[-1][1] == "#" + colours["dev"] and borders[-1][0] > times["refresh"])
+    run_accent(tree, module, border_writes(borders), nitro, resolve)
+    assert [colour for _, colour in borders] == [
+        "#" + colours["dev"], "#" + colours["host"], "#" + colours["dev"], "theme"], (
+        f"the window's border went through {borders}")
+    recovered = borders[1][0] - times["exit"]
+    painted = borders[2][0] - times["start"]
+    assert 0 < recovered < 3 and 0 < times["start"] - times["exit"] < 3
+    assert times["start"] < times["refresh"] <= borders[2][0] - 0.3
     assert times["refresh"] - times["start"] <= module.REFRESH_HOST_SECONDS + 0.1
     keyboard = times["keyboard"] - times["start"]
     assert painted <= 1.0, f"SSH in a Host window took {painted:.3f} s to paint dev"
     assert keyboard <= 1.0, f"the keyboard kept Host grey {keyboard:.3f} s after SSH started"
-    print(f"accent cleared exited SSH in {recovered:.3f} s with the keyboard Host grey, "
-          f"then painted dev {painted:.3f} s and the keyboard {keyboard:.3f} s after SSH started")
+    print(f"the border of an exited SSH read Host in {recovered:.3f} s, "
+          f"then dev {painted:.3f} s and the keyboard {keyboard:.3f} s after SSH started")
 
 
 def measure_connecting_accent(tree: provenance.ProcTree) -> None:
@@ -524,15 +553,7 @@ def measure_connecting_accent(tree: provenance.ProcTree) -> None:
     operator = ["123456", "234567", "345678", "456789"]
     live_rgb = [*operator, "42"]
     times = {}
-
-    def command(argv):
-        answer = accent_contract.live_fixture(argv)
-        if answer is not None:
-            return answer
-        if argv[1] == "focus-accent-set":
-            assert "connected" in times, "an accent was set before SSH connected"
-            times["accent"] = time.monotonic()
-        return subprocess.CompletedProcess(argv, 0, "")
+    borders: list[tuple[float, str]] = []
 
     def nitro(argv):
         if argv == ["status"]:
@@ -550,7 +571,6 @@ def measure_connecting_accent(tree: provenance.ProcTree) -> None:
         else:
             assert live_rgb[:4] == dev, "the keyboard did not take the network"
             times["keyboard"] = time.monotonic()
-            signal.setitimer(signal.ITIMER_REAL, 0.02)
         return {"ok": True}
 
     def resolve(_resolver, _repo, surface, _registry, evidence_deadline=None):
@@ -559,13 +579,23 @@ def measure_connecting_accent(tree: provenance.ProcTree) -> None:
             assert answer.get("transport_refusal") == "ssh-peer-unproven", answer
         return answer
 
-    run_accent(tree, module, command, nitro, resolve)
-    painted = times["accent"] - times["connected"]
+    stop_when(lambda: "keyboard" in times and borders[-1:]
+              and borders[-1][1] == "#" + colours["dev"])
+    run_accent(tree, module, border_writes(borders), nitro, resolve)
+    if borders[0][1] == "theme":
+        # The service of the pass before left a receipt: the palette may have
+        # changed since, so that window's border is written once more.
+        borders.pop(0)
+    assert [colour for _, colour in borders] == [
+        "#" + colours["host"], accent_contract.UNKNOWN_BORDER, "#" + colours["dev"], "theme"], (
+        f"the window's border went through {borders}")
+    assert borders[2][0] > times["connected"], "a network was painted before SSH connected"
+    painted = borders[2][0] - times["connected"]
     keyboard = times["keyboard"] - times["connected"]
     assert max(painted, keyboard) <= 1.0, (
-        f"the accent took the network {painted:.3f} s and the keyboard {keyboard:.3f} s "
+        f"the border took the network {painted:.3f} s and the keyboard {keyboard:.3f} s "
         "after SSH connected")
-    print(f"accent painted dev {painted:.3f} s and the keyboard {keyboard:.3f} s "
+    print(f"the border read dev {painted:.3f} s and the keyboard {keyboard:.3f} s "
           "after a connecting SSH was answered")
 
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Focus provenance accents and trust-following keyboard RGB.
+"""Window borders by provenance and trust-following keyboard RGB.
 
 Pipeline:
 
-focused host surface (compositor adapter, PID-bearing)
+host surfaces (compositor adapter, PID-bearing)
     -> reviewed surface provenance resolver
     -> trust identity
     -> rendered trust-model RGB map (the one identity -> colour table)
-    -> focused-window accent + keyboard RGB
+    -> every window's border, and keyboard RGB for the focused one
 
 Authority stays where it already is. The resolver decides the focused
 surface's identity; `hyperlabctl` publishes the host trust claim; the
@@ -15,17 +15,20 @@ rendered trust-model map, verified against the canonical colours by
 theme_render, is the only identity -> colour table. This tool mirrors those
 answers onto presentation and never originates one.
 
-Accent: the colour is bound to the window it was resolved for, so an
-identity can never follow focus onto another window. A surface without a
-resolved identity carries no trust colour. Compositors that cannot bind a
-colour to one window (Sway) get no accent rather than a global one. A
-focused window that reaches a Machine, or that nobody registered, is
-re-resolved while it keeps focus (2 s and 3 s), so an ended SSH session
-takes its colour with it. A Host window (its processes read and reaching
-no Machine) is re-resolved every 0.5 s, and so is, for ten seconds after it
-last read Host, one whose session is still starting or connecting: an SSH
-started in it takes its network colour within one second of connecting. It
-carries no accent of its own.
+Borders: every window keeps its own colour whether it has focus or not: its
+network, Host grey, or the theme's text tone when the host cannot place it.
+A colour is bound to the window it was resolved for, so an identity can never
+follow focus onto another window; the compositor alone moves the focus mark.
+Compositors that cannot bind a colour to one window (Sway) get none rather
+than a global one, and so does every theme but trust-model.
+
+A window that reaches a Machine, or that nobody registered, is re-resolved
+(2 s and 3 s), so an ended SSH session takes its colour with it. A Host window
+(its processes read and reaching no Machine) is re-resolved every 0.5 s, and
+so is, for ten seconds after it last read Host, one whose session is still
+starting or connecting. Host grey stands for a proof at most one second old,
+on a border as on the keyboard: without a newer one it goes. Windows that
+cannot be on screen are not asked about until they are.
 
 Keyboard RGB modes, read from ~/.config/hyperlab/rgb-mode:
 
@@ -54,6 +57,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import queue
 import re
 import selectors
 import signal
@@ -61,6 +65,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import ModuleType
@@ -138,9 +143,35 @@ HOST_GREY_MARGIN_SECONDS = 0.05
 RGB_RETRY_SECONDS = 0.3
 RGB_UNAVAILABLE_BACKOFF_SECONDS = 60.0
 COMMAND_TIMEOUT_SECONDS = 5.0
-MAX_REPAINT_RECEIPTS = 32
-REPAINT_BATCH = 1
-REPAINT_RETRY_SECONDS = 60.0
+# Windows whose border this service may have changed at any one time.
+MAX_BORDER_RECEIPTS = 32
+# A border write the compositor refused is tried again after this long, then
+# after twice as long each time.
+BORDER_RETRY_SECONDS = 0.5
+BORDER_RETRY_LIMIT_SECONDS = 60.0
+# What one border write is expected to take before one was measured, and the
+# most a measured one counts for when a grey has to go in time.
+BORDER_WRITE_SECONDS = 0.02
+BORDER_WRITE_LIMIT_SECONDS = 0.1
+# An answer no period asks about again (a registered viewer, a window without
+# a PID) is checked this often while the window can be on screen.
+BORDER_RECHECK_SECONDS = 30.0
+# The focus loop asks about the focused window. The painter waits this much
+# longer before it asks as well: a window can void every answer there.
+BORDER_FOCUS_GRACE_SECONDS = 0.4
+# A scan spoiled by a process that started or ended is asked again this soon.
+BORDER_SPOILED_SECONDS = 0.1
+# What one answer is expected to take before any was measured.
+BORDER_ANSWER_SECONDS = 0.05
+# One resolver process renews the proofs of the Host windows without focus in
+# turn, so each ages by one round of all of them, its own next one and one
+# question about another window. Windows past what fits in a proof's second
+# read Unknown. One that is not grey yet needs this much to spare, so the
+# choice does not alternate.
+BORDER_HOST_SPARE_SECONDS = 0.1
+ANSWER_TIMEOUT_SECONDS = 5.0
+SOURCE_RETRY_SECONDS = 2.0
+RGBA_TOKEN = r'= "rgba\(([0-9a-f]{8})\)"'
 STABLE_ID = re.compile(r"[0-9a-f]{1,16}")
 WINDOW_ID = re.compile(r"0x[0-9a-f]{1,16}")
 
@@ -247,8 +278,8 @@ def focus_identity(provenance: Any) -> tuple[str | None, str]:
     if not isinstance(provenance, dict):
         return None, "unavailable"
 
-    # A Host window's answer is a process snapshot: Host for the bar and the
-    # keyboard while it is fresh, never an accent bound to the window.
+    # A Host window's answer is a process snapshot: Host only while it is
+    # fresh, which window_identity() and plan() decide with its age.
     if provenance.get("resolved") is not True or host_window_answer(provenance):
         return None, "unresolved"
 
@@ -306,6 +337,18 @@ def proven_host_window(surface: Any, provenance: Any, evidence_age: float) -> bo
         and surface.get("pid") is not None
         and evidence_age < HOST_EVIDENCE_MAX_AGE
     )
+
+
+def window_identity(
+    surface: Any, provenance: Any, evidence_age: float,
+) -> tuple[str | None, str]:
+    """The identity a window's border shows, and the state behind it.
+
+    Host needs a proof of this window that is less than a second old.
+    """
+    if proven_host_window(surface, provenance, evidence_age):
+        return "host", "resolved"
+    return focus_identity(provenance)
 
 
 def refresh_period(
@@ -369,11 +412,14 @@ def plan(
 
     focused, focus_state = focus_identity(provenance)
 
+    border, border_state = window_identity(surface, provenance, host_evidence_age)
+
+    # No colour here means no identity: the border then shows Unknown.
     accent: dict[str, Any] = {
         "window_id": window_id,
-        "identity": focused,
-        "state": focus_state,
-        "color": None if focused is None or theme != RGB_THEME else "#" + colours[focused],
+        "identity": border,
+        "state": border_state,
+        "color": None if border is None or theme != RGB_THEME else "#" + colours[border],
     }
 
     rgb: dict[str, Any] = {
@@ -514,10 +560,131 @@ def nitro(argv: list[str]) -> dict[str, Any] | None:
 
 
 def emit(event: str, payload: dict[str, Any]) -> None:
-    print(
-        json.dumps({"event": event, **payload}, separators=(",", ":"), sort_keys=True),
-        flush=True,
-    )
+    # One write: the painter's thread reports here too.
+    sys.stdout.write(
+        json.dumps({"event": event, **payload}, separators=(",", ":"), sort_keys=True) + "\n")
+    sys.stdout.flush()
+
+
+class ResolverSource:
+    """Follow the checkout: a pulled resolver is used from the next answer on.
+
+    The service runs for a whole session while the resolver lives in the
+    checkout, so without this a fix to provenance would wait for a new
+    login. A resolver that fails to load keeps the previous one.
+    """
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+        self.module = load_resolver(repo)
+        self.identity = self.file_identity()
+
+    def file_identity(self) -> tuple[int, int] | None:
+        try:
+            info = (self.repo / "tools/surface_provenance.py").stat()
+        except OSError:
+            return None
+        return (info.st_mtime_ns, info.st_size)
+
+    def follow(self) -> None:
+        identity = self.file_identity()
+        if identity is None or identity == self.identity:
+            return
+        try:
+            self.module = load_resolver(self.repo)
+        except Exception:  # noqa: BLE001 - keep the last good resolver
+            return
+        self.identity = identity
+
+
+def serve_answers(repo: Path, registry: Path) -> int:
+    """Answer the resolver's stream requests until standard input closes."""
+    source = ResolverSource(repo)
+    for line in sys.stdin:
+        source.follow()
+        answer = source.module.stream_answer(
+            repo=repo, raw=line.rstrip("\n"), registry_path=registry, proc_root=Path("/proc"))
+        sys.stdout.write(json.dumps(answer, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+class AnswerWorker:
+    """One resolver process for the windows the focus loop does not ask about.
+
+    A proof can take a third of a second of one core. In its own process it
+    delays neither the focused window's answer nor a border that must change.
+    """
+
+    def __init__(self, repo: Path, registry: Path) -> None:
+        self.argv = [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+                     "--repo", str(repo), "answers", "--registry", str(registry)]
+        self.process: subprocess.Popen[bytes] | None = None
+        self.buffer = b""
+        self.request = 0
+
+    def fileno(self) -> int | None:
+        if self.process is None or self.process.stdout is None:
+            return None
+        return self.process.stdout.fileno()
+
+    def ask(self, surface: dict[str, Any]) -> bool:
+        try:
+            if self.process is None:
+                self.process = subprocess.Popen(
+                    self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, bufsize=0)
+                assert self.process.stdout is not None
+                os.set_blocking(self.process.stdout.fileno(), False)
+                self.buffer = b""
+            self.request += 1
+            assert self.process.stdin is not None
+            self.process.stdin.write(json.dumps(
+                {"request": self.request, "surface": surface}).encode() + b"\n")
+        except OSError:
+            self.stop()
+            return False
+        return True
+
+    def take(self) -> tuple[bool, Any]:
+        """Whether the last question is settled, and its answer (None: failed)."""
+        fd = self.fileno()
+        if fd is None:
+            return True, None
+        while b"\n" not in self.buffer:
+            try:
+                chunk = os.read(fd, 65536)
+            except BlockingIOError:
+                return False, None
+            except OSError:
+                chunk = b""
+            self.buffer += chunk
+            if not chunk or len(self.buffer) > 1024 * 1024:
+                self.stop()
+                return True, None
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        try:
+            reply = json.loads(line)
+            require(isinstance(reply, dict) and reply.get("schema") == SCHEMA_VERSION
+                    and reply.get("request") == self.request, "answer out of step")
+        except (ValueError, UnicodeDecodeError):
+            # Whatever this process says next could be about another window.
+            self.stop()
+            return True, None
+        return True, reply.get("provenance") if reply.get("status") == "ok" else None
+
+    def stop(self) -> None:
+        process, self.process = self.process, None
+        if process is None:
+            return
+        for stream in (process.stdin, process.stdout):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        process.kill()
+        process.wait()
 
 
 def private_directory(directory: Path, *, runtime: bool = False) -> None:
@@ -675,8 +842,11 @@ class PresentationState:
         self.record = PrivateRecord(directory, "focus-accent-state.json", runtime=True)
         self.path = self.record.path
         self.backend, self.instance = session
-        self.window: str | None = None
-        self.neutralized: dict[str, str] = {}
+        # Windows wearing a trust colour or Unknown, and every window ever
+        # touched: the compositor has no way back to its own border, so a
+        # restored window must follow the theme from here on.
+        self.painted: set[str] = set()
+        self.receipts: dict[str, str] = {}
         self.lock: int | None = None
         self.rgb = RGBState(rgb_directory)
         self.enabled = self.record.usable and self.backend in ("hyprland", "sway") and bool(self.instance)
@@ -700,29 +870,40 @@ class PresentationState:
         try:
             data = self.record.read()
             if data is not None:
-                require(isinstance(data, dict) and set(data) ==
-                        {"schema", "backend", "instance", "window", "neutralized"}
-                        and type(data["schema"]) is int and data["schema"] == 3
-                        and data["backend"] in ("hyprland", "sway")
-                        and isinstance(data["instance"], str) and bool(data["instance"])
-                        and (data["window"] is None or (isinstance(data["window"], str)
-                             and WINDOW_ID.fullmatch(data["window"])))
-                        and isinstance(data["neutralized"], dict)
-                        and len(data["neutralized"]) <= MAX_REPAINT_RECEIPTS
-                        and all(isinstance(w, str) and WINDOW_ID.fullmatch(w)
-                                and isinstance(stable, str) and STABLE_ID.fullmatch(stable)
-                                for w, stable in data["neutralized"].items())
-                        and (data["window"] is None or data["window"] in data["neutralized"]),
-                        "invalid border state")
+                painted, receipts = self.parse(data)
                 if (data["backend"], data["instance"]) == session:
-                    self.window = data["window"]
-                    self.neutralized = dict(data["neutralized"])
+                    self.painted, self.receipts = painted, receipts
                 else:
                     self.record.save(None)  # No IPC against another compositor's addresses.
         except (OSError, ValueError):
             self.record.reject()
             self.enabled = self.record.usable
             emit("accent-state-dropped", {"reason": "unsafe-cleanup-record"})
+
+    @staticmethod
+    def parse(data: Any) -> tuple[set[str], dict[str, str]]:
+        require(isinstance(data, dict) and type(data.get("schema")) is int
+                and data["schema"] in (3, 4), "invalid border state")
+        if data["schema"] == 3:
+            # One painted window at most: what a service from before left.
+            require(set(data) == {"schema", "backend", "instance", "window", "neutralized"},
+                    "invalid border state")
+            painted = [] if data["window"] is None else [data["window"]]
+            receipts = data["neutralized"]
+        else:
+            require(set(data) == {"schema", "backend", "instance", "painted", "receipts"},
+                    "invalid border state")
+            painted, receipts = data["painted"], data["receipts"]
+        require(data["backend"] in ("hyprland", "sway")
+                and isinstance(data["instance"], str) and bool(data["instance"])
+                and isinstance(receipts, dict) and len(receipts) <= MAX_BORDER_RECEIPTS
+                and all(isinstance(w, str) and WINDOW_ID.fullmatch(w)
+                        and isinstance(stable, str) and STABLE_ID.fullmatch(stable)
+                        for w, stable in receipts.items())
+                and isinstance(painted, list)
+                and all(isinstance(w, str) and w in receipts for w in painted),
+                "invalid border state")
+        return set(painted), dict(receipts)
 
     @property
     def baseline(self) -> list[str] | None:
@@ -732,12 +913,11 @@ class PresentationState:
     def baseline(self, zones: list[str] | None) -> None:
         self.rgb.baseline = zones
 
-    def save(self) -> None:
+    def save_borders(self) -> None:
         if self.enabled:
-            self.record.save(None if self.window is None and not self.neutralized else {
-                "schema": 3, "backend": self.backend, "instance": self.instance,
-                "window": self.window, "neutralized": self.neutralized})
-        self.rgb.save()
+            self.record.save(None if not self.receipts else {
+                "schema": 4, "backend": self.backend, "instance": self.instance,
+                "painted": sorted(self.painted), "receipts": self.receipts})
 
     def close(self) -> None:
         if self.lock is not None:
@@ -745,12 +925,627 @@ class PresentationState:
             self.lock = None
 
 
+class BorderRow:
+    """One mapped window: what it is, what is known about it, what it wears."""
+
+    def __init__(self, stable: str, surface: dict[str, Any], visible: bool,
+                 shown: tuple[str, str] | None) -> None:
+        self.stable = stable
+        self.surface = surface
+        self.visible = visible
+        # False while only its border is known, from an earlier run's journal.
+        self.known = True
+        # Since when an answer is wanted as soon as possible: the window is
+        # new, changed, or just came on screen. None when the last one will do.
+        self.wanted_at: float | None = time.monotonic()
+        self.answered = False
+        self.answer: Any = None
+        self.asked_at = 0.0
+        self.answered_at = 0.0
+        self.host_at: float | None = None
+        self.spoiled_at: float | None = None
+        self.seconds = 0.0  # What its answers take, the slow ones for longer.
+        self.admitted = False
+        # Its Host proof ran out of time once: only a new one brings grey back.
+        self.spent = False
+        # Active and inactive colour last written; None while it never was.
+        self.shown = shown
+        self.retry_at = 0.0
+        self.retry_after = BORDER_RETRY_SECONDS
+
+
+# The border of a window an earlier run touched, or of a write that failed:
+# whatever it is, it has to be written again.
+UNKNOWN_BORDER = ("", "")
+
+
+class Borders:
+    """Every window in its own colour, and back to the theme's afterwards.
+
+    All methods but focus(), report() and wake() belong to one thread: the
+    painter's while the service runs, the caller's otherwise.
+    """
+
+    def __init__(self, state: PresentationState, colours: dict[str, str],
+                 theme_path: Path, worker: Any = None) -> None:
+        self.state = state
+        self.colours = colours
+        self.theme_path = theme_path
+        self.worker = worker
+        self.palette_root = Path(os.environ.get("HYPERLAB_PALETTE_ROOT",
+                                                "/usr/share/hyperlab/palettes"))
+        self.palette_stamp: Any = ()
+        # Active border, inactive border and the text tone Unknown wears.
+        self.palette: tuple[str, str, str] | None = None
+        self.supported = state.enabled and state.backend == "hyprland"
+        self.theme = ""
+        self.rows: dict[str, BorderRow] = {}
+        self.focused = ""
+        self.inbox: queue.SimpleQueue[tuple[Any, ...]] = queue.SimpleQueue()
+        self.asking: tuple[str, BorderRow, dict[str, Any], float] | None = None
+        self.write_seconds = BORDER_WRITE_SECONDS
+        self.capacity_told = False
+        self.share_told = False
+        self.thread: threading.Thread | None = None
+        self.failed = False
+        self.stopping = False
+        self.wake_read, self.wake_write = os.pipe()
+        for fd in (self.wake_read, self.wake_write):
+            os.set_blocking(fd, False)
+        # Recover a crashed writer before any fresh presentation.
+        self.restore()
+
+    # ------------------------------------------------------------ messages
+
+    def wake(self) -> None:
+        try:
+            os.write(self.wake_write, b"x")
+        except BlockingIOError:
+            pass  # Already woken.
+
+    def focus(self, window_id: str) -> None:
+        """The focus loop asks about this window from now on."""
+        self.inbox.put(("focus", window_id))
+        self.wake()
+
+    def report(self, surface: dict[str, Any], answer: Any, asked_at: float,
+               seconds: float) -> None:
+        """An answer of the focus loop; it speaks for this surface only."""
+        self.inbox.put(("answer", dict(surface), answer, asked_at, seconds))
+        self.wake()
+
+    def drain(self) -> None:
+        try:
+            while os.read(self.wake_read, 4096):
+                pass
+        except BlockingIOError:
+            pass
+        while True:
+            try:
+                message = self.inbox.get_nowait()
+            except queue.Empty:
+                return
+            if message[0] == "focus":
+                self.focused = message[1]
+                continue
+            _, surface, answer, asked_at, seconds = message
+            row = self.row_for(surface)
+            if row is not None and asked_at >= row.asked_at:
+                row.surface, row.known = self.question(surface), True
+                self.settle(row, answer, asked_at, seconds)
+
+    @staticmethod
+    def question(surface: dict[str, Any]) -> dict[str, Any]:
+        # No title: it decides nothing. X11 unless the compositor said not.
+        return {"pid": surface.get("pid"), "app_id": surface.get("app_id"),
+                "window_id": surface.get("window_id"),
+                "xwayland": surface.get("xwayland") is not False}
+
+    def row_for(self, surface: dict[str, Any]) -> BorderRow | None:
+        window = surface.get("window_id")
+        if not self.supported or not isinstance(window, str) or not WINDOW_ID.fullmatch(window):
+            return None
+        if window not in self.rows:
+            # Focus can be reported before the list of windows: ask for it.
+            live = self.live_windows()
+            if live is None:
+                return None
+            self.forget_closed(live)
+            if window not in live:
+                return None
+            self.add(window, live[window], self.question(surface), True)
+        return self.rows[window]
+
+    # ------------------------------------------------------------- windows
+
+    def add(self, window: str, stable: str, surface: dict[str, Any], visible: bool) -> None:
+        touched = self.state.receipts.get(window) == stable
+        self.rows[window] = BorderRow(stable, surface, visible,
+                                      UNKNOWN_BORDER if touched else None)
+
+    def on_windows(self, raw: str) -> None:
+        """The compositor's list of mapped windows, whole each time."""
+        try:
+            document = json.loads(raw)
+            require(isinstance(document, dict) and isinstance(document.get("windows"), list),
+                    "invalid windows")
+            seen: dict[str, tuple[str, dict[str, Any], bool]] = {}
+            for item in document["windows"]:
+                require(isinstance(item, dict) and isinstance(item.get("window_id"), str)
+                        and WINDOW_ID.fullmatch(item["window_id"])
+                        and isinstance(item.get("stable_id"), str)
+                        and STABLE_ID.fullmatch(item["stable_id"])
+                        and item["window_id"] not in seen
+                        and (item.get("pid") is None or type(item["pid"]) is int)
+                        and isinstance(item.get("app_id"), str)
+                        and isinstance(item.get("visible"), bool), "invalid window")
+                seen[item["window_id"]] = (item["stable_id"], self.question(item), item["visible"])
+        except (ValueError, TypeError):
+            emit("windows-ignored", {"reason": "invalid-window-list"})
+            return
+        if any(window not in seen or seen[window][0] != row.stable
+               for window, row in self.rows.items()) or any(
+                window not in seen for window in self.state.receipts):
+            # This list may be older than a window the focus loop named since.
+            # A receipt goes only when the compositor says so now.
+            live = self.live_windows()
+            if live is None:
+                return  # The next list, or the heartbeat, asks again.
+            self.forget_closed(live)
+        for window, (stable, surface, visible) in seen.items():
+            row = self.rows.get(window)
+            if row is None or row.stable != stable:
+                self.add(window, stable, surface, visible)
+                continue
+            if not row.known or surface != row.surface or (visible and not row.visible):
+                row.wanted_at = time.monotonic()
+            row.surface, row.visible, row.known = surface, visible, True
+
+    def live_windows(self) -> dict[str, str] | None:
+        result = run_command([ADAPTER, "window-identities-json"])
+        if result is not None and result.returncode == ACCENT_UNSUPPORTED_EXIT:
+            self.unsupported()
+            return {}
+        try:
+            require(result is not None and result.returncode == 0, "live windows unavailable")
+            data = json.loads(result.stdout)
+            require(isinstance(data, dict) and isinstance(data.get("windows"), list),
+                    "invalid live windows")
+            live: dict[str, str] = {}
+            for row in data["windows"]:
+                require(isinstance(row, dict) and isinstance(row.get("window_id"), str)
+                        and WINDOW_ID.fullmatch(row["window_id"])
+                        and isinstance(row.get("stable_id"), str)
+                        and STABLE_ID.fullmatch(row["stable_id"])
+                        and row["window_id"] not in live, "invalid window identity")
+                live[row["window_id"]] = row["stable_id"]
+            return live
+        except (ValueError, TypeError):
+            return None
+
+    def forget_closed(self, live: dict[str, str]) -> None:
+        """Drop the windows that are gone, and the receipts of reused addresses."""
+        self.rows = {window: row for window, row in self.rows.items()
+                     if live.get(window) == row.stable}
+        retained = {window: stable for window, stable in self.state.receipts.items()
+                    if live.get(window) == stable}
+        if retained != self.state.receipts:
+            self.state.receipts = retained
+            self.state.painted &= set(retained)
+            self.state.save_borders()
+            for window, row in self.rows.items():
+                if window not in retained:
+                    row.retry_at = 0.0  # A receipt is free for it now.
+
+    def unsupported(self) -> None:
+        """This compositor cannot colour one window: terminal, never retried."""
+        if self.supported:
+            emit("accent-unsupported", {})
+        self.supported = False
+        self.rows = {}
+        self.state.painted, self.state.receipts = set(), {}
+        self.state.save_borders()
+
+    # ------------------------------------------------------------- answers
+
+    def settle(self, row: BorderRow, answer: Any, asked_at: float, seconds: float) -> None:
+        now = time.monotonic()
+        if (row.answered and isinstance(answer, dict)
+                and answer.get("transport_refusal") in SPOILED_SCANS
+                and proven_host_window(row.surface, row.answer, now - row.asked_at)):
+            # Nothing was learnt about the window: the proof it has still
+            # stands for what is left of its second.
+            row.wanted_at, row.spoiled_at = None, now
+            return
+        row.wanted_at, row.spoiled_at = None, None
+        row.answered, row.answer, row.spent = True, answer, False
+        row.asked_at, row.answered_at = asked_at, now
+        if host_window_answer(answer):
+            row.host_at = asked_at
+        if isinstance(answer, dict):  # A failure says nothing about the cost.
+            row.seconds = max(seconds, (3 * row.seconds + seconds) / 4)
+
+    def due(self, window: str, row: BorderRow, now: float) -> float:
+        """When the resolver process is to be asked about this window."""
+        grace = BORDER_FOCUS_GRACE_SECONDS if window == self.focused else 0.0
+        if row.wanted_at is not None and row.known:
+            return row.wanted_at + grace
+        if not row.visible or not row.known or not row.answered:
+            return float("inf")
+        if row.spoiled_at is not None:
+            return row.spoiled_at + BORDER_SPOILED_SECONDS + grace
+        if host_window_answer(row.answer):
+            if not row.admitted:
+                return row.asked_at + grace + REFRESH_UNVERIFIED_SECONDS
+            # A proof ages from its request, so its refresh is due from there:
+            # sooner when the next one takes long to come.
+            greys = sum(other.admitted for other in self.rows.values())
+            latest = self.proof_seconds(greys) - self.cost(row) - BORDER_HOST_SPARE_SECONDS
+            return row.asked_at + grace + min(REFRESH_HOST_SECONDS, latest)
+        if row.answer is None:
+            period: float | None = REFRESH_UNVERIFIED_SECONDS
+        else:
+            period = refresh_period(row.surface, row.answer,
+                                    None if row.host_at is None else now - row.host_at)
+        return row.answered_at + grace + (BORDER_RECHECK_SECONDS if period is None else period)
+
+    def cost(self, row: BorderRow) -> float:
+        """What one more answer about this window is expected to take."""
+        return row.seconds or max((other.seconds for other in self.rows.values()),
+                                  default=0.0) or BORDER_ANSWER_SECONDS
+
+    def proof_seconds(self, greys: int) -> float:
+        """The age at which a proof is spent, with this many greys to take away.
+
+        Every grey may have to go at once, one write after the other, and one
+        more write may be under way.
+        """
+        writes = (greys + 1) * min(self.write_seconds, BORDER_WRITE_LIMIT_SECONDS)
+        return HOST_EVIDENCE_MAX_AGE - HOST_GREY_MARGIN_SECONDS - writes
+
+    def admit_hosts(self) -> None:
+        """Choose the Host windows whose proof can be renewed within its second."""
+        hosts, others = [], []
+        for window, row in self.rows.items():
+            host = row.visible and row.answered and host_window_answer(row.answer)
+            if window == self.focused:
+                row.admitted = host  # The focus loop proves this one.
+            elif host:
+                hosts.append(row)
+            else:
+                row.admitted = False
+                if row.visible or row.wanted_at is not None:
+                    others.append(self.cost(row))
+        hosts.sort(key=lambda row: (not row.admitted, self.cost(row)))
+        count = len(hosts)
+        while count:
+            chosen = [self.cost(row) for row in hosts[:count]]
+            turn = sum(chosen) + max(chosen) + max(
+                others + [self.cost(row) for row in hosts[count:]], default=0.0)
+            spare = 0.0 if hosts[count - 1].admitted else BORDER_HOST_SPARE_SECONDS
+            if turn + spare <= self.proof_seconds(count + 1):
+                break
+            count -= 1
+        for index, row in enumerate(hosts):
+            row.admitted = index < count
+        if count < len(hosts) and not self.share_told:
+            emit("host-border-capacity", {"reason": "proofs-take-longer-than-a-second"})
+        self.share_told = count < len(hosts)
+
+    def next_question(self, now: float) -> str | None:
+        """The window to ask about now, if any.
+
+        Proofs shown are renewed in turn. Anything else is asked as soon as
+        none of them would run out meanwhile, which a full turn makes sure of.
+        """
+        proven = sorted((row.asked_at, window) for window, row in self.rows.items()
+                        if row.admitted and window != self.focused)
+        waiting = sorted((due, window) for window, row in self.rows.items()
+                         if (due := self.due(window, row, now)) <= now)
+        others = [item for item in waiting if item[1] not in {window for _, window in proven}]
+        if others:
+            since, window = others[0]
+            end = now + self.cost(self.rows[window])
+            fits = True
+            for asked_at, shown in proven:
+                end += self.cost(self.rows[shown])
+                fits = fits and end <= asked_at + self.proof_seconds(len(proven) + 1)
+            # Never later than this, whatever the proofs take.
+            if fits or now - since >= ANSWER_TIMEOUT_SECONDS:
+                return window
+            return proven[0][1]
+        return waiting[0][1] if waiting else None
+
+    def ask(self) -> None:
+        if self.worker is None or not self.supported or self.theme != RGB_THEME:
+            return
+        now = time.monotonic()
+        if self.asking is not None:
+            window, row, surface, asked_at = self.asking
+            settled, answer = self.worker.take()
+            if not settled:
+                if now - asked_at < ANSWER_TIMEOUT_SECONDS:
+                    return
+                self.worker.stop()
+            self.asking = None
+            # The window may be gone, or be another surface by now.
+            if (self.rows.get(window) is row and row.surface == surface
+                    and asked_at >= row.asked_at):
+                self.settle(row, answer, asked_at, now - asked_at)
+                self.admit_hosts()
+        window = self.next_question(now)
+        if window is None:
+            return
+        row = self.rows[window]
+        surface = dict(row.surface)
+        if self.worker.ask(surface):
+            self.asking = (window, row, surface, now)
+        else:
+            self.settle(row, None, now, 0.0)
+
+    # -------------------------------------------------------------- colours
+
+    def read_palette(self) -> None:
+        # Presentation policy belongs here, never in the compositor translator.
+        # One theme is installed: a removed theme's name reads as it.
+        path = self.palette_root / RGB_THEME / "hyperlab-palette-hyprland.lua"
+        try:
+            info = path.stat()
+            stamp = (str(path), info.st_ino, info.st_mtime_ns, info.st_size)
+        except OSError:
+            stamp = (str(path),)
+        if stamp == self.palette_stamp:
+            return
+        self.palette_stamp = stamp
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            text = ""
+        found = [re.search(pattern, text) for pattern in (
+            r"\bactive_border " + RGBA_TOKEN, r"\binactive_border " + RGBA_TOKEN,
+            r'\btext = "#([0-9a-f]{6})"')]
+        if None in found:
+            # Without a palette nothing new is written; what is on screen can
+            # still be taken back with the last one read.
+            emit("accent-palette-unavailable", {"reason": "no-reviewed-neutral-border"})
+            return
+        active, inactive, unknown = ("#" + match.group(1) for match in found if match)
+        self.palette = (active, inactive, unknown)
+
+    def grey(self, row: BorderRow) -> bool:
+        """Whether this border may show Host now; a failed write may have landed."""
+        host = "#" + self.colours["host"]
+        return row.shown == (host, host) or (row.shown == UNKNOWN_BORDER
+                                             and row.host_at is not None)
+
+    def grey_until(self, row: BorderRow) -> float:
+        """When the write that takes this window's grey away has to begin."""
+        return row.asked_at + self.proof_seconds(sum(
+            self.grey(other) for other in self.rows.values()))
+
+    def wanted_border(self, row: BorderRow) -> tuple[str, str] | None:
+        """What this window is to wear now; None to leave it alone."""
+        if self.palette is None:
+            return row.shown
+        active, inactive, unknown = self.palette
+        if self.theme != RGB_THEME:
+            return None if row.shown is None else (active, inactive)
+        if not row.answered:
+            return (active, inactive) if row.shown == UNKNOWN_BORDER else row.shown
+        identity, _ = window_identity(row.surface, row.answer, time.monotonic() - row.asked_at)
+        if host_window_answer(row.answer) and (row.spent or not row.admitted):
+            identity = None
+        colour = unknown if identity is None else "#" + self.colours[identity]
+        return (colour, colour)
+
+    def next_border(self) -> tuple[str, BorderRow, tuple[str, str]] | None:
+        now = time.monotonic()
+        for row in self.rows.values():
+            # Final for this proof: each grey that goes gives the others more
+            # time, and would otherwise come back for it.
+            row.spent = row.spent or (host_window_answer(row.answer)
+                                      and now >= self.grey_until(row))
+        changes = []
+        for window, row in self.rows.items():
+            wanted = self.wanted_border(row)
+            if wanted is None or wanted == row.shown or now < row.retry_at:
+                continue
+            # A grey nothing proves goes first, then the window in use.
+            changes.append((not self.grey(row), window != self.focused, window, row, wanted))
+        if not changes:
+            return None
+        _, _, window, row, wanted = min(changes, key=lambda change: change[:3])
+        return window, row, wanted
+
+    def paint(self) -> None:
+        while self.supported:
+            self.drain()  # What came in during a write counts before the next.
+            change = self.next_border()
+            if change is None:
+                return
+            window, row, wanted = change
+            trusted = self.theme == RGB_THEME and row.answered
+            if self.state.receipts.get(window) != row.stable or (
+                    trusted and window not in self.state.painted):
+                if (window not in self.state.receipts
+                        and len(self.state.receipts) >= MAX_BORDER_RECEIPTS):
+                    # Never evict live ownership or leave an untracked colour.
+                    if not self.capacity_told:
+                        emit("accent-capacity", {"reason": "live-cleanup-receipts-full"})
+                    self.capacity_told = True
+                    row.retry_at = time.monotonic() + BORDER_RETRY_LIMIT_SECONDS
+                    continue
+                self.capacity_told = False
+                # Written before the colour: it also covers a crash in between.
+                self.state.receipts[window] = row.stable
+                if trusted:
+                    self.state.painted.add(window)
+                self.state.save_borders()
+                continue  # Saving takes time a proof may not have.
+            if self.write(window, row, wanted, trusted) and not trusted:
+                self.state.painted.discard(window)
+                self.state.save_borders()
+
+    def write(self, window: str, row: BorderRow, wanted: tuple[str, str], trusted: bool) -> bool:
+        argv = [ADAPTER, "focus-accent-set", window, wanted[0], row.stable] if trusted else [
+            ADAPTER, "focus-accent-clear", window, wanted[0], row.stable, wanted[1]]
+        before = time.monotonic()
+        result = run_command(argv)
+        now = time.monotonic()
+        self.write_seconds = max(now - before, BORDER_WRITE_SECONDS)
+        if result is not None and result.returncode == 0:
+            row.shown, row.retry_at, row.retry_after = wanted, 0.0, BORDER_RETRY_SECONDS
+            if trusted:
+                identity, state = window_identity(row.surface, row.answer, now - row.asked_at)
+                emit("accent", {"identity": identity, "state": state})
+            return True
+        if result is not None and result.returncode == ACCENT_UNSUPPORTED_EXIT:
+            self.unsupported()
+            return False
+        emit("accent-failed" if trusted else "accent-cleanup-pending", {})
+        row.shown = UNKNOWN_BORDER
+        row.retry_at = now + row.retry_after
+        row.retry_after = min(2 * row.retry_after, BORDER_RETRY_LIMIT_SECONDS)
+        live = self.live_windows()
+        if live is not None:
+            self.forget_closed(live)  # Perhaps it just closed.
+        return False
+
+    def restore(self) -> bool:
+        """Give every painted window the theme's border back."""
+        self.read_palette()
+        if not self.state.painted or self.palette is None or not self.supported:
+            return not self.state.painted
+        live = self.live_windows()
+        if live is None:
+            return False
+        self.forget_closed(live)
+        active, inactive, _ = self.palette
+        for window in sorted(self.state.painted):
+            if window not in self.state.receipts:
+                continue  # Found closed while an earlier one was written.
+            row = self.rows.get(window)
+            if row is None:
+                self.add(window, self.state.receipts[window],
+                         self.question({"window_id": window}), False)
+                row = self.rows[window]
+                row.known = False  # The next list of windows says what it is.
+            row.answered = False
+            if not self.write(window, row, (active, inactive), False):
+                if not self.supported:
+                    return True
+                if window in self.state.painted:
+                    return False  # One that hangs must not hold up the rest for long.
+                continue
+            self.state.painted.discard(window)
+        self.state.save_borders()
+        return not self.state.painted
+
+    # ---------------------------------------------------------------- loop
+
+    def step(self) -> None:
+        """One pass: what came in, what has to go, what to ask next."""
+        theme = read_theme(self.theme_path)
+        if theme != self.theme:
+            # Nobody was asked under the other theme: its answers are old.
+            self.theme = theme
+            for row in self.rows.values():
+                row.answered, row.wanted_at = False, time.monotonic()
+        self.drain()
+        self.read_palette()
+        self.admit_hosts()
+        self.paint()
+        self.ask()
+        self.paint()
+
+    def wait_seconds(self) -> float:
+        """How long the painter may sleep when nothing comes in."""
+        now = time.monotonic()
+        timeout = TICK_SECONDS
+        for window, row in self.rows.items():
+            if self.asking is None and self.worker is not None and self.theme == RGB_THEME:
+                timeout = min(timeout, self.due(window, row, now) - now)
+            if self.grey(row):
+                timeout = min(timeout, self.grey_until(row) - now)
+            if row.retry_at > now:
+                timeout = min(timeout, row.retry_at - now)
+        # A grey that cannot be written away yet must not make the loop spin.
+        return max(timeout, 0.01)
+
+    def run(self) -> None:
+        """The painter's thread: the window list, answers and expiries."""
+        source: subprocess.Popen[bytes] | None = None
+        retry_at = 0.0
+        buffer = b""
+        try:
+            while not self.stopping:
+                now = time.monotonic()
+                if source is None and self.supported and now >= retry_at:
+                    source, buffer = spawn([ADAPTER, "windows-watch"]), b""
+                    assert source.stdout is not None
+                    os.set_blocking(source.stdout.fileno(), False)
+                self.step()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(self.wake_read, selectors.EVENT_READ)
+                    if source is not None and source.stdout is not None:
+                        selector.register(source.stdout, selectors.EVENT_READ)
+                    answers = self.worker.fileno() if self.worker is not None else None
+                    if self.asking is not None and answers is not None:
+                        selector.register(answers, selectors.EVENT_READ)
+                    selector.select(self.wait_seconds())
+                if source is None or source.stdout is None:
+                    continue
+                try:
+                    chunk = os.read(source.stdout.fileno(), 65536)
+                except BlockingIOError:
+                    continue
+                if not chunk or len(buffer) > 1024 * 1024:
+                    # The keyboard does not depend on this source; borders of
+                    # the focused window go on without it.
+                    emit("windows-source-ended", {})
+                    source.terminate()
+                    source, retry_at = None, time.monotonic() + SOURCE_RETRY_SECONDS
+                    continue
+                buffer += chunk
+                if b"\n" in buffer:
+                    # Each line is the whole list: only the newest counts.
+                    lines, buffer = buffer.rsplit(b"\n", 1)
+                    self.on_windows(lines.rsplit(b"\n", 1)[-1].decode("utf-8", errors="replace"))
+        except Exception:  # noqa: BLE001 - a dead painter must not leave borders behind
+            emit("border-painter-failed", {})
+            self.failed = True
+            if not self.stopping:
+                os.kill(os.getpid(), signal.SIGTERM)  # Ends the service, which restarts.
+        finally:
+            if source is not None and source.poll() is None:
+                source.terminate()
+            if self.worker is not None:
+                self.worker.stop()
+
+    def start(self) -> None:
+        self.thread = threading.Thread(target=self.run, name="borders", daemon=True)
+        self.thread.start()
+
+    def shutdown(self) -> None:
+        self.stopping = True
+        self.wake()
+        if self.thread is not None:
+            self.thread.join()
+            self.thread = None
+        if self.worker is not None:
+            self.worker.stop()
+        try:
+            self.restore()
+        finally:
+            for fd in (self.wake_read, self.wake_write):
+                os.close(fd)
+
+
 class Actuator:
     def __init__(self, repo: Path, config_dir: Path, registry: Path,
                  state_dir: Path | None = None) -> None:
         self.repo = repo
-        self.resolver = load_resolver(repo)
-        self.resolver_identity = self.resolver_file_identity()
+        self.source = ResolverSource(repo)
         self.colours = load_trust_map(
             repo / "themes/trust-model/rendered/hyperlab-rgb-map.json"
         )
@@ -775,22 +1570,11 @@ class Actuator:
         self.rgb_mode = DEFAULT_RGB_MODE
         self.theme = ""
 
-        self.accent_supported = True
         rgb_directory = state_dir or Path(os.environ.get("XDG_STATE_HOME") or
                                           Path.home() / ".local/state") / "hyperlab"
         self.state = PresentationState(registry.parent, rgb_directory, compositor_session())
-        self.accent_supported = self.state.enabled and self.state.backend == "hyprland"
-        self.palette_root = Path(os.environ.get("HYPERLAB_PALETTE_ROOT", "/usr/share/hyperlab/palettes"))
-        self.palette_key: Any = None
-        self.palette_colour: str | None = None
-        self.repaint_key: Any = None
-        self.repaint_pending: list[str] = []
-        self.repaint_retry_at = 0.0
-        self.cleanup_theme: str | None = None
-        self.accent_colour: str | None = None
-        self.checked_focus_generation = -1
-        # Recover a crashed writer before any fresh presentation.
-        self.clear_accent()
+        self.borders = Borders(self.state, self.colours, self.theme_path)
+        self.reported: tuple[Any, ...] | None = None
 
         self.rgb_applied: list[str] | None = None
         self.rgb_retry_at = 0.0
@@ -815,6 +1599,7 @@ class Actuator:
             # A new mode or theme is a new decision, not a repeat.
             self.rgb_applied = None
             self.grey_covered = None
+            self.reported = None
             self.invalidate_intent()
 
         return changed
@@ -833,28 +1618,16 @@ class Actuator:
         # None: a decision that holds whatever has focus (expire_host_grey()).
         return token is None or token == self.correlation()
 
-    def resolver_file_identity(self) -> tuple[int, int] | None:
-        try:
-            info = (self.repo / "tools/surface_provenance.py").stat()
-        except OSError:
-            return None
-        return (info.st_mtime_ns, info.st_size)
+    @property
+    def resolver(self) -> Any:
+        return self.source.module
+
+    @resolver.setter
+    def resolver(self, module: Any) -> None:
+        self.source.module = module
 
     def ensure_current_resolver(self) -> None:
-        """Follow the checkout: a pulled resolver is used from the next focus on.
-
-        The service runs for a whole session while the resolver lives in the
-        checkout, so without this a fix to provenance would wait for a new
-        login. A resolver that fails to load keeps the previous one.
-        """
-        identity = self.resolver_file_identity()
-        if identity is None or identity == self.resolver_identity:
-            return
-        try:
-            self.resolver = load_resolver(self.repo)
-        except Exception:  # noqa: BLE001 - keep the last good resolver
-            return
-        self.resolver_identity = identity
+        self.source.follow()
 
     def on_focus(self, raw: str) -> None:
         self.focus_generation += 1
@@ -881,8 +1654,7 @@ class Actuator:
                 and (surface.get("pid") is not None or surface.get("window_id"))):
             self.grey_covered = time.monotonic()
         window = self.surface.get("window_id") if self.surface else None
-        if window != self.state.window:
-            self.clear_accent()
+        self.borders.focus(window if isinstance(window, str) else "")
         # Resolution is deferred until every queued focus line has been drained.
 
     def on_trust(self, raw: str) -> None:
@@ -976,197 +1748,22 @@ class Actuator:
         )
         if not self.current(token):
             return
-        self.apply_accent(decided["accent"], token)
-        self.sync_neutralized(token)
+        # The border is the painter's: it gets the answer, not the colour, and
+        # ages it on its own clock. One answer is handed over once.
+        answer = (self.surface, self.provenance, self.asked_at)
+        if self.surface is not None and answer != self.reported:
+            self.reported = answer
+            self.borders.report(*answer, self.resolve_seconds)
+        if self.borders.thread is None:
+            self.borders.step()
         self.apply_rgb(decided["rgb"], token)
-
-    def neutral_colour(self) -> str | None:
-        # Presentation policy belongs here, never in the compositor translator.
-        theme = read_theme(self.theme_path)
-        if theme != "trust-model":
-            theme = "trust-model"
-        path = self.palette_root / theme / "hyperlab-palette-hyprland.lua"
-        try:
-            info = path.stat()
-            stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
-        except OSError:
-            stamp = None
-        key = (theme, stamp)
-        if key != self.palette_key:
-            self.palette_key, self.palette_colour = key, None
-            try:
-                match = re.search(r'active_border = "rgba\(([0-9a-f]{8})\)"',
-                                  path.read_text(encoding="utf-8"))
-                if match:
-                    self.palette_colour = "#" + match.group(1)
-            except (OSError, UnicodeError):
-                pass
-            if self.palette_colour is None:
-                emit("accent-palette-unavailable", {"reason": "no-reviewed-neutral-border"})
-        return self.palette_colour
-
-    def live_windows(self) -> dict[str, str] | None:
-        result = run_command([ADAPTER, "window-identities-json"])
-        if result is not None and result.returncode == ACCENT_UNSUPPORTED_EXIT:
-            self.accent_supported = False
-            self.state.window, self.state.neutralized = None, {}
-            self.state.save()
-            return {}
-        try:
-            require(result is not None and result.returncode == 0, "live windows unavailable")
-            data = json.loads(result.stdout)
-            require(isinstance(data, dict) and isinstance(data.get("windows"), list),
-                    "invalid live windows")
-            live = {}
-            for row in data["windows"]:
-                require(isinstance(row, dict) and isinstance(row.get("window_id"), str)
-                        and WINDOW_ID.fullmatch(row["window_id"])
-                        and isinstance(row.get("stable_id"), str)
-                        and STABLE_ID.fullmatch(row["stable_id"])
-                        and row["window_id"] not in live, "invalid window identity")
-                live[row["window_id"]] = row["stable_id"]
-            return live
-        except (ValueError, TypeError):
-            return None
-
-    def prune_receipts(self, live: dict[str, str]) -> None:
-        retained = {window: stable for window, stable in self.state.neutralized.items()
-                    if live.get(window) == stable}
-        if retained != self.state.neutralized:
-            self.state.neutralized = retained
-            if self.state.window not in retained:
-                self.state.window = None
-                self.accent_colour = None
-            self.state.save()
-
-    def clear_accent(self) -> bool:
-        if self.state.window is None:
-            return True
-        colour = self.neutral_colour()
-        if colour is None:
-            return False  # No IPC retries until palette data/selection actually changes.
-        live = self.live_windows()
-        if live is None:
-            return False
-        self.prune_receipts(live)
-        window = self.state.window
-        if window is None:
-            return True
-        result = run_command([ADAPTER, "focus-accent-clear", window, colour,
-                              self.state.neutralized[window]])
-        if result is not None and result.returncode == ACCENT_UNSUPPORTED_EXIT:
-            self.accent_supported = False
-            self.state.neutralized = {}
-        elif result is None or result.returncode != 0:
-            emit("accent-cleanup-pending", {})
-            return False
-        self.state.window = None
-        self.accent_colour = None
-        self.state.save()
-        return True
-
-    def sync_neutralized(self, token: tuple[int, str, int]) -> None:
-        if not self.state.enabled or not self.state.neutralized:
-            return
-        colour = self.neutral_colour()
-        if colour is None:
-            return
-        if self.repaint_key != self.palette_key:
-            self.repaint_key = self.palette_key
-            self.repaint_pending = list(self.state.neutralized)
-            self.repaint_retry_at = 0.0
-        if not self.repaint_pending or time.monotonic() < self.repaint_retry_at:
-            return
-        if not self.current(token):
-            return
-        live = self.live_windows()
-        if live is None:
-            self.repaint_retry_at = time.monotonic() + REPAINT_RETRY_SECONDS
-            return
-        self.prune_receipts(live)
-        if not self.current(token):
-            return
-        for _ in range(REPAINT_BATCH):
-            if not self.repaint_pending or not self.current(token):
-                return
-            window = self.repaint_pending.pop(0)
-            if window == self.state.window or window not in self.state.neutralized:
-                continue
-            result = run_command([ADAPTER, "focus-accent-clear", window, colour,
-                                  self.state.neutralized[window]])
-            if not self.current(token):
-                self.repaint_pending.insert(0, window)
-                return
-            if result is not None and result.returncode == ACCENT_UNSUPPORTED_EXIT:
-                self.accent_supported = False
-                self.state.window, self.state.neutralized = None, {}
-                self.repaint_pending = []
-                self.state.save()
-                return
-            if result is None or result.returncode != 0:
-                self.repaint_pending.insert(0, window)
-                self.repaint_retry_at = time.monotonic() + REPAINT_RETRY_SECONDS
-                return
-        if not self.repaint_pending:
-            self.cleanup_theme = self.theme
 
     def shutdown(self) -> None:
         try:
-            self.clear_accent()
+            self.borders.shutdown()
         finally:
             # RGB ownership survives service restarts; only off/theme exit restores it.
             self.state.close()
-
-    def apply_accent(self, accent: dict[str, Any], token: tuple[int, str, int]) -> None:
-        if not self.current(token) or accent["window_id"] != token[1]:
-            return
-        window_id, colour = accent["window_id"], accent["color"]
-        valid = (self.theme == RGB_THEME and isinstance(window_id, str) and WINDOW_ID.fullmatch(window_id)
-                 and accent["state"] == "resolved" and accent["identity"] in IDENTITIES
-                 and colour == "#" + self.colours[accent["identity"]])
-        if not valid:
-            self.clear_accent()
-            return
-        if self.state.window != window_id and not self.clear_accent():
-            return  # Never own a second window while cleanup is outstanding.
-        if not self.accent_supported or self.neutral_colour() is None:
-            return
-        if (self.state.window == window_id and self.accent_colour == colour
-                and self.checked_focus_generation == self.focus_generation):
-            return
-        live = self.live_windows()
-        if live is None:
-            return
-        self.prune_receipts(live)
-        stable = live.get(window_id)
-        if stable is None or not self.current(token):
-            return
-        self.checked_focus_generation = self.focus_generation
-        if self.state.window == window_id and self.accent_colour == colour:
-            return
-        if window_id not in self.state.neutralized and len(self.state.neutralized) >= MAX_REPAINT_RECEIPTS:
-            emit("accent-capacity", {"reason": "live-cleanup-receipts-full"})
-            return  # Do not evict live ownership or create an untracked override.
-        self.state.neutralized[window_id] = stable
-        # Write-ahead cleanup intent also covers a crash between IPC and save.
-        self.state.window = window_id
-        self.state.save()
-        if not self.current(token):
-            return
-        result = run_command([ADAPTER, "focus-accent-set", window_id, colour, stable])
-        if result is not None and result.returncode == ACCENT_UNSUPPORTED_EXIT:
-            self.accent_supported = False
-            self.state.window = None
-            self.state.neutralized.pop(window_id, None)
-            self.state.save()
-            emit("accent-unsupported", {})
-        elif result is None or result.returncode != 0:
-            self.accent_colour = None
-            emit("accent-failed", {"window_id": window_id})
-        else:
-            self.accent_colour = colour
-            self.state.save()
-            emit("accent", {k: accent[k] for k in ("identity", "state")})
 
     def apply_rgb(self, rgb: dict[str, Any], token: tuple[int, str, int] | None) -> None:
         if not self.current(token):
@@ -1238,7 +1835,7 @@ class Actuator:
         if not restoring and self.state.baseline is None:
             # Save before the first write so a crash cannot recapture trust colours.
             self.state.baseline = parts[:4]
-            self.state.save()
+            self.state.rgb.save()
         if not self.current(token):
             return
         if (rgb["reason"] == "focus-host-window"
@@ -1263,7 +1860,7 @@ class Actuator:
                 self.host_grey = None
             if restoring:
                 self.state.baseline = None
-                self.state.save()
+                self.state.rgb.save()
             emit("rgb", {"identity": rgb["identity"], "mode": rgb["mode"]})
             return
 
@@ -1293,9 +1890,7 @@ class Actuator:
         return max(0.0, since + period - now)
 
     def pending(self) -> bool:
-        return (self.focus_pending or self.rgb_retry_at > 0.0
-                or bool(self.repaint_pending and self.palette_colour is not None
-                        and time.monotonic() >= self.repaint_retry_at))
+        return self.focus_pending or self.rgb_retry_at > 0.0
 
     def wait_seconds(self) -> float:
         """How long the loop may sleep when nothing is reported."""
@@ -1379,6 +1974,9 @@ def run(repo: Path) -> int:
             selector.register(process.stdout, selectors.EVENT_READ)
             streams.append((process.stdout, callback))
         actuator.refresh_inputs = InputPump(streams, actuator).drain
+        if actuator.borders.supported:
+            actuator.borders.worker = AnswerWorker(repo, actuator.registry)
+            actuator.borders.start()
         while True:
             selector.select(actuator.wait_seconds())
             # apply drains all queued focus lines before resolving or retrying.
@@ -1387,7 +1985,7 @@ def run(repo: Path) -> int:
         emit("source-ended", {})
         return 1
     except KeyboardInterrupt:
-        return 0
+        return 1 if actuator.borders.failed else 0
     finally:
         try:
             actuator.shutdown()
@@ -1408,6 +2006,9 @@ def main() -> int:
     sub.add_parser("validate")
     sub.add_parser("run")
 
+    answers = sub.add_parser("answers")
+    answers.add_argument("--registry", type=Path, required=True)
+
     one = sub.add_parser("plan")
     one.add_argument("--surface-json", required=True)
     one.add_argument("--provenance-json", required=True)
@@ -1418,6 +2019,9 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        if args.command == "answers":
+            return serve_answers(args.repo, args.registry)  # It paints nothing.
+
         colours = load_trust_map(
             args.repo / "themes/trust-model/rendered/hyperlab-rgb-map.json"
         )

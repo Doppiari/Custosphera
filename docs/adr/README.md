@@ -275,6 +275,9 @@ entered the pipeline.
     — accepted: the platform, the bootstrap and the hardware evidence live in
     one Custosphera repository, reached by fast-forward; the two old
     repositories are archived with a pointer.
+77. [`0077-every-window-wears-its-network.md`](0077-every-window-wears-its-network.md)
+    — proposed: under Hyprland every window's border keeps the colour of its
+    own network, Host grey or Unknown, and a halo marks the focused one.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
@@ -898,3 +901,18 @@ remain.
   - Prerequisites: on Nitro, the host apply restarts the shell while a
     Looking Glass window opened from it keeps running and the bar still
     names its Machine.
+
+- [ADR 0077](0077-every-window-wears-its-network.md)
+  - Decision: proposed.
+  - Built: built — the list of windows, a painter for every border with its
+    cleanup receipts, the resolver process for windows without focus, and the
+    focus halo.
+  - Activation: default — under Hyprland with the trust-model theme; Sway
+    keeps its neutral borders.
+  - Source: [`focus_accent.py`](../../tools/focus_accent.py),
+    [`privatestack-compositor-adapter.sh`](../../roles/host_desktop_common/files/privatestack-compositor-adapter.sh),
+    [`hyprland.lua.j2`](../../roles/host_desktop_hyprland/templates/hyprland.lua.j2),
+    [`focus_provenance_accent_contract.py`](../../tests/focus_provenance_accent_contract.py)
+  - Prerequisites: on Nitro, four tiled windows on two networks keep their
+    colours in every focus order, the halo shows which one has focus, and the
+    processor cost with several Host windows on screen is recorded.

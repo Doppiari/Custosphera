@@ -1265,10 +1265,30 @@ an already focused fullscreen terminal that reads Host after an earlier
 session exits. It holds the next answer back for 1.2 s and requires the
 bar to leave Host and the warning ring to return within one second of the
 request that proved Host, before the answer paints dev. The accent service
-turns the keyboard Host grey for that window, then paints the window border
-and the keyboard dev within one second of SSH starting. A second pass asks
+turns the keyboard and that window's border Host grey, then paints both dev
+within one second of SSH starting. A second pass asks
 while the SSH client is still connecting and requires all three to show dev
 within one second of the connection.
+
+### The border of every window
+
+Operator rule of 2026-11-25
+([ADR 0077](adr/0077-every-window-wears-its-network.md)): under Hyprland with
+the trust-model theme every open window wears the colour of its own answer,
+focused or not. A window that reaches a Machine shows that network, a Host
+window Host grey, any other the neutral text tone the bar uses for
+`Focus: unrecognised`. A halo around the border in the theme's neutral focus
+tone marks the focused window. Moving focus writes no border.
+
+`focus_accent.py` paints them, not the shell. It asks about a window without
+focus when it opens, comes on screen or changes, and then at the periods
+above; a Host border loses its grey before its proof is one second old, as
+the bar does. Several Host windows on screen share one resolver process: when
+their proofs take longer than a second altogether, some read Unknown. A
+window on a hidden workspace is not asked about until it is shown. The bar
+core, the focus item, the fullscreen ring and the keyboard keep following the
+focused window only. Other themes and Sway keep their neutral borders. See
+[theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb).
 
 ### Host windows and bounded freshness
 
@@ -1347,8 +1367,7 @@ Host rests on evidence at most one second old.
   after SSH starts for 1.2 s and requires the bar to leave Host about one
   second after the request that proved it.
 - The focus accent re-asks a Host window every 0.5 s and paints gained
-  VM access at the next resolution. It paints no window accent for Host
-  itself and a Host window never moves wallpaper. In `focus-trust` the
+  VM access at the next resolution. A Host window never moves wallpaper. In `focus-trust` the
   keyboard turns the Host grey, as for the empty desktop, and keeps it only
   while a proof less than one second old stands, also while new titles keep
   voiding the answers; the empty desktop's grey gives way within a second of

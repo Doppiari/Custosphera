@@ -113,10 +113,10 @@ host_desktop_common_shell_stage:
   # compositor identity of a window never assigns it.
   surface_provenance_bridge: /usr/local/bin/privatestack-surface-provenance
   surface_provenance_transport: correlated-stream
-  # Focus provenance accents bind the focused window's border to the same
-  # resolved provenance, per window. Keyboard RGB may follow the host trust
-  # claim or the focused surface; off (operator colours untouched) remains
-  # the default, and RGB is only driven under the trust-model theme.
+  # Focus provenance accents bind every window's border to its own resolved
+  # provenance. Keyboard RGB may follow the host trust claim or the focused
+  # surface; off (operator colours untouched) remains the default. Both are
+  # driven only under the trust-model theme.
   focus_accent_enabled: true
   focus_accent_bridge: /usr/local/bin/privatestack-focus-accent
   focus_accent_unit: hyperlab-focus-accent.service

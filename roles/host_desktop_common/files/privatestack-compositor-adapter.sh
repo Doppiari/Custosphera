@@ -123,7 +123,7 @@ usage:
   privatestack-compositor-adapter window-identities-json
   privatestack-compositor-adapter windows-watch
   privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID
-  privatestack-compositor-adapter focus-accent-clear WINDOW_ID #RRGGBBAA STABLE_ID
+  privatestack-compositor-adapter focus-accent-clear WINDOW_ID #ACTIVE STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter dpms enable|disable
   privatestack-compositor-adapter native-bar show|hide|toggle
   privatestack-compositor-adapter session-exit
@@ -1174,32 +1174,49 @@ print(json.dumps({"windows": windows}, separators=(",", ":")))
 
     focus-accent-set|focus-accent-clear)
         # Caller supplies presentation values; this bridge only translates IPC.
+        # A trust colour is the window's own, focused or not: both border
+        # states take it. Clearing gives back the theme's two.
         window=${2:-}
+        active=${3:-}
         stable=${4:-}
-        [[ $# -eq 4 && ${window} =~ ^0x[0-9a-f]{1,16}$ &&
+        # An accent service from before this adapter runs until the session
+        # ends and clears with one tone: refusing it would leave its colour.
+        inactive=${active}
+        most=4
+        if [[ ${operation} == focus-accent-clear ]]; then
+            inactive=${5-${active}}
+            most=5
+        fi
+        [[ $# -ge 4 && $# -le ${most} && ${window} =~ ^0x[0-9a-f]{1,16}$ &&
            ${stable} =~ ^[0-9a-f]{1,16}$ ]] || {
             printf 'window address and stable id required\n' >&2
             exit 2
         }
-        [[ ${3:-} =~ ^#[0-9a-f]{6}([0-9a-f]{2})?$ ]] || {
-            printf 'colour must be #rrggbb or #rrggbbaa\n' >&2
-            exit 2
-        }
-        if [[ ${#3} -eq 7 ]]; then
-            value="rgb(${3#\#})"
-        else
-            value="rgba(${3#\#})"
-        fi
+        for colour in "${active}" "${inactive}"; do
+            [[ ${colour} =~ ^#[0-9a-f]{6}([0-9a-f]{2})?$ ]] || {
+                printf 'colour must be #rrggbb or #rrggbbaa\n' >&2
+                exit 2
+            }
+        done
         case ${backend} in
             sway)
                 printf 'per-window border colour unsupported\n' >&2
                 exit 3
                 ;;
             hyprland)
-                # Stable targeting prevents a recycled address from reaching a
-                # different window between the caller snapshot and this write.
-                run_hyprctl dispatch \
-                    "hl.dsp.window.set_prop({ prop = \"active_border_color\", value = \"${value}\", window = \"stableid:${stable}\" })"
+                for state in active inactive; do
+                    colour=${!state}
+                    if [[ ${#colour} -eq 7 ]]; then
+                        value="rgb(${colour#\#})"
+                    else
+                        value="rgba(${colour#\#})"
+                    fi
+                    # Stable targeting prevents a recycled address from
+                    # reaching a different window between the caller snapshot
+                    # and this write.
+                    run_hyprctl dispatch \
+                        "hl.dsp.window.set_prop({ prop = \"${state}_border_color\", value = \"${value}\", window = \"stableid:${stable}\" })"
+                done
                 ;;
         esac
         ;;
