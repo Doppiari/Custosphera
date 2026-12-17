@@ -104,6 +104,11 @@ none is a replay of frozen release commits.
   playbook, `playbooks/host-desktop-hyprland.yml`, outside `lab.yml`. It
   stages them without making Hyprland the default session; Sway stays the
   recovery session.
+- **Changed** (2026-12-17): a helper program that a window leaves running
+  behind it, such as a browser's crash handler, is inspected instead of making
+  the window read Unknown, as long as nothing it holds leads to a Machine.
+  Chrome and Firefox still read Unknown for other channels that cannot be
+  proven, and so does a terminal either was opened from.
 
 ### Images, Templates and Machines
 

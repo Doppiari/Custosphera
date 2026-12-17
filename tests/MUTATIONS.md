@@ -7291,7 +7291,7 @@ copied back byte for byte and the named check passed again.
 | `unix-relay-is-host` | Clear an external Unix peer based solely on its UID. | `python tests/surface_provenance_contract.py` | An external Unix relay gained a trusted identity or presentation. |
 | `companions-not-followed` | `prove_no_reach()` takes no socket-pair companions. | `python tests/surface_provenance_contract.py` | A browser with its crash helper outside its tree is not a host window. |
 | `companion-sockets-unchecked` | Keep the companion's reciprocal socket pair and skip its other Unix channel into the named daemon. | `python tests/surface_provenance_contract.py` | A browser whose helper is connected to an unreviewed daemon gained a trusted identity or presentation. |
-| `companion-transport-accepted` | `socket_pair_companions()` no longer refuses a companion that is a transport. | `python tests/surface_provenance_contract.py` | A browser paired with an ssh outside its tree gained a trusted identity or presentation. |
+| `companion-transport-accepted` | `window_companions()` (then `socket_pair_companions()`) no longer refuses a companion that is a transport. | `python tests/surface_provenance_contract.py` | A browser paired with an ssh outside its tree gained a trusted identity or presentation. |
 | `system-socket-any-account` | A system bus or journal peer is accepted whatever account serves it. | `python tests/surface_provenance_contract.py` | A browser on a system bus socket another account serves gained a trusted identity or presentation. |
 | `desktop-service-holder-ignored` | `desktop_peer()` accepts a session endpoint without finding its reviewed server. | `python tests/surface_provenance_contract.py` | A browser on a pulse socket nobody reviewed serves gained a trusted identity or presentation. |
 | `same-user-tcp-relay-is-host` | Accept a TCP loopback peer owned by the operator or root. | `python tests/surface_provenance_contract.py` | A local TCP relay gained a trusted identity or presentation. |
@@ -7326,7 +7326,7 @@ a byte-identical file and a green check. The provenance check is
 | `duplicate-operation-id` | Parse an operation record with default JSON key handling. | Provenance | A duplicate operation ID with the matching value last gained a trusted identity or presentation. |
 | `no-password-phase` | Disable the runner's publication of the echo-off prompt. | `python tests/host_operation_lifecycle_contract.py` | The echo-off host prompt did not publish its phase. |
 | `late-password-phase-clear` | Revoke the prompt after forwarding the first input to the PTY. | `python tests/host_operation_lifecycle_contract.py` | The password phase still held when input entered the PTY. |
-| `external-pipe-holder` | Skip external pipe holders while still checking both internal ends. | Provenance | An internal pipe shared with an external VM-connected helper gained a trusted identity or presentation. |
+| `external-pipe-holder` (replayed 2026-12-17) | Skip external pipe holders while still checking both internal ends. | Provenance | A browser whose pipe a separate window below it holds gained a trusted identity or presentation. |
 | `missing-pipe-end` | Permit a pipe with only its read end accounted for. | Provenance | A pipe whose writer cannot be found gained a trusted identity or presentation. |
 | `named-fifo-accepted` | Ignore the FIFO type of a named descriptor. | Provenance | A named FIFO with unproven writers gained a trusted identity or presentation. |
 | `companion-holder-only` | Read channels on the socket-pair holder alone and retain the full tree for final comparison. | Provenance | A socket-pair helper with a VM-connected child gained a trusted identity or presentation. |
@@ -7626,6 +7626,33 @@ a trusted identity or presentation`.
 
 `serial-line-any-master` stayed green at first: no fixture had both a terminal
 opened from elsewhere and a hypervisor serving a different one.
+
+### A browser's helpers on its pipes (2026-12-17)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), the cases
+from the live browsers. Same procedure and names as above; every break is in
+`tools/surface_provenance.py` and every check is Provenance. The fixture is
+Chrome opened from a Foot, so each case is asked of both windows; the
+diagnostics below begin with `google-chrome`, the first one asked.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `pipe-holder-not-inspected` | An outside holder the window may have left is accepted without being inspected. | `with a crash handler connected to a Machine gained a trusted identity or presentation` |
+| `pipe-holder-by-name` | `left_by_window()` accepts any `chrome_crashpad_handler`. | `with another program's crash handler on its pipes gained a trusted identity or presentation` |
+| `pipe-holder-any-parent` | `left_by_window()` does not look at the parent. | `with a crash handler reading a pipe from another program's child: refusal 'machine-network-peer', not 'pipe-peer-unproven'` |
+| `pipe-holder-manager-unproven` | The user manager is known by its arguments alone. | `with a crash handler below a false user manager gained a trusted identity or presentation` |
+| `pipe-holder-any-age` | `left_by_window()` does not compare the start times. | `with a crash handler older than itself on its pipes gained a trusted identity or presentation` |
+| `pipe-holder-children-skipped` | Only the holder is inspected, not its descendants. | `with a crash handler whose child is connected to a Machine: refusal 'process-tree-changed', not 'machine-network-peer'` |
+| `helper-pipes-not-followed` | Only the window's own pipes lead to a helper, and the pipe scan lets the others pass. | `with a crash handler reading a pipe from a Machine's client: refusal 'pipe-peer-unproven', not 'machine-network-peer'` |
+| `companion-rounds-unbounded` | No limit on the steps from one helper to the next. | `with a chain of 5 helpers gained a trusted identity or presentation` |
+| `companion-count-unbounded` | No limit on the processes. | `with 65 processes outside its tree gained a trusted identity or presentation` |
+| `companion-rounds-cut-short` | The search stops at the last step without refusing. | None: stays green. |
+
+`companion-rounds-cut-short` stays green because the pipe scan and the socket
+check that follow refuse the helper left out, with the same two codes. The
+explicit refusal is kept so that the bound does not depend on them.
+`pipe-holder-by-name` first stopped at the false user manager, whose hidden
+descriptors refused on their own; the fixture's false manager is readable now.
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 

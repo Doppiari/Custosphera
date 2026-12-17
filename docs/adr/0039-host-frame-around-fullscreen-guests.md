@@ -312,7 +312,8 @@ Every relevant channel must be accounted for. The explicit checks include:
   are included and checked again. A Looking Glass SPICE connection or
   open shared-memory device is refused.
 - An anonymous pipe needs readable ends within the inspected processes
-  and no observable external holder. Unreadable operator process
+  and no observable external holder, other than a helper the window left
+  behind (2026-12-17 cases below). Unreadable operator process
   descriptors leave the pipe unproven. Named FIFOs can acquire writers
   independently and are refused.
 - The reviewed operation terminal's attach client is bound to the
@@ -691,6 +692,45 @@ rest of the proof:
   onto a pseudo-terminal of its own (`socat`) is not found this way. The
   terminals of system libvirt's Machines belong to another account, so the
   operator cannot open them without privilege.
+
+Cases from the live browsers (Nitro, 2026-12-17), changed here and proposed
+like the rest of the proof:
+
+- A helper left behind that only holds the window's pipes. Chrome wraps its
+  standard output and error in two pipes, and the two crash handlers it
+  leaves to init keep the write ends. A socket pair happened to join them to
+  Chrome, so they were already inspected as companions; a helper with nothing
+  but the pipes refused the browser and the terminal it was opened from
+  (`pipe-peer-unproven`). Such a holder now joins the inspected set together
+  with its descendants, and the window reads Host only if that whole set
+  passes the proof: the operator's account, no transport, no hypervisor, every
+  pipe and socket of its own accounted for, which may lead to a further
+  helper. Two kernel facts decide that the window may have left it: init or
+  the operator's user manager adopted it, and it did not start before the
+  window's process. Any other holder still refuses. The program's name is not
+  one of those facts: another program's crash handler has the same one.
+  The set stops at 64 processes and four steps from one helper to the next
+  (`COMPANION_LIMIT`, `COMPANION_ROUNDS`), and refuses beyond. A fixture with
+  that many, each with channels of its own, on a host with 300 other
+  processes took about 0.18 s on the development host.
+- The terminal answers for the browser it opened. The scan leaves out the
+  processes of a separate window only for a viewer or a Foot with a
+  Wayland surface of its own, outside the terminal's session. Chrome opened
+  from a Foot is neither: it runs in the Foot's session, and what it prints is
+  drawn there. A connection of Chrome's to a Machine could be shown in the
+  terminal, so the Foot reads Host only if Chrome does. A browser opened
+  from the launcher is in no terminal's tree.
+- What still refuses, on purpose. Chrome makes socket pairs inside its
+  sandbox, a network namespace whose Unix sockets the host's table does not
+  list, so nothing names their peers (`socket-unaccounted`). For part of the
+  time it also held a connected UDP socket, which can still send to any other
+  address (`network-peer-unproven`). Firefox has no process
+  outside holding its pipe: its crash helper, already inspected, writes to a
+  pipe that nobody reads (`pipe-peer-unproven`), and behind that stands the
+  unconnected UDP socket (`datagram-destination-unproven`). Both browsers, and
+  a terminal either was opened from, therefore still read Unknown. Accepting
+  the sandbox's sockets because every socket in that namespace is the window's
+  is open: it would replace the peer the kernel names with an inference.
 
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,
