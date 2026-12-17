@@ -747,10 +747,32 @@ like the rest of the proof:
   the sandbox's sockets because every socket in that namespace is the window's
   is open: it would replace the peer the kernel names with an inference.
 
-What a proof costs (Nitro, 2026-12-17), changed here and proposed like the
-rest of the proof. On the Nitro one answer for a focused Foot took 240 to 407
-ms, a large part of the second it is good for:
+A steady answer and what it costs (Nitro, 2026-12-17), changed here and
+proposed like the rest of the proof. On the Nitro a focused Foot that the
+resolver reads Host flashed between Host grey and the operator's colours,
+border and keyboard, often within a second:
 
+- The window voided its own proofs. Its title changed about once a second,
+  which Hyprland reports twice, and the focus accent dropped the running
+  answer at each report. With answers of 240 to 407 ms the shown proof ran out
+  first. A report of the same surface (PID, application name, window, X11 flag)
+  now leaves the answer and its clock alone, as the shell already does, and
+  brings the next question forward, no sooner than half a second after the
+  last one. This is the alternative ruled out on 2026-12-16 because it
+  trusts the window to have stayed the same. It does not need that trust: the
+  age of the proof still bounds the grey, an application name still makes
+  another surface, and a Host window is asked again within half a second
+  whatever its title does. The price: a session that starts just after a
+  question waits for the rest of that half second, where a new title used to
+  start the question at once. The second still holds.
+- A proof that had run out bounded the next one. A refresh had to finish
+  before the shown proof expired, also when that had happened already: the new
+  proof was refused as stale and the window read Unknown for three more
+  seconds. An expired proof now bounds nothing, and a proof that came too late
+  after a Host answer is asked for again at the Host pace for ten seconds.
+- A spoiled scan took the keyboard's grey. The border already kept a standing
+  proof when a process started or ended during the next scan. The keyboard now
+  does the same, for what is left of that proof's second.
 - The cost. One proof listed the descriptors of every process five times and
   read the executable of every process again for each connection to a desktop
   service. It now makes two looks (`HostLook`). In a look each process is
@@ -781,4 +803,6 @@ busier host costs more.
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,
 `tests/host_quickshell_runtime_contract.py` and, with the real resolver and
-the service loop, by `tests/fixtures/surface_exit_latency.py`.
+the service loop, by `tests/fixtures/surface_exit_latency.py` and
+`tests/fixtures/steady_host_grey.py`, which keeps a focused window that
+renames itself unchanged for a minute among 300 other processes.

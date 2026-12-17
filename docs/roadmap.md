@@ -955,6 +955,14 @@ for owner-managed networks and explicit link permissions.
       [ADR 0077](adr/0077-every-window-wears-its-network.md), proposed).
       Software-verified by the focus accent and compositor adapter contracts
       and the offscreen latency fixture.
+- [x] a focused window that keeps its answer keeps its colour, border and
+      keyboard, without a gap while it renames itself, other windows are
+      proven and programs start and end elsewhere; one Host proof reads each
+      process twice instead of five times (about a quarter of the processor
+      time, measured on the development host), and none is asked for while the
+      session is locked or the panels are off (2026-12-17, ADR 0039 and ADR
+      0077). Software-verified by the provenance and focus accent contracts
+      and a fixture that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and
       an SSH session on another and a plain terminal tiled, every border keeps
       its colour in every focus order, the halo tells the focused window, and

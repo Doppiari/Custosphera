@@ -111,6 +111,11 @@ none is a replay of frozen release commits.
   it before a shutdown.
   Chrome and Firefox still read Unknown for other channels that cannot be
   proven, and so does a terminal either was opened from.
+- **Fixed** (2026-12-17): a focused window of the host itself keeps its grey
+  border and grey keyboard without flashing, also when it changes its title
+  all the time, as a terminal does. Checking a window takes about a quarter of
+  the processor time it took, and the desktop stops checking host windows
+  while it is locked or its panels are off.
 
 ### Images, Templates and Machines
 
