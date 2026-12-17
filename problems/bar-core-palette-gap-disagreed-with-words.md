@@ -32,6 +32,8 @@ works, including the unchanged-window heartbeat. Restoring the same colour
 does not restart the fade, but the pending interval still reads Unknown.
 Whether that interval is visibly distracting remains a hardware check;
 retaining an old identity during it would change the fresh-answer rule.
+Since 2026-12-17 a Host window, whose answer carries its own one-second clock,
+is the exception: it keeps Host until that clock runs out (ADR 0039).
 
 ## Regression proof
 

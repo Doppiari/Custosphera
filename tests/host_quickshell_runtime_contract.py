@@ -3219,11 +3219,24 @@ PROVENANCE = """
             answer(real.host);
             host(sharedState.provenanceRequest, "a Foot after a late answer");
 
-            // A new focus, a stopped resolver and a timeout drop the clock's hold.
+            // The same window reported again (a heartbeat, a new title) keeps
+            // the answer on screen until that answer's own clock runs out.
+            const reportedAsked = sharedState.provenanceRequest;
             focusWayland(920, "foot", "0x20");
+            host(reportedAsked, "a Foot reported again");
+            check(sharedState.provenancePending
+                  && sharedState.provenanceRequest === reportedAsked + 1,
+                  "a Foot reported again was not asked about again");
+            sharedState.provenanceEvidenceExpired(reportedAsked);
+            expired("host-evidence-expired", "a Foot reported again, its answer 1 s old");
+            answer(real.host);
+
+            // A new focus, a stopped resolver and a timeout drop the clock's hold.
+            focusWayland(920, "foot", "0x2a");
             check(sharedState.provenanceHostRequest === 0
                   && sharedState.focusedMachine.kind === "unknown",
-                  "a new focus snapshot kept the previous Host answer");
+                  "a newly focused window kept the previous window's Host answer");
+            focusWayland(920, "foot", "0x20");
             answer(real.host);
             sharedState.provenanceStopped();
             check(sharedState.provenanceHostRequest === 0
@@ -4256,8 +4269,49 @@ FULLSCREEN = """
             check(!fullscreenFrame.visible && !sharedState.fullscreenFrame.visible
                   && sharedState.focusedMachine.kind === "host",
                   "a fullscreen Host window got the warning ring");
+
+            // The compositor reports the same window again: every 30 s, and
+            // with each new title. The answer on screen stays, as while it
+            // is refreshed, but a new question is asked and the answer still
+            // ends with its own evidence, however many reports arrive.
+            function keptHost(what) {
+                check(!fullscreenFrame.visible && sharedState.focusedMachine.kind === "host"
+                      && sharedState.provenanceHostRequest === hostAsked,
+                      what + " took a Host window's reading away");
+            }
+            for (let again = 1; again <= 3; again++) {
+                focus(920, "foot", "0x20", true, true);
+                keptHost("an unchanged report");
+                check(sharedState.provenancePending
+                      && sharedState.provenanceRequest === hostAsked + again,
+                      "an unchanged report did not ask the resolver again");
+            }
+            // The clocks of the questions that followed are not its clock.
+            sharedState.provenanceEvidenceExpired(hostAsked + 1);
+            keptHost("another question's clock");
             sharedState.provenanceEvidenceExpired(hostAsked);
             warned("a fullscreen window whose Host answer is 1 s old");
+            focus(920, "foot", "0x20", true, true);
+            warned("the same window reported after its Host answer ran out");
+            answer(real.host);
+            check(!fullscreenFrame.visible, "the answer to a repeated report did not lift the ring");
+            // Another window, process or X11 flag is another surface.
+            focus(920, "foot", "0x2f", true, true);
+            warned("another window of the same process");
+            focus(920, "foot", "0x20", true, true);
+            answer(real.host);
+            focus(921, "foot", "0x20", true, true);
+            warned("another process behind the same window");
+            focus(920, "foot", "0x20", true, true);
+            answer(real.host);
+            focus(920, "foot", "0x20", true, false);
+            warned("the same window now reported as X11");
+            focus(920, "foot", "0x20", true, true);
+            answer(real.host);
+            // An answer that is not Host replaces it at once.
+            focus(920, "foot", "0x20", true, true);
+            answer(Object.assign({}, real.windows.foot, { "pid": 920 }));
+            warned("a Host window that turned unreadable");
             sharedState.refreshProvenance();
             answer(real.host);
             check(!fullscreenFrame.visible, "a fresh Host answer did not lift the ring");

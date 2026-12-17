@@ -762,7 +762,8 @@ Scope {
     property string provenanceRequestLine: ""
     property bool provenancePending: false
 
-    // The surface the current observation belongs to, as pid/app/window.
+    // The surface the current observation belongs to, as pid/app/window and
+    // the X11 flag.
     property string provenanceSurfaceKey: ""
 
     // The class and reason of the accepted answer for that surface; empty
@@ -1017,7 +1018,9 @@ Scope {
     }
 
     function provenanceSurfaceKeyFor(surface) {
-        return JSON.stringify([surface.pid, surface.app_id, surface.window_id]);
+        return JSON.stringify([
+            surface.pid, surface.app_id, surface.window_id, surface.xwayland
+        ]);
     }
 
     // What the resolver is asked about: the lookup key and the X11 flag,
@@ -1071,20 +1074,29 @@ Scope {
         if (key !== state.provenanceSurfaceKey)
             state.provenanceWasHost = false;
 
+        // The Host answer on screen for this same window stays while its own
+        // evidence clock runs, as while it is refreshed: without that, each
+        // report would draw the warning ring for one resolver round trip.
+        // The clock is not started again, so constant reports cannot keep it.
+        const keep = key === state.provenanceSurfaceKey
+            && state.provenanceHostRequest > 0;
+
         state.provenanceRequest += 1;
-        state.provenanceHostRequest = 0;
         state.startEvidenceClock(state.provenanceRequest);
 
         // Even an identical PID/window tuple may have been reused. Only a
-        // fresh resolver check may restore the identity for this snapshot.
-        state.provenanceObservation = state.provenanceResult(
-            "resolving", "", "", "", "resolver-pending",
-            "Resolving host provenance"
-        );
+        // fresh resolver check may restore any other identity.
+        if (!keep) {
+            state.provenanceHostRequest = 0;
+            state.provenanceObservation = state.provenanceResult(
+                "resolving", "", "", "", "resolver-pending",
+                "Resolving host provenance"
+            );
+            state.provenanceAnswerClass = "";
+            state.provenanceAnswerReason = "";
+        }
 
         state.provenanceSurfaceKey = key;
-        state.provenanceAnswerClass = "";
-        state.provenanceAnswerReason = "";
         state.provenancePending = true;
         state.provenanceRequestLine = JSON.stringify({
             "request": state.provenanceRequest,
