@@ -1718,6 +1718,34 @@ def check_host_windows(resolver) -> None:
         (tree.proc / "630/fd/77").symlink_to(f"socket:[{peer}]")
         require_host(tree.resolve(630, "org.mozilla.firefox"), 630, "a browser")
 
+        # Both ends of that pair are inside, but a process outside the window
+        # that holds one of them too can write into it. The same for a named
+        # socket both of whose ends are the browser's.
+        for label, held_end in (("peer", peer), ("other", peer - 1)):
+            tree.process(649, 1, "ssh", session=649, fds=(f"socket:[{held_end}]",))
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "unix-peer-unproven",
+                            f"a browser whose own socket pair an ssh outside holds ({label} end)")
+            tree.remove(649)
+        named = tree.connect_unix(631, "/tmp/browser/own.sock")
+        (tree.proc / "630/fd/78").symlink_to(f"socket:[{named}]")
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                     "a browser connected to its own named socket")
+        tree.process(649, 1, "ssh", session=649, fds=(f"socket:[{named}]",))
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "unix-peer-unproven",
+                        "a browser whose own named socket an ssh outside holds")
+        tree.remove(649)
+        (tree.proc / "630/fd/78").unlink()
+        for descriptor in (tree.proc / "631/fd").iterdir():
+            if os.readlink(descriptor) == f"socket:[{named - 1}]":
+                descriptor.unlink()
+        # A holder the operator cannot read may be that ssh.
+        tree.process(649, 1, "ssh", session=649, readable=False)
+        listing_649 = tree.proc / "649/fd"
+        listing_649.rename(listing_649.with_name("fd.hidden"))
+        listing_649.write_text("")
+        require_refused(tree.resolve(630, "org.mozilla.firefox"), "other-process-unreadable",
+                        "a browser with a socket pair beside an unreadable process")
+        tree.remove(649)
         # Firefox leaves its crash helper to the init process and talks to
         # it over an anonymous socket pair. The helper is read and checked
         # like a process of the window: alone it keeps the browser Host; a
@@ -2389,6 +2417,49 @@ def check_hypervisor_windows(resolver) -> None:
         tree.process(802, 801, "python3", session=801, tty=PTS_A,
                      fds=("anon_inode:[eventfd]", "anon_inode:[eventpoll]"))
         require_host(tree.resolve(800), 800, "a foot whose program holds other kernel objects")
+        tree.remove(802)
+
+        # A serial program shows the guest behind the pseudo-terminal a QEMU
+        # of the operator's outside the window holds the master of.
+        serial = PTS_A + 9
+        tree.process(820, 1, "qemu-system-x86_64", session=820, fds=("/dev/ptmx",),
+                     argv=("qemu-system-x86_64", "-serial", "pty"))
+        tree.master(820, 3, serial)
+        require_host(tree.resolve(800), 800, "a foot beside a QEMU whose serial line it does not open")
+        tree.process(802, 801, "python3", session=801, tty=PTS_A, fds=("/dev/pts/9",))
+        require_refused(tree.resolve(800), "hypervisor-running",
+                        "a foot with the serial line of a QEMU outside it")
+        # Also where the window draws no terminal of its own, and where the
+        # serial line is only the controlling terminal (opened as /dev/tty).
+        tree.process(830, 1, "qs", session=830)
+        tree.process(831, 830, "python3", session=830, fds=("/dev/pts/9",))
+        require_refused(tree.resolve(830, "serial-viewer"), "hypervisor-running",
+                        "a graphical serial viewer on the line of a QEMU outside it")
+        tree.remove(831)
+        tree.process(831, 830, "python3", session=830, tty=serial)
+        for number in ("0", "1", "2"):
+            (tree.proc / "831/fd" / number).unlink()
+            (tree.proc / "831/fd" / number).symlink_to("/dev/tty")
+        require_refused(tree.resolve(830, "serial-viewer"), "hypervisor-running",
+                        "a viewer whose controlling terminal is the line of a QEMU outside it")
+        tree.remove(831)
+        tree.remove(820)
+        # A hypervisor under another name is known by KVM; a terminal that
+        # another program draws, inherited by what was started in it, is not
+        # a guest's.
+        tree.process(820, 1, "python3", session=820, fds=("/dev/ptmx", "/dev/kvm"))
+        tree.master(820, 3, serial)
+        require_refused(tree.resolve(800), "hypervisor-running",
+                        "a foot with the serial line of another hypervisor outside it")
+        tree.remove(820)
+        tree.process(820, 1, "foot", session=820, fds=("/dev/ptmx",))
+        tree.master(820, 3, serial)
+        require_host(tree.resolve(800), 800, "a foot with a terminal another foot draws")
+        # Beside it, a QEMU whose serial line is another terminal.
+        tree.process(821, 1, "qemu-system-x86_64", session=821, fds=("/dev/ptmx",))
+        tree.master(821, 3, PTS_A + 10)
+        require_host(tree.resolve(800), 800,
+                     "a foot with a terminal another foot draws, beside a QEMU serving another")
 
 
 def check_host_evidence_freshness(resolver) -> None:

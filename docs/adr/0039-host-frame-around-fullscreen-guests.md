@@ -652,6 +652,46 @@ rest of the proof:
   as `hypervisor-running`. Limit: another emulator that runs without KVM is an
   ordinary program to the host.
 
+Cases from the next review (2026-12-17), changed here and proposed like the
+rest of the proof:
+
+- The empty desktop's grey on a window. The expiry above covered a grey that a
+  Host window had left. The empty desktop leaves the same grey with no proof
+  that ages, so a window taking its place and voiding every answer kept it for
+  as long as it went on. That grey now ages from the first report of a window
+  over it. Later reports, of the same window or of another, do not start the
+  second again. It ends with the first answer that is presented, so a
+  registered process that fails verification still holds the desktop's grey,
+  as any colour; no answer at all does not count. A service restarted over
+  colours it left cannot tell which they were and treats them as this grey.
+  Limit: another window's network colour is still held while the focused
+  window voids its answers.
+- A Host window reported again. The shell dropped the Host answer at every
+  report of the focused window, the 30 s heartbeat and each new title
+  included, and a fullscreen terminal flashed the warning ring until the
+  resolver answered. A report of the same surface (PID, application name,
+  window and X11 flag) now keeps the answer on screen until the clock of the
+  request that produced it runs out, as a refresh does, while the new question
+  is out. The clock is not started again, so constant reports cannot keep
+  Host past the second. Any other answer is still dropped at each report.
+- A socket pair also held outside. A Unix connection with both ends inside
+  the inspected processes was accepted without asking who else holds an end,
+  which the pipe scan does ask. A process outside the window that kept a copy
+  could write into it. The pipe scan now looks for both ends of each such
+  connection, named or not, and refuses as `unix-peer-unproven`. Treating the
+  holder as a companion was the alternative; a companion accounts for its
+  own channels, and nothing the fixture or the live windows showed needs it.
+- A guest's serial line opened in the window. A QEMU the operator starts
+  elsewhere can serve a serial line on a pseudo-terminal (`-serial pty`), and
+  a program in a Foot that opens it shows the guest. A terminal whose master
+  is outside the window is not refused in general, because every program
+  started from another terminal has one. It now refuses as
+  `hypervisor-running` when the holder of the master is a hypervisor by the
+  rule above. Limits: a program that is not a hypervisor and relays a guest
+  onto a pseudo-terminal of its own (`socat`) is not found this way. The
+  terminals of system libvirt's Machines belong to another account, so the
+  operator cannot open them without privilege.
+
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,
 `tests/host_quickshell_runtime_contract.py` and, with the real resolver and

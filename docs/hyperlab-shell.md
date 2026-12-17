@@ -1066,7 +1066,9 @@ the overlay layer, above every window
 provenance colour of a verified guest viewer, or in the warning colour for
 a surface still resolving, unresolved or unavailable. A Host window gets
 no ring while its evidence is at most one second old, and the warning ring
-once it is older (ADR 0039, amendment of 2026-12-08). The ring
+once it is older (ADR 0039, amendment of 2026-12-08). A report of the same
+window, such as a new title or the 30-second heartbeat, does not bring the
+ring back by itself. The ring
 takes no input and reserves no space; a guest cannot draw over it or turn it
 off.
 
@@ -1314,7 +1316,11 @@ settle during the scan, make it Unknown with a reason of their own
 holding anything. A program already running as root below another terminal,
 or below a Machine operation, does not. A window that runs a hypervisor of
 its own, such as a QEMU started by hand, shows a guest and reads Unknown
-(`hypervisor-running`). Verify Existing relays guest work and remains Unknown. The resolver fixtures cover a
+(`hypervisor-running`), and so does a window with such a QEMU's serial line
+(`-serial pty`) open. A process outside the window that holds one end of a
+socket connection between the window's own processes makes it Unknown
+(`unix-peer-unproven`), as it does for a pipe. Verify Existing relays guest
+work and remains Unknown. The resolver fixtures cover a
 plain terminal and an accounted browser. The observed Firefox datagram
 refusal still needs hardware acceptance separately from the accounted
 fixture.
@@ -1333,7 +1339,9 @@ Host rests on evidence at most one second old.
   Host answer is shown only while its own request's clock runs; when it runs
   out first the window reads `Focus: unrecognised` (`host-evidence-expired`)
   with the warning ring in fullscreen, until a fresh answer arrives. An
-  answer that arrives after its clock ran out is never shown as Host.
+  answer that arrives after its clock ran out is never shown as Host. A new
+  report of the same window asks again and leaves both the answer and its
+  clock alone.
 - An SSH started in a Host window therefore takes its network, or reads
   Unknown, within one second. The offscreen fixture holds the answer
   after SSH starts for 1.2 s and requires the bar to leave Host about one
@@ -1343,7 +1351,8 @@ Host rests on evidence at most one second old.
   itself and a Host window never moves wallpaper. In `focus-trust` the
   keyboard turns the Host grey, as for the empty desktop, and keeps it only
   while a proof less than one second old stands, also while new titles keep
-  voiding the answers (operator rule of 2026-12-15;
+  voiding the answers; the empty desktop's grey gives way within a second of
+  the first report of a window in the same way (operator rule of 2026-12-15;
   [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb)).
 - The live Machines panel needed three more facts (ADR 0039, amendment of
   2026-12-08): the adapter's Hyprland event readers drop their spent
@@ -1720,10 +1729,11 @@ The mapping is the one the window borders use: the resolver
 window id, verified against the per-user viewer registry and the reviewed
 spec; the title, clipboard and guest-agent data never enter. Every focus
 snapshot resets the segment to `Focus: unrecognised` until the resolver
-answers again, including re-validation of the same window on the adapter's
-30-second heartbeat (counted from the last focus snapshot, never postponed by
-events the Hyprland watcher ignores) and Sway window events such as title
-changes. The duration of the hollow core and the change in segment width
+answers again, except that a Host window reported again keeps `Focus: Host`
+until its evidence is one second old. That includes re-validation of the same
+window on the adapter's 30-second heartbeat (counted from the last focus
+snapshot, never postponed by events the Hyprland watcher ignores) and Sway
+window events such as title changes. The duration of the hollow core and the change in segment width
 depend on resolver latency. A Machine never stays on the window that
 replaced it. Unresolved provenance adds the second line `unresolved`; a
 pending request shows `Focus: unrecognised` alone.

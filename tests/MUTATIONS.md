@@ -7550,7 +7550,7 @@ while a fake clock runs. Same procedure and names as above; every break is in
 | `grey-loop-oversleeps` | `wait_seconds()` ignores the expiry. | Accent | `... kept ['fff00f', ...] for 1.140 s` |
 | `grey-loop-spins` | `wait_seconds()` ignores when the broker may be asked again. | Accent | `the loop waits 0.0 s for a broken broker` |
 | `grey-no-margin` | `HOST_GREY_MARGIN_SECONDS = 0.0`. | Accent | `a window whose application name keeps changing, now a Machine, kept ['fff00f', ...] for 1.040 s` |
-| `desktop-grey-expires` | The empty desktop does not take the grey over from a Host window. | Accent | `the empty desktop lost its Host grey, if only for a moment` |
+| `desktop-grey-expires` | The empty desktop does not take the grey over from a Host window. | Accent | `a failed registration over the desktop's grey left ['fff00f', ...]` (2026-12-17; before that fixture, `the empty desktop lost its Host grey, if only for a moment`) |
 | `grey-age-from-first-proof` | The grey ages from the first proof instead of the newest. | Accent | `a Host window lost its grey, if only for a moment` |
 
 The last two stayed green at first: the pass that took the grey away set it
@@ -7589,6 +7589,43 @@ trusted identity or presentation`.
 An earlier version followed the parents up to a program of the operator's.
 Its mutation, stopping at the first parent, stayed green, because that parent
 is judged by the same scan; the walk was removed.
+
+### The desktop's grey, repeated reports and ends held outside (2026-12-17)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), the
+review cases of 2026-12-17. Same procedure and names as above. Accent breaks
+are in `tools/focus_accent.py`, Provenance breaks in
+`tools/surface_provenance.py`, Runtime breaks in `ShellState.qml`. A
+Provenance diagnostic that names a window which must refuse ends with `gained
+a trusted identity or presentation`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `desktop-grey-unbounded` | No clock starts when the desktop's grey is on a window (the behaviour before). | Accent | `over the desktop's grey, a Machine whose title keeps changing kept ['8b949e', ...] for 5.200 s` |
+| `desktop-grey-clock-restarts` | Every report starts that clock again. | Accent | the same |
+| `desktop-grey-known-after-write` | The grey is remembered only after a write nothing overtook. | Accent | `a window reported during the desktop's write kept ['8b949e', ...]` |
+| `desktop-grey-forgotten-at-restart` | A new service does not count the colours it finds as a possible grey. | Accent | `after a restart the desktop's grey stayed on a Machine` |
+| `desktop-grey-no-answer-holds` | No answer at all ends the clock, like an answer. | Accent | `no answer over the desktop's grey left ['8b949e', ...]` |
+| `desktop-grey-answer-keeps-clock` | An answer that holds the colours does not end the clock. | Accent | `a failed registration over the desktop's grey left ['fff00f', ...]` |
+| `desktop-grey-any-mode` | The clock also starts outside `focus-trust`. | Accent | `a focused window took the host claim's grey away` |
+| `desktop-grey-minute` | A write that fails over the desktop's grey waits 60 s. | Accent | `a failed write left the desktop's grey on a Machine past one tick` |
+| `paired-holder-unread` | `verify_pipes()` does not look for the ends of internal Unix connections (the behaviour before). | Provenance | `a browser whose own socket pair an ssh outside holds (peer end)` |
+| `paired-scan-needs-pipe` | It looks for them only when the window has a pipe. | Provenance | the same |
+| `paired-one-end` | Only one end of each connection is looked for. | Provenance | the same |
+| `paired-anonymous-only` | Connections with a named end are left out. | Provenance | `a browser whose own named socket an ssh outside holds` |
+| `serial-line-unread` | A hypervisor serving a terminal opened in the window does not refuse (the behaviour before). | Provenance | `a foot with the serial line of a QEMU outside it` |
+| `serial-line-needs-own-terminal` | The scan runs only for a window that draws a terminal. | Provenance | `a graphical serial viewer on the line of a QEMU outside it` |
+| `serial-line-controlling-unread` | Controlling terminals do not count as opened. | Provenance | `a viewer whose controlling terminal is the line of a QEMU outside it` |
+| `serial-line-any-master` | A hypervisor holding any master refuses. | Provenance | `a foot with a terminal another foot draws, beside a QEMU serving another is not a host window` |
+| `serial-line-any-program` | Any program holding the master refuses. | Provenance | `a foot with a terminal another foot draws is not a host window` |
+| `report-clears-host` | `requestProvenance()` drops the Host answer at every report (the behaviour before). | Runtime | `provenance: what + " did not read Host"` (a Foot reported again); `fullscreen-frame` was red on the code before the change: `what + " took a Host window's reading away"` |
+| `report-keeps-any-surface` | The answer is kept whatever surface is reported. | Runtime | `provenance: "a newly focused window kept the previous window's Host answer"` |
+| `report-keeps-x11` | The surface key leaves out the X11 flag. | Runtime | `fullscreen-frame: what + " did not get the warning ring"` |
+| `report-clock-moved` | The kept answer takes the new request's clock. | Runtime | `provenance: what + " did not read Host"` |
+| `report-not-asked` | A repeated report sends no question. | Runtime | `provenance: "a Foot reported again was not asked about again"` |
+
+`serial-line-any-master` stayed green at first: no fixture had both a terminal
+opened from elsewhere and a hypervisor serving a different one.
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 

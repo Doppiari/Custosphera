@@ -1691,6 +1691,9 @@ def pts_index(tty: int) -> int | None:
     return (major - PTS_MAJORS.start) * 256 + os.minor(tty)
 
 
+PTY_MASTERS = ("/dev/ptmx", "/dev/pts/ptmx")
+
+
 def terminal_masters(proc_root: Path, pid: int) -> list[int]:
     """The pseudo-terminal indexes of every master a terminal holds.
 
@@ -1699,7 +1702,7 @@ def terminal_masters(proc_root: Path, pid: int) -> list[int]:
     """
     indexes: list[int] = []
     for target, number in descriptors(proc_root, pid):
-        if target not in ("/dev/ptmx", "/dev/pts/ptmx"):
+        if target not in PTY_MASTERS:
             continue
         try:
             text = (proc_root / str(pid) / "fdinfo" / number).read_text(encoding="utf-8")
@@ -2112,8 +2115,14 @@ def verify_pipes(
     fds: dict[int, list[tuple[str, str]]],
     relevant: set[int],
     window: int,
+    paired: set[int],
 ) -> None:
-    """Prove both ends of each anonymous pipe stay inside the inspected scope."""
+    """Prove both ends of each anonymous pipe stay inside the inspected scope.
+
+    `paired` are the sockets of the Unix connections with both ends inside.
+    Their peers are known from the kernel, but a process outside that holds
+    one of them as well can write into the window, as with a pipe.
+    """
 
     def unsettled() -> str:
         # Descriptors are read one process at a time: a pipe created, a child
@@ -2156,14 +2165,17 @@ def verify_pipes(
                     raise TransportRefused("descriptors-unreadable") from exc
                 if stat.S_ISFIFO(mode):
                     raise TransportRefused("pipe-peer-unproven")
-    if not modes:
+    if not modes and not paired:
         return
     if any(ends != {os.O_RDONLY, os.O_WRONLY} for ends in modes.values()):
         raise TransportRefused(unsettled())
 
-    # Every other process is read for the same pipes. One that ends during
-    # the scan holds nothing any more, but it may have started a process the
-    # table predates: scan a fresh table again, a bounded number of times.
+    # Every other process is read for the same pipes and sockets. One that
+    # ends during the scan holds nothing any more, but it may have started a
+    # process the table predates: scan a fresh table again, a bounded number
+    # of times.
+    inside = dict.fromkeys(modes, "pipe-peer-unproven")
+    inside.update((f"socket:[{inode}]", "unix-peer-unproven") for inode in paired)
     for attempt in range(PIPE_SCAN_ATTEMPTS):
         if attempt:
             table = process_table(proc_root)
@@ -2180,11 +2192,28 @@ def verify_pipes(
                     raise TransportRefused("other-process-unreadable") from None
                 require_unread_accounted(proc_root, table, other, window)
                 continue
-            if any(target in modes for target, _ in entries):
-                raise TransportRefused("pipe-peer-unproven")
+            for target, _ in entries:
+                if target in inside:
+                    raise TransportRefused(inside[target])
         if not vanished:
             return
     raise TransportRefused("host-processes-unsettled")
+
+
+def serves_guest_terminal(
+    proc_root: Path, pid: int, fds: list[tuple[str, str]], opened: set[int],
+) -> bool:
+    """A hypervisor holding the master of one of the `opened` terminals."""
+    if not any(target in PTY_MASTERS for target, _ in fds):
+        return False
+    try:
+        # As the kernel names it: a program replaced since it was started
+        # (an upgrade) keeps its name there and no longer resolves.
+        executable = os.readlink(proc_root / str(pid) / "exe")
+    except OSError as exc:
+        raise TransportRefused("descriptors-unreadable") from exc
+    return (hypervisor(executable, fds)
+            and not opened.isdisjoint(terminal_masters(proc_root, pid)))
 
 
 def verify_terminal_holders(
@@ -2209,9 +2238,19 @@ def verify_terminal_holders(
     the operator's or may have been started from the window, and one that
     ends during the scan makes it read a fresh table. Neither says that a
     holder was found, so each has its own code.
+
+    The other way round, a process of the window may have a terminal open
+    whose master is outside. Every program started in another terminal does,
+    so that alone says nothing. But a hypervisor serves a guest's serial line
+    on such a master, and a program reading it shows that guest: it refuses.
     """
     indexes = {index for pid in relevant for index in terminal_masters(proc_root, pid)}
-    if not indexes:
+    opened = {pts_index(table[pid].tty) for pid in relevant if pid in table}
+    opened |= {int(target.removeprefix("/dev/pts/")) for pid in relevant
+               for target, _ in descriptors(proc_root, pid)
+               if re.fullmatch(r"/dev/pts/[0-9]+", target)}
+    opened -= indexes | {None}
+    if not indexes and not opened:
         return
     terminals = {f"/dev/pts/{index}" for index in indexes}
     for attempt in range(PIPE_SCAN_ATTEMPTS):
@@ -2223,6 +2262,7 @@ def verify_terminal_holders(
                 raise TransportRefused("session-outside-window")
             try:
                 entries = descriptors(proc_root, other, stable=True)
+                guest = bool(opened) and serves_guest_terminal(proc_root, other, entries, opened)
             except TransportRefused:
                 current = read_process(proc_root, other)
                 if current is None:
@@ -2234,6 +2274,8 @@ def verify_terminal_holders(
                 continue
             if any(target in terminals for target, _ in entries):
                 raise TransportRefused("session-outside-window")
+            if guest:
+                raise TransportRefused("hypervisor-running")
         if not vanished:
             return
     raise TransportRefused("host-processes-unsettled")
@@ -2538,7 +2580,15 @@ def prove_no_reach(
     companions = set().union(*companion_trees.values())
     if any(hypervisor(executables[current], fds[current]) for current in held):
         raise TransportRefused("hypervisor-running")
-    verify_pipes(proc_root, table, fds, set(held), pid)
+    connected = set().union(*held.values())
+    unix = context.unix_sockets() if connected else {}
+    # Connections whose two ends the inspected processes hold.
+    paired = {
+        inode for inode in connected
+        if inode in unix and unix[inode].peer in connected and unix[inode].peer in unix
+        and unix[unix[inode].peer].peer == inode
+    }
+    verify_pipes(proc_root, table, fds, set(held), pid, paired)
     kinds = {**kinds, **dict.fromkeys(companions)}
     operators = {current: process_argv(proc_root, current) for current in held if kinds[current]}
     virsh = {current for current, argv in operators.items() if kinds[current] == "virsh"
@@ -2554,13 +2604,11 @@ def prove_no_reach(
     if any(target == device for current in held for target, _ in fds[current]):
         raise TransportRefused("looking-glass-device-held")
 
-    connected = set().union(*held.values())
     namespaces: dict[str, tuple[dict[int, list[InetSocket]], set[int]]] = {}
     namespace_pids: dict[int, str] = {}
     desktop: dict[tuple[str, int], bool] = {}
     operations: set[tuple[int, str, int]] = set()
     if connected:
-        unix = context.unix_sockets()
         displays = {
             inode for server, entry in unix.items()
             if entry.name and entry.name.startswith("/") and Path(entry.name).is_relative_to(root)
@@ -2626,7 +2674,7 @@ def prove_no_reach(
             raise TransportRefused("surface-binding-unproven")
         bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
     current_table = verify_process_tree(proc_root, pid, tree, sessions, fds, companion_trees)
-    verify_pipes(proc_root, current_table, fds, set(held), pid)
+    verify_pipes(proc_root, current_table, fds, set(held), pid, paired)
     verify_terminal_holders(proc_root, current_table, set(held), pid)
     if connected:
         refreshed_unix = context.unix_sockets(refresh=True)

@@ -147,3 +147,23 @@ every change to a whole-host scan.
   login, which must not.
 - A QEMU started by hand, drawing in a window of its own, read Host. Its
   `/dev/kvm`, KVM objects or executable name refuse it now.
+
+## Review findings (2026-12-17)
+
+- The expiry of the keyboard's grey covered the grey a Host window leaves,
+  and not the same grey left by the empty desktop. A Machine's terminal
+  opened from an empty workspace, its title changing all the time, kept it.
+  Every voided case of the fixture started from a Host window. The bound now
+  starts from what is on the keyboard, whoever put it there, and the fixture
+  starts from the desktop, from a report that lands while the desktop's grey
+  is being written, and from a restarted service.
+- Each report of an unchanged window dropped its Host answer, so a
+  fullscreen terminal flashed the warning ring every 30 s and at each new
+  title. A check required the drop for every new report; it now requires it
+  for another window, and for the same one that its answer ends with its own
+  clock.
+- A Unix connection with both ends inside the window was accepted without
+  looking for a third holder, which the pipes had had from the start. A rule
+  about a channel has to be applied to every kind of channel.
+- A serial line of a QEMU started outside the window, opened in a terminal,
+  read Host: only masters held by the window were examined.
