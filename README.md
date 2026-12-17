@@ -91,6 +91,10 @@ would change. The last run must end with `changed=0`, `failed=0` and
 The virtual machines that Custosphera creates are called Machines. The next step
 is [your first one](docs/first-machine.md).
 
+Fan, battery and keyboard light controls for the Acer Nitro 5 are optional and
+never installed by these commands, because they can replace a kernel driver. The
+[`nitro_sense` guide](docs/nitro-sense.md) explains them.
+
 ### Fast path after the first boot
 
 To update a computer that is already set up, pull the latest `main` in the
