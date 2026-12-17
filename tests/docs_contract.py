@@ -41,9 +41,11 @@ observation.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
@@ -52,7 +54,10 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 DOCS = ROOT / "docs"
-MARKDOWN = [README, *sorted(DOCS.rglob("*.md")), ROOT / "tools/hyperlabctl/README.md"]
+MARKDOWN = [README, ROOT / "CHANGELOG.md", *sorted(DOCS.rglob("*.md")), ROOT / "tools/hyperlabctl/README.md"]
+
+# GitHub shows the images at every visit: 600 KB each is the agreed ceiling.
+MEDIA_LIMIT = 600_000
 
 UNPUBLISHED = "operator-observed, unpublished"
 HARDWARE_CLAIM = re.compile(
@@ -97,7 +102,8 @@ def require(condition: bool, message: str) -> None:
 
 def local_links(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
-    return [match.group(1).strip() for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", text)]
+    links = [match.group(1).strip() for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", text)]
+    return links + re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', text)
 
 
 def roadmap_prose(text: str) -> list[str]:
@@ -1418,6 +1424,64 @@ def check_v3_release_runbook(root: Path) -> None:
         require(not list(Path(td).glob("*/receipt*.json")), "failed rehearsal wrote receipts")
 
 
+def check_changelog_days(text: str) -> None:
+    days = re.findall(r"^## (\d{4}-\d{2}-\d{2})$", text, re.MULTILINE)
+    require(bool(days) and days == sorted(set(days), reverse=True),
+            "changelog days are missing, repeated or not newest first")
+
+
+def check_media(root: Path) -> None:
+    """Every image in docs/media is small and shown on one of the two index pages."""
+    media = sorted((root / "docs/media").iterdir())
+    require([path.name for path in media] == ["machines.png", "tour.gif"],
+            "docs/media holds other files than tools/docs/refresh-media writes")
+    shown = {
+        (page.parent / target).resolve()
+        for page in (root / "README.md", root / "docs/README.md")
+        for target in local_links(page)
+    }
+    for path in media:
+        require(path.stat().st_size <= MEDIA_LIMIT, f"docs/media/{path.name} is over 600 KB")
+        require(path.resolve() in shown, f"docs/media/{path.name} is on neither index page")
+
+
+def check_refresh_media() -> None:
+    """refresh-media replaces both images, or neither when one is too big.
+
+    The renderer and ffmpeg are stand-ins: the real renders are proven by
+    tests/documentation_capture_contract.py.
+    """
+    for size, replaced in ((MEDIA_LIMIT, True), (MEDIA_LIMIT + 1, False)):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tools/docs").mkdir(parents=True)
+            (root / "docs/media").mkdir(parents=True)
+            (root / "bin").mkdir()
+            shutil.copy2(ROOT / "tools/docs/refresh-media", root / "tools/docs/refresh-media")
+            render = root / "tools/docs/capture-shell"
+            render.write_text(
+                "#!/bin/bash\n"
+                '[[ $1 == --demo ]] || exit 2\n'
+                "for page in sfere machines create workbench; do\n"
+                '    printf "%s" "${page}" >"$2/demo-${page}-1920x1080.png" || exit 1\n'
+                "done\n", encoding="utf-8")
+            encoder = root / "bin/ffmpeg"
+            encoder.write_text(f'#!/bin/bash\nhead -c {size} /dev/zero >"${{!#}}"\n', encoding="utf-8")
+            for path in (render, encoder):
+                path.chmod(0o755)
+            media = root / "docs/media"
+            for name in ("machines.png", "tour.gif"):
+                (media / name).write_text("before", encoding="utf-8")
+            result = subprocess.run(
+                [str(root / "tools/docs/refresh-media")], capture_output=True, text=True, check=False,
+                timeout=60, env=dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}"))
+            still = (media / "machines.png").read_text(encoding="utf-8")
+            require((result.returncode == 0) is replaced, f"refresh-media with {size} bytes: {result.stderr}")
+            require(still == ("machines" if replaced else "before")
+                    and (media / "tour.gif").stat().st_size == (size if replaced else len("before")),
+                    f"refresh-media with {size} bytes left the wrong images")
+
+
 def main() -> int:
     check_unique_entry_fixtures()
     check_checkbox_fence_boundaries()
@@ -1479,7 +1543,12 @@ def main() -> int:
 
     readme = README.read_text(encoding="utf-8")
     require("### Fast path after the first boot" in readme, "README fast path missing")
-    require("docs/desktop.md" in readme, "desktop guide is not linked from README")
+    require("(docs/README.md)" in readme, "documentation index is not linked from README")
+    require("(desktop.md)" in (DOCS / "README.md").read_text(encoding="utf-8"),
+            "desktop guide is not linked from the documentation index")
+    check_changelog_days((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    check_media(ROOT)
+    check_refresh_media()
     require(
         "ansible-playbook -K playbooks/v1-host.yml   # must end with changed=0" in readme,
         "fast path does not state the idempotence gate",

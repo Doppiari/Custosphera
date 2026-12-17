@@ -1,0 +1,60 @@
+#!/bin/bash
+# Refresh the images README.md and docs/README.md show.
+#
+#   tools/docs/refresh-media
+#
+# Renders the desktop from the demo data with `capture-shell --demo`, without
+# a session, then writes docs/media/machines.png and docs/media/tour.gif.
+# When either would be over 600 KB, or a step fails, both stay as they were.
+#
+# The pages are ones that look the same at every render, so an unchanged
+# desktop gives unchanged images. Diagnostics and the pane of one Machine
+# print the time of the render: keep them out.
+
+set -u
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+media="$(cd "${script_dir}/../../docs/media" && pwd -P)" || exit 1
+readonly script_dir media
+readonly limit=600000
+readonly -a pages=(sfere machines create workbench)
+work=""
+
+cleanup() {
+    if [[ -n ${work} ]]; then
+        rm -rf -- "${work}"
+    fi
+}
+trap cleanup EXIT
+
+main() {
+    local page file size index=0
+
+    work="$(mktemp -d)" || return 1
+    mkdir -- "${work}/demo" "${work}/frames" "${work}/media" || return 1
+    "${script_dir}/capture-shell" --demo "${work}/demo" || return 1
+
+    for page in "${pages[@]}"; do
+        index=$((index + 1))
+        cp -- "${work}/demo/demo-${page}-1920x1080.png" "${work}/frames/${index}.png" || return 1
+    done
+    cp -- "${work}/demo/demo-machines-1920x1080.png" "${work}/media/machines.png" || return 1
+    # One palette for the whole tour, and three seconds for each page.
+    ffmpeg -nostdin -hide_banner -loglevel error -framerate 1/3 -i "${work}/frames/%d.png" \
+        -filter_complex "scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none" \
+        -final_delay 300 -fflags +bitexact "${work}/media/tour.gif" || return 1
+
+    for file in "${work}/media/machines.png" "${work}/media/tour.gif"; do
+        size="$(stat -c %s -- "${file}")" || return 1
+        if (( size == 0 || size > limit )); then
+            printf 'refresh-media: %s is %s bytes; the limit is %s\n' "${file##*/}" "${size}" "${limit}" >&2
+            return 1
+        fi
+    done
+    for file in "${work}/media/machines.png" "${work}/media/tour.gif"; do
+        install -m 0644 -- "${file}" "${media}/${file##*/}" || return 1
+        printf 'refreshed docs/media/%s\n' "${file##*/}"
+    done
+}
+
+main "$@"

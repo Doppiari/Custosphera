@@ -240,6 +240,11 @@ With none of them it runs every other render invariant with
 `NOT RUN - the privileged nft -c judge of tests/render.yml (no sudo credentials)`
 and ends `VERIFICATION INCOMPLETE`.
 
+On a Linux host that permits user and network namespaces,
+`CUSTOSPHERA_RENDER_ISOLATED=1 bash verify.sh` runs the same judge inside a
+disposable namespace, without a credential. A password file still comes
+first, and a failure there still fails the verification.
+
 Run from a terminal without a password file, the verifier always takes the
 second path. If you have no sudo credential there, three answers that sudo
 does not accept (an empty answer counts as one), end of input or a missing
@@ -403,6 +408,23 @@ regression proof, as the existing notes do. List it once in
 that stays open is also listed in the threat model, which
 `tests/threat_model_contract.py` checks.
 
+### Add a line to the changelog
+
+Every change adds one line to [`CHANGELOG.md`](CHANGELOG.md) in the same
+commit, under the day's date (`## 2026-12-17`), newest day first. Start it with
+**Added**, **Changed**, **Fixed** or **Removed** and say what is different for
+the reader: someone who uses or builds Custosphera. Leave out file names and
+test names. When the day is already there, add to it; `tests/docs_contract.py`
+refuses a repeated day and one out of order. A change only under `tests/`
+needs no line.
+
+### Refresh the images
+
+When you change how the Custosphera, Machines, New Machine or Workbench page
+looks, run `tools/docs/refresh-media` and commit `docs/media/` with the change.
+It draws the pages from made-up demo data and needs `ffmpeg` and the Qt 6
+packages above.
+
 ### Keep the documentation true
 
 Change the documentation of the behaviour you change in the same commit.
@@ -410,8 +432,8 @@ Words about evidence have levels: "software-verified" means the tests
 prove it; hardware claims ("on Nitro", "Predator-verified") belong to the
 maintainer's evidence process, and roadmap boxes that report hardware stay
 as they are. `tests/docs_contract.py` checks the local links of `README.md`,
-`docs/` and the `hyperlabctl` README, the problem index and the evidence
-form of checked hardware boxes.
+`CHANGELOG.md`, `docs/` and the `hyperlabctl` README, the problem index and
+the evidence form of checked hardware boxes.
 
 ## Sibling repositories
 

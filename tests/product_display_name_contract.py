@@ -260,14 +260,15 @@ def docs_contract(name: str) -> None:
     for filename in ("README.md", "docs/hyperlab-shell.md"):
         source = (ROOT / filename).read_text()
         require(name in source.splitlines()[0], f"{filename}: product heading missing")
-        require(source.count(HISTORY) == 1, f"{filename}: history line missing or duplicated")
-        if filename == "README.md":
-            sessions = f"the {name} Hyprland and {name} Sway sessions in Ly's private catalog"
-            require(source.count(sessions) == 1, "README does not name the installed greeter sessions")
+        history = 0 if filename == "README.md" else 1
+        require(source.count(HISTORY) == history, f"{filename}: history line missing, duplicated or on the front page")
         # Code identifiers such as HYPERLAB_REQUIRE_QML_RUNTIME keep their
         # spelling; a product word in prose or a diagram does not.
         require(not re.search(r"\b(?:HyperLab|Hyperlab|HYPERLAB)\b", source.replace(HISTORY, "")),
                 f"{filename}: old product prose")
+    sessions = f"the {name} Hyprland and {name} Sway sessions in Ly's private catalog"
+    require((ROOT / "docs/playbooks.md").read_text().count(sessions) == 1,
+            "the playbook map does not name the installed greeter sessions")
 
 
 def desktop_surface_contract(name: str) -> None:

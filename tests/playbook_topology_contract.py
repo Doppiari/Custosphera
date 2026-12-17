@@ -251,11 +251,12 @@ def test_targeted_playbooks_remain_available() -> None:
 
 
 def test_operator_docs_match_the_playbook_topology() -> None:
+    playbook_map = (ROOT / "docs/playbooks.md").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     adr = (ROOT / "docs/adr/0014-cockpit-surface.md").read_text(encoding="utf-8")
     desktop_defaults = (ROOT / "roles/host_desktop_sway/defaults/main.yml").read_text(encoding="utf-8")
-    assert "`playbooks/lab.yml` imports the complete foundation" in readme
-    assert "`host-desktop-sway.yml` and `looking-glass.yml` playbooks remain available for focused" in readme
+    assert "`playbooks/lab.yml` imports the complete foundation" in playbook_map
+    assert "`host-desktop-sway.yml` and `looking-glass.yml` playbooks remain available for focused" in playbook_map
     assert "which `lab.yml` mounts before `looking_glass`" in adr
     assert "foundation.yml keeps a recovery host blind (TTY)" in desktop_defaults
     stale_claims = (
@@ -263,7 +264,7 @@ def test_operator_docs_match_the_playbook_topology() -> None:
         "never by lab.yml",
         "never pulled in by the base lab playbook",
     )
-    current_contract = "\n".join((readme, adr, desktop_defaults))
+    current_contract = "\n".join((readme, playbook_map, adr, desktop_defaults))
     assert not any(claim in current_contract for claim in stale_claims)
 
 

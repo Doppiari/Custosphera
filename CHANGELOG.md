@@ -1,90 +1,44 @@
-# Changelog
+# What's new in Custosphera
 
-This changelog covers Custosphera, which until 2026-12-07 lived in three
-repositories. They are now one ([ADR 0076](docs/adr/0076-one-custosphera-repository.md)):
-`bootstrap/` (formerly
-[`arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap)) installs the
-encrypted Arch Linux host, the root (formerly `hyperlab-ansible`) turns it
-into the virtualization workstation and owns image and Machine operations,
-and `evidence/` (formerly
-[`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab))
-holds the setup guide and the sanitized hardware evidence. The product was
-called HyperLab before 2026-11.
+Newest first. Every change that a user or contributor would notice is listed
+here, in the same commit that makes it, under the day it was finished.
 
-No version of Custosphera has been released. None of the three former
-repositories carries a tag, so everything below is unreleased work on their `main`
-branches, and there is no earlier version to compare against. The planned
-first release, v1, is described, with what still stands in its way, in the
-[draft v1 release notes](docs/release-notes-v1.md).
+There is no release yet. These changes pass the automated tests; that does not
+mean each one has been checked on a laptop. Hardware results are kept
+[separately](evidence/hardware/compatibility.yml), and the
+[draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
-Unless an entry says otherwise, it describes behaviour that is in the
-source and checked by the repositories' own tests (software-verified). That
-is not a hardware result: it does not mean the behaviour has been seen
-working on a laptop. Where an entry mentions a laptop, the
-observation keeps the date and scope the [roadmap](docs/roadmap.md) gives
-it; most of them are the maintainer's own, unpublished observations, and
-none is a replay of frozen release commits.
+## 2026-12-17
 
-## Unreleased
+- **Changed:** the front page is shorter and shows the desktop. The longer lists
+  moved to a [documentation index](docs/README.md), and this page now lists
+  changes by day.
+- **Fixed:** the installation commands on the front page put the project in the
+  folder where the desktop setup looks for it.
 
-### One repository
+## 2026-12-15
 
-- The platform, the bootstrap and the hardware evidence are one repository
-  with their histories kept: `git log -- bootstrap/` and `git log --
-  evidence/` reach the original commits. One commit now identifies a
-  release ([v4 manifest](release/acceptance.v4.yml)).
+- **Added:** the Machines page shows the real name of the host computer.
+- **Added:** a Machine set up by hand can be checked with **Verify** and then reads
+  "Verified · set up by hand". If the check finds that setup access is still
+  open, the page offers **Close access**. You can start an unverified Machine as
+  before.
 
-### Installing the encrypted host
+## 2026-12-14
 
-- A graphical installer on the development medium installs the host from
-  the planner: Wi-Fi, disk erase after a typed confirmation, disk passphrase,
-  user and passwords, progress, then the repository and a first-steps guide
-  in the new home. The secrets travel on standard input only, and the live
-  console no longer receives what is typed into the installer. A complete
-  installation, unlock and login passed in disposable UEFI booted as a USB
-  stick (2026-12-07); the Predator run is the next hardware step.
-- `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
-  systemd-boot, the hardened kernel and zram instead of a swap partition. A
-  second disk can be dedicated, encrypted, to virtual machine storage.
-- A dry run is the default. A real run erases each disk you confirm by
-  typing its full path again; the live medium cannot be selected.
-  Confirming the right disk does not protect the others: the installer
-  reaches its new partitions by their GPT labels (`ARCH_ESP`, `ARCH_ROOT`,
-  `ARCH_VM`), and another attached disk that already carries one of those
-  labels can be destroyed instead. Before a real run, disconnect disks you
-  are not installing to, check the labels on every remaining disk and stop
-  on any conflict; the
-  [bootstrap threat model](https://github.com/importriri/arch-bootstrap/blob/main/docs/threat-model.md#partition-labels-are-global)
-  gives the exact stop conditions. The dry run does not detect this hazard,
-  and duplicate labels are not covered by tests.
-- The installer finishes by writing a small storage hand-off file,
-  `/etc/privatestack/bootstrap-storage.yml`, that says where virtual machine
-  disks live. If that file cannot be written, the installation stops and
-  reports failure instead of claiming success.
-- Secure Boot keys are generated and files signed, but enrolling the keys in
-  the firmware stays a manual step, and the initramfs is not signed.
-- The path from `arch-bootstrap` to stage 2 has been exercised on the
-  Nitro. A clean installation from frozen commits is still pending on both
-  laptops.
+- **Changed:** Trust Model is now the only desktop theme. A computer that used
+  one of the removed colour themes switches to it.
+- **Changed:** the login screen shows Custosphera, with two sessions. A new
+  installation lists Custosphera Hyprland first and Custosphera Sway second.
+- **Fixed:** running the tests could stop new X11 applications from opening until
+  the next login.
 
-### Handing the host over to stage 2
+## 2026-12-09
 
-- Stage 2 accepts a virtual machine store only on an encrypted (dm-crypt)
-  volume, in one of the two layouts the installer writes, with copy-on-write
-  disabled. A store on a plain partition is refused.
-- Host swap that is neither zram nor encrypted is refused, because guest
-  memory swapped out by the host would land on it.
-- The installer's storage file and stage 2's reader are compared by a test
-  that runs the real writer, so a change on one side cannot pass silently.
-- `playbooks/preflight.yml` identifies the laptop from its PCI IDs and
-  refuses a computer it does not know. Two laptop profiles are reviewed,
-  the Acer Nitro 5 with an RTX 3060 and the Acer Predator Helios 300 with an
-  RTX 3070. A third profile, `no-gpu-passthrough`, is used only when you
-  name it, and gives a host without GPU passthrough.
-- `hyperlabctl doctor --hardware` checks a computer read-only before
-  installation and proposes a profile to review.
+- **Changed:** new Guardian wallpapers for the host and the Machines, and a new
+  lock screen image.
 
-### The host
+## 2026-12-08
 
 - `playbooks/lab.yml` builds the host in one ordered run: KVM and libvirt,
   VFIO boot entries that reserve the NVIDIA GPU for virtual machines, five
@@ -134,6 +88,18 @@ none is a replay of frozen release commits.
   the borders without trust colours until a working update arrives; the
   keyboard is given its own colours back before the new code starts, except
   for a colour that shows the host's own claim, which stays.
+- **Added:** the graphical installer now sets up the whole platform. After the
+  first restart it finishes by itself and opens the Hyprland login. If a step
+  fails, it shows the reason and can be retried.
+- **Added:** new Custosphera logo and tagline, "Guardian of Spheres".
+- **Changed:** a new installation starts Hyprland by default. An existing choice
+  is kept.
+- **Changed:** the graphical installer asks you to tick a box before it erases
+  the disk, instead of typing the disk's name.
+- **Changed:** the documentation states the current licence, GPL-3.0-or-later,
+  everywhere.
+- **Fixed:** after installation, the computer restarts from its new disk even with
+  the installer stick still plugged in.
 
 - **Added** (2026-12-19): the host sets its clock from the network, now and
   at every start, so its logs agree with those of its Machines. It only asks
@@ -151,9 +117,14 @@ none is a replay of frozen release commits.
   leave the border grey when a new background program connected to a Machine.
 
 ### Images, Templates and Machines
+## 2026-12-07
 
-Nothing is adopted implicitly: a disk does not become an image, and a
-virtual machine does not become a Machine, because it exists.
+- **Added:** a graphical installer, in Italian and English. It joins a Wi-Fi
+  network, installs the encrypted system and shows its progress. It has been
+  tried in a virtual machine; no laptop result is published.
+- **Added:** the installer medium includes Wi-Fi and AMD graphics firmware.
+- **Changed:** the installer, the platform and the hardware results now live in one
+  repository, with their history.
 
 - **Fixed** (2026-12-21) Automatic memory now accounts for the RAM available
   when a Machine starts and budgets 3 GiB for the host on both laptops; a
@@ -206,8 +177,9 @@ virtual machine does not become a Machine, because it exists.
 - Disposable Machines lose everything they wrote when they stop. No
   disposable Machine has been tried on hardware yet.
 - Every new Linux Machine starts in the host's time zone.
+## Before 2026-12-07
 
-### The workstation inside a Machine
+Earlier work, grouped by area.
 
 - The `arch-dev-vfio` workstation runs with the NVIDIA GPU passed through
   and is shown on the host through Looking Glass. The maintainer saw it,
@@ -232,77 +204,50 @@ virtual machine does not become a Machine, because it exists.
   every host key.
 - No guest gets the SPICE agent channel, USB redirection, file transfer or a
   microphone. Display servers listen only on a local socket or loopback.
+**Installer**
 
-### Refusals that were corrected
+- Installs Arch Linux on an encrypted disk. A second disk can be encrypted and
+  kept for virtual machines. Swap stays in memory.
+- A normal run only shows what would happen. A real run erases each disk you
+  confirm. Another disk with the same partition labels is left alone.
+- Creates Secure Boot keys and signs the boot files. Turning Secure Boot on in
+  the firmware is still done by hand.
 
-These defects let something through that should have been refused. Each is
-fixed in source, with a test that fails on the old behaviour.
+**Host**
 
-- The Debian cloud image was declared to carry the QEMU guest agent and did
-  not. Image validation now looks inside the image, read-only, and refuses
-  a false claim; see
-  [the write-up](problems/sealed-image-claimed-guest-agent.md).
-- A failed write of the GPU ladder state let a dirtier workload leave the
-  ladder at a cleaner level. The state is now written under a lock, and a
-  failed write refuses the start.
-- A release gate could be recorded as passed with its yes/no evidence
-  false. A pass now needs every such value true.
-- The emergency-stop Restore forgot a paused Machine whose state it could
-  not read, and a failed key-vault dialog could count as consent. Both now
-  fail closed.
-- A Machine definition edited by hand, replaced by a link or unreadable,
-  and a provisioning plan naming a playbook that is not the reviewed file,
-  are refused before the first step runs.
-- The diagnostics archive could keep fragments of secrets; complete values
-  are now redacted before anything is cut short.
-- A FAT boot partition mounted so that other users could write its
-  directories is refused before boot entries are changed.
-- The showcase demo script printed the host name, user name and addresses
-  on the recorded terminal; it now prints only a generic checklist.
+- Recognises the two supported laptops and refuses others, unless you choose the
+  profile that does not lend the graphics card.
+- Sets up five networks that cannot reach each other. A virtual machine can ask
+  the host only for an address and for names.
+- Lends the NVIDIA GPU to one Machine at a time. Until the next restart of the
+  laptop, the GPU can pass only to an equally or less trusted network.
+- Refuses to keep virtual machines, or swap, on storage that is not encrypted.
+- Keeps the laptop awake while a Machine uses the GPU.
+- Offers Hyprland as the main desktop and Sway as the second choice.
 
-### Documentation and project files
+**Images and Machines**
 
-- A [threat model](docs/threat-model.md) says what HyperLab protects
-  against and what it does not, and [SECURITY.md](SECURITY.md) explains
-  private vulnerability reporting.
-- [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the checks and
-  what evidence a change needs.
-- [Third-party licences](docs/third-party-licences.md) records the origin of
-  every tracked file and the licences of what the playbooks install, and
-  lists the items whose provenance or permission is still unresolved.
-- `arch-hypervisor-lab` has a
-  [setup guide](https://github.com/importriri/arch-hypervisor-lab/blob/main/SETUP.md)
-  from the Arch Linux live prompt to the lab, with the points where the
-  current route stops.
+- Checks every image against its recorded checksum before using it.
+- The Workbench turns a prepared virtual machine into a reusable image, after
+  removing its accounts and personal files from the copy.
+- Machines can be created from the desktop or the command line. If the setup
+  stops, it can continue from the failed step.
+- Arch and Fedora servers are reached over SSH. The host learns their key without
+  trusting the network.
+- A disposable Machine forgets everything it wrote when it stops.
 
-### Compatibility
+**Workstation inside a Machine**
 
-- Installed state still uses `/etc/privatestack`, `/var/lib/privatestack`
-  and `privatestack-*` helper names. They are kept on purpose; no migration
-  to new names exists.
-- `server-debian` is a draft again and is not offered when creating a
-  Machine. It waits for a Debian image that carries the QEMU guest agent.
-  A Debian base sealed before this correction fails validation until its
-  receipt is re-issued with `playbooks/image-rereceipt.yml`.
-- Once a workstation Machine's first provisioning has finished, later
-  profile runs ask for that Machine account's password.
-- A disposable Machine boots as new each time, with new SSH host keys: run
-  the inventory step again after each start to pin the new key.
-- Release evidence uses acceptance schema v2. Plans made with the earlier
-  schema are rehearsal data and must be recreated.
+- Groups work into Desks and projects, with a launcher, a list of keys and quiet
+  mode. If this desktop fails, a simple bar replaces it.
+- Text goes from the host to a Machine only when you send it. There is no shared
+  clipboard, shared folder or microphone.
 
-### Known limitations
+**Fixes to checks that let too much through**
 
-v1 is not ready. The [draft release notes](docs/release-notes-v1.md) list
-what is missing and what must happen before a release; the main points:
-
-- neither laptop has passed the complete pipeline on frozen commits;
-- no project installer ISO exists;
-- the Hyprland session and Create view are not part of `lab.yml`, and no
-  Machine has been created from the Create view on hardware;
-- `server-debian` is a draft, and neither the Debian nor the Fedora server
-  has been reached over SSH on hardware;
-- the per-run GPU lease is a proposal and is not built;
-- disposable Machines do not restore their closed guest agent or re-pin
-  their host key after a restart;
-- QEMU processes are not yet confined by AppArmor or separated per Machine.
+- The Debian image was said to include a tool that it lacks. Debian servers are a
+  draft until a complete image exists.
+- The GPU rule could be lost when its record was not written. The start is now
+  refused.
+- A diagnostics archive could keep parts of a password. Secrets are now removed
+  before any text is shortened.

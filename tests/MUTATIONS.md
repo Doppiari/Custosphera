@@ -8729,3 +8729,25 @@ diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
 `tracker-close-completed`, catalogued above for the same file, were run again
 and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
+## The front page, the changelog days and the desktop images
+
+`python tests/docs_contract.py` is the check. It keeps the changelog's days
+in order, the documentation index reachable from the project page, the local
+links and `<img>` sources of `README.md` and `CHANGELOG.md` real, and
+`docs/media/` down to the two small images that the pages show. It also runs
+`tools/docs/refresh-media` with a stand-in renderer and encoder. Save the file,
+apply one break, run the check, restore the saved copy byte-for-byte and run it
+again.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `day-out-of-order` | Swap two days of `CHANGELOG.md`. | `changelog days are missing, repeated or not newest first` | Restored, OK. |
+| `day-repeated` | Give one day a second heading. | The same message | Restored, OK. |
+| `index-unlinked` | `README.md` links the playbook map instead of `docs/README.md`. | `documentation index is not linked from README` | Restored, OK. |
+| `changelog-broken-link` | `CHANGELOG.md` links a page that does not exist. | `broken local link in CHANGELOG.md: docs/release-notes.md` | Restored, OK. |
+| `logo-missing` | The `<img>` of `README.md` names a missing file. | `broken local link in README.md: tools/brand/logo.svg` | Restored, OK. |
+| `media-too-big` | Append 400,000 bytes to `tour.gif`. | `docs/media/tour.gif is over 600 KB` | Restored, OK. |
+| `media-unshown` | `docs/README.md` no longer shows `machines.png`. | `docs/media/machines.png is on neither index page` | Restored, OK. |
+| `media-extra` | Add a third file to `docs/media/`. | `docs/media holds other files than tools/docs/refresh-media writes` | Restored, OK. |
+| `refresh-no-limit` | `refresh-media` drops its upper size limit. | `refresh-media with 600001 bytes` | Restored, OK. |
+| `refresh-replaces-early` | `refresh-media` installs each image before checking both sizes. | `refresh-media with 600001 bytes left the wrong images` | Restored, OK. |
