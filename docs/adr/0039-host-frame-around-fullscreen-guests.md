@@ -496,7 +496,8 @@ descriptor list for its pseudo-terminal: the development host measured up
 to 400 ms for a busy Foot, inside the bound (what that takes of the shell:
 the cases of 2026-12-16 below). The development host measured about 70 ms for Firefox,
 so a focused browser costs a noticeable share of one core while it keeps
-focus. Hardware acceptance on the Nitro records it.
+focus. Hardware acceptance on the Nitro records it. The cases of 2026-12-17
+below bring the Foot to about 53 ms.
 
 ## Amendment: a Host window turns the keyboard Host grey (2026-12-15)
 
@@ -745,6 +746,37 @@ like the rest of the proof:
   a terminal either was opened from, therefore still read Unknown. Accepting
   the sandbox's sockets because every socket in that namespace is the window's
   is open: it would replace the peer the kernel names with an inference.
+
+What a proof costs (Nitro, 2026-12-17), changed here and proposed like the
+rest of the proof. On the Nitro one answer for a focused Foot took 240 to 407
+ms, a large part of the second it is good for:
+
+- The cost. One proof listed the descriptors of every process five times and
+  read the executable of every process again for each connection to a desktop
+  service. It now makes two looks (`HostLook`). In a look each process is
+  listed once and every check reads that listing; the second look starts with
+  nothing of the first and makes every check again, so a change between the
+  two still refuses. Nothing a look learnt outlives its answer. What is kept
+  is the parse of the policy files, by their exact bytes, which every answer
+  reads again, and that of addresses and socket names, by their text. Threads
+  of the kernel itself are told by the flag the kernel sets on them and are
+  not read further: nobody can read them, and each used to be accounted for
+  by its slice and start several times.
+- A process that ends during a look. The look reads the process table again
+  and then only the processes that are new or changed, the children of the
+  ended one included. Listing the whole host again was the alternative; while
+  short programs ran on the development host, 33 of 1200 answers then never
+  settled, and with the rest kept none of 1200. Limit: a program already read
+  in the second look that is handed a channel by one that ends right after is
+  found by the next answer, half a second later, as one that is handed a
+  channel after any scan was before.
+
+For the same kind of Foot, on the development host with about 330 processes,
+one answer went from about 230 ms of processor time to about 53 ms. Without
+the shared listings it would be about 102 ms, and with the kernel's threads
+read about 98 ms; the kept policy parse and the kept address parses save
+about 5 ms each. What is left is the two complete listings themselves, so a
+busier host costs more.
 
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,

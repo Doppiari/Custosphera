@@ -1393,6 +1393,11 @@ Host rests on evidence at most one second old.
   refusing every internal pipe, and a proof spoiled by a process starting
   or ending during the scan is repeated (three times at most) while the
   window process is unchanged.
+- A proof looks at the host twice and refuses when the looks differ. In each
+  look every process's descriptors are listed once, for all the checks, and
+  nothing is kept for the next answer (ADR 0039, 2026-12-17). On the
+  development host one answer for a plain Foot went from about 230 ms of
+  processor time to about 53 ms.
 - The document portal's set-user-ID `fusermount3`, which the operator cannot
   read and which runs for the whole session, is bound to its daemon, unit
   and one mount instead of refusing every terminal (ADR 0039, amendment of
