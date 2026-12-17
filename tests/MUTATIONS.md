@@ -8239,6 +8239,8 @@ look.
 | `window-descriptors-not-compared` | `verify_process_tree()` does not compare the descriptors of the window's own processes. | Provenance | `a foot whose own program opens a socket during the proof gained a trusted identity or presentation` |
 | `ended-process-table-kept` | `again()` keeps the old process table. | Provenance | `a foot whose pipe went to a process started by one that ended: refusal 'host-processes-unsettled', not 'pipe-peer-unproven'` |
 | `changed-process-not-read-again` | `again()` keeps the listing of a PID whose state changed. | Provenance | `a foot whose pipe went to a process left by one that ended gained a trusted identity or presentation` |
+| `peer-any-program` | `peer_processes()` takes any holder of the endpoint for a reviewed service. | Provenance | `a foot whose bus connection another process serves by now gained a trusted identity or presentation` |
+| `companion-sockets-unfollowed` | `window_companions()` does not look for the holder of a connection's other end. | Provenance | `a browser with its crash helper outside its tree is not a host window` |
 | `kernel-threads-read` | A thread of the kernel is read like a program. | Provenance | `100 kernel threads cost {'stat': 400, 'fd': 200, 'status': 200, 'cgroup': 200}` |
 | `any-flag-is-kernel` | Any process flag counts as the kernel's. | Provenance | `a fake ssh gained a trusted identity or presentation` |
 | `policy-kept-by-path` | `policy_document()` keeps its answer by path, not by the bytes read. | Provenance | `conflicting network_profile keys gained a trusted identity or presentation` |
@@ -8261,12 +8263,13 @@ look.
 whose title changes as a session starts in it. `check_new_titles()` has one
 now.
 
-Forty-five catalogued breaks of the keyboard, the desktop's grey, the refresh
-and the scans of other processes were replayed on the changed code. Two stayed
-green. `desktop-grey-any-mode` did because its check interrupted the loop with
+Forty-two earlier breaks of the keyboard, the desktop's grey, the refresh and
+the scans of other processes were replayed on the changed code, with three new
+ones (`window-descriptors-not-compared`, `peer-any-program` and
+`companion-sockets-unfollowed`). Two of the forty-five stayed green. `desktop-grey-any-mode` did because its check interrupted the loop with
 new titles, which no longer do that; it uses new application names now, like
 the other checks of a window that voids its answers.
-`window-descriptors-not-compared` had no row and no check before. With both
+`window-descriptors-not-compared` had no check before. With both
 corrected, all forty-five are red. The diagnostics above that say `whose title
 keeps changing` now say `whose application name keeps changing`.
 
