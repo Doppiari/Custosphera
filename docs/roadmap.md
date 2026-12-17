@@ -959,7 +959,7 @@ for owner-managed networks and explicit link permissions.
       keyboard, without a gap while it renames itself, other windows are
       proven and programs start and end elsewhere; one Host proof reads each
       process twice instead of five times (about a quarter of the processor
-      time, measured on the development host), and none is asked for while the
+      time, measured on the development host), and none is renewed while the
       session is locked or the panels are off (2026-12-17, ADR 0039 and ADR
       0077). Software-verified by the provenance and focus accent contracts
       and a fixture that runs the service for a minute.

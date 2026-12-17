@@ -29,8 +29,9 @@ to arrive in time. Three things kept it from arriving:
   most of them in checks that each made their own list.
 
 A keyboard that alternated between a network's colour and the operator's in
-the same journal was something else: no border was written meanwhile, so the
-focus was moving between two windows that each kept their answer.
+the same journal was most likely something else: no border was written
+meanwhile, so the focus was probably moving between two windows that each kept
+their answer. The journal does not name the window.
 
 ## Fix
 
@@ -54,4 +55,5 @@ between the looks or between two answers.
 `tests/focus_provenance_accent_contract.py` sends 400 title reports in 20 s
 and requires no more questions than without them, and runs
 `tests/fixtures/steady_host_grey.py`: the real loop, painter and resolver
-processes for a minute, in which no colour may move.
+processes for a minute, in which no colour may move while programs start and
+end elsewhere and in the focused terminal.

@@ -2949,9 +2949,12 @@ def check_covered(accent, colours) -> None:
                     f"resolver process {len(desk.worker.asked) - worked} times")
             require(desk.keyboard[0] == ("123456" if focused == "0x7" else colour),
                     f"out of sight the keyboard shows {desk.keyboard}")
-            # One that starts to wait meanwhile waits as well.
+            # One that takes the focus meanwhile is asked about once: only its
+            # answer says whether the keyboard has a network to show.
+            del asked[:]
             desk.focus("0x8")
             desk.run(3.0)
+            require(asked == ["0x8"], f"out of sight, a newly focused Host window cost {asked}")
             require(len(desk.worker.asked) == worked and desk.keyboard[0] == "123456",
                     f"a Host window focused out of sight left {desk.keyboard}")
             desk.focus(focused)

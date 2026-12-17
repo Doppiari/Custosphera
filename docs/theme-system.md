@@ -337,10 +337,11 @@ as Unknown has the state `capacity` (no room to prove it in time) or
 window only.
 
 While the session is locked (`hyprlock` or `swaylock` runs) or every connected
-panel is off, the service asks for no Host proof: the grey borders and a grey
+panel is off, the service renews no Host proof: the grey borders and a grey
 keyboard go with their last proof and come back with the first one after. Only
 a focused window that reaches a Machine is still asked about, because the
-keyboard shows its colour also then.
+keyboard shows its colour also then. A window that takes the focus meanwhile
+is asked about once, to find out whether it reaches one.
 
 Borders are coloured only under `trust-model`. Other themes receive their own
 appearance border, never a provenance colour. Cleanup does not read the live

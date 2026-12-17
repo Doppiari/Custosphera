@@ -62,9 +62,11 @@ Proposed, under Hyprland:
 5. **Windows that cannot be on screen are not asked about.** A window on a
    hidden workspace is asked as soon as it is shown; a Host one reads Unknown
    until then. While the session is locked or every connected panel is off,
-   that is every window: no Host proof is asked for, every grey goes with its
+   that is every window: no Host proof is renewed, every grey goes with its
    last proof and comes back with the first one after. Only a focused window
-   that reaches a Machine is still asked about, for the keyboard.
+   that reaches a Machine is still asked about, for the keyboard. A window
+   that takes the focus meanwhile is asked about once, because only its answer
+   says whether it reaches one.
 6. **Receipts for all of them.** At most 32 windows are owned at a time. A
    receipt is on disk before the first colour of a window is written, and is
    dropped when the window closes. Stopping the service, starting it after a
@@ -131,13 +133,15 @@ is one proof twice a second for each Host window on screen.
 
 In the same journal the keyboard alternated between the services colour and
 the operator's about every two seconds while no border was written. An answer
-that changed would have written that window's border as well, so this was the
-focus, going back and forth between the services window and one that already
-read Unknown.
+that changed would have written that window's border as well, so this was most
+likely the focus, going back and forth between the services window and one
+that already read Unknown. The contract reproduces that journal by moving the
+focus; the journal itself does not name the window.
 
 `tests/fixtures/steady_host_grey.py` runs the service, its painter and the
-resolver processes in real time on that fixture: for a minute no border and
-no keyboard colour may move, with a Host window focused and with one on a
+resolver processes in real time on that fixture, while programs start and end
+elsewhere and in the focused terminal: for a minute no border and no keyboard
+colour may move, with a Host window focused and with one on a
 network, and an SSH started in the Host window then shows within a second.
 `tests/focus_provenance_accent_contract.py` runs five windows (a console and
 an SSH on services, a Looking Glass on dev, a plain terminal and a window

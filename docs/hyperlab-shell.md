@@ -1292,9 +1292,9 @@ focused window only. Other themes and Sway keep their neutral borders. See
 
 A title decides nothing, so a window that keeps renaming itself keeps its
 colour: the accent service asks about it no more often than every half second
-and voids no answer. While the session is locked or every panel is off it asks
-for no Host proof, because no window can be seen. The shell keeps its own pace
-then.
+and voids no answer. While the session is locked or every panel is off it
+renews no Host proof, because no window can be seen; a window that takes the
+focus then is asked about once. The shell keeps its own pace then.
 
 ### Host windows and bounded freshness
 

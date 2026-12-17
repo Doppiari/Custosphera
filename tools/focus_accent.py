@@ -30,7 +30,8 @@ starting or connecting. Host grey stands for a proof at most one second old,
 on a border as on the keyboard: without a newer one it goes. Windows that
 cannot be on screen are not asked about until they are; while the session is
 locked or every panel is off that is all of them, and only a focused window
-that reaches a Machine is still asked about, for the keyboard.
+that reaches a Machine is still asked about, for the keyboard. One that takes
+the focus meanwhile is asked about once, to know whether it does.
 
 A new title of the focused window is not another window: its answers stand,
 and the next question comes after half a second at the soonest.
@@ -614,7 +615,7 @@ def is_locker(proc_root: Path, name: str) -> bool:
 class Covered:
     """Whether the screen shows none of the windows: locked, or switched off.
 
-    Nothing on screen then depends on an answer, so no Host proof is asked for
+    Nothing on screen then depends on an answer, so no Host proof is renewed
     and a Host grey goes with the last one. Being wrong costs a colour, never
     a wrong one: no proof, no Host. One per loop: each has its own thread.
     """
