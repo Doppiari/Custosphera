@@ -121,6 +121,7 @@ usage:
   privatestack-compositor-adapter focused-window-watch
   privatestack-compositor-adapter opacity-set VALUE
   privatestack-compositor-adapter window-identities-json
+  privatestack-compositor-adapter windows-watch
   privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID
   privatestack-compositor-adapter focus-accent-clear WINDOW_ID #RRGGBBAA STABLE_ID
   privatestack-compositor-adapter dpms enable|disable
@@ -389,6 +390,51 @@ focused_watch_sway() {
     )
 }
 
+# The compositor's event lines, one per line, until the socket closes. Only
+# for a process substitution: it replaces that subshell, so no shell stays
+# behind between a watcher and its reader.
+hyprland_events() {
+    local socket_path=$1
+
+    exec python3 - "${socket_path}" <<'PY_INNER'
+import os
+import socket
+import sys
+
+# This script arrived on the heredoc pipe, now spent. A pipe left open with
+# no writer is a channel the surface provenance proof cannot account for, so
+# the shell would read Unknown: standard input becomes /dev/null.
+spent = os.open(os.devnull, os.O_RDONLY)
+os.dup2(spent, 0)
+os.close(spent)
+
+path = sys.argv[1]
+
+connection = socket.socket(
+    socket.AF_UNIX,
+    socket.SOCK_STREAM,
+)
+connection.connect(path)
+
+buffer = ""
+
+while True:
+    chunk = connection.recv(4096)
+
+    if not chunk:
+        break
+
+    buffer += chunk.decode(
+        "utf-8",
+        errors="replace",
+    )
+
+    while "\n" in buffer:
+        line, buffer = buffer.split("\n", 1)
+        print(line, flush=True)
+PY_INNER
+}
+
 focused_publish_hyprland() {
     heartbeat_arm || return 1
     focused_hyprland_json
@@ -431,45 +477,7 @@ focused_watch_hyprland() {
                 focused_publish_hyprland
                 ;;
         esac
-    done < <(
-        python3 - "${socket_path}" <<'PY_INNER'
-import os
-import socket
-import sys
-
-# This script arrived on the heredoc pipe, now spent. A pipe left open with
-# no writer is a channel the surface provenance proof cannot account for, so
-# the shell would read Unknown: standard input becomes /dev/null.
-spent = os.open(os.devnull, os.O_RDONLY)
-os.dup2(spent, 0)
-os.close(spent)
-
-path = sys.argv[1]
-
-connection = socket.socket(
-    socket.AF_UNIX,
-    socket.SOCK_STREAM,
-)
-connection.connect(path)
-
-buffer = ""
-
-while True:
-    chunk = connection.recv(4096)
-
-    if not chunk:
-        break
-
-    buffer += chunk.decode(
-        "utf-8",
-        errors="replace",
-    )
-
-    while "\n" in buffer:
-        line, buffer = buffer.split("\n", 1)
-        print(line, flush=True)
-PY_INNER
-    )
+    done < <(hyprland_events "${socket_path}")
 }
 
 focused_window_watch() {
@@ -481,6 +489,120 @@ focused_window_watch() {
             focused_watch_hyprland
             ;;
     esac
+}
+
+# Every mapped window, for the border of each one. `visible` says whether it
+# can be on screen now: shown, and on the active or special workspace of a
+# monitor, or pinned. Two snapshots taken one after the other can disagree for
+# a moment; the event that changed them publishes again.
+windows_snapshot_hyprland() {
+    {
+        run_hyprctl clients -j || return 1
+        run_hyprctl monitors -j || return 1
+    } |
+        python3 -c '
+import json
+import re
+import sys
+
+
+def number(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+decoder = json.JSONDecoder()
+text = sys.stdin.read().lstrip()
+clients, end = decoder.raw_decode(text)
+monitors, _ = decoder.raw_decode(text[end:].lstrip())
+
+shown = set()
+for monitor in monitors:
+    for key in ("activeWorkspace", "specialWorkspace"):
+        workspace = number((monitor.get(key) or {}).get("id"))
+        # Hyprland answers 0 for "no special workspace".
+        if workspace:
+            shown.add(workspace)
+
+windows = []
+for node in clients:
+    address, stable = node.get("address"), node.get("stableId")
+    if not (
+        node.get("mapped", True) is True
+        and isinstance(address, str)
+        and re.fullmatch(r"0x[0-9a-f]{1,16}", address)
+        and isinstance(stable, str)
+        and re.fullmatch(r"[0-9a-fA-F]{1,16}", stable)
+    ):
+        continue
+    pid = number(node.get("pid"))
+    app_id = node.get("class") or node.get("initialClass") or ""
+    workspace = number((node.get("workspace") or {}).get("id"))
+    windows.append({
+        "window_id": address,
+        "stable_id": stable.lower(),
+        "pid": pid if pid is not None and pid > 0 else None,
+        "app_id": app_id if isinstance(app_id, str) else "",
+        # Only Hyprland saying false clears the flag, as for the focused one.
+        "xwayland": node.get("xwayland") is not False,
+        "visible": (
+            node.get("visible", True) is True
+            and node.get("hidden") is not True
+            and (node.get("pinned") is True or workspace in shown)
+        ),
+    })
+
+print(json.dumps({"windows": windows}, separators=(",", ":"), sort_keys=True))
+'
+}
+
+windows_publish_hyprland() {
+    heartbeat_arm || return 1
+    windows_snapshot_hyprland
+}
+
+windows_watch_hyprland() {
+    local runtime_dir socket_path status
+
+    windows_publish_hyprland
+
+    runtime_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+    socket_path="${runtime_dir}/hypr/${HYPRLAND_INSTANCE_SIGNATURE}/.socket2.sock"
+
+    [[ -S ${socket_path} ]] || {
+        printf \
+            'Hyprland event socket is unavailable: %s\n' \
+            "${socket_path}" \
+            >&2
+        return 4
+    }
+
+    while true; do
+        status=0
+        read_event_until_heartbeat || status=$?
+        (( status == 2 )) && break
+
+        if (( status == 1 )); then
+            windows_publish_hyprland
+            continue
+        fi
+
+        # A focus change is not listed: no window opens, closes or comes on
+        # screen with it, and the compositor itself moves the focus mark.
+        case ${event_line} in
+            openwindow\>\>*|\
+            closewindow\>\>*|\
+            movewindowv2\>\>*|\
+            workspacev2\>\>*|\
+            moveworkspacev2\>\>*|\
+            activespecial\>\>*|\
+            fullscreen\>\>*|\
+            togglegroup\>\>*|\
+            moveintogroup\>\>*|\
+            moveoutofgroup\>\>*)
+                windows_publish_hyprland
+                ;;
+        esac
+    done < <(hyprland_events "${socket_path}")
 }
 
 workspace_snapshot_sway() {
@@ -697,45 +819,7 @@ workspace_watch_hyprland() {
                 workspace_publish_hyprland
                 ;;
         esac
-    done < <(
-        python3 - "${socket_path}" <<'PY_INNER'
-import os
-import socket
-import sys
-
-# This script arrived on the heredoc pipe, now spent. A pipe left open with
-# no writer is a channel the surface provenance proof cannot account for, so
-# the shell would read Unknown: standard input becomes /dev/null.
-spent = os.open(os.devnull, os.O_RDONLY)
-os.dup2(spent, 0)
-os.close(spent)
-
-path = sys.argv[1]
-
-connection = socket.socket(
-    socket.AF_UNIX,
-    socket.SOCK_STREAM,
-)
-connection.connect(path)
-
-buffer = ""
-
-while True:
-    chunk = connection.recv(4096)
-
-    if not chunk:
-        break
-
-    buffer += chunk.decode(
-        "utf-8",
-        errors="replace",
-    )
-
-    while "\n" in buffer:
-        line, buffer = buffer.split("\n", 1)
-        print(line, flush=True)
-PY_INNER
-    )
+    done < <(hyprland_events "${socket_path}")
 }
 
 workspace_watch() {
@@ -1060,6 +1144,13 @@ case ${operation} in
 
     focused-window-watch)
         focused_window_watch
+        ;;
+
+    windows-watch)
+        [[ $# -eq 1 ]] || { usage; exit 2; }
+        # Without per-window borders there is nothing to follow.
+        [[ ${backend} == hyprland ]] || exit 3
+        windows_watch_hyprland
         ;;
 
     window-identities-json)

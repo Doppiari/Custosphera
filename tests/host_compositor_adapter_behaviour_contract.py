@@ -134,11 +134,20 @@ UNRELATED_EVENTS = {
     # every second.
     "workspace-watch": "windowtitle>>0xabc",
     "focused-window-watch": "windowtitle>>0xabc",
+    # A window that only takes the focus keeps its border, so even that event
+    # asks for no new list of windows.
+    "windows-watch": "activewindowv2>>abc",
 }
 LISTED_EVENTS = {
     "workspace-watch": "workspace>>2",
     "focused-window-watch": "activewindow>>kitty,shell",
+    "windows-watch": "openwindow>>abc,1,kitty,shell",
 }
+# Whatever opens, closes, hides or shows a window, as Hyprland names it.
+WINDOWS_EVENTS = (
+    "openwindow", "closewindow", "movewindowv2", "workspacev2", "moveworkspacev2",
+    "activespecial", "fullscreen", "togglegroup", "moveintogroup", "moveoutofgroup",
+)
 
 
 def fake_hyprctl_state(bindir: Path) -> None:
@@ -146,7 +155,8 @@ def fake_hyprctl_state(bindir: Path) -> None:
 case "$1" in
   workspaces) echo '[{"id":1,"windows":1},{"id":2,"windows":0}]' ;;
   activeworkspace) echo '{"id":1,"monitor":"eDP-1"}' ;;
-  clients) echo '[]' ;;
+  clients) echo '[{"address":"0xabc","stableId":"1a","mapped":true,"pid":4242,"class":"kitty","workspace":{"id":1},"xwayland":false}]' ;;
+  monitors) echo '[{"activeWorkspace":{"id":1},"specialWorkspace":{"id":0}}]' ;;
   activewindow) echo '{"pid":4242,"class":"kitty","address":"0xabc","title":"shell","fullscreen":0}' ;;
   *) exit 1 ;;
 esac
@@ -288,6 +298,10 @@ def snapshots_parse(command: str, lines: list[str]) -> bool:
     if command == "workspace-watch":
         return all(payload.get("active") == 1 and payload.get("output") == "eDP-1"
                    for payload in payloads)
+    if command == "windows-watch":
+        return all(payload == {"windows": [{
+            "window_id": "0xabc", "stable_id": "1a", "pid": 4242, "app_id": "kitty",
+            "xwayland": False, "visible": True}]} for payload in payloads)
     return all(payload.get("app_id") == "kitty" for payload in payloads)
 
 
@@ -302,7 +316,7 @@ def hyprland_heartbeat(base_env: dict, scratch: Path) -> None:
     bindir.mkdir()
     fake_hyprctl_state(bindir)
     env = dict(base_env, PATH=str(bindir) + os.pathsep + base_env["PATH"])
-    commands = ("workspace-watch", "focused-window-watch")
+    commands = ("workspace-watch", "focused-window-watch", "windows-watch")
 
     # A busy stream of events the loop ignores: the heartbeat still fires on
     # time, and those events add nothing of their own.
@@ -478,7 +492,7 @@ def readers_hold_no_spent_pipe(base_env: dict, scratch: Path) -> None:
     bindir.mkdir()
     fake_hyprctl_state(bindir)
     env = dict(base_env, PATH=str(bindir) + os.pathsep + base_env["PATH"])
-    for command in ("focused-window-watch", "workspace-watch"):
+    for command in ("focused-window-watch", "workspace-watch", "windows-watch"):
         seen: list[str] = []
 
         def feed(connection: socket.socket, started: float, *, name=command,
@@ -504,6 +518,100 @@ def readers_hold_no_spent_pipe(base_env: dict, scratch: Path) -> None:
               f"{command}: the socket reader's standard input is {seen}, not {os.devnull}")
 
 
+def every_window(base_env: dict, scratch: Path) -> None:
+    """The list behind each window's border: which, whose, and whether on screen."""
+    bindir = scratch / "windowsbin"
+    bindir.mkdir()
+    fake_hyprctl_state(bindir)
+    env = dict(base_env, PATH=str(bindir) + os.pathsep + base_env["PATH"])
+
+    def feed(connection: socket.socket, started: float) -> None:
+        for index, event in enumerate(WINDOWS_EVENTS):
+            time.sleep(max(0.0, started + 0.8 + 0.4 * index - time.monotonic()))
+            send(connection, event + ">>abc")
+
+    stamps, _, _, _ = hypr_watch(env, scratch, "windows-events", "windows-watch", 60,
+                                 0.8 + 0.4 * len(WINDOWS_EVENTS) + SLACK, feed)
+    check(len(stamps) == 1 + len(WINDOWS_EVENTS),
+          f"{len(WINDOWS_EVENTS)} window events published {len(stamps) - 1} lists")
+
+    client = {"address": "0x1", "stableId": "1", "mapped": True, "hidden": False,
+              "pid": 7, "class": "foot", "workspace": {"id": 1}, "xwayland": False,
+              "pinned": False}
+    clients = [
+        client,
+        # On the second monitor, on an open special workspace, pinned.
+        {**client, "address": "0x2", "stableId": "2", "workspace": {"id": 5}},
+        {**client, "address": "0x3", "stableId": "3", "workspace": {"id": -98}},
+        {**client, "address": "0x4", "stableId": "4", "workspace": {"id": 9}, "pinned": True},
+        # On no monitor, on another special workspace, behind in a group.
+        {**client, "address": "0x5", "stableId": "5", "workspace": {"id": 9}},
+        {**client, "address": "0x6", "stableId": "6", "workspace": {"id": -97}},
+        {**client, "address": "0x7", "stableId": "7", "hidden": True},
+        {**client, "address": "0x8", "stableId": "8", "visible": False},
+        # X11 unless the compositor says false; a PID only if it is one; the
+        # first class when the window has none now.
+        {**client, "address": "0x9", "stableId": "9", "xwayland": True},
+        {key: value for key, value in {**client, "address": "0xa", "stableId": "A"}.items()
+         if key != "xwayland"},
+        {**client, "address": "0xb", "stableId": "b", "pid": -1},
+        {**client, "address": "0xc", "stableId": "c", "pid": True},
+        {**client, "address": "0xd", "stableId": "d", "class": "", "initialClass": "late"},
+        {**client, "address": "0xe", "stableId": "e", "workspace": None},
+        # Not a window that can be painted: unmapped, or nothing to name it by.
+        {**client, "address": "0xf", "stableId": "f", "mapped": False},
+        {**client, "address": "bad;ipc", "stableId": "10"},
+        {**client, "address": "0x11", "stableId": None},
+        {**client, "address": None, "stableId": "12"},
+    ]
+    monitors = [
+        {"activeWorkspace": {"id": 1}, "specialWorkspace": {"id": -98, "name": "special:a"}},
+        {"activeWorkspace": {"id": 5}, "specialWorkspace": {"id": 0, "name": ""}},
+    ]
+    (scratch / "clients.json").write_text(json.dumps(clients))
+    (scratch / "monitors.json").write_text(json.dumps(monitors))
+    write_executable(bindir / "hyprctl", f"""#!/bin/bash
+case "$1" in
+  clients|monitors) cat "{scratch}/$1.json" ;;
+  *) exit 1 ;;
+esac
+""")
+    _, lines, _, _ = hypr_watch(env, scratch, "windows-list", "windows-watch", 60, 2.0, None)
+    row = {"pid": 7, "app_id": "foot", "xwayland": False, "visible": True}
+    expected = {
+        "0x1": row, "0x2": row, "0x3": row, "0x4": row,
+        "0x5": {**row, "visible": False}, "0x6": {**row, "visible": False},
+        "0x7": {**row, "visible": False}, "0x8": {**row, "visible": False},
+        "0x9": {**row, "xwayland": True}, "0xa": {**row, "xwayland": True},
+        "0xb": {**row, "pid": None}, "0xc": {**row, "pid": None},
+        "0xd": {**row, "app_id": "late"}, "0xe": {**row, "visible": False},
+    }
+    found = json.loads(lines[0])["windows"] if len(lines) == 1 else lines
+    check(found == [{**values, "window_id": window, "stable_id": window[2:]}
+                    for window, values in expected.items()],
+          f"the list of windows is {found}")
+
+    # A failed or cut answer publishes nothing: half a list would read as
+    # windows that closed.
+    for what, failing in (("clients", "exit 1"), ("monitors", "exit 1"),
+                          ("clients", "echo '[{'"), ("monitors", "echo '[{'")):
+        write_executable(bindir / "hyprctl", f"""#!/bin/bash
+[[ $1 == {what} ]] && {{ {failing}; exit; }}
+cat "{scratch}/$1.json"
+""")
+        name = f"windows-{what}-{len(failing)}"
+        _, lines, _, _ = hypr_watch(env, scratch, name, "windows-watch", 60, 2.0, None)
+        check(lines == [], f"a failed {what} answer ({failing}) published {lines}")
+
+    # Sway has no border colour for one window: the same answer as the writes.
+    for arguments, status in ((["windows-watch"], 3), (["windows-watch", "extra"], 2)):
+        result = subprocess.run(
+            ["bash", str(ADAPTER), *arguments], text=True, capture_output=True, timeout=10,
+            check=False, env=dict(base_env, HYPERLAB_COMPOSITOR_BACKEND="sway"))
+        check(result.returncode == status and not result.stdout,
+              f"{arguments} on Sway ended {result.returncode}: {result.stdout!r}")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="hyperlab-adapter-") as scratch_name:
         scratch = Path(scratch_name)
@@ -519,6 +627,7 @@ def main() -> int:
         owner_bound_focus(base_env, bindir, scratch)
         lock_does_not_wait(base_env, bindir, scratch)
         readers_hold_no_spent_pipe(base_env, scratch)
+        every_window(base_env, scratch)
 
     if FAILURES:
         for failure in FAILURES:
