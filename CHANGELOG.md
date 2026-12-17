@@ -111,6 +111,11 @@ none is a replay of frozen release commits.
   it before a shutdown.
   Chrome and Firefox still read Unknown for other channels that cannot be
   proven, and so does a terminal either was opened from.
+- **Fixed** (2026-12-18): after an update, the service that colours the
+  window borders and the keyboard starts using its new code within a few
+  seconds, without logging out. Until now it kept the code it had started
+  with until the next login. An update that cannot start is left aside and
+  the running one goes on.
 
 ### Images, Templates and Machines
 

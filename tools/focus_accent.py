@@ -48,12 +48,23 @@ within a second of the last one, also while new reports from the focused
 window keep voiding the answers about it. The empty desktop's grey goes the
 same way, within a second of the first report of a window, unless an answer
 about that window is presented before.
+
+The service is started once per session and follows the checkout it runs
+from: a pulled resolver is used from the next answer, and when this file
+changes the process replaces itself with it. A changed file is taken once it
+has stayed the same for two seconds and `validate` passes on it; one that
+does not load is named in the journal and the running version goes on. The
+replacement is a stop and a start in one process: every border goes back to
+the theme, a Host grey that stands for the focused window leaves the
+keyboard, the children are waited for, and the receipts on disk tell the new
+code what is owned.
 """
 
 from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -172,6 +183,17 @@ BORDER_ANSWER_SECONDS = 0.05
 BORDER_HOST_SPARE_SECONDS = 0.1
 ANSWER_TIMEOUT_SECONDS = 5.0
 SOURCE_RETRY_SECONDS = 2.0
+# This file, when the checkout changes it, is taken once it has stayed the
+# same for this long: a checkout can write a file more than once.
+CODE_SETTLE_SECONDS = 2.0
+# How often the loop looks at the check of a new file while it runs.
+CODE_CHECK_POLL_SECONDS = 0.1
+# A file that did not load is checked again this often: what it reads (the
+# trust map) can be repaired without the file changing.
+CODE_RETRY_SECONDS = 60.0
+# What the watchers get to end after SIGTERM, and again after SIGKILL.
+CHILD_EXIT_SECONDS = 2.0
+SHA256 = re.compile(r"[0-9a-f]{64}")
 RGBA_TOKEN = r'= "rgba\(([0-9a-f]{8})\)"'
 STABLE_ID = re.compile(r"[0-9a-f]{1,16}")
 WINDOW_ID = re.compile(r"0x[0-9a-f]{1,16}")
@@ -598,6 +620,155 @@ class ResolverSource:
         self.identity = identity
 
 
+class OwnCode:
+    """Follow the checkout for this file too: what `poll()` names is to be run.
+
+    The process cannot load its own file again as it does the resolver, so
+    it replaces itself. `poll()` says when: the file differs from the one
+    running, has stayed the same for CODE_SETTLE_SECONDS, and `validate`
+    passes on it in a process of its own, which no answer waits for. A file
+    that does not load keeps the running version and is named once.
+    """
+
+    def __init__(self, path: Path, repo: Path, handed_over: str | None = None) -> None:
+        self.path = path
+        self.repo = repo
+        self.identity = self.file_identity()
+        self.since = time.monotonic()
+        # Whether the file was read since it last changed, and as what.
+        self.examined = False
+        self.digest: str | None = None
+        # What this process runs. The interpreter read the file a moment
+        # before this does; after a handover the file was checked as
+        # `handed_over`, and when it no longer reads as that, nobody knows
+        # which of the two was loaded: the settled file is then taken anew.
+        loaded = self.read_digest()
+        self.loaded = loaded if handed_over in (None, loaded) else None
+        # The check under way: its process, the file it reads, since when.
+        self.check: tuple[subprocess.Popen[bytes], str, float] | None = None
+        self.refused: str | None = None
+        self.retry_at = 0.0
+
+    def file_identity(self) -> tuple[int, int, int, int] | None:
+        try:
+            info = self.path.stat()
+        except OSError:
+            return None
+        return (info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+
+    def read_digest(self) -> str | None:
+        try:
+            return hashlib.sha256(self.path.read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    def poll(self) -> str | None:
+        """The digest of a new file that loads, when it is time to run it."""
+        now = time.monotonic()
+        identity = self.file_identity()
+        if identity != self.identity:
+            # Changed, perhaps again: a check under way read an older file.
+            self.identity, self.since, self.examined = identity, now, False
+            self.stop_check()
+            return None
+        if self.check is not None:
+            return self.finish_check(now)
+        if identity is None or now - self.since < CODE_SETTLE_SECONDS:
+            return None
+        if not self.examined:
+            # Written again with the same bytes, it is the file that runs.
+            self.examined, self.digest = True, self.read_digest()
+        if self.digest is None or self.digest == self.loaded:
+            return None
+        if self.digest == self.refused and now < self.retry_at:
+            return None
+        try:
+            process = subprocess.Popen(
+                [sys.executable, "-I", "-B", str(self.path), "--repo", str(self.repo),
+                 "validate"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            self.refuse(self.digest, now)
+            return None
+        self.check = (process, self.digest, now)
+        return None
+
+    def finish_check(self, now: float) -> str | None:
+        assert self.check is not None
+        process, digest, started = self.check
+        if process.poll() is None and now - started < COMMAND_TIMEOUT_SECONDS:
+            return None
+        loads = False
+        if process.poll() == 0:
+            assert process.stdout is not None
+            # Half a file can load and do nothing: main() has to have run.
+            loads = b"FOCUS_ACCENT=PASS" in process.stdout.read(65536).split()
+        self.stop_check()
+        if self.read_digest() != digest:
+            # Not the file that was checked, whatever its date and size say.
+            self.since, self.examined = now, False
+            return None
+        if loads:
+            return digest
+        self.refuse(digest, now)
+        return None
+
+    def refuse(self, digest: str, now: float) -> None:
+        if digest != self.refused:
+            emit("code-update-refused", {
+                "reason": "new-source-does-not-load", "source": digest[:12]})
+        self.refused, self.retry_at = digest, now + CODE_RETRY_SECONDS
+
+    def stop_check(self) -> None:
+        check, self.check = self.check, None
+        if check is None:
+            return
+        process = check[0]
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        if process.stdout is not None:
+            process.stdout.close()
+
+    def wait_seconds(self) -> float:
+        """How long the loop may sleep before this file is looked at again."""
+        if self.check is not None:
+            return CODE_CHECK_POLL_SECONDS
+        if not self.examined and self.identity is not None:
+            return max(0.0, self.since + CODE_SETTLE_SECONDS - time.monotonic())
+        return TICK_SECONDS
+
+    def argv(self, digest: str) -> list[str]:
+        """The service again, as its launcher starts it, told what was checked."""
+        return [sys.executable, "-I", "-B", str(self.path), "--repo", str(self.repo),
+                "run", "--handed-over", digest]
+
+
+def reap_children(processes: list[Any]) -> None:
+    """Wait for every child before the process image is replaced.
+
+    The next image knows none of them: one that ended without being waited
+    for would stay a zombie of this PID for the rest of the session.
+    """
+    for patience in (CHILD_EXIT_SECONDS, CHILD_EXIT_SECONDS):
+        end = time.monotonic() + patience
+        while True:
+            try:
+                pid, _ = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                return  # None is left.
+            if pid == 0:
+                if time.monotonic() >= end:
+                    break
+                time.sleep(0.01)
+        for process in processes:
+            if process is not None:
+                try:
+                    process.kill()  # SIGTERM was not enough.
+                except OSError:
+                    pass
+
+
 def serve_answers(repo: Path, registry: Path) -> int:
     """Answer the resolver's stream requests until standard input closes."""
     source = ResolverSource(repo)
@@ -994,6 +1165,8 @@ class Borders:
         self.capacity_told = False
         self.share_told = False
         self.thread: threading.Thread | None = None
+        # The list of windows' watcher as the painter left it.
+        self.ended: subprocess.Popen[bytes] | None = None
         self.failed = False
         self.stopping = False
         self.wake_read, self.wake_write = os.pipe()
@@ -1554,6 +1727,8 @@ class Borders:
         finally:
             if source is not None and source.poll() is None:
                 source.terminate()
+            # A handover waits for it, and ends it when SIGTERM does not.
+            self.ended = source
             if self.worker is not None:
                 self.worker.stop()
 
@@ -1729,6 +1904,28 @@ class Actuator:
         if left is not None and left <= 0.0:
             self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
                             "zones": None, "reason": "focus-host-window-expired"}, None)
+
+    def release_focus_grey(self) -> None:
+        """Before a handover: take away a Host grey that stands for the focus.
+
+        In focus-trust the grey speaks for the focused window or the empty
+        desktop, and nobody follows the focus while one process ends and the
+        next starts. The operator's own colours claim nothing. The broker
+        refuses a write that follows another too soon, so this tries for as
+        long as a proof lasts; after that the journalled ownership tells the
+        successor that a grey may be left.
+        """
+        end = time.monotonic() + HOST_EVIDENCE_MAX_AGE
+        while (self.rgb_mode == "focus-trust" and self.grey_shown
+               and self.state.baseline is not None and not self.state.rgb.degraded):
+            self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
+                            "zones": None, "reason": "code-update"}, None)
+            # No sooner than the broker may be asked again.
+            again = max(self.rgb_retry_at, self.rgb_unavailable_until,
+                        time.monotonic() + 0.01)
+            if not self.grey_shown or again >= end:
+                return
+            time.sleep(again - time.monotonic())
 
     def apply(self) -> None:
         self.refresh_inputs()
@@ -1986,7 +2183,10 @@ def spawn(argv: list[str]) -> subprocess.Popen[bytes]:
     )
 
 
-def run(repo: Path) -> int:
+def run(repo: Path, handed_over: str | None = None) -> int:
+    # First: the closest this gets to the moment the interpreter read the file.
+    code = OwnCode(Path(__file__).absolute(), repo, handed_over)
+    successor: str | None = None
     config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "hyperlab"
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 
@@ -2015,16 +2215,21 @@ def run(repo: Path) -> int:
         if actuator.borders.supported:
             actuator.borders.worker = AnswerWorker(repo, actuator.registry)
             actuator.borders.start()
-        while True:
-            selector.select(actuator.wait_seconds())
+        while successor is None:
+            selector.select(min(actuator.wait_seconds(), code.wait_seconds()))
             # apply drains all queued focus lines before resolving or retrying.
             actuator.apply()
+            # Between two passes no decision is half carried out.
+            successor = code.poll()
+        emit("code-update", {"source": successor[:12]})
+        actuator.release_focus_grey()
     except SourceEnded:
         emit("source-ended", {})
         return 1
     except KeyboardInterrupt:
         return 1 if actuator.borders.failed else 0
     finally:
+        code.stop_check()
         try:
             actuator.shutdown()
         finally:
@@ -2034,6 +2239,19 @@ def run(repo: Path) -> int:
                     process.terminate()
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
+    # The same stop as any other, then the new file in this very process:
+    # systemd goes on supervising it, and the receipts on disk are its start.
+    reap_children([*processes, actuator.borders.ended])
+    try:
+        os.execv(sys.executable, code.argv(successor))
+    except OSError:
+        return 1  # The unit's restart policy starts the launcher again.
+
+
+def checked_digest(value: str) -> str:
+    if SHA256.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError("not a SHA-256 digest")
+    return value
 
 
 def main() -> int:
@@ -2042,7 +2260,9 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("validate")
-    sub.add_parser("run")
+    runner = sub.add_parser("run")
+    # Only the service says this, to the file it replaces itself with.
+    runner.add_argument("--handed-over", type=checked_digest, help=argparse.SUPPRESS)
 
     answers = sub.add_parser("answers")
     answers.add_argument("--registry", type=Path, required=True)
@@ -2084,7 +2304,7 @@ def main() -> int:
             ), separators=(",", ":"), sort_keys=True))
             return 0
 
-        return run(args.repo)
+        return run(args.repo, args.handed_over)
     except (AccentError, json.JSONDecodeError, OSError) as exc:
         print(f"HyperLab focus accent: {exc}", file=sys.stderr)
         return 1

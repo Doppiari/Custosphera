@@ -960,6 +960,17 @@ for owner-managed networks and explicit link permissions.
       its colour in every focus order, the halo tells the focused window, and
       an SSH started in the plain terminal turns its border within one second,
       also without focus. Record the processor cost. Replay on Predator.
+- [x] the border and keyboard service runs the code that is in the checkout:
+      when its own file changes it checks the new one and replaces itself with
+      it within seconds, in the same process and without a new login; every
+      border is given back first, the receipts and the operator's saved
+      keyboard colours are kept, a file that does not load is refused in the
+      journal while the running version goes on, the same bytes restart
+      nothing and the apply has no task for the service (operator request of
+      2026-12-15,
+      [shell document](hyperlab-shell.md#the-border-and-keyboard-service-follows-the-checkout)).
+      Software-verified by `tests/focus_accent_self_update_contract.py` with
+      the real service process over a fake host.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
       a GPU too (the PipeWire sender captures any guest desktop), one kvmfr
       device per running Machine, SPICE kept as recovery only; Windows needs

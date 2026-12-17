@@ -157,6 +157,96 @@ refresh and retry, adapter-only and unit-only changes followed immediately
 by `changed=0`, already stale residents, unrelated helpers and check mode. This is
 software verification; installed Nitro and Predator checks remain open.
 
+### The border and keyboard service follows the checkout
+
+`hyperlab-focus-accent.service` is not one of the residents an apply
+refreshes, because the apply does not install its code. Its launcher runs
+`tools/focus_accent.py` from the checkout named in
+`/etc/hyperlabctl/checkout`, and the service loads the resolver from that
+checkout again whenever the resolver's file changes. Its own code it kept for
+the whole session: on 2026-12-17 a new keyboard rule did nothing until the
+service was restarted by hand
+([record](../problems/focus-accent-kept-its-own-code.md)).
+
+The service now follows its own file as well. Every pass of its loop, two
+seconds apart at most, compares the file's inode, dates and size with the
+last ones it saw. A file that changed and then stayed the same for two
+seconds is read. The same bytes written again are the code already running,
+and nothing happens. Other bytes are checked in a process of their own with
+the file's `validate` command, which must exit 0 and print
+`FOCUS_ACCENT=PASS`: half a file can load without reaching its entry point.
+The file must still read the same after the check. One that fails is named
+once in the journal (`code-update-refused`, with the first twelve digits of
+its SHA-256), checked again every minute, and the running version goes on.
+
+A file that passes is taken between two passes of the loop, when no decision
+is half carried out:
+
+1. the journal says `code-update` with the same twelve digits;
+2. in focus-trust a Host grey on the keyboard goes back to the operator's
+   colours, because nobody follows the focus during the handover; the service
+   tries for one second, since the broker refuses writes that follow each
+   other too closely;
+3. the service stops as it does on `SIGTERM`: the painter ends, every border
+   goes back to the theme and the lock is released;
+4. the watchers it started are waited for, so none stays a zombie;
+5. the process replaces its own image with the new file, started as the
+   launcher starts it plus `--handed-over <sha256>`.
+
+The PID stays the same: systemd goes on supervising that process and no
+restart job is sent. The new code starts from the receipts on disk, as after
+any restart: the windows touched before, and the operator's saved keyboard
+colours, which are not captured again from a trust colour. When the file no
+longer reads as the digest it was handed over with, the new process cannot
+know which bytes it loaded and takes the settled file once more. When the
+image cannot be replaced the process ends with a failure and
+`Restart=on-failure` starts the launcher.
+
+The service does this itself instead of being restarted by the apply for
+three reasons. Its code changes when the checkout changes, not when the
+apply runs, and the resolver it loads from the same checkout already moves
+at that moment: the two files belong together. A restart from the apply
+needs root to act inside the operator's session, with its own checkpoint and
+refusals, cannot run in the nested lab, which has no session, and gives a
+host apply one more way to fail. And the apply stays declarative: it copies
+the unit and the launcher, has no task that acts on the service, and a second
+apply reports no change.
+
+What follows from that choice:
+
+- Between a pull and its apply the service runs the pulled code against the
+  installed compositor adapter, as a login in that interval always did. A
+  change to the adapter's verbs therefore keeps the form the other side
+  knows for one generation, in both directions.
+- A service started before 2026-12-18 runs code that does not look at its own
+  file. It needs one restart, or the next login.
+- Every update gives the borders back to the theme for a moment before the
+  new code paints them again.
+- The resolver process for the windows without focus is started from the
+  same file. While the file in the checkout does not load, a resolver process
+  that ended cannot be started again, and those windows read Unknown until
+  the file is repaired. The focused window and the keyboard are answered
+  inside the service and are not affected.
+- A file that loads and then fails while running is not caught by the check:
+  the process ends and the unit's restart policy applies, as at a login.
+
+Other processes that live as long as the session and read code from the
+checkout:
+
+| Process | Code it reads from the checkout | When that code changes |
+| --- | --- | --- |
+| The shell's provenance stream, a child of `hyperlab-quickshell.service` | `tools/surface_provenance.py` | The apply replaces it with the shell: the resolver is part of the shell's generation. Between a pull and that apply it answers with the old resolver while the border service already uses the new one. |
+| `hyperlabctl watch --field trust`: a child of the shell and, under Sway, of Waybar (both through `privatestack-hyperlab watch trust`), and a child of the border service | `tools/hyperlabctl/` | The same gap, still open. No generation covers these files, so the watcher keeps the code it started with until its parent is replaced for another reason or the session ends. |
+| The Control Center | none: its own code is an installed copy, and it runs `hyperlabctl` once per action | No gap: the apply retires a stale owner, as described above. |
+| `hypridle`, `hyprpaper`, `mako` | none | Not applicable. |
+| Operation units and the scopes of applications and connections | `hyperlabctl`, for one operation | They end with their work. |
+
+`tests/focus_accent_self_update_contract.py` runs the real service process
+against a fake compositor adapter, trust watch and RGB broker, replaces its
+file and checks the points above, including which of the two processes made
+each border and keyboard write. This is software verification; the check on
+Nitro is open.
+
 ## What the product is
 
 Custosphera is an enterprise virtualization and isolation platform. The
