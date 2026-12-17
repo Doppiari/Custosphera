@@ -5,7 +5,8 @@ while in real time, beside a third resolver that asks about the focused window
 as the shell does. Only the compositor, the keyboard broker and /proc are
 fixtures: four windows are on screen (a Host terminal, another one, a terminal
 with an SSH session, and one the host cannot place) among 300 other processes,
-while short programs start and end elsewhere, as on any host.
+while short programs start and end, elsewhere and in the focused terminal, as
+on any host.
 
 The focused window changes its title all the time, once a second and in quick
 bursts, and the compositor reports each title twice, as Hyprland does. Nothing
@@ -49,6 +50,8 @@ SETTLE_SECONDS = 5.0
 # How the title of the focused window changes: the pause before each change.
 TITLE_PAUSES = (1.0, 1.0, 1.0, 0.12, 0.12, 0.12, 0.12, 0.12, 0.4, 0.7)
 WINDOWS = {"host": "0x7", "other host": "0x17", "network": "0x27", "unknown": "0x37"}
+TERMINALS = {"host": provenance.PTS_A, "other host": provenance.PTS_B,
+             "network": provenance.PTS_C, "unknown": provenance.PTS_D}
 # What a resolver process needs to know of the fixture's host.
 BOUND = ("DETECTED_EXECUTABLES", "TERMINAL_EXECUTABLES", "COMPOSITORS", "DESKTOP_SERVICES",
          "SYSTEM_OWNER")
@@ -81,10 +84,12 @@ def busy_host(tree: provenance.ProcTree) -> dict[str, dict]:
             for window, pid in pids.items()}
 
 
-def come_and_go(tree: provenance.ProcTree, over: list, ended: list) -> None:
+def come_and_go(tree: provenance.ProcTree, shell: int, tty: int, over: list,
+                ended: list) -> None:
     """Programs that run for a moment, about ten a second, until it is over.
 
-    Each appears and goes whole, as a process does.
+    Each appears and goes whole, as a process does. One in five runs in the
+    focused terminal, and one elsewhere ends with it.
     """
     aside = copy.copy(tree)
     aside.proc = tree.temp / "short-lived"
@@ -92,12 +97,17 @@ def come_and_go(tree: provenance.ProcTree, over: list, ended: list) -> None:
     pid = 40000
     while not over:
         pid += 1
-        entry = aside.proc / str(pid)
+        names = [str(pid)]
         aside.process(pid, 1, "python3", fds=("/dev/null", "pipe:[6000000]"))
-        entry.rename(tree.proc / entry.name)
+        if pid % 5 == 0:
+            names.append(str(pid + 10000))
+            aside.process(pid + 10000, shell, "python3", session=shell, tty=tty)
+        for entry in names:
+            (aside.proc / entry).rename(tree.proc / entry)
         time.sleep(0.03)
-        (tree.proc / entry.name).rename(entry)
-        ended.append(pid)
+        for entry in names:
+            (tree.proc / entry).rename(aside.proc / entry)
+        ended.extend(names)
         time.sleep(0.07)
 
 
@@ -288,7 +298,8 @@ def service(seconds: float, focused: str) -> dict:
             os.environ.pop("SWAYSOCK", None)
             Thread(target=shell, daemon=True).start()
             Thread(target=conduct, daemon=True).start()
-            others = Thread(target=come_and_go, args=(tree, over, ended), daemon=True)
+            others = Thread(target=come_and_go, daemon=True, args=(
+                tree, surfaces[window]["pid"] + 1, TERMINALS[focused], over, ended))
             others.start()
             before = resource.getrusage(resource.RUSAGE_SELF)
             code = module.run(ROOT)

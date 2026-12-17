@@ -8238,7 +8238,9 @@ look.
 | `first-look-from-last-answer` | Only the first look starts with the listings of the answer before. | Provenance | `google-chrome with two crash handlers on its pipes alone again is not a host window` |
 | `window-descriptors-not-compared` | `verify_process_tree()` does not compare the descriptors of the window's own processes. | Provenance | `a foot whose own program opens a socket during the proof gained a trusted identity or presentation` |
 | `ended-process-table-kept` | `again()` keeps the old process table. | Provenance | `a foot whose pipe went to a process started by one that ended: refusal 'host-processes-unsettled', not 'pipe-peer-unproven'` |
-| `changed-process-not-read-again` | `again()` keeps the listing of a PID whose state changed. | Provenance | `a foot whose pipe went to a process left by one that ended gained a trusted identity or presentation` |
+| `look-again-keeps-listings` | `again()` reads the process table again, but no listing. | Provenance | `a foot whose pipe went to a process left by one that ended gained a trusted identity or presentation` |
+| `look-again-keeps-unchanged` | `again()` keeps the listing of every process whose state did not change. | Provenance | `a foot whose pipe went to a process read before its giver ended gained a trusted identity or presentation` |
+| `ended-member-indexed` | `HostLook.descriptors()` does not expect a process missing from the fresh table. | Provenance | `a foot whose pipeline and another process ended in look 2 is not a host window` (`detection-failed`) |
 | `peer-any-program` | `peer_processes()` takes any holder of the endpoint for a reviewed service. | Provenance | `a foot whose bus connection another process serves by now gained a trusted identity or presentation` |
 | `companion-sockets-unfollowed` | `window_companions()` does not look for the holder of a connection's other end. | Provenance | `a browser with its crash helper outside its tree is not a host window` |
 | `kernel-threads-read` | A thread of the kernel is read like a program. | Provenance | `100 kernel threads cost {'stat': 400, 'fd': 200, 'status': 200, 'cgroup': 200}` |
@@ -8258,6 +8260,11 @@ look.
 | `one-dark-panel-covers` | One display that is off is enough. | Accent | `with the panel ('connected', 'On') and another display ('disconnected', 'Off') the windows are covered` |
 | `swaylock-unknown` | `LOCKERS` names only `hyprlock`. | Accent | `the lockers are not the ones the lock command runs` |
 | `locker-by-old-pid` | The PID found last counts as the locker without another look. | Accent | `the session stayed locked without /usr/bin/hyprlock` |
+
+`look-again-keeps-unchanged` and `ended-member-indexed` were the code of an
+earlier version, and every check was green. The steady service did not show
+the second either until programs also ran in its focused terminal: then that
+version changed colours 8 and 16 times in two runs of a minute.
 
 `title-asks-nothing` stayed green at first: no check had an Unknown window
 whose title changes as a session starts in it. `check_new_titles()` has one

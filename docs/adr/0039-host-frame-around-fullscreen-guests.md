@@ -784,14 +784,19 @@ border and keyboard, often within a second:
   of the kernel itself are told by the flag the kernel sets on them and are
   not read further: nobody can read them, and each used to be accounted for
   by its slice and start several times.
-- A process that ends during a look. The look reads the process table again
-  and then only the processes that are new or changed, the children of the
-  ended one included. Listing the whole host again was the alternative; while
-  short programs ran on the development host, 33 of 1200 answers then never
-  settled, and with the rest kept none of 1200. Limit: a program already read
-  in the second look that is handed a channel by one that ends right after is
-  found by the next answer, half a second later, as one that is handed a
-  channel after any scan was before.
+- A process that ends during a look. It may have passed on what it held, to
+  one it started or to one that was read already, so the look reads the
+  process table and every process again, three times at most, as before.
+  Reading only the processes that are new or changed was tried and ruled out:
+  nothing the kernel says of a process shows that it was handed a channel, so
+  the window read Host until the next answer. It also gained nothing. On the
+  development host, with up to 150 short programs started a second, 15 of
+  4000 answers did not settle this way and 11 with the shortcut in the first
+  look only; before the shared listings it was 16 of 1200. Such an answer leaves the standing proof
+  and is asked for again after 0.1 s.
+- A program of the window that ends during a look, together with one
+  elsewhere, spoils the scan like any other and is not a failed detection,
+  which would have cost the grey for three seconds.
 
 For the same kind of Foot, on the development host with about 330 processes,
 one answer went from about 230 ms of processor time to about 53 ms. Without

@@ -1813,6 +1813,9 @@ class HostLook:
 
     def descriptors(self, pid: int) -> list[tuple[str, str]]:
         """This process's descriptors; every check gets the same refusal, too."""
+        if pid not in self.table:
+            # One of the window's own, gone since this look began again.
+            raise TransportRefused("process-tree-changed")
         if self.table[pid].kernel:
             # More than half the processes of a host. It has no descriptor
             # table, and asking four times for what nobody may read of it,
@@ -1847,17 +1850,14 @@ class HostLook:
         return False
 
     def again(self) -> None:
-        """Complete this look: a process that ended may have started others.
+        """Start this look again: a process ended before it was read.
 
-        Only what the fresh table shows as new or changed is read. Listing the
-        whole host again took so long on a busy one that another process had
-        always ended by then, and the window read Unknown.
+        It may have passed on what it held, to one it started or to one that
+        was read already, and nothing the kernel says of a process shows the
+        second. So everything is read again, a bounded number of times.
         """
-        before, self.table = self.table, process_table(self.proc_root)
-        same = {pid for pid, row in self.table.items() if before.get(pid) == row}
-        self.listings = {pid: rows for pid, rows in self.listings.items() if pid in same}
-        self.refused = {pid: exc for pid, exc in self.refused.items() if pid in same}
-        self.accounted &= same
+        self.table = process_table(self.proc_root)
+        self.listings, self.refused, self.accounted = {}, {}, set()
 
 
 # Socket tables of one network namespace, by the column that holds the

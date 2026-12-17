@@ -3147,7 +3147,7 @@ def check_host_proof_cost(resolver) -> None:
 
         # A process that ends before the second look reads it may have handed
         # what it held to one it started, or left a child to init: both are
-        # read before the look ends, though the rest is not read again.
+        # read before the look ends.
         listed = resolver.descriptors
         pipe = os.readlink(tree.proc / "802/fd/5")
         for heir in ("started", "left"):
@@ -3173,6 +3173,61 @@ def check_host_proof_cost(resolver) -> None:
                 require_refused(tree.resolve(800), "pipe-peer-unproven",
                                 f"a foot whose pipe went to a process {heir} by one that ended")
             tree.remove(30000)
+
+        # Or to one that was there all along and is read already. Its state
+        # shows nothing, so the second look reads every process again. The
+        # giver is whichever is read later, so the order does not matter.
+        for target, refusal, what in (
+            (pipe, "pipe-peer-unproven", "pipe"),
+            ("/dev/pts/0", "session-outside-window", "terminal"),
+        ):
+            second, taker, giver = [False], [], []
+
+            def looked(*args, second=second, **kwargs):
+                second[0] = True
+                return verify(*args, **kwargs)
+
+            def handing(proc_root, pid, *args, second=second, taker=taker, giver=giver,
+                        target=target, **kwargs):
+                if second[0] and pid in own and not giver:
+                    if taker:
+                        giver.append(pid)
+                        tree.descriptor(taker[0], 40, target, "01")
+                        tree.remove(pid)
+                    else:
+                        taker.append(pid)
+                return listed(proc_root, pid, *args, **kwargs)
+
+            with patch.multiple(resolver, verify_process_tree=looked, descriptors=handing):
+                require_refused(tree.resolve(800), refusal,
+                                f"a foot whose {what} went to a process read before its giver ended")
+            (tree.proc / f"{taker[0]}/fd/40").unlink()
+            own.remove(giver[0])
+
+        # A program in the terminal and one elsewhere end during the same look:
+        # the scan is spoiled, and the next attempt proves what is left.
+        for spoiled in (1, 2):
+            looks, ended = [1], []
+
+            def counted(*args, looks=looks, **kwargs):
+                looks[0] += 1
+                return verify(*args, **kwargs)
+
+            def both_ending(proc_root, pid, *args, looks=looks, ended=ended, spoiled=spoiled,
+                            **kwargs):
+                if looks[0] == spoiled and pid in own and not ended:
+                    ended.append(pid)
+                    for gone in (pid, 802, 803):
+                        tree.remove(gone)
+                return listed(proc_root, pid, *args, **kwargs)
+
+            with patch.multiple(resolver, verify_process_tree=counted, descriptors=both_ending):
+                require_host(tree.resolve(800), 800,
+                             f"a foot whose pipeline and another process ended in look {spoiled}")
+            own.remove(ended[0])
+            for pid in (802, 803):
+                tree.process(pid, 801, "python3", session=801, tty=PTS_A)
+            tree.joined(802, 803, 5)
 
 
 def check_compositor_socket() -> None:
