@@ -1307,8 +1307,11 @@ unconnected datagrams, unsupported sockets and an incomplete network
 policy. The resolver can assign a readable descendant to a separate
 window when the compositor proves its distinct Wayland surface and the
 process is outside the focused window's terminal. A helper outside the
-tree joined to it only by an anonymous socket pair (Firefox's crash helper)
-and its descendants are checked like the window's own processes.
+tree joined to it only by an anonymous socket pair (Firefox's crash helper),
+or by a pipe of the window's when init or the user manager adopted it and it
+is no older than the window (Chrome's crash handlers), is checked with its
+descendants like the window's own processes: at most 64 processes and four
+steps from one helper to the next.
 
 A browser holding an unconnected UDP socket reads Unknown, as the proof
 requires: such a socket can send to a Machine without naming it. On the
@@ -1317,6 +1320,12 @@ state 07) in its main process; a plain Foot with no relay read Host. Its
 refusal is `datagram-destination-unproven`, and the bar's reason says "A
 datagram socket can send to any address, so its destinations cannot be
 proven". It stays refused until its destinations can be proven.
+On 2026-12-17 Chrome read Unknown on the same host for socket pairs made
+inside its sandbox, which the host's socket table does not list
+(`socket-unaccounted`), and for part of the time for a connected UDP socket
+(`network-peer-unproven`). A terminal answers for a browser opened from it,
+which runs in its session; one opened from the launcher leaves every terminal
+alone.
 
 The Machines panel's status queries use reviewed system-libvirt commands
 and the fixed, noninteractive Looking Glass health probe. The
@@ -1339,7 +1348,10 @@ its own, such as a QEMU started by hand, shows a guest and reads Unknown
 (`hypervisor-running`), and so does a window with such a QEMU's serial line
 (`-serial pty`) open. A process outside the window that holds one end of a
 socket connection between the window's own processes makes it Unknown
-(`unix-peer-unproven`), as it does for a pipe. Verify Existing relays guest
+(`unix-peer-unproven`), and so does one that holds a pipe and is not such a
+helper (`pipe-peer-unproven`). A named FIFO open in the window does too,
+except the end of a logind inhibitor lock that only writes: root owns it and
+nobody else can open it. Verify Existing relays guest
 work and remains Unknown. The resolver fixtures cover a
 plain terminal and an accounted browser. The observed Firefox datagram
 refusal still needs hardware acceptance separately from the accounted

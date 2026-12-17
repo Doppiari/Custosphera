@@ -444,6 +444,7 @@ class ProcTree:
                      "bash", "qs", "hyperlabctl", "sudo", "zellij", "abduco",
                      "mosh-client", "systemd-run", "podman", "firefox", "python3",
                      "pipewire", "crashhelper", "xdg-document-portal",
+                     "chrome", "chrome_crashpad_handler", "cat",
                      "qemu-system-x86_64", "su"):
             path = self.bin / name
             path.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -609,6 +610,22 @@ class ProcTree:
         if not descriptor.is_symlink():
             descriptor.symlink_to("/dev/ptmx")
         (info / str(number)).write_text(f"pos:\t0\nflags:\t02\ntty-index:\t{tty - PTS_A}\n")
+
+    def descriptor(self, pid: int, number: int, target: str, flags: str) -> None:
+        """Descriptor `number` of `pid`, open on `target` with octal `flags`."""
+        entry = self.proc / str(pid) / "fd" / str(number)
+        if entry.is_symlink():
+            entry.unlink()
+        entry.symlink_to(target)
+        info = self.proc / str(pid) / "fdinfo"
+        info.mkdir(exist_ok=True)
+        (info / str(number)).write_text(f"pos:\t0\nflags:\t{flags}\n")
+
+    def joined(self, first: int, second: int, number: int) -> None:
+        """An anonymous pipe written by `first` and read by `second`."""
+        self.inode += 1
+        self.descriptor(first, number, f"pipe:[{self.inode}]", "01")
+        self.descriptor(second, number + 1, f"pipe:[{self.inode}]", "00")
 
     def domain(self, name: str, pid: int, *, spice: tuple[str, str], device: str | None = None,
                uid: int = OWN_UID + 7, record: int | None = None) -> None:
@@ -1919,9 +1936,42 @@ def check_host_windows(resolver) -> None:
         for leftover in range(7001, 7030):
             if (tree.proc / str(leftover)).exists():
                 tree.remove(leftover)
-        tree.process(635, 1, "python3", fds=(pipe,), tcp=(("10.10.3.153", "01"),))
+        for parent, refusal in ((1, "machine-network-peer"), (651, "pipe-peer-unproven")):
+            tree.process(651, 1, "python3")
+            tree.process(635, parent, "python3", tcp=(("10.10.3.153", "01"),))
+            tree.descriptor(635, 5, pipe, "01")
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), refusal,
+                            f"an internal pipe shared with a VM-connected helper below {parent}")
+            tree.remove(635)
+            tree.remove(651)
+
+        # A separate window started below the browser accounts for its own
+        # channels, but not for an end of the browser's pipe it still holds.
+        tree.bindings[636] = [("0x27c", True)]
+        tree.process(636, 630, "virt-viewer", session=636,
+                     argv=("virt-viewer", "--connect", "qemu:///system", "srv-tz-01"))
+        require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
+                     "a browser with internal pipes that started a viewer")
+        tree.descriptor(636, 5, pipe, "01")
         require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
-                        "an internal pipe shared with an external VM-connected helper")
+                        "a browser whose pipe a separate window below it holds")
+        tree.remove(636)
+        del tree.bindings[636]
+
+        # One that takes hold of the pipe after the outside holders were
+        # looked for, and before the proof ends.
+        search = resolver.window_companions
+
+        def held_later(*args, **kwargs):
+            found = search(*args, **kwargs)
+            tree.process(635, 1, "python3", tcp=(("10.10.3.153", "01"),))
+            tree.descriptor(635, 5, pipe, "01")
+            args[1][635] = resolver.read_process(tree.proc, 635)
+            return found
+
+        with patch.object(resolver, "window_companions", held_later):
+            require_refused(tree.resolve(630, "org.mozilla.firefox"), "pipe-peer-unproven",
+                            "a browser whose pipe an outside process took hold of meanwhile")
         tree.remove(635)
 
         # Descriptors are read one process at a time. A pipe created and
@@ -2209,6 +2259,251 @@ def check_host_windows(resolver) -> None:
         require_refused(tree.resolve(620, "hyperlab-managed-ssh"), None,
                         "a managed-looking window of a plain foot",
                         reason="managed-surface-not-registered")
+
+
+def check_browser_helpers(resolver) -> None:
+    """The helpers a browser leaves to init are inspected, never taken on trust.
+
+    Laid out like the Chrome of the Nitro on 2026-12-17: opened from a foot,
+    it wraps its standard output and error in two pipes read by two `cat`
+    children, and its two crash handlers, reparented to init, keep the write
+    ends. The foot answers for all of them: Chrome runs in its session.
+    """
+    chrome, foot = 902, 900
+    handler = "chrome_crashpad_handler"
+    output, errors = "pipe:[98001]", "pipe:[98002]"
+
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-browser-") as name:
+        tree = ProcTree(Path(name), resolver)
+
+        def writes(pid: int) -> None:
+            tree.descriptor(pid, 1, output, "01")
+            tree.descriptor(pid, 2, errors, "01")
+
+        def both_host(what: str) -> None:
+            for window, app in ((chrome, "google-chrome"), (foot, "foot")):
+                require_host(tree.resolve(window, app), window, f"{app} {what}")
+
+        def both_refused(refusal: str, what: str, *gone: int) -> None:
+            for window, app in ((chrome, "google-chrome"), (foot, "foot")):
+                require_refused(tree.resolve(window, app), refusal, f"{app} {what}")
+            for pid in gone:
+                tree.remove(pid)
+
+        tree.terminal(foot, 901)
+        tree.process(chrome, 901, "chrome", session=901, tty=PTS_A, tcp=(("192.0.2.10", "01"),))
+        writes(chrome)
+        for pid, target in ((903, output), (904, errors)):
+            tree.process(pid, chrome, "cat", session=901, tty=PTS_A)
+            tree.descriptor(pid, 0, target, "00")
+        tree.process(905, chrome, "chrome", session=901, tty=PTS_A)
+        writes(905)
+        both_host("without a helper outside")
+
+        # Contract 1: nothing but the two pipes joins the handlers to Chrome.
+        for pid in (910, 911):
+            tree.process(pid, 1, handler, session=pid - 1)
+            writes(pid)
+        both_host("with two crash handlers left to init on its pipes")
+        # As seen live, where a socket pair joins them too.
+        for first, second in ((chrome, 910), (910, 911)):
+            server = tree.connect_unix(first, "")
+            tree.descriptor(second, 20, f"socket:[{server}]", "02")
+        both_host("with two crash handlers on its pipes and a socket pair")
+        disconnect(tree, 910)
+        disconnect(tree, 911)
+        for entry in (tree.proc / str(chrome) / "fd").iterdir():
+            if os.readlink(entry) == f"socket:[{server - 3}]":
+                entry.unlink()
+        both_host("with two crash handlers on its pipes alone again")
+
+        # Contract 2: the same handler, once something it holds, or something
+        # it is joined to, reaches a Machine.
+        machine = (("10.10.3.153", "01"),)
+        tree.process(912, 1, handler, tcp=machine)
+        writes(912)
+        both_refused("machine-network-peer", "with a crash handler connected to a Machine", 912)
+        tree.process(912, 1, "ssh")
+        writes(912)
+        both_refused("unaccounted-transport", "with an ssh outside on its pipes", 912)
+        tree.process(912, 1, handler, fds=(tree.device,))
+        writes(912)
+        both_refused("looking-glass-device-held",
+                     "with a crash handler holding the Looking Glass device", 912)
+        tree.process(912, 1, handler)
+        writes(912)
+        tree.process(913, 912, "python3", tcp=machine)
+        both_refused("machine-network-peer",
+                     "with a crash handler whose child is connected to a Machine", 913)
+        tree.process(913, 1, "python3", tcp=machine)
+        tree.joined(913, 912, 5)
+        both_refused("machine-network-peer",
+                     "with a crash handler reading a pipe from a Machine's client", 913)
+        tree.process(920, 1, "python3")
+        tree.process(913, 920, "python3", tcp=machine)
+        tree.joined(913, 912, 5)
+        both_refused("pipe-peer-unproven",
+                     "with a crash handler reading a pipe from another program's child", 913, 920)
+        (tree.proc / "912/fd/6").unlink()
+        tree.connect_unix(912, "/tmp/relay-daemon/9.sock")
+        both_refused("unix-peer-unproven",
+                     "with a crash handler connected to an unreviewed daemon", 912)
+        both_host("without the third handler")
+
+        # Contract 3: a holder the window did not leave behind refuses however
+        # harmless it is, and whatever its program is called.
+        tree.process(920, 1, "python3")
+        tree.process(912, 920, handler)
+        writes(912)
+        both_refused("pipe-peer-unproven", "with another program's crash handler on its pipes",
+                     912, 920)
+        tree.process(912, 1, handler)
+        writes(912)
+        stat = tree.proc / "912/stat"
+        require(" 4242 " in stat.read_text(), "the fixture's start time moved")
+        stat.write_text(stat.read_text().replace(" 4242 ", " 4241 "))
+        both_refused("pipe-peer-unproven", "with a crash handler older than itself on its pipes", 912)
+        tree.process(912, 1, handler, uid=OWN_UID + 1)
+        writes(912)
+        both_refused("descendant-not-inspectable",
+                     "with another account's crash handler on its pipes", 912)
+        tree.foreign(912, 1, exe=handler)
+        both_refused("other-process-unreadable",
+                     "beside another account's crash handler it cannot read", 912)
+        tree.process(912, 1, handler)
+        writes(912)
+        tree.hide_descriptors(912)
+        both_refused("other-process-unreadable",
+                     "beside a crash handler that cannot be read", 912)
+        tree.process(912, 1, handler, readable=False)
+        writes(912)
+        both_refused("descendant-not-inspectable",
+                     "with a crash handler whose program cannot be read", 912)
+
+        # Started in a user service, orphans go to the user manager instead.
+        tree.process(930, 1, "systemd", argv=tuple(resolver.USER_MANAGER), readable=False)
+        (tree.proc / "930/cgroup").write_text(
+            f"0::/user.slice/user-{OWN_UID}.slice/user@{OWN_UID}.service/init.scope\n")
+        tree.hide_descriptors(930)
+        tree.process(912, 930, handler)
+        writes(912)
+        both_host("with a crash handler the user manager adopted")
+        (tree.proc / "930/cgroup").write_text(
+            f"0::/user.slice/user-{OWN_UID}.slice/user@{OWN_UID}.service/app.slice/x.service\n")
+        (tree.proc / "930/fd").unlink()
+        (tree.proc / "930/fd.hidden").rename(tree.proc / "930/fd")
+        both_refused("pipe-peer-unproven", "with a crash handler below a false user manager",
+                     912, 930)
+
+        # The holder's own pipes are held to the same rule: Firefox's crash
+        # helper writes to a pipe that nobody reads (Nitro, 2026-12-17).
+        tree.process(912, 1, handler)
+        writes(912)
+        tree.descriptor(912, 5, "pipe:[98003]", "01")
+        both_refused("pipe-peer-unproven", "with a crash handler on a pipe nobody reads", 912)
+
+        # What the Nitro's Chrome still refuses for: a socket pair made inside
+        # its sandbox, in a network namespace whose Unix sockets the host's
+        # table does not list. Both ends are Chrome's, but nothing the host
+        # reads says that they are each other's.
+        for pid, inode in ((chrome, 98101), (905, 98102)):
+            tree.descriptor(pid, 30, f"socket:[{inode}]", "02")
+        both_refused("socket-unaccounted", "with a socket pair made inside its sandbox")
+        for pid in (chrome, 905):
+            (tree.proc / str(pid) / "fd/30").unlink()
+
+        # Contract 4: helpers of helpers, one pipe further each, then many.
+        rounds, limit = resolver.COMPANION_ROUNDS, resolver.COMPANION_LIMIT
+        require(1 <= rounds <= 8 and 1 <= limit <= 128,
+                f"the enlargement is not bounded: {rounds} rounds, {limit} processes")
+        chain = list(range(940, 940 + rounds))
+        for position, pid in enumerate(chain):
+            tree.process(pid, 1, "python3")
+            if position == 0:
+                writes(pid)
+            else:
+                tree.joined(pid, chain[position - 1], 5 + 2 * (position % 2))
+        both_host(f"with a chain of {rounds} helpers")
+        tree.process(939, 1, "python3")
+        tree.joined(939, chain[-1], 11)
+        both_refused("pipe-peer-unproven", f"with a chain of {rounds + 1} helpers", 939)
+        for pid in chain:
+            tree.remove(pid)
+        # 910 and 911, the holder itself and its children.
+        tree.process(912, 1, handler)
+        writes(912)
+        crowd = list(range(1000, 1000 + limit - 3))
+        for pid in crowd:
+            tree.process(pid, 912, "python3")
+        both_host(f"with {limit} processes outside its tree")
+        tree.process(999, 912, "python3")
+        both_refused("pipe-peer-unproven", f"with {limit + 1} processes outside its tree", 999)
+
+        # Contract 5: that largest set, each process with channels of its
+        # own, on a host as busy as a desktop. The resolver's own clock
+        # refuses a proof that ends after the deadline.
+        for position, pid in enumerate(crowd):
+            server = tree.connect_unix(pid, "")
+            tree.descriptor(912, 100 + position, f"socket:[{server}]", "02")
+        for position, pid in enumerate(crowd):
+            tree.joined(pid, crowd[position - 1], 5)
+        for pid in range(2000, 2300):
+            tree.process(pid, 1, "python3", fds=("/dev/null",) * 12)
+        both_host("with the largest set on a busy host")
+
+
+def check_inhibitor_lock(resolver) -> None:
+    """logind's inhibitor lock is the one named FIFO a Host window may hold.
+
+    Chrome holds one while it runs ("Saving browser state", seen on the Nitro
+    on 2026-12-17). The window only has the end that writes, and only root can
+    open the other: nothing comes in through it and no program of the
+    operator's is behind it. Every other FIFO still refuses.
+    """
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-lock-") as name:
+        tree = ProcTree(Path(name), resolver)
+        locks = tree.temp / "inhibit"
+        locks.mkdir()
+        resolver.INHIBITOR_LOCK = re.compile(re.escape(str(locks)) + r"/[0-9]+\.ref")
+        for path in (locks / "11.ref", locks / "11.fifo", tree.temp / "11.ref"):
+            os.mkfifo(path, 0o600)
+        tree.process(950, 1, "chrome")
+
+        def holds(path: Path, flags: str) -> dict:
+            tree.descriptor(950, 5, str(path), flags)
+            return tree.resolve(950, "google-chrome")
+
+        lock = locks / "11.ref"
+        # The flags logind's lock had on the Nitro.
+        require_host(holds(lock, "02104001"), 950, "a browser with an inhibitor lock")
+        for path, flags, what in (
+            (lock, "00", "reading an inhibitor lock"),
+            (lock, "02", "reading and writing an inhibitor lock"),
+            (lock, "010000000", "naming an inhibitor lock without opening it"),
+            (locks / "11.fifo", "01", "writing another FIFO beside the locks"),
+            (tree.temp / "11.ref", "01", "writing a FIFO named like a lock elsewhere"),
+        ):
+            require_refused(holds(path, flags), "pipe-peer-unproven", f"a browser {what}")
+        for mode in (0o620, 0o640, 0o602, 0o604):
+            lock.chmod(mode)
+            require_refused(holds(lock, "01"), "pipe-peer-unproven",
+                            f"a browser with an inhibitor lock open to others ({mode:o})")
+        lock.chmod(0o600)
+        with patch.object(resolver, "SYSTEM_OWNER", OWN_UID + 1):
+            require_refused(holds(lock, "01"), "pipe-peer-unproven",
+                            "a browser with a FIFO root does not own among the locks")
+        (tree.proc / "950/fdinfo/5").unlink()
+        require_refused(tree.resolve(950, "google-chrome"), "descriptors-unreadable",
+                        "a browser with an inhibitor lock whose flags cannot be read")
+        require_host(holds(lock, "01"), 950, "the browser with its lock again")
+
+    shipped = load_module().INHIBITOR_LOCK
+    require(shipped.fullmatch("/run/systemd/inhibit/11.ref") is not None
+            and all(shipped.fullmatch(path) is None for path in (
+                "/run/systemd/inhibit/11", "/run/systemd/inhibit/../11.ref",
+                "/run/systemd/inhibit/11.ref (deleted)", "/tmp/run/systemd/inhibit/11.ref",
+                f"/run/user/{OWN_UID}/systemd/inhibit/11.ref")),
+            "the inhibitor lock's place is not logind's directory")
 
 
 def check_host_proof_refusals(resolver) -> None:
@@ -3161,6 +3456,8 @@ def main() -> int:
     check_display_connections(load_module())
     check_detected_shell_and_viewers(load_module())
     check_host_proof_refusals(load_module())
+    check_browser_helpers(load_module())
+    check_inhibitor_lock(load_module())
     check_host_evidence_freshness(load_module())
     check_hypervisor_windows(load_module())
     check_host_windows(load_module())

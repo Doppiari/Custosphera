@@ -2109,6 +2109,33 @@ def hypervisor(executable: str, fds: list[tuple[str, str]]) -> bool:
             or any(KVM_OBJECT.fullmatch(target) for target, _ in fds))
 
 
+def descriptor_access(proc_root: Path, pid: int, number: str) -> int | None:
+    """O_RDONLY, O_WRONLY or O_RDWR; None for one that can do neither (O_PATH)."""
+    info = (proc_root / str(pid) / "fdinfo" / number).read_text(encoding="utf-8")
+    flags, = re.findall(r"^flags:\s*([0-7]+)$", info, re.MULTILINE)
+    return None if int(flags, 8) & os.O_PATH else int(flags, 8) & os.O_ACCMODE
+
+
+INHIBITOR_LOCK = re.compile(r"/run/systemd/inhibit/[0-9]+\.ref")
+
+
+def inhibitor_lock(
+    proc_root: Path, pid: int, number: str, target: str, info: os.stat_result,
+) -> bool:
+    """The end of one of logind's inhibitor locks that logind hands a program.
+
+    A browser holds one to save its state before a shutdown. It is a FIFO
+    logind made: root owns it and nobody else may open it. The program only
+    has the end that writes, so nothing reaches the window through it, and
+    what reads the other end runs as root, like the system services the
+    proof already accepts.
+    """
+    return (INHIBITOR_LOCK.fullmatch(target) is not None
+            and info.st_uid == SYSTEM_OWNER
+            and stat.S_IMODE(info.st_mode) & 0o077 == 0
+            and descriptor_access(proc_root, pid, number) == os.O_WRONLY)
+
+
 def verify_pipes(
     proc_root: Path,
     table: dict[int, ProcessState],
@@ -2148,22 +2175,22 @@ def verify_pipes(
                 if not re.fullmatch(r"pipe:\[[0-9]+\]", target):
                     raise TransportRefused("pipe-peer-unproven")
                 try:
-                    info = (proc_root / str(pid) / "fdinfo" / number).read_text(encoding="utf-8")
-                    flags, = re.findall(r"^flags:\s*([0-7]+)$", info, re.MULTILINE)
-                    flags = int(flags, 8)
-                    if flags & os.O_PATH:
+                    mode = descriptor_access(proc_root, pid, number)
+                    if mode is None:
                         raise ValueError("descriptor cannot read or write")
-                    mode = flags & os.O_ACCMODE
                 except (OSError, ValueError) as exc:
                     raise TransportRefused(unsettled()) from exc
                 modes.setdefault(target, set()).add(mode)
             elif target.startswith("/") and not re.fullmatch(r"/dev/pts/[0-9]+", target):
-                # Named FIFOs can acquire new writers independently of this tree.
+                # Named FIFOs can acquire new writers independently of this tree;
+                # an inhibitor lock is the one the window cannot read from.
                 try:
-                    mode = (proc_root / str(pid) / "fd" / number).stat().st_mode
-                except OSError as exc:
+                    info = (proc_root / str(pid) / "fd" / number).stat()
+                    refused = (stat.S_ISFIFO(info.st_mode)
+                               and not inhibitor_lock(proc_root, pid, number, target, info))
+                except (OSError, ValueError) as exc:
                     raise TransportRefused("descriptors-unreadable") from exc
-                if stat.S_ISFIFO(mode):
+                if refused:
                     raise TransportRefused("pipe-peer-unproven")
     if not modes and not paired:
         return
@@ -2576,7 +2603,7 @@ def prove_no_reach(
     excluded = bind_separate_windows(context, tree, pid, candidates, bindings, sessions, window_id, fds)
 
     held = {current: held_sockets(entries) for current, entries in fds.items() if current not in excluded}
-    companion_trees = socket_pair_companions(context, table, tree, held, fds, executables)
+    companion_trees = window_companions(context, table, tree, pid, held, fds, executables)
     companions = set().union(*companion_trees.values())
     if any(hypervisor(executables[current], fds[current]) for current in held):
         raise TransportRefused("hypervisor-running")
@@ -2703,33 +2730,62 @@ def prove_no_reach(
         raise TransportRefused("host-evidence-stale")
 
 
+# How far the proof follows what the window is joined to outside its own tree:
+# processes in all, and steps from one helper to the next.
 COMPANION_LIMIT = 64
+COMPANION_ROUNDS = 4
 
 
-def socket_pair_companions(
+def left_by_window(
+    proc_root: Path, table: dict[int, ProcessState], pid: int, window: int,
+) -> bool:
+    """A process the window, or a program in it, may have left behind.
+
+    Its parent has gone, so init or the operator's user manager adopted it,
+    and it started no earlier than the window's process. Below any other
+    parent it belongs to that program, and an older one was never the
+    window's. This says only where it can come from: what it reaches is
+    still to be proven.
+    """
+    if window not in table or int(table[pid].start_ticks) < int(table[window].start_ticks):
+        return False
+    parent = table[pid].parent
+    return parent == 1 or user_manager(proc_root, table, parent)
+
+
+def window_companions(
     context: DetectionContext,
     table: dict[int, ProcessState],
     tree: dict[int, ProcessState],
+    window: int,
     held: dict[int, set[int]],
     fds: dict[int, list[tuple[str, str]]],
     executables: dict[int, str],
 ) -> dict[int, dict[int, ProcessState]]:
-    """Process subtrees outside the window joined to it by anonymous socket pairs.
+    """Process subtrees outside the window joined to it by channels with no name.
 
     A program may keep a helper outside its own process tree, such as the
-    crash helper Firefox starts and leaves to the init process, and talk to
-    it over a socket pair that has no name. Such a helper is read and
-    checked along with its descendants. Each process must belong to the
-    operator, pass the transport check, and account for its own sockets.
-    A named server needs its own reviewed binding.
+    crash handlers a browser starts and leaves to the init process. It talks
+    to them over a socket pair that has no name, and they keep the standard
+    streams they were started with, pipes of the window's included. Such a
+    helper is read and checked along with its descendants, whatever its
+    program is called. Each process must belong to the operator, pass the
+    transport check, and account for its own pipes and sockets, which may
+    lead to a further helper. A named server needs its own reviewed binding.
+
+    Anything can be handed a pipe, so a process that only holds one must
+    also be an orphan the window may have left; any other holder refuses.
     """
-    if not any(held.values()):
-        return {}
-    unix = context.unix_sockets()
+    pending = set().union(*held.values())
+    pipes = {target for current in held for target, _ in fds[current] if target.startswith("pipe:")}
+    followed: set[str] = set()
     companion_trees: dict[int, dict[int, ProcessState]] = {}
     companions: set[int] = set()
-    pending = set().union(*held.values())
-    while pending:
+    # Each process outside is listed once: the pipe scan reads all of them
+    # again and refuses a holder this listing missed.
+    listings: dict[int, list[tuple[str, str]]] = {}
+    for step in range(COMPANION_ROUNDS + 1):
+        unix = context.unix_sockets() if pending else {}
         connected = set().union(*held.values())
         wanted = {
             unix[inode].peer for inode in pending
@@ -2737,21 +2793,35 @@ def socket_pair_companions(
             and unix[inode].peer not in connected
             and unix[inode].peer in unix and not unix[unix[inode].peer].name
         }
-        pending = set()
-        if not wanted:
+        if not wanted and not pipes:
             break
-        for other in sorted(table):
-            if other in tree or other in companions:
+        paired, holders = [], []
+        for other in sorted(table.keys() - tree.keys() - companions):
+            if other not in listings:
+                try:
+                    listings[other] = descriptors(context.proc_root, other)
+                except TransportRefused:
+                    listings[other] = []
+            if wanted and held_sockets(listings[other]) & wanted:
+                paired.append(other)
+            elif any(target in pipes for target, _ in listings[other]):
+                holders.append(other)
+        if step == COMPANION_ROUNDS and (paired or holders):
+            raise TransportRefused("unix-peer-unproven" if paired else "pipe-peer-unproven")
+
+        followed |= pipes
+        pending, pipes = set(), set()
+        # Orphans first: one may be the parent of another holder.
+        holders.sort(key=lambda other: not left_by_window(context.proc_root, table, other, window))
+        for other in paired + holders:
+            if other in companions:
                 continue
-            try:
-                entries = descriptors(context.proc_root, other)
-            except TransportRefused:
-                continue
-            if not held_sockets(entries) & wanted:
-                continue
+            refusal = "unix-peer-unproven" if other in paired else "pipe-peer-unproven"
+            if other not in paired and not left_by_window(context.proc_root, table, other, window):
+                raise TransportRefused(refusal)
             subtree = process_tree(table, other)
             if set(subtree) & tree.keys() or len(companions | subtree.keys()) > COMPANION_LIMIT:
-                raise TransportRefused("unix-peer-unproven")
+                raise TransportRefused(refusal)
             companion_trees[other] = subtree
             for member in subtree.keys() - companions:
                 if inspect_process(context.proc_root, member) is not None:
@@ -2760,7 +2830,9 @@ def socket_pair_companions(
                 executables[member] = proc_executable(context.proc_root, member)
                 held[member] = held_sockets(fds[member])
                 pending |= held[member]
+                pipes |= {target for target, _ in fds[member] if target.startswith("pipe:")}
             companions.update(subtree)
+        pipes -= followed
     return companion_trees
 
 

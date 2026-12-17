@@ -933,7 +933,10 @@ for owner-managed networks and explicit link permissions.
       one second; in focus-trust the keyboard shows the same Host grey and
       follows within the same second (operator rule of 2026-12-15). Every
       Unknown names its reason; an indeterminate datagram, the observed
-      Firefox case, refuses in plain words.
+      Firefox case, refuses in plain words. A helper a browser leaves to
+      init on its pipes is inspected instead of refusing the browser and the
+      terminal it was opened from (2026-12-17). Chrome still reads Unknown
+      for sockets made inside its sandbox, an open question of the ADR.
       Software-verified by the provenance, Quickshell runtime, bar, live
       binding and focus accent contracts and the offscreen latency fixture.
 - [ ] on Nitro, accept live `Focus: Host` for Machines, the become-password
