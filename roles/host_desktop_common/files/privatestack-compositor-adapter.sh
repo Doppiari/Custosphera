@@ -122,7 +122,7 @@ usage:
   privatestack-compositor-adapter opacity-set VALUE
   privatestack-compositor-adapter window-identities-json
   privatestack-compositor-adapter windows-watch
-  privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID
+  privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter focus-accent-clear WINDOW_ID #ACTIVE STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter dpms enable|disable
   privatestack-compositor-adapter native-bar show|hide|toggle
