@@ -3197,6 +3197,9 @@ PANEL_PROGRAM = "/usr/bin/qs"
 PANEL_EXECUTABLE = "/usr/bin/quickshell"
 PANEL_ARGV = [PANEL_PROGRAM, "-c", "hyperlab"]
 PANEL_CONFIG = "/etc/xdg/quickshell/hyperlab"
+# The class Quickshell gives the panel's windows. Like the managed hints it
+# never assigns trust: another program that shows it is no host window.
+PANEL_APP_ID = "org.quickshell"
 # What the unit sets, and the only variable of its kind the panel may carry.
 PANEL_ENVIRONMENT = {"QS_DISABLE_FILE_WATCHER": "1"}
 # Variables that choose what the panel loads: libraries, Qt and QML modules,
@@ -3619,6 +3622,12 @@ def resolve(
                 surface=surface,
                 destinations=destinations,
             )
+
+        # A window that calls itself the panel and is not the panel proven
+        # above is not the host's own either: the class only takes Host
+        # away, and a proven Machine above still wins over it.
+        if refusal is None and surface["app_id"] == PANEL_APP_ID:
+            refusal = "panel-identity-unproven"
 
         # Operator rule of 2026-11-25: a window the host read through and
         # found reaching no Machine is the host's own. A managed-looking app

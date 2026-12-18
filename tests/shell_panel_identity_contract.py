@@ -391,6 +391,19 @@ def check_lookalikes(resolver) -> None:
                 proc_root=tree.proc, runtime_dir=tree.runtime)
             require_unknown(answer, f"a program with the panel's class and title {title!r}",
                             refusal="descendant-not-inspectable")
+        # A quiet one, whose processes reach nothing: under any other class
+        # it is a host window, under the panel's it is not the panel.
+        tree.process(724, MANAGER, "python3", argv=("python3", "-m", "quiet"))
+        FIXTURES.require_host(tree.resolve(724, "org.example.tool"), 724,
+                              "a quiet program under a class of its own")
+        for title in ("Custosphera", "Machines"):
+            answer = tree.resolver.resolve(
+                repo=tree.checkout,
+                surface={"pid": 724, "app_id": "org.quickshell", "window_id": "0x2d4",
+                         "xwayland": False, "title": title},
+                registry={"version": 1, "entries": []},
+                proc_root=tree.proc, runtime_dir=tree.runtime)
+            require_unknown(answer, f"a quiet program with the panel's class and title {title!r}")
         # The real panel with the same child still reads Host.
         tree.foreign(722, PANEL)
         require_panel(panel.resolve(), PANEL, "the panel with a child of another account")

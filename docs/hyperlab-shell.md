@@ -1437,8 +1437,8 @@ read again for every answer:
 
 Anything missing reads `Focus: unrecognised` with the refusal
 `panel-identity-unproven`. A console the panel opens keeps its own answer,
-and no window reads Host because of its class or title; another Quickshell
-reads Unknown. One answer costs a few file reads and one call to the user
+and no window reads Host because of its class or title; another program
+showing the panel's class, and another Quickshell, read Unknown. One answer costs a few file reads and one call to the user
 manager, about 6 ms on the development host, and no scan of other processes.
 The panel shows no guest's picture; guest logs never enter it.
 

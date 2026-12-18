@@ -7679,7 +7679,8 @@ end in `gained a trusted identity or presentation` go on with the answer.
 | --- | --- | --- |
 | `class-decides` | `resolve()` answers `host_panel()` for any unregistered window of class `org.quickshell`, before any proof. | `the user manager was not asked once for one answer` |
 | `class-decides-elsewhere` | The process proof's Host answer is also given to a refused window of class `org.quickshell`. | `a program with the panel's class and title 'Custosphera' gained a trusted identity or presentation` |
-| `fallback-to-process-proof` | A refused panel identity falls back to the process proof. | `a second qs with another configuration gained a trusted identity or presentation` (`host-process-no-vm-access`) |
+| `fallback-to-process-proof` | A refused panel identity falls back to the process proof. | `a new process under the panel's old PID gained a trusted identity or presentation, or another refusal than 'panel-identity-unproven'` (`descendant-not-inspectable`) |
+| `class-refusal-dropped` | A window of class `org.quickshell` that is not the proven panel, and reaches no Machine, is no longer refused. | `a quiet program with the panel's class and title 'Custosphera' gained a trusted identity or presentation` (`host-process-no-vm-access`) |
 | `owner-unchecked` | `system_owned()` does not look at the owner. | `the panel with a QML file of another account gained a trusted identity or presentation` |
 | `mode-unchecked` | It does not look at the mode. | `the panel with a QML file anyone may write gained a trusted identity or presentation` |
 | `tree-unchecked` | The installed QML is not walked. | the same |
@@ -7705,7 +7706,7 @@ end in `gained a trusted identity or presentation` go on with the answer.
 | `accent-panel-unknown` | `tools/focus_accent.py`: `HOST_WINDOW_REASONS` without `host-shell-panel`. Check: Accent. | `HyperLab focus provenance accent contract: the platform's panel does not turn the keyboard Host grey like a Host window` |
 | `shell-panel-unknown` | `ShellState.qml`: `hostWindowReasons` without `host-shell-panel`. Check: `python tests/host_quickshell_runtime_contract.py`. | `HyperLab Quickshell runtime contract: provenance: "the platform's panel did not read Host in its own words"` |
 
-All twenty-seven were red on the first run. `class-decides` stops at the
+All twenty-eight were red. `class-decides` stops at the
 first check because the real panel then reads Host without asking the user
 manager; `class-decides-elsewhere` is the same rule reached by another
 program, and stops at the lookalike.
@@ -7713,6 +7714,12 @@ program, and stops at the lookalike.
 earlier breaks of its process-proof path were replayed on the changed code and
 were red with the diagnostics catalogued for them: `unregistered-is-host`,
 `rescan-replaced-window` and `no-rescan`.
+Since the panel's class refuses on any other program, a second Quickshell
+reads Unknown even through the process proof, so `fallback-to-process-proof`
+now stops later: at a replaced panel process whose children the process proof
+cannot read, with that proof's refusal instead of the panel's. With the
+class refusal in place, `class-decides`, `class-decides-elsewhere` and
+`unregistered-is-host` were replayed and were red with the diagnostics above.
 
 ## Documentation captures: navigation IPC, live walk and demo renders
 

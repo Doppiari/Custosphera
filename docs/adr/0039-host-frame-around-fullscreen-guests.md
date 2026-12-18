@@ -878,9 +878,12 @@ again every 500 ms, and it moves no wallpaper or RGB.
 A console the panel opens has a PID of its own and keeps its own answer: a
 managed SSH terminal, a SPICE viewer and a Looking Glass client opened by the
 panel take their network as before. Only the panel's own windows are covered.
-No window reads Host because of its class or title: another program with the
-panel's class and title is judged by the process proof, and a second
-Quickshell, with another configuration or the panel's own, reads Unknown.
+No window reads Host because of its class or title. The panel's class,
+`org.quickshell`, only takes Host away, as the managed app ids do: another
+program that shows it reads Unknown (`panel-identity-unproven`) even when its
+processes reach nothing, and keeps a network only when the process proof
+finds one. A second Quickshell, with another configuration or the panel's
+own, reads Unknown.
 
 Alternatives ruled out. Teaching the process proof every bridge and console of
 the panel, as on 2026-12-08: the panel read Host on 34 to 38 of 40 checks, and

@@ -968,8 +968,8 @@ for owner-managed networks and explicit link permissions.
       the window's process the main process of the installed panel unit, with no
       drop-in or pending reload, and the unit, the program, the installed QML
       and every file it runs code from are root's alone; no loader variable or
-      user Quickshell configuration takes part. Lookalikes, a second Quickshell
-      and changed installations read Unknown; a console the panel opens keeps
+      user Quickshell configuration takes part. Programs showing the panel's
+      class, a second Quickshell and changed installations read Unknown; a console the panel opens keeps
       its own network (operator rule of 2026-11-25, ADR 0039 amendment of
       2026-12-18, proposed). Software-verified by the panel identity, Quickshell
       runtime and focus accent contracts.

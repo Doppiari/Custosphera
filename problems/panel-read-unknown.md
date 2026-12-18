@@ -43,7 +43,7 @@ included, keep the proof they had.
 `tests/shell_panel_identity_contract.py` reads the installed panel Host with
 busy children and while programs start and end during the answer, without a
 scan of the process table; it reads Unknown for a program with the panel's
-class and title, a second Quickshell, a user drop-in, a pending reload, a
+class and title, quiet or not, a second Quickshell, a user drop-in, a pending reload, a
 QML file or library someone else may write, a loader variable, a user
 Quickshell configuration and a replaced process; and the SSH terminal, SPICE
 console and Looking Glass client the panel opens keep their networks.
