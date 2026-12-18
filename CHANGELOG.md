@@ -116,6 +116,9 @@ none is a replay of frozen release commits.
   all the time, as a terminal does. Checking a window takes about a quarter of
   the processor time it took, and the desktop stops checking host windows
   while it is locked or its panels are off.
+- **Fixed** (2026-12-18): a window that has just turned into a host window,
+  for example when its SSH session ends, now shows its grey border at once,
+  instead of the neutral Unknown border first.
 - **Fixed** (2026-12-18): after an update, the service that colours the
   window borders and the keyboard starts using its new code within a few
   seconds, without logging out. Until now it kept the code it had started

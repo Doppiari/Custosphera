@@ -1299,11 +1299,13 @@ class Borders:
                 pass
         except BlockingIOError:
             pass
+        taken = False
         while True:
             try:
                 message = self.inbox.get_nowait()
             except queue.Empty:
-                return
+                break
+            taken = True
             if message[0] == "focus":
                 self.focused = message[1]
                 continue
@@ -1312,6 +1314,11 @@ class Borders:
             if row is not None and asked_at >= row.asked_at:
                 row.surface, row.known = question(surface), True
                 self.settle(row, answer, asked_at, seconds)
+        if taken:
+            # paint() drains before each write: a Host answer or a focus that
+            # came in during the last one is admitted before it is shown,
+            # never painted as a proof that does not fit.
+            self.admit_hosts()
 
     def row_for(self, surface: dict[str, Any]) -> BorderRow | None:
         window = surface.get("window_id")
