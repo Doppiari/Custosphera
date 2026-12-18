@@ -207,8 +207,8 @@ three reasons. Its code changes when the checkout changes, not when the
 apply runs, and the resolver it loads from the same checkout already moves
 at that moment: the two files belong together. A restart from the apply
 needs root to act inside the operator's session, with its own checkpoint and
-refusals, cannot run in the nested lab, which has no session, and gives a
-host apply one more way to fail. And the apply stays declarative: it copies
+refusals, cannot run in the nested lab, which has no graphical session, and
+gives a host apply one more way to fail. And the apply stays declarative: it copies
 the unit and the launcher, has no task that acts on the service, and a second
 apply reports no change.
 
@@ -218,8 +218,13 @@ What follows from that choice:
   installed compositor adapter, as a login in that interval always did. A
   change to the adapter's verbs therefore keeps the form the other side
   knows for one generation, in both directions.
-- A service started before 2026-12-18 runs code that does not look at its own
-  file. It needs one restart, or the next login.
+- A service started from a checkout older than 2026-12-18 runs code that does
+  not look at its own file: the one that was running when this change
+  arrived, and one started after the checkout was moved back to an older
+  commit. It needs one restart, or the next login. Moving back is itself
+  followed: the older file passes the check, does not know the handover's
+  argument and ends, and the unit's restart policy starts it through the
+  launcher two seconds later.
 - Every update gives the borders back to the theme for a moment before the
   new code paints them again.
 - The resolver process for the windows without focus is started from the
