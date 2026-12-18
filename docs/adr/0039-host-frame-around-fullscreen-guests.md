@@ -811,3 +811,101 @@ Software-verified by `tests/focus_provenance_accent_contract.py`,
 the service loop, by `tests/fixtures/surface_exit_latency.py` and
 `tests/fixtures/steady_host_grey.py`, which keeps a focused window that
 renames itself unchanged for a minute among 300 other processes.
+
+## Amendment: the platform's own panel reads Host (2026-12-18)
+
+Observed on the Nitro on 2026-12-17: the panel, the main process of
+`hyperlab-quickshell.service` (`org.quickshell`), read Unknown, with the light
+border and without the grey keyboard. The refusal was `pipe-peer-unproven` in
+one run and `process-tree-changed` in another. The panel starts short programs
+all the time, keeps a connection to libvirt and is the parent of the consoles
+it opens. The proof that a window's processes reach no Machine cannot hold
+steadily for it, and should not: the panel is the program that manages the
+Machines. The operator rule of 2026-11-25 makes the shell's own windows Host.
+Proposed, pending acceptance on the Nitro with the rest of the proof: what
+Host means for the panel and the identity below.
+
+What Host means here: the host draws this window. It does not mean that the
+window reaches no Machine. Text that comes from a guest stays marked inside
+it: the diagnostics pane never shows a guest log and says that guest logs are
+untrusted content, and the stream row says that its frames are read from the
+guest's sender. No page of the panel shows a guest's picture: the installed
+QML, checked on this amendment's commit, draws no image or screen copy of a
+guest. A page that ever does needs a frame of its own in that guest's colour
+around the picture.
+
+The identity. A window whose process runs the panel program (its executable
+is `/usr/bin/quickshell`) is decided by `prove_shell_panel()` alone, never by
+the process proof. It reads Host, reason `host-shell-panel`, when all of this
+holds, read again for every answer:
+
+- The operator's user manager, asked over its Varlink socket
+  (`io.systemd.Unit.List`, which only reads), names this process the main
+  process of `hyperlab-quickshell.service`: its PID, and the pidfd identity
+  that no later process with the same PID shares. The answering process is
+  bound by the kernel's socket credentials to the panel's parent, and that
+  parent to the user manager by the facts the pipe scan already uses (init
+  scope of `user@UID.service`, argv, init as its parent).
+- The unit is loaded from `/etc/systemd/user/hyperlab-quickshell.service`
+  with no drop-in, no source path, not transient and with nothing waiting for
+  a reload (a drop-in written since the last reload counts too); it runs
+  exactly `/usr/bin/qs -c hyperlab`; its cgroup is the process's cgroup, below
+  the operator's `user@` unit.
+- The process runs `/usr/bin/quickshell` with those arguments, all four UIDs
+  the operator's, no tracer, the resolver's mount and user namespaces, root
+  `/`.
+- The unit file, the program and the link that names it, every file and
+  directory of `/etc/xdg/quickshell/hyperlab`, and every file the process
+  runs code from (each executable mapping of `/proc/PID/maps`, bound by
+  inode to the file at its path now) belong to root and nobody else may
+  write them, nor any directory above them. A link inside the QML refuses;
+  a mapping deleted since it was made refuses.
+- No variable of the panel's environment chooses what it loads: none starting
+  with `LD_`, `QT_`, `QML`, `QS_` (except the unit's own
+  `QS_DISABLE_FILE_WATCHER=1`) or `XDG_CONFIG_`, and `HOME` is the operator's
+  home, where Quickshell would find `~/.config/quickshell/hyperlab` or a
+  `manifest.conf` first: neither may exist.
+- The process is the same one at the end (start time and pidfd identity), and
+  all of it finished within the one-second bound and the caller's deadline
+  (`host-evidence-stale` otherwise).
+
+Anything missing reads Unknown, refusal `panel-identity-unproven`: "This window
+runs the panel program, but not as the panel the host installed". The answer
+has the same shape and limits as any Host window's: the bar, the ring, the
+border and the keyboard show it under the same one-second clock, it is asked
+again every 500 ms, and it moves no wallpaper or RGB.
+
+A console the panel opens has a PID of its own and keeps its own answer: a
+managed SSH terminal, a SPICE viewer and a Looking Glass client opened by the
+panel take their network as before. Only the panel's own windows are covered.
+No window reads Host because of its class or title: another program with the
+panel's class and title is judged by the process proof, and a second
+Quickshell, with another configuration or the panel's own, reads Unknown.
+
+Alternatives ruled out. Teaching the process proof every bridge and console of
+the panel, as on 2026-12-08: the panel read Host on 34 to 38 of 40 checks, and
+every program the panel gains would be a new exception. Host by the panel's
+class or title: any window can claim them. Falling back to the process proof
+when the identity fails: a changed installation of the panel (a user drop-in,
+a library from the home directory) would then read Host whenever its programs
+happen to be quiet.
+
+Limits. The proof does not defend against code running as the operator, as
+before: such code can talk to the panel or the compositor directly. Fonts,
+icon themes and the graphics shader cache come from the operator's places
+as for any program; the identity covers the code and the QML that decide
+what the panel says. After an upgrade of Quickshell, Qt or another library
+the running panel maps a deleted file and reads Unknown until it restarts. A
+user manager without `io.systemd.Unit.List`, or a kernel without pidfd
+identities, leaves the panel Unknown.
+
+Cost: no process table and no socket table. One answer reads a few files of
+one process and of its parent, makes one Varlink call, and looks at the
+mapped files (about 130) and the installed QML (about 95 entries). A
+read-only probe of the live panel on the development host read Host on 40 of
+40 checks, 250 ms apart, in about 6 ms each (4 ms of processor time). That
+is a probe of the resolver, not acceptance.
+
+Software-verified by `tests/shell_panel_identity_contract.py`, with the shell
+and the focus accent in `tests/host_quickshell_runtime_contract.py` and
+`tests/focus_provenance_accent_contract.py`.

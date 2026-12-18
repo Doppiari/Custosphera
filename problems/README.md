@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`panel-read-unknown.md`](panel-read-unknown.md): the platform's own panel
+  read Unknown because it had to prove it reaches no Machine, which the
+  program that manages them never steadily can; it now reads Host on the
+  identity of the unit and files the host installed.
 - [`host-grey-flashed-while-the-title-changed.md`](host-grey-flashed-while-the-title-changed.md):
   a focused host window flashed between Host grey and the operator's colours:
   each new title voided the proof under way, and a proof was slow; a title
