@@ -8284,6 +8284,17 @@ These observations are software verification only. What the colours and the
 halo look like on a real panel is in the Nitro check of the
 [roadmap](../docs/roadmap.md).
 
+### An answer that comes in during a write (2026-12-18)
+
+[Write-up](../problems/host-answer-painted-before-admission.md). Same
+procedure; the break is in `tools/focus_accent.py` and the check is Accent.
+On the code before the change the check showed the same result as the
+mutation.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `drained-answer-unadmitted` | `drain()` takes in answers and focus changes without deciding again which Host proofs fit. | `a Host answer that came in during a write showed ['#f0f6fc', '#8b949e']` |
+
 ### The colour follows the focus, and Show networks (2026-12-18)
 
 [ADR 0077](../docs/adr/0077-every-window-wears-its-network.md) and
