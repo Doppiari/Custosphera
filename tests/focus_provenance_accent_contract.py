@@ -2822,6 +2822,63 @@ def check_host_borders(accent, colours) -> None:
                     "a focused window listed as hidden lost its grey")
 
 
+def check_answer_during_write(accent, colours) -> None:
+    """An answer that comes in while a border is written is shown as admitted.
+
+    The focus loop reports from its own thread at any time; the painter takes
+    in what came in before each write. An SSH that ended in the focused window
+    turns it Host while the painter writes another window's border: the next
+    border of the focused window is Host grey, not Unknown for want of room.
+    """
+    grey, dev = "#" + colours["host"], "#" + colours["dev"]
+    detected = {"resolved": True, "trust": "dev", "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "guest_metadata_authoritative": False}
+    unverified = {"resolved": False, "trust": None, "surface_class": "unverified-window",
+                  "reason": "unregistered-window", "guest_metadata_authoritative": False}
+    with tempfile.TemporaryDirectory() as name:
+        answer = {"0x100": detected, "0x101": detected}
+        compositor = Compositor("0x100", "0x101")
+        desk = Desk(accent, Path(name), compositor, lambda surface: answer[surface["window_id"]])
+        desk.surfaces = {"0x100": {"pid": 500, "app_id": "foot", "xwayland": False},
+                         "0x101": {"pid": 501, "app_id": "foot", "xwayland": False}}
+        said: list[tuple[str, object]] = []
+        reported: list[float] = []
+
+        def command(argv: list[str]) -> subprocess.CompletedProcess[str]:
+            result = compositor.command(argv)
+            if argv[1].startswith("focus-accent-") and argv[2] == "0x101" and not reported:
+                # The focus loop's answer, handed over during this write.
+                answer["0x100"] = HOST_WINDOW
+                reported.append(desk.clock[0])
+                desk.borders.report(
+                    accent.question({**desk.surfaces["0x100"], "window_id": "0x100"}),
+                    HOST_WINDOW, desk.clock[0], 0.01)
+            return result
+
+        with desk:
+            desk.listed()
+            desk.focus("0x100")
+            desk.run(1.0)
+            require(desk.colours() == {"0x100": dev, "0x101": dev},
+                    f"two windows on dev wear {desk.colours()}")
+            answer["0x101"] = unverified
+            with patch.object(accent, "run_command", command), \
+                    patch.object(accent, "emit",
+                                 lambda event, payload: said.append((event, payload))):
+                began = desk.clock[0]
+                while not reported and desk.clock[0] < began + 2 * accent.REFRESH_DETECTED_SECONDS:
+                    desk.run(0.05)
+                require(bool(reported), "the other window's border was never written")
+                desk.run(0.5)
+            after = [colour for at, window, colour in compositor.history
+                     if window == "0x100" and at >= reported[0]]
+            require(after == [grey],
+                    f"a Host answer that came in during a write showed {after}")
+            states = [payload for event, payload in said if event == "accent"]
+            require({"identity": None, "state": "capacity"} not in states,
+                    f"one Host window that fits was said not to: {states}")
+
+
 def questions_about(desk) -> list[str]:
     """Record each window the focus loop asks about from now on."""
     asked: list[str] = []
@@ -3495,6 +3552,7 @@ def run_checks() -> int:
     check_unknown_tone(accent, colours)
     check_every_window(accent, colours)
     check_host_borders(accent, colours)
+    check_answer_during_write(accent, colours)
     check_new_titles(accent, colours)
     check_moving_focus(accent, colours)
     check_covered(accent, colours)

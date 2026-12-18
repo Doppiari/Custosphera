@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
+  a window that had just turned Host could wear Unknown first, journalled as
+  `capacity`, when its answer came in while another border was written; the
+  painter now decides which proofs fit before it paints any new answer.
 - [`panel-read-unknown.md`](panel-read-unknown.md): the platform's own panel
   read Unknown because it had to prove it reaches no Machine, which the
   program that manages them never steadily can; it now reads Host on the
