@@ -1004,13 +1004,31 @@ def check_12_run() -> None:
     # starts in it, and no ring again once that SSH ends. The ring held by
     # the Always setting, since by default it goes after a few seconds.
     report = run_12(FAKE_HYPERLABCTL_OK)[0]
+    # First the default (ADR 0039, amendment of 2026-12-18): the ring comes
+    # by itself with its label and goes, Super+N brings it back while the
+    # viewer holds the keyboard, and without the keyboard light it stays and
+    # the setting says why; all before the setting holds the ring.
+    default = ["A few seconds and Keyboard lighting focused window",
+               "PASS  ring comes by itself (operator)",
+               "PASS  ring goes by itself (operator)",
+               "captured-input mode",
+               "PASS  Show networks passes the guest's grab (operator)",
+               "set Keyboard lighting to off",
+               "PASS  ring stays without keyboard light (operator)",
+               "PASS  setting says why the ring stays (operator)",
+               "set Fullscreen ring to Always"]
+    at = [report.find(step) for step in default]
+    require(all(a >= 0 for a in at) and at == sorted(at)
+            and report.find("PASS  health is ok before the ring checks") < at[0]
+            and at[-1] < report.find("PASS  ring around the fullscreen guest (operator)"),
+            f"12 does not check the default ring before holding it: {report}")
     steps = ["PASS  ring around the fullscreen guest (operator)",
              "PASS  no ring around the idle fullscreen host terminal (operator)",
              "PASS  warning ring around the fullscreen terminal (operator)",
              "PASS  no ring once the unproven ssh ends (operator)",
              "hyperlabctl open console dev-01",
              "PASS  ring around the fullscreen SPICE console (operator)",
-             "group 12-fullscreen-ring: 7 passed, 0 failed, 0 skipped"]
+             "group 12-fullscreen-ring: 12 passed, 0 failed, 0 skipped"]
     stream = report.find("PASS  health is ok before the ring checks")
     require(0 <= stream < report.find("(operator)"),
             f"12 asks about the ring before dev-01's stream is healthy: {report}")
@@ -1038,6 +1056,15 @@ def check_12_run() -> None:
     # Each question is answered by its own words; a "no" to any terminal
     # question fails exactly that step and the run.
     answers = {
+        "Did a ring in dev's colour come by itself, labelled dev-01 · Dev at the top "
+        "of the screen? [y/n]": "y",
+        "Within about 5 seconds, did the ring go while the keyboard kept dev's colour? [y/n]": "y",
+        "Did the ring come back, labelled dev-01 · Dev, and go again after about 4 "
+        "seconds? [y/n]": "y",
+        "Within about 30 seconds, is the ring back around the guest, without its label, "
+        "and does it stay? [y/n]": "y",
+        "In the Control Center, does Fullscreen ring read Always, for now, with Keyboard "
+        "lighting is off under it? [y/n]": "y",
         "Is there a 4 px ring in dev's colour around the screen? [y/n]": "y",
         "Do clicks at the screen edges reach the guest? [y/n]": "y",
         "Is there no ring at all around the idle fullscreen terminal? [y/n]": "y",
@@ -1058,6 +1085,12 @@ def check_12_run() -> None:
             f"12 wants the ring gone within {asked} s, sooner than the shell asks again "
             f"({period} ms)")
     for question, step in (
+        ("Within about 5 seconds, did the ring go while the keyboard kept dev's colour? [y/n]",
+         "ring goes by itself"),
+        ("Did the ring come back, labelled dev-01 · Dev, and go again after about 4 "
+         "seconds? [y/n]", "Show networks passes the guest's grab"),
+        ("Within about 30 seconds, is the ring back around the guest, without its label, "
+         "and does it stay? [y/n]", "ring stays without keyboard light"),
         ("Is there a 4 px ring in the plain text colour, not amber and not dev's colour, "
          "labelled Not verified, around the fullscreen terminal? [y/n]",
          "warning ring around the fullscreen terminal"),
@@ -1068,7 +1101,7 @@ def check_12_run() -> None:
     ):
         refused = run_12(FAKE_HYPERLABCTL_OK, answers={**answers, question: "n"})[0]
         require(f"FAIL  {step} (operator)" in refused
-                and refused.rstrip().endswith("group 12-fullscreen-ring: 6 passed, 1 failed, 0 skipped"),
+                and refused.rstrip().endswith("group 12-fullscreen-ring: 11 passed, 1 failed, 0 skipped"),
                 f"a 'no' to {step!r} did not fail 12: {refused}")
 
     # As group 16 (problems/looking-glass-acceptance-asked-before-the-stream.md):

@@ -8335,6 +8335,7 @@ scenario of `python tests/host_quickshell_runtime_contract.py`; Bar is
 | `pill-warning-below-on-wide-rail` | `ProvenanceBadge.qml`: an inventory warning always takes its own line. | Bar, 1440 | `the focus item takes more than one line` |
 | `pill-answer-stacked-on-wide-rail` | The answer goes under its key on any rail. | Bar, 1280 | `the focus item takes more than one line` |
 | `clock-centre-ignores-its-width` | `HyperLabBar.qml`: the clock stays in the centre while only the guard fits beside it. | Bar, 1440 | `sway/long-crashed: provenance-badge overlaps rail-clock on the 1440-pixel rail` |
+| `group-12-default-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question whether the ring goes by itself under the default setting is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
 | `group-12-ring-not-held` | `tools/acceptance/12-fullscreen-ring.sh`: the step that sets the ring to Always before the colour questions is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks about the ring's colour without holding the ring: ...` |
 
 `left-window-answer-kept` stayed green at first: no check gave the focus back

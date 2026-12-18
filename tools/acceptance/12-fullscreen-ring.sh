@@ -12,11 +12,22 @@ report "Open Looking Glass on dev-01 (hyperlabctl open looking-glass dev-01). Th
 # sender the window shows dev-01's SPICE display, and on 2026-10-06 nobody
 # could tell afterwards which of the two the answers were about.
 if check "health is ok before the ring checks" health_ok 60; then
-    # By default the ring shows for about 3 s and goes while the keyboard
-    # light tells the network; the questions and screenshots below look at
-    # its colour, so it stays for this group.
-    report "Open the Control Center and set Fullscreen ring to Always (set it back to A few seconds at the end)."
+    # The default first: the ring comes by itself for about 3 s with its
+    # label and goes while the keyboard light tells the network; Super+N
+    # brings it back also while the guest viewer holds the keyboard; without
+    # the keyboard light it stays, and the setting says why.
+    report "Open the Control Center: Fullscreen ring must read A few seconds and Keyboard lighting focused window (change them if not). Close it."
     report "Press SUPER+F on Looking Glass, then answer."
+    ask "ring comes by itself" "Did a ring in dev's colour come by itself, labelled dev-01 · Dev at the top of the screen?"
+    ask "ring goes by itself" "Within about 5 seconds, did the ring go while the keyboard kept dev's colour?"
+    report "Put Looking Glass in captured-input mode, so it holds the keyboard, then press SUPER+N."
+    ask "Show networks passes the guest's grab" "Did the ring come back, labelled dev-01 · Dev, and go again after about 4 seconds?"
+    report "Leave captured-input mode, open the Control Center, set Keyboard lighting to off, and close it."
+    ask "ring stays without keyboard light" "Within about 30 seconds, is the ring back around the guest, without its label, and does it stay?"
+    ask "setting says why the ring stays" "In the Control Center, does Fullscreen ring read Always, for now, with Keyboard lighting is off under it?"
+    # The questions and screenshots below look at the ring's colour, so it
+    # stays for the rest of this group.
+    report "Set Keyboard lighting back to focused window, then set Fullscreen ring to Always (set it back to A few seconds at the end)."
     ask "ring around the fullscreen guest" "Is there a 4 px ring in dev's colour around the screen?"
     screenshot "fullscreen guest with ring"
     ask "clicks reach the guest at the edges" "Do clicks at the screen edges reach the guest?"
@@ -49,5 +60,5 @@ else
     report "STOPPED: dev-01's stream is not healthy, so no question was asked."
 fi
 rollback "systemctl --user restart hyperlab-quickshell.service   (if the ring covers or flickers)"
-rollback "Control Center: Fullscreen ring back to A few seconds"
+rollback "Control Center: Fullscreen ring back to A few seconds, Keyboard lighting back to focused window"
 acceptance_end

@@ -879,7 +879,11 @@ Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
 answer, the ring that stays around a window the host cannot place, every
 reason the keyboard light does not follow, the setting, and Show networks) and `tests/focus_provenance_accent_contract.py` (the keyboard
 record). Under a fullscreen Looking Glass window on the Nitro it is open.
-Acceptance group 12 sets the ring to Always before its colour questions, so
-the ring it asks about and photographs stays, and asks for the Unknown ring
-in the plain text tone with its "Not verified" label, no longer in amber.
+Acceptance group 12 first asks, under the default setting, whether the ring
+comes by itself with its label and goes, whether Super+N brings it back while
+Looking Glass holds the keyboard, and whether it stays, with the reason on
+the Appearance page, once keyboard lighting is off. Then it sets the ring to
+Always before its colour questions, so the ring it asks about and
+photographs stays, and asks for the Unknown ring in the plain text tone with
+its "Not verified" label, no longer in amber.
 
