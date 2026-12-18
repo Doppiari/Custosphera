@@ -963,6 +963,16 @@ for owner-managed networks and explicit link permissions.
       session is locked or the panels are off (2026-12-17, ADR 0039 and ADR
       0077). Software-verified by the provenance and focus accent contracts
       and a fixture that runs the service for a minute.
+- [x] the platform's own panel reads Host because the host draws it, on an
+      identity of its own read again for every answer: the user manager names
+      the window's process the main process of the installed panel unit, with no
+      drop-in or pending reload, and the unit, the program, the installed QML
+      and every file it runs code from are root's alone; no loader variable or
+      user Quickshell configuration takes part. Programs showing the panel's
+      class, a second Quickshell and changed installations read Unknown; a console the panel opens keeps
+      its own network (operator rule of 2026-11-25, ADR 0039 amendment of
+      2026-12-18, proposed). Software-verified by the panel identity, Quickshell
+      runtime and focus accent contracts.
 - [x] only the focused window wears its answer's colour, every other window
       one neutral border, and no window without focus is proven while nothing
       shows its answer; Super+N shows every visible window's own answer for

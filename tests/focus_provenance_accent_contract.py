@@ -936,6 +936,11 @@ def check_host_window_plan(accent, colours) -> None:
             "the keyboard's Host evidence bound is not the resolver's one second")
     require(rgb(HOST_WINDOW, host_evidence_age=0.999)["action"] == "set",
             "Host evidence inside the bound did not set the keyboard")
+    panel = resolver.host_panel(surface={"pid": 7, "app_id": "org.quickshell",
+                                         "window_id": "0x7", "xwayland": False})
+    require(rgb(panel, host_evidence_age=0.999) == {**host, "zones": [colours["host"]] * 4}
+            and rgb(panel, host_evidence_age=1.0)["action"] == "restore",
+            "the platform's panel does not turn the keyboard Host grey like a Host window")
     for what, decided in (
         ("evidence one second old", rgb(HOST_WINDOW, host_evidence_age=1.0)),
         ("guest metadata", rgb({**HOST_WINDOW, "guest_metadata_authoritative": True})),
@@ -1416,7 +1421,16 @@ def check_refresh(accent) -> None:
             "a border's identity does not follow the age of its Host proof")
     require(accent.focus_identity(desktop) == ("host", "resolved"),
             "the empty desktop lost its Host identity")
+    # The platform's own panel is a Host window on the same terms: grey on its
+    # border while its proof is younger than a second, and no longer.
     resolver = load(ROOT / "tools/surface_provenance.py", "accent_host_bound")
+    panel = resolver.host_panel(surface={"pid": 7, "app_id": "org.quickshell",
+                                         "window_id": "0x7", "xwayland": False})
+    require(accent.focus_identity(panel) == (None, "unresolved")
+            and accent.window_identity(window, panel, 0.999) == ("host", "resolved")
+            and accent.window_identity(window, panel, 1.0) == (None, "unresolved")
+            and accent.refresh_period({"pid": 7}, panel) == accent.REFRESH_HOST_SECONDS,
+            "the panel's border does not follow its Host proof like any Host window's")
     require(accent.refresh_period({"pid": 7}, host) == accent.REFRESH_HOST_SECONDS == 0.5
             and 2 * accent.REFRESH_HOST_SECONDS <= resolver.HOST_EVIDENCE_MAX_AGE
             and accent.refresh_period({"pid": None}, desktop) is None

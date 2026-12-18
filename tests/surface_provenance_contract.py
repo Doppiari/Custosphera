@@ -360,6 +360,12 @@ PTS_B = 34817
 # real host: the Host proof refuses a terminal another window's process holds.
 PTS_C = 34818
 PTS_D = 34819
+# A host program built like the shell: it starts virsh, viewers and health
+# probes. These cases prove its processes reach no Machine. The panel itself
+# reads Host on its own identity (tests/shell_panel_identity_contract.py),
+# and its class, org.quickshell, on any other program reads Unknown, so the
+# process proof is kept here under a class of its own.
+SHELL_LIKE = "org.example.machines"
 
 # A program's flags in /proc/PID/stat, and those of a thread of the kernel.
 PROGRAM_FLAGS, KERNEL_FLAGS = 0x00400000, 0x00208040
@@ -844,7 +850,7 @@ def check_detected_terminals(resolver) -> None:
         tree.master(105, 3, PTS_A)
         tree.process(106, 105, "bash", tty=PTS_A)
         tree.ssh(107, 106, 106, "sid")
-        require_refused(tree.resolve(105, "org.quickshell"), "unattributable-session",
+        require_refused(tree.resolve(105, SHELL_LIKE), "unattributable-session",
                         "a non-terminal holding one session")
         # It shares /dev/pts/0 with foot 100, which a real kernel never allows.
         for done in (107, 106, 105):
@@ -1388,7 +1394,7 @@ def check_detected_shell_and_viewers(resolver) -> None:
                      argv=("foot", "--app-id=hyperlab-managed-ssh", "ssh", "sid@10.10.3.153"))
         tree.ssh(305, 304, 305, "sid", tty=PTS_B)
         tree.bindings.update({303: [("0x12f", True)], 304: [("0x130", True)]})
-        require_host(tree.resolve(300, "org.quickshell"), 300, "the Machines panel")
+        require_host(tree.resolve(300, SHELL_LIKE), 300, "the Machines panel")
         # The shell's own viewer, still waiting, reads Unknown; the shell
         # window stays the host's.
         require_refused(tree.resolve(303, "virt-viewer"), "display-connection-unproven",
@@ -1398,7 +1404,7 @@ def check_detected_shell_and_viewers(resolver) -> None:
         tree.connect_tcp(303, 5901)
         require_detected(tree.resolve(303, "virt-viewer"), "services", "srv-tz-01",
                          "spice-console", "the viewer the shell opened, attached")
-        require_host(tree.resolve(300, "org.quickshell"), 300,
+        require_host(tree.resolve(300, SHELL_LIKE), 300,
                      "the Machines panel beside an attached viewer")
 
         for number, argv in enumerate((
@@ -1469,7 +1475,7 @@ def check_detected_shell_and_viewers(resolver) -> None:
         lines = "".join(json.dumps({"request": number, "surface": {
             "pid": pid, "app_id": app, "window_id": "0x1", "xwayland": False}}) + "\n"
             for number, (pid, app) in enumerate(((350, "foot"), (330, "looking-glass-client"),
-                                                 (300, "org.quickshell")), start=1))
+                                                 (300, SHELL_LIKE)), start=1))
         completed = subprocess.run(
             [sys.executable, "-I", "-B", "-c", program, "--repo", str(tree.repo),
              "--proc-root", str(tree.proc), "stream", "--registry", str(registry_path)],
@@ -1554,25 +1560,25 @@ def check_status_bridge(tree: ProcTree) -> None:
     tree.process(603, 616, "virsh", session=600, argv=tuple(agent))
     endpoint = next(iter(tree.resolver.LIBVIRT_SOCKETS))
     tree.connect_unix(603, endpoint, uid=tree.resolver.SYSTEM_OWNER)
-    require_host(tree.resolve(600, "org.quickshell"), 600, "the panel during guest-agent health")
+    require_host(tree.resolve(600, SHELL_LIKE), 600, "the panel during guest-agent health")
     disconnect(tree, 603)
     tree.connect_unix(603, endpoint, uid=OWN_UID + 10)
-    require_refused(tree.resolve(600, "org.quickshell"), "unix-peer-unproven",
+    require_refused(tree.resolve(600, SHELL_LIKE), "unix-peer-unproven",
                     "the libvirt status command with a substituted socket peer")
     tree.remove(603)
     for command in (ready, probe):
         tree.ssh(603, 616, 600, "sid", tty=0, argv=tuple(command))
-        require_host(tree.resolve(600, "org.quickshell"), 600, "the panel during SSH health")
+        require_host(tree.resolve(600, SHELL_LIKE), 600, "the panel during SSH health")
         tree.remove(603)
     option_start = len(looking_glass.HEALTH_SSH_OPTIONS) + 1
     for command in ((*probe[:-1], "bash -s"),
                     (*probe[:option_start], "-L", "5901:127.0.0.1:5901", *probe[option_start:])):
         tree.ssh(603, 616, 600, "sid", tty=0, argv=command)
-        require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+        require_refused(tree.resolve(600, SHELL_LIKE), "unaccounted-transport",
                         "an SSH child of the bridge without the reviewed status invocation")
         tree.remove(603)
     tree.ssh(603, 600, 600, "sid", tty=0, argv=tuple(probe))
-    require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+    require_refused(tree.resolve(600, SHELL_LIKE), "unaccounted-transport",
                     "a status-shaped SSH invocation outside the reviewed bridge")
     tree.remove(603)
 
@@ -1695,19 +1701,19 @@ def check_host_windows(resolver) -> None:
         tree.ssh(607, 606, 607, "sid", tty=PTS_B)
         tree.bindings.update({604: [("0x25c", True)], 605: [("0x25d", True)],
                               606: [("0x25e", True)]})
-        require_host(tree.resolve(600, "org.quickshell"), 600,
+        require_host(tree.resolve(600, SHELL_LIKE), 600,
                      "the Machines panel beside the windows it opened")
         tree.bindings[604].append(("0x999", True))
-        require_refused(tree.resolve(600, "org.quickshell"), "surface-binding-unproven",
+        require_refused(tree.resolve(600, SHELL_LIKE), "surface-binding-unproven",
                         "a viewer claiming two surfaces")
         tree.bindings[604].pop()
         tree.bindings[604] = [("0x25c", False)]
-        require_refused(tree.resolve(600, "org.quickshell"), "surface-binding-unproven",
+        require_refused(tree.resolve(600, SHELL_LIKE), "surface-binding-unproven",
                         "a viewer with an X11-only binding")
         tree.bindings[604] = [("0x25c", True)]
         tree.process(608, 604, "bash")
         (tree.proc / "608/fd").rename(tree.proc / "608/fd.hidden")
-        require_refused(tree.resolve(600, "org.quickshell"), "descriptors-unreadable",
+        require_refused(tree.resolve(600, SHELL_LIKE), "descriptors-unreadable",
                         "a separately mapped viewer with an unreadable child descriptor list")
         tree.remove(608)
         require_detected(tree.resolve(604, "virt-viewer"), "services", "srv-tz-01",
@@ -1728,14 +1734,14 @@ def check_host_windows(resolver) -> None:
         ):
             tree.process(610, 600, "python3", session=600)
             attach(610)
-            require_refused(tree.resolve(600, "org.quickshell"), refusal,
+            require_refused(tree.resolve(600, SHELL_LIKE), refusal,
                             f"the panel with a helper bound to {label}")
             disconnect(tree, 610)
-            require_host(tree.resolve(600, "org.quickshell"), 600,
+            require_host(tree.resolve(600, SHELL_LIKE), 600,
                          f"the panel once the helper left {label}")
             tree.remove(610)
         tree.process(610, 600, "python3", session=600, fds=(tree.device,))
-        require_refused(tree.resolve(600, "org.quickshell"), "looking-glass-device-held",
+        require_refused(tree.resolve(600, SHELL_LIKE), "looking-glass-device-held",
                         "the panel with a helper holding the Looking Glass device")
         tree.remove(610)
 
@@ -1756,11 +1762,11 @@ def check_host_windows(resolver) -> None:
             ("a relay", "systemd-run", ("systemd-run", "--user", "--scope", "ssh", "sid")),
         ):
             tree.process(611, 601, exe, session=600, argv=argv)
-            require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+            require_refused(tree.resolve(600, SHELL_LIKE), "unaccounted-transport",
                             f"the panel running {label}")
             tree.remove(611)
         tree.ssh(611, 601, 600, "sid", tty=0)
-        require_refused(tree.resolve(600, "org.quickshell"), "unaccounted-transport",
+        require_refused(tree.resolve(600, SHELL_LIKE), "unaccounted-transport",
                         "the panel with an ssh connected to a Machine")
         tree.remove(611)
 

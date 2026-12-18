@@ -119,6 +119,10 @@ none is a replay of frozen release commits.
 - **Fixed** (2026-12-18): a window that has just turned into a host window,
   for example when its SSH session ends, now shows its grey border at once,
   instead of the neutral Unknown border first.
+- **Fixed** (2026-12-18): the platform's own panel reads Host, with its grey
+  border and grey keyboard, also while it is busy with Machines. It is
+  recognised by how the host installed and started it, so another program
+  with the same name, or the panel changed by a user setting, reads Unknown.
 - **Changed** (2026-12-18): under Hyprland only the focused window wears its
   network's colour, and every other window the same quiet border; Super+N
   shows every window's network for a few seconds, or until pressed again,

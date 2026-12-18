@@ -1145,6 +1145,9 @@ window title never leaves the adapter.
   processes pass the Host scan reads `Focus: Host`
   (`host-process-no-vm-access`) on evidence at most one second old; see
   [Host windows and bounded freshness](#host-windows-and-bounded-freshness).
+  The platform's own panel reads `Focus: Host` on its identity instead
+  (`host-shell-panel`), under the same bound; see
+  [The panel's own windows](#the-panels-own-windows).
   The shell checks that the answer belongs to that Wayland PID.
   On Sway a focused empty workspace reported by node ID still reads
   `Focus: Not verified`.
@@ -1441,6 +1444,35 @@ Host rests on evidence at most one second old.
   read and which runs for the whole session, is bound to its daemon, unit
   and one mount instead of refusing every terminal (ADR 0039, amendment of
   2026-12-15).
+
+### The panel's own windows
+
+The panel starts short programs all the time, keeps a connection to libvirt
+and is the parent of the consoles it opens, so the scan above cannot hold
+steadily for it; on the Nitro on 2026-12-17 it read Unknown with the light
+border. Its windows read Host because the host draws them
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), amendment of
+2026-12-18, proposed), not because they reach no Machine. A window whose
+process runs `/usr/bin/quickshell` is judged by the panel's identity alone,
+read again for every answer:
+
+- the user manager, asked over its Varlink socket, names this very process
+  (PID and pidfd identity) the main process of `hyperlab-quickshell.service`,
+  loaded from `/etc/systemd/user/` with no drop-in and no reload pending, and
+  running `/usr/bin/qs -c hyperlab` in the process's own cgroup;
+- the unit file, the program, every file of `/etc/xdg/quickshell/hyperlab`
+  and every file the process runs code from belong to root, and nobody else
+  may write them or a directory above them;
+- no `LD_`, `QT_`, `QML`, `QS_` or `XDG_CONFIG_` variable (apart from the
+  unit's `QS_DISABLE_FILE_WATCHER=1`), no `~/.config/quickshell/hyperlab` and
+  no Quickshell `manifest.conf` choose what it loads.
+
+Anything missing reads `Focus: Not verified` with the refusal
+`panel-identity-unproven`. A console the panel opens keeps its own answer,
+and no window reads Host because of its class or title; another program
+showing the panel's class, and another Quickshell, read Unknown. One answer costs a few file reads and one call to the user
+manager, about 6 ms on the development host, and no scan of other processes.
+The panel shows no guest's picture; guest logs never enter it.
 
 ## Launcher
 

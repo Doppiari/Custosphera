@@ -5,9 +5,10 @@
 // answer under its key, or an inventory warning under the answer. Only the
 // Machine name can elide. The prefix, network
 // and any inventory warning stay legible, and the button speaks the full
-// focus sentence. Host is the empty desktop or a host window the resolver
-// proved reaches no Machine; anything else it cannot place reads Not
-// verified, and the reason is in the accessible description.
+// focus sentence. Host is the empty desktop, a host window the resolver
+// proved reaches no Machine, or the platform's own panel; anything else it
+// cannot place reads Not verified, and the reason is in the accessible
+// description.
 
 import QtQuick
 
