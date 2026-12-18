@@ -4453,8 +4453,10 @@ FULLSCREEN = """
             expire();
             check(!fullscreenFrame.visible && !label.visible,
                   "the ring stayed although the keyboard light follows the focused window");
-            // The same window and answer reported again: nothing to show.
+            // The same window and answer reported again: nothing to show,
+            // not even while it is asked again.
             focus(901, "looking-glass-client", "0x21", true);
+            check(!fullscreenFrame.visible, "a guest asked again showed the ring before its answer");
             answer(real.dev);
             check(!fullscreenFrame.visible, "a repeated report brought the ring back");
             // Another answer brings it back, and it goes again: SSH started
@@ -4482,7 +4484,15 @@ FULLSCREEN = """
                   "a fullscreen window that got the focus showed no ring");
             answer(real.windows.foot);
             expire();
-            check(!fullscreenFrame.visible, "the cue for the focused window did not go");
+            // The host cannot place it: the keyboard shows the operator's own
+            // colours, not a network, so the ring stays without its label.
+            check(fullscreenFrame.visible && !label.visible && sharedState.fullscreenFrame.stays
+                  && Qt.colorEqual(ring.border.color, sharedTheme.textPrimary),
+                  "the ring around a window the host cannot place went with its cue");
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            expire();
+            check(!fullscreenFrame.visible, "the cue for the focused guest did not go");
 
             // A keyboard light that does not follow the focused window, for
             // whatever reason, keeps the ring: no label once its seconds are

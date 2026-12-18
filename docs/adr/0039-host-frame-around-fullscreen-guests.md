@@ -825,17 +825,21 @@ Nitro, together with the key of
 A ring drawn all the time, in amber for every window the host cannot place,
 read as a warning that never ended. Now:
 
-- **By itself, then gone.** When a window not proven Host becomes
-  fullscreen, gets the focus while fullscreen, or changes its answer, the
-  ring shows for three seconds with a short label at the top of the output:
-  the Machine and its network ("dev-01 · Dev"), or "Not verified" with a
-  plain reason. The same window asked again with the same answer shows
-  nothing new. The label takes no input either.
+- **By itself, then gone, around a verified guest.** When a window not
+  proven Host becomes fullscreen, gets the focus while fullscreen, or changes
+  its answer, the ring shows for three seconds with a short label at the top
+  of the output: the Machine and its network ("dev-01 · Dev"), or "Not
+  verified" with a plain reason. The same window asked again with the same
+  answer shows nothing new. The label takes no input either. Only the ring
+  of a verified guest goes after those seconds: around a window the host
+  cannot place, or one still being checked, it stays without its label,
+  because the keyboard then shows the operator's own colours, which name no
+  network.
 - **The Unknown tone.** A window the host cannot place gets the ring in the
   theme's `text` tone, the colour of Unknown on the bar and on a window
   border, never the warning amber.
 - **The keyboard light in between.** In focus-trust the keyboard keeps the
-  focused window's network all the time. The ring goes only while the
+  focused window's network all the time. A guest's ring goes only while the
   accent service says, in a record renewed every ten seconds, that the
   keyboard colour follows the focused window. Without that record, with an
   old or unreadable one, with no keyboard, a broker that cannot be reached
@@ -850,26 +854,30 @@ read as a warning that never ended. Now:
   Host window included, in Host grey.
 
 The threat this ring answers is unchanged: a fullscreen guest can draw a
-fake host desktop. Between two appearances of the ring nothing host-drawn is
-on that output. The fake is contradicted by the keyboard colour, which does
+fake host desktop. Around a verified guest, between two appearances of the
+ring nothing host-drawn is on that output. The fake is contradicted by the keyboard colour, which does
 not follow anything the guest draws; by the ring coming back the moment the
 focus or the answer changes; and by the key, which the compositor takes even
 while the guest viewer holds the keyboard. Where the keyboard cannot say it,
-the ring does not go.
+or the host cannot place the window, the ring does not go.
 
 The host never asks for its password inside a guest's window: a privileged
 operation asks in its own operation window, a host terminal that opens
-floating and takes the focus (`hyperlab-operation`, `focus_on_activate`).
-Whether that window is drawn above a fullscreen guest or the guest leaves
-fullscreen is the compositor's choice and is not set here. Either way the
-focus moves to the host window, so the keyboard and the ring change to that
-window's own answer, and a prompt that appears while they still show the
-guest's network is the guest's own drawing.
+floating and asks for the focus (`hyperlab-operation`, `focus_on_activate`).
+Whether that window is drawn above a fullscreen guest, makes the guest
+leave fullscreen, or opens behind it without the focus is the compositor's
+choice (Hyprland's `misc.on_focus_under_fullscreen`). Nothing sets it here,
+and what its default does was not verified; the Nitro check observes it.
+When the focus moves to the host window, the keyboard and the ring change to
+its own answer. When it does not, they keep the guest's answer while the
+host waits behind it, the keys still go to the guest, and a prompt seen then
+is the guest's own drawing. Either way a password is typed into the host
+only while the keyboard shows the Host colour.
 
 Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
 `fullscreen-frame`: the cue and its label, its end, its return with a new
-answer, every reason the keyboard light does not follow, the setting, and
-Show networks) and `tests/focus_provenance_accent_contract.py` (the keyboard
+answer, the ring that stays around a window the host cannot place, every
+reason the keyboard light does not follow, the setting, and Show networks) and `tests/focus_provenance_accent_contract.py` (the keyboard
 record). Under a fullscreen Looking Glass window on the Nitro it is open.
 Acceptance group 12 sets the ring to Always before its colour questions, so
 the ring it asks about and photographs stays, and asks for the Unknown ring

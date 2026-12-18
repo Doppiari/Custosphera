@@ -1074,8 +1074,11 @@ window not proven Host becomes fullscreen, gets the focus while fullscreen
 or changes its answer (amendment of 2026-12-18). A report of the same
 window with the same answer, such as a new title or the 30-second
 heartbeat, does not bring it back. In between, the focus-trust keyboard
-tells the network. The ring stays as long as the window is fullscreen while
-the keyboard light does not follow the focused window: the accent service
+tells the network of a verified guest. Around a window the host cannot
+place, or one still being checked, the ring stays without its label: the
+keyboard then shows the operator's own colours, which name no network. The
+ring also stays as long as the window is fullscreen while the keyboard light
+does not follow the focused window: the accent service
 says so in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`, renewed every
 ten seconds and read by the shell every fifteen, and a missing, unreadable
 or record older than 30 seconds counts as not following (so a service that

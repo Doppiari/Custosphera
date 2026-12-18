@@ -8325,6 +8325,8 @@ scenario of `python tests/host_quickshell_runtime_contract.py`; Bar is
 | `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O']` |
 | `ring-goes-without-keyboard-light` | `ShellState.qml`: the ring goes after its cue whatever the keyboard light says. | Ring | `the ring went although the keyboard light (...) does not follow the focused window` |
 | `keyboard-record-never-old` | `applyKeyboardLight()` accepts a record of any age. | Ring | the same |
+| `unplaced-ring-goes-with-cue` | `ShellState.qml`: `fullscreenFrame` lets the ring go after its cue around any window not proven Host, a window the host cannot place included. | Ring | `the ring around a window the host cannot place went with its cue` |
+| `guest-asked-again-unplaced` | `ShellState.qml`: a guest asked again no longer keeps its last answer for the ring while the new one is pending. | Ring | `a guest asked again showed the ring before its answer` |
 | `ring-cue-on-every-report` | `followFullscreenCue()` starts the cue again for the same window asked again. | Ring | `a repeated report brought the ring back` |
 | `ring-cue-never-ends` | `fullscreenCueExpired()` never ends the cue. | Ring | `the ring stayed although the keyboard light follows the focused window` |
 | `setting-always-ignored` | The ring setting is never Always. | Ring | `the setting ... did not keep the ring` |

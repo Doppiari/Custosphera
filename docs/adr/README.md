@@ -126,8 +126,9 @@ entered the pipeline.
     2026-12-15) and the freshness and pace design of 2026-12-15
     are proposed, pending acceptance on the Nitro. The 2026-12-18 one,
     proposed, shows the ring by itself for a few seconds with a label, in
-    the Unknown tone for a window the host cannot place, and keeps it while
-    the keyboard light does not follow the focused window.
+    the Unknown tone for a window the host cannot place, and keeps it around
+    such a window and while the keyboard light does not follow the focused
+    window.
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an

@@ -25,9 +25,9 @@ ring in its domain colour, or the Unknown tone while the surface is
 resolving, unresolved or unavailable. A fullscreen window nobody registered,
 a plain host terminal included, gets the Unknown ring too. Since 2026-12-18
 the ring shows the answer in words for a few seconds ("dev-01 · Dev", "Not
-verified" with a reason), and the focus-trust keyboard tells the network in
-between; without a keyboard light that follows the focused window the ring
-stays.
+verified" with a reason), and the focus-trust keyboard tells a verified
+guest's network in between; around a window the host cannot place, or
+without a keyboard light that follows the focused window, the ring stays.
 
 ## The gap
 

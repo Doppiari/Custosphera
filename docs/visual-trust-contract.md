@@ -53,9 +53,10 @@ A fullscreen window has no border and covers the bar. The host ring of
 [ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md) shows by itself
 for three seconds, with the Machine and its network or `Not verified` in
 words, when a window not proven Host becomes fullscreen, gets the focus or
-changes its answer, and with Super+N; the focus-trust keyboard tells the
-network in between. While the keyboard light does not follow the focused
-window, or when the Appearance setting says Always, the ring stays.
+changes its answer, and with Super+N; the focus-trust keyboard tells a
+verified guest's network in between. Around a window the host cannot place,
+while the keyboard light does not follow the focused window, or when the
+Appearance setting says Always, the ring stays.
 
 Host grey on a border is bound like Host everywhere else: it goes before the
 proof behind it is one second old. When the networks show and there are

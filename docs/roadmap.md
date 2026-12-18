@@ -969,8 +969,9 @@ for owner-managed networks and explicit link permissions.
       four seconds, or until pressed again, also while a guest viewer holds
       the keyboard; the fullscreen ring shows by itself for three seconds with
       the Machine and its network or Not verified in words, in the Unknown
-      tone for Unknown, and stays while the keyboard light does not follow
-      the focused window or the setting says Always; the bar's focus item
+      tone for Unknown, and stays around a window the host cannot place,
+      while the keyboard light does not follow the focused window or the
+      setting says Always; the bar's focus item
       keeps one line (operator decision of 2026-12-17, ADR 0077 and ADR 0039,
       amendments of 2026-12-18, proposed). Software-verified by the focus
       accent, key sheet, Quickshell runtime and bar contracts and the

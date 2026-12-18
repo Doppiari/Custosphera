@@ -918,11 +918,12 @@ Scope {
     // network colour; any other window the Unknown tone, because nothing
     // proves what it shows.
     //
-    // The ring shows for a few seconds with a label when such a window
-    // becomes fullscreen, gets the focus or changes its answer, and with
-    // "Show networks"; the keyboard light tells the network in between. It
-    // stays while the keyboard light does not follow the focused window, or
-    // when the setting says always. With "Show networks" a proven Host window
+    // Around a verified guest the ring shows for a few seconds with a label
+    // when it becomes fullscreen, gets the focus or changes its answer, and
+    // with "Show networks"; the keyboard light tells the network in between.
+    // It stays around any window the host cannot place, while the keyboard
+    // light does not follow the focused window, or when the setting says
+    // always. With "Show networks" a proven Host window
     // gets the Host grey ring as well.
     readonly property var fullscreenSurface: {
         const provenance = state.focusedProvenance;
@@ -978,9 +979,16 @@ Scope {
             || state.fullscreenRingState.value === "always";
         const follows = state.keyboardLight.follows === true;
         const labelled = state.fullscreenCue || showing;
+        // Only a placed guest lets the ring go: the keyboard then shows its
+        // network. A window the host cannot place leaves the keyboard on the
+        // operator's own colours, which say nothing, so its ring stays. The
+        // same guest asked again keeps its last answer, as the cue does.
+        const cue = state.fullscreenCueKey.split("|");
+        const placed = surface.guest || (surface.pending && cue.length === 2
+            && cue[0] === String(state.focusPayload.window_id) && cue[1].length > 0);
         const visible = surface.fullscreen && (surface.host
             ? showing
-            : always || !follows || labelled);
+            : always || !follows || labelled || !placed);
 
         return {
             "visible": visible,
@@ -989,8 +997,9 @@ Scope {
             "host": surface.host,
             "machine": surface.machine,
             "labelled": visible && labelled,
-            // Why the ring is not brief: the setting, or the keyboard light.
-            "stays": visible && !surface.host && (always || !follows),
+            // Why the ring is not brief: the setting, the keyboard light, or
+            // a window the host cannot place.
+            "stays": visible && !surface.host && (always || !follows || !placed),
             "pending": surface.pending
         };
     }
