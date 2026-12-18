@@ -277,7 +277,11 @@ entered the pipeline.
     repositories are archived with a pointer.
 77. [`0077-every-window-wears-its-network.md`](0077-every-window-wears-its-network.md)
     — proposed: under Hyprland every window's border keeps the colour of its
-    own network, Host grey or Unknown, and a halo marks the focused one.
+    own network, Host grey or Unknown, and a halo marks the focused one; the
+    2026-12-18 amendment, from the operator's decision of 2026-12-17, gives
+    the colour to the focused window only, the others one neutral border,
+    and shows every window's network with Super+N, also under a guest's
+    keyboard grab.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,

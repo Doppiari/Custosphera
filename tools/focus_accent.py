@@ -15,10 +15,21 @@ rendered trust-model map, verified against the canonical colours by
 theme_render, is the only identity -> colour table. This tool mirrors those
 answers onto presentation and never originates one.
 
-Borders: every window keeps its own colour whether it has focus or not: its
-network, Host grey, or the theme's text tone when the host cannot place it.
-A colour is bound to the window it was resolved for, so an identity can never
-follow focus onto another window; the compositor alone moves the focus mark.
+Borders: the focused window wears its answer's colour: its network, Host
+grey, or the theme's text tone when the host cannot place it. Every other
+window has the theme's neutral border, the same for all. The focused window's
+colour is written for its focused state only, so the compositor puts the
+neutral border on it the moment it loses the focus; a window without focus
+is given back to the theme and forgets its answer, so it can never show an
+old one when it gets the focus again. A colour is bound to the window it was
+resolved for, so an identity can never follow focus onto another window.
+
+"Show networks" (SIGUSR1, from the Super+N key through
+privatestack-focus-accent) shows every visible window's own answer for four
+seconds; a second press keeps them until the next one. A press forgets every
+answer about a window without focus: each reads Unknown until it is asked
+again. Only shown windows are asked about, so while nothing shows them no
+window without focus is proven and the resolver process sleeps.
 Compositors that cannot bind a colour to one window (Sway) get none rather
 than a global one, and so does every theme but trust-model.
 
@@ -28,10 +39,10 @@ A window that reaches a Machine, or that nobody registered, is re-resolved
 so is, for ten seconds after it last read Host, one whose session is still
 starting or connecting. Host grey stands for a proof at most one second old,
 on a border as on the keyboard: without a newer one it goes. Windows that
-cannot be on screen are not asked about until they are; while the session is
-locked or every panel is off that is all of them, and only a focused window
-that reaches a Machine is still asked about, for the keyboard. One that takes
-the focus meanwhile is asked about once, to know whether it does.
+cannot be on screen are not asked about; while the session is locked or every
+panel is off that is all of them, and only a focused window that reaches a
+Machine is still asked about, for the keyboard. One that takes the focus
+meanwhile is asked about once, to know whether it does.
 
 A new title of the focused window is not another window: its answers stand,
 and the next question comes after half a second at the soonest.
@@ -54,6 +65,11 @@ within a second of the last one, also while new reports from the focused
 window keep voiding the answers about it. The empty desktop's grey goes the
 same way, within a second of the first report of a window, unless an answer
 about that window is presented before.
+
+The shell is told whether the keyboard follows the focused window
+($XDG_RUNTIME_DIR/hyperlab/keyboard-light.json, renewed every ten seconds and
+removed on exit): only then may the fullscreen ring go after its short
+appearance.
 """
 
 from __future__ import annotations
@@ -181,6 +197,12 @@ BORDER_ANSWER_SECONDS = 0.05
 # choice does not alternate.
 BORDER_HOST_SPARE_SECONDS = 0.1
 ANSWER_TIMEOUT_SECONDS = 5.0
+# How long one press of "Show networks" shows every visible window's answer.
+SHOW_NETWORKS_SECONDS = 4.0
+# What the shell reads to know whether the keyboard follows the focused window,
+# in the private runtime directory, and how often it is said again.
+KEYBOARD_STATUS = "keyboard-light.json"
+KEYBOARD_STATUS_SECONDS = 10.0
 # What covers every window, so that nothing on screen depends on a proof: the
 # session's locker (the programs privatestack-lock runs), or panels that are
 # all off. Looked for this often, and for their end that often.
@@ -580,6 +602,24 @@ def nitro(argv: list[str]) -> dict[str, Any] | None:
         return None
 
     return answer if isinstance(answer, dict) else None
+
+
+def keyboard_zones(status: Any) -> list[str] | None:
+    """The keyboard's four zones and brightness from the broker's status; None
+    when there is no keyboard whose colour can be set zone by zone."""
+    if not isinstance(status, dict) or status.get("ok") is not True:
+        return None
+    details = status.get("status")
+    runtime = details.get("runtime") if isinstance(details, dict) else None
+    capabilities = details.get("capabilities") if isinstance(details, dict) else None
+    current = runtime.get("per_zone") if isinstance(runtime, dict) else None
+    # Keep the operator's brightness: the last field of the live value.
+    parts = current.split(",") if isinstance(current, str) else []
+    if (not isinstance(capabilities, dict) or capabilities.get("per_zone") is not True
+            or len(parts) != 5 or not all(HEX6.fullmatch(z) for z in parts[:4])
+            or not parts[4].isdigit() or not 0 <= int(parts[4]) <= 100):
+        return None
+    return parts
 
 
 def emit(event: str, payload: dict[str, Any]) -> None:
@@ -1065,6 +1105,10 @@ class Borders:
         self.theme = ""
         self.rows: dict[str, BorderRow] = {}
         self.focused = ""
+        # "off": the focused window alone; "brief": every visible window until
+        # show_until; "held": every visible window until the next press.
+        self.showing = "off"
+        self.show_until = 0.0
         self.inbox: queue.SimpleQueue[tuple[Any, ...]] = queue.SimpleQueue()
         self.asking: tuple[str, BorderRow, dict[str, Any], float] | None = None
         self.write_seconds = BORDER_WRITE_SECONDS
@@ -1095,6 +1139,11 @@ class Borders:
         self.inbox.put(("focus", window_id))
         self.wake()
 
+    def press(self) -> None:
+        """The "Show networks" key. Safe in a signal handler: a put and a write."""
+        self.inbox.put(("press",))
+        self.wake()
+
     def report(self, surface: dict[str, Any], answer: Any, asked_at: float,
                seconds: float) -> None:
         """An answer of the focus loop; it speaks for this surface only."""
@@ -1113,9 +1162,15 @@ class Borders:
             except queue.Empty:
                 return
             if message[0] == "focus":
-                self.focused = message[1]
+                self.move_focus(message[1])
+                continue
+            if message[0] == "press":
+                self.on_press()
                 continue
             _, surface, answer, asked_at, seconds = message
+            # The focus loop answers for the window it has as focused.
+            if isinstance(surface.get("window_id"), str) and surface["window_id"] != self.focused:
+                self.move_focus(surface["window_id"])
             row = self.row_for(surface)
             if row is not None and asked_at >= row.asked_at:
                 row.surface, row.known = question(surface), True
@@ -1135,6 +1190,47 @@ class Borders:
                 return None
             self.add(window, live[window], question(surface), True)
         return self.rows[window]
+
+    # ------------------------------------------------------- what is shown
+
+    def shown(self, window: str, row: BorderRow) -> bool:
+        """Whether this window's answer is to be on its border now."""
+        return window == self.focused or (self.showing != "off" and row.visible)
+
+    @staticmethod
+    def forget(row: BorderRow) -> None:
+        """Nothing about this window is kept where nobody sees it."""
+        row.answered, row.answer, row.admitted, row.spent = False, None, False, False
+        row.wanted_at = row.spoiled_at = row.host_at = None
+
+    def move_focus(self, window: str) -> None:
+        left, self.focused = self.focused, window
+        if left != window and self.showing == "off" and left in self.rows:
+            self.forget(self.rows[left])
+        row = self.rows.get(window)
+        if row is not None and not row.answered and row.wanted_at is None:
+            row.wanted_at = time.monotonic()  # Asked here too if the focus loop is late.
+
+    def on_press(self) -> None:
+        now = time.monotonic()
+        if self.showing == "off":
+            # What was learnt before about the others is not shown: each reads
+            # Unknown until it is asked again.
+            self.showing, self.show_until = "brief", now + SHOW_NETWORKS_SECONDS
+            for window, row in self.rows.items():
+                if window != self.focused:
+                    self.forget(row)
+                    row.wanted_at = now
+        elif self.showing == "brief":
+            self.showing = "held"
+        else:
+            self.end_show()
+
+    def end_show(self) -> None:
+        self.showing = "off"
+        for window, row in self.rows.items():
+            if window != self.focused:
+                self.forget(row)
 
     # ------------------------------------------------------------- windows
 
@@ -1245,18 +1341,14 @@ class Borders:
         if isinstance(answer, dict):  # A failure says nothing about the cost.
             row.seconds = max(seconds, (3 * row.seconds + seconds) / 4)
 
-    def on_screen(self, window: str, row: BorderRow) -> bool:
-        # The focused window is, whatever a list from before the focus says.
-        return row.visible or window == self.focused
-
     def due(self, window: str, row: BorderRow, now: float) -> float:
         """When the resolver process is to be asked about this window."""
-        if self.covered.now():
+        if self.covered.now() or not self.shown(window, row):
             return float("inf")  # Everything is due again once it is seen.
         grace = BORDER_FOCUS_GRACE_SECONDS if window == self.focused else 0.0
         if row.wanted_at is not None and row.known:
             return row.wanted_at + grace
-        if not self.on_screen(window, row) or not row.known or not row.answered:
+        if not row.known or not row.answered:
             return float("inf")
         if row.spoiled_at is not None:
             return row.spoiled_at + SPOILED_SECONDS + grace
@@ -1299,15 +1391,15 @@ class Borders:
         """Choose the Host windows whose proof can be renewed within its second."""
         focused, hosts, others = None, [], []
         for window, row in self.rows.items():
-            host = (self.on_screen(window, row) and row.answered
-                    and host_window_answer(row.answer))
+            shown = self.shown(window, row)
+            host = shown and row.answered and host_window_answer(row.answer)
             if host and window == self.focused:
                 focused = row
             elif host:
                 hosts.append(row)
             else:
                 row.admitted = False
-                if row.visible or row.wanted_at is not None:
+                if shown:
                     others.append(self.cost(row))
         # The focus loop proves the focused one, and asks again no sooner than
         # it has the last answer: a proof ages by two of them at least.
@@ -1422,20 +1514,24 @@ class Borders:
         return row.asked_at + self.proof_seconds(sum(
             other.grey for other in self.rows.values()))
 
-    def wanted_border(self, row: BorderRow) -> tuple[str, str] | None:
+    def wanted_border(self, window: str, row: BorderRow) -> tuple[str, str] | None:
         """What this window is to wear now; None to leave it alone."""
         if self.palette is None:
             return row.shown
         active, inactive, unknown = self.palette
-        if self.theme != RGB_THEME:
-            return None if row.shown is None else (active, inactive)
+        theme = None if row.shown is None else (active, inactive)
+        if self.theme != RGB_THEME or not self.shown(window, row):
+            return theme
         if not row.answered:
-            return (active, inactive) if row.shown == UNKNOWN_BORDER else row.shown
+            # Shown and not answered yet: Unknown, never what it wore before.
+            return (unknown, unknown) if self.showing != "off" else theme
         identity, _ = window_identity(row.surface, row.answer, time.monotonic() - row.asked_at)
         if host_window_answer(row.answer) and (row.spent or not row.admitted):
             identity = None
         colour = unknown if identity is None else "#" + self.colours[identity]
-        return (colour, colour)
+        # While only the focused window is shown, its colour is for its focused
+        # state alone: the compositor takes it off the moment the focus moves.
+        return (colour, colour) if self.showing != "off" else (colour, inactive)
 
     def next_border(self) -> tuple[str, BorderRow, tuple[str, str]] | None:
         now = time.monotonic()
@@ -1446,7 +1542,7 @@ class Borders:
                                       and now >= self.grey_until(row))
         changes = []
         for window, row in self.rows.items():
-            wanted = self.wanted_border(row)
+            wanted = self.wanted_border(window, row)
             if wanted is None or wanted == row.shown or now < row.retry_at:
                 continue
             # A grey nothing proves goes first, then the window in use.
@@ -1463,7 +1559,9 @@ class Borders:
             if change is None:
                 return
             window, row, wanted = change
-            trusted = self.theme == RGB_THEME and row.answered
+            # Anything but the theme's own border needs a receipt first.
+            trusted = (self.theme == RGB_THEME and self.palette is not None
+                       and wanted != self.palette[:2])
             if self.state.receipts.get(window) != row.stable or (
                     trusted and window not in self.state.painted):
                 if (window not in self.state.receipts
@@ -1486,7 +1584,9 @@ class Borders:
                 self.state.save_borders()
 
     def write(self, window: str, row: BorderRow, wanted: tuple[str, str], trusted: bool) -> bool:
-        argv = [ADAPTER, "focus-accent-set", window, wanted[0], row.stable] if trusted else [
+        # One tone for both states keeps the form an adapter from before reads.
+        argv = [ADAPTER, "focus-accent-set", window, wanted[0], row.stable,
+                *(() if wanted[0] == wanted[1] else (wanted[1],))] if trusted else [
             ADAPTER, "focus-accent-clear", window, wanted[0], row.stable, wanted[1]]
         host = wanted[0] == "#" + self.colours["host"]
         row.grey = row.grey or host
@@ -1500,6 +1600,8 @@ class Borders:
             if trusted:
                 # What the border shows, and why it is not Host when it is not.
                 identity, state = focus_identity(row.answer)
+                if not row.answered:
+                    state = "pending"
                 if host:
                     identity, state = "host", "resolved"
                 elif host_window_answer(row.answer) and not row.admitted:
@@ -1562,6 +1664,8 @@ class Borders:
             for row in self.rows.values():
                 row.answered, row.wanted_at = False, time.monotonic()
         self.drain()
+        if self.showing == "brief" and time.monotonic() >= self.show_until:
+            self.end_show()
         self.read_palette()
         self.admit_hosts()
         self.paint()
@@ -1572,6 +1676,11 @@ class Borders:
         """How long the painter may sleep when nothing comes in."""
         now = time.monotonic()
         timeout = UNCOVERED_CHECK_SECONDS if self.covered.now() else TICK_SECONDS
+        if self.showing == "brief":
+            timeout = min(timeout, self.show_until - now)
+        if self.asking is not None:
+            # A process that does not answer is replaced on time.
+            timeout = min(timeout, self.asking[3] + ANSWER_TIMEOUT_SECONDS - now)
         for window, row in self.rows.items():
             if self.asking is None and self.worker is not None and self.theme == RGB_THEME:
                 timeout = min(timeout, self.due(window, row, now) - now)
@@ -1706,6 +1815,13 @@ class Actuator:
         # When a window was first reported over a grey that stood for something
         # else (the empty desktop). None once an answer decided about it.
         self.grey_covered: float | None = None
+        # Whether the keyboard's colour was read and written as asked: None
+        # until the broker said so under these settings. What the shell is told.
+        self.keyboard_ok: bool | None = None
+        self.keyboard_trouble = "keyboard-unavailable"
+        self.keyboard_record = PrivateRecord(registry.parent, KEYBOARD_STATUS, runtime=True)
+        self.keyboard_said: tuple[bool, str] | None = None
+        self.keyboard_said_at = 0.0
 
     def read_settings(self) -> bool:
         mode = read_choice(self.mode_path, RGB_MODES, DEFAULT_RGB_MODE)
@@ -1718,6 +1834,7 @@ class Actuator:
             self.rgb_applied = None
             self.grey_covered = None
             self.reported = None
+            self.keyboard_ok = None
             self.invalidate_intent()
 
         return changed
@@ -1859,6 +1976,51 @@ class Actuator:
                 self.provenance = answer
                 self.focus_pending = False
         self.present(token)
+        self.check_keyboard()
+        self.tell_keyboard()
+
+    # ------------------------------------------------------------ keyboard
+
+    def keyboard_follows(self) -> tuple[bool, str]:
+        """Whether the keyboard shows the focused window's answer, or why not."""
+        if self.rgb_mode != "focus-trust":
+            return False, "rgb-mode-" + self.rgb_mode
+        if self.theme != RGB_THEME:
+            return False, "theme-not-trust-model"
+        if self.state.rgb.degraded:
+            return False, "keyboard-state-unsafe"
+        if self.keyboard_ok is not True:
+            return False, self.keyboard_trouble
+        return True, "focus-trust"
+
+    def check_keyboard(self) -> None:
+        """Ask the broker once whether there is a keyboard to colour at all."""
+        if (self.keyboard_ok is not None or self.rgb_mode != "focus-trust"
+                or self.theme != RGB_THEME or self.state.rgb.degraded
+                or time.monotonic() < self.rgb_unavailable_until):
+            return
+        if keyboard_zones(nitro(["status"])) is None:
+            self.keyboard_broken("keyboard-unavailable")
+        else:
+            self.keyboard_ok = True
+
+    def keyboard_broken(self, reason: str) -> None:
+        self.keyboard_ok, self.keyboard_trouble = False, reason
+        self.rgb_unavailable_until = time.monotonic() + self.rgb_backoff()
+
+    def tell_keyboard(self) -> None:
+        """Tell the shell, at each change and every KEYBOARD_STATUS_SECONDS."""
+        said = self.keyboard_follows()
+        now = time.monotonic()
+        if said == self.keyboard_said and now < self.keyboard_said_at + KEYBOARD_STATUS_SECONDS:
+            return
+        self.keyboard_said, self.keyboard_said_at = said, now
+        try:
+            self.keyboard_record.save({"schema": 1, "follows": said[0], "reason": said[1],
+                                       "written_at": round(time.time(), 3)})
+        except (OSError, AccentError):
+            # Nothing the shell can read: it keeps the fullscreen ring.
+            emit("keyboard-status-unwritten", {})
 
     def present(self, token: tuple[int, str, int]) -> None:
         decided = plan(
@@ -1887,6 +2049,11 @@ class Actuator:
         try:
             self.borders.shutdown()
         finally:
+            try:
+                # Nobody follows the focus any more.
+                self.keyboard_record.save(None)
+            except (OSError, AccentError):
+                pass
             # RGB ownership survives service restarts; only off/theme exit restores it.
             self.state.close()
 
@@ -1925,33 +2092,9 @@ class Actuator:
         if now < self.rgb_unavailable_until or now < self.rgb_retry_at:
             return
 
-        status = nitro(["status"])
-        if not isinstance(status, dict) or not isinstance(status.get("status"), dict):
-            status = None
-        runtime = (
-            status.get("status", {}).get("runtime", {})
-            if status is not None and status.get("ok") is True
-            else {}
-        )
-        capabilities = (
-            status.get("status", {}).get("capabilities", {})
-            if status is not None and status.get("ok") is True
-            else {}
-        )
-        current = runtime.get("per_zone") if isinstance(runtime, dict) else None
-
-        # Keep the operator's brightness: the last field of the live value.
-        parts = current.split(",") if isinstance(current, str) else []
-
-        if (
-            not isinstance(capabilities, dict)
-            or capabilities.get("per_zone") is not True
-            or len(parts) != 5
-            or not all(HEX6.fullmatch(z) for z in parts[:4])
-            or not parts[4].isdigit()
-            or not 0 <= int(parts[4]) <= 100
-        ):
-            self.rgb_unavailable_until = now + self.rgb_backoff()
+        parts = keyboard_zones(nitro(["status"]))
+        if parts is None:
+            self.keyboard_broken("keyboard-unavailable")
             emit("rgb-unavailable", {})
             return
 
@@ -1977,6 +2120,7 @@ class Actuator:
             return
 
         if answer is not None and answer.get("ok") is True:
+            self.keyboard_ok = True
             self.rgb_retry_at = 0.0
             self.rgb_applied = None if restoring else list(zones)
             self.grey_covered = None
@@ -1993,7 +2137,7 @@ class Actuator:
             self.rgb_retry_at = now + RGB_RETRY_SECONDS
             return
 
-        self.rgb_unavailable_until = now + self.rgb_backoff()
+        self.keyboard_broken("keyboard-unwritable")
         emit("rgb-failed", {"identity": rgb["identity"]})
 
     def rgb_backoff(self) -> float:
@@ -2036,7 +2180,8 @@ class Actuator:
             # No sooner than the broker may be asked again.
             blocked = max(self.rgb_unavailable_until, self.rgb_retry_at) - time.monotonic()
             timeout = min(timeout, max(left, blocked, 0.0))
-        return timeout
+        said = self.keyboard_said_at + KEYBOARD_STATUS_SECONDS - time.monotonic()
+        return max(min(timeout, said), 0.0)
 
 
 class SourceEnded(AccentError):
@@ -2082,10 +2227,13 @@ def spawn(argv: list[str]) -> subprocess.Popen[bytes]:
 
 
 def run(repo: Path) -> int:
+    # "Show networks" before there is anything to show is no reason to end.
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "hyperlab"
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 
     actuator = Actuator(repo, config_dir, runtime_dir / "hyperlab/surface-provenance.json")
+    signal.signal(signal.SIGUSR1, lambda _signum, _frame: actuator.borders.press())
     processes: list[subprocess.Popen[bytes]] = []
     selector = selectors.DefaultSelector()
 
@@ -2129,6 +2277,7 @@ def run(repo: Path) -> int:
                     process.terminate()
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
+            signal.signal(signal.SIGUSR1, signal.SIG_DFL)
 
 
 def main() -> int:

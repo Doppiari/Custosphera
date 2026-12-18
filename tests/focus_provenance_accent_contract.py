@@ -111,9 +111,14 @@ def provenance(trust, resolved=True):
             "guest_metadata_authoritative": False}
 
 
-def set_border(accent, window: str, colour: str) -> list[str]:
-    """The adapter call that gives one window its own colour."""
-    return [accent.ADAPTER, "focus-accent-set", window, colour, window[2:]]
+def set_border(accent, window: str, colour: str, inactive: str | None = None) -> list[str]:
+    """The adapter call that gives one window its own colour.
+
+    Its two states take it while the networks are shown; the focused window
+    alone wears it otherwise, with the theme's neutral for when it loses focus.
+    """
+    return [accent.ADAPTER, "focus-accent-set", window, colour, window[2:],
+            *(() if inactive is None else (inactive,))]
 
 
 def theme_border(accent, window: str) -> list[str]:
@@ -393,11 +398,12 @@ def check_unverified_windows(accent, colours) -> None:
                 actuator.apply()
                 made = calls[before:]
                 require([c for c in made if c[0] != "nitro"]
-                        == [set_border(accent, surface["window_id"], UNKNOWN_BORDER)],
+                        == [set_border(accent, surface["window_id"], UNKNOWN_BORDER,
+                                       THEME_BORDER[1]), theme_border(accent, "0x1")],
                         f"{surface['app_id']}: the consumer did not just give this window the "
-                        f"Unknown border: {made}")
-                require(borders["0x1"] == "#" + colours["dev"],
-                        f"{surface['app_id']}: the DEV window lost its border with the focus")
+                        f"Unknown border and the other one the theme's: {made}")
+                require(borders["0x1"] == THEME_BORDER[0],
+                        f"{surface['app_id']}: the DEV window kept its colour without the focus")
                 writes = [c for c in made if c[:2] == ["nitro", "rgb"]]
                 require(writes == [["nitro", "rgb", "37", "fff00f", "ff00ff", "fff00f",
                                     "ff00ff", "--scope", "runtime"]]
@@ -450,7 +456,7 @@ def check_actuator(accent) -> None:
             actuator.apply()
 
         focus("0x1", provenance("dev"))
-        require(calls == [set_border(accent, "0x1", "#5b8cff")],
+        require(calls == [set_border(accent, "0x1", "#5b8cff", THEME_BORDER[1])],
                 "the border colour was not bound to the resolved window")
 
         before = len(calls)
@@ -458,13 +464,15 @@ def check_actuator(accent) -> None:
         require(len(calls) == before, "an unchanged accent was re-applied")
 
         focus("0x1", provenance(None, resolved=False))
-        require(calls[before:] == [set_border(accent, "0x1", UNKNOWN_BORDER)],
+        require(calls[before:] == [set_border(accent, "0x1", UNKNOWN_BORDER, THEME_BORDER[1])],
                 "a window that lost provenance kept its trust colour")
 
         before = len(calls)
         focus("0x2", None)
-        require(calls[before:] == [set_border(accent, "0x2", UNKNOWN_BORDER)],
-                "a window without an answer does not wear Unknown")
+        require(calls[before:] == [set_border(accent, "0x2", UNKNOWN_BORDER, THEME_BORDER[1]),
+                                   theme_border(accent, "0x1")],
+                "a window without an answer does not wear Unknown, or the one before kept "
+                "its colour")
 
         require(not any(c[0] == "nitro" for c in calls),
                 "keyboard RGB was driven with the mode off")
@@ -573,22 +581,22 @@ def check_sessions(accent) -> None:
             focus("0xa", "dev")
             before = len(calls)
             focus("0xb", "host")
-            require(calls[before:] == [set_border(accent, "0xb", "#8b949e")],
-                    f"DEV -> HOST wrote more than the new window's border: {calls[before:]}")
+            require(calls[before:] == [set_border(accent, "0xb", "#8b949e", THEME_BORDER[1]),
+                                       theme_border(accent, "0xa")],
+                    f"DEV -> HOST did not move the colour with the focus: {calls[before:]}")
             before = len(calls)
             focus("0xa", "dev")
             focus("0xb", "host")
-            require(len(calls) == before and owned == {"0xa": "#5b8cff", "0xb": "#8b949e"},
-                    "moving focus between two known windows wrote a border")
+            require(len(calls) == before + 4 and owned == {"0xb": "#8b949e"},
+                    f"moving the focus back and forth left {owned}")
             focus("0xb", "dev")
-            require(owned == {"0xa": "#5b8cff", "0xb": "#5b8cff"},
-                    "same-window identity did not update")
+            require(owned == {"0xb": "#5b8cff"}, "same-window identity did not update")
             # A refused write is not taken for done, and is not repeated at once.
             write_failed, before = True, len(calls)
             for _ in range(4):
                 focus("0xc", "clean")
             write_failed = False
-            require("0xc" not in owned and len(calls) == before + 1
+            require("0xc" not in owned and len(calls) == before + 2
                     and "0xc" in actuator.state.painted,
                     "a refused border write was repeated at once, or left no receipt")
             actuator.borders.rows["0xc"].retry_at = 0.0
@@ -601,19 +609,18 @@ def check_sessions(accent) -> None:
                 require(owned["0xa"] == UNKNOWN_BORDER,
                         "invalid/unavailable provenance retained a trust colour")
             focus("0xa", "dev")
-            before = len(calls)
             focus("", "host")
-            require(len(calls) == before and owned["0xa"] == "#5b8cff",
-                    "the empty desktop changed a window's border")
+            require("0xa" not in owned,
+                    "a window kept its colour when the empty desktop took the focus")
             # A window is closed by the compositor: its receipt goes with the
             # next list of windows, and nothing is written to it again.
             closed = "0xa"
-            owned.pop("0xa")
+            owned.pop("0xa", None)
             actuator.borders.on_windows(json.dumps({"windows": [
                 {"window_id": w, "stable_id": w[2:], "pid": None, "app_id": "", "visible": True}
                 for w in ("0xb", "0xc")]}))
             require(set(actuator.state.receipts) == {"0xb", "0xc"}
-                    and actuator.state.painted == {"0xb", "0xc"}
+                    and actuator.state.painted <= {"0xb", "0xc"}
                     and set(json.loads(actuator.state.path.read_text())["receipts"])
                     == {"0xb", "0xc"}, "a closed window kept its receipt")
             closed = None
@@ -624,7 +631,7 @@ def check_sessions(accent) -> None:
             focus("0xa", "dev")
             focus("0xb", "services")
             focus("0xc", None)
-            require(owned == {"0xa": "#5b8cff", "0xb": "#35e4dd", "0xc": UNKNOWN_BORDER},
+            require(owned == {"0xc": UNKNOWN_BORDER},
                     f"the windows before the crash wear {owned}")
             actuator.state.close()  # Simulate crash: do not invoke shutdown.
             actuator = accent.Actuator(ROOT, config, registry, config / "state")
@@ -889,7 +896,7 @@ def check_x11_flag(accent) -> None:
         heard[surface["window_id"]] = surface["xwayland"]
 
     with (tempfile.TemporaryDirectory(prefix="hyperlab-borders-") as name,
-          Desk(accent, Path(name), Compositor(*flags), resolve) as desk):
+          Desk(accent, Path(name), Compositor(*flags), resolve, held=True) as desk):
         desk.surfaces = {window: {"pid": 7, "app_id": "foot", **flag}
                          for window, flag in flags.items()}
         desk.listed()
@@ -1027,7 +1034,7 @@ def check_host_window_keyboard(accent, colours) -> None:
             asked = clock[0] - proof_seconds[0]
             require(live == [*grey, "37"],
                     f"a Host window did not turn the keyboard Host grey: {live}")
-            require(accents == [set_border(accent, "0x7", "#" + colours["host"])],
+            require(accents == [set_border(accent, "0x7", "#" + colours["host"], THEME_BORDER[1])],
                     f"a Host window did not get the Host border: {accents}")
             # Asked again half a second after the question, not the answer.
             require(abs(actuator.refresh_wait() - (asked + 0.5 - clock[0])) < 1e-6,
@@ -1512,7 +1519,7 @@ def check_refresh(accent) -> None:
             actuator.apply()
             require(calls == [7, 7] and actuator.provenance == unverified,
                     "the unchanged window was not re-resolved after 2 s")
-            require(writes[index:] == [set_border(accent, "0x7", UNKNOWN_BORDER)],
+            require(writes[index:] == [set_border(accent, "0x7", UNKNOWN_BORDER, THEME_BORDER[1])],
                     f"the ended session kept its colour on the window: {writes[index:]}")
             require(live[:4] == ["123456", "234567", "345678", "456789"],
                     f"the keyboard kept the ended session's colour: {live}")
@@ -1592,7 +1599,8 @@ def check_service_shutdown(accent) -> None:
 
 
 def check_service(accent, colours) -> None:
-    """run() with its real painter thread: windows nobody focused get a border."""
+    """run() with its real painter thread: windows nobody focused get a border
+    once the key's signal shows the networks."""
     class Pipe:
         """One adapter or hyperlabctl watcher, over a real pipe."""
 
@@ -1605,6 +1613,8 @@ def check_service(accent, colours) -> None:
             if argv[1] == "focused-window-watch":
                 self.writer.write(b'{"pid":1,"app_id":"x","window_id":"0xa"}\n')
             if argv[1] == "windows-watch":
+                # Show networks, through the handler run() installed.
+                os.kill(os.getpid(), signal.SIGUSR1)
                 # In two pieces: a list is used only once its line is whole.
                 line = compositor.listing({
                     "0xa": {"pid": 1, "app_id": "x"}, "0xb": {"pid": 2, "app_id": "x"}}).encode()
@@ -2027,13 +2037,17 @@ def check_border_fallback() -> None:
                 # ends and names one theme tone: it takes a colour away too.
                 ("focus-accent-clear", [active, "123"], (f"rgba({colour})",) * 2),
                 ("focus-accent-set", ["#5b8cff", "123"], ("rgb(5b8cff)",) * 2),
+                # The focused window: its colour while focused, the theme's
+                # unfocused tone the moment the focus moves.
+                ("focus-accent-set", ["#5b8cff", "123", inactive],
+                 ("rgb(5b8cff)", "rgba(232d3aff)")),
             ):
                 r = subprocess.run(["bash", str(ADAPTER), verb, "0xa", *args],
                                    env=env, capture_output=True, text=True, check=False)
                 require(r.returncode == 0 and "getoption" not in r.stdout
                         and "unset" not in r.stdout,
                         "fallback copied stale global border or used unproven reset: " + r.stdout)
-                # Both states, in full: a window must not change colour with focus.
+                # Both states, in full, each one as asked.
                 require(r.stdout.splitlines() == [
                     f'dispatch hl.dsp.window.set_prop({{ prop = "{state}_border_color", '
                     f'value = "{value}", window = "stableid:123" }})'
@@ -2058,7 +2072,9 @@ def check_border_fallback() -> None:
             ("focus-accent-clear", ["0xa", "#d0d7deff", "123", "#232d3aff", "more"]),
             ("focus-accent-set", ["0xa", "green", "123"]),
             ("focus-accent-set", ["0xa", "#5b8cff", "bad;ipc"]),
-            ("focus-accent-set", ["0xa", "#5b8cff", "123", "#232d3aff"]),
+            ("focus-accent-set", ["0xa", "#5b8cff", "123", "green"]),
+            ("focus-accent-set", ["0xa", "#5b8cff", "123", ""]),
+            ("focus-accent-set", ["0xa", "#5b8cff", "123", "#232d3aff", "more"]),
         ):
             r = subprocess.run(["bash", str(ADAPTER), verb, *args],
                                env=env, capture_output=True, text=True, check=False)
@@ -2126,14 +2142,12 @@ def check_private_child(accent) -> None:
 class Compositor:
     """The adapter's window verbs over a fake compositor that draws borders.
 
-    `drawn` is what a person sees of a window: the border of the state it is in,
-    and the halo the installed configuration gives that state.
+    `drawn` is what a person sees of a window: the border of the state it is in.
     """
 
-    def __init__(self, *windows: str, halo: tuple[str, str] = ("", "")) -> None:
+    def __init__(self, *windows: str) -> None:
         self.stable = {window: window[2:] for window in windows}
         self.overrides: dict[str, tuple[str, str]] = {}
-        self.halo = halo
         self.focused = ""
         self.writes: list[list[str]] = []
         self.reads = 0
@@ -2151,14 +2165,18 @@ class Compositor:
     def open(self, window: str, stable: str | None = None) -> None:
         self.stable[window] = stable or window[2:]
 
-    def colour(self, window: str) -> str:
-        """One colour whatever has focus; the theme's is no single colour."""
-        border = self.overrides.get(window, THEME_BORDER)
-        return border[0] if border[0] == border[1] else "theme"
+    def slots(self, window: str) -> tuple[str, str]:
+        """The two colours the compositor holds for a window, focused and not."""
+        return self.overrides.get(window, THEME_BORDER)
 
-    def drawn(self) -> dict[str, tuple[str, str]]:
-        return {window: (self.overrides.get(window, THEME_BORDER)[window != self.focused],
-                         self.halo[window != self.focused]) for window in self.stable}
+    def colour(self, window: str) -> str:
+        """What a person sees on the border now; "theme" for the theme's own tone."""
+        state = window != self.focused
+        seen = self.slots(window)[state]
+        return "theme" if seen == THEME_BORDER[state] else seen
+
+    def drawn(self) -> dict[str, str]:
+        return {window: self.colour(window) for window in self.stable}
 
     def listing(self, surfaces: dict[str, dict], hidden: tuple[str, ...] = ()) -> str:
         return json.dumps({"windows": [
@@ -2182,7 +2200,7 @@ class Compositor:
             return subprocess.CompletedProcess(argv, self.code, "")
         window = next((w for w, stable in self.stable.items() if stable == argv[4]), None)
         require(window == argv[2], f"a write reached a closed or reused window: {argv}")
-        self.overrides[argv[2]] = (argv[3], argv[3] if argv[1].endswith("set") else argv[5])
+        self.overrides[argv[2]] = (argv[3], argv[5] if len(argv) > 5 else argv[3])
         self.history.append((self.clock[0] if self.clock is not None else 0.0, argv[2],
                              self.colour(argv[2])))
         return subprocess.CompletedProcess(argv, 0, "")
@@ -2229,8 +2247,10 @@ class Desk:
     """The service over a fake compositor, on a clock that only a check moves."""
 
     def __init__(self, accent, root: Path, compositor: Compositor, resolve, *,
-                 theme: str = "trust-model", rgb_mode: str = "off") -> None:
+                 theme: str = "trust-model", rgb_mode: str = "off", held: bool = False) -> None:
         self.accent, self.root, self.compositor, self.resolve = accent, root, compositor, resolve
+        # Every visible window shown from the start, and again after a restart.
+        self.held = held
         self.clock = [1000.0]
         compositor.clock = self.clock
         self.config = root / "config"
@@ -2249,6 +2269,7 @@ class Desk:
                          lambda _resolver, _repo, surface, _registry, **_bound:
                          self.resolve_focused(surface)),
             patch.object(accent.time, "monotonic", lambda: self.clock[0]),
+            patch.object(accent.time, "time", lambda: self.clock[0] + 1.8e9),
         )
 
     def nitro(self, argv):
@@ -2263,6 +2284,11 @@ class Desk:
         answer = self.resolve(surface)
         end = self.clock[0] + self.focus_seconds
         while self.clock[0] < end:
+            if end - self.clock[0] < self.compositor.write_seconds:
+                # A write begun now would hold this answer back, which runs
+                # beside the painter: the painter goes on once it is in.
+                self.clock[0] = end
+                break
             self.borders.step()
             self.clock[0] += min(max(self.painter_wait(), 0.001),
                                  max(end - self.clock[0], 0.0) + 1e-9)
@@ -2294,6 +2320,8 @@ class Desk:
         self.borders = self.actuator.borders
         self.worker = self.borders.worker = Answers(self.clock, self.resolve)
         self.actuator.read_settings()
+        if self.held:
+            self.hold()
 
     def listed(self) -> None:
         self.borders.on_windows(self.compositor.listing(self.surfaces, self.hidden))
@@ -2306,6 +2334,17 @@ class Desk:
 
     def set_theme(self, theme: str) -> None:
         (self.config / "theme").write_text(theme)
+
+    def press(self) -> None:
+        """Show networks, as the key's signal does, and one pass of the painter."""
+        self.borders.press()
+        self.actuator.apply()
+
+    def hold(self) -> None:
+        """The networks shown until the next press: every visible window's answer."""
+        self.press()
+        self.press()
+        require(self.borders.showing == "held", "two presses did not keep the networks shown")
 
     def run(self, seconds: float) -> None:
         """Both loops on their own pace: each sleeps no longer than it asks to."""
@@ -2320,8 +2359,8 @@ class Desk:
         return {window: self.compositor.colour(window) for window in self.compositor.stable}
 
 
-def focus_halo() -> tuple[str, str]:
-    """The halo of a focused and of another window, from the executed configuration."""
+def focus_marks() -> dict[str, str]:
+    """What the executed configuration draws around a window, focused or not."""
     from jinja2 import Environment, StrictUndefined
 
     lua = shutil.which("lua")
@@ -2375,16 +2414,12 @@ end
         return "#" + match.group(1)
 
     border = tone("general.col.active_border"), tone("general.col.inactive_border")
-    halo = tone("decoration.shadow.color"), tone("decoration.shadow.color_inactive")
     require(border == THEME_BORDER, f"the theme's own border is {border}")
-    require(halo == THEME_BORDER and halo[0] != halo[1],
-            f"the focus halo is not the theme's two focus tones: {halo}")
-    # Sharp, it is drawn behind the window as well and shows through foot.
-    require(values["decoration.shadow.enabled"] == "true"
-            and values["decoration.shadow.sharp"] == "false"
-            and int(values["decoration.shadow.range"]) > int(values["general.border_size"]),
-            f"the focus halo is not visible around the border: {values}")
-    return halo
+    # The focused window's own colour says which one has the focus: no halo
+    # around the others, and none that could be taken for a colour.
+    require(values["decoration.shadow.enabled"] == "false",
+            f"a halo is still drawn around every window: {values}")
+    return values
 
 
 def check_unknown_tone(accent, colours) -> None:
@@ -2400,6 +2435,243 @@ def check_unknown_tone(accent, colours) -> None:
                 f"Unknown is hard to tell from {identity}")
     for what, tone in zip(("focused", "unfocused"), THEME_BORDER):
         require(tone[:7] != UNKNOWN_BORDER, f"Unknown is the theme's {what} border")
+
+
+def detected(trust: str) -> dict:
+    return {**provenance(trust), "surface_class": "detected-guest",
+            "reason": "detected-transport-resolved"}
+
+
+UNPLACED = {"resolved": False, "trust": None, "surface_class": "unverified-window",
+            "reason": "unregistered-window", "guest_metadata_authoritative": False}
+
+# Four tiled windows: the operator's case of 2026-12-17.
+FOUR = {"0x10": "services", "0x20": "dev", "0x40": "host", "0x50": None}
+
+
+def four_windows(accent, root: Path, answers: dict, **options) -> Desk:
+    compositor = Compositor(*FOUR)
+    desk = Desk(accent, root, compositor, lambda surface: answers[surface["window_id"]],
+                **options)
+    desk.surfaces = {window: {"pid": 0x100 + index, "app_id": "foot", "xwayland": False}
+                     for index, window in enumerate(FOUR)}
+    answers.update({"0x10": detected("services"), "0x20": detected("dev"),
+                    "0x40": HOST_WINDOW, "0x50": UNPLACED})
+    return desk
+
+
+def check_focus_only(accent, colours) -> None:
+    """Only the focused window wears its answer, and only it is asked about."""
+    def wears(identity) -> str:
+        return UNKNOWN_BORDER if identity is None else "#" + colours[identity]
+
+    with tempfile.TemporaryDirectory() as name:
+        answers: dict = {}
+        with four_windows(accent, Path(name), answers, rgb_mode="focus-trust") as desk:
+            compositor = desk.compositor
+            desk.listed()
+            desk.run(5.0)
+            require(desk.colours() == dict.fromkeys(FOUR, "theme") and not desk.worker.asked
+                    and not compositor.writes,
+                    f"without focus the windows wear {desk.colours()}, and "
+                    f"{desk.worker.asked} were asked about")
+            order = ("0x10", "0x20", "0x40", "0x50", "0x40", "0x20", "0x10", "0x50", "0x20")
+            for window in order:
+                left = compositor.focused
+                desk.focus(window)
+                # The compositor alone moves the colour off the window that lost
+                # the focus: nothing has to be written for that.
+                require(not left or compositor.colour(left) == "theme",
+                        f"{left} kept {compositor.colour(left)} when {window} took the focus")
+                desk.run(1.0)
+                expected = {**dict.fromkeys(FOUR, "theme"), window: wears(FOUR[window])}
+                require(desk.colours() == expected,
+                        f"with the focus on {window} the windows wear {desk.colours()}")
+                # Nothing of an answer stays where nobody sees it, so a window
+                # that gets the focus back can never show an old one.
+                require(all(compositor.slots(other) == THEME_BORDER
+                            for other in FOUR if other != window),
+                        f"a window without focus keeps a colour: {compositor.overrides}")
+                require(compositor.slots(window)[1] == THEME_BORDER[1],
+                        f"{window} would keep its colour when it loses the focus")
+                require(desk.keyboard[:4] == (["123456", "234567", "345678", "456789"]
+                                              if FOUR[window] is None
+                                              else [colours[FOUR[window]]] * 4),
+                        f"the keyboard shows {desk.keyboard} for {window}")
+            # Nobody but the focus loop was asked: no window without focus is
+            # proven while nothing shows its answer.
+            require(not desk.worker.asked, f"the resolver process was asked {desk.worker.asked}")
+            # A window whose answer changed while it had no focus gets it back:
+            # until the focus loop answers, its border shows nothing it said
+            # before.
+            desk.focus("0x10")
+            desk.run(1.0)
+            desk.focus("0x20")
+            desk.run(1.0)
+            answers["0x10"] = detected("lab")
+            desk.focus("0x10")
+            desk.borders.step()
+            require(compositor.colour("0x10") in ("theme", UNKNOWN_BORDER),
+                    f"0x10 took the focus back with its old answer: {compositor.colour('0x10')}")
+            desk.run(1.0)
+            require(compositor.colour("0x10") == "#" + colours["lab"],
+                    f"0x10 shows {compositor.colour('0x10')} for its new answer")
+            # A Host window keeps its grey steady on the focus loop's proofs.
+            desk.focus("0x40")
+            desk.run(2.0)
+            writes = len(compositor.writes)
+            desk.run(30.0)
+            require(len(compositor.writes) == writes and compositor.colour("0x40") ==
+                    "#" + colours["host"] and not desk.worker.asked,
+                    f"a focused Host window wrote {compositor.writes[writes:]} in 30 s")
+            # Its grey still goes with its proof when the focus loop stops.
+            asked = questions_about(desk)
+            answers["0x40"] = detected("dev")
+            desk.run(1.0)
+            require(asked and compositor.colour("0x40") == "#" + colours["dev"],
+                    f"SSH in the focused Host window shows {compositor.colour('0x40')}")
+
+
+def check_show_networks(accent, colours) -> None:
+    """One key shows every visible window's answer for a while, never an old one."""
+    grey = "#" + colours["host"]
+    with tempfile.TemporaryDirectory() as name:
+        answers: dict = {}
+        with four_windows(accent, Path(name), answers, rgb_mode="focus-trust") as desk:
+            compositor, borders = desk.compositor, desk.borders
+            desk.listed()
+            desk.focus("0x20")
+            desk.run(2.0)
+            # The answers changed while nobody looked.
+            answers["0x10"] = detected("lab")
+            answers["0x50"] = HOST_WINDOW
+            desk.worker.seconds = dict.fromkeys(FOUR, 0.1)
+            pressed = desk.clock[0]
+            desk.press()
+            require(borders.showing == "brief", "a press did not show the networks")
+            # Before any answer, every window but the focused one reads Unknown.
+            require(desk.colours() == {"0x10": UNKNOWN_BORDER, "0x20": "#" + colours["dev"],
+                                       "0x40": UNKNOWN_BORDER, "0x50": UNKNOWN_BORDER},
+                    f"right after the press the windows wear {desk.colours()}")
+            desk.run(1.0)
+            shown = {"0x10": "#" + colours["lab"], "0x20": "#" + colours["dev"],
+                     "0x40": grey, "0x50": grey}
+            require(desk.colours() == shown, f"one second after the press: {desk.colours()}")
+            for window in ("0x10", "0x40", "0x50"):
+                seen = [colour for at, who, colour in compositor.history
+                        if who == window and at >= pressed]
+                require(seen and seen[0] == UNKNOWN_BORDER,
+                        f"{window} showed {seen} after the press: an old answer first")
+            # The focus can move meanwhile: every window keeps showing its own.
+            desk.focus("0x40")
+            desk.run(0.5)
+            require(desk.colours() == shown, f"the focus moved during the show: {desk.colours()}")
+            # Then it goes by itself, and the resolver process goes quiet.
+            desk.run(accent.SHOW_NETWORKS_SECONDS - 1.6)
+            require(borders.showing == "brief", "the networks went early")
+            desk.run(0.3)
+            ended = [at for at, who, colour in compositor.history if who == "0x10"][-1]
+            require(borders.showing == "off" and desk.colours() == {
+                **dict.fromkeys(FOUR, "theme"), "0x40": grey},
+                f"after the show the windows wear {desk.colours()}")
+            require(accent.SHOW_NETWORKS_SECONDS <= ended - pressed
+                    <= accent.SHOW_NETWORKS_SECONDS + 0.2,
+                    f"the networks were shown for {ended - pressed:.2f} s")
+            asked = len(desk.worker.asked)
+            desk.run(20.0)
+            require(len(desk.worker.asked) == asked,
+                    f"after the show the resolver process was asked "
+                    f"{desk.worker.asked[asked:]}")
+            # Two presses keep them shown, with each Host proof renewed; the
+            # third press ends it at once.
+            desk.press()
+            desk.run(0.5)
+            desk.press()
+            require(borders.showing == "held", "a second press did not keep the networks")
+            desk.run(30.0)
+            require(desk.colours() == shown, f"held, the windows wear {desk.colours()}")
+            asked = [at for at, who in desk.worker.asked if who == "0x50"][-10:]
+            require(max(b - a for a, b in zip(asked, asked[1:])) <= 0.75,
+                    f"a Host window without focus was proven at {asked}")
+            desk.press()
+            desk.run(0.3)
+            require(borders.showing == "off"
+                    and desk.colours() == {**dict.fromkeys(FOUR, "theme"), "0x40": grey},
+                    f"a third press left {desk.colours()}")
+            # A hidden window is not on screen and is not shown.
+            desk.hidden = ("0x10",)
+            desk.listed()
+            desk.press()
+            desk.run(1.0)
+            require(desk.colours()["0x10"] == "theme"
+                    and "0x10" not in {who for at, who in desk.worker.asked
+                                       if at >= desk.clock[0] - 1.0},
+                    "a hidden window was shown")
+
+
+def check_keyboard_status(accent, colours) -> None:
+    """What the shell is told about the keyboard: following the focus, or why not."""
+    with tempfile.TemporaryDirectory() as name:
+        answers: dict = {}
+        with four_windows(accent, Path(name), answers, rgb_mode="focus-trust") as desk:
+            record = desk.root / "runtime" / accent.KEYBOARD_STATUS
+
+            def told() -> dict:
+                data = json.loads(record.read_text())
+                require(set(data) == {"schema", "follows", "reason", "written_at"}
+                        and data["schema"] == 1 and type(data["follows"]) is bool
+                        and stat.S_IMODE(record.stat().st_mode) == 0o600,
+                        f"the keyboard status is {data}")
+                return data
+
+            desk.listed()
+            desk.run(1.0)
+            require(told()["follows"] is True, f"a working keyboard reads {told()}")
+            desk.focus("0x20")
+            desk.run(1.0)
+            require(told()["follows"] is True and desk.keyboard[0] == colours["dev"],
+                    f"the keyboard follows the focus and reads {told()}")
+            # It is said again while nothing changes, so a silent one is stale.
+            first = told()["written_at"]
+            desk.run(accent.KEYBOARD_STATUS_SECONDS + 0.5)
+            require(told()["written_at"] > first, "the keyboard status is never renewed")
+            # The colour can no longer be written.
+            working = desk.nitro
+            with patch.object(accent, "nitro", lambda argv: (
+                    working(argv) if argv == ["status"] else {"ok": False, "error": "busy"})):
+                answers["0x20"] = detected("lab")
+                desk.run(3.0)
+                require(told()["follows"] is False and told()["reason"] == "keyboard-unwritable",
+                        f"a keyboard that takes no colour reads {told()}")
+            desk.run(accent.RGB_UNAVAILABLE_BACKOFF_SECONDS + 3.0)
+            require(told()["follows"] is True, f"a keyboard that works again reads {told()}")
+            # No keyboard at all.
+            with patch.object(accent, "nitro", lambda argv: None):
+                desk.actuator.rgb_unavailable_until = 0.0
+                answers["0x20"] = detected("dev")
+                desk.run(3.0)
+                require(told()["follows"] is False and told()["reason"] == "keyboard-unavailable",
+                        f"without a keyboard it reads {told()}")
+            for mode, reason in (("off", "rgb-mode-off"), ("system-trust", "rgb-mode-system-trust")):
+                (desk.config / "rgb-mode").write_text(mode)
+                desk.run(1.0)
+                require(told()["follows"] is False and told()["reason"] == reason,
+                        f"with the keyboard {mode} it reads {told()}")
+            (desk.config / "rgb-mode").write_text("focus-trust")
+            desk.set_theme("green")
+            desk.run(1.0)
+            require(told()["reason"] == "theme-not-trust-model" and not told()["follows"],
+                    f"under another theme it reads {told()}")
+        require(not record.exists(), "a stopped service still says the keyboard follows")
+    # A fresh service says nothing it has not seen: the broker is asked first.
+    with tempfile.TemporaryDirectory() as name:
+        answers = {}
+        desk = four_windows(accent, Path(name), answers, rgb_mode="focus-trust")
+        desk.keyboard[:] = ["no", "keyboard"]
+        with desk:
+            desk.run(0.5)
+            data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
+            require(data["follows"] is False, f"an unconfirmed keyboard reads {data}")
 
 
 FIVE = {"0x10": "services", "0x20": "services", "0x30": "dev", "0x40": "host", "0x50": None}
@@ -2434,8 +2706,8 @@ def five_windows(tree) -> dict[str, dict]:
 
 
 def check_every_window(accent, colours) -> None:
-    """Each of five windows wears its own colour, whatever has focus."""
-    halo = focus_halo()
+    """With the networks shown, each of five windows wears its own colour."""
+    focus_marks()
     expected = {window: UNKNOWN_BORDER if identity is None else "#" + colours[identity]
                 for window, identity in FIVE.items()}
     with tempfile.TemporaryDirectory(prefix="hyperlab-borders-") as name:
@@ -2449,11 +2721,12 @@ def check_every_window(accent, colours) -> None:
                 repo=tree.repo, surface=surface, registry={"version": 1, "entries": []},
                 proc_root=tree.proc, runtime_dir=tree.runtime)
 
-        compositor = Compositor(*FIVE, halo=halo)
+        compositor = Compositor(*FIVE)
         with Desk(accent, root, compositor, resolve, rgb_mode="focus-trust") as desk:
             desk.surfaces = surfaces
             desk.listed()
             desk.focus("0x20")
+            desk.hold()
             desk.run(1.0)
             require(desk.colours() == expected, f"the windows wear {desk.colours()}")
             require(set(desk.actuator.state.receipts) == set(FIVE),
@@ -2462,21 +2735,15 @@ def check_every_window(accent, colours) -> None:
             require(saved["painted"] == sorted(FIVE) and saved["receipts"] == compositor.stable,
                     f"the journal does not hold every painted window: {saved}")
 
-            # Every order of focus: the compositor changes the two windows
-            # involved, the service writes no border at all, and the keyboard
-            # follows the focused window alone.
+            # Every order of focus: while they are shown, the service writes no
+            # border at all, and the keyboard follows the focused window alone.
             for window in ("0x10", "0x30", "0x20", "0x40", "0x50", "0x30", "0x10", "0x40", "0x20"):
-                before, left, writes = compositor.drawn(), compositor.focused, len(compositor.writes)
+                writes = len(compositor.writes)
                 desk.focus(window)
-                after = compositor.drawn()
-                require({w for w in FIVE if before[w] != after[w]} == {left, window},
-                        f"focus from {left} to {window} changed {before} into {after}")
                 desk.run(0.2)
-                require(compositor.writes[writes:] == [] and compositor.drawn() == after,
-                        f"moving focus to {window} wrote {compositor.writes[writes:]}")
-                for other in FIVE:
-                    require(after[other] == (expected[other], halo[other != window]),
-                            f"{other} is drawn {after[other]} with focus on {window}")
+                require(compositor.writes[writes:] == [] and compositor.drawn() == expected,
+                        f"moving focus to {window} wrote {compositor.writes[writes:]} and "
+                        f"left {compositor.drawn()}")
                 identity = FIVE[window]
                 require(desk.keyboard[:4] == (["123456", "234567", "345678", "456789"]
                                               if identity is None else [colours[identity]] * 4),
@@ -2532,6 +2799,7 @@ def check_every_window(accent, colours) -> None:
             restored("a restart")
             desk.listed()
             desk.focus("0x10")
+            desk.hold()
             desk.run(1.0)
             require(desk.colours() == expected, f"after a restart they wear {desk.colours()}")
             desk.set_theme("green")
@@ -2548,9 +2816,9 @@ def check_every_window(accent, colours) -> None:
             desk.run(1.0)
             require(desk.colours() == {**expected, "0x20": "#" + colours["host"]},
                     f"back in trust-model they wear {desk.colours()}")
-            require([colour for at, who, colour in compositor.history
-                     if who == "0x20" and at >= back] == ["#" + colours["host"]],
-                    "an answer from before the other theme was shown")
+            seen = [colour for at, who, colour in compositor.history if who == "0x20" and at >= back]
+            require(seen == [UNKNOWN_BORDER, "#" + colours["host"]],
+                    f"after the other theme 0x20 showed {seen}: an answer from before it")
         require(all(compositor.overrides[w] == THEME_BORDER for w in FIVE),
                 f"a stopped service left {compositor.overrides}")
 
@@ -2567,7 +2835,8 @@ def check_host_borders(accent, colours) -> None:
     def desk_of(root: Path, count: int, answer: dict) -> Desk:
         windows = [hex(0x100 + i) for i in range(count)]
         compositor = Compositor(*windows)
-        desk = Desk(accent, root, compositor, lambda surface: answer[surface["window_id"]])
+        desk = Desk(accent, root, compositor, lambda surface: answer[surface["window_id"]],
+                    held=True)
         desk.surfaces = {w: {"pid": 500 + i, "app_id": "foot", "xwayland": False}
                          for i, w in enumerate(windows)}
         answer.update(dict.fromkeys(windows, HOST_WINDOW))
@@ -2686,8 +2955,10 @@ def check_host_borders(accent, colours) -> None:
                 and (line["state"] == "resolved") is (colour == grey)
                 for line, colour in zip(lines, wrote)),
                 f"the journal says {lines} for {wrote}")
-            require({"identity": None, "state": "capacity"} in lines,
-                    f"no line says that the proofs do not fit: {lines}")
+            # Shown first as Unknown while not answered, those left out keep
+            # it: the service says once why.
+            require(any(event == "host-border-capacity" for event, _ in said),
+                    f"no line says that the proofs do not fit: {said}")
             greys = [w for w, colour in shown.items() if colour == grey]
             require(len(greys) == 2 and set(shown.values()) == {grey, UNKNOWN_BORDER},
                     f"eight slow Host windows wear {shown}")
@@ -2732,10 +3003,9 @@ def check_host_borders(accent, colours) -> None:
             desk.listed()
             desk.run(5.0)
             asked = [who for _, who in desk.worker.asked]
-            require(asked.count("0x101") == asked.count("0x102") == 1,
+            require(asked.count("0x101") == asked.count("0x102") == 0,
                     f"hidden windows were asked {asked}")
-            require(desk.colours() == {"0x100": grey, "0x101": "#" + colours["dev"],
-                                       "0x102": UNKNOWN_BORDER},
+            require(desk.colours() == {"0x100": grey, "0x101": "theme", "0x102": "theme"},
                     f"with two hidden windows they wear {desk.colours()}")
             answer["0x101"] = unverified
             desk.hidden = ()
@@ -2749,7 +3019,7 @@ def check_host_borders(accent, colours) -> None:
             left = desk.clock[0]
             desk.run(2.0)
             require(grey_seconds(desk, "0x102", left) <= accent.HOST_EVIDENCE_MAX_AGE
-                    and desk.compositor.colour("0x102") == UNKNOWN_BORDER,
+                    and desk.compositor.colour("0x102") == "theme",
                     "a hidden window kept its grey")
 
     # A focused window whose reports void every answer of the focus loop is
@@ -2897,7 +3167,7 @@ def check_moving_focus(accent, colours) -> None:
                              told.append((event, payload.get("identity")))), \
                 Desk(accent, Path(name), Compositor("0x7", "0x8"),
                      lambda surface: answers[surface["window_id"]],
-                     rgb_mode="focus-trust") as desk:
+                     rgb_mode="focus-trust", held=True) as desk:
             for pid, window in enumerate(answers, 7):
                 desk.surfaces[window] = {"pid": pid, "app_id": "foot", "xwayland": False}
             desk.listed()
@@ -2925,7 +3195,7 @@ def check_covered(accent, colours) -> None:
         with tempfile.TemporaryDirectory() as name, \
                 Desk(accent, Path(name), Compositor(*answers),
                      lambda surface: answers[surface["window_id"]],
-                     rgb_mode="focus-trust") as desk:
+                     rgb_mode="focus-trust", held=True) as desk:
             for pid, window in enumerate(answers, 7):
                 desk.surfaces[window] = {"pid": pid, "app_id": "foot", "xwayland": False}
             desk.listed()
@@ -3046,7 +3316,8 @@ def check_refused_writes(accent, colours) -> None:
             compositor = Compositor("0x1")
             with tempfile.TemporaryDirectory() as name, Desk(
                     accent, Path(name), compositor,
-                    lambda surface, answer=answer: answer[surface["window_id"]]) as desk:
+                    lambda surface, answer=answer: answer[surface["window_id"]],
+                    held=True) as desk:
                 desk.surfaces = {"0x1": {"pid": 7, "app_id": "foot", "xwayland": False}}
                 desk.listed()
                 desk.run(5.0)
@@ -3082,7 +3353,10 @@ def check_refused_writes(accent, colours) -> None:
 
 
 def check_random_desk(accent, colours, seeds: range = range(3)) -> None:
-    """Whatever happens, no border shows Host a second after its window last was."""
+    """Whatever happens, no border shows Host a second after its window last was.
+
+    The networks are shown and hidden again at random as well.
+    """
     grey = "#" + colours["host"]
     kinds = (HOST_WINDOW, HOST_WINDOW, provenance("dev"),
              {"resolved": False, "trust": None, "surface_class": "unverified-window",
@@ -3136,6 +3410,8 @@ def check_random_desk(accent, colours, seeds: range = range(3)) -> None:
                         desk.listed()
                     elif event < 0.83:
                         desk.set_theme(dice.choice(("green", "trust-model", "trust-model")))
+                    elif event < 0.9:
+                        desk.press()
                     end = desk.clock[0] + dice.choice((0.05, 0.3, 1.5))
                     while desk.clock[0] < end:
                         desk.run(0.02)
@@ -3153,6 +3429,8 @@ def check_random_desk(accent, colours, seeds: range = range(3)) -> None:
                 compositor.command = plain
                 desk.hidden = ()
                 desk.listed()
+                while desk.borders.showing != "held":
+                    desk.press()
                 desk.run(70.0)
                 for window in compositor.stable:
                     identity, _ = accent.focus_identity(answer[window])
@@ -3173,7 +3451,7 @@ def check_receipt_bound(accent) -> None:
         compositor = Compositor(*windows)
         compositor.stable = {w: format(int(w, 16) + 1000, "x") for w in windows}
         dev = provenance("dev")
-        with Desk(accent, root, compositor, lambda surface: dev) as desk:
+        with Desk(accent, root, compositor, lambda surface: dev, held=True) as desk:
             desk.surfaces = {w: {"pid": 7, "app_id": "x", "xwayland": False} for w in windows}
             state = desk.actuator.state
             desk.focus("0x1")
@@ -3363,8 +3641,9 @@ def check_static() -> None:
 
     bridge = text(BRIDGE)
     require('exec "${python}" -I -B "${actuator}" --repo "${checkout}" run' in bridge
-            and "[[ $# -eq 1 && $1 == run ]] || usage" in bridge,
+            and "[[ $# -eq 1 && ( $1 == run || $1 == show-networks ) ]] || usage" in bridge,
             "accent bridge lost its fixed exec")
+    check_show_networks_bridge(bridge)
 
     unit = text(UNIT)
     require("PartOf=graphical-session.target" in unit
@@ -3416,6 +3695,71 @@ def check_static() -> None:
     require('"Recovery console"' in pane
             and "desktop is on Looking Glass or the GPU output" in pane,
             "VFIO console wording lost")
+
+
+def check_show_networks_bridge(bridge: str) -> None:
+    """The key's command signals the service's main process and asks the shell.
+
+    The two programs it runs are replaced by recorders; one that fails does
+    not keep the other from being told, and the command reports it.
+    """
+    systemctl, qs = "/usr/bin/systemctl", "/usr/bin/qs"
+    require(bridge.count(systemctl) == 1 and bridge.count(qs) == 1,
+            "the accent bridge runs other programs than the reviewed two")
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name)
+        log = root / "calls"
+        script = root / "bridge.sh"
+        programs = {}
+        for program in (systemctl, qs):
+            fake = root / Path(program).name
+            fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "{program} $*" >> "{log}"\n'
+                            f'exit "${{FAIL_{fake.name.upper()}:-0}}"\n')
+            fake.chmod(0o755)
+            programs[program] = str(fake)
+        script.write_text(bridge.replace(systemctl, programs[systemctl])
+                          .replace(qs, programs[qs]))
+        told = [f"{systemctl} --user kill --kill-whom=main --signal=SIGUSR1 "
+                "hyperlab-focus-accent.service",
+                f"{qs} -c hyperlab ipc call networks show"]
+        for failing, code in ((None, 0), ("SYSTEMCTL", 1), ("QS", 1)):
+            log.unlink(missing_ok=True)
+            env = {**os.environ, **({f"FAIL_{failing}": "1"} if failing else {})}
+            result = subprocess.run(["bash", str(script), "show-networks"], env=env,
+                                    capture_output=True, text=True, check=False)
+            calls = log.read_text().splitlines() if log.exists() else []
+            require(result.returncode == code and calls == told,
+                    f"show-networks with {failing or 'nothing'} failing: "
+                    f"{result.returncode} {calls}")
+        # The service ignores the key until it listens: a press while it
+        # starts must not end it. The interpreter it becomes says what it
+        # inherited.
+        pointer, python = "/etc/hyperlabctl/checkout", "/usr/bin/python3"
+        require(bridge.count(pointer) == 1 and bridge.count(python) == 1,
+                "the accent bridge reads another checkout or runs another interpreter")
+        checkout = root / "checkout"
+        (checkout / "tools").mkdir(parents=True)
+        (checkout / "tools/focus_accent.py").write_text("")
+        (root / "pointer").write_text(f"{checkout}\n")
+        fake = root / "python3"
+        fake.write_text(f'#!/bin/sh\ngrep "^SigIgn:" /proc/self/status > "{log}"\n')
+        fake.chmod(0o755)
+        runner = root / "run.sh"
+        runner.write_text(script.read_text().replace(pointer, str(root / "pointer"))
+                          .replace(python, str(fake)))
+        log.unlink(missing_ok=True)
+        result = subprocess.run(
+            ["bash", str(runner), "run"], capture_output=True, text=True, check=False,
+            preexec_fn=lambda: signal.signal(signal.SIGUSR1, signal.SIG_DFL))
+        ignored = log.read_text().split()[1] if log.exists() else "0"
+        require(result.returncode == 0 and int(ignored, 16) & (1 << (signal.SIGUSR1 - 1)),
+                f"the actuator starts without ignoring the key: {result.returncode} {ignored}")
+        for argv in ([], ["show-networks", "now"], ["networks"], ["run", "run"]):
+            log.unlink(missing_ok=True)
+            result = subprocess.run(["bash", str(script), *argv], capture_output=True,
+                                    text=True, check=False)
+            require(result.returncode == 2 and not log.exists(),
+                    f"the accent bridge took {argv}")
 
 
 def check_resolver_follows_checkout(accent) -> None:
@@ -3479,6 +3823,9 @@ def run_checks() -> int:
     check_border_fallback()
     check_private_child(accent)
     check_unknown_tone(accent, colours)
+    check_focus_only(accent, colours)
+    check_show_networks(accent, colours)
+    check_keyboard_status(accent, colours)
     check_every_window(accent, colours)
     check_host_borders(accent, colours)
     check_new_titles(accent, colours)

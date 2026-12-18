@@ -14,6 +14,12 @@ captured-input mode inhibits host shortcuts. Namespace separation remains a
 defence-in-depth property for focus transitions, recovery paths and future
 transport changes.
 
+One host key is taken even while a guest viewer holds the keyboard or
+inhibits shortcuts: `SUPER + N`, "Show networks" under Hyprland
+([ADR 0077](adr/0077-every-window-wears-its-network.md)). It only shows the
+host ring and every window's network, and changes nothing, so a fullscreen
+guest cannot keep the operator from asking the host where the focus is.
+
 ## Fullscreen history
 
 On 2026-09-04 several transport-oriented fullscreen bindings were explored,

@@ -4,7 +4,9 @@ Status: Proposed
 
 The rule is the operator's (2026-11-25): the host knows every open window
 and marks each with a colour, Host grey included. The design below is
-proposed until it is accepted on the Nitro.
+proposed until it is accepted on the Nitro. The operator changed the rule on
+2026-12-17: only the focused window wears its colour, and one key shows all
+of them (amendment below).
 
 ## Context
 
@@ -155,3 +157,68 @@ windows and the events that publish it, and
 takes the network within one second of an SSH starting in it. This is
 software verification. The colours, the halo and the processor cost on a
 real desktop are the Nitro check in the [roadmap](../roadmap.md).
+
+## Amendment: the colour follows the focus, and one key shows the networks (2026-12-18)
+
+This amendment is proposed. The operator's decision of 2026-12-17 sets points 1, 2, 4
+and 5 below; points 3 (the same key for tiled windows) and 6 (the ring by
+itself in fullscreen, in [ADR 0039](0039-host-frame-around-fullscreen-guests.md))
+are additions proposed with it and stay open until the operator accepts them
+on the Nitro.
+
+Every window in its own colour made the desk hard to read: four tiled
+windows in four colours, and the focus told only by a soft halo, which the
+operator could not find at a glance. It also kept a resolver process proving
+every Host window on screen twice a second.
+
+1. **Only the focused window wears its answer.** The network of the Machine
+   it reaches, Host grey under the one-second proof, or the Unknown tone.
+   Every other window has the theme's inactive border, one quiet neutral
+   (`inactive_border`, `#232d3a`) that is the same for all of them and is
+   neither Host grey (`#8b949e`) nor the Unknown tone (`#f0f6fc`). The
+   colour is written for the focused state only, with the theme's inactive
+   tone for the other: when the focus moves, the compositor itself shows
+   the neutral at once, and the service gives the border back to the theme
+   right after. A colour cannot stay on a window that lost the focus.
+2. **No proof for a window nobody sees the answer of.** While nothing shows
+   the other windows' answers, the painter forgets them and asks the
+   resolver process nothing; the process is started the first time it is
+   needed and then waits. The focused window is still proven by the focus
+   loop, as before, and the keyboard follows it.
+3. **"Show networks", Super+N.** The key shows every visible window's own
+   answer on both border states for four seconds; pressed again while they
+   show, until the next press. An answer is never an old one: every window
+   but the focused one is asked again, and wears the Unknown tone until its
+   answer comes. Hyprland takes the key also while a guest viewer holds the
+   keyboard or inhibits shortcuts (`dont_inhibit`), so a fullscreen guest
+   cannot keep it away; it is the only key that does. The key runs
+   `privatestack-focus-accent show-networks`, which signals the accent
+   service's main process (`SIGUSR1`) and asks the shell to show the
+   fullscreen ring. Sway has no per-window colour and no ring, so the key
+   is not bound there.
+4. **The halo goes.** The window shadow is off: the focused window's colour
+   is the mark of focus, and the others' one neutral says they have none.
+5. **The Host second is unchanged.** Grey on the focused window, and on
+   every window while the networks show, never outlives its proof; the
+   planner of point 4 above holds for the windows shown.
+6. **The keyboard says what the keyboard light does.** The service writes
+   `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` (whether the keyboard
+   colour follows the focused window, and why not) every ten seconds and
+   removes it when it stops; the shell reads it for the fullscreen ring and
+   treats a missing, unreadable or older record as not following.
+
+Ruled out: dimming the windows without focus (another colour no reviewed map
+holds); keeping each window's colour and marking focus with a thicker border
+(it moves the content of every tiled window); writing every window's colour
+for the inactive state as before and painting the focused one differently
+(two writes at each focus change, with a wrong window marked in between); a
+separate key for tiled windows and for the ring (two keys for one question).
+
+What changes in the evidence above: four windows on a busy host no longer
+keep the resolver process busy. On the fixture of
+`tests/fixtures/steady_host_grey.py` with only the focused window shown, the
+resolver process is asked about no window at all for a minute; with the
+networks held it behaves as before. The colours, the neutral and the key under
+a fullscreen Looking Glass window are the Nitro check in the
+[roadmap](../roadmap.md).
+

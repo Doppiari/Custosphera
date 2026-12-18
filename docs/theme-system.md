@@ -307,24 +307,32 @@ It decides no identity:
 - colours come only from the rendered trust-model map
   (`hyperlab-rgb-map.json`), itself pinned to the canonical trust colours.
 
-**Borders.** Every mapped window's border takes the colour of its own answer,
-whether it has focus or not
-([ADR 0077](adr/0077-every-window-wears-its-network.md)): its network, Host
-grey for a Host window, or the theme's `text` tone when the host cannot place
-it. The colour is bound to that one window through the compositor adapter, so
-an identity can never follow focus onto another window. Focus is shown by
-Hyprland's window shadow instead, a soft halo in the theme's neutral
-`active_border` tone (`inactive_border` around the other windows), which the
-compositor moves by itself: changing focus writes no border. Sway can only
-colour whatever is focused, so it reports accents as unsupported and keeps
-its neutral border rather than risk showing one window's identity on the
-next.
+**Borders.** The focused window's border takes the colour of its own answer
+([ADR 0077](adr/0077-every-window-wears-its-network.md), amendment of
+2026-12-18): its network, Host grey for a Host window, or the theme's `text`
+tone when the host cannot place it. It is written for the focused state,
+with the theme's `inactive_border` for the other, so when the focus moves
+the compositor shows the neutral at once and the service then gives the
+border back to the theme. Every window without focus has that one neutral,
+the same for all of them. The colour is bound to that one window through
+the compositor adapter (`focus-accent-set WINDOW ACTIVE STABLE [INACTIVE]`),
+so an identity can never follow focus onto another window. The window
+shadow is off: there is no halo. Sway can only colour whatever is focused,
+so it reports accents as unsupported and keeps its neutral border rather
+than risk showing one window's identity on the next.
+
+"Show networks", Super+N (`privatestack-focus-accent show-networks`, which
+sends `SIGUSR1` to the service's main process and asks the shell for the
+fullscreen ring), gives every visible window its own answer on both border
+states for four seconds; pressed again while they show, until the next
+press. Each window is asked again and reads Unknown until it answers.
 
 The adapter's `windows-watch` lists every window when one opens, closes,
-moves or comes on screen. A painter thread owns all the borders, and one
-resolver process answers for the windows without focus, at the same periods
-as for the focused one: 0.5 s for a Host window, 2 s for one that reaches a
-Machine, 3 s for one the host cannot place. Windows that cannot be on screen
+moves or comes on screen. A painter thread owns all the borders. While the
+networks show, one resolver process answers for the windows without focus,
+at the same periods as for the focused one: 0.5 s for a Host window, 2 s for
+one that reaches a Machine, 3 s for one the host cannot place; otherwise it
+is asked about none of them. Windows that cannot be on screen
 are asked about when they are shown. Host grey goes before its proof is one
 second old. One process renews the proofs in turn; Host windows past what
 fits in a second read Unknown, and the service reports
@@ -335,6 +343,13 @@ line in the service's journal with the identity it shows; a Host window shown
 as Unknown has the state `capacity` (no room to prove it in time) or
 `expired`. Keyboard and bar keep following the focused
 window only.
+
+The service also says whether the keyboard colour follows the focused window
+in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` (`schema`, `follows`,
+`reason`, `written_at`), renewed every ten seconds and removed when it stops.
+The shell keeps the fullscreen ring on while that record is missing, old or
+says no: `rgb-mode-off`, `rgb-mode-system-trust`, `theme-not-trust-model`,
+`keyboard-state-unsafe`, `keyboard-unavailable` or `keyboard-unwritable`.
 
 While the session is locked (`hyprlock` or `swaylock` runs) or every connected
 panel is off, the service renews no Host proof: the grey borders and a grey
@@ -479,8 +494,8 @@ Do not remove quarantine merely to resume automatic lighting: current hardware
 colours may still be the previous managed trust colour.
 
 These probes prove the reset limitation and fallback rendering, with one
-coloured window. Colours on every window and the focus halo are
-software-verified only. Nitro physical
+coloured window. The focused window's colour, the neutral of the others and
+Show networks are software-verified only. Nitro physical
 acceptance of the C9.4 focused-provenance interaction is also complete: rapid
 HOST↔DEV focus switching updated the reviewed border/RGB presentation correctly,
 and operator RGB restore passed. Logout/login remains part of broader session and
