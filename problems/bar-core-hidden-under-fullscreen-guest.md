@@ -21,22 +21,22 @@ The fullscreen frame of
 on the overlay layer above every window. It uses the same focused-surface
 provenance (`ShellState.fullscreenFrame` reads
 `ShellState.focusedProvenance`), so a fullscreen guest still gets a host-drawn
-ring in its domain colour, or the warning colour while the surface is
+ring in its domain colour, or the Unknown tone while the surface is
 resolving, unresolved or unavailable. A fullscreen window nobody registered,
-a plain host terminal included, gets the warning ring too.
+a plain host terminal included, gets the Unknown ring too. Since 2026-12-18
+the ring shows the answer in words for a few seconds ("dev-01 · Dev", "Not
+verified" with a reason), and the focus-trust keyboard tells the network in
+between; without a keyboard light that follows the focused window the ring
+stays.
 
 ## The gap
 
-The ring is not the bar's answer:
+The ring is still not the bar's answer:
 
-- it carries colour only, without the Machine's name or domain as words, and
-  without the sphere's shape, so under a fullscreen guest colour stands
-  alone, which the bar core avoids on purpose;
-- Unknown has no hollow drawing there: the ring uses the warning colour for
-  every unplaced surface, a different signal from the bar's neutral hollow
-  core;
-- the bar's own rule that Unknown is never grey and never a domain colour is
-  therefore not visible while the bar is covered.
+- its label is short and comes for a few seconds; the sphere's shape is not
+  drawn there;
+- Unknown has no hollow drawing there: the ring uses the Unknown tone, the
+  bar's word for it, but not the hollow core.
 
 ## Not done here
 

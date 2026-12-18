@@ -12,6 +12,10 @@ report "Open Looking Glass on dev-01 (hyperlabctl open looking-glass dev-01). Th
 # sender the window shows dev-01's SPICE display, and on 2026-10-06 nobody
 # could tell afterwards which of the two the answers were about.
 if check "health is ok before the ring checks" health_ok 60; then
+    # By default the ring shows for about 3 s and goes while the keyboard
+    # light tells the network; the questions and screenshots below look at
+    # its colour, so it stays for this group.
+    report "Open the Control Center and set Fullscreen ring to Always (set it back to A few seconds at the end)."
     report "Press SUPER+F on Looking Glass, then answer."
     ask "ring around the fullscreen guest" "Is there a 4 px ring in dev's colour around the screen?"
     screenshot "fullscreen guest with ring"
@@ -22,10 +26,11 @@ if check "health is ok before the ring checks" health_ok 60; then
     ask "no ring around the idle fullscreen host terminal" "Is there no ring at all around the idle fullscreen terminal?"
     screenshot "idle fullscreen host terminal without a ring"
     # An ssh waiting on a ProxyCommand that never connects has no proven
-    # destination: the warning ring must come within a second and persist.
+    # destination: the ring must come within a second, in the plain text
+    # tone of the bar's Not verified (never amber), and persist.
     # Nothing leaves the host.
     report "In that terminal run: ssh -o ProxyCommand='sleep 120' unproven-host   (it waits and never connects). Check the ring within a second of starting it and again after 3 s."
-    ask "warning ring around the fullscreen terminal" "Is there a 4 px ring in the warning colour (amber), not dev's colour, around the fullscreen terminal?"
+    ask "warning ring around the fullscreen terminal" "Is there a 4 px ring in the plain text colour, not amber and not dev's colour, labelled Not verified, around the fullscreen terminal?"
     screenshot "fullscreen terminal with warning ring"
     # A window that has read Unknown for a while is asked about every 3 s, so
     # the ring may take that long to go.
@@ -44,4 +49,5 @@ else
     report "STOPPED: dev-01's stream is not healthy, so no question was asked."
 fi
 rollback "systemctl --user restart hyperlab-quickshell.service   (if the ring covers or flickers)"
+rollback "Control Center: Fullscreen ring back to A few seconds"
 acceptance_end

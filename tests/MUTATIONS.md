@@ -8283,3 +8283,56 @@ keeps changing` now say `whose application name keeps changing`.
 These observations are software verification only. What the colours and the
 halo look like on a real panel is in the Nitro check of the
 [roadmap](../docs/roadmap.md).
+
+### The colour follows the focus, and Show networks (2026-12-18)
+
+[ADR 0077](../docs/adr/0077-every-window-wears-its-network.md) and
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendments of 2026-12-18. Same procedure: save a copy, break, run the check,
+copy the file back, compare byte for byte. Accent runs the named check of
+`python tests/focus_provenance_accent_contract.py`; Keys is
+`python tests/host_key_sheet_contract.py`; Ring is the `fullscreen-frame`
+scenario of `python tests/host_quickshell_runtime_contract.py`; Bar is
+`python tests/bar_core_focus_contract.py` at the width named. Breaks are in
+`tools/focus_accent.py` unless the row names another file.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `focused-colour-both-states` | `wanted_border()` writes the focused window's colour for both border states, so it would stay on the window that loses the focus. | Accent (`check_focus_only`) | `0x10 would keep its colour when it loses the focus` |
+| `every-window-shown` | `shown()` counts every visible window, networks shown or not. | Accent (`check_focus_only`) | `without focus the windows wear {... 'theme' ...}, and [(1000.0, '0x10'), ...] were asked about` |
+| `left-window-answer-kept` | `move_focus()` keeps the answer of the window that lost the focus. | Accent (`check_focus_only`) | `0x10 took the focus back with its old answer: #35e4dd` |
+| `press-keeps-old-answers` | A press shows the networks without asking every window again. | Accent (`check_show_networks`) | `held, the windows wear {'0x10': '#f0f6fc', '0x20': '#f0f6fc', '0x40': '#8b949e', '0x50': '#f0f6fc'}` |
+| `brief-never-ends` | `step()` never ends a brief show. | Accent (`check_show_networks`) | `after the show the windows wear {'0x10': '#b184ff', ...}` |
+| `keyboard-status-never-renewed` | `tell_keyboard()` writes the record only when it changes. | Accent (`check_keyboard_status`) | `the keyboard status is never renewed` |
+| `focus-marks-shadow-on` | `hyprland.lua.j2`: the window shadow is on again. | Accent (`check_every_window`) | `a halo is still drawn around every window: {... 'decoration.shadow.enabled': 'true' ...}` |
+| `focus-answer-waits-for-painter` | The test desk lets a border write that runs past the focus loop's answer hold that answer back. | Accent (`check_host_borders`) | `a focused proof of 0.36 s, with writes of 0.05 s, wrote 54 borders in 20 s` |
+| `adapter-inactive-ignored` | `privatestack-compositor-adapter.sh`: the fifth argument, the unfocused colour, is ignored. | Accent (`check_border_fallback`) | `focus-accent-clear does not write both border states of that one window` |
+| `bridge-signals-every-process` | `privatestack-focus-accent.sh`: the signal goes to every process of the service, its resolver too. | Accent (`check_static`) | `show-networks with nothing failing: 0 ['/usr/bin/systemctl --user kill --signal=SIGUSR1 ...']` |
+| `bridge-stops-at-first-failure` | The same: a service that cannot be told keeps the shell from being told. | Accent (`check_static`) | `show-networks with SYSTEMCTL failing: 1 ['/usr/bin/systemctl --user kill --kill-whom=main ...']` |
+| `bridge-dies-on-early-key` | The same: the actuator starts without ignoring the key. | Accent (`check_static`) | `the actuator starts without ignoring the key: 0 0000000000000000` |
+| `show-networks-blocked-by-grab` | `hyprland.lua.j2`: Super+N loses `dont_inhibit`. | Keys | `production Lua lost SUPER + N -> ... (dont_inhibit): [('exec', ..., '')]` |
+| `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O']` |
+| `ring-goes-without-keyboard-light` | `ShellState.qml`: the ring goes after its cue whatever the keyboard light says. | Ring | `the ring went although the keyboard light (...) does not follow the focused window` |
+| `keyboard-record-never-old` | `applyKeyboardLight()` accepts a record of any age. | Ring | the same |
+| `ring-cue-on-every-report` | `followFullscreenCue()` starts the cue again for the same window asked again. | Ring | `a repeated report brought the ring back` |
+| `ring-cue-never-ends` | `fullscreenCueExpired()` never ends the cue. | Ring | `the ring stayed although the keyboard light follows the focused window` |
+| `setting-always-ignored` | The ring setting is never Always. | Ring | `the setting ... did not keep the ring` |
+| `networks-host-ring-missing` | Show networks draws no ring around a proven Host window. | Ring | `Show networks did not show the Host window's grey` |
+| `unknown-ring-amber` | `FullscreenFrame.qml`: Unknown takes the warning colour again. | Ring | `... did not get the Unknown ring` |
+| `pill-warning-below-on-wide-rail` | `ProvenanceBadge.qml`: an inventory warning always takes its own line. | Bar, 1440 | `the focus item takes more than one line` |
+| `pill-answer-stacked-on-wide-rail` | The answer goes under its key on any rail. | Bar, 1280 | `the focus item takes more than one line` |
+| `clock-centre-ignores-its-width` | `HyperLabBar.qml`: the clock stays in the centre while only the guard fits beside it. | Bar, 1440 | `sway/long-crashed: provenance-badge overlaps rail-clock on the 1440-pixel rail` |
+| `group-12-ring-not-held` | `tools/acceptance/12-fullscreen-ring.sh`: the step that sets the ring to Always before the colour questions is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks about the ring's colour without holding the ring: ...` |
+
+`left-window-answer-kept` stayed green at first: no check gave the focus back
+to a window whose answer had changed meanwhile. `check_focus_only()` does now.
+`focus-answer-waits-for-painter` breaks the test desk, not the service: the
+focus loop and the painter are two threads, and a border write does not hold
+the focus loop's answer back. With that delay the desk measured a focused
+proof of 0.36 s as 0.40 s or more once Unknown borders were written at the
+start, the plan for four Host windows changed at such answers, and the
+borders alternated. The `focus-halo-*` rows above describe the
+halo, which is gone; `focus-marks-shadow-on` replaces them.
+`focused-listed-hidden` now breaks `shown()`, which took over `on_screen()`.
+
+These observations are software verification only.

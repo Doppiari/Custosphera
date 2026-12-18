@@ -1001,7 +1001,8 @@ def check_12_run() -> None:
     # ADR 0039: the ring over a fullscreen Looking Glass window and over a
     # fullscreen SPICE console in dev's colour; no ring over the idle plain
     # terminal, which reads Host; the warning once SSH with an unproven peer
-    # starts in it, and no ring again once that SSH ends.
+    # starts in it, and no ring again once that SSH ends. The ring held by
+    # the Always setting, since by default it goes after a few seconds.
     report = run_12(FAKE_HYPERLABCTL_OK)[0]
     steps = ["PASS  ring around the fullscreen guest (operator)",
              "PASS  no ring around the idle fullscreen host terminal (operator)",
@@ -1022,6 +1023,10 @@ def check_12_run() -> None:
     require("Ctrl+C" in report[found[2]:found[3]] and "within a second" in report[found[1]:found[2]],
             f"12 does not bound the warning ring's arrival to a second: {report}")
 
+    # The ring shows by itself for a few seconds only; the colour questions
+    # and their screenshots need it held by the setting, set before the first.
+    require("set Fullscreen ring to Always" in report[stream:found[0]],
+            f"12 asks about the ring's colour without holding the ring: {report}")
     require("plain terminal" in report[found[0]:found[1]],
             f"12 does not ask for a plain terminal before the host-window check: {report}")
     # The Unknown terminal is the same one, made unproven by an ssh that
@@ -1036,8 +1041,8 @@ def check_12_run() -> None:
         "Is there a 4 px ring in dev's colour around the screen? [y/n]": "y",
         "Do clicks at the screen edges reach the guest? [y/n]": "y",
         "Is there no ring at all around the idle fullscreen terminal? [y/n]": "y",
-        "Is there a 4 px ring in the warning colour (amber), not dev's colour, "
-        "around the fullscreen terminal? [y/n]": "y",
+        "Is there a 4 px ring in the plain text colour, not amber and not dev's colour, "
+        "labelled Not verified, around the fullscreen terminal? [y/n]": "y",
         "Within about 3 seconds of Ctrl+C, is the ring gone again? [y/n]": "y",
         "Is there a 4 px ring in dev's colour around the fullscreen console? [y/n]": "y",
     }
@@ -1053,8 +1058,9 @@ def check_12_run() -> None:
             f"12 wants the ring gone within {asked} s, sooner than the shell asks again "
             f"({period} ms)")
     for question, step in (
-        ("Is there a 4 px ring in the warning colour (amber), not dev's colour, "
-         "around the fullscreen terminal? [y/n]", "warning ring around the fullscreen terminal"),
+        ("Is there a 4 px ring in the plain text colour, not amber and not dev's colour, "
+         "labelled Not verified, around the fullscreen terminal? [y/n]",
+         "warning ring around the fullscreen terminal"),
         ("Is there no ring at all around the idle fullscreen terminal? [y/n]",
          "no ring around the idle fullscreen host terminal"),
         ("Within about 3 seconds of Ctrl+C, is the ring gone again? [y/n]",

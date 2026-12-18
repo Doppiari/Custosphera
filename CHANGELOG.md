@@ -116,6 +116,13 @@ none is a replay of frozen release commits.
   all the time, as a terminal does. Checking a window takes about a quarter of
   the processor time it took, and the desktop stops checking host windows
   while it is locked or its panels are off.
+- **Changed** (2026-12-18): under Hyprland only the focused window wears its
+  network's colour, and every other window the same quiet border; Super+N
+  shows every window's network for a few seconds, or until pressed again,
+  even while a fullscreen guest holds the keyboard. Around a fullscreen
+  window the ring now shows for a few seconds with the Machine and its
+  network in words, and stays when the keyboard light cannot tell the
+  network or you choose Always; the bar's focus item keeps to one line.
 
 ### Images, Templates and Machines
 

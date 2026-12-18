@@ -100,6 +100,33 @@ Scope {
     // true on; any other content, or a file that cannot be read, means off.
     property bool ambientMotion: true
 
+    // Whether the fullscreen ring stays for as long as the window is
+    // fullscreen ("always"), or shows for a few seconds when something
+    // changes ("brief", the default). Brief needs the keyboard light: while
+    // it does not follow the focused window, the ring stays whatever this
+    // says. Unreadable or unrecognised content means always.
+    property var fullscreenRingState: ({ "value": "brief", "known": true })
+
+    // The keyboard light as the accent service last described it: whether
+    // its colour follows the focused window, and why not. Written by that
+    // service in the runtime directory, renewed every ten seconds; missing,
+    // unreadable or old means it does not follow.
+    property var keyboardLight: ({ "follows": false, "reason": "keyboard-status-missing" })
+
+    // "Show networks" (ADR 0077): "off", "brief" for a few seconds, or
+    // "held" until the key is pressed again.
+    property string networksShown: "off"
+    property int networksSerial: 0
+    readonly property int networksBriefMs: 4000
+
+    // The fullscreen ring's own appearance: a few seconds whenever a window
+    // not proven Host becomes fullscreen, gets the focus while fullscreen,
+    // or changes its answer.
+    property bool fullscreenCue: false
+    property int fullscreenCueSerial: 0
+    readonly property int fullscreenCueMs: 3000
+    readonly property int keyboardLightStaleSeconds: 30
+
     // ------------------------------------------------------- source health
 
     property string trustSourceState: "loading"
@@ -888,9 +915,16 @@ Scope {
     // has no border, so the host draws a ring on the overlay layer instead.
     // Fail closed: every fullscreen window gets the ring unless the resolver
     // proved it is the host's own. A verified guest window gives it its
-    // domain colour; any other window gets the warning colour, because
-    // nothing proves what it shows.
-    readonly property var fullscreenFrame: {
+    // network colour; any other window the Unknown tone, because nothing
+    // proves what it shows.
+    //
+    // The ring shows for a few seconds with a label when such a window
+    // becomes fullscreen, gets the focus or changes its answer, and with
+    // "Show networks"; the keyboard light tells the network in between. It
+    // stays while the keyboard light does not follow the focused window, or
+    // when the setting says always. With "Show networks" a proven Host window
+    // gets the Host grey ring as well.
+    readonly property var fullscreenSurface: {
         const provenance = state.focusedProvenance;
         const fullscreen = state.focusSourceState === "ok"
             && state.focusPayload.fullscreen === true;
@@ -902,10 +936,116 @@ Scope {
             && provenance.source === "host-native";
 
         return {
-            "visible": fullscreen && !host,
+            "fullscreen": fullscreen,
+            "guest": guest,
+            "host": host,
             "identity": guest ? provenance.identity : "",
-            "resolved": guest
+            "machine": guest ? String(provenance.domain) : "",
+            "pending": provenance.state === "loading" || provenance.state === "resolving"
         };
+    }
+
+    // What the cue follows: the window and its answer, not the reports in
+    // between, so the same window asked again with the same answer shows
+    // nothing new.
+    property string fullscreenCueKey: ""
+
+    onFullscreenSurfaceChanged: state.followFullscreenCue()
+
+    function followFullscreenCue() {
+        const surface = state.fullscreenSurface;
+        const window = String(state.focusPayload.window_id);
+        let key = "";
+
+        if (surface.fullscreen && !surface.host) {
+            // While the same window is asked again, its last answer stands.
+            if (surface.pending && state.fullscreenCueKey.split("|")[0] === window)
+                return;
+
+            key = window + "|" + surface.identity;
+        }
+
+        if (key !== state.fullscreenCueKey) {
+            state.fullscreenCueKey = key;
+            state.startFullscreenCue();
+        }
+    }
+
+    readonly property var fullscreenFrame: {
+        const surface = state.fullscreenSurface;
+        const showing = state.networksShown !== "off";
+        const always = !state.fullscreenRingState.known
+            || state.fullscreenRingState.value === "always";
+        const follows = state.keyboardLight.follows === true;
+        const labelled = state.fullscreenCue || showing;
+        const visible = surface.fullscreen && (surface.host
+            ? showing
+            : always || !follows || labelled);
+
+        return {
+            "visible": visible,
+            "identity": surface.guest ? surface.identity : (surface.host ? "host" : ""),
+            "resolved": surface.guest || surface.host,
+            "host": surface.host,
+            "machine": surface.machine,
+            "labelled": visible && labelled,
+            // Why the ring is not brief: the setting, or the keyboard light.
+            "stays": visible && !surface.host && (always || !follows),
+            "pending": surface.pending
+        };
+    }
+
+    function startFullscreenCue() {
+        state.fullscreenCueSerial += 1;
+        state.fullscreenCue = state.fullscreenCueKey.length > 0;
+
+        if (state.fullscreenCue)
+            fullscreenCueClock.restart();
+        else
+            fullscreenCueClock.stop();
+    }
+
+    // The cue's clock ran out; a later cue has a clock of its own.
+    function fullscreenCueExpired(serial) {
+        if (serial === state.fullscreenCueSerial)
+            state.fullscreenCue = false;
+    }
+
+    // The "Show networks" key: brief, then held, then off.
+    function showNetworks() {
+        state.networksSerial += 1;
+
+        if (state.networksShown === "off") {
+            state.networksShown = "brief";
+            networksClock.restart();
+        } else if (state.networksShown === "brief") {
+            state.networksShown = "held";
+            networksClock.stop();
+        } else {
+            state.networksShown = "off";
+            networksClock.stop();
+        }
+
+        return state.networksShown;
+    }
+
+    function networksExpired(serial) {
+        if (serial === state.networksSerial && state.networksShown === "brief")
+            state.networksShown = "off";
+    }
+
+    Timer {
+        id: fullscreenCueClock
+        interval: state.fullscreenCueMs
+        repeat: false
+        onTriggered: state.fullscreenCueExpired(state.fullscreenCueSerial)
+    }
+
+    Timer {
+        id: networksClock
+        interval: state.networksBriefMs
+        repeat: false
+        onTriggered: state.networksExpired(state.networksSerial)
     }
 
     // ------------------------------------------------------ focused Machine
@@ -3281,6 +3421,75 @@ Scope {
         ambientMotionStateFile.setText(enabled === true ? "1\n" : "0\n");
     }
 
+    // null is an absent file: brief, the default.
+    function applyFullscreenRing(raw) {
+        if (raw === null) {
+            state.fullscreenRingState = { "value": "brief", "known": true };
+            return;
+        }
+
+        const candidate = String(raw).trim();
+
+        state.fullscreenRingState = candidate === "always" || candidate === "brief"
+            ? { "value": candidate, "known": true }
+            : { "value": "", "known": false };
+    }
+
+    function setFullscreenRing(always) {
+        fullscreenRingStateFile.setText(always === true ? "always\n" : "brief\n");
+    }
+
+    // null is an absent file. nowSeconds is the wall clock the record's
+    // written_at is compared with.
+    function applyKeyboardLight(raw, nowSeconds) {
+        const off = reason => ({ "follows": false, "reason": reason });
+
+        if (raw === null) {
+            state.keyboardLight = off("keyboard-status-missing");
+            return;
+        }
+
+        const value = state.parseJson(raw);
+        const keys = value !== null && typeof value === "object" && !Array.isArray(value)
+            ? Object.keys(value).sort().join(",") : "";
+
+        if (keys !== "follows,reason,schema,written_at" || value.schema !== 1
+            || typeof value.follows !== "boolean" || typeof value.reason !== "string"
+            || !/^[a-z0-9-]{1,64}$/.test(value.reason)
+            || typeof value.written_at !== "number" || !isFinite(value.written_at)) {
+            state.keyboardLight = off("keyboard-status-unreadable");
+            return;
+        }
+
+        // A record the service stopped renewing says nothing of now.
+        if (Math.abs(nowSeconds - value.written_at) > state.keyboardLightStaleSeconds) {
+            state.keyboardLight = off("keyboard-status-stale");
+            return;
+        }
+
+        state.keyboardLight = value.follows ? { "follows": true, "reason": value.reason }
+            : off(value.reason);
+    }
+
+    // Why the ring cannot be brief, in plain words; empty when it can.
+    function keyboardLightWords() {
+        if (state.keyboardLight.follows === true)
+            return "";
+
+        switch (state.keyboardLight.reason) {
+        case "rgb-mode-off":
+            return "Keyboard lighting is off";
+        case "rgb-mode-system-trust":
+            return "Keyboard lighting shows system trust, not the focused window";
+        case "keyboard-unavailable":
+            return "The keyboard light cannot be reached";
+        case "keyboard-unwritable":
+            return "The keyboard light did not take the colour";
+        default:
+            return "The keyboard light is not known to follow the focused window";
+        }
+    }
+
     // ------------------------------------------------------------ refresh
 
     // A poll that never returns is a failure, not a pending answer: past
@@ -3327,6 +3536,7 @@ Scope {
         rgbModeStateFile.reload();
         reducedMotionStateFile.reload();
         ambientMotionStateFile.reload();
+        fullscreenRingStateFile.reload();
     }
 
     // A completed session action publishes its result through the same state
@@ -3575,6 +3785,56 @@ Scope {
         onTextChanged: {
             state.applyAmbientMotion(this.text());
         }
+    }
+
+    // The fullscreen ring setting, read like ambient motion. Only the
+    // Appearance toggle writes it, through setFullscreenRing.
+    FileView {
+        id: fullscreenRingStateFile
+
+        path:
+            Quickshell.env("HOME")
+            + "/.config/hyperlab/"
+            + "fullscreen-ring"
+
+        printErrors: false
+        atomicWrites: true
+
+        onLoadFailed: error => {
+            state.applyFullscreenRing(error === FileViewError.FileNotFound ? null : "");
+        }
+
+        onTextChanged: {
+            state.applyFullscreenRing(this.text());
+        }
+    }
+
+    // The accent service's keyboard record, renewed every ten seconds and
+    // read again every fifteen: it is replaced whole, and its age matters as
+    // much as its content.
+    FileView {
+        id: keyboardLightFile
+
+        path:
+            Quickshell.env("XDG_RUNTIME_DIR")
+            + "/hyperlab/keyboard-light.json"
+
+        printErrors: false
+
+        onLoadFailed: error => {
+            state.applyKeyboardLight(
+                error === FileViewError.FileNotFound ? null : "", Date.now() / 1000);
+        }
+
+        onLoaded: state.applyKeyboardLight(this.text(), Date.now() / 1000)
+    }
+
+    Timer {
+        id: keyboardLightPoll
+        interval: 15000
+        running: true
+        repeat: true
+        onTriggered: keyboardLightFile.reload()
     }
 
     // Workspace state is compositor-neutral in QML. The adapter owns

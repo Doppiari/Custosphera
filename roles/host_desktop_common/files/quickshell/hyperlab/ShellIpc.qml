@@ -16,6 +16,7 @@
 //   qs -c hyperlab ipc call navigate open controls-audio
 //   qs -c hyperlab ipc call navigate machine dev-desk
 //   qs -c hyperlab ipc call navigate openOn panel HDMI-A-1
+//   qs -c hyperlab ipc call networks show
 //
 // Compositor keybindings use these so the host shortcuts and the pointer
 // reach exactly the same surfaces, on Hyprland and on Sway alike.
@@ -331,6 +332,17 @@ Scope {
                     ? ipc.shellSurfaces.selectedMachineId : "",
                 "rail": ipc.shellSurfaces.topRailVisible ? "visible" : "hidden"
             });
+        }
+    }
+
+    // The "Show networks" key: the fullscreen ring with its label for a few
+    // seconds, then kept until the next press, then off. It shows the
+    // shell's own answer for the focused window; it takes no value.
+    IpcHandler {
+        target: "networks"
+
+        function show(): string {
+            return ipc.shellState.showNetworks();
         }
     }
 

@@ -811,3 +811,67 @@ Software-verified by `tests/focus_provenance_accent_contract.py`,
 the service loop, by `tests/fixtures/surface_exit_latency.py` and
 `tests/fixtures/steady_host_grey.py`, which keeps a focused window that
 renames itself unchanged for a minute among 300 other processes.
+
+## Amendment: the ring comes by itself, and stays without the keyboard light (2026-12-18)
+
+This amendment is proposed. The operator's decision of 2026-12-17 asks for the ring in
+the same Unknown tone as the bar and the border, for a label, for the ring
+to stay while the keyboard light cannot tell the network, and for a setting
+that keeps it on. That it shows by itself for a few seconds and then goes is
+an addition proposed with it, open until the operator accepts it on the
+Nitro, together with the key of
+[ADR 0077](0077-every-window-wears-its-network.md).
+
+A ring drawn all the time, in amber for every window the host cannot place,
+read as a warning that never ended. Now:
+
+- **By itself, then gone.** When a window not proven Host becomes
+  fullscreen, gets the focus while fullscreen, or changes its answer, the
+  ring shows for three seconds with a short label at the top of the output:
+  the Machine and its network ("dev-01 · Dev"), or "Not verified" with a
+  plain reason. The same window asked again with the same answer shows
+  nothing new. The label takes no input either.
+- **The Unknown tone.** A window the host cannot place gets the ring in the
+  theme's `text` tone, the colour of Unknown on the bar and on a window
+  border, never the warning amber.
+- **The keyboard light in between.** In focus-trust the keyboard keeps the
+  focused window's network all the time. The ring goes only while the
+  accent service says, in a record renewed every ten seconds, that the
+  keyboard colour follows the focused window. Without that record, with an
+  old or unreadable one, with no keyboard, a broker that cannot be reached
+  or does not take the colour, another keyboard mode or another theme, the
+  ring stays as long as the window is fullscreen, and the Appearance page
+  says why. There is no way to hide it then.
+- **Always, if the operator wants it.** The Appearance page sets the ring to
+  stay ("Always") or to show for a few seconds (the default), in
+  `~/.config/hyperlab/fullscreen-ring`; unreadable content reads Always.
+- **Show networks.** Super+N shows the ring with its label for four seconds,
+  then until the next press, for every focused fullscreen window, a proven
+  Host window included, in Host grey.
+
+The threat this ring answers is unchanged: a fullscreen guest can draw a
+fake host desktop. Between two appearances of the ring nothing host-drawn is
+on that output. The fake is contradicted by the keyboard colour, which does
+not follow anything the guest draws; by the ring coming back the moment the
+focus or the answer changes; and by the key, which the compositor takes even
+while the guest viewer holds the keyboard. Where the keyboard cannot say it,
+the ring does not go.
+
+The host never asks for its password inside a guest's window: a privileged
+operation asks in its own operation window, a host terminal that opens
+floating and takes the focus (`hyperlab-operation`, `focus_on_activate`).
+Whether that window is drawn above a fullscreen guest or the guest leaves
+fullscreen is the compositor's choice and is not set here. Either way the
+focus moves to the host window, so the keyboard and the ring change to that
+window's own answer, and a prompt that appears while they still show the
+guest's network is the guest's own drawing.
+
+Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
+`fullscreen-frame`: the cue and its label, its end, its return with a new
+answer, every reason the keyboard light does not follow, the setting, and
+Show networks) and `tests/focus_provenance_accent_contract.py` (the keyboard
+record). Under a fullscreen Looking Glass window on the Nitro it is open.
+Acceptance group 12 sets the ring to Always before its colour questions, so
+the ring it asks about and photographs stays, and asks for the Unknown ring
+in the plain text tone with its "Not verified" label, no longer in amber.
+

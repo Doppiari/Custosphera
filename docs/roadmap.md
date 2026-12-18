@@ -870,7 +870,7 @@ for owner-managed networks and explicit link permissions.
       reference renders
 - [x] the host bar's core follows focus: the domain colour of the Machine
       that owns the focused window, grey for the empty host desktop, hollow with
-      `Focus: unrecognised` when focus cannot be placed; the labelled segment
+      `Focus: Not verified` when focus cannot be placed; the labelled segment
       shows `Focus: Host` or the Machine name and network (`Focus: dev-01 · Dev`),
       with a matching sphere, border and wash; mapping from
       host provenance only, never a title; an incomplete domain palette
@@ -884,7 +884,7 @@ for owner-managed networks and explicit link permissions.
       Sway and Hyprland fixtures)
 - [ ] the bar core accepted on Nitro under both compositors: focus host →
       Machine A → Machine B → host with two domains, and an unplaceable
-      window reads `Focus: unrecognised`
+      window reads `Focus: Not verified`
 - [ ] the bar core while a guest is fullscreen
       ([open record](../problems/bar-core-hidden-under-fullscreen-guest.md))
 
@@ -929,7 +929,7 @@ for owner-managed networks and explicit link permissions.
       fixtures cover Machines, the become-password prompt, a plain
       terminal and a browser with accounted channels; evidence aged past
       the bound reads Unknown with its reason. An SSH started in a Host
-      window takes its network, or Unknown with the warning ring, within
+      window takes its network, or Not verified with the ring, within
       one second; in focus-trust the keyboard shows the same Host grey and
       follows within the same second (operator rule of 2026-12-15). Every
       Unknown names its reason; an indeterminate datagram, the observed
@@ -963,11 +963,27 @@ for owner-managed networks and explicit link permissions.
       session is locked or the panels are off (2026-12-17, ADR 0039 and ADR
       0077). Software-verified by the provenance and focus accent contracts
       and a fixture that runs the service for a minute.
+- [x] only the focused window wears its answer's colour, every other window
+      one neutral border, and no window without focus is proven while nothing
+      shows its answer; Super+N shows every visible window's own answer for
+      four seconds, or until pressed again, also while a guest viewer holds
+      the keyboard; the fullscreen ring shows by itself for three seconds with
+      the Machine and its network or Not verified in words, in the Unknown
+      tone for Unknown, and stays while the keyboard light does not follow
+      the focused window or the setting says Always; the bar's focus item
+      keeps one line (operator decision of 2026-12-17, ADR 0077 and ADR 0039,
+      amendments of 2026-12-18, proposed). Software-verified by the focus
+      accent, key sheet, Quickshell runtime and bar contracts and the
+      fixture that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and
-      an SSH session on another and a plain terminal tiled, every border keeps
-      its colour in every focus order, the halo tells the focused window, and
-      an SSH started in the plain terminal turns its border within one second,
-      also without focus. Record the processor cost. Replay on Predator.
+      an SSH session on another and a plain terminal tiled, only the focused
+      border is coloured in every focus order and the others share one
+      neutral; Super+N shows all of them, also with Looking Glass fullscreen
+      and holding the keyboard, and an SSH started in the plain terminal turns
+      its border within one second while they show. The ring over a
+      fullscreen Looking Glass window comes for three seconds with its label
+      and stays with keyboard lighting off. Record the processor cost. Replay
+      on Predator.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
       a GPU too (the PipeWire sender captures any guest desktop), one kvmfr
       device per running Machine, SPICE kept as recovery only; Windows needs
