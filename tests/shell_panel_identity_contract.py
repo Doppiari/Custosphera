@@ -193,8 +193,8 @@ class Panel:
             return self.pidfds[pid]
 
         resolver.pidfd_inode = pidfd_inode
-        self.peer = MANAGER
-        resolver.peer_credentials = lambda _channel: (self.peer, OWN_UID)
+        self.peer, self.peer_uid = MANAGER, OWN_UID
+        resolver.peer_credentials = lambda _channel: (self.peer, self.peer_uid)
 
         # The user manager: not dumpable, init's child, in its init scope.
         tree = self.tree
@@ -445,6 +445,8 @@ def check_lookalikes(resolver) -> None:
                 r["context"]["Service"]["ExecStart"][0]), "two ExecStart lines"),
             (lambda r: r["runtime"].__setitem__("ActiveState", "deactivating"),
              "a unit on its way out"),
+            (lambda r: r["runtime"].__setitem__("LoadState", "not-found"),
+             "a unit whose file is gone"),
             (lambda r: r["runtime"]["Service"]["MainPID"].__setitem__("pid", 732),
              "another main process"),
             (lambda r: r["runtime"]["Service"]["MainPID"].pop("pidfdId"),
@@ -469,6 +471,10 @@ def check_lookalikes(resolver) -> None:
         panel.peer = 720
         require_unknown(panel.resolve(), "an answer from a process that is not the panel's parent")
         panel.peer = MANAGER
+        # The manager's socket answered by another account.
+        panel.peer_uid = OWN_UID + 1
+        require_unknown(panel.resolve(), "an answer from another account's socket")
+        panel.peer_uid = OWN_UID
         cgroup = tree.proc / str(MANAGER) / "cgroup"
         with panel.file_changed(cgroup, f"0::/user.slice/user-{OWN_UID}.slice/session-2.scope\n"):
             require_unknown(panel.resolve(), "an answer from a process outside the manager's scope")
@@ -507,6 +513,23 @@ def check_installation(resolver) -> None:
         require_unknown(panel.resolve(), "the panel with a link in its QML")
         (panel.config / "Extra.qml").unlink()
         require_panel(panel.resolve(), PANEL, "the panel restored")
+
+        # The command the unit runs names another program, root's as well.
+        other = panel.system / "usr/bin/other"
+        other.write_text("#!/bin/sh\n", encoding="utf-8")
+        other.chmod(0o755)
+        panel.program.unlink()
+        panel.program.symlink_to("other")
+        require_unknown(panel.resolve(), "the panel whose command names another program")
+        panel.program.unlink()
+        panel.program.symlink_to("quickshell")
+        require_panel(panel.resolve(), PANEL, "the panel with its program again")
+
+        # The proven panel showing a console's app id still needs that
+        # console's registration.
+        FIXTURES.require_refused(panel.resolve(app_id="remote-viewer"), None,
+                                 "the panel showing a managed console's app id",
+                                 reason="managed-surface-not-registered")
 
         # A user configuration Quickshell would load first.
         for name in ("hyperlab", "manifest.conf"):

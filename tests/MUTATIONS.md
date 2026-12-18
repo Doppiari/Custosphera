@@ -7681,18 +7681,22 @@ end in `gained a trusted identity or presentation` go on with the answer.
 | `class-decides-elsewhere` | The process proof's Host answer is also given to a refused window of class `org.quickshell`. | `a program with the panel's class and title 'Custosphera' gained a trusted identity or presentation` |
 | `fallback-to-process-proof` | A refused panel identity falls back to the process proof. | `a new process under the panel's old PID gained a trusted identity or presentation, or another refusal than 'panel-identity-unproven'` (`descendant-not-inspectable`) |
 | `class-refusal-dropped` | A window of class `org.quickshell` that is not the proven panel, and reaches no Machine, is no longer refused. | `a quiet program with the panel's class and title 'Custosphera' gained a trusted identity or presentation` (`host-process-no-vm-access`) |
+| `managed-hint-dropped` | The proven panel reads Host whatever app id its window shows. | `HyperLab surface provenance contract: the panel showing a managed console's app id gained an identity` (`host-shell-panel`) |
 | `owner-unchecked` | `system_owned()` does not look at the owner. | `the panel with a QML file of another account gained a trusted identity or presentation` |
 | `mode-unchecked` | It does not look at the mode. | `the panel with a QML file anyone may write gained a trusted identity or presentation` |
 | `tree-unchecked` | The installed QML is not walked. | the same |
+| `program-link-unchecked` | `/usr/bin/qs` is not required to lead to `/usr/bin/quickshell`. | `the panel whose command names another program gained a trusted identity or presentation` |
 | `main-process-unbound` | The user manager's main process is not compared. | `a second qs -c hyperlab outside the unit gained a trusted identity or presentation` |
 | `pidfd-unbound` | Only its PID is compared, not its pidfd identity. | `a new process under the panel's old PID gained a trusted identity or presentation` |
 | `dropins-ignored` | `DropInPaths` is not looked at. | `the panel under a user drop-in gained a trusted identity or presentation` |
 | `reload-ignored` | `NeedDaemonReload` is not looked at. | `the panel under a unit changed on disk since it was loaded gained a trusted identity or presentation` |
 | `fragment-unchecked` | `FragmentPath` is not compared. | `the panel under a user unit masking the installed one gained a trusted identity or presentation` |
 | `exec-start-unchecked` | `ExecStart` is not compared. | `the panel under another ExecStart gained a trusted identity or presentation` |
+| `loadstate-unchecked` | `LoadState` is not compared. | `the panel under a unit whose file is gone gained a trusted identity or presentation` |
 | `cgroup-unbound` | The unit's cgroup is not compared with the process's. | `the panel under another cgroup gained a trusted identity or presentation` |
 | `peer-unbound` | The answering process is not bound to the panel's parent or the user manager. | `an answer from a process that is not the panel's parent gained a trusted identity or presentation` |
 | `peer-any-parent` | Only to the parent: `user_manager()` is not asked. | `an answer from a process outside the manager's scope gained a trusted identity or presentation` |
+| `manager-uid-unchecked` | `manager_unit()` does not compare the socket peer's account with the operator's. | `an answer from another account's socket gained a trusted identity or presentation` |
 | `loader-env-allowed` | No variable prefix refuses. | `the panel started with LD_LIBRARY_PATH=... gained a trusted identity or presentation` |
 | `home-unchecked` | `HOME` is not compared with the operator's home. | `the panel started with HOME=.../home/elsewhere gained a trusted identity or presentation` |
 | `user-config-ignored` | `~/.config/quickshell/hyperlab` and `manifest.conf` are allowed. | `the panel with ~/.config/quickshell/hyperlab gained a trusted identity or presentation` |
@@ -7706,7 +7710,7 @@ end in `gained a trusted identity or presentation` go on with the answer.
 | `accent-panel-unknown` | `tools/focus_accent.py`: `HOST_WINDOW_REASONS` without `host-shell-panel`. Check: Accent. | `HyperLab focus provenance accent contract: the platform's panel does not turn the keyboard Host grey like a Host window` |
 | `shell-panel-unknown` | `ShellState.qml`: `hostWindowReasons` without `host-shell-panel`. Check: `python tests/host_quickshell_runtime_contract.py`. | `HyperLab Quickshell runtime contract: provenance: "the platform's panel did not read Host in its own words"` |
 
-All twenty-eight were red. `class-decides` stops at the
+All thirty-two were red. `class-decides` stops at the
 first check because the real panel then reads Host without asking the user
 manager; `class-decides-elsewhere` is the same rule reached by another
 program, and stops at the lookalike.
