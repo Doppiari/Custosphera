@@ -496,7 +496,8 @@ descriptor list for its pseudo-terminal: the development host measured up
 to 400 ms for a busy Foot, inside the bound (what that takes of the shell:
 the cases of 2026-12-16 below). The development host measured about 70 ms for Firefox,
 so a focused browser costs a noticeable share of one core while it keeps
-focus. Hardware acceptance on the Nitro records it.
+focus. Hardware acceptance on the Nitro records it. The cases of 2026-12-17
+below bring the Foot to about 53 ms.
 
 ## Amendment: a Host window turns the keyboard Host grey (2026-12-15)
 
@@ -746,7 +747,67 @@ like the rest of the proof:
   the sandbox's sockets because every socket in that namespace is the window's
   is open: it would replace the peer the kernel names with an inference.
 
+A steady answer and what it costs (Nitro, 2026-12-17), changed here and
+proposed like the rest of the proof. On the Nitro a focused Foot that the
+resolver reads Host flashed between Host grey and the operator's colours,
+border and keyboard, often within a second:
+
+- The window voided its own proofs. Its title changed about once a second,
+  which Hyprland reports twice, and the focus accent dropped the running
+  answer at each report. With answers of 240 to 407 ms the shown proof ran out
+  first. A report of the same surface (PID, application name, window, X11 flag)
+  now leaves the answer and its clock alone, as the shell already does, and
+  brings the next question forward, no sooner than half a second after the
+  last one. This is the alternative ruled out on 2026-12-16 because it
+  trusts the window to have stayed the same. It does not need that trust: the
+  age of the proof still bounds the grey, an application name still makes
+  another surface, and a Host window is asked again within half a second
+  whatever its title does. The price: a session that starts just after a
+  question waits for the rest of that half second, where a new title used to
+  start the question at once. The second still holds.
+- A proof that had run out bounded the next one. A refresh had to finish
+  before the shown proof expired, also when that had happened already: the new
+  proof was refused as stale and the window read Unknown for three more
+  seconds. An expired proof now bounds nothing, and a proof that came too late
+  after a Host answer is asked for again at the Host pace for ten seconds.
+- A spoiled scan took the keyboard's grey. The border already kept a standing
+  proof when a process started or ended during the next scan. The keyboard now
+  does the same, for what is left of that proof's second.
+- The cost. One proof listed the descriptors of every process five times and
+  read the executable of every process again for each connection to a desktop
+  service. It now makes two looks (`HostLook`). In a look each process is
+  listed once and every check reads that listing; the second look starts with
+  nothing of the first and makes every check again, so a change between the
+  two still refuses. Nothing a look learnt outlives its answer. What is kept
+  is the parse of the policy files, by their exact bytes, which every answer
+  reads again, and that of addresses and socket names, by their text. Threads
+  of the kernel itself are told by the flag the kernel sets on them and are
+  not read further: nobody can read them, and each used to be accounted for
+  by its slice and start several times.
+- A process that ends during a look. It may have passed on what it held, to
+  one it started or to one that was read already, so the look reads the
+  process table and every process again, three times at most, as before.
+  Reading only the processes that are new or changed was tried and ruled out:
+  nothing the kernel says of a process shows that it was handed a channel, so
+  the window read Host until the next answer. It also gained nothing. On the
+  development host, with up to 150 short programs started a second, 15 of
+  4000 answers did not settle this way and 11 with the shortcut in the first
+  look only; before the shared listings it was 16 of 1200. Such an answer leaves the standing proof
+  and is asked for again after 0.1 s.
+- A program of the window that ends during a look, together with one
+  elsewhere, spoils the scan like any other and is not a failed detection,
+  which would have cost the grey for three seconds.
+
+For the same kind of Foot, on the development host with about 330 processes,
+one answer went from about 230 ms of processor time to about 53 ms. Without
+the shared listings it would be about 102 ms, and with the kernel's threads
+read about 98 ms; the kept policy parse and the kept address parses save
+about 5 ms each. What is left is the two complete listings themselves, so a
+busier host costs more.
+
 Software-verified by `tests/focus_provenance_accent_contract.py`,
 `tests/surface_provenance_contract.py`,
 `tests/host_quickshell_runtime_contract.py` and, with the real resolver and
-the service loop, by `tests/fixtures/surface_exit_latency.py`.
+the service loop, by `tests/fixtures/surface_exit_latency.py` and
+`tests/fixtures/steady_host_grey.py`, which keeps a focused window that
+renames itself unchanged for a minute among 300 other processes.

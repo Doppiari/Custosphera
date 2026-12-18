@@ -47,6 +47,7 @@ has focus) is the host desktop.
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import ipaddress
 import json
@@ -276,11 +277,20 @@ def policy_bytes(path: Path, *, owner: int | None = None, private: bool = False,
         os.close(directory)
 
 
-def policy_document(path: Path) -> tuple[dict, str]:
-    raw = policy_bytes(path)
+@functools.lru_cache(maxsize=256)
+def parsed_policy(raw: bytes) -> tuple[dict, str]:
+    """What these bytes say, and their digest. Callers only read the mapping.
+
+    Kept from one answer to the next because it depends on nothing but the
+    bytes, which every answer reads, and checks, again.
+    """
     document = yaml.load(raw, Loader=PolicyLoader)
     require(isinstance(document, dict), "policy is not a mapping")
     return document, hashlib.sha256(raw).hexdigest()
+
+
+def policy_document(path: Path) -> tuple[dict, str]:
+    return parsed_policy(policy_bytes(path))
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -787,6 +797,36 @@ class ProcessState(NamedTuple):
     tty: int
     foreground: int
     start_ticks: str
+    # A thread of the kernel itself (kworker and the like), never a program.
+    kernel: bool = False
+
+
+def read_kernel_file(path: str) -> str:
+    """A small text file the kernel writes, whole.
+
+    The whole-host looks read one or two of these for every process: no path
+    object and no buffered reader, which took longer than the read itself.
+    """
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        data = chunk = os.read(fd, 16384)
+        while chunk:
+            chunk = os.read(fd, 16384)
+            data += chunk
+        return data.decode("utf-8")
+    finally:
+        os.close(fd)
+
+
+# From field 3 of /proc/PID/stat, after the name and its parenthesis: the
+# state, then ppid, pgrp, session, tty_nr, tpgid and the flags; field 22 is the
+# start.
+PROCESS_STATE = re.compile(
+    r"\S+ (-?[0-9]+) (-?[0-9]+) (-?[0-9]+) (-?[0-9]+) (-?[0-9]+) ([0-9]+)"
+    r"(?: \S+){12} ([0-9]+)(?:\s|$)")
+# The flag the kernel sets on its own threads (PF_KTHREAD), and on nothing a
+# program can start or become.
+KERNEL_THREAD = 0x00200000
 
 
 def read_process(
@@ -795,25 +835,21 @@ def read_process(
 ) -> ProcessState | None:
     """Parent, session, tty, process group and foreground group from proc stat."""
     try:
-        # A plain string, as in descriptors(): read for every process.
-        with open(os.path.join(proc_root, str(pid), "stat"), encoding="utf-8") as stream:
-            text = stream.read()
+        text = read_kernel_file(f"{proc_root}/{pid}/stat")
     except (FileNotFoundError, ProcessLookupError):
         return None
     except (OSError, UnicodeDecodeError) as exc:
         raise TransportRefused("process-table-unreadable") from exc
 
+    # The name may hold spaces and parentheses; the last one closes it.
     close = text.rfind(")")
-    fields = text[close + 2:].split() if close >= 0 else []
-
-    # fields[0] is field 3 (state): ppid, pgrp, session, tty_nr follow.
-    if len(fields) < 20 or not fields[19].isdigit() or not all(
-        re.fullmatch(r"-?[0-9]+", value) for value in fields[1:6]
-    ):
+    found = PROCESS_STATE.match(text, close + 2) if close >= 0 else None
+    if found is None:
         raise TransportRefused("process-table-unreadable")
 
-    parent, group, session, tty, foreground = map(int, fields[1:6])
-    return ProcessState(parent, group, session, tty, foreground, fields[19])
+    parent, group, session, tty, foreground, flags, started = found.groups()
+    return ProcessState(int(parent), int(group), int(session), int(tty), int(foreground), started,
+                        bool(int(flags) & KERNEL_THREAD))
 
 
 def process_ended(proc_root: Path, pid: int) -> bool:
@@ -830,7 +866,7 @@ def process_table(
     proc_root: Path,
 ) -> dict[int, ProcessState]:
     try:
-        names = [entry.name for entry in proc_root.iterdir()]
+        names = os.listdir(proc_root)
     except OSError as exc:
         raise TransportRefused("process-table-unreadable") from exc
 
@@ -852,17 +888,16 @@ def transport_kind(executable: str) -> str | None:
     return DETECTED_EXECUTABLES.get(executable)
 
 
+PROCESS_UIDS = re.compile(r"^Uid:(.*)$", re.MULTILINE)
+
+
 def process_uids(proc_root: Path, pid: int) -> list[str]:
     try:
-        status = (proc_root / str(pid) / "status").read_text(encoding="utf-8")
+        status = read_kernel_file(f"{proc_root}/{pid}/status")
     except (OSError, UnicodeDecodeError) as exc:
         raise TransportRefused("descendant-not-inspectable") from exc
 
-    uids = [
-        line.split()[1:]
-        for line in status.splitlines()
-        if line.startswith("Uid:")
-    ]
+    uids = [line.split() for line in PROCESS_UIDS.findall(status)]
 
     if len(uids) != 1 or len(uids[0]) != 4 or not all(uid.isdecimal() for uid in uids[0]):
         raise TransportRefused("descendant-not-inspectable")
@@ -935,6 +970,7 @@ def socket_inodes(
     return targets
 
 
+@functools.lru_cache(maxsize=4096)
 def proc_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     """An address column of /proc/net/tcp{,6}, in host byte order words."""
     raw = bytes.fromhex(value)
@@ -1016,6 +1052,11 @@ UNIX_DIAG_NAME = 0
 UNIX_DIAG_PEER = 2
 UNIX_DIAG_UID = 7
 UNIX_DIAG_LIMIT = 1 << 20
+# A message's length and kind; a socket's type, state and inode; an
+# attribute's length and kind.
+UNIX_DIAG_HEADER = struct.Struct("=IH")
+UNIX_DIAG_ROW = struct.Struct("=BBxI")
+UNIX_DIAG_ATTRIBUTE = struct.Struct("=HH")
 
 LOOPBACK = ipaddress.IPv4Address("127.0.0.1")
 
@@ -1049,21 +1090,22 @@ def unix_socket_table() -> dict[int, UnixSocket]:
             require(len(data) > 0, "socket table ended early")
             offset = 0
             while offset + 16 <= len(data):
-                length, kind = struct.unpack_from("=IH", data, offset)
-                require(16 <= length <= len(data) - offset, "malformed socket table")
+                length, kind = UNIX_DIAG_HEADER.unpack_from(data, offset)
+                if not 16 <= length <= len(data) - offset:
+                    raise ProvenanceError("malformed socket table")
                 if kind == NLMSG_DONE:
                     return table
                 require(kind == SOCK_DIAG_BY_FAMILY, "socket table refused")
                 require(length >= 32, "malformed socket table")
-                sock_type, state = struct.unpack_from("=BB", data, offset + 17)
-                inode = struct.unpack_from("=I", data, offset + 20)[0]
+                sock_type, state, inode = UNIX_DIAG_ROW.unpack_from(data, offset + 17)
                 uid: int | None = None
                 name: str | None = None
                 peer: int | None = None
                 cursor = offset + 32
                 while cursor + 4 <= offset + length:
-                    size, attribute = struct.unpack_from("=HH", data, cursor)
-                    require(4 <= size <= offset + length - cursor, "malformed socket attribute")
+                    size, attribute = UNIX_DIAG_ATTRIBUTE.unpack_from(data, cursor)
+                    if not 4 <= size <= offset + length - cursor:
+                        raise ProvenanceError("malformed socket attribute")
                     payload = data[cursor + 4:cursor + size]
                     if attribute == UNIX_DIAG_NAME:
                         name = payload.split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
@@ -1694,14 +1736,17 @@ def pts_index(tty: int) -> int | None:
 PTY_MASTERS = ("/dev/ptmx", "/dev/pts/ptmx")
 
 
-def terminal_masters(proc_root: Path, pid: int) -> list[int]:
+def terminal_masters(
+    proc_root: Path, pid: int, entries: list[tuple[str, str]] | None = None,
+) -> list[int]:
     """The pseudo-terminal indexes of every master a terminal holds.
 
     The kernel names the slave of each /dev/ptmx descriptor in its fdinfo
     (`tty-index`). A terminal drawing one window holds exactly one master.
+    `entries` are its descriptors, when the caller has just listed them.
     """
     indexes: list[int] = []
-    for target, number in descriptors(proc_root, pid):
+    for target, number in descriptors(proc_root, pid) if entries is None else entries:
         if target not in PTY_MASTERS:
             continue
         try:
@@ -1722,13 +1767,17 @@ def descriptors(
 ) -> list[tuple[str, str]]:
     """(target, number) of every open descriptor of one process.
 
-    The whole-host scans call this for every process, several times a second:
+    The whole-host looks call this for every process, several times a second:
     plain strings, because building a path object per descriptor took longer
     than reading it.
     """
-    directory = os.path.join(proc_root, str(pid), "fd")
+    directory = f"{proc_root}/{pid}/fd"
     try:
         numbers = sorted(os.listdir(directory))
+    except PermissionError as exc:
+        # Most processes of a host are another account's: no second look at
+        # whether this one is still there, which its state says anyway.
+        raise TransportRefused("descriptors-unreadable") from exc
     except OSError as exc:
         if stable and not (proc_root / str(pid)).exists():
             raise TransportRefused("process-tree-changed") from exc
@@ -1736,12 +1785,79 @@ def descriptors(
     found: list[tuple[str, str]] = []
     for number in numbers:
         try:
-            found.append((os.readlink(os.path.join(directory, number)), number))
+            found.append((os.readlink(f"{directory}/{number}"), number))
         except FileNotFoundError:
             continue
         except OSError as exc:
             raise TransportRefused("descriptors-unreadable") from exc
     return found
+
+
+class HostLook:
+    """One look at the processes of the host.
+
+    A Host proof looks twice, and refuses when the second look differs or
+    finds what the first one missed. Within a look each process's descriptors
+    are listed once, when the first check needs them, and every check reads
+    that listing. A look belongs to one proof: the second starts with nothing
+    of the first, and neither outlives the answer.
+    """
+
+    def __init__(self, proc_root: Path, table: dict[int, ProcessState], window: int) -> None:
+        self.proc_root = proc_root
+        self.table = table
+        self.window = window
+        self.listings: dict[int, list[tuple[str, str]]] = {}
+        self.refused: dict[int, TransportRefused] = {}
+        self.accounted: set[int] = set()
+
+    def descriptors(self, pid: int) -> list[tuple[str, str]]:
+        """This process's descriptors; every check gets the same refusal, too."""
+        if pid not in self.table:
+            # One of the window's own, gone since this look began again.
+            raise TransportRefused("process-tree-changed")
+        if self.table[pid].kernel:
+            # More than half the processes of a host. It has no descriptor
+            # table, and asking four times for what nobody may read of it,
+            # only to find that it started before the window or outside the
+            # operator's slice, took as long as reading all the programs.
+            return []
+        if pid in self.refused:
+            raise self.refused[pid]
+        if pid not in self.listings:
+            try:
+                self.listings[pid] = descriptors(self.proc_root, pid, stable=True)
+            except TransportRefused as exc:
+                self.refused[pid] = exc
+                raise
+        return self.listings[pid]
+
+    def ended(self, pid: int) -> bool:
+        """What to make of a process whose descriptors were refused.
+
+        True when it ended meanwhile: it holds nothing any more. False when it
+        is accounted for without them. Anything else refuses the proof.
+        """
+        if pid in self.accounted:
+            return False
+        current = read_process(self.proc_root, pid)
+        if current is None:
+            return True
+        if current != self.table[pid]:
+            raise TransportRefused("other-process-unreadable")
+        require_unread_accounted(self.proc_root, self.table, pid, self.window)
+        self.accounted.add(pid)
+        return False
+
+    def again(self) -> None:
+        """Start this look again: a process ended before it was read.
+
+        It may have passed on what it held, to one it started or to one that
+        was read already, and nothing the kernel says of a process shows the
+        second. So everything is read again, a bounded number of times.
+        """
+        self.table = process_table(self.proc_root)
+        self.listings, self.refused, self.accounted = {}, {}, set()
 
 
 # Socket tables of one network namespace, by the column that holds the
@@ -2065,7 +2181,7 @@ def may_come_from_window(
         return False
     owner = os.getuid()
     try:
-        cgroup = (proc_root / str(pid) / "cgroup").read_text(encoding="utf-8").splitlines()
+        cgroup = read_kernel_file(f"{proc_root}/{pid}/cgroup").splitlines()
     except (OSError, UnicodeDecodeError):
         return True
     if (len(cgroup) == 1 and cgroup[0].startswith("0::/")
@@ -2137,11 +2253,9 @@ def inhibitor_lock(
 
 
 def verify_pipes(
-    proc_root: Path,
-    table: dict[int, ProcessState],
+    look: HostLook,
     fds: dict[int, list[tuple[str, str]]],
     relevant: set[int],
-    window: int,
     paired: set[int],
 ) -> None:
     """Prove both ends of each anonymous pipe stay inside the inspected scope.
@@ -2150,6 +2264,7 @@ def verify_pipes(
     Their peers are known from the kernel, but a process outside that holds
     one of them as well can write into the window, as with a pipe.
     """
+    proc_root, table = look.proc_root, look.table
 
     def unsettled() -> str:
         # Descriptors are read one process at a time: a pipe created, a child
@@ -2185,7 +2300,7 @@ def verify_pipes(
                 # Named FIFOs can acquire new writers independently of this tree;
                 # an inhibitor lock is the one the window cannot read from.
                 try:
-                    info = (proc_root / str(pid) / "fd" / number).stat()
+                    info = os.stat(f"{proc_root}/{pid}/fd/{number}")
                     refused = (stat.S_ISFIFO(info.st_mode)
                                and not inhibitor_lock(proc_root, pid, number, target, info))
                 except (OSError, ValueError) as exc:
@@ -2205,19 +2320,13 @@ def verify_pipes(
     inside.update((f"socket:[{inode}]", "unix-peer-unproven") for inode in paired)
     for attempt in range(PIPE_SCAN_ATTEMPTS):
         if attempt:
-            table = process_table(proc_root)
+            look.again()
         vanished = False
-        for other in table.keys() - relevant:
+        for other in look.table.keys() - relevant:
             try:
-                entries = fds[other] if other in fds else descriptors(proc_root, other, stable=True)
+                entries = look.descriptors(other)
             except TransportRefused:
-                current = read_process(proc_root, other)
-                if current is None:
-                    vanished = True
-                    continue
-                if current != table[other]:
-                    raise TransportRefused("other-process-unreadable") from None
-                require_unread_accounted(proc_root, table, other, window)
+                vanished = look.ended(other) or vanished
                 continue
             for target, _ in entries:
                 if target in inside:
@@ -2240,15 +2349,10 @@ def serves_guest_terminal(
     except OSError as exc:
         raise TransportRefused("descriptors-unreadable") from exc
     return (hypervisor(executable, fds)
-            and not opened.isdisjoint(terminal_masters(proc_root, pid)))
+            and not opened.isdisjoint(terminal_masters(proc_root, pid, fds)))
 
 
-def verify_terminal_holders(
-    proc_root: Path,
-    table: dict[int, ProcessState],
-    relevant: set[int],
-    window: int,
-) -> None:
+def verify_terminal_holders(look: HostLook, relevant: set[int]) -> None:
     """No process outside the window holds a terminal the window draws.
 
     The session id finds every process whose controlling terminal it is,
@@ -2271,10 +2375,12 @@ def verify_terminal_holders(
     so that alone says nothing. But a hypervisor serves a guest's serial line
     on such a master, and a program reading it shows that guest: it refuses.
     """
-    indexes = {index for pid in relevant for index in terminal_masters(proc_root, pid)}
-    opened = {pts_index(table[pid].tty) for pid in relevant if pid in table}
+    proc_root = look.proc_root
+    indexes = {index for pid in relevant
+               for index in terminal_masters(proc_root, pid, look.descriptors(pid))}
+    opened = {pts_index(look.table[pid].tty) for pid in relevant if pid in look.table}
     opened |= {int(target.removeprefix("/dev/pts/")) for pid in relevant
-               for target, _ in descriptors(proc_root, pid)
+               for target, _ in look.descriptors(pid)
                if re.fullmatch(r"/dev/pts/[0-9]+", target)}
     opened -= indexes | {None}
     if not indexes and not opened:
@@ -2282,22 +2388,16 @@ def verify_terminal_holders(
     terminals = {f"/dev/pts/{index}" for index in indexes}
     for attempt in range(PIPE_SCAN_ATTEMPTS):
         if attempt:
-            table = process_table(proc_root)
+            look.again()
         vanished = False
-        for other in table.keys() - relevant:
-            if pts_index(table[other].tty) in indexes:
+        for other in look.table.keys() - relevant:
+            if pts_index(look.table[other].tty) in indexes:
                 raise TransportRefused("session-outside-window")
             try:
-                entries = descriptors(proc_root, other, stable=True)
+                entries = look.descriptors(other)
                 guest = bool(opened) and serves_guest_terminal(proc_root, other, entries, opened)
             except TransportRefused:
-                current = read_process(proc_root, other)
-                if current is None:
-                    vanished = True
-                    continue
-                if current != table[other]:
-                    raise TransportRefused("other-process-unreadable") from None
-                require_unread_accounted(proc_root, table, other, window)
+                vanished = look.ended(other) or vanished
                 continue
             if any(target in terminals for target, _ in entries):
                 raise TransportRefused("session-outside-window")
@@ -2309,18 +2409,18 @@ def verify_terminal_holders(
 
 
 def peer_processes(
-    context: DetectionContext,
-    table: dict[int, ProcessState],
+    look: HostLook,
     inode: int,
     executables: set[str],
 ) -> list[int]:
     """Find readable holders of a kernel peer endpoint among reviewed programs."""
+    endpoint = f"socket:[{inode}]"
     found = []
-    for pid in table:
+    for pid in look.table:
         try:
-            if (proc_executable(context.proc_root, pid) in executables
-                    and inode in held_sockets(descriptors(context.proc_root, pid, stable=True))
-                    and read_process(context.proc_root, pid) == table[pid]):
+            if (any(target == endpoint for target, _ in look.descriptors(pid))
+                    and proc_executable(look.proc_root, pid) in executables
+                    and read_process(look.proc_root, pid) == look.table[pid]):
                 found.append(pid)
         except ProvenanceError:
             continue
@@ -2416,7 +2516,7 @@ def unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def operation_peer(
     context: DetectionContext,
-    table: dict[int, ProcessState],
+    look: HostLook,
     tree: dict[int, ProcessState],
     pid: int,
     endpoint: str,
@@ -2466,7 +2566,7 @@ def operation_peer(
         manager = Path(f"/user.slice/user-{owner}.slice/user@{owner}.service")
         if not parent.is_relative_to(manager) or not re.fullmatch(rf"hyperlab-view-{oid}-[0-9a-f]{{8}}\.service", parent.name):
             return False
-        holders = peer_processes(context, table, peer, {str(PYTHON.resolve())})
+        holders = peer_processes(look, peer, {str(PYTHON.resolve())})
         return len(holders) == 1 and holders[0] not in tree and (
             cgroup(holders[0]) == str(parent.with_name(unit))
             and inspect_process(proc_root, holders[0]) is None
@@ -2487,7 +2587,7 @@ DESKTOP_SERVICES = {
 }
 
 
-def desktop_peer(context: DetectionContext, table: dict[int, ProcessState],
+def desktop_peer(context: DetectionContext, look: HostLook,
                  endpoint: str, peer: int) -> bool:
     path = Path(endpoint)
     if path.parent == context.runtime_dir and re.fullmatch(r"wayland-[0-9]+", path.name):
@@ -2503,7 +2603,7 @@ def desktop_peer(context: DetectionContext, table: dict[int, ProcessState],
         executables = set(DESKTOP_SERVICES[str(path.relative_to(context.runtime_dir))])
     else:
         return False
-    return len(peer_processes(context, table, peer, executables)) == 1
+    return len(peer_processes(look, peer, executables)) == 1
 
 
 def system_accounts(account: str) -> set[int]:
@@ -2541,6 +2641,12 @@ def process_namespace(proc_root: Path, pid: int) -> str:
         if proc_root == Path("/proc"):
             raise TransportRefused("sockets-unreadable") from None
         return f"pid:{pid}"
+
+
+@functools.lru_cache(maxsize=4096)
+def socket_below(name: str, directory: Path) -> bool:
+    """Whether a socket's name is a path below `directory`; names recur."""
+    return Path(name).is_relative_to(directory)
 
 
 def inet_evidence(
@@ -2590,7 +2696,8 @@ def prove_no_reach(
     device, root = context.looking_glass()
     # Read even the separately mapped subtree before excluding any channels.
     # A missing descriptor list leaves that boundary unproven.
-    fds = {current: descriptors(proc_root, current, stable=True) for current in tree}
+    look = HostLook(proc_root, table, pid)
+    fds = {current: look.descriptors(current) for current in tree}
     executables = {current: proc_executable(proc_root, current) for current in tree}
     if any(transport_kind(executable) != kinds[current] for current, executable in executables.items()):
         raise TransportRefused("process-tree-changed")
@@ -2603,7 +2710,7 @@ def prove_no_reach(
     excluded = bind_separate_windows(context, tree, pid, candidates, bindings, sessions, window_id, fds)
 
     held = {current: held_sockets(entries) for current, entries in fds.items() if current not in excluded}
-    companion_trees = window_companions(context, table, tree, pid, held, fds, executables)
+    companion_trees = window_companions(context, table, tree, pid, held, fds, executables, look)
     companions = set().union(*companion_trees.values())
     if any(hypervisor(executables[current], fds[current]) for current in held):
         raise TransportRefused("hypervisor-running")
@@ -2615,7 +2722,7 @@ def prove_no_reach(
         if inode in unix and unix[inode].peer in connected and unix[inode].peer in unix
         and unix[unix[inode].peer].peer == inode
     }
-    verify_pipes(proc_root, table, fds, set(held), pid, paired)
+    verify_pipes(look, fds, set(held), paired)
     kinds = {**kinds, **dict.fromkeys(companions)}
     operators = {current: process_argv(proc_root, current) for current in held if kinds[current]}
     virsh = {current for current, argv in operators.items() if kinds[current] == "virsh"
@@ -2638,7 +2745,7 @@ def prove_no_reach(
     if connected:
         displays = {
             inode for server, entry in unix.items()
-            if entry.name and entry.name.startswith("/") and Path(entry.name).is_relative_to(root)
+            if entry.name and entry.name.startswith("/") and socket_below(entry.name, root)
             for inode in (server, entry.peer) if inode is not None
         }
         for current, sockets in held.items():
@@ -2670,11 +2777,11 @@ def prove_no_reach(
                         continue
                     key = (peer.name, entry.peer)
                     if key not in desktop:
-                        desktop[key] = desktop_peer(context, table, *key)
+                        desktop[key] = desktop_peer(context, look, *key)
                     if current in virsh:
                         raise TransportRefused("unix-peer-unproven")
                     if not desktop[key]:
-                        if not operation_peer(context, table, tree, current, *key):
+                        if not operation_peer(context, look, tree, current, *key):
                             raise TransportRefused("unix-peer-unproven")
                         operations.add((current, *key))
                 elif inode in inet:
@@ -2692,7 +2799,7 @@ def prove_no_reach(
                 elif inode not in kernel:
                     raise TransportRefused("socket-unaccounted")
 
-    verify_terminal_holders(proc_root, table, set(held), pid)
+    verify_terminal_holders(look, set(held))
     if evidence_clock() > not_after:
         raise TransportRefused("host-evidence-stale")
     if candidates:
@@ -2700,9 +2807,11 @@ def prove_no_reach(
         if any(current_bindings.get(candidate) != bindings.get(candidate) for candidate in candidates):
             raise TransportRefused("surface-binding-unproven")
         bind_separate_windows(context, tree, pid, candidates, current_bindings, sessions, window_id, fds)
-    current_table = verify_process_tree(proc_root, pid, tree, sessions, fds, companion_trees)
-    verify_pipes(proc_root, current_table, fds, set(held), pid, paired)
-    verify_terminal_holders(proc_root, current_table, set(held), pid)
+    # The second look. It shares nothing with the first: whatever changed in
+    # between, or was read too early there, is seen here.
+    look = verify_process_tree(proc_root, pid, tree, sessions, fds, companion_trees)
+    verify_pipes(look, fds, set(held), paired)
+    verify_terminal_holders(look, set(held))
     if connected:
         refreshed_unix = context.unix_sockets(refresh=True)
         if unix_evidence(refreshed_unix, connected) != unix_evidence(unix, connected):
@@ -2716,9 +2825,9 @@ def prove_no_reach(
             sockets = held[current]
             if inet_evidence(*updated[namespace], sockets) != inet_evidence(*namespaces[namespace], sockets):
                 raise TransportRefused("socket-state-changed")
-        if (any(accepted and not desktop_peer(context, current_table, *key)
+        if (any(accepted and not desktop_peer(context, look, *key)
                 for key, accepted in desktop.items())
-                or any(not operation_peer(context, current_table, tree, current, path, peer)
+                or any(not operation_peer(context, look, tree, current, path, peer)
                        for current, path, peer in operations)):
             raise TransportRefused("unix-peer-unproven")
     if (any(proc_executable(proc_root, current) != executable for current, executable in executables.items())
@@ -2761,6 +2870,7 @@ def window_companions(
     held: dict[int, set[int]],
     fds: dict[int, list[tuple[str, str]]],
     executables: dict[int, str],
+    look: HostLook,
 ) -> dict[int, dict[int, ProcessState]]:
     """Process subtrees outside the window joined to it by channels with no name.
 
@@ -2781,14 +2891,13 @@ def window_companions(
     followed: set[str] = set()
     companion_trees: dict[int, dict[int, ProcessState]] = {}
     companions: set[int] = set()
-    # Each process outside is listed once: the pipe scan reads all of them
-    # again and refuses a holder this listing missed.
-    listings: dict[int, list[tuple[str, str]]] = {}
+    # A process that cannot be listed joins nothing here: the pipe scan
+    # decides about it, and the second look lists every one again.
     for step in range(COMPANION_ROUNDS + 1):
         unix = context.unix_sockets() if pending else {}
         connected = set().union(*held.values())
         wanted = {
-            unix[inode].peer for inode in pending
+            f"socket:[{unix[inode].peer}]" for inode in pending
             if inode in unix and not unix[inode].name and unix[inode].peer is not None
             and unix[inode].peer not in connected
             and unix[inode].peer in unix and not unix[unix[inode].peer].name
@@ -2797,14 +2906,13 @@ def window_companions(
             break
         paired, holders = [], []
         for other in sorted(table.keys() - tree.keys() - companions):
-            if other not in listings:
-                try:
-                    listings[other] = descriptors(context.proc_root, other)
-                except TransportRefused:
-                    listings[other] = []
-            if wanted and held_sockets(listings[other]) & wanted:
+            try:
+                entries = look.descriptors(other)
+            except TransportRefused:
+                continue
+            if any(target in wanted for target, _ in entries):
                 paired.append(other)
-            elif any(target in pipes for target, _ in listings[other]):
+            elif any(target in pipes for target, _ in entries):
                 holders.append(other)
         if step == COMPANION_ROUNDS and (paired or holders):
             raise TransportRefused("unix-peer-unproven" if paired else "pipe-peer-unproven")
@@ -2826,7 +2934,7 @@ def window_companions(
             for member in subtree.keys() - companions:
                 if inspect_process(context.proc_root, member) is not None:
                     raise TransportRefused("unaccounted-transport")
-                fds[member] = descriptors(context.proc_root, member, stable=True)
+                fds[member] = look.descriptors(member)
                 executables[member] = proc_executable(context.proc_root, member)
                 held[member] = held_sockets(fds[member])
                 pending |= held[member]
@@ -2867,17 +2975,19 @@ def verify_process_tree(
     sessions: list[int],
     fds: dict[int, list[tuple[str, str]]],
     companion_trees: dict[int, dict[int, ProcessState]],
-) -> dict[int, ProcessState]:
-    current = process_table(proc_root)
+) -> HostLook:
+    """A second look at the host, refused unless the window's processes are the same."""
+    look = HostLook(proc_root, process_table(proc_root), pid)
+    current = look.table
     if pid not in current:
         raise TransportRefused("window-process-gone")
     if (process_tree(current, pid) != original
             or any(root not in current or process_tree(current, root) != subtree
                    for root, subtree in companion_trees.items())
             or any(row.session in sessions and member not in original for member, row in current.items())
-            or any(descriptors(proc_root, member, stable=True) != entries for member, entries in fds.items())):
+            or any(look.descriptors(member) != entries for member, entries in fds.items())):
         raise TransportRefused("process-tree-changed")
-    return current
+    return look
 
 
 def detect_transport(

@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`host-grey-flashed-while-the-title-changed.md`](host-grey-flashed-while-the-title-changed.md):
+  a focused host window flashed between Host grey and the operator's colours:
+  each new title voided the proof under way, and a proof was slow; a title
+  now voids nothing and a proof lists each process once per look.
 - [`machines-band-host-name-was-a-literal.md`](machines-band-host-name-was-a-literal.md):
   the Machines band read "Host name unknown" on every host because the words
   were a literal and no read carried the name; the telemetry bridge now

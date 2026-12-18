@@ -8175,7 +8175,7 @@ and `windows-` ones in `privatestack-compositor-adapter.sh` and the
 | `windows-special-unseen` | An open special workspace does not count as shown. | Adapter | the same |
 | `older-service-refused` | The adapter refuses `focus-accent-clear` without the inactive tone, which a service started before the update sends. | Accent | `fallback copied stale global border or used unproven reset` (nothing was written) |
 | `older-service-half-cleared` | That form writes only the active border state. | Accent | `focus-accent-clear does not write both border states of that one window` |
-| `border-missing-is-wayland` | `Borders.question()` takes a window without the XWayland flag as a Wayland one. | Accent | `windows without focus reached the resolver process as {... '0x3': False, '0x4': False}` |
+| `border-missing-is-wayland` | `question()` takes a window without the XWayland flag as a Wayland one. | Accent | `windows without focus reached the resolver process as {... '0x3': False, '0x4': False}` |
 
 `border-missing-is-wayland` stayed green at first: only the focus loop's
 question was checked for a missing flag. The check now lists windows without
@@ -8214,6 +8214,71 @@ caught first by the journal check. Three were rewritten for code that moved:
 `hidden-windows-polled` breaks `due()`'s use of `on_screen()`, and
 `host-refresh-from-answer` keeps the earlier period and only counts it from
 the answer.
+
+### A steady Host grey and what a proof reads (2026-12-17)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), the last
+cases of 2026-12-17. Same procedure and names. Provenance breaks are in
+`tools/surface_provenance.py` and their check is
+`python tests/surface_provenance_contract.py`; Accent breaks are in
+`tools/focus_accent.py`. On the code before the change the first answer of the
+read count listed every other process's descriptors five times, and the steady
+service wrote 85 colours in 35 s for an unchanged Host window.
+
+The rows marked "uncounted" also silence the two counts of reads, so that the
+refusal itself has to fail: the count alone is not what protects the second
+look.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `look-lists-again` | `HostLook.descriptors()` lists a process for every check. | Provenance | `the first answer listed another process's descriptors [9] times, not once in each of its two looks` |
+| `second-look-reuses-first` | `prove_no_reach()` goes on with the first look after `verify_process_tree()`. | Provenance | `the first answer listed another process's descriptors [1] times`; uncounted, `a foot while another process took the window's terminal gained a trusted identity or presentation` |
+| `second-look-dropped` | The second pipe and terminal scans are removed. | Provenance | `a foot while another process took the window's terminal gained a trusted identity or presentation`, counted or not |
+| `listings-outlive-answer` | Every look shares one mapping of listings, also across answers. | Provenance | `a local TCP relay: refusal 'socket-unaccounted', not 'loopback-peer-unproven'`, counted or not |
+| `first-look-from-last-answer` | Only the first look starts with the listings of the answer before. | Provenance | `google-chrome with two crash handlers on its pipes alone again is not a host window` |
+| `window-descriptors-not-compared` | `verify_process_tree()` does not compare the descriptors of the window's own processes. | Provenance | `a foot whose own program opens a socket during the proof gained a trusted identity or presentation` |
+| `ended-process-table-kept` | `again()` keeps the old process table. | Provenance | `a foot whose pipe went to a process started by one that ended: refusal 'host-processes-unsettled', not 'pipe-peer-unproven'` |
+| `look-again-keeps-listings` | `again()` reads the process table again, but no listing. | Provenance | `a foot whose pipe went to a process left by one that ended gained a trusted identity or presentation` |
+| `look-again-keeps-unchanged` | `again()` keeps the listing of every process whose state did not change. | Provenance | `a foot whose pipe went to a process read before its giver ended gained a trusted identity or presentation` |
+| `ended-member-indexed` | `HostLook.descriptors()` does not expect a process missing from the fresh table. | Provenance | `a foot whose pipeline and another process ended in look 2 is not a host window` (`detection-failed`) |
+| `peer-any-program` | `peer_processes()` takes any holder of the endpoint for a reviewed service. | Provenance | `a foot whose bus connection another process serves by now gained a trusted identity or presentation` |
+| `companion-sockets-unfollowed` | `window_companions()` does not look for the holder of a connection's other end. | Provenance | `a browser with its crash helper outside its tree is not a host window` |
+| `kernel-threads-read` | A thread of the kernel is read like a program. | Provenance | `100 kernel threads cost {'stat': 400, 'fd': 200, 'status': 200, 'cgroup': 200}` |
+| `any-flag-is-kernel` | Any process flag counts as the kernel's. | Provenance | `a fake ssh gained a trusted identity or presentation` |
+| `policy-kept-by-path` | `policy_document()` keeps its answer by path, not by the bytes read. | Provenance | `conflicting network_profile keys gained a trusted identity or presentation` |
+| `title-voids-answer` | A new title is another surface (the behaviour before). | Accent | `a new title voided the answer about the same window` |
+| `title-asks-at-once` | A new title asks without waiting for the half second. | Accent | `a Host window that keeps changing its title shows ['8b949e', ...] after 46 questions in 5 s` |
+| `title-asks-nothing` | A new title does not bring the next question forward. | Accent | `half a second after a new title the window shows {'0x7': '#f0f6fc'}` |
+| `renamed-app-is-same-window` | Only the window ID tells surfaces apart. | Accent | `a window whose application name keeps changing, now a Machine, kept ['5b8cff', ...]` |
+| `spoiled-scan-drops-keyboard` | A spoiled scan replaces the keyboard's standing proof (the behaviour before). | Accent | `one scan spoiled by descriptors-unreadable left ['fff00f', ...], due again in 0.5 s` |
+| `spoiled-scan-keeps-keyboard` | It keeps the proof whatever its age. | Accent | `scans spoiled by descriptors-unreadable kept a Host grey for 1.000 s` |
+| `spent-proof-bounds-next` | A refresh always has to finish before the shown proof expires (the behaviour before). | Accent | `a proof had to finish 4.2 s ago` |
+| `slow-proof-waits` | `host-evidence-stale` after Host is asked again after 3 s (the behaviour before). | Accent | `a slow proof is asked for again in 3.0 s` |
+| `covered-focus-asked` | The focus loop does not look whether the windows can be seen. | Accent | `out of sight a Host grey outlived its proof: {'0x7': '#8b949e', ...}` |
+| `covered-windows-asked` | The painter does not. | Accent | `out of sight a Host grey outlived its proof: {... '0x8': '#8b949e', ...}` |
+| `covered-network-dropped` | A focused window on a network is not asked about either. | Accent | `out of sight, with 0x9 focused, the loop asked about [] ...` |
+| `one-dark-panel-covers` | One display that is off is enough. | Accent | `with the panel ('connected', 'On') and another display ('disconnected', 'Off') the windows are covered` |
+| `swaylock-unknown` | `LOCKERS` names only `hyprlock`. | Accent | `the lockers are not the ones the lock command runs` |
+| `locker-by-old-pid` | The PID found last counts as the locker without another look. | Accent | `the session stayed locked without /usr/bin/hyprlock` |
+
+`look-again-keeps-unchanged` and `ended-member-indexed` were the code of an
+earlier version, and every check was green. The steady service did not show
+the second either until programs also ran in its focused terminal: then that
+version changed colours 8 and 16 times in two runs of a minute.
+
+`title-asks-nothing` stayed green at first: no check had an Unknown window
+whose title changes as a session starts in it. `check_new_titles()` has one
+now.
+
+Forty-two earlier breaks of the keyboard, the desktop's grey, the refresh and
+the scans of other processes were replayed on the changed code, with three new
+ones (`window-descriptors-not-compared`, `peer-any-program` and
+`companion-sockets-unfollowed`). Two of the forty-five stayed green. `desktop-grey-any-mode` did because its check interrupted the loop with
+new titles, which no longer do that; it uses new application names now, like
+the other checks of a window that voids its answers.
+`window-descriptors-not-compared` had no check before. With both
+corrected, all forty-five are red. The diagnostics above that say `whose title
+keeps changing` now say `whose application name keeps changing`.
 
 These observations are software verification only. What the colours and the
 halo look like on a real panel is in the Nitro check of the

@@ -28,7 +28,13 @@ A window that reaches a Machine, or that nobody registered, is re-resolved
 so is, for ten seconds after it last read Host, one whose session is still
 starting or connecting. Host grey stands for a proof at most one second old,
 on a border as on the keyboard: without a newer one it goes. Windows that
-cannot be on screen are not asked about until they are.
+cannot be on screen are not asked about until they are; while the session is
+locked or every panel is off that is all of them, and only a focused window
+that reaches a Machine is still asked about, for the keyboard. One that takes
+the focus meanwhile is asked about once, to know whether it does.
+
+A new title of the focused window is not another window: its answers stand,
+and the next question comes after half a second at the soonest.
 
 Keyboard RGB modes, read from ~/.config/hyperlab/rgb-mode:
 
@@ -145,6 +151,10 @@ SPOILED_SCANS = frozenset({
 # that never proves its peer (a proxy) then falls back to the slow pace.
 CONNECTING_REFUSALS = frozenset({"ssh-peer-unproven", "unattributable-session"})
 CONNECTING_SECONDS = 10.0
+# What a proof that took too long reads as. It says that the host was busy, not
+# what the window is, so one that was Host moments ago is asked again at the
+# Host pace for the same time; on a host that stays this slow, at the slow pace.
+SLOW_PROOF = "host-evidence-stale"
 # The resolver's HOST_EVIDENCE_MAX_AGE, counted here from the request: an
 # answer for a Host window speaks for that window no longer than this.
 HOST_EVIDENCE_MAX_AGE = 1.0
@@ -172,7 +182,7 @@ BORDER_RECHECK_SECONDS = 30.0
 # longer before it asks as well: a window can void every answer there.
 BORDER_FOCUS_GRACE_SECONDS = 0.4
 # A scan spoiled by a process that started or ended is asked again this soon.
-BORDER_SPOILED_SECONDS = 0.1
+SPOILED_SECONDS = 0.1
 # What one answer is expected to take before any was measured.
 BORDER_ANSWER_SECONDS = 0.05
 # One resolver process renews the proofs of the Host windows without focus in
@@ -182,6 +192,13 @@ BORDER_ANSWER_SECONDS = 0.05
 # choice does not alternate.
 BORDER_HOST_SPARE_SECONDS = 0.1
 ANSWER_TIMEOUT_SECONDS = 5.0
+# What covers every window, so that nothing on screen depends on a proof: the
+# session's locker (the programs privatestack-lock runs), or panels that are
+# all off. Looked for this often, and for their end that often.
+LOCKERS = ("/usr/bin/hyprlock", "/usr/bin/swaylock")
+COVERED_CHECK_SECONDS = 1.0
+UNCOVERED_CHECK_SECONDS = 0.5
+CONNECTORS = Path("/sys/class/drm")
 SOURCE_RETRY_SECONDS = 2.0
 # This file, when the checkout changes it, is taken once it has stayed the
 # same for this long: a checkout can write a file more than once.
@@ -407,12 +424,22 @@ def refresh_period(
     ):
         refusal = provenance.get("transport_refusal")
         if refusal in SPOILED_SCANS or (
-                refusal in CONNECTING_REFUSALS
+                refusal in (*CONNECTING_REFUSALS, SLOW_PROOF)
                 and since_host is not None and since_host < CONNECTING_SECONDS):
             return REFRESH_HOST_SECONDS
         return REFRESH_UNVERIFIED_SECONDS
 
     return None
+
+
+def question(surface: dict[str, Any]) -> dict[str, Any]:
+    """What the resolver's answer about a surface depends on, and nothing else.
+
+    No title: it decides nothing. X11 unless the compositor said it is not.
+    """
+    return {"pid": surface.get("pid"), "app_id": surface.get("app_id"),
+            "window_id": surface.get("window_id"),
+            "xwayland": surface.get("xwayland") is not False}
 
 
 # -------------------------------------------------------------------- plan
@@ -538,14 +565,9 @@ def resolve_focus(
     try:
         return resolver.resolve(
             repo=repo,
-            surface={
-                "pid": surface.get("pid"),
-                "app_id": surface.get("app_id"),
-                "window_id": surface.get("window_id"),
-                # An X11 client declares its own PID: unless the compositor
-                # said the surface is a Wayland one, the PID proves nothing.
-                "xwayland": surface.get("xwayland") is not False,
-            },
+            # An X11 client declares its own PID: unless the compositor said
+            # the surface is a Wayland one, the PID proves nothing.
+            surface=question(surface),
             registry=resolver.optional_registry(registry),
             proc_root=Path("/proc"),
             **bound,
@@ -587,6 +609,63 @@ def emit(event: str, payload: dict[str, Any]) -> None:
     sys.stdout.write(
         json.dumps({"event": event, **payload}, separators=(",", ":"), sort_keys=True) + "\n")
     sys.stdout.flush()
+
+
+def panels_off(connectors: Path) -> bool:
+    """Every connected display is switched off; False when that is not certain."""
+    connected = False
+    try:
+        for status in connectors.glob("card*-*/status"):
+            if status.read_text(encoding="ascii").strip() != "connected":
+                continue
+            connected = True
+            if (status.parent / "dpms").read_text(encoding="ascii").strip() != "Off":
+                return False
+    except (OSError, UnicodeDecodeError):
+        return False
+    return connected
+
+
+def is_locker(proc_root: Path, name: str) -> bool:
+    try:
+        # Another account's cannot be read, and locks nothing here.
+        return os.readlink(f"{proc_root}/{name}/exe") in LOCKERS
+    except OSError:
+        return False
+
+
+class Covered:
+    """Whether the screen shows none of the windows: locked, or switched off.
+
+    Nothing on screen then depends on an answer, so no Host proof is renewed
+    and a Host grey goes with the last one. Being wrong costs a colour, never
+    a wrong one: no proof, no Host. One per loop: each has its own thread.
+    """
+
+    def __init__(self, proc_root: Path = Path("/proc"), connectors: Path = CONNECTORS) -> None:
+        self.proc_root, self.connectors = proc_root, connectors
+        self.look_at = 0.0
+        self.locker = ""  # The process found last; looked at again first.
+        self.value = False
+
+    def locked(self) -> bool:
+        if self.locker and is_locker(self.proc_root, self.locker):
+            return True
+        try:
+            names = os.listdir(self.proc_root)
+        except OSError:
+            names = []
+        self.locker = next((name for name in names if name.isdigit()
+                            and is_locker(self.proc_root, name)), "")
+        return bool(self.locker)
+
+    def now(self) -> bool:
+        clock = time.monotonic()
+        if clock >= self.look_at:
+            self.value = panels_off(self.connectors) or self.locked()
+            self.look_at = clock + (UNCOVERED_CHECK_SECONDS if self.value
+                                    else COVERED_CHECK_SECONDS)
+        return self.value
 
 
 class ResolverSource:
@@ -1147,6 +1226,7 @@ class Borders:
         self.colours = colours
         self.theme_path = theme_path
         self.worker = worker
+        self.covered = Covered()
         self.palette_root = Path(os.environ.get("HYPERLAB_PALETTE_ROOT",
                                                 "/usr/share/hyperlab/palettes"))
         self.palette_stamp: Any = ()
@@ -1211,15 +1291,8 @@ class Borders:
             _, surface, answer, asked_at, seconds = message
             row = self.row_for(surface)
             if row is not None and asked_at >= row.asked_at:
-                row.surface, row.known = self.question(surface), True
+                row.surface, row.known = question(surface), True
                 self.settle(row, answer, asked_at, seconds)
-
-    @staticmethod
-    def question(surface: dict[str, Any]) -> dict[str, Any]:
-        # No title: it decides nothing. X11 unless the compositor said not.
-        return {"pid": surface.get("pid"), "app_id": surface.get("app_id"),
-                "window_id": surface.get("window_id"),
-                "xwayland": surface.get("xwayland") is not False}
 
     def row_for(self, surface: dict[str, Any]) -> BorderRow | None:
         window = surface.get("window_id")
@@ -1233,7 +1306,7 @@ class Borders:
             self.forget_closed(live)
             if window not in live:
                 return None
-            self.add(window, live[window], self.question(surface), True)
+            self.add(window, live[window], question(surface), True)
         return self.rows[window]
 
     # ------------------------------------------------------------- windows
@@ -1259,7 +1332,7 @@ class Borders:
                         and (item.get("pid") is None or type(item["pid"]) is int)
                         and isinstance(item.get("app_id"), str)
                         and isinstance(item.get("visible"), bool), "invalid window")
-                seen[item["window_id"]] = (item["stable_id"], self.question(item), item["visible"])
+                seen[item["window_id"]] = (item["stable_id"], question(item), item["visible"])
         except (ValueError, TypeError):
             emit("windows-ignored", {"reason": "invalid-window-list"})
             return
@@ -1351,13 +1424,15 @@ class Borders:
 
     def due(self, window: str, row: BorderRow, now: float) -> float:
         """When the resolver process is to be asked about this window."""
+        if self.covered.now():
+            return float("inf")  # Everything is due again once it is seen.
         grace = BORDER_FOCUS_GRACE_SECONDS if window == self.focused else 0.0
         if row.wanted_at is not None and row.known:
             return row.wanted_at + grace
         if not self.on_screen(window, row) or not row.known or not row.answered:
             return float("inf")
         if row.spoiled_at is not None:
-            return row.spoiled_at + BORDER_SPOILED_SECONDS + grace
+            return row.spoiled_at + SPOILED_SECONDS + grace
         if host_window_answer(row.answer):
             if not row.admitted:
                 return row.asked_at + grace + REFRESH_UNVERIFIED_SECONDS
@@ -1635,7 +1710,7 @@ class Borders:
             row = self.rows.get(window)
             if row is None:
                 self.add(window, self.state.receipts[window],
-                         self.question({"window_id": window}), False)
+                         question({"window_id": window}), False)
                 row = self.rows[window]
                 row.known = False  # The next list of windows says what it is.
             row.answered = False
@@ -1669,7 +1744,7 @@ class Borders:
     def wait_seconds(self) -> float:
         """How long the painter may sleep when nothing comes in."""
         now = time.monotonic()
-        timeout = TICK_SECONDS
+        timeout = UNCOVERED_CHECK_SECONDS if self.covered.now() else TICK_SECONDS
         for window, row in self.rows.items():
             if self.asking is None and self.worker is not None and self.theme == RGB_THEME:
                 timeout = min(timeout, self.due(window, row, now) - now)
@@ -1763,6 +1838,8 @@ class Actuator:
         self.theme_path = config_dir / "theme"
         self.registry = registry
 
+        self.covered = Covered()
+
         self.focus_generation = 0
         self.decision_revision = 0
         self.focus_pending = False
@@ -1774,6 +1851,12 @@ class Actuator:
         self.resolve_seconds = 0.0
         # When the presented answer was asked for: the age of its evidence.
         self.asked_at = 0.0
+        # When the focused window was last asked about, its answer used or not,
+        # and whether it was reported again since: something may have changed.
+        self.questioned_at = 0.0
+        self.reported_again = False
+        # When a refresh learnt nothing and the Host proof before it was kept.
+        self.spoiled_at: float | None = None
         # When this surface was last asked about and read Host.
         self.host_at: float | None = None
         self.system_trust: Any = None
@@ -1840,20 +1923,26 @@ class Actuator:
         self.source.follow()
 
     def on_focus(self, raw: str) -> None:
-        self.focus_generation += 1
-        self.invalidate_intent()
-        self.provenance = None
         try:
             surface = json.loads(raw)
         except json.JSONDecodeError:
             surface = None
         surface = surface if isinstance(surface, dict) else None
-        # A new title reports the same window again, which a shell does as it
-        # starts a command: only another surface forgets it was Host.
-        if surface is None or self.surface is None or any(
-                surface.get(key) != self.surface.get(key)
-                for key in ("pid", "app_id", "window_id")):
-            self.host_at = None
+        if (surface is not None and self.surface is not None
+                and question(surface) == question(self.surface)):
+            # A new title reports the same window again. The answer about it,
+            # and one under way, are still about it: voiding them would let a
+            # window that renames itself keep its own proof from arriving. A
+            # shell does rename it as it starts a command, so it is asked
+            # about again, no sooner than a Host window is anyway.
+            self.surface = surface
+            self.reported_again = True
+            return
+        self.focus_generation += 1
+        self.invalidate_intent()
+        self.provenance = None
+        self.host_at = self.spoiled_at = None
+        self.reported_again = False
         self.surface = surface
         self.focus_pending = self.surface is not None
         # The grey of the empty desktop says nothing about a window that takes
@@ -1895,9 +1984,9 @@ class Actuator:
     def expire_host_grey(self) -> None:
         """Take a grey away from a window that no fresh proof gives it to.
 
-        Every other decision is dropped when a newer report arrives while it is
-        carried out, and the focused window causes reports: each new title is
-        one, which a guest can set over SSH. So this one is bound to no report.
+        Every other decision is dropped when the focused surface changes while
+        it is carried out, and the focused window can cause that: a program in
+        it can change the application name. So this one is bound to no report.
         The operator's own colours claim nothing, whatever has focus.
         """
         left = self.host_grey_left()
@@ -1931,41 +2020,41 @@ class Actuator:
         self.refresh_inputs()
         self.expire_host_grey()
         token = self.correlation()
-        refresh_due = self.refresh_wait() == 0.0
-        if self.focus_pending:
-            surface = dict(self.surface)
-            self.ensure_current_resolver()
-            asked_at = time.monotonic()
-            answer = resolve_focus(self.resolver, self.repo, surface, self.registry)
-            self.resolved_at = time.monotonic()
-            self.resolve_seconds = self.resolved_at - asked_at
-            if not self.current(token):
-                return
-            self.asked_at = asked_at
-            if host_window_answer(answer):
-                self.host_at = asked_at
-            self.provenance = answer
-            self.focus_pending = False
-        elif refresh_due:
-            # Same window, same focus: only a changed answer is a new decision.
+        if self.focus_pending or self.refresh_wait() == 0.0:
+            refresh = not self.focus_pending
             surface = dict(self.surface or {})
             self.ensure_current_resolver()
-            # A new Host proof must finish before the one it replaces expires.
-            bound = ({"evidence_deadline": self.asked_at + HOST_EVIDENCE_MAX_AGE}
-                     if host_window_answer(self.provenance) else {})
-            asked_at = time.monotonic()
+            asked_at = self.questioned_at = time.monotonic()
+            self.reported_again = False
+            # A Host proof must finish before the one it replaces expires. One
+            # that has expired already replaces nothing and bounds nothing.
+            deadline = self.asked_at + HOST_EVIDENCE_MAX_AGE
+            bound = ({"evidence_deadline": deadline} if refresh and asked_at < deadline
+                     and host_window_answer(self.provenance) else {})
             answer = resolve_focus(self.resolver, self.repo, surface, self.registry, **bound)
             self.resolved_at = time.monotonic()
             self.resolve_seconds = self.resolved_at - asked_at
             if not self.current(token):
                 return
-            self.asked_at = asked_at
-            if host_window_answer(answer):
-                self.host_at = asked_at
-            if answer != self.provenance:
+            if (refresh and isinstance(answer, dict)
+                    and answer.get("transport_refusal") in SPOILED_SCANS
+                    and proven_host_window(self.surface, self.provenance, (
+                        self.resolved_at + SPOILED_SECONDS + self.resolve_seconds
+                        + HOST_GREY_MARGIN_SECONDS - self.asked_at))):
+                # Nothing was learnt about the window, and one more look fits
+                # in the second of the proof it has, which still stands.
+                self.spoiled_at = self.resolved_at
+            else:
+                self.spoiled_at = None
+                self.asked_at = asked_at
+                if host_window_answer(answer):
+                    self.host_at = asked_at
+                # Same window, same focus: only a changed answer is a new decision.
+                if refresh and answer != self.provenance:
+                    self.invalidate_intent()
+                    token = self.correlation()
                 self.provenance = answer
-                self.invalidate_intent()
-                token = self.correlation()
+                self.focus_pending = False
         self.present(token)
 
     def present(self, token: tuple[int, str, int]) -> None:
@@ -1982,10 +2071,11 @@ class Actuator:
             return
         # The border is the painter's: it gets the answer, not the colour, and
         # ages it on its own clock. One answer is handed over once.
-        answer = (self.surface, self.provenance, self.asked_at)
-        if self.surface is not None and answer != self.reported:
-            self.reported = answer
-            self.borders.report(*answer, self.resolve_seconds)
+        if self.surface is not None:
+            answer = (question(self.surface), self.provenance, self.asked_at)
+            if answer != self.reported:
+                self.reported = answer
+                self.borders.report(*answer, self.resolve_seconds)
         if self.borders.thread is None:
             self.borders.step()
         self.apply_rgb(decided["rgb"], token)
@@ -2112,24 +2202,29 @@ class Actuator:
         """Seconds until the focused surface is due again; None for never."""
         if self.focus_pending:
             return None
+        if self.covered.now() and focus_identity(self.provenance)[0] is None:
+            return None  # A network's colour is on the keyboard, in sight.
         now = time.monotonic()
         period = refresh_period(self.surface, self.provenance,
                                 None if self.host_at is None else now - self.host_at)
-        if period is None:
-            return None
-        since = self.resolved_at
+        due = float("inf") if period is None else self.resolved_at + period
         if host_window_answer(self.provenance):
             # A Host proof ages from its request, so its refresh is due from
             # there, and sooner when its border needs a slow one in time.
-            since, period = self.asked_at, min(period, self.borders.focus_period)
-        return max(0.0, since + period - now)
+            due = self.asked_at + min(REFRESH_HOST_SECONDS, self.borders.focus_period)
+            if self.spoiled_at is not None:
+                due = self.spoiled_at + SPOILED_SECONDS
+        if self.reported_again:
+            due = min(due, self.questioned_at + REFRESH_HOST_SECONDS)
+        return None if due == float("inf") else max(0.0, due - now)
 
     def pending(self) -> bool:
         return self.focus_pending or self.rgb_retry_at > 0.0
 
     def wait_seconds(self) -> float:
         """How long the loop may sleep when nothing is reported."""
-        timeout = RGB_RETRY_SECONDS if self.pending() else TICK_SECONDS
+        timeout = (RGB_RETRY_SECONDS if self.pending() else
+                   UNCOVERED_CHECK_SECONDS if self.covered.now() else TICK_SECONDS)
         refresh = self.refresh_wait()
         if refresh is not None:
             timeout = min(timeout, refresh)

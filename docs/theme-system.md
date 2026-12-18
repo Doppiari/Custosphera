@@ -336,6 +336,13 @@ as Unknown has the state `capacity` (no room to prove it in time) or
 `expired`. Keyboard and bar keep following the focused
 window only.
 
+While the session is locked (`hyprlock` or `swaylock` runs) or every connected
+panel is off, the service renews no Host proof: the grey borders and a grey
+keyboard go with their last proof and come back with the first one after. Only
+a focused window that reaches a Machine is still asked about, because the
+keyboard shows its colour also then. A window that takes the focus meanwhile
+is asked about once, to find out whether it reaches one.
+
 Borders are coloured only under `trust-model`. Other themes receive their own
 appearance border, never a provenance colour. Cleanup does not read the live
 `general:col.active_border`: the theme selection file changes before the
@@ -406,14 +413,19 @@ current colours. In `focus-trust` a Host window
 (`host-process-no-vm-access`) sets the Host colour exactly as the empty
 desktop does. Its proof counts for one second from the request: the service
 asks again after 0.5 s, sooner when a proof takes long, and the next proof
-must finish before the shown one expires. When the window gains VM access the keyboard
-takes the network colour at that resolution; while an SSH client is still
+must finish before the shown one expires. A new title is the same window: it
+voids no answer and at most brings the next question forward, never sooner
+than 0.5 s after the last one. A scan that a process starting or ending
+spoiled says nothing about the window, so the shown proof stands for what is
+left of its second and the question is asked again after 0.1 s. When the
+window gains VM access the keyboard takes the network colour at that
+resolution; while an SSH client is still
 connecting it shows the operator's zones and the service keeps asking at that
 pace for ten seconds. The grey is never held past its
 proof, and that limit does not depend on the window's answers: a window that
-keeps changing its title, which a guest can do over SSH, voids each of them,
-and the operator's zones return all the same. They stay until the changes
-pause long enough for one resolution. The empty desktop's grey does not age
+keeps changing its application name voids each of them, and the operator's
+zones return all the same. They stay until the changes pause long enough for
+one resolution. The empty desktop's grey does not age
 while nothing has focus; from the first report of a window it has the same
 second, unless an answer about the window is presented first. Another
 window's network colour has no such limit and stays until an answer counts.

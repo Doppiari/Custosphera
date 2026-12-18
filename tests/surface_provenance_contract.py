@@ -361,6 +361,8 @@ PTS_B = 34817
 PTS_C = 34818
 PTS_D = 34819
 
+# A program's flags in /proc/PID/stat, and those of a thread of the kernel.
+PROGRAM_FLAGS, KERNEL_FLAGS = 0x00400000, 0x00208040
 MACHINES = {
     # name: (network, address, extra spec keys)
     "sid": ("dev", "10.10.3.153", {}),
@@ -445,7 +447,7 @@ class ProcTree:
                      "mosh-client", "systemd-run", "podman", "firefox", "python3",
                      "pipewire", "crashhelper", "xdg-document-portal",
                      "chrome", "chrome_crashpad_handler", "cat",
-                     "qemu-system-x86_64", "su"):
+                     "qemu-system-x86_64", "su", "Hyprland", "dbus-broker"):
             path = self.bin / name
             path.write_text("#!/bin/sh\n", encoding="utf-8")
             self.exe[name] = path
@@ -472,6 +474,10 @@ class ProcTree:
         resolver.VERSIONED_MULTIPLEXER = re.compile(
             re.escape(str(self.bin.resolve() / "screen-")) + r"[0-9][0-9.]*")
         resolver.TERMINAL_EXECUTABLES = (str(self.exe["foot"].resolve()),)
+        resolver.COMPOSITORS = {**resolver.COMPOSITORS,
+                                "hyprland": str(self.exe["Hyprland"].resolve())}
+        resolver.DESKTOP_SERVICES = {**resolver.DESKTOP_SERVICES,
+                                     "bus": (str(self.exe["dbus-broker"].resolve()),)}
         resolver.PYTHON = self.exe["python3"]
         resolver.PORTAL_DAEMON = str(self.exe["xdg-document-portal"].resolve())
         resolver.LIBVIRT_SOCKETS = {str(self.runtime / "libvirt-sock")}
@@ -508,8 +514,8 @@ class ProcTree:
         directory.mkdir()
         session = pid if session is None else session
         comm = comm or exe
-        tail = (["S", str(ppid), str(session), str(session), str(tty), str(session)]
-                + ["0"] * 13 + ["4242", "0", "0"])
+        tail = (["S", str(ppid), str(session), str(session), str(tty), str(session),
+                 str(PROGRAM_FLAGS)] + ["0"] * 12 + ["4242", "0", "0"])
         (directory / "stat").write_text(f"{pid} ({comm}) " + " ".join(tail) + "\n",
                                         encoding="utf-8")
         (directory / "status").write_text(
@@ -692,6 +698,47 @@ class ProcTree:
         table.write_text(rows, encoding="utf-8")
         self.hold_server(server, "tcp", str(port))
         return str(number)
+
+    def crowd(self, count: int, first: int = 20000) -> list[int]:
+        """The rest of a host, older than its windows: one process in three the
+        operator's, with files and connections of its own, the others system
+        services that the operator cannot read."""
+        pids = list(range(first, first + count))
+        for pid in pids:
+            if pid % 3 == 0:
+                self.process(pid, 1, "python3", fds=tuple(
+                    f"socket:[{5_000_000 + pid * 20 + n}]" if n % 2 else "/dev/null"
+                    for n in range(18)))
+                stat = self.proc / str(pid) / "stat"
+                stat.write_text(stat.read_text().replace(" 4242 ", " 17 "))
+            else:
+                self.foreign(pid, 1, start=17, exe="python3")
+                (self.proc / str(pid) / "cgroup").write_text("0::/system.slice/some.service\n")
+        return pids
+
+    def kernel_thread(self, pid: int) -> None:
+        """A kworker: started at any time, and nobody may read it."""
+        self.foreign(pid, 2, start=9000, exe="python3")
+        stat = self.proc / str(pid) / "stat"
+        stat.write_text(stat.read_text().replace(f" {PROGRAM_FLAGS} ", f" {KERNEL_FLAGS} "))
+        (self.proc / str(pid) / "cgroup").write_text("0::/\n")
+
+    def busy_foot(self, foot: int, tty: int = PTS_A) -> dict[str, int]:
+        """A foot with every kind of channel the Host proof follows: its
+        terminal, a pipeline, and the compositor and session bus that serve it."""
+        bash, left, right = foot + 1, foot + 2, foot + 3
+        self.terminal(foot, bash, tty)
+        for pid in (left, right):
+            self.process(pid, bash, "python3", session=bash, tty=tty)
+        self.joined(left, right, 5)
+        servers = {}
+        for name, exe, pid in (("wayland-1", "Hyprland", 19001), ("bus", "dbus-broker", 19002)):
+            if not (self.proc / str(pid)).exists():
+                self.process(pid, 1, exe)
+            peer = self.connect_unix(foot, str(self.runtime / name), uid=OWN_UID)
+            (self.proc / str(pid) / "fd" / str(peer)).symlink_to(f"socket:[{peer}]")
+            servers[name] = pid
+        return servers
 
     def remove(self, pid: int) -> None:
         directory = self.proc / str(pid)
@@ -1920,7 +1967,7 @@ def check_host_windows(resolver) -> None:
         with patch.object(resolver, "descriptors", ending_descriptors):
             require_host(tree.resolve(630, "org.mozilla.firefox"), 630,
                          "a browser with internal pipes while another process ends")
-        churn = iter(range(7001, 7030))
+        churn = iter(range(7002, 7030))
 
         def churning_descriptors(proc_root, pid, *args, **kwargs):
             if pid >= 7001 and (proc_root / str(pid)).exists():
@@ -2946,6 +2993,243 @@ def check_host_evidence_freshness(resolver) -> None:
             tree.remove(number)
 
 
+class ProcessReads:
+    """Every file opened and directory listed below one fixture's /proc.
+
+    The interpreter reports them whatever call made them. A hook cannot be
+    removed, so one stays installed and counts only while a check asks it to.
+    """
+
+    active: "ProcessReads | None" = None
+    installed = False
+
+    def __init__(self, proc: Path) -> None:
+        self.root = str(proc) + "/"
+        self.files: dict[str, int] = {}
+
+    @classmethod
+    def hook(cls, event: str, args: tuple) -> None:
+        if cls.active is None or event not in ("open", "os.listdir", "os.scandir"):
+            return
+        path = os.fsdecode(args[0]) if isinstance(args[0], (str, bytes)) else ""
+        if path.startswith(cls.active.root):
+            name = path[len(cls.active.root):]
+            cls.active.files[name] = cls.active.files.get(name, 0) + 1
+
+    def __enter__(self) -> "ProcessReads":
+        if not ProcessReads.installed:
+            sys.addaudithook(ProcessReads.hook)
+            ProcessReads.installed = True
+        ProcessReads.active = self
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        ProcessReads.active = None
+
+    def outside(self, pids: list[int]) -> dict[str, int]:
+        """The reads of these processes, by file name below the process."""
+        wanted = {str(pid) for pid in pids}
+        found: dict[str, int] = {}
+        for path, count in self.files.items():
+            pid, _, name = path.partition("/")
+            if pid in wanted:
+                found[name] = found.get(name, 0) + count
+        return found
+
+
+CROWD = 300
+
+
+def check_host_proof_cost(resolver) -> None:
+    """What one Host answer reads on a busy host, and that it still looks twice.
+
+    Counted, not timed. Before 2026-12-17 one such answer listed every other
+    process's descriptors five times and read 3789 process files; each check
+    now shares the one listing of its look.
+    """
+    with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-cost-") as name:
+        tree = ProcTree(Path(name), resolver)
+        tree.busy_foot(800)
+        others = tree.crowd(CROWD)
+        own = [pid for pid in others if pid % 3 == 0]
+        answers = []
+        for attempt in ("the first answer", "the next answer"):
+            with ProcessReads(tree.proc) as reads:
+                require_host(tree.resolve(800), 800, f"a busy foot among others, {attempt}")
+            answers.append(reads)
+            listed = {pid: reads.files.get(f"{pid}/fd", 0) for pid in own}
+            require(set(listed.values()) == {2},
+                    f"{attempt} listed another process's descriptors "
+                    f"{sorted(set(listed.values()))} times, not once in each of its two looks")
+            tables = {pid: reads.files.get(f"{pid}/stat", 0) for pid in own}
+            require(set(tables.values()) == {2},
+                    f"{attempt} read another process's state {sorted(set(tables.values()))} "
+                    "times, not once in each of its two looks")
+            # A process the operator cannot read also costs its state once more
+            # in each look, and whose it is.
+            total = sum(reads.files.values())
+            require(total <= 7 * CROWD, f"{attempt} read {total} process files, "
+                    f"{reads.outside(others)} of them of other processes")
+        require(answers[0].files == answers[1].files,
+                "a later answer read less than the first: it used something the first one learnt")
+
+        # The threads of the kernel itself hold nothing: their state says what
+        # they are, and nothing else of them is read.
+        threads = list(range(30000, 30100))
+        for pid in threads:
+            tree.kernel_thread(pid)
+        with ProcessReads(tree.proc) as reads:
+            require_host(tree.resolve(800), 800, "a busy foot among kernel threads")
+        require(reads.outside(threads) == {"stat": 2 * len(threads)},
+                f"{len(threads)} kernel threads cost {reads.outside(threads)}")
+        for pid in threads:
+            tree.remove(pid)
+
+        # Nothing an answer learnt speaks for a later one: each of these
+        # changes another process only, and the next answer sees it.
+        holder = own[7]
+        for target, refusal, what in (
+            ("/dev/pts/0", "session-outside-window", "the window's terminal"),
+            (os.readlink(tree.proc / "802/fd/5"), "pipe-peer-unproven", "the window's pipe"),
+        ):
+            require_host(tree.resolve(800), 800, f"a foot before another process took {what}")
+            tree.descriptor(holder, 40, target, "01")
+            require_refused(tree.resolve(800), refusal, f"a foot after another process took {what}")
+            (tree.proc / f"{holder}/fd/40").unlink()
+        server = next(inode for inode, row in tree.unix_table.items()
+                      if row[0] == str(tree.runtime / "bus"))
+        served = tree.proc / f"19002/fd/{server}"
+        served.unlink()
+        (tree.proc / f"{holder}/fd/40").symlink_to(f"socket:[{server}]")
+        require_refused(tree.resolve(800), "unix-peer-unproven",
+                        "a foot whose bus connection another process serves by now")
+        (tree.proc / f"{holder}/fd/40").unlink()
+        served.symlink_to(f"socket:[{server}]")
+        require_host(tree.resolve(800), 800, "a foot on the reviewed bus again")
+
+        # Between the two looks of one answer: whoever takes hold of a channel
+        # then is found by the second, however little the first one missed.
+        verify = resolver.verify_process_tree
+        for target, refusal, what in (
+            ("/dev/pts/0", "session-outside-window", "the window's terminal"),
+            (os.readlink(tree.proc / "802/fd/5"), "pipe-peer-unproven", "the window's pipe"),
+            (None, "unix-peer-unproven", "the window's bus connection"),
+        ):
+            def taken(*args, target=target, **kwargs):
+                entry = tree.proc / f"{holder}/fd/40"
+                if target is not None and not entry.is_symlink():
+                    tree.descriptor(holder, 40, target, "01")
+                elif target is None and served.is_symlink():
+                    served.unlink()
+                return verify(*args, **kwargs)
+
+            with patch.object(resolver, "verify_process_tree", taken):
+                require_refused(tree.resolve(800), refusal,
+                                f"a foot while another process took {what}")
+            if target is None:
+                served.symlink_to(f"socket:[{server}]")
+            else:
+                (tree.proc / f"{holder}/fd/40").unlink()
+        # One of its own programs opens a channel between the looks: its
+        # descriptors are compared as well, and the repeated proof names it.
+        opened = tree.proc / "802/fd/90"
+
+        def opening(*args, **kwargs):
+            if not opened.is_symlink():
+                opened.symlink_to("socket:[888000]")
+            return verify(*args, **kwargs)
+
+        with patch.object(resolver, "verify_process_tree", opening):
+            require_refused(tree.resolve(800), "socket-unaccounted",
+                            "a foot whose own program opens a socket during the proof")
+        opened.unlink()
+        require_host(tree.resolve(800), 800, "a foot nobody touches")
+
+        # A process that ends before the second look reads it may have handed
+        # what it held to one it started, or left a child to init: both are
+        # read before the look ends.
+        listed = resolver.descriptors
+        pipe = os.readlink(tree.proc / "802/fd/5")
+        for heir in ("started", "left"):
+            second = [False]
+            tree.process(60000, 1, "python3")
+            if heir == "left":
+                tree.process(30000, 60000, "python3")
+
+            def looked(*args, second=second, **kwargs):
+                second[0] = True
+                return verify(*args, **kwargs)
+
+            def ending(proc_root, pid, *args, heir=heir, second=second, **kwargs):
+                if second[0] and pid == 60000 and (proc_root / "60000").exists():
+                    tree.remove(60000)
+                    if heir == "left":
+                        tree.remove(30000)
+                    tree.process(30000, 1, "python3")
+                    tree.descriptor(30000, 5, pipe, "01")
+                return listed(proc_root, pid, *args, **kwargs)
+
+            with patch.multiple(resolver, verify_process_tree=looked, descriptors=ending):
+                require_refused(tree.resolve(800), "pipe-peer-unproven",
+                                f"a foot whose pipe went to a process {heir} by one that ended")
+            tree.remove(30000)
+
+        # Or to one that was there all along and is read already. Its state
+        # shows nothing, so the second look reads every process again. The
+        # giver is whichever is read later, so the order does not matter.
+        for target, refusal, what in (
+            (pipe, "pipe-peer-unproven", "pipe"),
+            ("/dev/pts/0", "session-outside-window", "terminal"),
+        ):
+            second, taker, giver = [False], [], []
+
+            def looked(*args, second=second, **kwargs):
+                second[0] = True
+                return verify(*args, **kwargs)
+
+            def handing(proc_root, pid, *args, second=second, taker=taker, giver=giver,
+                        target=target, **kwargs):
+                if second[0] and pid in own and not giver:
+                    if taker:
+                        giver.append(pid)
+                        tree.descriptor(taker[0], 40, target, "01")
+                        tree.remove(pid)
+                    else:
+                        taker.append(pid)
+                return listed(proc_root, pid, *args, **kwargs)
+
+            with patch.multiple(resolver, verify_process_tree=looked, descriptors=handing):
+                require_refused(tree.resolve(800), refusal,
+                                f"a foot whose {what} went to a process read before its giver ended")
+            (tree.proc / f"{taker[0]}/fd/40").unlink()
+            own.remove(giver[0])
+
+        # A program in the terminal and one elsewhere end during the same look:
+        # the scan is spoiled, and the next attempt proves what is left.
+        for spoiled in (1, 2):
+            looks, ended = [1], []
+
+            def counted(*args, looks=looks, **kwargs):
+                looks[0] += 1
+                return verify(*args, **kwargs)
+
+            def both_ending(proc_root, pid, *args, looks=looks, ended=ended, spoiled=spoiled,
+                            **kwargs):
+                if looks[0] == spoiled and pid in own and not ended:
+                    ended.append(pid)
+                    for gone in (pid, 802, 803):
+                        tree.remove(gone)
+                return listed(proc_root, pid, *args, **kwargs)
+
+            with patch.multiple(resolver, verify_process_tree=counted, descriptors=both_ending):
+                require_host(tree.resolve(800), 800,
+                             f"a foot whose pipeline and another process ended in look {spoiled}")
+            own.remove(ended[0])
+            for pid in (802, 803):
+                tree.process(pid, 801, "python3", session=801, tty=PTS_A)
+            tree.joined(802, 803, 5)
+
+
 def check_compositor_socket() -> None:
     resolver = load_module()
     with tempfile.TemporaryDirectory(prefix="hyperlab-surface-ipc-") as name:
@@ -3459,6 +3743,7 @@ def main() -> int:
     check_browser_helpers(load_module())
     check_inhibitor_lock(load_module())
     check_host_evidence_freshness(load_module())
+    check_host_proof_cost(load_module())
     check_hypervisor_windows(load_module())
     check_host_windows(load_module())
     check_kernel_socket_table()

@@ -137,7 +137,12 @@ def bench_source(root: Path, marker: str = "") -> str:
     text = TOOL.read_text(encoding="utf-8")
     executables = {name: repr(str(root / "bin" / role)) for name, role in (
         ("ADAPTER", "adapter"), ("HYPERLABCTL", "hyperlabctl"), ("NITRO_CONTROL", "broker"))}
+    # Whether this host is locked or dark while the checks run is none of
+    # their business: the bench has its own locker and its own panels.
+    session = {"LOCKERS": repr((str(root / "bin/locker"),)),
+               "CONNECTORS": f"Path({str(root / 'drm')!r})"}
     pace = {"CODE_SETTLE_SECONDS": "0.5", "CODE_RETRY_SECONDS": "1.0"}
+    replaced = {**executables, **session, **pace}
     lines = text.splitlines(keepends=True)
     found = set()
     for node in ast.parse(text).body:
@@ -145,11 +150,12 @@ def bench_source(root: Path, marker: str = "") -> str:
                 and isinstance(node.targets[0], ast.Name) and node.lineno == node.end_lineno):
             continue
         name = node.targets[0].id
-        if name in executables or name in pace:
+        if name in replaced:
             require(name not in found, f"{name} is assigned twice")
             found.add(name)
-            lines[node.lineno - 1] = f"{name} = {executables.get(name) or pace[name]}\n"
-    require(set(executables) <= found, f"the service no longer names {sorted(executables)}")
+            lines[node.lineno - 1] = f"{name} = {replaced[name]}\n"
+    require(set(replaced) <= found,
+            f"the service no longer names {sorted(set(replaced) - found)}")
     text = "".join(lines)
     # The bench never reaches the installed host, whatever the service gains.
     installed = [node.value for node in ast.walk(ast.parse(text))

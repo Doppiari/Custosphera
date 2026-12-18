@@ -1385,6 +1385,12 @@ core, the focus item, the fullscreen ring and the keyboard keep following the
 focused window only. Other themes and Sway keep their neutral borders. See
 [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb).
 
+A title decides nothing, so a window that keeps renaming itself keeps its
+colour: the accent service asks about it no more often than every half second
+and voids no answer. While the session is locked or every panel is off it
+renews no Host proof, because no window can be seen; a window that takes the
+focus then is asked about once. The shell keeps its own pace then.
+
 ### Host windows and bounded freshness
 
 Operator rule of 2026-11-25 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md),
@@ -1477,9 +1483,10 @@ Host rests on evidence at most one second old.
   takes long, and paints gained VM access at the next resolution. A Host
   window never moves wallpaper. In `focus-trust` the keyboard turns the Host
   grey, as for the empty desktop, and keeps it only while a proof less than
-  one second old stands, also while new titles keep voiding the answers; the
-  empty desktop's grey gives way within a second of the first report of a
-  window in the same way (operator rule of 2026-12-15;
+  one second old stands, also while a window that keeps changing its
+  application name voids the answers; the empty desktop's grey gives way
+  within a second of the first report of a window in the same way (operator
+  rule of 2026-12-15;
   [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb)).
 - The live Machines panel needed three more facts (ADR 0039, amendment of
   2026-12-08): the adapter's Hyprland event readers drop their spent
@@ -1488,6 +1495,11 @@ Host rests on evidence at most one second old.
   refusing every internal pipe, and a proof spoiled by a process starting
   or ending during the scan is repeated (three times at most) while the
   window process is unchanged.
+- A proof looks at the host twice and refuses when the looks differ. In each
+  look every process's descriptors are listed once, for all the checks, and
+  nothing is kept for the next answer (ADR 0039, 2026-12-17). On the
+  development host one answer for a plain Foot went from about 230 ms of
+  processor time to about 53 ms.
 - The document portal's set-user-ID `fusermount3`, which the operator cannot
   read and which runs for the whole session, is bound to its daemon, unit
   and one mount instead of refusing every terminal (ADR 0039, amendment of

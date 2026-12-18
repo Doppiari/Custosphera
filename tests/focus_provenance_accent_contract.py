@@ -37,6 +37,7 @@ import stat
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -85,7 +86,20 @@ def load(path: Path, name: str):
     require(spec is not None and spec.loader is not None, f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if hasattr(module, "Covered"):
+        # Whether this host is locked while the checks run is none of their
+        # business: check_covered_facts() reads fixtures with the real class.
+        module.RealCovered, module.Covered = module.Covered, Screen
     return module
+
+
+class Screen:
+    """The windows are in sight, until a check says otherwise."""
+
+    value = False
+
+    def now(self) -> bool:
+        return self.value
 
 
 def text(path: Path) -> str:
@@ -997,9 +1011,11 @@ def check_host_window_keyboard(accent, colours) -> None:
             actuator.read_settings()
 
             def focus(window, value):
+                # The focus arrives from another window, however it was before.
                 answer[0] = value
-                actuator.on_focus(json.dumps({"pid": 7, "window_id": window,
-                                              "xwayland": False}))
+                for entered in ("0xf", window):
+                    actuator.on_focus(json.dumps({"pid": 7, "app_id": "foot",
+                                                  "window_id": entered, "xwayland": False}))
                 actuator.apply()
 
             def due(value):
@@ -1055,6 +1071,43 @@ def check_host_window_keyboard(accent, colours) -> None:
             focus("0x8", failed)
             require(live[:4] == dev, "a failed registration stopped holding a network colour")
 
+            # A scan that a process starting or ending spoiled says nothing
+            # about the window: the proof it has stands for what is left of
+            # its second, without a write, and the question is asked again
+            # soon. No longer: spoiled scans alone never keep a grey.
+            for refusal in sorted(accent.SPOILED_SCANS):
+                spoiled = {**unverified, "transport_refusal": refusal}
+                focus("0x7", HOST_WINDOW)
+                before, shown = written[0], actuator.asked_at
+                due(spoiled)
+                require(live[:4] == grey and written[0] == before
+                        and actuator.refresh_wait() <= 0.11,
+                        f"one scan spoiled by {refusal} left {live}, due again in "
+                        f"{actuator.refresh_wait()} s")
+                due(HOST_WINDOW)
+                require(live[:4] == grey and written[0] == before
+                        and actuator.asked_at > shown, "the next proof did not renew the grey")
+                shown = actuator.asked_at
+                while clock[0] < shown + 5.0 and live[:4] == grey:
+                    clock[0] += actuator.wait_seconds()
+                    answer[0] = spoiled
+                    actuator.apply()
+                require(live[:4] == operator and written[0] - shown <= 1.0,
+                        f"scans spoiled by {refusal} kept a Host grey for "
+                        f"{written[0] - shown:.3f} s")
+            # A proof that has expired bounds nothing: the next one has its
+            # own second, or it could never arrive.
+            focus("0x7", HOST_WINDOW)
+            clock[0] += 5.0
+            due(HOST_WINDOW)
+            require(deadlines[-1] is None and live[:4] == grey,
+                    f"a proof had to finish {clock[0] - (deadlines[-1] or 0):.1f} s ago")
+            # One that took too long says that the host was busy: asked again
+            # at the Host pace for a while, not three seconds later.
+            due({**unverified, "transport_refusal": "host-evidence-stale"})
+            require(abs(actuator.refresh_wait() - 0.5) < 1e-6,
+                    f"a slow proof is asked for again in {actuator.refresh_wait()} s")
+
             # A session still connecting when the window is asked: the Host
             # pace goes on, also when the terminal changes its title (the
             # compositor then reports the same window again), and the keyboard
@@ -1064,7 +1117,11 @@ def check_host_window_keyboard(accent, colours) -> None:
             due(connecting)
             require(live[:4] == operator and abs(actuator.refresh_wait() - 0.5) < 1e-6,
                     f"a connecting window is due in {actuator.refresh_wait()} s")
-            focus("0x7", connecting)
+            actuator.on_focus(json.dumps({"pid": 7, "app_id": "foot", "window_id": "0x7",
+                                          "xwayland": False, "title": "ssh"}))
+            require(not actuator.focus_pending and actuator.provenance == connecting,
+                    "a new title voided the answer about the same window")
+            due(connecting)
             require(abs(actuator.refresh_wait() - 0.5) < 1e-6,
                     "the same window reported again lost the Host pace")
             connected = clock[0]
@@ -1101,11 +1158,13 @@ def check_host_window_keyboard(accent, colours) -> None:
                     f"painted Host: {live}")
             status_seconds[0] = 0.0
 
-            # What has focus can hide every answer: a new title or a new
-            # application name reports the window again, so a guest in an SSH
-            # session can void each resolution while it runs. The grey goes by
-            # its own age then, on the loop's own pace, whatever the window
-            # would have read.
+            # What has focus can hide every answer by reporting itself as
+            # another surface: a new application name voids each resolution
+            # while it runs. The grey goes by its own age then, on the loop's
+            # own pace, whatever the window would have read. A new title, which
+            # a guest can set over SSH, is the same surface and voids nothing:
+            # a Machine takes its own colour, and a Host window, whose proofs
+            # arrive, keeps its grey without a single write.
             def report(title, app_id="foot", window="0x7"):
                 actuator.on_focus(json.dumps({"pid": 7, "app_id": app_id, "window_id": window,
                                               "xwayland": False, "title": title}))
@@ -1125,12 +1184,23 @@ def check_host_window_keyboard(accent, colours) -> None:
                 require(live[:4] == grey, "the Host window lost its grey")
                 answer[0], proof_seconds[0], status_seconds[0] = value, seconds, 0.04
                 meanwhile[0] = interrupt
+                before, questions = written[0], len(deadlines)
                 while clock[0] < shown + 5.0 and live[:4] == grey:
+                    require(clock[0] - actuator.asked_at <= 1.0,
+                            f"a window whose {what} keeps changing showed Host on a proof "
+                            f"{clock[0] - actuator.asked_at:.3f} s old")
                     clock[0] += actuator.wait_seconds() if waits or not actuator.focus_pending else 0
                     actuator.apply()
-                require(live[:4] == operator and written[0] - shown <= 1.0,
+                if (what, reads) == ("title", "Host"):
+                    require(live[:4] == grey and written[0] == before
+                            and len(deadlines) - questions <= 11,
+                            f"a Host window that keeps changing its title shows {live} after "
+                            f"{len(deadlines) - questions} questions in 5 s")
+                    continue
+                require(live[:4] == (dev if what == "title" else operator)
+                        and written[0] - shown <= 1.0,
                         f"a window whose {what} keeps changing, now {reads}, kept {live} for "
-                        f"{(written[0] if live[:4] == operator else clock[0]) - shown:.3f} s")
+                        f"{(clock[0] if live[:4] == grey else written[0]) - shown:.3f} s")
             # The empty desktop's grey is nobody's proof, so it starts to age at
             # the first report of a window over it. Later reports do not start
             # it again, neither the same window's nor another's.
@@ -1141,8 +1211,11 @@ def check_host_window_keyboard(accent, colours) -> None:
                 actuator.apply()
                 require(live[:4] == grey, "the empty desktop is not Host grey")
 
+            def renamed():
+                report("", app_id=str(clock[0]))
+
             def alternate():
-                report(str(clock[0]), window="0x8" if int(clock[0] * 100) % 2 else "0x7")
+                report("", window="0x8" if actuator.surface["window_id"] == "0x7" else "0x7")
 
             uncovered = [(seconds, what, interrupt, waits)
                          for seconds in (0.1, 0.12, 0.3, 0.45)
@@ -1162,10 +1235,11 @@ def check_host_window_keyboard(accent, colours) -> None:
                 while clock[0] < shown + 5.0 and live[:4] == grey:
                     clock[0] += actuator.wait_seconds() if waits or not actuator.focus_pending else 0
                     actuator.apply()
-                require(live[:4] == operator and written[0] - shown <= 1.0,
+                require(live[:4] == (dev if what == "title" else operator)
+                        and written[0] - shown <= 1.0,
                         f"over the desktop's grey, a Machine whose {what} keeps changing kept "
                         f"{live} for "
-                        f"{(written[0] if live[:4] == operator else clock[0]) - shown:.3f} s")
+                        f"{(clock[0] if live[:4] == grey else written[0]) - shown:.3f} s")
             # A report that arrives while the desktop's grey is being written
             # finds that grey on the keyboard all the same.
             desktop()
@@ -1177,7 +1251,7 @@ def check_host_window_keyboard(accent, colours) -> None:
             def reported_meanwhile(argv):
                 result = plain_rgb(argv)
                 if argv[0] == "rgb" and meanwhile[0] is None:
-                    answer[0], meanwhile[0] = detected, lambda: report(str(clock[0]))
+                    answer[0], meanwhile[0] = detected, renamed
                     report("first")
                 return result
 
@@ -1218,7 +1292,7 @@ def check_host_window_keyboard(accent, colours) -> None:
             actuator.on_trust(json.dumps(HOST_TRUST_UNCLAIMED))
             actuator.apply()
             require(live[:4] == grey, "the unclaimed host is not Host grey")
-            answer[0], proof_seconds[0], meanwhile[0] = detected, 0.3, lambda: report(str(clock[0]))
+            answer[0], proof_seconds[0], meanwhile[0] = detected, 0.3, renamed
             report("first")
             for _ in range(8):
                 clock[0] += actuator.wait_seconds()
@@ -1234,7 +1308,7 @@ def check_host_window_keyboard(accent, colours) -> None:
             # A broker that fails then does not make the loop spin.
             meanwhile[0], proof_seconds[0] = None, 0.1
             focus("0x7", HOST_WINDOW)
-            broken[0], meanwhile[0] = True, lambda: report(str(clock[0]))
+            broken[0], meanwhile[0] = True, renamed
             clock[0] += 1.0
             actuator.apply()
             require(actuator.wait_seconds() >= 0.25,
@@ -1299,7 +1373,7 @@ def check_host_window_keyboard(accent, colours) -> None:
             answer[0], proof_seconds[0] = detected, 0.3
             shown = clock[0]
             report("first")
-            meanwhile[0] = lambda: report(str(clock[0]))
+            meanwhile[0] = renamed
             while clock[0] < shown + 5.0 and live[:4] == grey:
                 clock[0] += actuator.wait_seconds()
                 actuator.apply()
@@ -1367,6 +1441,7 @@ def check_refresh(accent) -> None:
     for refusal, since, expected in (
         ("ssh-peer-unproven", 0.6, 0.5), ("unattributable-session", 9.9, 0.5),
         ("ssh-peer-unproven", 10.0, 3.0), ("ssh-peer-unproven", None, 3.0),
+        ("host-evidence-stale", 0.6, 0.5), ("host-evidence-stale", 10.0, 3.0),
         ("destination-unmatched", 0.6, 3.0), ("multiplexer-client", 0.6, 3.0),
     ):
         period = accent.refresh_period(
@@ -2745,6 +2820,231 @@ def check_host_borders(accent, colours) -> None:
                     "a focused window listed as hidden lost its grey")
 
 
+def questions_about(desk) -> list[str]:
+    """Record each window the focus loop asks about from now on."""
+    asked: list[str] = []
+    resolve = desk.resolve_focused
+
+    def counted(surface):
+        asked.append(surface["window_id"])
+        return resolve(surface)
+
+    desk.resolve_focused = counted
+    return asked
+
+
+def check_new_titles(accent, colours) -> None:
+    """A title is not another window: it voids nothing and costs no proof."""
+    for reads, value, colour in (("Host", HOST_WINDOW, colours["host"]),
+                                 ("a Machine", {**provenance("services"),
+                                                "surface_class": "detected-guest"},
+                                  colours["services"])):
+        for seconds in (0.05, 0.25):
+            with tempfile.TemporaryDirectory() as name, \
+                    Desk(accent, Path(name), Compositor("0x7"), lambda _surface, value=value: value,
+                         rgb_mode="focus-trust") as desk:
+                desk.surfaces["0x7"] = {"pid": 7, "app_id": "foot", "xwayland": False}
+                desk.listed()
+                desk.focus("0x7")
+                desk.run(3.0)
+                desk.focus_seconds = seconds
+                asked, worked = questions_about(desk), len(desk.worker.asked)
+                written, keyboard = len(desk.compositor.writes), list(desk.keyboard)
+                require(keyboard[:4] == [colour] * 4
+                        and desk.colours() == {"0x7": "#" + colour},
+                        f"a window that reads {reads} shows {desk.colours()} and {keyboard}")
+                desk.run(20.0)
+                quiet = len(asked)
+                # Ten titles a second, each reported twice as Hyprland does.
+                for step in range(200):
+                    desk.surfaces["0x7"]["title"] = str(step)
+                    desk.focus("0x7")
+                    desk.focus("0x7")
+                    desk.run(0.1)
+                    require(desk.keyboard == keyboard and len(desk.compositor.writes) == written,
+                            f"new titles changed the colours of a window that reads {reads}: "
+                            f"{desk.colours()}, {desk.keyboard}")
+                titled = len(asked) - quiet
+                require(titled <= 20 / accent.REFRESH_HOST_SECONDS + 1
+                        and (reads != "Host" or titled <= quiet + 2)
+                        and len(desk.worker.asked) == worked,
+                        f"in 20 s, 400 reports of a window that reads {reads} asked {titled} "
+                        f"times, {quiet} without them, and {len(desk.worker.asked) - worked} "
+                        "times in the resolver process")
+    # A shell renames its window as it starts a command. One that the host could
+    # not place is then asked about within half a second, not after its three.
+    reads = {"resolved": False, "trust": None, "surface_class": "unverified-window",
+             "reason": "unregistered-window", "guest_metadata_authoritative": False}
+    with tempfile.TemporaryDirectory() as name, \
+            Desk(accent, Path(name), Compositor("0x7"), lambda _surface: reads,
+                 rgb_mode="focus-trust") as desk:
+        desk.surfaces["0x7"] = {"pid": 7, "app_id": "foot", "xwayland": False}
+        desk.listed()
+        desk.focus("0x7")
+        desk.run(0.2)
+        require(desk.keyboard[0] == "123456", f"an unplaced window shows {desk.keyboard}")
+        reads = {**provenance("dev"), "surface_class": "detected-guest"}
+        desk.surfaces["0x7"]["title"] = "ssh dev-01"
+        desk.focus("0x7")
+        desk.run(accent.REFRESH_HOST_SECONDS + 0.1)
+        require(desk.keyboard[0] == colours["dev"] and desk.colours() == {"0x7": "#" + colours["dev"]},
+                f"half a second after a new title the window shows {desk.colours()} and "
+                f"{desk.keyboard}")
+
+
+def check_moving_focus(accent, colours) -> None:
+    """What a journal shows when the focus moves, and when it does not.
+
+    A keyboard that alternates between a network and the operator's colours
+    while no border changes is the focus going back and forth between two
+    windows that each keep their colour.
+    """
+    answers = {"0x7": {**provenance("services"), "surface_class": "detected-guest"},
+               "0x8": {"resolved": False, "trust": None, "surface_class": "unverified-window",
+                       "reason": "unregistered-window", "guest_metadata_authoritative": False}}
+    for moves in (True, False):
+        told: list[tuple[str, object]] = []
+        with tempfile.TemporaryDirectory() as name, \
+                patch.object(accent, "emit", lambda event, payload, told=told:
+                             told.append((event, payload.get("identity")))), \
+                Desk(accent, Path(name), Compositor("0x7", "0x8"),
+                     lambda surface: answers[surface["window_id"]],
+                     rgb_mode="focus-trust") as desk:
+            for pid, window in enumerate(answers, 7):
+                desk.surfaces[window] = {"pid": pid, "app_id": "foot", "xwayland": False}
+            desk.listed()
+            desk.focus("0x8")
+            desk.run(1.0)
+            desk.focus("0x7")
+            desk.run(5.0)
+            del told[:]
+            for step in range(4):
+                desk.focus("0x8" if moves and step % 2 == 0 else "0x7")
+                desk.run(2.0)
+            require(told == ([("rgb", None), ("rgb", "services")] * 2 if moves else []),
+                    f"with the focus {'moving' if moves else 'still'} the journal says {told}")
+
+
+def check_covered(accent, colours) -> None:
+    """Locked, or with the panels off, no Host proof is asked for."""
+    unknown = {"resolved": False, "trust": None, "surface_class": "unverified-window",
+               "reason": "unregistered-window", "guest_metadata_authoritative": False}
+    network = {**provenance("dev"), "surface_class": "detected-guest"}
+    answers = {"0x7": HOST_WINDOW, "0x8": HOST_WINDOW, "0x9": network, "0xa": unknown}
+    grey = "#" + colours["host"]
+    for focused, colour, again in (("0x7", colours["host"], 0), ("0x9", colours["dev"], 29),
+                                   ("0xa", "123456", 0)):
+        with tempfile.TemporaryDirectory() as name, \
+                Desk(accent, Path(name), Compositor(*answers),
+                     lambda surface: answers[surface["window_id"]],
+                     rgb_mode="focus-trust") as desk:
+            for pid, window in enumerate(answers, 7):
+                desk.surfaces[window] = {"pid": pid, "app_id": "foot", "xwayland": False}
+            desk.listed()
+            desk.focus(focused)
+            desk.run(5.0)
+            shown = {"0x7": grey, "0x8": grey, "0x9": "#" + colours["dev"], "0xa": UNKNOWN_BORDER}
+            require(desk.colours() == shown and desk.keyboard[0] == colour,
+                    f"in sight the desk shows {desk.colours()} and {desk.keyboard}")
+            asked = questions_about(desk)
+            desk.actuator.covered.value = desk.borders.covered.value = True
+            desk.run(1.0)
+            require(desk.colours() == {**shown, "0x7": UNKNOWN_BORDER, "0x8": UNKNOWN_BORDER},
+                    f"out of sight a Host grey outlived its proof: {desk.colours()}")
+            del asked[:]
+            worked = len(desk.worker.asked)
+            desk.run(60.0)
+            # The keyboard can still be seen, and so can its network's colour.
+            require(len(desk.worker.asked) == worked and set(asked) <= {"0x9"}
+                    and again <= len(asked) <= again + 2,
+                    f"out of sight, with {focused} focused, the loop asked about {asked} and the "
+                    f"resolver process {len(desk.worker.asked) - worked} times")
+            require(desk.keyboard[0] == ("123456" if focused == "0x7" else colour),
+                    f"out of sight the keyboard shows {desk.keyboard}")
+            # One that takes the focus meanwhile is asked about once: only its
+            # answer says whether the keyboard has a network to show.
+            del asked[:]
+            desk.focus("0x8")
+            desk.run(3.0)
+            require(asked == ["0x8"], f"out of sight, a newly focused Host window cost {asked}")
+            require(len(desk.worker.asked) == worked and desk.keyboard[0] == "123456",
+                    f"a Host window focused out of sight left {desk.keyboard}")
+            desk.focus(focused)
+            desk.run(3.0)
+            desk.actuator.covered.value = desk.borders.covered.value = False
+            desk.run(accent.UNCOVERED_CHECK_SECONDS + 0.5)
+            require(desk.colours() == shown and desk.keyboard[0] == colour,
+                    f"back in sight the desk shows {desk.colours()} and {desk.keyboard}")
+
+
+def check_covered_facts(accent) -> None:
+    """What says that no window can be seen, and that nothing else does."""
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name)
+        connectors, proc = root / "drm", root / "proc"
+        for pid, program in (("1", "/usr/bin/init"), ("20", "/usr/bin/foot"), ("30", "")):
+            (proc / pid).mkdir(parents=True)
+            if program:
+                (proc / pid / "exe").symlink_to(program)
+        (proc / "self").mkdir()
+        (proc / "self/exe").symlink_to(accent.LOCKERS[0])
+
+        def connector(where: str, status: str, dpms: str | None) -> None:
+            (connectors / where).mkdir(parents=True, exist_ok=True)
+            (connectors / where / "status").write_text(status + "\n")
+            (connectors / where / "dpms").unlink(missing_ok=True)
+            if dpms is not None:
+                (connectors / where / "dpms").write_text(dpms + "\n")
+
+        def covered() -> bool:
+            return accent.RealCovered(proc, connectors).now()
+
+        require(not covered(), "a host without a display counts as covered")
+        for panel, other, expected in (
+                (("connected", "On"), ("disconnected", "Off"), False),
+                (("connected", "Off"), ("disconnected", "Off"), True),
+                (("connected", "Off"), ("connected", "On"), False),
+                (("connected", "Off"), ("connected", "Off"), True),
+                (("connected", "Standby"), ("disconnected", "Off"), False),
+                (("disconnected", "Off"), ("disconnected", "Off"), False),
+                # What cannot be read is not off.
+                (("connected", "Off"), ("connected", None), False)):
+            connector("card1-eDP-1", *panel)
+            connector("card2-HDMI-A-1", *other)
+            require(covered() is expected,
+                    f"with the panel {panel} and another display {other} the windows are "
+                    f"{'covered' if not expected else 'in sight'}")
+        connector("card1-eDP-1", "connected", "On")
+        for locker in accent.LOCKERS:
+            clock = [1000.0]
+            with patch.object(accent.time, "monotonic", lambda clock=clock: clock[0]):
+                screen = accent.RealCovered(proc, connectors)
+                require(not screen.now(), "a session without a locker is locked")
+                (proc / "40").mkdir()
+                (proc / "40/exe").symlink_to(locker)
+                clock[0] += accent.COVERED_CHECK_SECONDS
+                require(screen.now(), f"{locker} does not lock the session")
+                # The same PID is another program by now.
+                (proc / "40/exe").unlink()
+                (proc / "40/exe").symlink_to("/usr/bin/foot")
+                clock[0] += accent.UNCOVERED_CHECK_SECONDS
+                require(not screen.now(), f"the session stayed locked without {locker}")
+            shutil.rmtree(proc / "40")
+    script = text(ROOT / "roles/host_desktop_common/files/privatestack-lock.sh")
+    require({Path(program).name for program in accent.LOCKERS}
+            == set(re.findall(r"\b(?:hypr|sway)lock\b", script)),
+            "the lockers are not the ones the lock command runs")
+
+
+def check_steady_service() -> None:
+    """The real loop and its processes for a minute: no colour moves."""
+    result = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "tests/fixtures/steady_host_grey.py"), "60"],
+        capture_output=True, text=True, timeout=300, check=False)
+    require(result.returncode == 0, f"the steady service: {result.stdout}{result.stderr}")
+    print(result.stdout, end="")
+
+
 def check_refused_writes(accent, colours) -> None:
     """A grey the compositor would not take back goes soon after it answers again."""
     dev, services = ({**provenance(trust), "surface_class": "detected-guest",
@@ -3193,11 +3493,16 @@ def run_checks() -> int:
     check_unknown_tone(accent, colours)
     check_every_window(accent, colours)
     check_host_borders(accent, colours)
+    check_new_titles(accent, colours)
+    check_moving_focus(accent, colours)
+    check_covered(accent, colours)
+    check_covered_facts(accent)
     check_refused_writes(accent, colours)
     check_random_desk(accent, colours)
     check_receipt_bound(accent)
     check_static()
     check_resolver_follows_checkout(accent)
+    check_steady_service()
     print("HyperLab focus provenance accent contract: OK")
     return 0
 

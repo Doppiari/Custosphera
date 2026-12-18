@@ -58,9 +58,15 @@ Proposed, under Hyprland:
    focus loop and has to fit as well: a slow proof is asked for sooner than
    after 0.5 s, on both paths, then other windows give up their grey for it,
    and one too slow on its own reads Unknown steadily instead of flashing.
+   A new title is the same window, so it voids no proof (2026-12-17, below).
 5. **Windows that cannot be on screen are not asked about.** A window on a
    hidden workspace is asked as soon as it is shown; a Host one reads Unknown
-   until then.
+   until then. While the session is locked or every connected panel is off,
+   that is every window: no Host proof is renewed, every grey goes with its
+   last proof and comes back with the first one after. Only a focused window
+   that reaches a Machine is still asked about, for the keyboard. A window
+   that takes the focus meanwhile is asked about once, because only its answer
+   says whether it reaches one.
 6. **Receipts for all of them.** At most 32 windows are owned at a time. A
    receipt is on disk before the first colour of a window is written, and is
    dropped when the window closes. Stopping the service, starting it after a
@@ -112,6 +118,31 @@ grey goes within about two seconds of the compositor answering again. If the
 service is killed, the last colours stay until it starts again, which first gives every
 border back to the theme. The bar expires without it.
 
+On the Nitro on 2026-12-17 the service used 39 to 48% of one core with two
+windows on screen, and a focused Foot that reads Host flashed between grey
+and the operator's colours. A title the window changed about once a second
+voided each proof before it arrived, and one proof took up to 0.4 s. What was
+changed in the proof and in the focus loop is in
+[ADR 0039](0039-host-frame-around-fullscreen-guests.md), under the cases of
+that day. On one fixture (four windows and 300 other processes, a Host
+terminal focused that keeps changing its title, 35 s) the version before the
+borders used 19 s of processor time, the first one with them 18 s and its
+resolver process another 15 s, and this one 5 s and 5 s. The colours moved 48,
+85 and 0 times while nothing about the windows changed. Most of what is left
+is one proof twice a second for each Host window on screen.
+
+In the same journal the keyboard alternated between the services colour and
+the operator's about every two seconds while no border was written. An answer
+that changed would have written that window's border as well, so this was most
+likely the focus, going back and forth between the services window and one
+that already read Unknown. The contract reproduces that journal by moving the
+focus; the journal itself does not name the window.
+
+`tests/fixtures/steady_host_grey.py` runs the service, its painter and the
+resolver processes in real time on that fixture, while programs start and end
+elsewhere and in the focused terminal: for a minute no border and no keyboard
+colour may move, with a Host window focused and with one on a
+network, and an SSH started in the Host window then shows within a second.
 `tests/focus_provenance_accent_contract.py` runs five windows (a console and
 an SSH on services, a Looking Glass on dev, a plain terminal and a window
 without a PID) through the real resolver, adapter and painter against a
