@@ -114,6 +114,15 @@ if sys.argv[-1] == "validate":
 # {note}
 '''
 
+# One that loads only once something beside it is repaired: the same bytes
+# before and after, as a file that reads a broken trust map.
+GATED = '''import pathlib
+import sys
+
+if sys.argv[-1] == "validate" and (pathlib.Path(__file__).parent / "ready").exists():
+    print("FOCUS_ACCENT=PASS")
+'''
+
 
 def require(condition: bool, message: str) -> None:
     if not condition:
@@ -140,7 +149,8 @@ def bench_source(root: Path, marker: str = "") -> str:
     # Whether this host is locked or dark while the checks run is none of
     # their business: the bench has its own locker and its own panels.
     session = {"LOCKERS": repr((str(root / "bin/locker"),)),
-               "CONNECTORS": f"Path({str(root / 'drm')!r})"}
+               "CONNECTORS": f"Path({str(root / 'drm')!r})",
+               "CHECKOUT_POINTER": f"Path({str(root / 'checkout')!r})"}
     pace = {"CODE_SETTLE_SECONDS": "0.5", "CODE_RETRY_SECONDS": "1.0"}
     replaced = {**executables, **session, **pace}
     lines = text.splitlines(keepends=True)
@@ -195,6 +205,7 @@ class Bench:
              "app_id": "bench", "visible": True, "xwayland": False}
             for index, window in enumerate(windows)]})
         self.focus(focus)
+        self.point(self.repo)
         self.source = self.repo / "tools/focus_accent.py"
         self.started = self.write_source(bench_source(root))
         self.process: subprocess.Popen[bytes] | None = None
@@ -203,6 +214,12 @@ class Bench:
         replacement = self.root / (name + ".new")
         replacement.write_text(json.dumps(document), encoding="utf-8")
         os.replace(replacement, self.root / name)
+
+    def point(self, checkout: Path) -> None:
+        """The checkout the host names, as the apply writes it."""
+        replacement = self.root / "checkout.new"
+        replacement.write_text(f"{checkout}\n", encoding="utf-8")
+        os.replace(replacement, self.root / "checkout")
 
     def focus(self, window: str) -> None:
         """The compositor moves the focus; the adapter reports it."""
@@ -482,6 +499,40 @@ def check_broken_source(colours: dict[str, str]) -> None:
         require(bench.stop() == 0, "the service did not stop cleanly")
 
 
+def check_checkout_moved(colours: dict[str, str]) -> None:
+    """A file in a checkout the host no longer names is not run."""
+    with tempfile.TemporaryDirectory() as name, \
+            Bench(Path(name).resolve(), windows=("0xa", "0xb"), focus="0xa") as bench:
+        bench.wait(lambda: painted(bench, colours, "start")
+                   and bench.keyboard() == zones(colours, "dev"),
+                   "the service did not present the bench as it started")
+        # The apply moved the host to another checkout; this one still changes.
+        bench.point(bench.root / "elsewhere")
+        digest = bench.write_source(bench_source(bench.root, "second"))
+        bench.wait(lambda: bench.journal("code-update-refused"),
+                   "a file in a checkout the host no longer names was not refused")
+        # Looked at again past its retry period, and still said once.
+        bench.hold(3.0, "a file in a checkout the host no longer names was run")
+        require(bench.journal("code-update-refused") == [
+            {"event": "code-update-refused", "reason": "checkout-not-named",
+             "source": digest[:12]}] and not bench.journal("code-update"),
+            f"the journal says {bench.journal('code-update-refused')}")
+        bench.focus("0xb")
+        bench.wait(lambda: bench.keyboard() == zones(colours, "services")
+                   and bench.keyboard_writes()[-1]["by"] == "start",
+                   "the running version stopped following the focus")
+        # Named again, the same file is taken at its next retry.
+        bench.point(bench.repo)
+        bench.wait(lambda: bench.generation() == digest,
+                   "a refused file was not taken once the host named its checkout again")
+        require(bench.journal("code-update") == [
+            {"event": "code-update", "source": digest[:12]}],
+            f"the journal does not name the handover: {bench.journal('code-update')}")
+        bench.wait(lambda: painted(bench, colours, digest),
+                   "the file taken after the pointer came back did not paint the windows")
+        require(bench.stop() == 0, "the service did not stop cleanly")
+
+
 def check_unchanged_source(colours: dict[str, str]) -> None:
     """The same bytes written again, as a checkout does, restart nothing."""
     with tempfile.TemporaryDirectory() as name, \
@@ -557,6 +608,8 @@ def check_follower(accent) -> None:
         root = Path(name).resolve()
         path = root / "service.py"
         first = stand_in(path, "first")
+        pointer = root / "pointer"
+        pointer.write_text(f"{root}\n", encoding="utf-8")
 
         # What a process runs after a handover is known only when the file
         # still reads as the one that was checked for it.
@@ -572,6 +625,7 @@ def check_follower(accent) -> None:
 
         said: list[tuple[str, dict]] = []
         with patch.object(accent, "CODE_SETTLE_SECONDS", 0.4), \
+                patch.object(accent, "CHECKOUT_POINTER", pointer), \
                 patch.object(accent, "emit", lambda event, payload: said.append((event, payload))):
             # Nothing is loaded: the file as it is, once settled, is taken.
             follower = accent.OwnCode(path, root, "0" * 64)
@@ -632,6 +686,63 @@ def check_follower(accent) -> None:
             require(said == [("code-update-refused", {
                 "reason": "new-source-does-not-load", "source": hung[:12]})],
                 f"a check that never ended was reported as {said}")
+
+            # A refusal is not final for the same bytes: what the file reads
+            # can be repaired without the file changing.
+            said.clear()
+            with patch.object(accent, "CODE_RETRY_SECONDS", 0.5):
+                follower = accent.OwnCode(path, root)
+                data = GATED.encode("utf-8")
+                path.with_name("service.py.new").write_bytes(data)
+                os.replace(path.with_name("service.py.new"), path)
+                gated = hashlib.sha256(data).hexdigest()
+                refusals = (lambda: [entry for entry in said if entry[0] == "code-update-refused"])
+                end = time.monotonic() + 10
+                while not refusals():
+                    require(follower.poll() is None and time.monotonic() < end,
+                            "a file that does not load was not refused")
+                    time.sleep(0.01)
+                # Repaired while the host names another checkout: refused
+                # again, for that reason, at the next retry.
+                pointer.write_text(f"{root / 'elsewhere'}\n", encoding="utf-8")
+                (root / "ready").touch()
+                end = time.monotonic() + 5
+                while len(refusals()) < 2:
+                    require(follower.poll() is None and time.monotonic() < end,
+                            "a refused file was not refused for its new reason past its retry period")
+                    time.sleep(0.01)
+                # Named again: the same bytes are taken at the next retry.
+                pointer.write_text(f"{root}\n", encoding="utf-8")
+                taken = None
+                end = time.monotonic() + 5
+                while taken is None and time.monotonic() < end:
+                    taken = follower.poll()
+                    time.sleep(0.01)
+                require(taken == gated, "a refused file was not taken once its checkout was named")
+                require(said == [("code-update-refused", {"reason": reason, "source": gated[:12]})
+                                 for reason in ("new-source-does-not-load", "checkout-not-named")],
+                        f"the journal does not give each refusal once: {said}")
+
+                # Missing, or naming this checkout after another first line,
+                # the pointer refuses the file too.
+                for case, text in (("is missing", None), ("names it only after a first line",
+                                                         f"/\n{root}\n")):
+                    said.clear()
+                    if text is None:
+                        pointer.unlink()
+                    else:
+                        pointer.write_text(text, encoding="utf-8")
+                    follower = accent.OwnCode(path, root, "0" * 64)
+                    end = time.monotonic() + 10
+                    while not said:
+                        require(follower.poll() is None and time.monotonic() < end,
+                                f"a file was run while the checkout pointer {case}")
+                        time.sleep(0.01)
+                    require(said == [("code-update-refused", {
+                        "reason": "checkout-not-named", "source": gated[:12]})],
+                        f"while the checkout pointer {case} the journal says {said}")
+                    follower.stop_check()
+                pointer.write_text(f"{root}\n", encoding="utf-8")
 
 
 def check_release(accent, colours: dict[str, str]) -> None:
@@ -771,6 +882,7 @@ def main() -> int:
         MAP.read_text(encoding="utf-8"))["identities"].items()}
     check_handover(colours)
     check_broken_source(colours)
+    check_checkout_moved(colours)
     check_unchanged_source(colours)
     check_host_grey_released(colours)
     accent = load(TOOL, "focus_accent_self_update_contract_tool")

@@ -8314,11 +8314,20 @@ service as it was before the change the same check fails with
 | `host-claim-released` | It releases the grey in system-trust too. | `the host's own claim was taken off the keyboard` |
 | `hung-check-waited-for` | A check that does not end is waited for without limit. | `a check that never ended was reported as []` |
 | `digest-unchecked` | `run --handed-over` takes any text. | `run accepted --handed-over ''` |
+| `refusal-never-retried` | A refused digest is never checked again (the retry time is not compared). | `a refused file was not taken once the host named its checkout again` |
+| `checkout-pointer-ignored` | `names_this_checkout()` returns `True`. | `a file in a checkout the host no longer names was not refused` |
+| `missing-pointer-accepted` | An unreadable pointer counts as naming this checkout. | `a file was run while the checkout pointer is missing` |
+| `pointer-any-line` | Any line of the pointer may name the checkout. | `a file was run while the checkout pointer names it only after a first line` |
+| `refusal-reason-dropped` | A refusal is said once per digest, whatever its reason. | `a refused file was not refused for its new reason past its retry period` |
 
-All seventeen were red. The first three and `same-bytes-restart`,
-`borders-left-to-successor`, `focus-grey-kept`, `children-unwaited` and
-`refusal-repeated` are caught with the real service process, started as its
-launcher starts it, over the fake host of `tests/fixtures/focus_accent_host.py`;
+All twenty-two were red. The last five came with the checkout pointer test
+and were run the same day; `refusal-repeated` was run again after
+`refuse()` gained its reason, and stayed red. The first three,
+`same-bytes-restart`, `borders-left-to-successor`, `focus-grey-kept`,
+`children-unwaited`, `refusal-repeated`, `refusal-never-retried` and
+`checkout-pointer-ignored` are caught with the real service process, started
+as its launcher starts it, over the fake host of
+`tests/fixtures/focus_accent_host.py`;
 the others by the follower and the actuator alone, in the contract's own
 process. That fixture logs which process made each border and keyboard
 write, read from the caller's command line, so a write of the new process

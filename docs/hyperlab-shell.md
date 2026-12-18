@@ -175,9 +175,15 @@ seconds is read. The same bytes written again are the code already running,
 and nothing happens. Other bytes are checked in a process of their own with
 the file's `validate` command, which must exit 0 and print
 `FOCUS_ACCENT=PASS`: half a file can load without reaching its entry point.
-The file must still read the same after the check. One that fails is named
-once in the journal (`code-update-refused`, with the first twelve digits of
-its SHA-256), checked again every minute, and the running version goes on.
+The file must still read the same after the check, and the first line of
+`/etc/hyperlabctl/checkout` must still name the checkout the service was
+started from: after an apply that points the host at another checkout, the
+old one is no longer the host's, and its file is not run. A file that fails
+either test is named once in the journal (`code-update-refused`, with the
+reason `new-source-does-not-load` or `checkout-not-named` and the first
+twelve digits of its SHA-256), checked again every minute, and the running
+version goes on. A missing or unreadable pointer is a refusal. A new reason
+for the same file is named once more.
 
 A file that passes is taken between two passes of the loop, when no decision
 is half carried out:
@@ -202,22 +208,29 @@ know which bytes it loaded and takes the settled file once more. When the
 image cannot be replaced the process ends with a failure and
 `Restart=on-failure` starts the launcher.
 
-The service does this itself instead of being restarted by the apply for
-three reasons. Its code changes when the checkout changes, not when the
-apply runs, and the resolver it loads from the same checkout already moves
-at that moment: the two files belong together. A restart from the apply
-needs root to act inside the operator's session, with its own checkpoint and
-refusals, cannot run in the nested lab, which has no graphical session, and
-gives a host apply one more way to fail. And the apply stays declarative: it copies
-the unit and the launcher, has no task that acts on the service, and a second
-apply reports no change.
+The service does this itself instead of being restarted by the apply
+([ADR 0080](adr/0080-border-service-follows-its-own-file.md), proposed).
+Its code changes when the checkout changes, not when the apply runs, and the
+resolver it loads from the same checkout already moves at that moment: the
+two files belong together. The apply does act in the operator's session for
+the shell and the Control Center (the refresh described above), because
+their code is a copy the apply installs; this service's code is not, so a
+refresh from the apply would come at the wrong moment, before a pull or
+long after it. It would also be a second session-crossing path with its own
+checkpoint and refusals, one more way for a host apply to fail, and one the
+nested lab cannot run, since it has no graphical session. The apply stays
+declarative: it copies the unit and the launcher, has no task that acts on
+the service, and a second apply reports no change.
 
 What follows from that choice:
 
 - Between a pull and its apply the service runs the pulled code against the
-  installed compositor adapter, as a login in that interval always did. A
-  change to the adapter's verbs therefore keeps the form the other side
-  knows for one generation, in both directions.
+  installed compositor adapter, as a login in that interval always did, but
+  now within seconds of every pull. A change to the adapter's verbs therefore
+  keeps the form the other side knows for one generation, in both
+  directions. No check enforces that rule: the check of a new file does not
+  ask the installed adapter anything. A pulled file that needs a verb the
+  installed adapter lacks passes the check and then fails while running.
 - A service started from a checkout older than 2026-12-18 runs code that does
   not look at its own file: the one that was running when this change
   arrived, and one started after the checkout was moved back to an older
@@ -233,7 +246,12 @@ What follows from that choice:
   the file is repaired. The focused window and the keyboard are answered
   inside the service and are not affected.
 - A file that loads and then fails while running is not caught by the check:
-  the process ends and the unit's restart policy applies, as at a login.
+  the process ends, the borders are on the theme, and the unit's restart
+  policy starts the launcher again two seconds later, which runs the same
+  file. Until a file that runs is in the checkout, the borders and the
+  keyboard carry no trust colour. Whether systemd's start limit ends those
+  restarts before then has not been observed; if it does, the unit stays
+  failed until it is started again or the next login.
 
 Other processes that live as long as the session and read code from the
 checkout:

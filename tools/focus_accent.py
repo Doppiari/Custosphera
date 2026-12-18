@@ -208,6 +208,9 @@ CODE_CHECK_POLL_SECONDS = 0.1
 # A file that did not load is checked again this often: what it reads (the
 # trust map) can be repaired without the file changing.
 CODE_RETRY_SECONDS = 60.0
+# The checkout the host names, as the launcher reads it at a start. A new
+# file is run only while its first line still names the one this came from.
+CHECKOUT_POINTER = Path("/etc/hyperlabctl/checkout")
 # What the watchers get to end after SIGTERM, and again after SIGKILL.
 CHILD_EXIT_SECONDS = 2.0
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -705,8 +708,10 @@ class OwnCode:
     The process cannot load its own file again as it does the resolver, so
     it replaces itself. `poll()` says when: the file differs from the one
     running, has stayed the same for CODE_SETTLE_SECONDS, and `validate`
-    passes on it in a process of its own, which no answer waits for. A file
-    that does not load keeps the running version and is named once.
+    passes on it in a process of its own, which no answer waits for, and the
+    host still names this checkout. A file that does not load, or one in a
+    checkout the host no longer names, keeps the running version and is
+    named once.
     """
 
     def __init__(self, path: Path, repo: Path, handed_over: str | None = None) -> None:
@@ -725,7 +730,7 @@ class OwnCode:
         self.loaded = loaded if handed_over in (None, loaded) else None
         # The check under way: its process, the file it reads, since when.
         self.check: tuple[subprocess.Popen[bytes], str, float] | None = None
-        self.refused: str | None = None
+        self.refused: tuple[str, str] | None = None  # Digest and reason.
         self.retry_at = 0.0
 
     def file_identity(self) -> tuple[int, int, int, int] | None:
@@ -759,7 +764,8 @@ class OwnCode:
             self.examined, self.digest = True, self.read_digest()
         if self.digest is None or self.digest == self.loaded:
             return None
-        if self.digest == self.refused and now < self.retry_at:
+        if (self.refused is not None and self.digest == self.refused[0]
+                and now < self.retry_at):
             return None
         try:
             process = subprocess.Popen(
@@ -767,7 +773,7 @@ class OwnCode:
                  "validate"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:
-            self.refuse(self.digest, now)
+            self.refuse(self.digest, now, "new-source-does-not-load")
             return None
         self.check = (process, self.digest, now)
         return None
@@ -787,16 +793,29 @@ class OwnCode:
             # Not the file that was checked, whatever its date and size say.
             self.since, self.examined = now, False
             return None
-        if loads:
+        if not loads:
+            self.refuse(digest, now, "new-source-does-not-load")
+        elif not self.names_this_checkout():
+            # The apply moved the host elsewhere: this file is no longer the
+            # host's, and the launcher takes the new one at the next start.
+            self.refuse(digest, now, "checkout-not-named")
+        else:
             return digest
-        self.refuse(digest, now)
         return None
 
-    def refuse(self, digest: str, now: float) -> None:
-        if digest != self.refused:
-            emit("code-update-refused", {
-                "reason": "new-source-does-not-load", "source": digest[:12]})
-        self.refused, self.retry_at = digest, now + CODE_RETRY_SECONDS
+    def names_this_checkout(self) -> bool:
+        """The host's pointer names the checkout this service was started from."""
+        try:
+            with CHECKOUT_POINTER.open(encoding="utf-8") as pointer:
+                named = pointer.readline().removesuffix("\n")
+        except (OSError, UnicodeDecodeError):
+            return False
+        return Path(named) == self.repo
+
+    def refuse(self, digest: str, now: float, reason: str) -> None:
+        if (digest, reason) != self.refused:
+            emit("code-update-refused", {"reason": reason, "source": digest[:12]})
+        self.refused, self.retry_at = (digest, reason), now + CODE_RETRY_SECONDS
 
     def stop_check(self) -> None:
         check, self.check = self.check, None
