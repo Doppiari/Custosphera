@@ -2275,6 +2275,9 @@ def run(repo: Path) -> int:
     except KeyboardInterrupt:
         return 1 if actuator.borders.failed else 0
     finally:
+        # A press from now on would write to the painter's wake pipe after
+        # shutdown closed it.
+        signal.signal(signal.SIGUSR1, signal.SIG_IGN)
         try:
             actuator.shutdown()
         finally:

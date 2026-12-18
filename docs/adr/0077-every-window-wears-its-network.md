@@ -180,6 +180,15 @@ every Host window on screen twice a second.
    tone for the other: when the focus moves, the compositor itself shows
    the neutral at once, and the service gives the border back to the theme
    right after. A colour cannot stay on a window that lost the focus.
+   Between a focus change and the focused window's first answer, that
+   window wears the theme's active border (`active_border`, `#d0d7de`), as
+   any desktop marks focus. It claims nothing and is not written for the
+   purpose: the compositor shows it with the focus. Its lightness is far
+   from Host grey (contrast 2.1 to 1) and near the Unknown tone (1.3 to 1),
+   which also claims nothing. Writing the Unknown tone there instead would
+   put a receipt and a border write ahead of every focus change's answer,
+   so the window's real colour would come later and every focus change
+   would flash white first.
 2. **No proof for a window nobody sees the answer of.** While nothing shows
    the other windows' answers, the painter forgets them and asks the
    resolver process nothing; the process is started the first time it is
@@ -195,7 +204,14 @@ every Host window on screen twice a second.
    `privatestack-focus-accent show-networks`, which signals the accent
    service's main process (`SIGUSR1`) and asks the shell to show the
    fullscreen ring. Sway has no per-window colour and no ring, so the key
-   is not bound there.
+   is not bound there. The service and the shell each keep the cycle on
+   their own four-second clock. A press within a moment of the end of a
+   brief show, or a press one of them misses, can put them one step apart:
+   the borders held while the ring is off, or the reverse. Either side shows
+   only its own fresh answers, never another's, so this never shows a wrong
+   colour. A fullscreen window has no border and a tiled one no ring, so
+   the gap shows only when a window leaves or enters fullscreen during a
+   show, and it closes once the next brief show ends.
 4. **The halo goes.** The window shadow is off: the focused window's colour
    is the mark of focus, and the others' one neutral says they have none.
 5. **The Host second is unchanged.** Grey on the focused window, and on

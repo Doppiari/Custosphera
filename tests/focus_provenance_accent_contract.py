@@ -1588,7 +1588,16 @@ def check_service_shutdown(accent) -> None:
                 actuator.surface = {"window_id": "0xa"}
                 actuator.provenance = provenance("dev")
                 # The painter's own thread is exercised in check_service().
+                # The key's signal is ignored before anything is torn down: a
+                # press would write to the painter's wake pipe once closed.
+                during: list[object] = []
+
+                def watched_shutdown(during=during, shutdown=actuator.shutdown) -> None:
+                    during.append(signal.getsignal(signal.SIGUSR1))
+                    shutdown()
+
                 with patch.object(accent, "Actuator", return_value=actuator), \
+                     patch.object(actuator, "shutdown", watched_shutdown), \
                      patch.object(actuator.borders, "start"), \
                      patch.object(accent, "spawn", return_value=Process()), \
                      patch.object(accent, "InputPump"), \
@@ -1596,6 +1605,8 @@ def check_service_shutdown(accent) -> None:
                     require(accent.run(ROOT) == 0, "normal termination did not finish cleanly")
                 require(calls[-1] == theme_border(accent, "0xa")
                         and not actuator.state.painted, "signal shutdown skipped cleanup")
+                require(during == [signal.SIG_IGN],
+                        f"the Show networks key was still handled during shutdown: {during}")
 
 
 def check_service(accent, colours) -> None:
