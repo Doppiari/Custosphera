@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
+  a window that had just turned Host could wear Unknown first, journalled as
+  `capacity`, when its answer came in while another border was written; the
+  painter now decides which proofs fit before it paints any new answer.
 - [`host-grey-flashed-while-the-title-changed.md`](host-grey-flashed-while-the-title-changed.md):
   a focused host window flashed between Host grey and the operator's colours:
   each new title voided the proof under way, and a proof was slow; a title
