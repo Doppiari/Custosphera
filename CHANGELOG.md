@@ -119,8 +119,10 @@ none is a replay of frozen release commits.
 - **Fixed** (2026-12-18): after an update, the service that colours the
   window borders and the keyboard starts using its new code within a few
   seconds, without logging out. Until now it kept the code it had started
-  with until the next login. An update that cannot start is left aside and
-  the running one goes on.
+  with until the next login. An update whose code does not load is left
+  aside and the running one goes on; one that loads and then fails leaves
+  the borders and the keyboard without trust colours until a working update
+  arrives.
 
 ### Images, Templates and Machines
 
