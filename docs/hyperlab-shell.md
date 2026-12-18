@@ -189,15 +189,20 @@ A file that passes is taken between two passes of the loop, when no decision
 is half carried out:
 
 1. the journal says `code-update` with the same twelve digits;
-2. in focus-trust a Host grey on the keyboard goes back to the operator's
-   colours, because nobody follows the focus during the handover; the service
-   tries for one second, since the broker refuses writes that follow each
-   other too closely;
+2. in focus-trust the keyboard goes back to the operator's colours, whether
+   it showed Host grey or a network, because nobody follows the focus during
+   the handover; the service tries for one second, since the broker refuses
+   writes that follow each other too closely. In system-trust the colour is
+   the host's own claim, which no focus change makes wrong, and it stays;
 3. the service stops as it does on `SIGTERM`: the painter ends, every border
    goes back to the theme and the lock is released;
 4. the watchers it started are waited for, so none stays a zombie;
 5. the process replaces its own image with the new file, started as the
    launcher starts it plus `--handed-over <sha256>`.
+
+A stop that arrives after the first step, a logout for example, does not cut
+the others short: the service finishes giving the colours back and ends
+there, without starting the new file.
 
 The PID stays the same: systemd goes on supervising that process and no
 restart job is sent. The new code starts from the receipts on disk, as after
@@ -238,8 +243,9 @@ What follows from that choice:
   followed: the older file passes the check, does not know the handover's
   argument and ends, and the unit's restart policy starts it through the
   launcher two seconds later.
-- Every update gives the borders back to the theme for a moment before the
-  new code paints them again.
+- Every update gives the borders back to the theme, and in focus-trust the
+  keyboard back to the operator's colours, for a moment before the new code
+  paints them again.
 - The resolver process for the windows without focus is started from the
   same file. While the file in the checkout does not load, a resolver process
   that ended cannot be started again, and those windows read Unknown until
@@ -248,8 +254,13 @@ What follows from that choice:
 - A file that loads and then fails while running is not caught by the check:
   the process ends, the borders are on the theme, and the unit's restart
   policy starts the launcher again two seconds later, which runs the same
-  file. Until a file that runs is in the checkout, the borders and the
-  keyboard carry no trust colour. Whether systemd's start limit ends those
+  file. Until a file that runs is in the checkout, the borders carry no
+  trust colour. The keyboard has the operator's colours in focus-trust and
+  keeps the colour of the host's claim, as it was, in system-trust. Two
+  cases are worse: when the RGB broker did not accept the write within its
+  second, the keyboard keeps the last colour of the focus, and a file that
+  fails only after it has coloured the keyboard leaves that colour there, as
+  any crash of the service does. Whether systemd's start limit ends those
   restarts before then has not been observed; if it does, the unit stays
   failed until it is started again or the next login.
 

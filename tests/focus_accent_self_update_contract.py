@@ -10,8 +10,12 @@ it:
     process runs it and it answers the next focus change;
   * the handover leaves nothing behind: the old process gives every border
     back, the receipts and the operator's saved keyboard colours survive,
-    no child is left unwaited, and a Host grey that stands for the focused
-    window goes before nobody watches the focus;
+    no child is left unwaited, and a keyboard colour that stands for the
+    focused window goes before nobody watches the focus;
+  * a source that loads and then fails leaves no border and no colour of the
+    focus behind; only the host's own claim stays on the keyboard;
+  * a stop that arrives during the handover is carried out: the cleanup is
+    finished and the new file is not started;
   * a source that does not load, or that loads without reaching its entry
     point, keeps the running version and is named once in the journal;
   * the same bytes written again restart nothing, and the role installs the
@@ -103,6 +107,13 @@ def emit(event, payload):
 '''
 
 ENTRY = 'if __name__ == "__main__":'
+
+# Put before the entry point: the file loads, and its service fails at once.
+FAILING = '''def run(repo, handed_over=None):
+    return 1
+
+
+'''
 
 # A stand-in for the service's file in the checks of the follower alone.
 STAND_IN = '''import sys
@@ -364,14 +375,19 @@ class Bench:
                     f"{what}\n{self.diagnostics()}")
             time.sleep(0.05)
 
-    def stop(self) -> int:
+    def ended(self) -> int:
+        """How the service ended, which it is about to do."""
         assert self.process is not None
-        self.process.send_signal(signal.SIGTERM)
         try:
             return self.process.wait(timeout=20)
         except subprocess.TimeoutExpired:
             require(False, f"the service did not stop\n{self.diagnostics()}")
             raise
+
+    def stop(self) -> int:
+        assert self.process is not None
+        self.process.send_signal(signal.SIGTERM)
+        return self.ended()
 
 
 def zones(colours: dict[str, str], identity: str) -> list[str]:
@@ -407,6 +423,7 @@ def check_handover(colours: dict[str, str]) -> None:
                 f"the operator's colours were saved as {bench.saved_colours()}")
         before = dict(bench.children())
         written = len(bench.lines("adapter.log"))
+        pressed = len(bench.keyboard_writes())
 
         digest = bench.write_source(bench_source(bench.root, "second"))
         bench.wait(lambda: bench.generation() == digest,
@@ -427,6 +444,11 @@ def check_handover(colours: dict[str, str]) -> None:
                 f"the old process left borders to its successor: {returned}")
         require(bench.receipts() == receipts,
                 f"the handover changed the receipts: {bench.receipts()}")
+        # Nobody follows the focus meanwhile: its colour went first.
+        handover = [entry for entry in bench.keyboard_writes()[pressed:]
+                    if entry["by"] == "start"]
+        require([entry["zones"] for entry in handover] == [OPERATOR[:4]],
+                f"a network's colour stayed on the keyboard through the handover: {handover}")
         left = {pid: state for pid, state in bench.children().items() if pid in before}
         require(not left, f"children of the old process were left unwaited: {left}")
 
@@ -579,6 +601,67 @@ def check_host_grey_released(colours: dict[str, str]) -> None:
         bench.wait(lambda: bench.keyboard() == OPERATOR,
                    "the operator's colours did not come back after the handover")
         require(bench.stop() == 0, "the service did not stop cleanly")
+
+
+def check_failing_source(colours: dict[str, str]) -> None:
+    """A source that loads and then fails leaves no colour that follows the focus."""
+    for mode, shown, kept, saved in (
+        ("focus-trust", "dev", OPERATOR, None),
+        # The host's own claim speaks for no window: it stays, and so does
+        # the record of what the operator had.
+        ("system-trust", "host", zones(colours, "host"), OPERATOR[:4]),
+    ):
+        with tempfile.TemporaryDirectory() as name, \
+                Bench(Path(name).resolve(), windows=("0xa", "0xb"), focus="0xa",
+                      rgb_mode=mode) as bench:
+            presented = zones(colours, shown)
+            bench.wait(lambda bench=bench, presented=presented: (
+                           painted(bench, colours, "start") and bench.keyboard() == presented),
+                       f"{mode}: the service did not present the bench as it started")
+            text = bench_source(bench.root)
+            digest = bench.write_source(text.replace(ENTRY, FAILING + ENTRY))
+            code = bench.ended()
+            require(code == 1 and bench.journal("code-update") == [
+                {"event": "code-update", "source": digest[:12]}],
+                f"{mode}: the failing file was not run: {code}\n{bench.diagnostics()}")
+            require(all(colour == "theme" for colour, _ in bench.borders().values()),
+                    f"{mode}: a file that fails left borders: {bench.borders()}")
+            require(bench.keyboard() == kept,
+                    f"{mode}: a file that fails left the keyboard on {bench.keyboard()}")
+            require(bench.saved_colours() == saved,
+                    f"{mode}: the operator's colours are recorded as {bench.saved_colours()}")
+
+
+def check_stop_during_handover(colours: dict[str, str]) -> None:
+    """A stop that arrives during the handover is carried out, cleanup included."""
+    windows = ("0xa", "0xb", "0xc", "0xd", "0xe", "0xf")
+    for moment in ("once it is announced", "while the borders are given back"):
+        with tempfile.TemporaryDirectory() as name, \
+                Bench(Path(name).resolve(), windows=windows, focus="0xa") as bench:
+            bench.wait(lambda: painted(bench, colours, "start")
+                       and bench.keyboard() == zones(colours, "dev"),
+                       "the service did not present the bench as it started")
+            # The compositor takes its time with the first border given back,
+            # so the stop arrives before the others are, however fast this is.
+            hold = bench.root / "hold-clear"
+            hold.touch()
+            bench.write_source(bench_source(bench.root, "second"))
+            bench.wait(lambda: bench.journal("code-update"), "the handover did not begin")
+            if moment == "while the borders are given back":
+                bench.wait(lambda: any(colour == "theme"
+                                       for colour, _ in bench.borders().values()),
+                           "the handover gave no border back")
+            assert bench.process is not None
+            bench.process.send_signal(signal.SIGTERM)
+            time.sleep(0.3)
+            hold.unlink()
+            code = bench.ended()
+            require(code == 0, f"a stop {moment} ended the service with {code}\n"
+                               f"{bench.diagnostics()}")
+            require(bench.borders() == dict.fromkeys(windows, ("theme", "start")),
+                    f"a stop {moment} left borders: {bench.borders()}")
+            require(bench.keyboard() == OPERATOR,
+                    f"a stop {moment} left the keyboard on {bench.keyboard()}")
 
 
 def stand_in(path: Path, note: str, seconds: float = 0.0) -> str:
@@ -746,7 +829,7 @@ def check_follower(accent) -> None:
 
 
 def check_release(accent, colours: dict[str, str]) -> None:
-    """The grey that stands for the focus goes, within a bound, and only that grey."""
+    """A colour that stands for the focus goes, within a bound, and only such a one."""
     for mode in ("focus-trust", "system-trust"):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name).resolve()
@@ -794,13 +877,13 @@ def check_release(accent, colours: dict[str, str]) -> None:
                     grey()
                     if mode == "system-trust":
                         # That grey is the host's own claim, whatever has focus.
-                        actuator.release_focus_grey()
+                        actuator.release_focus_colour()
                         require(keyboard == zones(colours, "host"),
                                 "the host's own claim was taken off the keyboard")
                         continue
                     # The broker refuses a write that follows another too soon.
                     refusals[0] = 2
-                    actuator.release_focus_grey()
+                    actuator.release_focus_colour()
                     require(keyboard == OPERATOR and actuator.state.baseline is None,
                             f"the grey was not released past a busy broker: {keyboard}")
                     # One that never answers delays the handover by a second at
@@ -808,7 +891,7 @@ def check_release(accent, colours: dict[str, str]) -> None:
                     grey()
                     refusals[0] = 10 ** 6
                     started = time.monotonic()
-                    actuator.release_focus_grey()
+                    actuator.release_focus_colour()
                     require(time.monotonic() - started < 2.0
                             and actuator.state.baseline == OPERATOR[:4],
                             "a broker that never answers holds the handover up")
@@ -885,6 +968,8 @@ def main() -> int:
     check_checkout_moved(colours)
     check_unchanged_source(colours)
     check_host_grey_released(colours)
+    check_failing_source(colours)
+    check_stop_during_handover(colours)
     accent = load(TOOL, "focus_accent_self_update_contract_tool")
     check_follower(accent)
     with tempfile.TemporaryDirectory() as name:

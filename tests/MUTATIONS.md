@@ -8313,16 +8313,19 @@ service as it was before the change the same check fails with
 | `half-file-run` | The check accepts exit 0 without the `FOCUS_ACCENT=PASS` line. | `a source that ends before its entry point was not refused in the journal: the service ended with 0` |
 | `same-bytes-restart` | A file written again counts as new whatever it holds. | `an unchanged source restarted the service` |
 | `borders-left-to-successor` | The handover skips the service's shutdown. | `the old process left borders to its successor: {}` |
-| `focus-grey-kept` | The handover does not call `release_focus_grey()`. | `Host grey stayed on the keyboard through the handover: [{'zones': ['8b949e', ...], 'by': '00eaf4c1...'}]` (the only write is the new process's) |
+| `focus-grey-kept` | The handover does not call `release_focus_colour()`. | `a network's colour stayed on the keyboard through the handover: []` |
+| `network-colour-kept` | `release_focus_colour()` acts only on a Host grey. | `a network's colour stayed on the keyboard through the handover: []` |
+| `stop-cuts-handover` | The signal handler raises during a handover too. | `a stop once it is announced left the keyboard on ['5b8cff', '5b8cff', '5b8cff', '5b8cff', '70']` |
+| `stopped-still-replaced` | A stop remembered during the handover is not looked at before the exec. | `the service did not stop` |
 | `children-unwaited` | The handover does not call `reap_children()`. | `children of the old process were left unwaited: {706363: 'Z', 706364: 'Z', 706366: 'Z'}` |
 | `refusal-repeated` | `refuse()` writes its line every time. | `the refusal is repeated: [...]` (the second digest twice) |
 | `handover-digest-ignored` | After a handover the file as it reads now counts as loaded. | `a file that changed during the handover counts as the one running` |
 | `changed-during-check-run` | The file is not read again after its check. | `a file that changed during its check was taken` |
 | `no-settling` | A changed file is read at once. | `a file was taken before it had settled` |
 | `settling-not-restarted` | A file that changes again keeps the time of its first change. | `a file still being written was checked` |
-| `busy-broker-not-retried` | `release_focus_grey()` tries once. | `the grey was not released past a busy broker: ['8b949e', '8b949e', '8b949e', '8b949e', '70']` |
+| `busy-broker-not-retried` | `release_focus_colour()` tries once. | `the grey was not released past a busy broker: ['8b949e', '8b949e', '8b949e', '8b949e', '70']` |
 | `release-never-ends` | Its bound is four seconds instead of one. | `a broker that never answers holds the handover up` |
-| `host-claim-released` | It releases the grey in system-trust too. | `the host's own claim was taken off the keyboard` |
+| `host-claim-released` | It releases the colour in system-trust too. | `system-trust: a file that fails left the keyboard on ['111111', '222222', '333333', '444444', '70']` |
 | `hung-check-waited-for` | A check that does not end is waited for without limit. | `a check that never ended was reported as []` |
 | `digest-unchecked` | `run --handed-over` takes any text. | `run accepted --handed-over ''` |
 | `refusal-never-retried` | A refused digest is never checked again (the retry time is not compared). | `a refused file was not taken once the host named its checkout again` |
@@ -8331,15 +8334,19 @@ service as it was before the change the same check fails with
 | `pointer-any-line` | Any line of the pointer may name the checkout. | `a file was run while the checkout pointer names it only after a first line` |
 | `refusal-reason-dropped` | A refusal is said once per digest, whatever its reason. | `a refused file was not refused for its new reason past its retry period` |
 
-All twenty-two were red. The last five came with the checkout pointer test
+All twenty-five were red. The last five came with the checkout pointer test
 and were run the same day; `refusal-repeated` was run again after
-`refuse()` gained its reason, and stayed red. The first three,
+`refuse()` gained its reason, and stayed red. `network-colour-kept`,
+`stop-cuts-handover` and `stopped-still-replaced` came with the release of
+every colour of the focus; `focus-grey-kept`, `busy-broker-not-retried`,
+`release-never-ends` and `host-claim-released` were run again after it, and
+the table shows what they said then. The first three,
 `same-bytes-restart`, `borders-left-to-successor`, `focus-grey-kept`,
-`children-unwaited`, `refusal-repeated`, `refusal-never-retried` and
-`checkout-pointer-ignored` are caught with the real service process, started
-as its launcher starts it, over the fake host of
-`tests/fixtures/focus_accent_host.py`;
-the others by the follower and the actuator alone, in the contract's own
+`network-colour-kept`, `stop-cuts-handover`, `stopped-still-replaced`,
+`host-claim-released`, `children-unwaited`, `refusal-repeated`,
+`refusal-never-retried` and `checkout-pointer-ignored` are caught with the
+real service process, started as its launcher starts it, over the fake host
+of `tests/fixtures/focus_accent_host.py`; the others by the follower and the actuator alone, in the contract's own
 process. That fixture logs which process made each border and keyboard
 write, read from the caller's command line, so a write of the new process
 cannot stand in for one the old process owed.

@@ -2020,25 +2020,25 @@ class Actuator:
             self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
                             "zones": None, "reason": "focus-host-window-expired"}, None)
 
-    def release_focus_grey(self) -> None:
-        """Before a handover: take away a Host grey that stands for the focus.
+    def release_focus_colour(self) -> None:
+        """Before a handover: take away a colour that stands for the focus.
 
-        In focus-trust the grey speaks for the focused window or the empty
+        In focus-trust the keyboard speaks for the focused window or the empty
         desktop, and nobody follows the focus while one process ends and the
-        next starts. The operator's own colours claim nothing. The broker
-        refuses a write that follows another too soon, so this tries for as
-        long as a proof lasts; after that the journalled ownership tells the
-        successor that a grey may be left.
+        next starts, or for as long as the next one fails. The operator's own
+        colours claim nothing. The broker refuses a write that follows another
+        too soon, so this tries for as long as a Host proof lasts; after that
+        the journalled ownership tells the successor what may be left.
         """
         end = time.monotonic() + HOST_EVIDENCE_MAX_AGE
-        while (self.rgb_mode == "focus-trust" and self.grey_shown
-               and self.state.baseline is not None and not self.state.rgb.degraded):
+        while (self.rgb_mode == "focus-trust" and self.state.baseline is not None
+               and not self.state.rgb.degraded):
             self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
                             "zones": None, "reason": "code-update"}, None)
             # No sooner than the broker may be asked again.
             again = max(self.rgb_retry_at, self.rgb_unavailable_until,
                         time.monotonic() + 0.01)
-            if not self.grey_shown or again >= end:
+            if self.state.baseline is None or again >= end:
                 return
             time.sleep(again - time.monotonic())
 
@@ -2308,6 +2308,7 @@ def run(repo: Path, handed_over: str | None = None) -> int:
     # First: the closest this gets to the moment the interpreter read the file.
     code = OwnCode(Path(__file__).absolute(), repo, handed_over)
     successor: str | None = None
+    stopped = False
     config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "hyperlab"
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 
@@ -2316,7 +2317,12 @@ def run(repo: Path, handed_over: str | None = None) -> int:
     selector = selectors.DefaultSelector()
 
     def stop(_signum: int, _frame: Any) -> None:
-        raise KeyboardInterrupt
+        nonlocal stopped
+        stopped = True
+        # A handover is already stopping this process: cutting its cleanup
+        # short would leave borders behind. It ends there instead.
+        if successor is None:
+            raise KeyboardInterrupt
 
     previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
@@ -2343,7 +2349,7 @@ def run(repo: Path, handed_over: str | None = None) -> int:
             # Between two passes no decision is half carried out.
             successor = code.poll()
         emit("code-update", {"source": successor[:12]})
-        actuator.release_focus_grey()
+        actuator.release_focus_colour()
     except SourceEnded:
         emit("source-ended", {})
         return 1
@@ -2360,6 +2366,8 @@ def run(repo: Path, handed_over: str | None = None) -> int:
                     process.terminate()
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
+    if stopped:
+        return 1 if actuator.borders.failed else 0
     # The same stop as any other, then the new file in this very process:
     # systemd goes on supervising it, and the receipts on disk are its start.
     reap_children([*processes, actuator.borders.ended])

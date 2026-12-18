@@ -971,7 +971,8 @@ for owner-managed networks and explicit link permissions.
 - [x] the border and keyboard service runs the code that is in the checkout:
       when its own file changes it checks the new one and replaces itself with
       it within seconds, in the same process and without a new login; every
-      border is given back first, the receipts and the operator's saved
+      border, and a keyboard colour that follows the focus, is given back
+      first, the receipts and the operator's saved
       keyboard colours are kept, a file that does not load, or one in a
       checkout the host no longer names, is refused in the journal while the
       running version goes on, the same bytes restart nothing and the apply

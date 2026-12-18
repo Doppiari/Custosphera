@@ -40,11 +40,12 @@ Proposed:
    reason in the journal (`code-update-refused`) and checked again every
    minute: what the file reads can be repaired without the file changing.
 4. **The handover is a normal stop and an exec.** Between two passes of the
-   loop: `code-update` in the journal, a focus-trust Host grey given back
-   to the operator's keyboard colours, every border given back to the
-   theme, the watchers waited for, then the same PID execs the new file as
-   the launcher starts it, with `--handed-over <sha256>`. The new code
-   starts from the receipts on disk, as after any restart.
+   loop: `code-update` in the journal, in focus-trust the keyboard given
+   back to the operator's colours, every border given back to the theme,
+   the watchers waited for, then the same PID execs the new file as the
+   launcher starts it, with `--handed-over <sha256>`. The new code starts
+   from the receipts on disk, as after any restart. A stop that arrives
+   meanwhile lets the cleanup finish and ends the process without the exec.
 5. **The apply has no task for the service.** It copies the unit and the
    launcher; a second apply reports no change.
 6. **Adapter verbs keep the old form for one generation.** Between a pull
@@ -65,8 +66,10 @@ Proposed:
   It restarts on every write, a half-written or broken file included, with
   nothing that checks the new file or keeps the running code.
 - **Keeping the colours on screen across the exec.** A colour would be
-  shown by a process that has not proven it. Every update instead shows the
-  theme's borders for a moment.
+  shown by a process that has not proven it, and would stay for as long as
+  the new file fails. Every update instead shows the theme's borders and, in
+  focus-trust, the operator's keyboard for a moment. The system-trust colour
+  is the host's own claim, follows no focus, and stays.
 - **A stronger check that asks the installed adapter, `hyperlabctl` and the
   RGB broker whether they serve the new file.** The only interface an older
   running service shares with a newer file is `validate`; the stronger
@@ -80,8 +83,11 @@ because a process started earlier does not look at its file. A file that
 does not load, or one in a checkout the host no longer names, changes
 nothing on screen. A file that loads and then fails while running ends the
 process: the unit's `Restart=on-failure` starts the same file again, and the
-borders and the keyboard carry no trust colour until a file that runs is in
-the checkout. Rule 6 is enforced by no check.
+borders carry no trust colour until a file that runs is in the checkout. In
+focus-trust the keyboard has the operator's colours, unless the RGB broker
+did not accept that write within a second or the file failed after it had
+coloured the keyboard itself: then the last colour stays. In system-trust
+the colour of the host's claim stays as it was. Rule 6 is enforced by no check.
 
 `tests/focus_accent_self_update_contract.py` runs the real service process
 over a fake compositor adapter, trust watch and RGB broker, replaces its file

@@ -11,6 +11,7 @@ State and logs are plain files in `<bench>`:
   keyboard.json  four zone colours and the brightness
   adapter.log    one line per border write
   broker.log     one line per keyboard write
+  hold-clear     while it exists, giving a border back does not finish
 
 Every logged write names the service that made it: `start` for the process
 as it was started, or the digest it was handed over with. That is read from
@@ -29,6 +30,7 @@ from pathlib import Path
 BENCH = Path(__file__).absolute().parent.parent
 # The broker refuses a write this soon after the last one, as the real one does.
 RATE_LIMIT_SECONDS = 0.2
+HOLD_LIMIT_SECONDS = 2.0
 
 
 def caller() -> str:
@@ -78,6 +80,11 @@ def adapter(argv: list[str]) -> int:
         return 0
     if argv and argv[0] in ("focus-accent-set", "focus-accent-clear"):
         record("adapter.log", {"argv": argv, "by": caller()})
+        # A border taken back while this file exists takes until it is gone.
+        end = time.monotonic() + HOLD_LIMIT_SECONDS
+        while (argv[0] == "focus-accent-clear" and (BENCH / "hold-clear").exists()
+               and time.monotonic() < end):
+            time.sleep(0.01)
         return 0
     return 2
 
