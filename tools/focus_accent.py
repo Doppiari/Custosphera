@@ -361,12 +361,17 @@ def unregistered_window(provenance: Any) -> str | None:
     return surface_class
 
 
+# The resolver's Host answers for an actual window, both bound to one second:
+# a window whose processes reach no Machine, and the platform's own panel.
+HOST_WINDOW_REASONS = ("host-process-no-vm-access", "host-shell-panel")
+
+
 def host_window_answer(provenance: Any) -> bool:
     return (
         isinstance(provenance, dict)
         and provenance.get("surface_class") == "host-native"
         and provenance.get("resolved") is True
-        and provenance.get("reason") == "host-process-no-vm-access"
+        and provenance.get("reason") in HOST_WINDOW_REASONS
     )
 
 

@@ -657,12 +657,22 @@ Scope {
         "lab"
     ]
 
+    // The two Host answers for an actual window, each on evidence at most
+    // hostEvidenceMaxAgeMs old: one whose processes reach no Machine, and
+    // the platform's own panel, proven by its unit and installed files.
+    readonly property var hostWindowReasons: [
+        "host-process-no-vm-access",
+        "host-shell-panel"
+    ]
+
     // The resolver's reviewed reason vocabulary. A reason outside it makes
     // the whole answer invalid rather than being shown as-is.
     readonly property var provenanceReasons: ({
         "no-focused-client": "No focused window",
         "host-process-no-vm-access":
             "Host window: its processes were read and reach no Machine",
+        "host-shell-panel":
+            "Host window: the platform's own panel, running as the host installed it",
         "unregistered-window": "Window without a host registration",
         "window-without-pid": "Window without a process identity",
         "managed-surface-resolved": "Registered managed surface",
@@ -733,6 +743,8 @@ Scope {
         "network-table-unavailable": "The reviewed network policy cannot be read",
         "peer-not-current": "A connection's Machine address is no longer current",
         "peer-outside-network": "A connection's address is outside its Machine's network",
+        "panel-identity-unproven":
+            "This window runs the panel program, but not as the panel the host installed",
         "other-process-unreadable":
             "Another process of your session cannot be read, so it could hold this window's terminal or pipes",
         "pipe-peer-unproven": "A pipe's other end cannot be proven to stay inside this window",
@@ -817,7 +829,7 @@ Scope {
             return 0;
 
         if (state.provenanceAnswerClass === "host-native"
-            && state.provenanceAnswerReason === "host-process-no-vm-access")
+            && state.hostWindowReasons.indexOf(state.provenanceAnswerReason) >= 0)
             return state.provenanceRefreshHostMs;
 
         if (state.provenanceAnswerClass === "detected-guest")
@@ -918,8 +930,9 @@ Scope {
     // Machine is unknown, a surface still being resolved included, so the
     // answer for a previous window never stays on the one that replaced it.
     //
-    // host     the host's own desktop (nothing has focus), or a window whose
-    //          processes the resolver read and found reaching no Machine
+    // host     the host's own desktop (nothing has focus), a window whose
+    //          processes the resolver read and found reaching no Machine, or
+    //          the platform's own panel, proven as the host installed it
     // machine  a verified viewer of one managed Machine has focus
     // unknown  focus cannot be placed: pending, unresolved, unavailable or
     //          stale, or the inventory names that Machine in another domain
@@ -1202,7 +1215,7 @@ Scope {
                 || value.wallpaper_allowed !== false || value.rgb_allowed !== false
                 || code === "managed-surface-resolved" || code === "no-focused-client"
                 || code === "detected-transport-resolved"
-                || code === "host-process-no-vm-access"
+                || state.hostWindowReasons.indexOf(code) >= 0
                 || (unverified && (code === "window-without-pid") !== (value.pid === null)))
                 return invalid;
 
@@ -1223,7 +1236,7 @@ Scope {
                 && value.pid === null
                 && state.focusPayload.app_id === ""
                 && state.focusPayload.window_id === "";
-            const window = code === "host-process-no-vm-access"
+            const window = state.hostWindowReasons.indexOf(code) >= 0
                 && Number.isInteger(value.pid) && value.pid > 0
                 && state.focusPayload.xwayland === false;
 
@@ -1342,7 +1355,7 @@ Scope {
             || state.provenanceObservation.state === "unresolved";
 
         if (state.provenanceObservation.state === "resolved"
-            && state.provenanceObservation.reasonCode === "host-process-no-vm-access") {
+            && state.hostWindowReasons.indexOf(state.provenanceObservation.reasonCode) >= 0) {
             state.provenanceWasHost = true;
             provenanceConnectingClock.restart();
 

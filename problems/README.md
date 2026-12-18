@@ -8,6 +8,10 @@ proof.
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the
   painter now decides which proofs fit before it paints any new answer.
+- [`panel-read-unknown.md`](panel-read-unknown.md): the platform's own panel
+  read Unknown because it had to prove it reaches no Machine, which the
+  program that manages them never steadily can; it now reads Host on the
+  identity of the unit and files the host installed.
 - [`host-grey-flashed-while-the-title-changed.md`](host-grey-flashed-while-the-title-changed.md):
   a focused host window flashed between Host grey and the operator's colours:
   each new title voided the proof under way, and a proof was slow; a title

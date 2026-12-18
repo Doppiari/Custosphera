@@ -37,6 +37,12 @@ it is fresh. Every piece of it is read again just before the answer is
 published, and the whole proof must complete within HOST_EVIDENCE_MAX_AGE
 of the request, or the window stays unverified (host-evidence-stale).
 
+The platform's own panel manages the Machines, so that proof cannot hold for
+it. A window whose process runs the panel program is Host only on the
+panel's identity (prove_shell_panel): what the user manager says of its unit
+and main process, and root's ownership of everything it loads, read again
+for every answer. It never falls back to the proof above.
+
 Anything not proven either way (an unmatched or ambiguous destination, a
 proxy, a multiplexer, a process the host cannot inspect, two sessions in
 one window process, an X11 surface, a window without a PID) keeps the
@@ -773,6 +779,23 @@ def host_window(
         "guest_metadata_authoritative": False,
         "wallpaper_allowed": False,
         "rgb_allowed": False,
+    }
+
+
+def host_panel(
+    *,
+    surface: dict[str, Any],
+) -> dict[str, Any]:
+    """A window of the platform's own panel, proven by prove_shell_panel().
+
+    The panel manages the Machines: it keeps libvirt connections and is the
+    parent of the consoles it opens, so it is no window that reaches no
+    Machine. It is Host because the host draws it, and only under the same
+    one-second bound as any host window.
+    """
+    return {
+        **host_window(surface=surface),
+        "reason": "host-shell-panel",
     }
 
 
@@ -3164,6 +3187,265 @@ def detect_transport(
     return found
 
 
+# ------------------------------------------------- the platform's own panel
+
+# The panel as the shell role and the Hyprland role install it. A contract
+# keeps these equal to the unit file, its destination and the config root.
+PANEL_UNIT = "hyperlab-quickshell.service"
+PANEL_UNIT_FILE = "/etc/systemd/user/hyperlab-quickshell.service"
+PANEL_PROGRAM = "/usr/bin/qs"
+PANEL_EXECUTABLE = "/usr/bin/quickshell"
+PANEL_ARGV = [PANEL_PROGRAM, "-c", "hyperlab"]
+PANEL_CONFIG = "/etc/xdg/quickshell/hyperlab"
+# The class Quickshell gives the panel's windows. Like the managed hints it
+# never assigns trust: another program that shows it is no host window.
+PANEL_APP_ID = "org.quickshell"
+# What the unit sets, and the only variable of its kind the panel may carry.
+PANEL_ENVIRONMENT = {"QS_DISABLE_FILE_WATCHER": "1"}
+# Variables that choose what the panel loads: libraries, Qt and QML modules,
+# Quickshell's configuration, manifest and application id, and the place a
+# user configuration is looked for.
+PANEL_LOADER_PREFIXES = ("LD_", "QT_", "QML", "QS_", "XDG_CONFIG_")
+# Quickshell looks for `-c hyperlab` in the user's configuration first, and
+# reads a manifest that can map the name elsewhere.
+PANEL_USER_CONFIG = ("hyperlab", "manifest.conf")
+# The directory the ownership walk stops at, included; root owns it all.
+SYSTEM_ROOT = "/"
+ROOT_UID = 0
+MANAGER_SOCKET = ("systemd", "io.systemd.Manager")
+# An executable memory file the process made itself (the QML engine's JIT).
+MEMORY_FILE = re.compile(r"/memfd:[^/]* \(deleted\)")
+
+
+def file_status(path: str) -> os.stat_result:
+    """The file itself, links not followed."""
+    return os.lstat(path)
+
+
+def operator_home() -> str:
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
+def pidfd_inode(pid: int) -> int:
+    """The identity of the process `pid` names now, which no later process shares."""
+    handle = os.pidfd_open(pid)
+    try:
+        return os.fstat(handle).st_ino
+    finally:
+        os.close(handle)
+
+
+def peer_credentials(channel: socket.socket) -> tuple[int, int]:
+    """The process and user at the other end of a connected Unix socket."""
+    peer, uid, _ = struct.unpack("=iII", channel.getsockopt(socket.SOL_SOCKET,
+                                                            socket.SO_PEERCRED, 12))
+    return peer, uid
+
+
+def manager_unit(runtime_dir: Path, unit: str) -> tuple[int, dict[str, Any]]:
+    """What the operator's user manager says of `unit`, and who said it.
+
+    One Varlink call, `io.systemd.Unit.List`, which only reads. The caller
+    binds the answering process to the manager itself.
+    """
+    deadline = time.monotonic() + IPC_TIMEOUT
+    request = json.dumps({"method": "io.systemd.Unit.List",
+                          "parameters": {"name": unit}}).encode() + b"\0"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+        channel.settimeout(IPC_TIMEOUT)
+        channel.connect(str(runtime_dir.joinpath(*MANAGER_SOCKET)))
+        peer, uid = peer_credentials(channel)
+        require(uid == os.getuid(), "the manager socket is another account's")
+        channel.sendall(request)
+        reply = bytearray()
+        while b"\0" not in reply:
+            channel.settimeout(max(0.001, deadline - time.monotonic()))
+            data = channel.recv(65536)
+            require(bool(data), "the manager closed without an answer")
+            reply.extend(data)
+            require(len(reply) <= IPC_LIMIT and time.monotonic() < deadline,
+                    "the manager's answer is too long or too late")
+    end = reply.index(b"\0")
+    require(end == len(reply) - 1, "the manager sent more than one answer")
+    message = json.loads(reply[:end], object_pairs_hook=unique_json_object)
+    require(isinstance(message, dict) and set(message) == {"parameters"}
+            and isinstance(message["parameters"], dict),
+            "the manager refused or answered in another shape")
+    return peer, message["parameters"]
+
+
+def system_owned(path: str, checked: dict[str, os.stat_result]) -> os.stat_result:
+    """`path` and every directory above it: root's, and nobody else may write.
+
+    `checked` holds what this answer has already read.
+    """
+    require(os.path.isabs(path) and os.path.normpath(path) == path,
+            "a panel path is not absolute and plain")
+    current, found = path, None
+    while True:
+        status = checked.get(current)
+        if status is None:
+            status = file_status(current)
+            require(status.st_uid == ROOT_UID and not status.st_mode & 0o022
+                    and (current == path or stat.S_ISDIR(status.st_mode)),
+                    f"{current} is not root's alone")
+            checked[current] = status
+        found = found or status
+        if current in (SYSTEM_ROOT, "/"):
+            return found
+        current = os.path.dirname(current)
+
+
+def system_tree(root: str, checked: dict[str, os.stat_result]) -> None:
+    """Every file and directory of an installed tree, links refused."""
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        status = system_owned(current, checked)
+        if stat.S_ISDIR(status.st_mode):
+            pending.extend(os.path.join(current, name) for name in os.listdir(current))
+        else:
+            require(stat.S_ISREG(status.st_mode), f"{current} is neither a file nor a directory")
+
+
+def panel_environment(proc_root: Path, pid: int) -> None:
+    """Nothing of the session chooses what the panel loads."""
+    raw = (proc_root / str(pid) / "environ").read_bytes()
+    require(raw.endswith(b"\0"), "the panel environment is cut short")
+    values: dict[str, str] = {}
+    for entry in raw[:-1].decode("utf-8").split("\0"):
+        name, equals, value = entry.partition("=")
+        require(bool(name) and equals == "=" and name not in values,
+                "the panel environment is ambiguous")
+        values[name] = value
+    for name, value in values.items():
+        if name in PANEL_ENVIRONMENT:
+            require(value == PANEL_ENVIRONMENT[name], f"the panel has another {name}")
+        else:
+            require(not name.startswith(PANEL_LOADER_PREFIXES), f"the panel has {name}")
+    require(all(name in values for name in PANEL_ENVIRONMENT), "the panel lacks its unit's environment")
+    home = operator_home()
+    require(values.get("HOME") == home, "the panel has another home")
+    for name in PANEL_USER_CONFIG:
+        try:
+            file_status(os.path.join(home, ".config", "quickshell", name))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        raise ProvenanceError(f"a user configuration names the panel: {name}")
+
+
+def panel_mappings(proc_root: Path, pid: int, checked: dict[str, os.stat_result]) -> None:
+    """Every file the panel runs code from: root's, and the one now at its path."""
+    text = (proc_root / str(pid) / "maps").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        fields = line.split(maxsplit=5)
+        require(len(fields) >= 5 and len(fields[1]) == 4 and fields[4].isdigit(),
+                "the panel's memory map is unreadable")
+        path = fields[5] if len(fields) == 6 else ""
+        # Anonymous code ([vdso], a JIT's pages) comes from no file.
+        if "x" not in fields[1] or not path.startswith("/") or MEMORY_FILE.fullmatch(path):
+            continue
+        # A file replaced since it was mapped can no longer be read.
+        status = system_owned(path, checked)
+        require(stat.S_ISREG(status.st_mode) and status.st_ino == int(fields[4]),
+                f"the panel runs code that is not {path}")
+
+
+def prove_shell_panel(
+    *,
+    proc_root: Path,
+    pid: int,
+    runtime_dir: Path,
+    evidence_deadline: float | None = None,
+) -> None:
+    """The window's process is the panel the host installed, as it was installed.
+
+    Facts a guest, or a program of the operator's with the panel's name or
+    title, cannot supply: the operator's user manager names this very process
+    (its PID and the pidfd identity no later process shares) the main process
+    of the panel's unit, loaded from the reviewed file with no drop-in and
+    nothing waiting for a reload; the process runs the reviewed program and
+    arguments in that unit's cgroup and namespaces, untraced; the unit file,
+    the program, the installed QML and every file the process runs code from
+    are root's and writable by nobody else; no variable of the session or
+    user configuration chooses what it loads. All of it is read for every
+    answer, and the process is the same one at the end. The proof does not
+    defend against code running as the operator (ADR 0039).
+
+    Refuses `panel-identity-unproven`, or `host-evidence-stale` past the
+    one-second bound.
+    """
+    not_after = evidence_clock() + HOST_EVIDENCE_MAX_AGE
+    if evidence_deadline is not None:
+        not_after = min(not_after, evidence_deadline)
+    uid = os.getuid()
+    try:
+        first = read_process(proc_root, pid)
+        require(first is not None, "the panel process is gone")
+        identity = pidfd_inode(pid)
+        require(proc_executable(proc_root, pid) == PANEL_EXECUTABLE
+                and process_argv(proc_root, pid) == PANEL_ARGV,
+                "the process is not the reviewed panel program")
+        status = read_kernel_file(f"{proc_root}/{pid}/status")
+        require(process_uids(proc_root, pid) == [str(uid)] * 4
+                and re.search(r"^TracerPid:\s*0$", status, re.M) is not None,
+                "the panel is another account's or traced")
+        cgroup = read_kernel_file(f"{proc_root}/{pid}/cgroup")
+        require(cgroup.startswith("0::/") and cgroup.endswith("\n") and cgroup.count("\n") == 1,
+                "the panel's cgroup is unreadable")
+        group = cgroup[3:-1]
+
+        peer, unit = manager_unit(runtime_dir, PANEL_UNIT)
+        manager = read_process(proc_root, peer)
+        require(manager is not None and first.parent == peer
+                and user_manager(proc_root, {peer: manager}, peer),
+                "the panel's parent did not answer as the user manager")
+        context, runtime = unit["context"], unit["runtime"]
+        main = runtime["Service"]["MainPID"]
+        require(context["ID"] == PANEL_UNIT and context["Transient"] is False
+                and context.get("FragmentPath") == PANEL_UNIT_FILE
+                and not context.get("DropInPaths") and context.get("SourcePath") is None
+                and [(command["path"], command["arguments"])
+                     for command in context["Service"]["ExecStart"]]
+                == [(PANEL_PROGRAM, PANEL_ARGV)]
+                and runtime["LoadState"] == "loaded" and runtime["ActiveState"] == "active"
+                and runtime["NeedDaemonReload"] is False,
+                "the user manager runs another panel unit")
+        require((main["pid"], main["pidfdId"]) == (pid, identity),
+                "the user manager names another main process")
+        require(runtime["CGroup"]["Path"] == group
+                and group.startswith(f"/user.slice/user-{uid}.slice/user@{uid}.service/")
+                and group.endswith(f"/{PANEL_UNIT}"),
+                "the panel runs outside its unit's cgroup")
+
+        process = proc_root / str(pid)
+        own = proc_root / "self"
+        require(all(os.readlink(process / "ns" / name) == os.readlink(own / "ns" / name)
+                    for name in ("mnt", "user"))
+                and os.readlink(process / "root") == "/",
+                "the panel sees another file system")
+        panel_environment(proc_root, pid)
+
+        checked: dict[str, os.stat_result] = {}
+        require(stat.S_ISREG(system_owned(PANEL_UNIT_FILE, checked).st_mode)
+                and stat.S_ISREG(system_owned(PANEL_EXECUTABLE, checked).st_mode),
+                "the panel unit or program is not a file")
+        system_owned(os.path.dirname(PANEL_PROGRAM), checked)
+        require(os.path.realpath(PANEL_PROGRAM) == PANEL_EXECUTABLE,
+                "the panel command names another program")
+        system_tree(PANEL_CONFIG, checked)
+        panel_mappings(proc_root, pid, checked)
+
+        require(read_process(proc_root, pid) == first and pidfd_inode(pid) == identity,
+                "the panel process changed during the proof")
+    except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # ProvenanceError and TransportRefused are ValueErrors.
+        raise TransportRefused("panel-identity-unproven") from exc
+    if evidence_clock() > not_after:
+        raise TransportRefused("host-evidence-stale")
+
+
 def detected(
     *,
     surface: dict[str, Any],
@@ -3284,12 +3566,36 @@ def resolve(
         # itself is unchanged, a fresh complete scan is as good as the next
         # poll, so a few are tried within the same evidence deadline.
         refusal: str | None = None
+        destinations: list[Destination] = []
         try:
             window = read_process(proc_root, pid)
         except ProvenanceError:
             window = None
+        try:
+            program = proc_executable(proc_root, pid)
+        except ProvenanceError:
+            program = None
+        scan = runtime_dir if runtime_dir is not None else default_runtime_dir()
 
-        for _attempt in range(DETECTION_ATTEMPTS):
+        # The panel program speaks only for the panel the host installed:
+        # its own proof, never the one below, which its libvirt connections
+        # and short-lived bridges keep spoiling. Another configuration, a
+        # second copy or a changed installation of it is no host window,
+        # whatever it draws.
+        if program == PANEL_EXECUTABLE:
+            try:
+                prove_shell_panel(
+                    proc_root=proc_root,
+                    pid=pid,
+                    runtime_dir=scan,
+                    evidence_deadline=evidence_deadline,
+                )
+            except TransportRefused as exc:
+                refusal = exc.code
+            if refusal is None and not managed_hint(surface["app_id"]):
+                return host_panel(surface=surface)
+
+        for _attempt in range(0 if program == PANEL_EXECUTABLE else DETECTION_ATTEMPTS):
             refusal = None
             try:
                 destinations = detect_transport(
@@ -3298,11 +3604,7 @@ def resolve(
                     pid=pid,
                     window_id=surface["window_id"],
                     evidence_deadline=evidence_deadline,
-                    runtime_dir=(
-                        runtime_dir
-                        if runtime_dir is not None
-                        else default_runtime_dir()
-                    ),
+                    runtime_dir=scan,
                 )
             except TransportRefused as exc:
                 destinations, refusal = [], exc.code
@@ -3320,6 +3622,12 @@ def resolve(
                 surface=surface,
                 destinations=destinations,
             )
+
+        # A window that calls itself the panel and is not the panel proven
+        # above is not the host's own either: the class only takes Host
+        # away, and a proven Machine above still wins over it.
+        if refusal is None and surface["app_id"] == PANEL_APP_ID:
+            refusal = "panel-identity-unproven"
 
         # Operator rule of 2026-11-25: a window the host read through and
         # found reaching no Machine is the host's own. A managed-looking app

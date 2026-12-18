@@ -119,6 +119,10 @@ none is a replay of frozen release commits.
 - **Fixed** (2026-12-18): a window that has just turned into a host window,
   for example when its SSH session ends, now shows its grey border at once,
   instead of the neutral Unknown border first.
+- **Fixed** (2026-12-18): the platform's own panel reads Host, with its grey
+  border and grey keyboard, also while it is busy with Machines. It is
+  recognised by how the host installed and started it, so another program
+  with the same name, or the panel changed by a user setting, reads Unknown.
 - **Fixed** (2026-12-18): after an update, the service that colours the
   window borders and the keyboard starts using its new code within a few
   seconds, without logging out. Until now it kept the code it had started

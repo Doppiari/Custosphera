@@ -3008,6 +3008,9 @@ def resolver_answers() -> dict[str, dict]:
             "desktop": produced.pop("desktop"),
             "pidless": produced.pop("pidless"),
             "host": produced.pop("host"),
+            # The platform's own panel, as the resolver words it once proven.
+            "panel": resolver.host_panel(surface={"pid": 930, "app_id": "org.quickshell",
+                                                  "window_id": "0x30", "xwayland": False}),
             "windows": produced,
         }
 
@@ -3251,6 +3254,33 @@ PROVENANCE = """
                   && sharedState.focusedMachine.kind === "unknown",
                   "a resolver timeout kept Host");
 
+            // The platform's own panel: Host on its identity, under the same
+            // one-second clock and 500 ms refresh as any Host window.
+            focusWayland(930, "org.quickshell", "0x30");
+            const panelAsked = sharedState.provenanceRequest;
+            answer(real.panel);
+            check(sharedState.focusedProvenance.state === "resolved"
+                  && sharedState.focusedProvenance.identity === "host"
+                  && sharedState.focusedProvenance.source === "host-native"
+                  && sharedState.focusedProvenance.reasonCode === "host-shell-panel"
+                  && sharedState.focusedProvenance.reason.indexOf("own panel") >= 0
+                  && sharedState.focusedMachine.kind === "host"
+                  && sharedState.provenanceHostRequest === panelAsked
+                  && sharedState.provenanceRefreshMs === 500
+                  && badge.resolved && badge.accessibleName === "Focus: Host",
+                  "the platform's panel did not read Host in its own words");
+            sharedState.provenanceEvidenceExpired(panelAsked);
+            expired("host-evidence-expired", "the panel whose Host answer is 1 s old");
+            focusWayland(930, "org.quickshell", "0x31");
+            answer(forgedFrom(real.windows.foot, v => {
+                v.pid = 930; v.transport_refusal = "panel-identity-unproven"; }));
+            check(sharedState.focusedProvenance.state === "unresolved"
+                  && sharedState.focusedProvenance.refusal === "panel-identity-unproven"
+                  && sharedState.focusedProvenance.reason.indexOf("panel program") >= 0
+                  && sharedState.focusedMachine.kind === "unknown"
+                  && badge.unresolved,
+                  "a quickshell that is not the installed panel was not explained");
+
             // Every refusal reads Unknown with its reason in plain words, the
             // observed browser's unconnected datagram socket included.
             focusWayland(920, "foot", "0x20");
@@ -3285,7 +3315,12 @@ PROVENANCE = """
                 [920, "foot", "0x20", true, forgedFrom(real.host, v => {
                     v.trust_source = "host-owned-vm-spec"; })],
                 [920, "foot", "0x20", true, forgedFrom(real.windows.foot, v => {
-                    v.reason = "host-process-no-vm-access"; })]
+                    v.reason = "host-process-no-vm-access"; })],
+                [930, "org.quickshell", "0x30", false, real.panel],
+                [930, "org.quickshell", "0x30", true, forgedFrom(real.panel, v => {
+                    v.rgb_allowed = true; })],
+                [930, "org.quickshell", "0x30", true, forgedFrom(real.windows.foot, v => {
+                    v.pid = 930; v.reason = "host-shell-panel"; })]
             ];
             for (let index = 0; index < hostRefused.length; index++) {
                 const [pid, app, windowId, wayland, refusedAnswer] = hostRefused[index];
