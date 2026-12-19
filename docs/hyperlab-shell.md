@@ -1211,22 +1211,25 @@ window not proven Host becomes fullscreen, gets the focus while fullscreen
 or changes its answer (amendment of 2026-12-18). The reason comes from
 the host's list of explanations, such as an SSH destination it cannot
 prove. An invalid or unavailable answer gets a generic explanation.
-A report of the same window with the same answer, such as a new title or the 30-second
-heartbeat, does not bring it back. In between, the focus-trust keyboard
-tells the network of a verified guest. Around a window the host cannot
-place, or one still being checked, the ring stays without its label: the
-keyboard then shows the operator's own colours, which name no network. The
-ring also stays as long as the window is fullscreen while the keyboard light
-does not follow the focused window: the accent service
-says so in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`, renewed every
-ten seconds and read by the shell every fifteen, and a missing, unreadable
-or record older than 30 seconds counts as not following (so a service that
-dies without removing it lets the ring go for at most about 45 seconds).
-Before each renewal the service reads the keyboard again: brightness 0, or
-colours something else wrote, count as not following, and so does a colour the
-broker has not taken yet. A record that contradicts itself or writes a field
-twice counts as unreadable. A keyboard can also go
-dark by itself when nobody types, and nothing reports that, so the ring comes
+A new title or the 30-second heartbeat leaves the cue alone when the
+answer stays the same. A change of process, application ID, window ID or
+X11 flag starts a new check with the Unknown ring.
+
+After three seconds the label goes. The ring stays until the host can
+place the guest and the keyboard confirms its colour. At that point the
+shell needs a reading for this window, Machine and network written after
+the cue began. It reads `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`
+when the cue ends, on file changes and every fifteen seconds. The accent
+service checks a new fullscreen colour again after two seconds, then every
+ten seconds. The ring stays if the record is missing, unreadable or older
+than 30 seconds. If the service dies without removing its record, the
+ring returns within about 45 seconds.
+
+Before each renewal the service reads the keyboard again. The ring stays
+at brightness 0, when another program has changed the colours or while
+the broker has yet to confirm a write. A record that contradicts itself
+or repeats a field counts as unreadable. A keyboard can also go dark by
+itself when nobody types, and nothing reports that, so the ring comes
 back after 20 seconds without any input, also while a viewer inhibits idling,
 and goes with the next input. Pointer movement counts as input, though it may
 not wake the light: with only the mouse in use, neither may show. While the
@@ -1460,10 +1463,10 @@ focus moves. No window has a halo.
 border states for four seconds. Press again to keep them visible until the
 next press. The key leaves the focused window's regular checks running.
 Its answer stays in place. The other visible windows read Unknown until
-each gets a fresh answer. Hyprland takes the key also while a guest viewer holds the keyboard
-or inhibits shortcuts (`dont_inhibit`); no other host key does. A
-fullscreen window shows the ring instead, if it has the focus. Sway does not
-bind it.
+each gets a fresh answer. Hyprland takes the key even while a guest viewer
+holds the keyboard or inhibits shortcuts (`dont_inhibit`). No other host
+key does. A fullscreen window shows the ring only if it has the focus.
+Sway does not bind this shortcut.
 
 `focus_accent.py` paints them, not the shell. While the networks show, it
 asks about a window without focus when it opens, comes on screen or

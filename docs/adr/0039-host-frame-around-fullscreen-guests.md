@@ -944,11 +944,18 @@ read as a warning that never ended. Now:
   border, never the warning amber.
 - **The keyboard light in between.** In focus-trust the keyboard is set to
   the focused window's network all the time. A guest's ring goes only while
-  the accent service says, in a record renewed every ten seconds, that the
-  keyboard colour follows the focused window. Before each renewal the service
-  reads the broker again: a brightness of 0, or colours that something else
-  wrote, mean that it does not follow, and what was set there is left alone
-  until the focused window's answer changes. Without that record, with an
+  the accent service confirms that exact surface, Machine and network
+  after the cue starts. A surface is the PID, application ID, window ID
+  and X11 flag together. Only a repeat of that surface keeps the previous
+  answer while the resolver checks again. A new process at the same
+  address gets the Unknown ring at once and its own cue on resolution.
+  At cue expiry the shell drops any earlier confirmation and reads the
+  record again. The ring stays without its label until the read succeeds
+  and matches. Either watcher may see the focus first, so the service
+  checks a new fullscreen colour again after two seconds, then every ten.
+  Before each renewal the service reads the broker again. Brightness 0
+  or colours set by another program keep the ring on. The service leaves
+  those colours alone until the focused window's answer changes. Without that record, with an
   old or unreadable one, with no keyboard, a broker that cannot be reached
   or does not take the colour, another keyboard mode or another theme, the
   ring stays; so it does while the focused window's colour is wanted and not
@@ -1041,10 +1048,11 @@ Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
 `fullscreen-frame`: the cue and its label, its end, its return with a new
 answer, the ring that stays around a window the host cannot place, every
 reason the keyboard light does not follow, the return without input, the
-setting, and Show networks; that the shell reads the keyboard record again
-every 15 seconds and takes in its absence is checked on the source) and
-`tests/focus_provenance_accent_contract.py` (the keyboard record, and the
-keyboard while the host is locked). Under a fullscreen Looking Glass window on the Nitro it is open.
+setting, the expiry signals of both timers and Show networks). The file
+handlers and the 15-second poll are checked on the source. The service is
+covered by `tests/focus_provenance_accent_contract.py` (the keyboard record
+and the keyboard while the host is locked). The check under a fullscreen
+Looking Glass window on the Nitro remains open.
 Acceptance group 12 first asks, under the default setting, whether the ring
 comes by itself with its label and goes, whether it comes back when nobody
 touches keyboard or mouse, whether the keyboard stays lit while only the

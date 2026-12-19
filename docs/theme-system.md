@@ -351,8 +351,13 @@ identity. A grey removed because the proof ran out reads `expired`.
 Keyboard and bar keep following the focused window only.
 
 The service also says whether the keyboard colour follows the focused window
-in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` (`schema`, `follows`,
-`reason`, `written_at`), renewed every ten seconds and removed when it stops.
+in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`. Schema 2 adds `surface`
+(PID, application ID, window ID and X11 flag, in order), `machine` and
+`network` to `follows`, `reason` and `written_at`. Only a confirmation
+written after the cue began for that exact guest lets the ring go. A
+title change leaves the surface key intact. The service publishes a new
+answer at once, checks a fullscreen guest's colour again after two seconds,
+then renews every ten seconds. It removes the record on exit.
 The shell keeps the fullscreen ring on while that record is missing, old or
 says no: `rgb-mode-off`, `rgb-mode-system-trust`, `theme-not-trust-model`,
 `keyboard-state-unsafe`, `keyboard-unavailable`, `keyboard-unwritable`,
@@ -363,8 +368,9 @@ elsewhere is noticed within ten seconds; the service does not write over it.
 `session-locked` is the reason while the host is locked, and
 `keyboard-behind` while the focused window's colour is wanted and not known to
 be on the keyboard: the broker refused it, for being asked too soon for
-example, or no answer about the window came. Only `follows` with the reason
-`focus-trust` lets the ring go. The shell takes a record with a field written
+example, or no answer about the window came. The shell also shows this
+reason while waiting for a matching confirmation. It requires `follows`
+with the reason `focus-trust` and takes a record with a field written
 twice, or with a `follows` that its reason contradicts, as unreadable.
 The record cannot say whether the light is lit at this moment.
 

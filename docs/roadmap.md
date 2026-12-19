@@ -980,14 +980,15 @@ for owner-managed networks and explicit link permissions.
       the keyboard (on the border, or on the ring of a fullscreen window that
       has the focus; a fullscreen one without it, on a second output, shows
       neither); the fullscreen ring shows by itself for three seconds with
-      the Machine and its network or Not verified in words, in the Unknown
-      tone for Unknown, and stays around a window the host cannot place,
-      while the keyboard light does not follow the focused window or the
-      setting says Always, and comes back after 20 seconds without input; the
-      bar's focus item keeps one line; while the host is locked a
-      working focus-trust keyboard shows no window's network, so a network's
-      colour at a lock screen is a reason not to type a password (operator decision of 2026-12-17, ADR 0077 and ADR 0039,
-      amendments of 2026-12-18, proposed). Software-verified by the focus
+      the Machine and its network or Not verified and a reason, in the
+      Unknown tone for Unknown, and stays around a window the host cannot
+      place, while a fresh keyboard confirmation for that surface, Machine
+      and network is missing or when the setting says Always. It comes back
+      after 20 seconds without input. The bar's focus item keeps one line.
+      While the host is locked a working focus-trust keyboard shows no
+      window's network, so a network's colour at a lock screen is a reason
+      not to type a password (operator decision of 2026-12-17, ADR 0077 and
+      ADR 0039, amendments of 2026-12-18, proposed). Software-verified by the focus
       accent, key sheet, Quickshell runtime and bar contracts and the
       fixture that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and

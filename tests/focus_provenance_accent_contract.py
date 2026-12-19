@@ -2814,10 +2814,75 @@ def check_keyboard_status(accent, colours) -> None:
         with four_windows(accent, Path(name), answers, rgb_mode="focus-trust") as desk:
             record = desk.root / "runtime" / accent.KEYBOARD_STATUS
 
+            def confirmation() -> dict:
+                return json.loads(record.read_text())
+
+            desk.listed()
+            desk.focus("0x40")
+            desk.run(0.1)
+            require(confirmation()["follows"] and desk.keyboard[0] == colours["host"],
+                    "the keyboard did not start on Host")
+            desk.surfaces["0x20"]["fullscreen"] = True
+            answers["0x20"] = {**detected("dev"), "domain": "dev-01"}
+            desk.focus("0x20")
+            with patch.object(accent, "nitro", Refusing(desk)):
+                desk.run(3.1)
+                require(desk.keyboard[0] == colours["host"] and not confirmation()["follows"],
+                        f"after the cue a refused write reads {confirmation()}")
+            desk.run(0.5)
+            data = confirmation()
+            require(data["follows"] and data.get("surface") == [257, "foot", "0x20", False]
+                    and data.get("network") == "dev" and data.get("machine") == "dev-01"
+                    and desk.keyboard[0] == colours["dev"],
+                    f"the positive record does not name its guest: {data}")
+            desk.run(2.4)
+            require(confirmation()["written_at"] > data["written_at"],
+                    "a new fullscreen colour was not confirmed again within the cue")
+            # A different answer on the same surface, then a different
+            # surface on the same network. Neither changes the boolean.
+            answers["0x20"] = {**detected("dev"), "domain": "dev-02"}
+            desk.run(2.1)
+            require(confirmation()["machine"] == "dev-02",
+                    f"the record still names the previous Machine: {confirmation()}")
+            desk.surfaces["0x20"].update(pid=922, app_id="other|viewer", xwayland=True)
+            desk.focus("0x20")
+            desk.run(0.1)
+            require(confirmation()["surface"] == [922, "other|viewer", "0x20", True],
+                    f"the record still names the previous surface: {confirmation()}")
+            answers["0x20"] = {**detected("lab"), "domain": "dev-02"}
+            desk.run(2.1)
+            require(confirmation()["network"] == "lab" and desk.keyboard[0] == colours["lab"],
+                    f"the record still names the previous network: {confirmation()}")
+            # Merely entering fullscreen also needs a fresh read before the
+            # cue ends, even when both the surface and answer are unchanged.
+            desk.surfaces["0x20"]["fullscreen"] = False
+            desk.focus("0x20")
+            desk.run(3.0)
+            before = confirmation()["written_at"]
+            desk.surfaces["0x20"]["fullscreen"] = True
+            desk.focus("0x20")
+            desk.run(2.5)
+            require(confirmation()["written_at"] > before,
+                    "entering fullscreen kept the tiled window's keyboard reading")
+            # Same network, so no colour needs writing. A prior readback
+            # still cannot confirm the new surface if the light is now dark.
+            desk.keyboard[4] = "0"
+            desk.surfaces["0x20"]["pid"] = 923
+            desk.focus("0x20")
+            desk.run(0.1)
+            require(not confirmation()["follows"] and confirmation()["reason"] == "keyboard-dark",
+                    f"a replacement inherited the previous brightness: {confirmation()}")
+
+    with tempfile.TemporaryDirectory() as name:
+        answers = {}
+        with four_windows(accent, Path(name), answers, rgb_mode="focus-trust") as desk:
+            record = desk.root / "runtime" / accent.KEYBOARD_STATUS
+
             def told() -> dict:
                 data = json.loads(record.read_text())
-                require(set(data) == {"schema", "follows", "reason", "written_at"}
-                        and data["schema"] == 1 and type(data["follows"]) is bool
+                require(set(data) == {"schema", "follows", "reason", "written_at",
+                                      "surface", "machine", "network"}
+                        and data["schema"] == 2 and type(data["follows"]) is bool
                         # The shell takes no other pair for an answer.
                         and data["follows"] == (data["reason"] == "focus-trust")
                         and stat.S_IMODE(record.stat().st_mode) == 0o600,

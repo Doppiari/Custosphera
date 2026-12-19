@@ -47,8 +47,8 @@ shows.
 border for four seconds. A second press keeps them visible until the next
 press. The focused window keeps the answer the focus loop maintains.
 Every other visible window reads Unknown until a fresh answer arrives.
-The compositor takes the key also while a guest
-viewer holds the keyboard or inhibits shortcuts. A fullscreen window shows
+The compositor takes the key even while a guest viewer holds the
+keyboard or inhibits shortcuts. A fullscreen window shows
 the ring instead, and only when it has the focus: one without the focus, on a
 second output, has neither border nor ring.
 
@@ -57,7 +57,9 @@ A fullscreen window has no border and covers the bar. The host ring of
 for three seconds, with the Machine and its network or `Not verified` in
 words, when a window not proven Host becomes fullscreen, gets the focus or
 changes its answer, and with Super+N; the focus-trust keyboard tells a
-verified guest's network in between. Around a window the host cannot place,
+verified guest's network in between. The host keeps the ring visible until
+it reads a keyboard confirmation for the current surface, Machine and
+network issued after the cue began. Around a window the host cannot place,
 while the keyboard light does not follow the focused window, or when the
 Appearance setting says Always, the ring stays. It also comes back after 20
 seconds without any input, when the keyboard light may have gone out.

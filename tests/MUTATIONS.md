@@ -8533,6 +8533,30 @@ break below failed separately and passed after restoration.
 | `service-duration` | Set the service's duration to five seconds. | The focus accent contract requires four seconds. |
 | `generic-refusal` | Give SSH and X11 the same fallback explanation. | The fullscreen label omitted the reviewed refusal. |
 
+#### Keyboard confirmation for a fullscreen guest (2026-12-19)
+
+The service checks below run in `check_keyboard_status`. The shell checks
+use the fullscreen scenario and the file wiring contract. Each change was
+made separately, then restored and checked again.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `service-without-surface` | Leave out the key of the confirmed surface. | The positive record failed to name its guest. |
+| `service-ignores-new-target` | Compare only the boolean between writes. | The record still named the previous Machine. |
+| `no-cue-renewal` | Wait ten seconds after first confirming a fullscreen colour. | The service missed the second check during the cue. |
+| `no-fullscreen-renewal` | Ignore a tiled window entering fullscreen. | The service kept the tiled reading. |
+| `same-colour-old-readback` | Reuse the readback on moving between fullscreen guests of one colour. | A replacement inherited the previous brightness. |
+| `cue-address-only` | Compare only the window address for repeats. | The replacement missed its pending cue. |
+| `cue-network-ignored`, `cue-machine-ignored` | Leave each part of the answer out of the cue comparison in turn. | Changing the network or Machine missed its new cue. |
+| `keyboard-wrong-surface`, `keyboard-wrong-network`, `keyboard-wrong-machine` | Omit one comparison with the service's record. | The ring trusted a different visit or answer. |
+| `keyboard-previous-visit` | Accept a record from before the cue. | The ring trusted a previous visit. |
+| `old-light-pending` | Keep a positive reading for a replacement while waiting for its answer. | The pending window inherited confirmation. |
+| `cue-keeps-poll` | Keep the cached reading until the file loads. | The ring went before the read came back. |
+| `cue-misses-read` | Remove the reload at expiry. | The cue ended without reloading. |
+| `no-record-watch` | Disable notifications of file changes. | The file wiring check rejected the reader. |
+| `duplicate-accepted` | Drop the count of JSON member separators outside strings. | A duplicate field let the ring go. |
+| `stale-accepted` | Ignore the record's age. | The reading lost its stale status. |
+
 ## The border and keyboard service runs the code in the checkout
 
 The service replaces itself when its own file changes

@@ -147,8 +147,9 @@ none is a replay of frozen release commits.
   window behind the lock. If a network's colour is on the keyboard at a lock
   screen, or a ring is around it, do not type the host's password: a guest
   may have drawn that screen. With keyboard lighting off, or on system
-  trust, the keyboard says nothing there. The fullscreen ring now also stays
-  while the keyboard has not taken the colour of the window in use.
+  trust, the keyboard says nothing there. The fullscreen ring now waits
+  for a fresh keyboard reading for that guest and explains why a window
+  could not be verified.
 - **Fixed** (2026-12-19) a keyboard that could stay Host grey after
   switching back to a guest and a border that could briefly show an old
   network when returning to a workspace during Show networks.

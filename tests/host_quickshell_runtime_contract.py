@@ -179,6 +179,12 @@ def adapt_state(source: str) -> str:
     }
     readonly property bool provenanceFixtureConnecting: provenanceConnectingClock.running
         && provenanceConnectingClock.interval === state.provenanceConnectingMs
+    QtObject {
+        id: keyboardLightFile
+        property int reads: 0
+        function reload() { reads++; }
+    }
+    readonly property int fixtureKeyboardReads: keyboardLightFile.reads
     readonly property var fixtureCueClock: fullscreenCueClock
     readonly property var fixtureNetworksClock: networksClock
 """, 1)
@@ -4492,18 +4498,51 @@ FULLSCREEN = """
             focus(920, "foot", "0x20", true, true);
             answer(real.host);
             check(!cueClock.running, "the cue clock kept running over a proven Host window");
-            const now = Date.now() / 1000;
+            // Simulate the read after the service has had a second to
+            // confirm this focus, without sleeping in the scenario.
+            const now = Date.now() / 1000 + 1;
+            function record(changes) {
+                const f = sharedState.focusPayload;
+                const p = sharedState.focusedProvenance;
+                return Object.assign({
+                    "schema": 2, "follows": true, "reason": "focus-trust",
+                    "written_at": now, "surface": [f.pid, f.app_id, f.window_id, f.xwayland],
+                    "network": p.identity === "host" ? "" : p.identity, "machine": p.domain
+                }, changes);
+            }
+            function readLight(data) {
+                sharedState.applyKeyboardLight(JSON.stringify(data), now);
+            }
             function light(follows, reason, writtenAt) {
-                sharedState.applyKeyboardLight(JSON.stringify({
-                    "schema": 1, "follows": follows, "reason": reason,
-                    "written_at": writtenAt === undefined ? now : writtenAt }), now);
+                const status = follows ? {} : { "surface": null, "machine": "", "network": "" };
+                readLight(record(Object.assign(status, { "follows": follows, "reason": reason,
+                    "written_at": writtenAt === undefined ? now : writtenAt })));
             }
             function expire() {
+                const reads = sharedState.fixtureKeyboardReads;
                 fire(cueClock);
                 check(!sharedState.fullscreenCue, "the cue clock did not end its cue");
+                if (sharedState.fullscreenSurface.guest)
+                    check(sharedState.fixtureKeyboardReads === reads + 1,
+                          "the cue ended without reloading the keyboard record");
             }
             light(true, "focus-trust");
             check(sharedState.keyboardLight.follows === true, "a fresh keyboard record was refused");
+            const hostPoll = record();
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            check(!sharedState.keyboardLight.follows,
+                  "the Host poll counted as confirmation of the guest");
+            expire();
+            readLight(hostPoll);
+            check(fullscreenFrame.visible && !label.visible,
+                  "a late Host reading let the guest lose its ring");
+            light(false, "keyboard-behind");
+            check(fullscreenFrame.visible && sharedState.keyboardLightWords().length > 0,
+                  "a refused guest colour let the ring go");
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "the ring stayed after the guest's write succeeded");
+
             focus(901, "looking-glass-client", "0x21", false);
             answer(real.dev);
             check(!fullscreenFrame.visible, "a tiled guest got the ring");
@@ -4518,6 +4557,23 @@ FULLSCREEN = """
                   && words.text === real.dev.domain + " · " + sharedTheme.provenanceLabel("dev"),
                   "the ring does not name the Machine and its network: " + words.text);
             expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "entering fullscreen reused the previous guest reading");
+            // A late file load must name the same window and answer and
+            // have been written for this visit, even on a quick return.
+            for (const mismatch of [
+                    { "surface": [902, "looking-glass-client", "0x21", true] },
+                    { "surface": [901, "other|viewer", "0x21", true] },
+                    { "surface": [901, "looking-glass-client", "0x22", true] },
+                    { "surface": [901, "looking-glass-client", "0x21", false] },
+                    { "network": "lab" }, { "machine": "other" },
+                    { "written_at": now - 2 }]) {
+                readLight(record(mismatch));
+                check(fullscreenFrame.visible && sharedState.fullscreenFrame.stays
+                      && sharedState.keyboardLightWords().length > 0,
+                      "the ring trusted a keyboard reading for a different visit or answer");
+            }
+            light(true, "focus-trust");
             check(!fullscreenFrame.visible && !label.visible,
                   "the ring stayed although the keyboard light follows the focused window");
             // The same window and answer reported again: nothing to show,
@@ -4526,6 +4582,34 @@ FULLSCREEN = """
             check(!fullscreenFrame.visible, "a guest asked again showed the ring before its answer");
             answer(real.dev);
             check(!fullscreenFrame.visible, "a repeated report brought the ring back");
+            // The compositor can reuse an address. Each other part of the
+            // surface key independently ends the old guest's exemption.
+            for (const [pid, app, wayland] of [
+                    [922, "looking-glass-client", false],
+                    [901, 'other|viewer:"id"', false],
+                    [901, "looking-glass-client", true]]) {
+                focus(pid, app, "0x21", true, wayland);
+                warned("a replacement guest at the previous address");
+                check(label.visible && sharedState.fullscreenFrame.pending
+                      && !sharedState.keyboardLight.follows,
+                      "the replacement did not show a pending cue without a keyboard confirmation");
+                const pending = sharedState.fullscreenCueSerial;
+                answer(Object.assign({}, real.dev, { "pid": pid }));
+                check(fullscreenFrame.visible && label.visible
+                      && sharedState.fullscreenCueSerial > pending && sharedState.fullscreenFrame.resolved,
+                      "the replacement did not get its own resolved cue");
+                expire();
+                check(fullscreenFrame.visible, "a replacement inherited a keyboard confirmation");
+                light(true, "focus-trust");
+                check(!fullscreenFrame.visible, "the replacement's own confirmation was ignored");
+                focus(901, "looking-glass-client", "0x21", true);
+                answer(real.dev);
+                light(true, "focus-trust");
+                expire();
+                check(fullscreenFrame.visible, "the ring went before the cue's read came back");
+                light(true, "focus-trust");
+                check(!fullscreenFrame.visible, "the original guest did not regain its colour");
+            }
             // Another answer brings it back, and it goes again: SSH started
             // in a fullscreen Host window.
             focus(920, "foot", "0x20", true, true);
@@ -4543,6 +4627,9 @@ FULLSCREEN = """
             // Another Machine on the same network is another answer, though
             // the colour stays: the ring comes back and names it.
             expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "a changed answer inherited the last keyboard confirmation");
+            light(true, "focus-trust");
             check(!fullscreenFrame.visible, "the ring for SSH to the first Machine did not go");
             sharedState.refreshProvenance();
             answer(Object.assign({}, real.dev, {
@@ -4556,7 +4643,24 @@ FULLSCREEN = """
             sharedState.fullscreenCueExpired(lateSerial - 1);
             check(fullscreenFrame.visible, "an earlier cue's clock took the ring away");
             expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "a changed answer inherited the last keyboard confirmation");
+            light(true, "focus-trust");
             check(!fullscreenFrame.visible, "the ring for a changed answer did not go");
+            // The same Machine now on another network needs its own confirmation too.
+            sharedState.refreshProvenance();
+            answer(Object.assign({}, real.dev, {
+                "pid": 920, "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "surface_kind": "ssh",
+                "domain": "sid-two", "machines": ["sid-two"],
+                "trust": "lab", "presentation_identity": "lab", "network_profile": "lab" }));
+            check(label.visible && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("lab")),
+                  "a new network did not start a labelled cue");
+            expire();
+            readLight(record({ "network": "dev" }));
+            check(fullscreenFrame.visible, "the previous network's colour let the ring go");
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "the new network's colour was ignored");
             // Another fullscreen window that gets the focus.
             focus(910, "foot", "0x10", true);
             check(fullscreenFrame.visible && label.visible,
@@ -4571,6 +4675,9 @@ FULLSCREEN = """
             focus(901, "looking-glass-client", "0x21", true);
             answer(real.dev);
             expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "a changed answer inherited the last keyboard confirmation");
+            light(true, "focus-trust");
             check(!fullscreenFrame.visible, "the cue for the focused guest did not go");
 
             // After a while without input the keyboard may have gone dark by
@@ -4599,36 +4706,35 @@ FULLSCREEN = """
                     [false, "session-locked", 0], [false, "keyboard-behind", 0],
                     [true, "focus-trust", 31], [true, "focus-trust", -31]]) {
                 light(follows, reason, now - age);
+                check(sharedState.keyboardLight.reason === (age ? "keyboard-status-stale" : reason),
+                      "the keyboard reading lost its refusal or age");
                 check(fullscreenFrame.visible && !label.visible
                       && sharedState.fullscreenFrame.stays
                       && sharedState.keyboardLightWords().length > 0,
                       "the ring went although the keyboard light (" + reason + ", " + age
                       + " s old) does not follow the focused window");
             }
+            const valid = JSON.stringify(record());
+            const duplicate = field => "{" + field + "," + valid.slice(1);
             for (const raw of [null, "", "{}", "[]", "not json",
-                    JSON.stringify({ "schema": 2, "follows": true, "reason": "focus-trust",
-                                     "written_at": now }),
-                    JSON.stringify({ "schema": 1, "follows": "yes", "reason": "focus-trust",
-                                     "written_at": now }),
                     JSON.stringify({ "schema": 1, "follows": true, "reason": "focus-trust",
-                                     "written_at": now, "extra": 1 }),
-                    JSON.stringify({ "schema": 1, "follows": true, "reason": "Focus Trust",
                                      "written_at": now }),
+                    ...[{ "schema": 1 }, { "follows": "yes" }, { "extra": 1 },
+                        { "reason": "Focus Trust" }, { "surface": [901] },
+                        { "surface": [901, "foot", "0x21", 1] }, { "machine": null },
+                        { "network": 1 }].map(change => JSON.stringify(record(change))),
                     // A field written twice: only the last one would count.
-                    '{"schema": 1, "follows": false, "follows": true, "reason": "focus-trust", "written_at": ' + now + '}',
-                    '{"schema": 1, "follows": true, "reason": "session-locked", "reason": "focus-trust", "written_at": ' + now + '}',
-                    '{"schema": 2, "schema": 1, "follows": true, "reason": "focus-trust", "written_at": ' + now + '}',
-                    '{"schema": 1, "follows": true, "reason": "focus-trust", "written_at": 1, "written_at": ' + now + '}',
-                    '{"schema": 1, "follows": false, "f\\u006fllows": true, "reason": "focus-trust", "written_at": ' + now + '}',
+                    duplicate('"follows":false'), duplicate('"reason":"session-locked"'),
+                    duplicate('"schema":1'), duplicate('"written_at":1'),
+                    duplicate('"f\\\\u006fllows":false'), duplicate('"surface":null'),
+                    duplicate('"machine":"other"'), duplicate('"network":"lab"'),
                     // It follows, for the reason why it does not.
                     ...["rgb-mode-off", "rgb-mode-system-trust", "theme-not-trust-model",
                         "keyboard-state-unsafe", "session-locked", "keyboard-unavailable",
                         "keyboard-unwritable", "keyboard-dark", "keyboard-changed",
-                        "keyboard-behind", ""].map(reason => JSON.stringify({
-                            "schema": 1, "follows": true, "reason": reason, "written_at": now })),
+                        "keyboard-behind", ""].map(reason => JSON.stringify(record({ "reason": reason }))),
                     // And the other way round.
-                    JSON.stringify({ "schema": 1, "follows": false, "reason": "focus-trust",
-                                     "written_at": now })]) {
+                    JSON.stringify(record({ "follows": false }))]) {
                 sharedState.applyKeyboardLight(raw, now);
                 check(sharedState.keyboardLight.follows === false && fullscreenFrame.visible,
                       "the keyboard record " + raw + " let the ring go");
@@ -4671,10 +4777,12 @@ FULLSCREEN = """
                   "held networks went by themselves");
             focus(901, "looking-glass-client", "0x21", true);
             answer(real.dev);
+            light(true, "focus-trust");
             expire();
             check(fullscreenFrame.visible && label.visible
                   && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev")),
                   "held networks did not show the guest's ring");
+            light(true, "focus-trust");
             check(sharedState.showNetworks() === "off" && !showClock.running,
                   "a third press did not end the networks");
             check(!fullscreenFrame.visible, "the ring stayed after the networks were hidden");
@@ -5084,7 +5192,7 @@ def check_keyboard_record_wiring(state: str, service: str) -> None:
     if (len(names) != 1 or files != [{
             "id": "keyboardLightFile",
             "path": f'Quickshell.env("XDG_RUNTIME_DIR") + "/hyperlab/{names[0]}"',
-            "printErrors": "false",
+            "printErrors": "false", "watchChanges": "true", "onFileChanged": "reload()",
             "onLoadFailed": "error => { state.applyKeyboardLight( "
                             f'error === FileViewError.FileNotFound ? null : "", {now}; }}',
             "onLoaded": f"state.applyKeyboardLight(this.text(), {now}"}]):
@@ -5093,9 +5201,9 @@ def check_keyboard_record_wiring(state: str, service: str) -> None:
             f"record {names} whatever reading it gives: {files}")
     if (polls != [{"id": "keyboardLightPoll", "running": "true", "repeat": "true",
                    "onTriggered": "keyboardLightFile.reload()"}]
-            # Named where they are written and in the reload: nothing stops them.
+            # Only the poll and the end of a cue reload the file by id.
             or len(re.findall(r"\bkeyboardLightPoll\b", state)) != 1
-            or len(re.findall(r"\bkeyboardLightFile\b", state)) != 2
+            or len(re.findall(r"\bkeyboardLightFile\b", state)) != 3
             or len(stale) != 1 or not interval.isdecimal()
             or not 0 < int(interval) < int(stale[0]) * 1000):
         raise SystemExit(

@@ -32,3 +32,18 @@ The focus accent contract loses the broker reply just after the write in
 `check_host_window_keyboard` and `check_covered`. It delays the old and new
 answers across both orders of the reports in `check_answer_under_way` and
 checks the colours actually written.
+
+## Fullscreen ring
+
+The shell used to read a single answer about the keyboard every fifteen
+seconds. Three seconds after switching from a Host window to a guest,
+the last positive reading could hide the ring while the keyboard still
+showed Host grey. A replacement process using the same window address
+could also inherit the previous guest's permission to hide the ring.
+
+The shell now starts a new cue for a different surface, Machine or
+network. At the end of the cue it waits for a record written since the cue
+began that names all three. An unchanged report, such as a new title,
+keeps the existing answer during the check. The fullscreen scenario tests
+a delayed Host reading, a refused colour and a replacement at the same
+address. It also checks the host's explanation for each of two refusals.

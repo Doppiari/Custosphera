@@ -230,11 +230,13 @@ every Host window on screen twice a second.
    every window while the networks show, never outlives its proof; the
    planner of point 4 above holds for the windows shown.
 6. **The keyboard says what the keyboard light does.** The service writes
-   `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` (whether the keyboard
-   colour follows the focused window, and why not) every ten seconds, after
-   reading the keyboard's colours and brightness again, and removes it when
-   it stops; the shell reads it for the fullscreen ring and
-   treats a missing, unreadable or older record as not following.
+   `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` when the focus or its
+   answer changes. A confirmation names the surface, Machine and network.
+   The service checks a new fullscreen guest's colour again after two
+   seconds and renews the record every ten seconds by reading the colours
+   and brightness. It removes the record on exit. The shell requires a
+   fresh match before hiding the fullscreen ring. Missing, unreadable or
+   earlier versions of the record keep the ring visible.
 
 Ruled out: dimming the windows without focus (another colour no reviewed map
 holds); keeping each window's colour and marking focus with a thicker border

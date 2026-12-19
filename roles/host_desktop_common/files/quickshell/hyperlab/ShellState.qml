@@ -111,7 +111,17 @@ Scope {
     // its colour follows the focused window, and why not. Written by that
     // service in the runtime directory, renewed every ten seconds; missing,
     // unreadable or old means it does not follow.
-    property var keyboardLight: ({ "follows": false, "reason": "keyboard-status-missing" })
+    property var keyboardRecord: ({ "follows": false, "reason": "keyboard-status-missing" })
+    readonly property var keyboardLight: {
+        const record = state.keyboardRecord;
+        const target = state.fullscreenCueTarget;
+        if (record.follows && target
+            && (record.key !== target.key || record.network !== target.identity
+                || record.machine !== target.machine || record.written_at <= state.keyboardSince))
+            return { "follows": false, "reason": "keyboard-behind" };
+
+        return record;
+    }
 
     // That record is about the colour the keyboard is set to. Some keyboards
     // also go dark by themselves when nobody types, and keep reporting their
@@ -950,48 +960,56 @@ Scope {
         const provenance = state.focusedProvenance;
         const fullscreen = state.focusSourceState === "ok"
             && state.focusPayload.fullscreen === true;
-        const guest = provenance.state === "resolved"
+        // The focus report can change before its old answer is cleared.
+        const key = state.provenanceSurfaceKeyFor(state.focusPayload);
+        const current = state.provenanceSurfaceKey === key;
+        const guest = current && provenance.state === "resolved"
             && provenance.source === "host-owned-vm-spec"
             && state.guestProvenanceIdentities.indexOf(provenance.identity) >= 0;
-        const host = provenance.state === "resolved"
+        const host = current && provenance.state === "resolved"
             && provenance.identity === "host"
             && provenance.source === "host-native";
 
         return {
             "fullscreen": fullscreen,
+            "key": key,
             "guest": guest,
             "host": host,
             "identity": guest ? provenance.identity : "",
             "machine": guest ? String(provenance.domain) : "",
-            "reason": provenance.state === "unresolved" ? provenance.reason : "",
+            "reason": current && provenance.state === "unresolved" ? provenance.reason : "",
             "pending": provenance.state === "loading" || provenance.state === "resolving"
+                || (!current && provenance.available)
         };
     }
 
     // What the cue follows: the window and its answer, not the reports in
     // between, so the same window asked again with the same answer shows
     // nothing new.
-    property string fullscreenCueKey: ""
+    property var fullscreenCueTarget: null
+    property real keyboardSince: 0
 
     onFullscreenSurfaceChanged: state.followFullscreenCue()
 
     function followFullscreenCue() {
         const surface = state.fullscreenSurface;
-        const window = String(state.focusPayload.window_id);
-        let key = "";
+        const previous = state.fullscreenCueTarget;
+        const next = surface.fullscreen && !surface.host ? surface : null;
 
-        if (surface.fullscreen && !surface.host) {
-            // While the same window is asked again, its last answer stands.
-            if (surface.pending && state.fullscreenCueKey.split("|")[0] === window)
+        if (next === previous)
+            return;
+
+        if (previous && next && previous.key === next.key) {
+            // A repeated report of this exact surface keeps the last answer
+            // while the resolver checks it again.
+            if (next.pending || (!previous.pending && previous.identity === next.identity
+                    && previous.machine === next.machine && previous.reason === next.reason))
                 return;
-
-            key = window + "|" + surface.identity + "|" + surface.machine;
         }
 
-        if (key !== state.fullscreenCueKey) {
-            state.fullscreenCueKey = key;
-            state.startFullscreenCue();
-        }
+        state.fullscreenCueTarget = next;
+        state.keyboardSince = Date.now() / 1000;
+        state.startFullscreenCue();
     }
 
     readonly property var fullscreenFrame: {
@@ -1005,9 +1023,10 @@ Scope {
         // network. A window the host cannot place leaves the keyboard on the
         // operator's own colours, which say nothing, so its ring stays. The
         // same guest asked again keeps its last answer, as the cue does.
-        const cue = state.fullscreenCueKey.split("|");
-        const placed = surface.guest || (surface.pending && cue.length >= 3
-            && cue[0] === String(state.focusPayload.window_id) && cue[1].length > 0);
+        const cue = state.fullscreenCueTarget;
+        const placed = cue !== null && cue.guest && cue.key === surface.key
+            && (surface.pending || (surface.guest && cue.identity === surface.identity
+                && cue.machine === surface.machine));
         const visible = surface.fullscreen && (surface.host
             ? showing
             : always || !follows || labelled || !placed);
@@ -1030,7 +1049,7 @@ Scope {
 
     function startFullscreenCue() {
         state.fullscreenCueSerial += 1;
-        state.fullscreenCue = state.fullscreenCueKey.length > 0;
+        state.fullscreenCue = state.fullscreenCueTarget !== null;
 
         if (state.fullscreenCue)
             fullscreenCueClock.restart();
@@ -1040,8 +1059,18 @@ Scope {
 
     // The cue's clock ran out; a later cue has a clock of its own.
     function fullscreenCueExpired(serial) {
-        if (serial === state.fullscreenCueSerial)
-            state.fullscreenCue = false;
+        if (serial !== state.fullscreenCueSerial)
+            return;
+
+        // Keep the ring while the read is outstanding, even if an earlier
+        // poll saw this guest's colour and a change notification was lost.
+        if (state.fullscreenCueTarget && state.fullscreenCueTarget.guest) {
+            if (state.keyboardRecord.follows)
+                state.keyboardRecord = { "follows": false, "reason": "keyboard-behind" };
+            keyboardLightFile.reload();
+        }
+
+        state.fullscreenCue = false;
     }
 
     // The "Show networks" key: brief, then held, then off.
@@ -3479,34 +3508,41 @@ Scope {
         const off = reason => ({ "follows": false, "reason": reason });
 
         if (raw === null) {
-            state.keyboardLight = off("keyboard-status-missing");
+            state.keyboardRecord = off("keyboard-status-missing");
             return;
         }
 
-        // A field written twice, escaped or not, would count with its last
-        // value only. Four names and one text have ten quotes; anything more
-        // is not a record the service writes.
-        const value = String(raw).split('"').length === 11 ? state.parseJson(raw) : null;
+        // A duplicate member, even with an escaped name, would silently
+        // take its last value. Count separators outside quoted strings.
+        const quoted = /\x22(?:[^\x22\\]|\\.)*\x22/g; // JSON strings delimited by double quotes.
+        const fields = String(raw).replace(quoted, "").split(":").length - 1;
+        const value = fields === 7 ? state.parseJson(raw) : null;
         const keys = value !== null && typeof value === "object" && !Array.isArray(value)
             ? Object.keys(value).sort().join(",") : "";
 
-        if (keys !== "follows,reason,schema,written_at" || value.schema !== 1
+        if (keys !== "follows,machine,network,reason,schema,surface,written_at" || value.schema !== 2
             || typeof value.follows !== "boolean" || typeof value.reason !== "string"
             || !/^[a-z0-9-]{1,64}$/.test(value.reason)
-            // Following has one reason, and not following never has that one.
             || value.follows !== (value.reason === "focus-trust")
+            || typeof value.network !== "string" || typeof value.machine !== "string"
+            || (value.surface !== null && (!Array.isArray(value.surface) || value.surface.length !== 4
+                || (value.surface[0] !== null && !Number.isInteger(value.surface[0]))
+                || typeof value.surface[1] !== "string" || typeof value.surface[2] !== "string"
+                || typeof value.surface[3] !== "boolean"))
             || typeof value.written_at !== "number" || !isFinite(value.written_at)) {
-            state.keyboardLight = off("keyboard-status-unreadable");
+            state.keyboardRecord = off("keyboard-status-unreadable");
             return;
         }
 
         // A record the service stopped renewing says nothing of now.
-        if (Math.abs(nowSeconds - value.written_at) > state.keyboardLightStaleSeconds) {
-            state.keyboardLight = off("keyboard-status-stale");
+        if (value.written_at > nowSeconds || nowSeconds - value.written_at > state.keyboardLightStaleSeconds) {
+            state.keyboardRecord = off("keyboard-status-stale");
             return;
         }
 
-        state.keyboardLight = value.follows ? { "follows": true, "reason": value.reason }
+        state.keyboardRecord = value.follows
+            ? { "follows": true, "reason": value.reason, "key": JSON.stringify(value.surface),
+                "network": value.network, "machine": value.machine, "written_at": value.written_at }
             : off(value.reason);
     }
 
@@ -3856,9 +3892,8 @@ Scope {
         }
     }
 
-    // The accent service's keyboard record, renewed every ten seconds and
-    // read again every fifteen: it is replaced whole, and its age matters as
-    // much as its content.
+    // Read each replacement and check again at cue expiry. The fifteen
+    // second poll also catches silence, when no change notification comes.
     FileView {
         id: keyboardLightFile
 
@@ -3867,6 +3902,8 @@ Scope {
             + "/hyperlab/keyboard-light.json"
 
         printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
 
         onLoadFailed: error => {
             state.applyKeyboardLight(

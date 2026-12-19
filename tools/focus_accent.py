@@ -75,8 +75,9 @@ about that window is presented before.
 
 The shell is told whether the keyboard follows the focused window
 ($XDG_RUNTIME_DIR/hyperlab/keyboard-light.json, renewed every ten seconds and
-removed on exit): only then may the fullscreen ring go after its short
-appearance. A colour that is wanted and not known to be there, because the
+removed on exit). A positive record names the surface, Machine and network.
+A new fullscreen guest gets a second check within the three-second cue.
+A colour that is wanted and not known to be there, because the
 broker refused it or no answer came, does not follow.
 
 The service is started once per session and follows the checkout it runs
@@ -2107,8 +2108,8 @@ class Actuator:
         # the same: it is dark, or something else wrote its colours.
         self.keyboard_doubt = ""
         self.keyboard_record = PrivateRecord(registry.parent, KEYBOARD_STATUS, runtime=True)
-        self.keyboard_said: tuple[bool, str] | None = None
-        self.keyboard_said_at = 0.0
+        self.keyboard_said: dict[str, Any] | None = None
+        self.keyboard_next = 0.0
 
     def read_settings(self) -> bool:
         mode = read_choice(self.mode_path, RGB_MODES, DEFAULT_RGB_MODE)
@@ -2164,6 +2165,8 @@ class Actuator:
             # window that renames itself keep its own proof from arriving. A
             # shell does rename it as it starts a command, so it is asked
             # about again, no sooner than a Host window is anyway.
+            if surface.get("fullscreen") is True and not self.surface.get("fullscreen"):
+                self.keyboard_next = min(self.keyboard_next, time.monotonic() + TICK_SECONDS)
             self.surface = surface
             self.reported_again = True
             return
@@ -2380,20 +2383,42 @@ class Actuator:
         self.rgb_unavailable_until = time.monotonic() + self.rgb_backoff()
 
     def keyboard_due(self) -> bool:
-        return time.monotonic() >= self.keyboard_said_at + KEYBOARD_STATUS_SECONDS
+        return time.monotonic() >= self.keyboard_next
+
+    def keyboard_status(self) -> dict[str, Any]:
+        """Bind a confirmation to the shell's surface key and the answer it shows."""
+        follows, reason = self.keyboard_follows()
+        surface = None
+        network = machine = ""
+        if follows and self.surface:
+            focus = question(self.surface)
+            surface = [focus[key] for key in ("pid", "app_id", "window_id", "xwayland")]
+            network = focus_identity(self.provenance)[0] or ""
+            if network and network != "host":
+                machine = self.provenance.get("domain", "")
+        return {"schema": 2, "follows": follows, "reason": reason, "surface": surface,
+                "network": network, "machine": machine}
 
     def tell_keyboard(self) -> None:
-        """Tell the shell, at each change and every KEYBOARD_STATUS_SECONDS."""
+        """Publish changes immediately and renew the record while nothing changes."""
         now, due = time.monotonic(), self.keyboard_due()
-        if due and self.keyboard_said is not None:
-            self.look_again()  # A renewal, not the first word after a write.
-        said = self.keyboard_follows()
+        said = self.keyboard_status()
         if said == self.keyboard_said and not due:
             return
-        self.keyboard_said, self.keyboard_said_at = said, now
+        fullscreen = self.surface is not None and self.surface.get("fullscreen") is True
+        if self.keyboard_said is not None and (due or (
+                fullscreen and said["network"] and said["network"] == self.keyboard_said["network"])):
+            # A fullscreen guest can take over the same colour without a
+            # write. Check it before letting the new window's ring go.
+            self.look_again()
+            said = self.keyboard_status()
+        # Either watcher can be first. Confirm again inside a new three-second
+        # cue in case the shell got its answer just after the first write.
+        cue = fullscreen and said != self.keyboard_said and said["network"] not in ("", "host")
+        self.keyboard_next = now + (TICK_SECONDS if cue else KEYBOARD_STATUS_SECONDS)
+        self.keyboard_said = said
         try:
-            self.keyboard_record.save({"schema": 1, "follows": said[0], "reason": said[1],
-                                       "written_at": round(time.time(), 3)})
+            self.keyboard_record.save({**said, "written_at": round(time.time(), 3)})
         except (OSError, AccentError):
             # Nothing the shell can read: it keeps the fullscreen ring.
             emit("keyboard-status-unwritten", {})
@@ -2580,7 +2605,7 @@ class Actuator:
             # No sooner than the broker may be asked again.
             blocked = max(self.rgb_unavailable_until, self.rgb_retry_at) - time.monotonic()
             timeout = min(timeout, max(left, blocked, 0.0))
-        said = self.keyboard_said_at + KEYBOARD_STATUS_SECONDS - time.monotonic()
+        said = self.keyboard_next - time.monotonic()
         return max(min(timeout, said), 0.0)
 
 
