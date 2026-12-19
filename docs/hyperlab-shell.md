@@ -157,6 +157,143 @@ refresh and retry, adapter-only and unit-only changes followed immediately
 by `changed=0`, already stale residents, unrelated helpers and check mode. This is
 software verification; installed Nitro and Predator checks remain open.
 
+### The border and keyboard service follows the checkout
+
+`hyperlab-focus-accent.service` is not one of the residents an apply
+refreshes, because the apply does not install its code. Its launcher runs
+`tools/focus_accent.py` from the checkout named in
+`/etc/hyperlabctl/checkout`, and the service loads the resolver from that
+checkout again whenever the resolver's file changes. Its own code it kept for
+the whole session: on 2026-12-17 a new keyboard rule did nothing until the
+service was restarted by hand
+([record](../problems/focus-accent-kept-its-own-code.md)).
+
+The service now follows its own file as well. Every pass of its loop, two
+seconds apart at most, compares the file's inode, dates and size with the
+last ones it saw. A file that changed and then stayed the same for two
+seconds is read. The same bytes written again are the code already running,
+and nothing happens. Other bytes are checked in a process of their own with
+the file's `validate` command, which must exit 0 and print
+`FOCUS_ACCENT=PASS`: half a file can load without reaching its entry point.
+The file must still read the same after the check, and the first line of
+`/etc/hyperlabctl/checkout` must still name the checkout the service was
+started from: after an apply that points the host at another checkout, the
+old one is no longer the host's, and its file is not run. A file that fails
+either test is named once in the journal (`code-update-refused`, with the
+reason `new-source-does-not-load` or `checkout-not-named` and the first
+twelve digits of its SHA-256), checked again every minute, and the running
+version goes on. A missing or unreadable pointer is a refusal. A new reason
+for the same file is named once more.
+
+A file that passes is taken between two passes of the loop, when no decision
+is half carried out:
+
+1. the journal says `code-update` with the same twelve digits;
+2. in focus-trust the keyboard goes back to the operator's colours, whether
+   it showed Host grey or a network, because nobody follows the focus during
+   the handover; the service tries for one second, since the broker refuses
+   writes that follow each other too closely. In system-trust the colour is
+   the host's own claim, which no focus change makes wrong, and it stays;
+3. the service stops as it does on `SIGTERM`: the painter ends, every border
+   goes back to the theme and the lock is released;
+4. the watchers it started are waited for, so none stays a zombie;
+5. the process replaces its own image with the new file, started as the
+   launcher starts it plus `--handed-over <sha256>`.
+
+A stop that arrives after the first step, a logout for example, does not cut
+the others short: the service finishes giving the colours back and ends
+there, without starting the new file.
+
+The Show networks key (Super+N) reaches the service as a signal. From the
+moment the old code stops listening until the new code listens, the signal is
+ignored, across the exec too, so a press at that moment does nothing to the
+borders and never ends the service.
+
+The PID stays the same: systemd goes on supervising that process and no
+restart job is sent. The new code starts from the receipts on disk, as after
+any restart: the windows touched before, and the operator's saved keyboard
+colours, which are not captured again from a trust colour. When the file no
+longer reads as the digest it was handed over with, the new process cannot
+know which bytes it loaded and takes the settled file once more. When the
+image cannot be replaced the process ends with a failure and
+`Restart=on-failure` starts the launcher.
+
+The service does this itself instead of being restarted by the apply
+([ADR 0080](adr/0080-border-service-follows-its-own-file.md), proposed).
+Its code changes when the checkout changes, not when the apply runs, and the
+resolver it loads from the same checkout already moves at that moment: the
+two files belong together. The apply does act in the operator's session for
+the shell and the Control Center (the refresh described above), because
+their code is a copy the apply installs; this service's code is not, so a
+refresh from the apply would come at the wrong moment, before a pull or
+long after it. It would also be a second session-crossing path with its own
+checkpoint and refusals, one more way for a host apply to fail, and one the
+nested lab cannot run, since it has no graphical session. The apply stays
+declarative: it copies the unit and the launcher, has no task that acts on
+the service, and a second apply reports no change.
+
+What follows from that choice:
+
+- Between a pull and its apply the service runs the pulled code against the
+  installed compositor adapter, as a login in that interval always did, but
+  now within seconds of every pull. A change to the adapter's verbs therefore
+  keeps the form the other side knows for one generation, in both
+  directions. No check enforces that rule: the check of a new file does not
+  ask the installed adapter anything. A pulled file that needs a verb the
+  installed adapter lacks passes the check and then fails while running.
+  The colour for the focused state alone is the one case handled and tested:
+  an adapter from before refuses that call, the service says
+  `accent-one-tone` once and writes the form the old one reads, until the
+  apply replaces the adapter. Meanwhile a window that loses the focus goes
+  back to the theme with a write of its own, a moment after the focus moved.
+- A service started from a checkout older than 2026-12-18 runs code that does
+  not look at its own file: the one that was running when this change
+  arrived, and one started after the checkout was moved back to an older
+  commit. It needs one restart, or the next login. Moving back is itself
+  followed: the older file passes the check, does not know the handover's
+  argument and ends, and the unit's restart policy starts it through the
+  launcher two seconds later.
+- Every update gives the borders back to the theme, and in focus-trust the
+  keyboard back to the operator's colours, for a moment before the new code
+  paints them again. Networks held on by Super+N are no longer shown on the
+  borders after it, while the shell keeps its ring until the next press. The
+  service removes its record of the keyboard light with the rest, so the ring
+  around a fullscreen window can come back until the shell reads the new one.
+- The resolver process for the windows without focus, asked only while the
+  networks are shown, is started from the same file. While the file in the
+  checkout does not load, a resolver process that ended cannot be started
+  again, and those windows read Unknown when shown until the file is repaired. The focused window and the keyboard are answered
+  inside the service and are not affected.
+- A file that loads and then fails while running is not caught by the check:
+  the process ends, the borders are on the theme, and the unit's restart
+  policy starts the launcher again two seconds later, which runs the same
+  file. Until a file that runs is in the checkout, the borders carry no
+  trust colour. The keyboard has the operator's colours in focus-trust and
+  keeps the colour of the host's claim, as it was, in system-trust. Two
+  cases are worse: when the RGB broker did not accept the write within its
+  second, the keyboard keeps the last colour of the focus, and a file that
+  fails only after it has coloured the keyboard leaves that colour there, as
+  any crash of the service does. Whether systemd's start limit ends those
+  restarts before then has not been observed; if it does, the unit stays
+  failed until it is started again or the next login.
+
+Other processes that live as long as the session and read code from the
+checkout:
+
+| Process | Code it reads from the checkout | When that code changes |
+| --- | --- | --- |
+| The shell's provenance stream, a child of `hyperlab-quickshell.service` | `tools/surface_provenance.py` | The apply replaces it with the shell: the resolver is part of the shell's generation. Between a pull and that apply it answers with the old resolver while the border service already uses the new one. |
+| `hyperlabctl watch --field trust`: a child of the shell and, under Sway, of Waybar (both through `privatestack-hyperlab watch trust`), and a child of the border service | `tools/hyperlabctl/` | The same gap, still open. No generation covers these files, so the watcher keeps the code it started with until its parent is replaced for another reason or the session ends. |
+| The Control Center | none: its own code is an installed copy, and it runs `hyperlabctl` once per action | No gap: the apply retires a stale owner, as described above. |
+| `hypridle`, `hyprpaper`, `mako` | none | Not applicable. |
+| Operation units and the scopes of applications and connections | `hyperlabctl`, for one operation | They end with their work. |
+
+`tests/focus_accent_self_update_contract.py` runs the real service process
+against a fake compositor adapter, trust watch and RGB broker, replaces its
+file and checks the points above, including which of the two processes made
+each border and keyboard write. This is software verification; the check on
+Nitro is open.
+
 ## What the product is
 
 Custosphera is an enterprise virtualization and isolation platform. The

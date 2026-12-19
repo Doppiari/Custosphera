@@ -8420,3 +8420,77 @@ halo, which is gone; `focus-marks-shadow-on` replaces them.
 `focused-listed-hidden` now breaks `shown()`, which took over `on_screen()`.
 
 These observations are software verification only.
+
+## The border and keyboard service runs the code in the checkout
+
+The service replaces itself when its own file changes
+([shell document](../docs/hyperlab-shell.md#the-border-and-keyboard-service-follows-the-checkout)).
+Run on 2026-12-18, each break one exact string in `tools/focus_accent.py`:
+save a copy, break, delete `tools/__pycache__`, run
+`python tests/focus_accent_self_update_contract.py`, copy the file back,
+compare byte for byte; the check exited 0 on the restored file. On the
+service as it was before the change the same check fails with
+`the service kept running the code it started with`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `own-code-ignored` | `OwnCode.poll()` never names a file. | `the service kept running the code it started with` |
+| `unchecked-file-run` | A settled, changed file is run without the check. | `a source that does not parse was not refused in the journal: the service ended with 1` |
+| `half-file-run` | The check accepts exit 0 without the `FOCUS_ACCENT=PASS` line. | `a source that ends before its entry point was not refused in the journal: the service ended with 0` |
+| `same-bytes-restart` | A file written again counts as new whatever it holds. | `an unchanged source restarted the service` |
+| `borders-left-to-successor` | The handover skips the service's shutdown. | `the old process left borders to its successor: {}` |
+| `focus-grey-kept` | The handover does not call `release_focus_colour()`. | `a network's colour stayed on the keyboard through the handover: []` |
+| `network-colour-kept` | `release_focus_colour()` acts only on a Host grey. | `a network's colour stayed on the keyboard through the handover: []` |
+| `stop-cuts-handover` | The signal handler raises during a handover too. | `a stop once it is announced left the keyboard on ['5b8cff', '5b8cff', '5b8cff', '5b8cff', '70']` |
+| `stopped-still-replaced` | A stop remembered during the handover is not looked at before the exec. | `the service did not stop` |
+| `children-unwaited` | The handover does not call `reap_children()`. | `children of the old process were left unwaited: {706363: 'Z', 706364: 'Z', 706366: 'Z'}` |
+| `refusal-repeated` | `refuse()` writes its line every time. | `the refusal is repeated: [...]` (the second digest twice) |
+| `handover-digest-ignored` | After a handover the file as it reads now counts as loaded. | `a file that changed during the handover counts as the one running` |
+| `changed-during-check-run` | The file is not read again after its check. | `a file that changed during its check was taken` |
+| `no-settling` | A changed file is read at once. | `a file was taken before it had settled` |
+| `settling-not-restarted` | A file that changes again keeps the time of its first change. | `a file still being written was checked` |
+| `busy-broker-not-retried` | `release_focus_colour()` tries once. | `the grey was not released past a busy broker: ['8b949e', '8b949e', '8b949e', '8b949e', '70']` |
+| `release-never-ends` | Its bound is four seconds instead of one. | `a broker that never answers holds the handover up` |
+| `host-claim-released` | It releases the colour in system-trust too. | `system-trust: a file that fails left the keyboard on ['111111', '222222', '333333', '444444', '70']` |
+| `hung-check-waited-for` | A check that does not end is waited for without limit. | `a check that never ended was reported as []` |
+| `digest-unchecked` | `run --handed-over` takes any text. | `run accepted --handed-over ''` |
+| `refusal-never-retried` | A refused digest is never checked again (the retry time is not compared). | `a refused file was not taken once the host named its checkout again` |
+| `checkout-pointer-ignored` | `names_this_checkout()` returns `True`. | `a file in a checkout the host no longer names was not refused` |
+| `missing-pointer-accepted` | An unreadable pointer counts as naming this checkout. | `a file was run while the checkout pointer is missing` |
+| `pointer-any-line` | Any line of the pointer may name the checkout. | `a file was run while the checkout pointer names it only after a first line` |
+| `refusal-reason-dropped` | A refusal is said once per digest, whatever its reason. | `a refused file was not refused for its new reason past its retry period` |
+| `key-default-before-exec` | `run()` gives `SIGUSR1` its default action back before a handover's exec too. | `the key pressed during a handover: the service ended with -10` |
+| `old-adapter-refusal-forgotten` | `one_tone_adapter()` returns `False`: the form an adapter from before refuses is tried again and again. | `through the adapter from before, 0xa is focused and the windows do not wear its colour alone` |
+| `new-adapter-not-noticed` | It does not compare the refusing adapter with the installed one. | `the new adapter is not used after the apply` |
+
+All twenty-eight were red. The last three came on 2026-12-19, when this
+service met the colour that follows the focus and the Show networks key. The
+bench holds the networks shown since then, so that a handover still has more
+than one painted border to give back; `own-code-ignored`,
+`borders-left-to-successor`, `focus-grey-kept`, `network-colour-kept`,
+`stop-cuts-handover`, `stopped-still-replaced`, `children-unwaited` and
+`host-claim-released` were run again that day and stayed red. The five rows
+before them came with the checkout pointer test
+and were run the same day; `refusal-repeated` was run again after
+`refuse()` gained its reason, and stayed red. `network-colour-kept`,
+`stop-cuts-handover` and `stopped-still-replaced` came with the release of
+every colour of the focus; `focus-grey-kept`, `busy-broker-not-retried`,
+`release-never-ends` and `host-claim-released` were run again after it, and
+the table shows what they said then. The first three,
+`same-bytes-restart`, `borders-left-to-successor`, `focus-grey-kept`,
+`network-colour-kept`, `stop-cuts-handover`, `stopped-still-replaced`,
+`host-claim-released`, `children-unwaited`, `refusal-repeated`,
+`refusal-never-retried` and `checkout-pointer-ignored` are caught with the
+real service process, started as its launcher starts it, over the fake host
+of `tests/fixtures/focus_accent_host.py`; the others by the follower and the actuator alone, in the contract's own
+process. That fixture logs which process made each border and keyboard
+write, read from the caller's command line, so a write of the new process
+cannot stand in for one the old process owed.
+
+The earlier accent check now refuses to let its in-process `run()` replace
+the contract's process (`run() replaced itself`), which a file edited during
+that check could otherwise cause.
+
+These observations are software verification only. That an update on Nitro
+reaches the running service within seconds, and what the handover looks like
+on the panel and the keyboard, is the operator's check.

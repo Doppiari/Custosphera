@@ -1558,6 +1558,16 @@ def check_refresh(accent) -> None:
             actuator.shutdown()
 
 
+def no_handover(*argv) -> None:
+    """run() is the real service on the real file: it must not become one here.
+
+    The service replaces itself when its file changes
+    (`tests/focus_accent_self_update_contract.py`). A file edited while these
+    checks run would otherwise turn the contract's process into the service.
+    """
+    raise SystemExit(f"HyperLab focus provenance accent contract: run() replaced itself: {argv}")
+
+
 def check_service_shutdown(accent) -> None:
     """Exercise run's finally through the actual installed signal callbacks."""
     for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -1612,6 +1622,7 @@ def check_service_shutdown(accent) -> None:
 
                 with patch.object(accent, "Actuator", return_value=actuator), \
                      patch.object(actuator, "shutdown", watched_shutdown), \
+                     patch.object(accent.os, "execv", no_handover), \
                      patch.object(actuator.borders, "start"), \
                      patch.object(accent, "spawn", return_value=Process()), \
                      patch.object(accent, "InputPump"), \
@@ -1711,6 +1722,7 @@ def check_service(accent, colours) -> None:
                                 XDG_STATE_HOME=str(root / "state"),
                                 XDG_RUNTIME_DIR=str(root / "run")), \
                      patch.object(accent, "spawn", Pipe), \
+                     patch.object(accent.os, "execv", no_handover), \
                      patch.object(accent, "run_command", command), \
                      patch.object(accent, "Actuator", created), \
                      patch.object(accent, "AnswerWorker", Worker), \

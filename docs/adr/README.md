@@ -287,6 +287,10 @@ entered the pipeline.
     the colour to the focused window only, the others one neutral border,
     and shows every window's network with Super+N, also under a guest's
     keyboard grab.
+80. [`0080-border-service-follows-its-own-file.md`](0080-border-service-follows-its-own-file.md)
+    — proposed: the border and keyboard service replaces itself with its
+    checked file from the checkout the host names, and the apply has no
+    task for it.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
@@ -927,3 +931,18 @@ remain.
     focused one is coloured in every focus order, Super+N shows all four, also
     while a fullscreen guest viewer holds the keyboard, and the processor
     cost with several Host windows shown is recorded.
+
+- [ADR 0080](0080-border-service-follows-its-own-file.md)
+  - Decision: proposed.
+  - Built: built — the follower of the service's own file, the check of a
+    new file in a process of its own, the checkout pointer test, and the
+    handover by exec in the same process.
+  - Activation: default — every graphical session runs the service through
+    `playbooks/v1-host.yml`; a service started before this code needs one
+    restart.
+  - Source: [`focus_accent.py`](../../tools/focus_accent.py),
+    [`privatestack-focus-accent.sh`](../../roles/host_desktop_common/files/privatestack-focus-accent.sh),
+    [`focus_accent_self_update_contract.py`](../../tests/focus_accent_self_update_contract.py)
+  - Prerequisites: the operator's decision; on Nitro, a line added to the
+    deployed file is taken by the same PID and the focused window's border
+    returns to its colour within seconds, and a broken file is refused once.

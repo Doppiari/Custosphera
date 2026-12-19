@@ -227,6 +227,9 @@ proof.
 - [`focus-accent-kept-old-resolver.md`](focus-accent-kept-old-resolver.md):
   the border and keyboard service now follows a resolver pulled into the
   checkout.
+- [`focus-accent-kept-its-own-code.md`](focus-accent-kept-its-own-code.md):
+  the border and keyboard service now replaces itself when its own file
+  changes in the checkout, instead of keeping its code until the next login.
 - [`guest-theme-replaced-identity-wallpaper.md`](guest-theme-replaced-identity-wallpaper.md):
   a guest theme changes colours only; the identity wallpaper stays.
 - [`guest-foreign-identity-themes.md`](guest-foreign-identity-themes.md):

@@ -123,6 +123,14 @@ none is a replay of frozen release commits.
   border and grey keyboard, also while it is busy with Machines. It is
   recognised by how the host installed and started it, so another program
   with the same name, or the panel changed by a user setting, reads Unknown.
+- **Fixed** (2026-12-18): after an update, the service that colours the
+  window borders and the keyboard starts using its new code within a few
+  seconds, without logging out. Until now it kept the code it had started
+  with until the next login. An update whose code does not load is left
+  aside and the running one goes on. One that loads and then fails leaves
+  the borders without trust colours until a working update arrives; the
+  keyboard is given its own colours back before the new code starts, except
+  for a colour that shows the host's own claim, which stays.
 - **Changed** (2026-12-18): under Hyprland only the focused window wears its
   network's colour, and every other window the same quiet border; Super+N
   shows every window's network for a few seconds, or until pressed again,

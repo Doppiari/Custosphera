@@ -180,6 +180,12 @@ every Host window on screen twice a second.
    tone for the other: when the focus moves, the compositor itself shows
    the neutral at once, and the service gives the border back to the theme
    right after. A colour cannot stay on a window that lost the focus.
+   Between an update of the checkout and its apply, the adapter installed
+   before this amendment refuses a colour for one state
+   ([ADR 0080](0080-border-service-follows-its-own-file.md), point 6). The
+   service then writes both states, as before, and takes the colour away with
+   the write that follows the focus change, until the apply replaces the
+   adapter.
    Between a focus change and the focused window's first answer, that
    window wears the theme's active border (`active_border`, `#d0d7de`), as
    any desktop marks focus. It claims nothing and is not written for the
