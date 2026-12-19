@@ -4,6 +4,9 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`focus-colours-on-return.md`](focus-colours-on-return.md): a lost reply
+  could leave Host grey on the keyboard when focus returned to a guest. A
+  window returning with focus could also show an old answer on its border.
 - [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the
