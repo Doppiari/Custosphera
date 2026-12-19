@@ -323,8 +323,8 @@ than risk showing one window's identity on the next.
 
 "Show networks", Super+N (`privatestack-focus-accent show-networks`, which
 sends `SIGUSR1` to the service's main process and asks the shell for the
-fullscreen ring), gives every visible window its own answer on both border
-states for four seconds; pressed again while they show, until the next
+fullscreen ring of the focused window), gives every visible window its own
+answer on both border states for four seconds; pressed again while they show, until the next
 press. Each window is asked again and reads Unknown until it answers.
 
 The adapter's `windows-watch` lists every window when one opens, closes,
@@ -354,7 +354,12 @@ says no: `rgb-mode-off`, `rgb-mode-system-trust`, `theme-not-trust-model`,
 not the ones the service wrote). The last two come from reading the broker
 again before each renewal while a network is focused, so a change made
 elsewhere is noticed within ten seconds; the service does not write over it.
-`session-locked` is the reason while the host is locked.
+`session-locked` is the reason while the host is locked, and
+`keyboard-behind` while the focused window's colour is wanted and not known to
+be on the keyboard: the broker refused it, for being asked too soon for
+example, or no answer about the window came. Only `follows` with the reason
+`focus-trust` lets the ring go. The shell takes a record with a field written
+twice, or with a `follows` that its reason contradicts, as unreadable.
 The record cannot say whether the light is lit at this moment.
 
 While the session is locked (`hyprlock` or `swaylock` runs) or every connected
@@ -366,9 +371,11 @@ is asked about once, to find out whether it reaches one.
 
 Locked, with the panels on or off, the keyboard shows the operator's own
 colours in focus-trust within about three seconds, and the focused window's
-network again after the unlock. The host's lock screen asks for a password and
-a fullscreen guest can draw the same screen, so a network's colour under a
-lock screen means that a guest drew it
+network again after the unlock. A broker that does not take them is asked again
+after half a second, then less often, at least every five seconds; until it
+does, the network's colour stays on the real lock. The host's lock screen asks for
+a password and a fullscreen guest can draw the same screen, so a network's
+colour there is a reason not to type one, whoever drew it
 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)). In `off` and
 `system-trust` the lock changes nothing.
 

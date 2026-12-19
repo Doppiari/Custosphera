@@ -2491,6 +2491,27 @@ UNPLACED = {"resolved": False, "trust": None, "surface_class": "unverified-windo
 FOUR = {"0x10": "services", "0x20": "dev", "0x40": "host", "0x50": None}
 
 
+TOO_SOON = {"ok": False, "error": "RGB rate limit active"}
+
+
+class Refusing:
+    """A broker that answers, and refuses the next writes: all of them if -1."""
+
+    def __init__(self, desk: Desk, refusals: int = -1,
+                 answer: dict | None = TOO_SOON) -> None:
+        self.desk, self.refusals, self.answer = desk, refusals, answer
+        self.writes: list[float] = []
+
+    def __call__(self, argv):
+        if argv == ["status"]:
+            return self.desk.nitro(argv)
+        self.writes.append(self.desk.clock[0])
+        if self.refusals:
+            self.refusals -= 1
+            return self.answer
+        return self.desk.nitro(argv)
+
+
 def four_windows(accent, root: Path, answers: dict, **options) -> Desk:
     compositor = Compositor(*FOUR)
     desk = Desk(accent, root, compositor, lambda surface: answers[surface["window_id"]],
@@ -2669,6 +2690,59 @@ def check_show_networks(accent, colours) -> None:
                     if who == "0x10" and at >= back]
             require(seen == [UNKNOWN_BORDER, "#" + colours["services"]],
                     f"a window back on screen while the networks are held showed {seen}")
+    check_answer_under_way(accent, colours)
+
+
+def check_answer_under_way(accent, colours) -> None:
+    """An answer asked for before a window was forgotten is not its answer."""
+    def hide_and_return(desk) -> None:
+        desk.hidden = ("0x10",)
+        desk.listed()
+        desk.run(0.1)
+        desk.hidden = ()
+        desk.listed()
+
+    def end_and_restart(desk) -> None:
+        desk.press()  # Held until here: this ends it.
+        require(desk.borders.showing == "off", "the third press did not end the show")
+        desk.run(0.1)
+        desk.press()
+
+    for before, after in ((detected("lab"), "services"), (HOST_WINDOW, "lab")):
+        for what, interrupt in (("hidden and back on screen", hide_and_return),
+                                ("across two shows", end_and_restart)):
+            with tempfile.TemporaryDirectory() as name:
+                answers: dict = {}
+                with four_windows(accent, Path(name), answers, rgb_mode="focus-trust",
+                                  held=True) as desk:
+                    desk.listed()
+                    desk.focus("0x20")
+                    desk.run(2.0)
+                    # From here on only this window's answer takes long. The
+                    # host is asked while it is still the old one.
+                    answers["0x10"] = before
+                    desk.worker.seconds = {"0x10": 0.8}
+                    asked = len(desk.worker.asked)
+                    for _ in range(400):
+                        desk.run(0.01)
+                        if desk.worker.pending is not None and desk.worker.asked[-1][1] == "0x10":
+                            break
+                    require(len(desk.worker.asked) > asked and desk.worker.pending is not None
+                            and desk.worker.asked[-1][1] == "0x10",
+                            "no question about 0x10 was under way")
+                    ready = desk.worker.pending[0]
+                    answers["0x10"] = detected(after)
+                    interrupt(desk)
+                    back = desk.clock[0]
+                    require(back < ready, "the old answer was not under way any more")
+                    desk.run(3.0)
+                    seen = [colour for at, who, colour in desk.compositor.history
+                            if who == "0x10" and at >= back - 0.001]
+                    require(seen == [UNKNOWN_BORDER, "#" + colours[after]],
+                            f"{what} with an answer under way, 0x10 showed {seen}")
+                    questions = [at for at, who in desk.worker.asked if who == "0x10"]
+                    require(any(at >= ready - 0.001 for at in questions),
+                            f"{what}, 0x10 was not asked about again: {questions}")
 
 
 def check_keyboard_status(accent, colours) -> None:
@@ -2682,6 +2756,8 @@ def check_keyboard_status(accent, colours) -> None:
                 data = json.loads(record.read_text())
                 require(set(data) == {"schema", "follows", "reason", "written_at"}
                         and data["schema"] == 1 and type(data["follows"]) is bool
+                        # The shell takes no other pair for an answer.
+                        and data["follows"] == (data["reason"] == "focus-trust")
                         and stat.S_IMODE(record.stat().st_mode) == 0o600,
                         f"the keyboard status is {data}")
                 return data
@@ -2744,6 +2820,59 @@ def check_keyboard_status(accent, colours) -> None:
                         f"a keyboard that takes no colour reads {told()}")
             desk.run(accent.RGB_UNAVAILABLE_BACKOFF_SECONDS + 3.0)
             require(told()["follows"] is True, f"a keyboard that works again reads {told()}")
+            # A broker that keeps saying "too soon". The keyboard still shows
+            # the network before, so it does not follow, however often that is
+            # said, until the new colour is written.
+            refuse = Refusing(desk)
+            with patch.object(accent, "nitro", refuse):
+                answers["0x20"] = detected("services")
+                began = desk.clock[0]
+                for _ in range(3):
+                    said = told()["written_at"]
+                    desk.run(renewal)
+                    require(desk.keyboard[0] == colours["lab"] and told()["follows"] is False
+                            and told()["reason"] == "keyboard-behind"
+                            and told()["written_at"] > said,
+                            f"refused the colour of services, the keyboard shows "
+                            f"{desk.keyboard} and reads {told()}")
+                wait = (desk.clock[0] - began) / len(refuse.writes)
+                require(wait >= accent.RGB_RETRY_SECONDS,
+                        f"a broker that refuses was asked every {wait:.2f} s")
+                refuse.refusals = 0
+                desk.run(1.0)
+                require(desk.keyboard[0] == colours["services"] and told()["follows"] is True,
+                        f"once written, the keyboard shows {desk.keyboard} and reads {told()}")
+            # So with the operator's own colours, over a window the host cannot
+            # place: until they are written the keyboard names a network.
+            refuse = Refusing(desk)
+            with patch.object(accent, "nitro", refuse):
+                desk.focus("0x50")
+                desk.run(renewal)
+                require(desk.keyboard[0] == colours["services"] and told()["follows"] is False
+                        and told()["reason"] == "keyboard-behind",
+                        f"refused the operator's colours, the keyboard shows {desk.keyboard} "
+                        f"and reads {told()}")
+                refuse.refusals = 0
+                desk.run(1.0)
+                require(desk.keyboard[0] == "123456" and told()["follows"] is True,
+                        f"given back, the keyboard shows {desk.keyboard} and reads {told()}")
+            desk.focus("0x20")
+            desk.run(1.0)
+            # An answer that fails leaves the colour of the window before.
+            answers["0x10"] = None
+            desk.focus("0x10")
+            desk.run(renewal)
+            require(desk.keyboard[0] == colours["services"] and told()["follows"] is False
+                    and told()["reason"] == "keyboard-behind",
+                    f"over a window nothing is known about, the keyboard shows {desk.keyboard} "
+                    f"and reads {told()}")
+            answers["0x10"] = detected("lab")
+            desk.focus("0x10")
+            desk.run(1.0)
+            require(desk.keyboard[0] == colours["lab"] and told()["follows"] is True,
+                    f"answered, the keyboard shows {desk.keyboard} and reads {told()}")
+            desk.focus("0x20")
+            desk.run(1.0)
             # No keyboard at all.
             with patch.object(accent, "nitro", lambda argv: None):
                 desk.actuator.rgb_unavailable_until = 0.0
@@ -3435,11 +3564,99 @@ def check_covered(accent, colours) -> None:
             desk.surfaces["0x9"]["app_id"] = f"foot-{next(names)}"
             desk.focus("0x9")
 
+        record = desk.root / "runtime" / accent.KEYBOARD_STATUS
         desk.actuator.refresh_inputs = renamed
         desk.actuator.covered.locker_runs = True
+        waits: list[float] = []
+        sleep = desk.actuator.wait_seconds
+        desk.actuator.wait_seconds = lambda: waits.append(sleep()) or waits[-1]
+        said = 0.0
+        for _ in range(3):
+            desk.run(1.0 if not said else accent.KEYBOARD_STATUS_SECONDS + 0.5)
+            require(desk.keyboard[0] == "123456",
+                    "locked over a window that keeps its answers away the keyboard shows "
+                    f"{desk.keyboard}")
+            data = json.loads(record.read_text())
+            require(data["follows"] is False and data["reason"] == "session-locked"
+                    and data["written_at"] > said,
+                    f"locked over such a window the keyboard record says {data}")
+            said = data["written_at"]
+        # Short sleeps are the last one before each renewal, not a loop.
+        short = sum(wait < 0.05 for wait in waits)
+        require(short <= 12, f"over such a window the loop did not sleep {short} times in 22 s")
+        # Unlocked, the same window still keeps every answer away: what is said
+        # is renewed, and is not that the keyboard shows its network.
+        desk.actuator.covered.locker_runs = False
+        del waits[:]
+        desk.run(2 * accent.KEYBOARD_STATUS_SECONDS + 1.0)
+        data = json.loads(record.read_text())
+        short = sum(wait < 0.05 for wait in waits)
+        require(data["follows"] is False and data["written_at"] > said and short <= 12,
+                f"over a window without an answer the record says {data}, and the loop did not "
+                f"sleep {short} times in 21 s")
+    # The broker refuses the colours given back once, then works; or it was
+    # away before, and the service meant to leave it alone for a minute. The
+    # lock screen shows no network for longer than the documents say.
+    for case in ("too soon", "away", "away before"):
+        answer = [network]
+        with tempfile.TemporaryDirectory() as name, \
+                Desk(accent, Path(name), Compositor("0x9"),
+                     lambda _surface, answer=answer: answer[0],
+                     rgb_mode="focus-trust") as desk:
+            desk.surfaces["0x9"] = {"pid": 9, "app_id": "foot", "xwayland": False}
+            desk.listed()
+            desk.focus("0x9")
+            desk.run(1.0)
+            refuse = Refusing(desk, 1, TOO_SOON if case == "too soon" else None)
+            with patch.object(accent, "nitro", refuse):
+                if case == "away before":
+                    answer[0] = {**network, "trust": "services"}
+                    desk.run(3.0)
+                    require(len(refuse.writes) == 1 and desk.keyboard[0] == colours["dev"],
+                            f"the broker was asked at {refuse.writes}")
+                desk.actuator.covered.locker_runs = True
+                locked_at = desk.clock[0]
+                desk.run(3.0)
+                require(desk.keyboard[0] == "123456",
+                        f"with the broker {case}, 3 s after the lock the keyboard shows "
+                        f"{desk.keyboard}, asked at {refuse.writes} and locked at {locked_at}")
+    # One that stays away is asked less and less often, never less than every
+    # five seconds, for as long as the host is locked.
+    with tempfile.TemporaryDirectory() as name, \
+            Desk(accent, Path(name), Compositor("0x9"), lambda _surface: network,
+                 rgb_mode="focus-trust") as desk:
+        desk.surfaces["0x9"] = {"pid": 9, "app_id": "foot", "xwayland": False}
+        desk.listed()
+        desk.focus("0x9")
         desk.run(1.0)
-        require(desk.keyboard[0] == "123456",
-                f"locked over a window that keeps its answers away the keyboard shows {desk.keyboard}")
+        refuse = Refusing(desk, -1, None)
+        with patch.object(accent, "nitro", refuse):
+            desk.actuator.covered.locker_runs = True
+            desk.run(60.0)
+            gaps = [b - a for a, b in zip(refuse.writes, refuse.writes[1:])]
+            require(gaps and gaps[0] <= 1.1 and max(gaps) <= 5.6 and len(gaps) <= 20,
+                    f"a broker that stays away was asked after {gaps}")
+            refuse.refusals = 0
+            desk.run(5.6)
+            require(desk.keyboard[0] == "123456", f"back again it shows {desk.keyboard}")
+        # Unlocking needs a write too. While it is refused the keyboard shows
+        # the operator's own colours, not the window's network.
+        refuse = Refusing(desk)
+        with patch.object(accent, "nitro", refuse):
+            desk.actuator.covered.locker_runs = False
+            said = 0.0
+            for _ in range(3):
+                desk.run(accent.KEYBOARD_STATUS_SECONDS + 0.5)
+                data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
+                require(desk.keyboard[0] == "123456" and data["follows"] is False
+                        and data["reason"] == "keyboard-behind" and data["written_at"] > said,
+                        f"unlocked and refused, the keyboard shows {desk.keyboard} and reads {data}")
+                said = data["written_at"]
+            refuse.refusals = 0
+            desk.run(1.0)
+            data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
+            require(desk.keyboard[0] == colours["dev"] and data["follows"] is True,
+                    f"unlocked and written, the keyboard shows {desk.keyboard} and reads {data}")
     # system-trust shows the host's own claim, whatever has the focus: there a
     # network's colour never said whose window it is, and the ring stays.
     with tempfile.TemporaryDirectory() as name, \
