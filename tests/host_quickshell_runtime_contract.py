@@ -34,6 +34,7 @@ fixture value ever reaches runtime.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -4566,6 +4567,7 @@ FULLSCREEN = """
                     [false, "rgb-mode-off", 0], [false, "keyboard-unavailable", 0],
                     [false, "keyboard-unwritable", 0], [false, "rgb-mode-system-trust", 0],
                     [false, "keyboard-dark", 0], [false, "keyboard-changed", 0],
+                    [false, "session-locked", 0],
                     [true, "focus-trust", 31], [true, "focus-trust", -31]]) {
                 light(follows, reason, now - age);
                 check(fullscreenFrame.visible && !label.visible
@@ -4974,10 +4976,63 @@ def check_idle_wiring(root: str, state: str) -> None:
             f"idleness past inhibitors: {properties}, inputIdle {held}")
 
 
+def object_properties(source: str, type_name: str, identifier: str) -> list[dict[str, str]]:
+    """The properties of every top-level object of that type with that id."""
+    found = []
+    for block in re.findall(r"(?m)^    " + type_name + r" \{\n(.*?)^    \}\n", source, re.S):
+        block = re.sub(r"(?m)^\s*//.*\n", "", block)
+        parts = [" ".join(part.split()).partition(":")
+                 for part in re.split(r"(?m)^        (?=\w+:)", block) if part.strip()]
+        properties = {name: value.strip() for name, _, value in parts}
+        if properties.get("id") == identifier:
+            # A property written twice would hide one of its two values.
+            found.append(properties if len(properties) == len(parts) else {})
+    return found
+
+
+def check_keyboard_record_wiring(state: str, service: str) -> None:
+    """The shell reads the accent service's keyboard record, and reads it again.
+
+    Nothing else tells it that the keyboard stopped following the focused
+    window: a record read once would let the ring go for the whole session.
+    The scenarios call applyKeyboardLight() by hand, without file or timer.
+    """
+    names = [node.value.value for node in ast.parse(service).body
+             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+             and [getattr(target, "id", "") for target in node.targets] == ["KEYBOARD_STATUS"]]
+    stale = re.findall(r"(?m)^    readonly property int keyboardLightStaleSeconds: (\d+)$", state)
+    files = object_properties(state, "FileView", "keyboardLightFile")
+    polls = object_properties(state, "Timer", "keyboardLightPoll")
+    interval = polls[0].pop("interval", "") if len(polls) == 1 else ""
+    now = "Date.now() / 1000)"
+    if (len(names) != 1 or files != [{
+            "id": "keyboardLightFile",
+            "path": f'Quickshell.env("XDG_RUNTIME_DIR") + "/hyperlab/{names[0]}"',
+            "printErrors": "false",
+            "onLoadFailed": "error => { state.applyKeyboardLight( "
+                            f'error === FileViewError.FileNotFound ? null : "", {now}; }}',
+            "onLoaded": f"state.applyKeyboardLight(this.text(), {now}"}]):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell does not take in the keyboard "
+            f"record {names} whatever reading it gives: {files}")
+    if (polls != [{"id": "keyboardLightPoll", "running": "true", "repeat": "true",
+                   "onTriggered": "keyboardLightFile.reload()"}]
+            # Named where they are written and in the reload: nothing stops them.
+            or len(re.findall(r"\bkeyboardLightPoll\b", state)) != 1
+            or len(re.findall(r"\bkeyboardLightFile\b", state)) != 2
+            or len(stale) != 1 or not interval.isdecimal()
+            or not 0 < int(interval) < int(stale[0]) * 1000):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell does not read the keyboard record "
+            f"again before it is {stale} s old: {polls}, every {interval or 'no'} ms")
+
+
 def main() -> int:
     check_root_wiring()
     check_idle_wiring((QML / "shell.qml").read_text(encoding="utf-8"),
                       (QML / "ShellState.qml").read_text(encoding="utf-8"))
+    check_keyboard_record_wiring((QML / "ShellState.qml").read_text(encoding="utf-8"),
+                                 (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8"))
     check_host_window_vocabulary()
 
     runner = (
