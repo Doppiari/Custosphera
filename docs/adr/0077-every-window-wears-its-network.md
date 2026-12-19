@@ -220,8 +220,9 @@ every Host window on screen twice a second.
    planner of point 4 above holds for the windows shown.
 6. **The keyboard says what the keyboard light does.** The service writes
    `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` (whether the keyboard
-   colour follows the focused window, and why not) every ten seconds and
-   removes it when it stops; the shell reads it for the fullscreen ring and
+   colour follows the focused window, and why not) every ten seconds, after
+   reading the keyboard's colours and brightness again, and removes it when
+   it stops; the shell reads it for the fullscreen ring and
    treats a missing, unreadable or older record as not following.
 
 Ruled out: dimming the windows without focus (another colour no reviewed map

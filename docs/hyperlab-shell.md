@@ -1082,7 +1082,13 @@ does not follow the focused window: the accent service
 says so in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`, renewed every
 ten seconds and read by the shell every fifteen, and a missing, unreadable
 or record older than 30 seconds counts as not following (so a service that
-dies without removing it lets the ring go for at most about 45 seconds). Control Center, Appearance, "Fullscreen ring" sets a few seconds
+dies without removing it lets the ring go for at most about 45 seconds).
+Before each renewal the service reads the keyboard again: brightness 0, or
+colours something else wrote, count as not following. A keyboard can also go
+dark by itself when nobody types, and nothing reports that, so the ring comes
+back after 20 seconds without any input, also while a viewer inhibits idling,
+and goes with the next input. Pointer movement counts as input, though it may
+not wake the light: with only the mouse in use, neither may show. Control Center, Appearance, "Fullscreen ring" sets a few seconds
 (the default) or Always (`~/.config/hyperlab/fullscreen-ring`), and says
 why the ring stays when the keyboard cannot let it go.
 

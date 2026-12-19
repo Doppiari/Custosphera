@@ -129,8 +129,9 @@ none is a replay of frozen release commits.
   even while a fullscreen guest holds the keyboard. Around a fullscreen
   window the ring now shows for a few seconds with the Machine and its
   network in words, and stays around a window the host cannot place, when
-  the keyboard light cannot tell the network, or when you choose Always; the
-  bar's focus item keeps to one line.
+  the keyboard light cannot tell the network, or when you choose Always. It
+  also comes back after 20 seconds without any input, because the keyboard
+  light may have gone out by then. The bar's focus item keeps to one line.
 
 ### Images, Templates and Machines
 

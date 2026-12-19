@@ -939,14 +939,29 @@ read as a warning that never ended. Now:
 - **The Unknown tone.** A window the host cannot place gets the ring in the
   theme's `text` tone, the colour of Unknown on the bar and on a window
   border, never the warning amber.
-- **The keyboard light in between.** In focus-trust the keyboard keeps the
-  focused window's network all the time. A guest's ring goes only while the
-  accent service says, in a record renewed every ten seconds, that the
-  keyboard colour follows the focused window. Without that record, with an
+- **The keyboard light in between.** In focus-trust the keyboard is set to
+  the focused window's network all the time. A guest's ring goes only while
+  the accent service says, in a record renewed every ten seconds, that the
+  keyboard colour follows the focused window. Before each renewal the service
+  reads the broker again: a brightness of 0, or colours that something else
+  wrote, mean that it does not follow, and what was set there is left alone
+  until the focused window's answer changes. Without that record, with an
   old or unreadable one, with no keyboard, a broker that cannot be reached
   or does not take the colour, another keyboard mode or another theme, the
   ring stays as long as the window is fullscreen, and the Appearance page
   says why. There is no way to hide it then.
+- **A light that goes out by itself.** Being set to a colour is not being
+  lit: the Nitro's keyboard goes dark after a while without a key and keeps
+  reporting its colours
+  ([record](../../problems/nitro-keyboard-idle-timeout.md)). So
+  the ring also comes back, without its label, after 20 seconds without any
+  input, and goes with the next one. A viewer that inhibits idling does not
+  stop that clock. The Nitro's own timeout is not documented; the one its
+  driver documents, for Predator keyboards, is 30 seconds. The compositor
+  counts the pointer as input too and does not tell the two apart, so
+  somebody who uses only the mouse for longer than the keyboard's timeout has
+  neither ring nor light until a key is pressed. That is a known limit, and
+  the Always setting closes it.
 - **Always, if the operator wants it.** The Appearance page sets the ring to
   stay ("Always") or to show for a few seconds (the default), in
   `~/.config/hyperlab/fullscreen-ring`; unreadable content reads Always.
@@ -957,8 +972,9 @@ read as a warning that never ended. Now:
 The threat this ring answers is unchanged: a fullscreen guest can draw a
 fake host desktop. Around a verified guest, between two appearances of the
 ring nothing host-drawn is on that output. The fake is contradicted by the keyboard colour, which does
-not follow anything the guest draws; by the ring coming back the moment the
-focus or the answer changes; and by the key, which the compositor takes even
+not follow anything the guest draws, as long as the keyboard is lit; by the
+ring coming back the moment the focus or the answer changes, and when nobody
+gives any input; and by the key, which the compositor takes even
 while the guest viewer holds the keyboard. Where the keyboard cannot say it,
 or the host cannot place the window, the ring does not go.
 
@@ -978,10 +994,13 @@ only while the keyboard shows the Host colour.
 Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
 `fullscreen-frame`: the cue and its label, its end, its return with a new
 answer, the ring that stays around a window the host cannot place, every
-reason the keyboard light does not follow, the setting, and Show networks) and `tests/focus_provenance_accent_contract.py` (the keyboard
+reason the keyboard light does not follow, the return without input, the
+setting, and Show networks) and `tests/focus_provenance_accent_contract.py` (the keyboard
 record). Under a fullscreen Looking Glass window on the Nitro it is open.
 Acceptance group 12 first asks, under the default setting, whether the ring
-comes by itself with its label and goes, whether Super+N brings it back while
+comes by itself with its label and goes, whether it comes back when nobody
+touches keyboard or mouse, whether the keyboard stays lit while only the
+mouse is used, whether Super+N brings it back while
 Looking Glass holds the keyboard, and whether it stays, with the reason on
 the Appearance page, once keyboard lighting is off. Then it sets the ring to
 Always before its colour questions, so the ring it asks about and

@@ -56,7 +56,8 @@ words, when a window not proven Host becomes fullscreen, gets the focus or
 changes its answer, and with Super+N; the focus-trust keyboard tells a
 verified guest's network in between. Around a window the host cannot place,
 while the keyboard light does not follow the focused window, or when the
-Appearance setting says Always, the ring stays.
+Appearance setting says Always, the ring stays. It also comes back after 20
+seconds without any input, when the keyboard light may have gone out.
 
 Host grey on a border is bound like Host everywhere else: it goes before the
 proof behind it is one second old. When the networks show and there are

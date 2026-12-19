@@ -12,8 +12,8 @@
 // The ring comes by itself for a few seconds, with a short label, when a
 // window becomes fullscreen, gets the focus or changes its answer; the
 // keyboard light tells the network in between. It stays while that light
-// does not follow the focused window, or when the setting says so. It takes
-// no input and reserves no space. The guest never draws or controls it.
+// does not follow the focused window or may be out because nobody types, or
+// when the setting says so. It takes no input and reserves no space. The guest never draws or controls it.
 
 import Quickshell
 import Quickshell.Wayland

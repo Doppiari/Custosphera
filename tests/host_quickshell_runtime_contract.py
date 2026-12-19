@@ -4510,6 +4510,18 @@ FULLSCREEN = """
                   && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev"))
                   && words.text === "sid · " + sharedTheme.provenanceLabel("dev"),
                   "a changed answer did not bring the ring back with the new network");
+            // Another Machine on the same network is another answer, though
+            // the colour stays: the ring comes back and names it.
+            expire();
+            check(!fullscreenFrame.visible, "the ring for SSH to the first Machine did not go");
+            sharedState.refreshProvenance();
+            answer(Object.assign({}, real.dev, {
+                "pid": 920, "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "surface_kind": "ssh",
+                "domain": "sid-two", "machines": ["sid-two"] }));
+            check(fullscreenFrame.visible && label.visible
+                  && words.text === "sid-two · " + sharedTheme.provenanceLabel("dev"),
+                  "another Machine on the same network did not bring the ring back: " + words.text);
             const lateSerial = sharedState.fullscreenCueSerial;
             sharedState.fullscreenCueExpired(lateSerial - 1);
             check(fullscreenFrame.visible, "an earlier cue's clock took the ring away");
@@ -4531,12 +4543,29 @@ FULLSCREEN = """
             expire();
             check(!fullscreenFrame.visible, "the cue for the focused guest did not go");
 
+            // After a while without input the keyboard may have gone dark by
+            // itself, whatever the record says: the ring comes back, and goes
+            // with the next input.
+            check(sharedState.inputIdleSeconds > 0 && sharedState.inputIdleSeconds < 30,
+                  "the ring waits longer than the shortest known keyboard timeout");
+            sharedState.inputIdle = true;
+            check(sharedState.keyboardLight.follows === true && fullscreenFrame.visible
+                  && !label.visible && sharedState.fullscreenFrame.stays
+                  && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev")),
+                  "nobody typed for a while and the ring stayed away from a keyboard that may be dark");
+            focus(901, "looking-glass-client", "0x21", true);
+            check(fullscreenFrame.visible, "a guest asked again while nobody types lost the ring");
+            answer(real.dev);
+            sharedState.inputIdle = false;
+            check(!fullscreenFrame.visible, "the ring stayed after the next input");
+
             // A keyboard light that does not follow the focused window, for
             // whatever reason, keeps the ring: no label once its seconds are
             // over, and the setting says why.
             for (const [follows, reason, age] of [
                     [false, "rgb-mode-off", 0], [false, "keyboard-unavailable", 0],
                     [false, "keyboard-unwritable", 0], [false, "rgb-mode-system-trust", 0],
+                    [false, "keyboard-dark", 0], [false, "keyboard-changed", 0],
                     [true, "focus-trust", 31], [true, "focus-trust", -31]]) {
                 light(follows, reason, now - age);
                 check(fullscreenFrame.visible && !label.visible
@@ -4925,8 +4954,30 @@ def check_root_wiring() -> None:
         )
 
 
+def check_idle_wiring(root: str, state: str) -> None:
+    """The shell root tells the state how long nobody gave any input.
+
+    The fullscreen ring leans on it: a monitor that respects inhibitors never
+    reports idle while a guest viewer is on screen.
+    """
+    blocks = re.findall(r"(?m)^    IdleMonitor \{\n(.*?)^    \}\n", root, re.S)
+    properties = dict(re.findall(r"(?m)^        (\w+): (.+)$", blocks[0])) if blocks else {}
+    held = re.findall(r"(?m)^        inputIdle: (.+)$", root)
+    if (len(blocks) != 1 or properties != {
+            "id": "inputRest", "timeout": "sharedState.inputIdleSeconds",
+            "respectInhibitors": "false"}
+            or held != ["inputRest.isIdle"]
+            or re.findall(r"(?m)^import (Quickshell\.Wayland)$", root) != ["Quickshell.Wayland"]
+            or re.findall(r"\binputIdle\b *[:=](?!=)", state) != ["inputIdle:"]):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell root does not report input "
+            f"idleness past inhibitors: {properties}, inputIdle {held}")
+
+
 def main() -> int:
     check_root_wiring()
+    check_idle_wiring((QML / "shell.qml").read_text(encoding="utf-8"),
+                      (QML / "ShellState.qml").read_text(encoding="utf-8"))
     check_host_window_vocabulary()
 
     runner = (

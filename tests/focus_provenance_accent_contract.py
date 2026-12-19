@@ -2680,8 +2680,45 @@ def check_keyboard_status(accent, colours) -> None:
             first = told()["written_at"]
             desk.run(accent.KEYBOARD_STATUS_SECONDS + 0.5)
             require(told()["written_at"] > first, "the keyboard status is never renewed")
-            # The colour can no longer be written.
+            # The broker is read again before the record is renewed. A dark
+            # keyboard tells nothing, and neither does one whose colours
+            # something else wrote; what the operator set there is left alone.
+            renewal = accent.KEYBOARD_STATUS_SECONDS + 0.5
+            mine = list(desk.keyboard)
+            for what, live, reason in (
+                    ("at brightness 0", [*mine[:4], "0"], "keyboard-dark"),
+                    ("with other colours", ["00ff00"] * 4 + [mine[4]], "keyboard-changed"),
+                    ("with one other zone", [*mine[:3], "00ff00", mine[4]], "keyboard-changed")):
+                desk.keyboard[:] = live
+                desk.run(renewal)
+                require(told()["follows"] is False and told()["reason"] == reason
+                        and desk.keyboard == live,
+                        f"a keyboard {what} reads {told()} and shows {desk.keyboard}")
+                desk.keyboard[:] = mine
+                desk.run(renewal)
+                require(told()["follows"] is True, f"the colour is back and it reads {told()}")
+            # A new colour written to a dark keyboard is still not seen, and
+            # one written over foreign colours is.
+            desk.keyboard[:] = ["00ff00"] * 4 + ["0"]
+            answers["0x20"] = detected("services")
+            desk.run(2.0)
+            require(desk.keyboard == [colours["services"]] * 4 + ["0"]
+                    and told()["reason"] == "keyboard-dark" and not told()["follows"],
+                    f"a colour written at brightness 0 reads {told()}")
+            desk.keyboard[:] = ["00ff00"] * 4 + [mine[4]]
+            answers["0x20"] = detected("dev")
+            desk.run(4.0)
+            require(desk.keyboard == [colours["dev"]] * 4 + [mine[4]] and told()["follows"] is True,
+                    f"a colour written over foreign ones reads {told()}")
+            # A broker that stops answering between two focus changes.
             working = desk.nitro
+            with patch.object(accent, "nitro", lambda argv: None):
+                desk.run(renewal)
+                require(told()["follows"] is False and told()["reason"] == "keyboard-unavailable",
+                        f"a broker that went away reads {told()}")
+            desk.run(accent.RGB_UNAVAILABLE_BACKOFF_SECONDS + 3.0)
+            require(told()["follows"] is True, f"the broker is back and it reads {told()}")
+            # The colour can no longer be written.
             with patch.object(accent, "nitro", lambda argv: (
                     working(argv) if argv == ["status"] else {"ok": False, "error": "busy"})):
                 answers["0x20"] = detected("lab")
@@ -2717,6 +2754,15 @@ def check_keyboard_status(accent, colours) -> None:
             desk.run(0.5)
             data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
             require(data["follows"] is False, f"an unconfirmed keyboard reads {data}")
+    # One that is dark from the start is said to be.
+    with tempfile.TemporaryDirectory() as name:
+        desk = four_windows(accent, Path(name), {}, rgb_mode="focus-trust")
+        desk.keyboard[4] = "0"
+        with desk:
+            desk.run(0.5)
+            data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
+            require(data["follows"] is False and data["reason"] == "keyboard-dark",
+                    f"a dark keyboard reads {data}")
 
 
 FIVE = {"0x10": "services", "0x20": "services", "0x30": "dev", "0x40": "host", "0x50": None}

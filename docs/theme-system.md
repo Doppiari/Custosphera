@@ -349,7 +349,12 @@ in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` (`schema`, `follows`,
 `reason`, `written_at`), renewed every ten seconds and removed when it stops.
 The shell keeps the fullscreen ring on while that record is missing, old or
 says no: `rgb-mode-off`, `rgb-mode-system-trust`, `theme-not-trust-model`,
-`keyboard-state-unsafe`, `keyboard-unavailable` or `keyboard-unwritable`.
+`keyboard-state-unsafe`, `keyboard-unavailable`, `keyboard-unwritable`,
+`keyboard-dark` (brightness 0) or `keyboard-changed` (the live colours are
+not the ones the service wrote). The last two come from reading the broker
+again before each renewal while a network is focused, so a change made
+elsewhere is noticed within ten seconds; the service does not write over it.
+The record cannot say whether the light is lit at this moment.
 
 While the session is locked (`hyprlock` or `swaylock` runs) or every connected
 panel is off, the service renews no Host proof: the grey borders and a grey

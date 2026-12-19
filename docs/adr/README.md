@@ -129,7 +129,7 @@ entered the pipeline.
     one, proposed, shows the ring by itself for a few seconds with a label,
     in the Unknown tone for a window the host cannot place, and keeps it
     around such a window and while the keyboard light does not follow the
-    focused window.
+    focused window or may have gone out because nobody types.
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an

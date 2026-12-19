@@ -20,6 +20,12 @@ if check "health is ok before the ring checks" health_ok 60; then
     report "Press SUPER+F on Looking Glass, then answer."
     ask "ring comes by itself" "Did a ring in dev's colour come by itself, labelled dev-01 · Dev at the top of the screen?"
     ask "ring goes by itself" "Within about 5 seconds, did the ring go while the keyboard kept dev's colour?"
+    # The keyboard can go dark by itself while nobody types, and the mouse
+    # may not wake it (problems/nitro-keyboard-idle-timeout.md).
+    report "Press a key, then touch neither keyboard nor mouse for 30 seconds, then press a key."
+    ask "ring comes back without input" "Did the ring come back by itself after about 20 seconds, without its label, and go when you pressed the key?"
+    report "Press a key, then for 3 minutes use only the mouse and watch the keyboard."
+    ask "keyboard stays lit with the mouse alone" "Did the keyboard stay lit in dev's colour all the time?"
     report "Put Looking Glass in captured-input mode, so it holds the keyboard, then press SUPER+N."
     ask "Show networks passes the guest's grab" "Did the ring come back, labelled dev-01 · Dev, and go again after about 4 seconds?"
     report "Leave captured-input mode, open the Control Center, set Keyboard lighting to off, and close it."

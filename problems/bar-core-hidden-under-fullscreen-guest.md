@@ -27,7 +27,8 @@ a plain host terminal included, gets the Unknown ring too. Since 2026-12-18
 the ring shows the answer in words for a few seconds ("dev-01 · Dev", "Not
 verified" with a reason), and the focus-trust keyboard tells a verified
 guest's network in between; around a window the host cannot place, or
-without a keyboard light that follows the focused window, the ring stays.
+without a keyboard light that follows the focused window, the ring stays. It
+comes back after 20 seconds without any input, when that light may be out.
 
 ## The gap
 

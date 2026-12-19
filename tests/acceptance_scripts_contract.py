@@ -1005,12 +1005,17 @@ def check_12_run() -> None:
     # the Always setting, since by default it goes after a few seconds.
     report = run_12(FAKE_HYPERLABCTL_OK)[0]
     # First the default (ADR 0039, amendment of 2026-12-18): the ring comes
-    # by itself with its label and goes, Super+N brings it back while the
+    # by itself with its label and goes, it comes back when nobody gives any
+    # input (the keyboard may be dark by then), Super+N brings it back while the
     # viewer holds the keyboard, and without the keyboard light it stays and
     # the setting says why; all before the setting holds the ring.
     default = ["A few seconds and Keyboard lighting focused window",
                "PASS  ring comes by itself (operator)",
                "PASS  ring goes by itself (operator)",
+               "touch neither keyboard nor mouse for 30 seconds",
+               "PASS  ring comes back without input (operator)",
+               "use only the mouse",
+               "PASS  keyboard stays lit with the mouse alone (operator)",
                "captured-input mode",
                "PASS  Show networks passes the guest's grab (operator)",
                "set Keyboard lighting to off",
@@ -1028,7 +1033,7 @@ def check_12_run() -> None:
              "PASS  no ring once the unproven ssh ends (operator)",
              "hyperlabctl open console dev-01",
              "PASS  ring around the fullscreen SPICE console (operator)",
-             "group 12-fullscreen-ring: 12 passed, 0 failed, 0 skipped"]
+             "group 12-fullscreen-ring: 14 passed, 0 failed, 0 skipped"]
     stream = report.find("PASS  health is ok before the ring checks")
     require(0 <= stream < report.find("(operator)"),
             f"12 asks about the ring before dev-01's stream is healthy: {report}")
@@ -1059,6 +1064,9 @@ def check_12_run() -> None:
         "Did a ring in dev's colour come by itself, labelled dev-01 · Dev at the top "
         "of the screen? [y/n]": "y",
         "Within about 5 seconds, did the ring go while the keyboard kept dev's colour? [y/n]": "y",
+        "Did the ring come back by itself after about 20 seconds, without its label, and "
+        "go when you pressed the key? [y/n]": "y",
+        "Did the keyboard stay lit in dev's colour all the time? [y/n]": "y",
         "Did the ring come back, labelled dev-01 · Dev, and go again after about 4 "
         "seconds? [y/n]": "y",
         "Within about 30 seconds, is the ring back around the guest, without its label, "
@@ -1073,6 +1081,14 @@ def check_12_run() -> None:
         "Within about 3 seconds of Ctrl+C, is the ring gone again? [y/n]": "y",
         "Is there a 4 px ring in dev's colour around the fullscreen console? [y/n]": "y",
     }
+    # The wait without input is longer than the shell's own.
+    idle_bound = re.findall(r"readonly property int inputIdleSeconds: ([0-9]+)$", (
+        ROOT / "roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml").read_text(
+            encoding="utf-8"), re.M)
+    waited = re.findall(r"touch neither keyboard nor mouse for ([0-9]+) seconds", report)
+    require(len(idle_bound) == 1 and waited and all(
+        int(bound) >= int(idle_bound[0]) + 5 for bound in waited),
+            f"12 waits {waited} s for a ring that comes back after {idle_bound} s")
     # The ring goes at the next answer, and a window that reads Unknown is
     # asked about at the shell's slow period: a shorter bound in the question
     # would record correct behaviour as a failure.
@@ -1087,6 +1103,10 @@ def check_12_run() -> None:
     for question, step in (
         ("Within about 5 seconds, did the ring go while the keyboard kept dev's colour? [y/n]",
          "ring goes by itself"),
+        ("Did the ring come back by itself after about 20 seconds, without its label, and "
+         "go when you pressed the key? [y/n]", "ring comes back without input"),
+        ("Did the keyboard stay lit in dev's colour all the time? [y/n]",
+         "keyboard stays lit with the mouse alone"),
         ("Did the ring come back, labelled dev-01 · Dev, and go again after about 4 "
          "seconds? [y/n]", "Show networks passes the guest's grab"),
         ("Within about 30 seconds, is the ring back around the guest, without its label, "
@@ -1101,7 +1121,7 @@ def check_12_run() -> None:
     ):
         refused = run_12(FAKE_HYPERLABCTL_OK, answers={**answers, question: "n"})[0]
         require(f"FAIL  {step} (operator)" in refused
-                and refused.rstrip().endswith("group 12-fullscreen-ring: 11 passed, 1 failed, 0 skipped"),
+                and refused.rstrip().endswith("group 12-fullscreen-ring: 13 passed, 1 failed, 0 skipped"),
                 f"a 'no' to {step!r} did not fail 12: {refused}")
 
     # As group 16 (problems/looking-glass-acceptance-asked-before-the-stream.md):

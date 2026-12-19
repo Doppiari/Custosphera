@@ -1835,6 +1835,9 @@ class Actuator:
         # until the broker said so under these settings. What the shell is told.
         self.keyboard_ok: bool | None = None
         self.keyboard_trouble = "keyboard-unavailable"
+        # Why a keyboard that answers shows nothing of the focused window all
+        # the same: it is dark, or something else wrote its colours.
+        self.keyboard_doubt = ""
         self.keyboard_record = PrivateRecord(registry.parent, KEYBOARD_STATUS, runtime=True)
         self.keyboard_said: tuple[bool, str] | None = None
         self.keyboard_said_at = 0.0
@@ -2007,6 +2010,8 @@ class Actuator:
             return False, "keyboard-state-unsafe"
         if self.keyboard_ok is not True:
             return False, self.keyboard_trouble
+        if self.keyboard_doubt:
+            return False, self.keyboard_doubt
         return True, "focus-trust"
 
     def check_keyboard(self) -> None:
@@ -2015,10 +2020,36 @@ class Actuator:
                 or self.theme != RGB_THEME or self.state.rgb.degraded
                 or time.monotonic() < self.rgb_unavailable_until):
             return
-        if keyboard_zones(nitro(["status"])) is None:
+        self.see_keyboard(keyboard_zones(nitro(["status"])))
+
+    def see_keyboard(self, live: list[str] | None) -> None:
+        """Take in what the broker says the keyboard is set to now.
+
+        That is its setting: whether the light is lit at this moment (it can go
+        out by itself when nobody types) is not known here.
+        """
+        if live is None:
+            # What it shows is not known any more: written again once it answers.
+            self.rgb_applied = None
             self.keyboard_broken("keyboard-unavailable")
-        else:
-            self.keyboard_ok = True
+            return
+        self.keyboard_ok = True
+        self.keyboard_doubt = (
+            "keyboard-dark" if int(live[4]) == 0 else
+            "keyboard-changed" if self.rgb_applied is not None
+            and live[:4] != self.rgb_applied else "")
+
+    def look_again(self) -> None:
+        """Read the keyboard again while the shell relies on it.
+
+        Only for a network: the ring goes for nothing else, and a slow broker
+        must not hold up the end of a Host grey.
+        """
+        if (self.keyboard_ok is True and self.rgb_mode == "focus-trust"
+                and self.theme == RGB_THEME and not self.state.rgb.degraded
+                and focus_identity(self.provenance)[0] not in (None, "host")
+                and self.host_grey_left() is None):
+            self.see_keyboard(keyboard_zones(nitro(["status"])))
 
     def keyboard_broken(self, reason: str) -> None:
         self.keyboard_ok, self.keyboard_trouble = False, reason
@@ -2026,9 +2057,12 @@ class Actuator:
 
     def tell_keyboard(self) -> None:
         """Tell the shell, at each change and every KEYBOARD_STATUS_SECONDS."""
-        said = self.keyboard_follows()
         now = time.monotonic()
-        if said == self.keyboard_said and now < self.keyboard_said_at + KEYBOARD_STATUS_SECONDS:
+        due = now >= self.keyboard_said_at + KEYBOARD_STATUS_SECONDS
+        if due and self.keyboard_said is not None:
+            self.look_again()  # A renewal, not the first word after a write.
+        said = self.keyboard_follows()
+        if said == self.keyboard_said and not due:
             return
         self.keyboard_said, self.keyboard_said_at = said, now
         try:
@@ -2136,9 +2170,10 @@ class Actuator:
             return
 
         if answer is not None and answer.get("ok") is True:
-            self.keyboard_ok = True
             self.rgb_retry_at = 0.0
             self.rgb_applied = None if restoring else list(zones)
+            # As written, at the brightness the operator left it at.
+            self.see_keyboard([*zones, parts[4]])
             self.grey_covered = None
             self.grey_shown = not restoring and rgb["identity"] == "host"
             if rgb["reason"] != "focus-host-window":

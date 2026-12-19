@@ -981,8 +981,8 @@ for owner-managed networks and explicit link permissions.
       the Machine and its network or Not verified in words, in the Unknown
       tone for Unknown, and stays around a window the host cannot place,
       while the keyboard light does not follow the focused window or the
-      setting says Always; the bar's focus item
-      keeps one line (operator decision of 2026-12-17, ADR 0077 and ADR 0039,
+      setting says Always, and comes back after 20 seconds without input; the
+      bar's focus item keeps one line (operator decision of 2026-12-17, ADR 0077 and ADR 0039,
       amendments of 2026-12-18, proposed). Software-verified by the focus
       accent, key sheet, Quickshell runtime and bar contracts and the
       fixture that runs the service for a minute.

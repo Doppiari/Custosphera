@@ -21,6 +21,7 @@
 // layer. Nothing downstream infers a result from a process ending.
 
 import Quickshell
+import Quickshell.Wayland
 import QtQuick
 
 ShellRoot {
@@ -54,6 +55,17 @@ ShellRoot {
         nitroPageVisible: sharedSurfaces.workspaceOpen
             && sharedSurfaces.workspaceView === "controls"
             && sharedSurfaces.subpage === "nitro"
+        inputIdle: inputRest.isIdle
+    }
+
+    // A keyboard can go dark by itself when nobody types, so the fullscreen
+    // ring comes back then (ADR 0039). A guest viewer may inhibit idling, for
+    // as long as its window shows: that must not count.
+    IdleMonitor {
+        id: inputRest
+
+        timeout: sharedState.inputIdleSeconds
+        respectInhibitors: false
     }
 
     ShellSurfaces {

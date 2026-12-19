@@ -113,6 +113,15 @@ Scope {
     // unreadable or old means it does not follow.
     property var keyboardLight: ({ "follows": false, "reason": "keyboard-status-missing" })
 
+    // That record is about the colour the keyboard is set to. Some keyboards
+    // also go dark by themselves when nobody types, and keep reporting their
+    // colours (the Nitro does). Set by the shell root: no input of any kind
+    // for inputIdleSeconds, so the light may be out. The Nitro's own timeout
+    // is not documented; the one known from the same driver is 30 s. Pointer
+    // input counts as input too, though it may not wake the light.
+    property bool inputIdle: false
+    readonly property int inputIdleSeconds: 20
+
     // "Show networks" (ADR 0077): "off", "brief" for a few seconds, or
     // "held" until the key is pressed again.
     property string networksShown: "off"
@@ -934,8 +943,8 @@ Scope {
     // when it becomes fullscreen, gets the focus or changes its answer, and
     // with "Show networks"; the keyboard light tells the network in between.
     // It stays around any window the host cannot place, while the keyboard
-    // light does not follow the focused window, or when the setting says
-    // always. With "Show networks" a proven Host window
+    // light does not follow the focused window or may have gone out because
+    // nobody types, or when the setting says always. With "Show networks" a proven Host window
     // gets the Host grey ring as well.
     readonly property var fullscreenSurface: {
         const provenance = state.focusedProvenance;
@@ -975,7 +984,7 @@ Scope {
             if (surface.pending && state.fullscreenCueKey.split("|")[0] === window)
                 return;
 
-            key = window + "|" + surface.identity;
+            key = window + "|" + surface.identity + "|" + surface.machine;
         }
 
         if (key !== state.fullscreenCueKey) {
@@ -989,14 +998,14 @@ Scope {
         const showing = state.networksShown !== "off";
         const always = !state.fullscreenRingState.known
             || state.fullscreenRingState.value === "always";
-        const follows = state.keyboardLight.follows === true;
+        const follows = state.keyboardLight.follows === true && !state.inputIdle;
         const labelled = state.fullscreenCue || showing;
         // Only a placed guest lets the ring go: the keyboard then shows its
         // network. A window the host cannot place leaves the keyboard on the
         // operator's own colours, which say nothing, so its ring stays. The
         // same guest asked again keeps its last answer, as the cue does.
         const cue = state.fullscreenCueKey.split("|");
-        const placed = surface.guest || (surface.pending && cue.length === 2
+        const placed = surface.guest || (surface.pending && cue.length >= 3
             && cue[0] === String(state.focusPayload.window_id) && cue[1].length > 0);
         const visible = surface.fullscreen && (surface.host
             ? showing
@@ -1009,8 +1018,9 @@ Scope {
             "host": surface.host,
             "machine": surface.machine,
             "labelled": visible && labelled,
-            // Why the ring is not brief: the setting, the keyboard light, or
-            // a window the host cannot place.
+            // Why the ring is not brief: the setting, the keyboard light
+            // (which may be out when nobody types), or a window the host
+            // cannot place.
             "stays": visible && !surface.host && (always || !follows || !placed),
             "pending": surface.pending
         };
@@ -3507,6 +3517,10 @@ Scope {
             return "The keyboard light cannot be reached";
         case "keyboard-unwritable":
             return "The keyboard light did not take the colour";
+        case "keyboard-dark":
+            return "The keyboard light's brightness is 0";
+        case "keyboard-changed":
+            return "Something else changed the keyboard's colours";
         default:
             return "The keyboard light is not known to follow the focused window";
         }
