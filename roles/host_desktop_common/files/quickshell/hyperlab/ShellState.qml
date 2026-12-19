@@ -1063,7 +1063,7 @@ Scope {
             return;
 
         // Keep the ring while the read is outstanding, even if an earlier
-        // poll saw this guest's colour and a change notification was lost.
+        // poll saw this guest's colour: the keyboard may have changed since.
         if (state.fullscreenCueTarget && state.fullscreenCueTarget.guest) {
             if (state.keyboardRecord.follows)
                 state.keyboardRecord = { "follows": false, "reason": "keyboard-behind" };
@@ -3892,8 +3892,9 @@ Scope {
         }
     }
 
-    // Read each replacement and check again at cue expiry. The fifteen
-    // second poll also catches silence, when no change notification comes.
+    // Read when a cue ends and by the poll below: it is replaced whole, and
+    // its age matters as much as its content. A record that comes later than
+    // the cue's read leaves the ring on until the next poll.
     FileView {
         id: keyboardLightFile
 
@@ -3902,8 +3903,6 @@ Scope {
             + "/hyperlab/keyboard-light.json"
 
         printErrors: false
-        watchChanges: true
-        onFileChanged: reload()
 
         onLoadFailed: error => {
             state.applyKeyboardLight(

@@ -150,9 +150,9 @@ none is a replay of frozen release commits.
   trust, the keyboard says nothing there. The fullscreen ring now waits
   for a fresh keyboard reading for that guest and explains why a window
   could not be verified.
-- **Fixed** (2026-12-19) a keyboard that could stay Host grey after
-  switching back to a guest and a border that could briefly show an old
-  network when returning to a workspace during Show networks.
+- **Fixed** (2026-12-19): the keyboard could stay Host grey after switching
+  back to a guest, and a border could briefly show an old network when a
+  window came back on screen during Show networks.
 - **Changed** (2026-12-19): drawing the product wallpapers again from source
   is faster, and gives exactly the same pictures.
 

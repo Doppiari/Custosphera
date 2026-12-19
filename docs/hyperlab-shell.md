@@ -1219,9 +1219,10 @@ After three seconds the label goes. The ring stays until the host can
 place the guest and the keyboard confirms its colour. At that point the
 shell needs a reading for this window, Machine and network written after
 the cue began. It reads `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`
-when the cue ends, on file changes and every fifteen seconds. The accent
-service checks a new fullscreen colour again after two seconds, then every
-ten seconds. The ring stays if the record is missing, unreadable or older
+when the cue ends and every fifteen seconds, so a confirmation that comes
+later than the cue's end leaves the ring on for up to fifteen seconds more.
+The accent service checks a new fullscreen colour again after two seconds,
+then every ten seconds. The ring stays if the record is missing, unreadable or older
 than 30 seconds. If the service dies without removing its record, the
 ring returns within about 45 seconds.
 

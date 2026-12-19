@@ -8479,7 +8479,7 @@ point 3. Same procedure, on a scratch copy of the tree.
 | `lock-retry-never-slows` | It is asked again every half second for as long as the lock lasts. | Accent (`check_covered`) | `a broker that stays away was asked after [0.5, ...]` |
 | `lock-told-after-the-answer` | The locked record waits for an answer about the focused window. | Accent (`check_covered`) | `locked over such a window the keyboard record says {... 'follows': True ...}` |
 | `cancelled-pass-tells-nothing` | A pass cut short by a new report does not renew a record that is due. | Accent (`check_covered`) | `... the loop did not sleep 13005 times in 21 s` |
-| `record-duplicates-accepted` | `ShellState.qml`: the quotes of the record are not counted. | Ring | `the keyboard record ... let the ring go` |
+| `record-duplicates-accepted` | `ShellState.qml`: the members of the record are not counted before it is parsed. | Ring | `the keyboard record ... let the ring go` |
 | `record-contradiction-accepted` | The same: `follows` is not compared with its reason. | Ring | the same |
 | `wiring-reads-comments` | `check_keyboard_record_wiring()` takes comments for code. | Wiring (`check_commented_wiring`) | `the wiring check takes keyboardLightPoll for real when it is commented out` |
 | `idle-wiring-reads-comments` | So does `check_idle_wiring()`. | Wiring (`check_commented_wiring`) | `the wiring check takes inputRest for real when it is commented out` |
@@ -8491,7 +8491,7 @@ point 3. Same procedure, on a scratch copy of the tree.
 `unwritten-network-follows` alone, and no check refused the operator's own
 colours over a window the host cannot place. `check_keyboard_status()` does
 now. A guard against escaped field names in the record also stayed green when
-it was removed, because the count of quotes finds them already; it is gone.
+it was removed, because the count of members finds them already; it is gone.
 
 Replayed on this code and red: `lock-ignored`, `locked-colour-written-again`,
 `lock-waits-for-an-answer`, `locked-keyboard-follows`,
@@ -8501,6 +8501,12 @@ Replayed on this code and red: `lock-ignored`, `locked-colour-written-again`,
 `press-keeps-old-answers`, `returning-window-keeps-answer`,
 `left-window-answer-kept`, `keyboard-record-never-old` and
 `ring-goes-without-keyboard-light`.
+
+The breaks of the write path above were replayed again after the confirmation
+began to name the window, and were red. `unwritten-network-follows` stands
+for the whole condition. Leaving out only its comparison with the colour last
+written stays green: a write that is still owed says the same, and the
+comparison is kept as a second guard.
 
 These observations are software verification only.
 
@@ -8553,7 +8559,7 @@ made separately, then restored and checked again.
 | `old-light-pending` | Keep a positive reading for a replacement while waiting for its answer. | The pending window inherited confirmation. |
 | `cue-keeps-poll` | Keep the cached reading until the file loads. | The ring went before the read came back. |
 | `cue-misses-read` | Remove the reload at expiry. | The cue ended without reloading. |
-| `no-record-watch` | Disable notifications of file changes. | The file wiring check rejected the reader. |
+| `record-watched` | Give the reader `watchChanges: true`. | The file wiring check rejected the reader, and so did `host_quickshell_workspace_theme_contract.py`: `session FileView watcher policy changed`. |
 | `duplicate-accepted` | Drop the count of JSON member separators outside strings. | A duplicate field let the ring go. |
 | `stale-accepted` | Ignore the record's age. | The reading lost its stale status. |
 

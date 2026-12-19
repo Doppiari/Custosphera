@@ -5192,7 +5192,7 @@ def check_keyboard_record_wiring(state: str, service: str) -> None:
     if (len(names) != 1 or files != [{
             "id": "keyboardLightFile",
             "path": f'Quickshell.env("XDG_RUNTIME_DIR") + "/hyperlab/{names[0]}"',
-            "printErrors": "false", "watchChanges": "true", "onFileChanged": "reload()",
+            "printErrors": "false",
             "onLoadFailed": "error => { state.applyKeyboardLight( "
                             f'error === FileViewError.FileNotFound ? null : "", {now}; }}',
             "onLoaded": f"state.applyKeyboardLight(this.text(), {now}"}]):
