@@ -301,6 +301,26 @@ def usb_contract(op, root, repo, base):
         (base / item['unit']).unlink()
 
 
+def clock_step_contract(op, root, base):
+    """A clock corrected backwards blocks no operation (problems/host-clock-was-never-set.md).
+
+    The host's time client may step the clock while an operation runs. The
+    record keeps its order: every transition is later than the one before,
+    which is also how the shell knows that it is new.
+    """
+    started = op.launch('vm.managed-start', 'two')
+    (base / started['unit']).unlink()
+    with patch.object(op.time, 'time', lambda now=time.time: now() - 3600):
+        listed = [op.recover(root, op.read(root, started['operation_id']))]
+        require(listed[0]['phase'] == 'interrupted', 'a clock step back left an ended operation running')
+        require(listed[0]['updated_at'] > started['updated_at'], 'a transition is not later than the one before')
+        require(op.read(root, started['operation_id']) == listed[0], 'the transition was not recorded')
+        again = op.launch('vm.managed-start', 'two')
+        require(again['phase'] == 'dispatched', 'a clock step back refused the next launch')
+        (base / again['unit']).unlink()
+        op.recover(root, op.read(root, again['operation_id']))
+
+
 def provision_contract(op, root, repo, specs, fake_cli):
     """machine.provision runs exactly [provisioner, NAME] on NAME's projection.
 
@@ -707,6 +727,7 @@ def main():
                     'the seal command is not the reviewed playbook: %r' % argv)
             provision_contract(op, root, repo, specs, fake_cli)
 
+            clock_step_contract(op, root, base)
             usb_contract(op, root, repo, base)
             stop_deadline_contract(op, root, base)
 
