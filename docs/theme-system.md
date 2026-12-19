@@ -324,8 +324,10 @@ than risk showing one window's identity on the next.
 "Show networks", Super+N (`privatestack-focus-accent show-networks`, which
 sends `SIGUSR1` to the service's main process and asks the shell for the
 fullscreen ring of the focused window), gives every visible window its own
-answer on both border states for four seconds; pressed again while they show, until the next
-press. Each window is asked again and reads Unknown until it answers.
+answer on both border states for four seconds. A second press keeps them
+visible until the next press. The focus loop continues to supply the
+focused window's answer. The other visible windows start at Unknown and
+are asked again, including windows that return during the show.
 
 The adapter's `windows-watch` lists every window when one opens, closes,
 moves or comes on screen. A painter thread owns all the borders. While the
@@ -338,11 +340,15 @@ second old. One process renews the proofs in turn; Host windows past what
 fits in a second read Unknown, and the service reports
 `host-border-capacity` once. The focused window's proof comes from the focus
 loop: when it takes long, the loop asks again sooner than after 0.5 s, so that
-the border neither outlives its proof nor alternates. Each border written is a
-line in the service's journal with the identity it shows; a Host window shown
-as Unknown has the state `capacity` (no room to prove it in time) or
-`expired`. Keyboard and bar keep following the focused
-window only.
+the border neither outlives its proof nor alternates.
+
+The service records an `accent` event each time it writes a trust border.
+An initial Unknown border reads `pending`. If a Host proof arrives but
+does not fit, that border needs no further write and the general
+`host-border-capacity` event explains why. When a network colour gives way
+to Unknown for the same reason, the new write records `capacity` with no
+identity. A grey removed because the proof ran out reads `expired`.
+Keyboard and bar keep following the focused window only.
 
 The service also says whether the keyboard colour follows the focused window
 in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json` (`schema`, `follows`,

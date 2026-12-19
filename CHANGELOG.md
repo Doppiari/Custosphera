@@ -149,6 +149,9 @@ none is a replay of frozen release commits.
   may have drawn that screen. With keyboard lighting off, or on system
   trust, the keyboard says nothing there. The fullscreen ring now also stays
   while the keyboard has not taken the colour of the window in use.
+- **Fixed** (2026-12-19) a keyboard that could stay Host grey after
+  switching back to a guest and a border that could briefly show an old
+  network when returning to a workspace during Show networks.
 - **Changed** (2026-12-19): drawing the product wallpapers again from source
   is faster, and gives exactly the same pictures.
 

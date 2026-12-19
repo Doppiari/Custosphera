@@ -1453,8 +1453,9 @@ class Borders:
 
     def move_focus(self, window: str) -> None:
         left, self.focused = self.focused, window
-        if left != window and self.showing == "off" and left in self.rows:
-            self.forget(self.rows[left])
+        previous = self.rows.get(left)
+        if left != window and previous is not None and not self.shown(left, previous):
+            self.forget(previous)
         row = self.rows.get(window)
         if row is not None and not row.answered and row.wanted_at is None:
             row.wanted_at = time.monotonic()  # Asked here too if the focus loop is late.
@@ -1521,11 +1522,12 @@ class Borders:
             if row is None or row.stable != stable:
                 self.add(window, stable, surface, visible)
                 continue
-            if visible and not row.visible and window != self.focused:
-                # What it showed before it left the screen may be old by now:
-                # it reads Unknown until it is asked again.
+            if row.visible and not visible:
+                # Forget on departure. Focus, even a fresh answer about it,
+                # can arrive before the list that puts the window back.
                 self.forget(row)
-            if not row.known or surface != row.surface or (visible and not row.visible):
+            if not row.known or surface != row.surface or (visible and not row.visible
+                                                           and not row.answered):
                 row.wanted_at = time.monotonic()
             row.surface, row.visible, row.known = surface, visible, True
 
@@ -2495,10 +2497,12 @@ class Actuator:
             # Before the write: one reported failed may have landed, and the
             # check after it already takes in the next report.
             self.grey_shown = True
+        # The broker writes before it verifies. Even a missing reply can
+        # mean the old colour is gone. Only success fills the cache again.
+        self.rgb_applied = None
         answer = nitro(["rgb", parts[4], *zones, "--scope", "runtime"])
         if not self.current(token):
             # Ownership stays journalled, but obsolete results cannot schedule retries.
-            self.rgb_applied = None
             return
 
         if answer is not None and answer.get("ok") is True:
@@ -2533,8 +2537,11 @@ class Actuator:
             delay = self.lock_retry_after
             self.lock_retry_after = min(2 * delay, LOCK_RETRY_LIMIT_SECONDS)
             return delay
-        bounded = self.host_grey is not None or self.grey_covered is not None
-        return TICK_SECONDS if bounded else RGB_UNAVAILABLE_BACKOFF_SECONDS
+        left = self.host_grey_left()
+        if left is None:
+            return RGB_UNAVAILABLE_BACKOFF_SECONDS
+        # Leave time for the first correction before a possible grey expires.
+        return RGB_RETRY_SECONDS if left > 0 else TICK_SECONDS
 
     def refresh_wait(self) -> float | None:
         """Seconds until the focused surface is due again; None for never."""

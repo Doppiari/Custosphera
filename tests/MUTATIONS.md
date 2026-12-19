@@ -8278,7 +8278,7 @@ without its grey, and `host` in the journal for a border that showed Unknown.
 | `focus-always-admitted` | A focused Host window is grey however long its proof takes. | `a focused proof of 0.6 s, with writes of 0.02 s, wrote 58 borders in 20 s` |
 | `focused-listed-hidden` | `on_screen()` believes only the list of windows. | `a focused window listed as hidden lost its grey` |
 | `journal-host-for-unknown` | `write()` names the answer, not what it painted. | `the journal says [{'identity': 'host', ...}] for [... '#f0f6fc' ...]` |
-| `journal-without-capacity` | A window past the capacity has no state of its own. | `no line says that the proofs do not fit: [...]` |
+| `journal-without-capacity` | A withheld Host proof replacing a network records `pending`. | `no capacity record when a network gave way to a withheld proof` |
 
 All the breaks of the section above, and the thirty-two older ones it names,
 were replayed on the changed service: all red. `host-capacity-ignored` is now
@@ -8503,6 +8503,19 @@ Replayed on this code and red: `lock-ignored`, `locked-colour-written-again`,
 `ring-goes-without-keyboard-light`.
 
 These observations are software verification only.
+
+#### Returning to a guest or a hidden workspace (2026-12-19)
+
+The focus accent contract rejected each change below and passed again
+with the original code. The capacity case above was replayed as well.
+
+| Mutation | Break | Check | Observed failure |
+| --- | --- | --- | --- |
+| `old-rgb-cache` | Keep the previous colour until the broker confirms a write. | `check_host_window_keyboard`, `check_covered` | The unconfirmed grey lost its expiry and the lock colours stayed on dev. |
+| `late-grey-retry` | Wait two seconds for a possible grey even before expiry. | `check_host_window_keyboard` | dev got its colour after 2.10 s. |
+| `forget-after-return` | Forget only on return without focus. | `check_answer_under_way` | Focus before the listing showed services, lab, services. |
+| `discard-focused-answer` | Forget on return as well as on departure. | `check_answer_under_way` | The listing discarded a fresh focus answer. |
+| `hidden-focus-kept` | Keep the answer of a hidden window that loses focus during a show. | `check_show_networks` | The returning window showed services before a fresh answer. |
 
 ## The border and keyboard service runs the code in the checkout
 

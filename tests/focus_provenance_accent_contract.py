@@ -1321,6 +1321,30 @@ def check_host_window_keyboard(accent, colours) -> None:
             focus("0x9", detected)
             require(live[:4] == dev, "focus-trust did not take the keyboard back")
 
+            # The broker writes before checking the result. Losing the reply
+            # leaves the grey on the keyboard, even if dev was last confirmed.
+            def lost_reply(argv):
+                result = nitro(argv)
+                return result if argv[0] == "status" else None
+
+            with patch.object(accent, "nitro", lost_reply):
+                focus("0x7", HOST_WINDOW)
+            record = root / "runtime" / accent.KEYBOARD_STATUS
+            require(live[:4] == grey and not json.loads(record.read_text())["follows"],
+                    "the lost acknowledgement of a Host write was not exercised")
+            since = actuator.asked_at
+            focus("0x9", detected)
+            require(actuator.host_grey_left() is not None or live[:4] == dev,
+                    "an unconfirmed Host write lost its expiry on return to dev")
+            for _ in range(8):
+                if live[:4] == dev:
+                    break
+                clock[0] += actuator.wait_seconds()
+                actuator.apply()
+            require(live[:4] == dev and written[0] - since <= accent.HOST_EVIDENCE_MAX_AGE
+                    and json.loads(record.read_text())["follows"] is True,
+                    f"after a lost Host reply, dev got {live} after {clock[0] - since:.2f} s")
+
             status_seconds[0] = 0.0
             # A broker that fails then does not make the loop spin.
             meanwhile[0], proof_seconds[0] = None, 0.1
@@ -2690,27 +2714,52 @@ def check_show_networks(accent, colours) -> None:
                     if who == "0x10" and at >= back]
             require(seen == [UNKNOWN_BORDER, "#" + colours["services"]],
                     f"a window back on screen while the networks are held showed {seen}")
+            # The list can also report the departure before focus leaves.
+            # An answer supplied by the focus loop then expires with focus.
+            desk.hidden = ("0x10",)
+            desk.listed()
+            desk.focus("0x10")
+            desk.run(0.1)
+            desk.focus("0x20")
+            desk.run(0.1)
+            answers["0x10"] = detected("lab")
+            back = desk.clock[0]
+            desk.hidden = ()
+            desk.listed()
+            desk.run(1.0)
+            seen = [colour for at, who, colour in compositor.history
+                    if who == "0x10" and at >= back]
+            require(seen == [UNKNOWN_BORDER, "#" + colours["lab"]],
+                    f"after focus left a hidden window it showed {seen}")
     check_answer_under_way(accent, colours)
 
 
 def check_answer_under_way(accent, colours) -> None:
     """An answer asked for before a window was forgotten is not its answer."""
-    def hide_and_return(desk) -> None:
-        desk.hidden = ("0x10",)
-        desk.listed()
-        desk.run(0.1)
+    def return_window(desk: Desk, order: str) -> None:
         desk.hidden = ()
-        desk.listed()
+        if order == "across two shows":
+            desk.press()
+            return
+        if order == "hidden and back on screen":
+            desk.listed()
+            return
 
-    def end_and_restart(desk) -> None:
-        desk.press()  # Held until here: this ends it.
-        require(desk.borders.showing == "off", "the third press did not end the show")
-        desk.run(0.1)
-        desk.press()
+        if order == "listing before focus":
+            desk.listed()
+        desk.focus("0x10")
+        desk.borders.step()
+        if order == "answered before listing":
+            desk.actuator.apply()
+        else:
+            # Give the painter the old reply before the new focus answer.
+            desk.focus_seconds = 0.9
+        if order != "listing before focus":
+            desk.listed()
 
     for before, after in ((detected("lab"), "services"), (HOST_WINDOW, "lab")):
-        for what, interrupt in (("hidden and back on screen", hide_and_return),
-                                ("across two shows", end_and_restart)):
+        for what in ("hidden and back on screen", "across two shows", "focus before listing",
+                     "listing before focus", "answered before listing"):
             with tempfile.TemporaryDirectory() as name:
                 answers: dict = {}
                 with four_windows(accent, Path(name), answers, rgb_mode="focus-trust",
@@ -2732,17 +2781,29 @@ def check_answer_under_way(accent, colours) -> None:
                             "no question about 0x10 was under way")
                     ready = desk.worker.pending[0]
                     answers["0x10"] = detected(after)
-                    interrupt(desk)
+                    if what == "across two shows":
+                        desk.press()
+                        require(desk.borders.showing == "off", "the third press did not end the show")
+                    else:
+                        desk.hidden = ("0x10",)
+                        desk.listed()
+                    desk.run(0.1)
                     back = desk.clock[0]
                     require(back < ready, "the old answer was not under way any more")
+                    return_window(desk, what)
+                    if what == "answered before listing":
+                        desk.borders.step()
+                        require(desk.colours()["0x10"] == "#" + colours[after],
+                                "the returning listing discarded a fresh focus answer")
                     desk.run(3.0)
                     seen = [colour for at, who, colour in desk.compositor.history
                             if who == "0x10" and at >= back - 0.001]
                     require(seen == [UNKNOWN_BORDER, "#" + colours[after]],
                             f"{what} with an answer under way, 0x10 showed {seen}")
-                    questions = [at for at, who in desk.worker.asked if who == "0x10"]
-                    require(any(at >= ready - 0.001 for at in questions),
-                            f"{what}, 0x10 was not asked about again: {questions}")
+                    if desk.compositor.focused != "0x10":
+                        questions = [at for at, who in desk.worker.asked if who == "0x10"]
+                        require(any(at >= ready - 0.001 for at in questions),
+                                f"{what}, 0x10 was not asked about again: {questions}")
 
 
 def check_keyboard_status(accent, colours) -> None:
@@ -3211,6 +3272,12 @@ def check_host_borders(accent, colours) -> None:
             require(desk.compositor.colour(left_out) == "#" + colours["dev"],
                     "a window past the capacity never took its network")
             answer[left_out] = HOST_WINDOW
+            said.clear()
+            with patch.object(accent, "emit", lambda event, payload: said.append((event, payload))):
+                desk.run(accent.REFRESH_UNVERIFIED_SECONDS + 2.0)
+            require(desk.compositor.colour(left_out) == UNKNOWN_BORDER
+                    and ("accent", {"identity": None, "state": "capacity"}) in said,
+                    f"no capacity record when a network gave way to a withheld proof: {said}")
             desk.compositor.close(greys[0])
             desk.listed()
             desk.run(2 * accent.REFRESH_UNVERIFIED_SECONDS + 2.0)
@@ -3657,6 +3724,21 @@ def check_covered(accent, colours) -> None:
             data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
             require(desk.keyboard[0] == colours["dev"] and data["follows"] is True,
                     f"unlocked and written, the keyboard shows {desk.keyboard} and reads {data}")
+        # The operator's colours landed but the reply never came. Unlock
+        # before the next attempt and leave the same guest focused.
+        def lost_restore(argv):
+            result = desk.nitro(argv)
+            return result if argv[0] == "status" else None
+
+        with patch.object(accent, "nitro", lost_restore):
+            desk.actuator.covered.locker_runs = True
+            desk.actuator.apply()
+        require(desk.keyboard[0] == "123456", "the unacknowledged restore never landed")
+        desk.actuator.covered.locker_runs = False
+        desk.run(3.0)
+        data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
+        require(desk.keyboard[0] == colours["dev"] and data["follows"] is True,
+                f"after a lost lock reply, dev got {desk.keyboard} and the record says {data}")
     # system-trust shows the host's own claim, whatever has the focus: there a
     # network's colour never said whose window it is, and the ring stays.
     with tempfile.TemporaryDirectory() as name, \

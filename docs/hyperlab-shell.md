@@ -1455,9 +1455,10 @@ for the focused state only, so the compositor takes it off as soon as the
 focus moves. No window has a halo.
 
 "Show networks", Super+N, puts every visible window's own answer on both
-border states for four seconds; pressed again while they show, until the
-next press. Each window is asked again and reads Unknown until its answer
-comes. Hyprland takes the key also while a guest viewer holds the keyboard
+border states for four seconds. Press again to keep them visible until the
+next press. The key leaves the focused window's regular checks running.
+Its answer stays in place. The other visible windows read Unknown until
+each gets a fresh answer. Hyprland takes the key also while a guest viewer holds the keyboard
 or inhibits shortcuts (`dont_inhibit`); no other host key does. A
 fullscreen window shows the ring instead, if it has the focus. Sway does not
 bind it.

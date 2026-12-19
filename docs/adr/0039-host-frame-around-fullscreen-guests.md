@@ -527,8 +527,11 @@ proposed pending acceptance on the Nitro with the rest of the proof:
 - Grey shown for a Host window is never held. Where another colour would be
   held (no answer, a registered process that fails verification), the
   operator's colours return.
-- A write that fails while the grey is shown is tried again after 2 s, not
-  after the usual 60 s.
+- The broker writes before checking the result. A missing reply therefore
+  voids the last confirmed colour. The service keeps the expiry of a
+  possible Host grey and can try again after 0.3 s while the proof lasts.
+  Once it expires, further failures wait 2 s between attempts. Other
+  colours normally wait 60 s.
 
 `rgb_allowed` stays false in the resolver's answer: it grants a lasting
 presentation to consumers that do not keep asking, such as the trust
