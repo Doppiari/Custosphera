@@ -253,6 +253,11 @@ def sheet_chords() -> list[dict]:
     rows = [entry for group in groups for entry in group["keys"]]
     if any(set(entry) != {"keys", "does"} or not entry["does"] for entry in rows):
         fail("every row needs exactly a key and what it does")
+    # A row is one line on a card of fixed width, neither wrapped nor cut: more
+    # than this runs out of the card, over the desktop.
+    wide = [entry["keys"] for entry in rows if len(entry["keys"] + entry["does"]) > 80]
+    if wide:
+        fail(f"the sheet has no room for what it says about {wide}")
     return rows
 
 

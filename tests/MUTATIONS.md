@@ -8472,6 +8472,7 @@ point 3. Same procedure, on a scratch copy of the tree.
 | `idle-wiring-reads-comments` | So does `check_idle_wiring()`. | Wiring (`check_commented_wiring`) | `the wiring check takes inputRest for real when it is commented out` |
 | `group-12-stop-rule-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the stop rule before the lock is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks for the host's password before it says when not to type it: ...` |
 | `group-12-unlock-unconditional` | The same: it says to unlock whatever the signs are. | `python tests/acceptance_scripts_contract.py` | the same |
+| `key-row-too-long` | `HostKeys.qml`: the Super+N row says again what it said before, in a sentence of 102 characters. | Keys | `the sheet has no room for what it says about ['SUPER+N']` |
 
 `refused-colour-follows` stayed green at first: a refused network was caught by
 `unwritten-network-follows` alone, and no check refused the operator's own
