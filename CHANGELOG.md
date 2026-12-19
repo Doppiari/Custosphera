@@ -144,8 +144,11 @@ none is a replay of frozen release commits.
   ring nor border.
 - **Changed** (2026-12-19): while the host is locked, a keyboard that follows
   the focused window shows your own colours instead of the network of the
-  window behind the lock. A lock screen under a network's colour is therefore
-  one that a guest has drawn: do not type the host's password there.
+  window behind the lock. If a network's colour is on the keyboard at a lock
+  screen, or a ring is around it, do not type the host's password: a guest
+  may have drawn that screen. With keyboard lighting off, or on system
+  trust, the keyboard says nothing there. The fullscreen ring now also stays
+  while the keyboard has not taken the colour of the window in use.
 
 ### Images, Templates and Machines
 

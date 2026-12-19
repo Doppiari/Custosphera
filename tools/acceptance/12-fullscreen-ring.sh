@@ -29,8 +29,12 @@ if check "health is ok before the ring checks" health_ok 60; then
     report "Put Looking Glass in captured-input mode, so it holds the keyboard, then press SUPER+N."
     ask "Show networks passes the guest's grab" "Did the ring come back, labelled dev-01 · Dev, and go again after about 4 seconds?"
     # The host asks for its password there too, and a guest can draw the same
-    # screen: a network's colour or a ring must mean that the guest drew it.
-    report "Leave captured-input mode and keep Looking Glass fullscreen. With the keyboard in dev's colour press SUPER+Escape to lock the host, wait 5 seconds, look at the keyboard and the screen's edges, and press SUPER+N. Then delete anything that typed and unlock."
+    # screen: a network's colour or a ring is a reason not to type it.
+    # Once the host is locked nothing here can be read, so when to stop and how
+    # to get back are said first.
+    report "Before the next step open a second way into the host that you trust and leave it ready: a login on a text console, or an SSH session from another computer."
+    report "STOP RULE for the next step. On the lock screen press Shift, look at the keyboard and the screen's edges, then press SUPER+N and look again. If the keyboard shows dev's colour, if any ring is on the screen, or if you cannot tell that it is the host's own lock, do NOT type the password: a guest can draw the same screen. End the desktop session from the second way in and write this step down as failed."
+    report "Leave captured-input mode and keep Looking Glass fullscreen. With the keyboard in dev's colour press SUPER+Escape to lock the host, wait 5 seconds and look as the stop rule says. Only if the keyboard shows your own colours and no ring is on the screen, delete anything SUPER+N typed and unlock."
     ask "host lock shows no network" "While the host was locked, did the keyboard show your own colours instead of dev's, with no ring on the screen, also after SUPER+N?"
     ask "guest's colour returns after the unlock" "Within about 5 seconds of unlocking, did the keyboard show dev's colour again?"
     report "Open the Control Center, set Keyboard lighting to off, and close it."

@@ -8449,6 +8449,45 @@ The four breaks of `Covered` and of who is asked out of sight
 (`covered-focus-asked`, `covered-windows-asked`, `covered-network-dropped`,
 `one-dark-panel-covers`) were replayed on this code and are red.
 
+#### Refused writes, answers under way and a record that contradicts itself (2026-12-19)
+
+The same amendment and [ADR 0077](../docs/adr/0077-every-window-wears-its-network.md),
+point 3. Same procedure, on a scratch copy of the tree.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `answer-under-way-kept` | `ask()` takes an answer without looking at the row's revision. | Accent (`check_answer_under_way`) | `hidden and back on screen with an answer under way, 0x10 showed ['#f0f6fc', '#b184ff']` |
+| `forget-leaves-question` | `forget()` does not start a new revision. | Accent (`check_answer_under_way`) | the same |
+| `unwritten-network-follows` | `keyboard_follows()` does not ask whether the wanted colour is on the keyboard. | Accent (`check_keyboard_status`) | `refused the colour of services, the keyboard shows ['b184ff', ...] and reads {... 'follows': True ...}` |
+| `refused-colour-follows` | `apply_rgb()` does not note that a write is owed. | Accent (`check_keyboard_status`) | `refused the operator's colours, the keyboard shows ['35e4dd', ...] and reads {... 'follows': True ...}` |
+| `failed-answer-follows` | Nor does a window about which nothing is known. | Accent (`check_keyboard_status`) | `over a window nothing is known about, the keyboard shows ['35e4dd', ...] and reads {... 'follows': True ...}` |
+| `lock-waits-out-backoff` | A lock does not end a wait that began before it. | Accent (`check_covered`) | `with the broker away before, 3 s after the lock the keyboard shows ['5b8cff', ...]` |
+| `lock-refusal-waits-a-minute` | A refusal while locked waits as long as any other. | Accent (`check_covered`) | `with the broker away, 3 s after the lock the keyboard shows ['5b8cff', ...]` |
+| `lock-retry-never-slows` | It is asked again every half second for as long as the lock lasts. | Accent (`check_covered`) | `a broker that stays away was asked after [0.5, ...]` |
+| `lock-told-after-the-answer` | The locked record waits for an answer about the focused window. | Accent (`check_covered`) | `locked over such a window the keyboard record says {... 'follows': True ...}` |
+| `cancelled-pass-tells-nothing` | A pass cut short by a new report does not renew a record that is due. | Accent (`check_covered`) | `... the loop did not sleep 13005 times in 21 s` |
+| `record-duplicates-accepted` | `ShellState.qml`: the quotes of the record are not counted. | Ring | `the keyboard record ... let the ring go` |
+| `record-contradiction-accepted` | The same: `follows` is not compared with its reason. | Ring | the same |
+| `wiring-reads-comments` | `check_keyboard_record_wiring()` takes comments for code. | Wiring (`check_commented_wiring`) | `the wiring check takes keyboardLightPoll for real when it is commented out` |
+| `idle-wiring-reads-comments` | So does `check_idle_wiring()`. | Wiring (`check_commented_wiring`) | `the wiring check takes inputRest for real when it is commented out` |
+| `group-12-stop-rule-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the stop rule before the lock is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks for the host's password before it says when not to type it: ...` |
+| `group-12-unlock-unconditional` | The same: it says to unlock whatever the signs are. | `python tests/acceptance_scripts_contract.py` | the same |
+
+`refused-colour-follows` stayed green at first: a refused network was caught by
+`unwritten-network-follows` alone, and no check refused the operator's own
+colours over a window the host cannot place. `check_keyboard_status()` does
+now. A guard against escaped field names in the record also stayed green when
+it was removed, because the count of quotes finds them already; it is gone.
+
+Replayed on this code and red: `lock-ignored`, `locked-colour-written-again`,
+`lock-waits-for-an-answer`, `locked-keyboard-follows`,
+`lock-covers-system-trust`, `covered-network-dropped`,
+`keyboard-status-never-renewed`, `dark-keyboard-follows`,
+`foreign-colours-follow`, `keyboard-not-read-again`, `silent-broker-follows`,
+`press-keeps-old-answers`, `returning-window-keeps-answer`,
+`left-window-answer-kept`, `keyboard-record-never-old` and
+`ring-goes-without-keyboard-light`.
+
 These observations are software verification only.
 
 ## The border and keyboard service runs the code in the checkout

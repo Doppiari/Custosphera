@@ -948,7 +948,10 @@ read as a warning that never ended. Now:
   until the focused window's answer changes. Without that record, with an
   old or unreadable one, with no keyboard, a broker that cannot be reached
   or does not take the colour, another keyboard mode or another theme, the
-  ring stays as long as the window is fullscreen, and the Appearance page
+  ring stays; so it does while the focused window's colour is wanted and not
+  known to be there (`keyboard-behind`: a broker that refuses a write for
+  coming too soon, or no answer about the window). In all these cases the ring
+  stays as long as the window is fullscreen, and the Appearance page
   says why. There is no way to hide it then.
 - **A light that goes out by itself.** Being set to a colour is not being
   lit: the Nitro's keyboard goes dark after a while without a key and keeps
@@ -994,20 +997,27 @@ kept the network of the window behind the host's lock, so a real lock and one
 a fullscreen guest drew looked the same. Now, in focus-trust, the service
 gives the operator's own colours back within about three seconds of the
 locker starting, also when the panels are off, and the network's colour
-returns with the unlock. The decision depends on no report about the focused
+returns with the unlock. If the keyboard's broker does not take them, the
+service asks again after half a second and then less often, at least every five
+seconds, also when it was waiting longer for an earlier refusal. Until the
+broker answers, the real lock has the network's colour. The decision depends on no report about the focused
 window. The service's record then says that the keyboard does not follow
-(`session-locked`): the ring is on behind the lock, where nobody sees it,
+(`session-locked`), also when no answer about the window behind comes: the ring is on behind the lock, where nobody sees it,
 stays if a locker runs without covering the screen, and goes within about
 15 seconds of the unlock. Panels that are off without a lock keep the
 network's colour.
 
-The rule that follows: never type a host password while the keyboard or the
-ring shows a Machine's network, nor at a lock screen with any ring around it.
-Press a key first and look, because a keyboard that went dark lights up with
-it. At a lock screen Super+N is a second test: it brings the ring back over a
+The rule that follows, for a keyboard in focus-trust that works: never type a
+host password while the keyboard or the ring shows a Machine's network, nor
+at a lock screen with any ring around it. Such a colour is a reason to stop,
+not a proof of who drew the screen: a real lock shows it too while the
+broker refuses, or while the accent service does not run. Get back in another
+way, such as a text console. Press a key first and look, because a keyboard
+that went dark lights up with it. At a lock screen Super+N is a second test: it brings the ring back over a
 guest's drawing. That a real lock covers the ring and does not answer the key
 (the bind has no `locked` option) was not observed; group 12 asks. In the other
-keyboard modes, `off` by default, the keyboard says nothing about a prompt,
+keyboard modes, `off` by default, the keyboard says nothing about a prompt
+(in system-trust it keeps the network that holds the GPU, locked or not),
 and the ring stays around every fullscreen guest. What remains: a guest can
 still draw the lock screen, and only these signs tell; they are weaker if the
 operator's own keyboard colours are a network's; while the service replaces

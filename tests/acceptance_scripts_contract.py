@@ -1031,6 +1031,22 @@ def check_12_run() -> None:
             and report.find("PASS  health is ok before the ring checks") < at[0]
             and at[-1] < report.find("PASS  ring around the fullscreen guest (operator)"),
             f"12 does not check the default ring before holding it: {report}")
+    # Once the host is locked the operator cannot read the terminal, and a
+    # guest can draw the same lock screen: when to stop and how to get back
+    # come first, and the password only if every sign is right.
+    lock = report[report.find("PASS  Show networks passes the guest's grab (operator)"):
+                  report.find("PASS  host lock shows no network (operator)")]
+    order = ["open a second way into the host", "STOP RULE", "do NOT type the password",
+             "from the second way in", "press SUPER+Escape to lock the host",
+             "Only if the keyboard shows your own colours and no ring is on the screen", "unlock"]
+    at = [lock.find(step) for step in order]
+    require(all(a >= 0 for a in at) and at == sorted(at),
+            f"12 asks for the host's password before it says when not to type it: {lock}")
+    rule = lock[at[1]:at[2]]
+    require(all(sign in rule for sign in (
+        "the keyboard shows dev's colour", "any ring is on the screen",
+        "cannot tell that it is the host's own lock")),
+            f"12's stop rule leaves a sign out: {rule}")
     steps = ["PASS  ring around the fullscreen guest (operator)",
              "PASS  no ring around the idle fullscreen host terminal (operator)",
              "PASS  warning ring around the fullscreen terminal (operator)",

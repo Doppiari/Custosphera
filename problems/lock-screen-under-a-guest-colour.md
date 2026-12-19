@@ -24,17 +24,28 @@ operator's own keyboard colours back, whatever is behind the lock, and
 returns to the focused window's answer after the unlock. Its record for the
 shell says `session-locked`, so the fullscreen ring is not let go on the
 strength of a keyboard that shows nothing. Panels that are only off keep the
-network's colour. The rule is now the other way round: never type a host
-password under a Machine's network colour, nor at a lock screen with a ring
+network's colour. The rule is now the other way round, for a keyboard in
+focus-trust that works: never type a host password under a Machine's network
+colour, nor at a lock screen with a ring
 ([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md)).
+
+The first version of this had two holes, found by replaying a broker that
+refuses. One refused write left the network's colour on the real lock for a
+minute, the wait meant for a keyboard that is not there; the service now asks
+again after half a second, and at least every five. After the unlock, or a
+change of network, a refused write left the operator's or the old colour on
+the keyboard while the record still said that it followed the window, so the
+ring could go. The record now says `keyboard-behind` until the colour is
+written. Neither makes the colour a proof: it is a reason to stop.
 
 ## Regression proof
 
 `check_covered` in `tests/focus_provenance_accent_contract.py`: over a window
 on `dev` the keyboard shows the operator's colours while locked and `dev`
 again after the unlock, also while the window keeps changing its application
-name. Against the previous service: `locked the keyboard record says (True,
-'focus-trust')`.
+name, and while the broker refuses once, stays away, or was away before. Against
+the previous service: `locked the keyboard record says (True, 'focus-trust')`.
+`check_keyboard_status` refuses the colour of a new network for half a minute.
 
 A check that replays the end of the service,
 `tests/focus_accent_self_update_contract.py`, had read the lock state of the
