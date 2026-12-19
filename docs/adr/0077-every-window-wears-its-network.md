@@ -245,4 +245,3 @@ resolver process is asked about no window at all for a minute; with the
 networks held it behaves as before. The colours, the neutral and the key under
 a fullscreen Looking Glass window are the Nitro check in the
 [roadmap](../roadmap.md).
-
