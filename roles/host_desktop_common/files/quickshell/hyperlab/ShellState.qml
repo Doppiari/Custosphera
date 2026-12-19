@@ -3481,13 +3481,18 @@ Scope {
             return;
         }
 
-        const value = state.parseJson(raw);
+        // A field written twice, escaped or not, would count with its last
+        // value only. Four names and one text have ten quotes; anything more
+        // is not a record the service writes.
+        const value = String(raw).split('"').length === 11 ? state.parseJson(raw) : null;
         const keys = value !== null && typeof value === "object" && !Array.isArray(value)
             ? Object.keys(value).sort().join(",") : "";
 
         if (keys !== "follows,reason,schema,written_at" || value.schema !== 1
             || typeof value.follows !== "boolean" || typeof value.reason !== "string"
             || !/^[a-z0-9-]{1,64}$/.test(value.reason)
+            // Following has one reason, and not following never has that one.
+            || value.follows !== (value.reason === "focus-trust")
             || typeof value.written_at !== "number" || !isFinite(value.written_at)) {
             state.keyboardLight = off("keyboard-status-unreadable");
             return;
@@ -3521,6 +3526,8 @@ Scope {
             return "The keyboard light's brightness is 0";
         case "keyboard-changed":
             return "Something else changed the keyboard's colours";
+        case "keyboard-behind":
+            return "The keyboard light does not show this window's colour yet";
         case "session-locked":
             return "The keyboard light was last seen with the session locked";
         default:

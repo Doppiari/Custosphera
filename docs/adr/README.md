@@ -285,7 +285,8 @@ entered the pipeline.
     own network, Host grey or Unknown, and a halo marks the focused one; the
     2026-12-18 amendment, from the operator's decision of 2026-12-17, gives
     the colour to the focused window only, the others one neutral border,
-    and shows every window's network with Super+N, also under a guest's
+    and shows every visible window's network with Super+N (on the ring for a
+    fullscreen one, if it has the focus), also under a guest's
     keyboard grab.
 80. [`0080-border-service-follows-its-own-file.md`](0080-border-service-follows-its-own-file.md)
     — proposed: the border and keyboard service replaces itself with its

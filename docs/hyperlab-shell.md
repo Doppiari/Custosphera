@@ -1221,7 +1221,9 @@ ten seconds and read by the shell every fifteen, and a missing, unreadable
 or record older than 30 seconds counts as not following (so a service that
 dies without removing it lets the ring go for at most about 45 seconds).
 Before each renewal the service reads the keyboard again: brightness 0, or
-colours something else wrote, count as not following. A keyboard can also go
+colours something else wrote, count as not following, and so does a colour the
+broker has not taken yet. A record that contradicts itself or writes a field
+twice counts as unreadable. A keyboard can also go
 dark by itself when nobody types, and nothing reports that, so the ring comes
 back after 20 seconds without any input, also while a viewer inhibits idling,
 and goes with the next input. Pointer movement counts as input, though it may
@@ -1456,8 +1458,9 @@ focus moves. No window has a halo.
 border states for four seconds; pressed again while they show, until the
 next press. Each window is asked again and reads Unknown until its answer
 comes. Hyprland takes the key also while a guest viewer holds the keyboard
-or inhibits shortcuts (`dont_inhibit`); no other host key does. Sway does
-not bind it.
+or inhibits shortcuts (`dont_inhibit`); no other host key does. A
+fullscreen window shows the ring instead, if it has the focus. Sway does not
+bind it.
 
 `focus_accent.py` paints them, not the shell. While the networks show, it
 asks about a window without focus when it opens, comes on screen or
@@ -1476,8 +1479,8 @@ colour: the accent service asks about it no more often than every half second
 and voids no answer. While the session is locked or every panel is off it
 renews no Host proof, because no window can be seen; a window that takes the
 focus then is asked about once. Locked, it also gives the operator's own
-keyboard colours back in focus-trust, so that a network's colour under a lock
-screen says that a guest drew it. The shell keeps its own pace then.
+keyboard colours back in focus-trust, so that a network's colour at a lock
+screen is a reason not to type a password there. The shell keeps its own pace then.
 
 ### Host windows and bounded freshness
 

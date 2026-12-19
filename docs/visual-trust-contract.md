@@ -47,7 +47,9 @@ shows.
 border for four seconds; pressed again while they show, until the next
 press. Each window is asked again first and wears Unknown until its answer
 comes, never an old colour. The compositor takes the key also while a guest
-viewer holds the keyboard or inhibits shortcuts.
+viewer holds the keyboard or inhibits shortcuts. A fullscreen window shows
+the ring instead, and only when it has the focus: one without the focus, on a
+second output, has neither border nor ring.
 
 A fullscreen window has no border and covers the bar. The host ring of
 [ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md) shows by itself

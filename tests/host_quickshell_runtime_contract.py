@@ -4567,7 +4567,7 @@ FULLSCREEN = """
                     [false, "rgb-mode-off", 0], [false, "keyboard-unavailable", 0],
                     [false, "keyboard-unwritable", 0], [false, "rgb-mode-system-trust", 0],
                     [false, "keyboard-dark", 0], [false, "keyboard-changed", 0],
-                    [false, "session-locked", 0],
+                    [false, "session-locked", 0], [false, "keyboard-behind", 0],
                     [true, "focus-trust", 31], [true, "focus-trust", -31]]) {
                 light(follows, reason, now - age);
                 check(fullscreenFrame.visible && !label.visible
@@ -4584,10 +4584,28 @@ FULLSCREEN = """
                     JSON.stringify({ "schema": 1, "follows": true, "reason": "focus-trust",
                                      "written_at": now, "extra": 1 }),
                     JSON.stringify({ "schema": 1, "follows": true, "reason": "Focus Trust",
+                                     "written_at": now }),
+                    // A field written twice: only the last one would count.
+                    '{"schema": 1, "follows": false, "follows": true, "reason": "focus-trust", "written_at": ' + now + '}',
+                    '{"schema": 1, "follows": true, "reason": "session-locked", "reason": "focus-trust", "written_at": ' + now + '}',
+                    '{"schema": 2, "schema": 1, "follows": true, "reason": "focus-trust", "written_at": ' + now + '}',
+                    '{"schema": 1, "follows": true, "reason": "focus-trust", "written_at": 1, "written_at": ' + now + '}',
+                    '{"schema": 1, "follows": false, "f\\u006fllows": true, "reason": "focus-trust", "written_at": ' + now + '}',
+                    // It follows, for the reason why it does not.
+                    ...["rgb-mode-off", "rgb-mode-system-trust", "theme-not-trust-model",
+                        "keyboard-state-unsafe", "session-locked", "keyboard-unavailable",
+                        "keyboard-unwritable", "keyboard-dark", "keyboard-changed",
+                        "keyboard-behind", ""].map(reason => JSON.stringify({
+                            "schema": 1, "follows": true, "reason": reason, "written_at": now })),
+                    // And the other way round.
+                    JSON.stringify({ "schema": 1, "follows": false, "reason": "focus-trust",
                                      "written_at": now })]) {
                 sharedState.applyKeyboardLight(raw, now);
                 check(sharedState.keyboardLight.follows === false && fullscreenFrame.visible,
                       "the keyboard record " + raw + " let the ring go");
+                check(sharedState.keyboardLight.reason === (raw === null
+                          ? "keyboard-status-missing" : "keyboard-status-unreadable"),
+                      "the keyboard record " + raw + " reads " + sharedState.keyboardLight.reason);
             }
             light(true, "focus-trust");
             check(!fullscreenFrame.visible, "a working keyboard light again did not let the ring go");
@@ -4962,6 +4980,7 @@ def check_idle_wiring(root: str, state: str) -> None:
     The fullscreen ring leans on it: a monitor that respects inhibitors never
     reports idle while a guest viewer is on screen.
     """
+    root, state = without_comments(root), without_comments(state)
     blocks = re.findall(r"(?m)^    IdleMonitor \{\n(.*?)^    \}\n", root, re.S)
     properties = dict(re.findall(r"(?m)^        (\w+): (.+)$", blocks[0])) if blocks else {}
     held = re.findall(r"(?m)^        inputIdle: (.+)$", root)
@@ -4976,11 +4995,36 @@ def check_idle_wiring(root: str, state: str) -> None:
             f"idleness past inhibitors: {properties}, inputIdle {held}")
 
 
+def without_comments(source: str) -> str:
+    """The source without its comments; strings stay, their slashes included."""
+    out: list[str] = []
+    index = 0
+    while index < len(source):
+        if source.startswith("//", index):
+            end = source.find("\n", index)
+            index = len(source) if end < 0 else end
+        elif source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            # The lines stay, so that what follows keeps its place.
+            stop = len(source) if end < 0 else end + 2
+            out.append("\n" * source.count("\n", index, stop))
+            index = stop
+        elif source[index] in "\"'`":
+            end = index + 1
+            while end < len(source) and source[end] != source[index]:
+                end += 2 if source[end] == "\\" else 1
+            out.append(source[index:end + 1])
+            index = end + 1
+        else:
+            out.append(source[index])
+            index += 1
+    return "".join(out)
+
+
 def object_properties(source: str, type_name: str, identifier: str) -> list[dict[str, str]]:
     """The properties of every top-level object of that type with that id."""
     found = []
     for block in re.findall(r"(?m)^    " + type_name + r" \{\n(.*?)^    \}\n", source, re.S):
-        block = re.sub(r"(?m)^\s*//.*\n", "", block)
         parts = [" ".join(part.split()).partition(":")
                  for part in re.split(r"(?m)^        (?=\w+:)", block) if part.strip()]
         properties = {name: value.strip() for name, _, value in parts}
@@ -4997,6 +5041,7 @@ def check_keyboard_record_wiring(state: str, service: str) -> None:
     window: a record read once would let the ring go for the whole session.
     The scenarios call applyKeyboardLight() by hand, without file or timer.
     """
+    state = without_comments(state)
     names = [node.value.value for node in ast.parse(service).body
              if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
              and [getattr(target, "id", "") for target in node.targets] == ["KEYBOARD_STATUS"]]
@@ -5027,12 +5072,39 @@ def check_keyboard_record_wiring(state: str, service: str) -> None:
             f"again before it is {stale} s old: {polls}, every {interval or 'no'} ms")
 
 
+def check_commented_wiring(root: str, state: str, service: str) -> None:
+    """What is commented out is not there, for the two wiring checks themselves."""
+    for source, opening, check in (
+            (state, "    Timer {\n        id: keyboardLightPoll\n",
+             lambda broken: check_keyboard_record_wiring(broken, service)),
+            (state, "    FileView {\n        id: keyboardLightFile\n",
+             lambda broken: check_keyboard_record_wiring(broken, service)),
+            (root, "    IdleMonitor {\n        id: inputRest\n",
+             lambda broken: check_idle_wiring(broken, state))):
+        start = source.find(opening)
+        end = source.find("\n    }\n", start) + len("\n    }\n")
+        if source.count(opening) != 1 or end <= start:
+            raise SystemExit(f"HyperLab Quickshell runtime contract: no single {opening!r}")
+        block = source[start:end]
+        for broken in ("/*\n" + block + "*/\n",
+                       "".join("//" + line for line in block.splitlines(keepends=True))):
+            try:
+                check(source[:start] + broken + source[end:])
+            except SystemExit:
+                continue
+            raise SystemExit("HyperLab Quickshell runtime contract: the wiring check takes "
+                             f"{opening.split()[-1]} for real when it is commented out")
+
+
 def main() -> int:
     check_root_wiring()
     check_idle_wiring((QML / "shell.qml").read_text(encoding="utf-8"),
                       (QML / "ShellState.qml").read_text(encoding="utf-8"))
     check_keyboard_record_wiring((QML / "ShellState.qml").read_text(encoding="utf-8"),
                                  (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8"))
+    check_commented_wiring((QML / "shell.qml").read_text(encoding="utf-8"),
+                           (QML / "ShellState.qml").read_text(encoding="utf-8"),
+                           (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8"))
     check_host_window_vocabulary()
 
     runner = (
