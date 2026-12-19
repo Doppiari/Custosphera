@@ -8316,7 +8316,7 @@ look.
 | `slow-proof-waits` | `host-evidence-stale` after Host is asked again after 3 s (the behaviour before). | Accent | `a slow proof is asked for again in 3.0 s` |
 | `covered-focus-asked` | The focus loop does not look whether the windows can be seen. | Accent | `out of sight a Host grey outlived its proof: {'0x7': '#8b949e', ...}` |
 | `covered-windows-asked` | The painter does not. | Accent | `out of sight a Host grey outlived its proof: {... '0x8': '#8b949e', ...}` |
-| `covered-network-dropped` | A focused window on a network is not asked about either. | Accent | `out of sight, with 0x9 focused, the loop asked about [] ...` |
+| `covered-network-dropped` | A focused window on a network is not asked about either. | Accent | `with the panels off, with 0x9 focused, the loop asked about [] ...` |
 | `one-dark-panel-covers` | One display that is off is enough. | Accent | `with the panel ('connected', 'On') and another display ('disconnected', 'Off') the windows are covered` |
 | `swaylock-unknown` | `LOCKERS` names only `hyprlock`. | Accent | `the lockers are not the ones the lock command runs` |
 | `locker-by-old-pid` | The PID found last counts as the locker without another look. | Accent | `the session stayed locked without /usr/bin/hyprlock` |
@@ -8418,6 +8418,36 @@ start, the plan for four Host windows changed at such answers, and the
 borders alternated. The `focus-halo-*` rows above describe the
 halo, which is gone; `focus-marks-shadow-on` replaces them.
 `focused-listed-hidden` now breaks `shown()`, which took over `on_screen()`.
+
+#### The host's lock screen, and how the shell reads the keyboard record (2026-12-19)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), host
+password prompts. Same procedure, on a scratch copy of the tree; Wiring is
+`check_keyboard_record_wiring` of
+`python tests/host_quickshell_runtime_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `lock-ignored` | `locked_keyboard()` does not look for the locker. | Accent (`check_covered`) | `locked, over 0x9, the keyboard shows ['5b8cff', ...]` |
+| `locked-colour-written-again` | `present()` writes the focused window's colour also while locked. | Accent (`check_covered`) | the same |
+| `lock-waits-for-an-answer` | `apply()` gives the colours back only after an answer about the focused window. | Accent (`check_covered`) | `locked over a window that keeps its answers away the keyboard shows ['5b8cff', ...]` |
+| `locked-keyboard-follows` | The record does not say that a locked host's keyboard follows no window. | Accent (`check_covered`) | `locked the keyboard record says (True, 'focus-trust')` |
+| `lock-covers-system-trust` | The lock also takes the host's own claim off the keyboard in system-trust. | Accent (`check_covered`) | `locked, system-trust changed ['5b8cff', ...] to ['123456', ...]` |
+| `lock-hidden-by-dark-panels` | Panels that went off hide the locker. | Accent (`check_covered_facts`) | `with the panels off /usr/bin/hyprlock no longer counts as a lock` |
+| `dark-panels-count-as-lock` | `session_locked()` is true for panels that are only off. | Accent (`check_covered_facts`) | `panels that are off count as a lock` |
+| `keyboard-poll-deleted` | `ShellState.qml`: the timer `keyboardLightPoll` is removed. | Wiring | `the shell does not read the keyboard record again before it is ['30'] s old: [], every no ms` |
+| `keyboard-poll-once` | The same timer has `repeat: false`. | Wiring | `... does not read the keyboard record again ... 'repeat': 'false' ...` |
+| `keyboard-poll-stopped` | It has `running: false`. | Wiring | `... 'running': 'false' ...` |
+| `keyboard-poll-slower-than-stale` | Its interval is 30000 ms, the age at which a record is stale. | Wiring | `..., every 30000 ms` |
+| `keyboard-poll-does-nothing` | It no longer reloads the file. | Wiring | `... 'onTriggered': '{}' ...` |
+| `keyboard-record-failure-ignored` | `onLoadFailed` of `keyboardLightFile` is empty. | Wiring | `the shell does not take in the keyboard record ['keyboard-light.json'] whatever reading it gives: ...` |
+| `keyboard-record-load-ignored` | Its `onLoaded` is empty. | Wiring | the same |
+| `keyboard-record-renamed` | `focus_accent.py`: the service writes the record under another name. | Wiring | `the shell does not take in the keyboard record ['keyboard.json'] ...` |
+| `group-12-lock-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question about the host's lock screen is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
+
+The four breaks of `Covered` and of who is asked out of sight
+(`covered-focus-asked`, `covered-windows-asked`, `covered-network-dropped`,
+`one-dark-panel-covers`) were replayed on this code and are red.
 
 These observations are software verification only.
 

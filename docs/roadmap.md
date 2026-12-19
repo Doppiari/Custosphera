@@ -982,7 +982,9 @@ for owner-managed networks and explicit link permissions.
       tone for Unknown, and stays around a window the host cannot place,
       while the keyboard light does not follow the focused window or the
       setting says Always, and comes back after 20 seconds without input; the
-      bar's focus item keeps one line (operator decision of 2026-12-17, ADR 0077 and ADR 0039,
+      bar's focus item keeps one line; while the host is locked the
+      keyboard shows no window's network, so a lock screen with a network's
+      colour is a guest's drawing (operator decision of 2026-12-17, ADR 0077 and ADR 0039,
       amendments of 2026-12-18, proposed). Software-verified by the focus
       accent, key sheet, Quickshell runtime and bar contracts and the
       fixture that runs the service for a minute.

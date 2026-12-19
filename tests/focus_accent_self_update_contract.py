@@ -956,7 +956,10 @@ def check_release(accent, colours: dict[str, str]) -> None:
                         {"window_id": "0xd", "stable_id": "d"}]}))
                 return subprocess.CompletedProcess(argv, 0, "")
 
-            with patch.object(accent, "nitro", broker), \
+            # Whether this host is locked or dark while the checks run is none
+            # of their business.
+            with patch.object(accent.Covered, "now", lambda _self: False), \
+                    patch.object(accent, "nitro", broker), \
                     patch.object(accent, "run_command", command), \
                     patch.object(accent, "emit", lambda _event, _payload: None), \
                     patch.object(accent, "resolve_focus", return_value=dict(HOST_WINDOW)):

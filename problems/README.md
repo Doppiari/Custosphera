@@ -671,5 +671,9 @@ proof.
   a navigation route answer named a local `transient`, which CI's Qt 6.10.2
   reserves and Arch's Qt 6.11.2 accepts; every QML file is now checked for
   the words the older parser reserves.
+- [`lock-screen-under-a-guest-colour.md`](lock-screen-under-a-guest-colour.md):
+  the keyboard kept a guest's network colour under the host's own lock
+  screen, so a lock screen drawn by a fullscreen guest looked the same; a
+  locked host now shows the operator's own keyboard colours.
 
 Author: [importriri](https://github.com/importriri).

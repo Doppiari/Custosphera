@@ -29,6 +29,7 @@ and never originate an identity:
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
 import os
 import random
@@ -96,10 +97,14 @@ def load(path: Path, name: str):
 class Screen:
     """The windows are in sight, until a check says otherwise."""
 
-    value = False
+    value = False  # Covered by panels that are off, or by the locker.
+    locker_runs = False
 
     def now(self) -> bool:
-        return self.value
+        return self.value or self.locker_runs
+
+    def session_locked(self) -> bool:
+        return self.locker_runs
 
 
 def text(path: Path) -> str:
@@ -3346,14 +3351,21 @@ def check_moving_focus(accent, colours) -> None:
 
 
 def check_covered(accent, colours) -> None:
-    """Locked, or with the panels off, no Host proof is asked for."""
+    """Locked, or with the panels off, no Host proof is asked for.
+
+    With the panels off the keyboard can still be seen, and keeps a Machine's
+    colour. Locked it shows the operator's own: the host's lock screen asks for
+    a password, a fullscreen guest can draw one, and only the guest's may have
+    a network's colour under it.
+    """
     unknown = {"resolved": False, "trust": None, "surface_class": "unverified-window",
                "reason": "unregistered-window", "guest_metadata_authoritative": False}
     network = {**provenance("dev"), "surface_class": "detected-guest"}
     answers = {"0x7": HOST_WINDOW, "0x8": HOST_WINDOW, "0x9": network, "0xa": unknown}
     grey = "#" + colours["host"]
-    for focused, colour, again in (("0x7", colours["host"], 0), ("0x9", colours["dev"], 29),
-                                   ("0xa", "123456", 0)):
+    for locked, (focused, colour, again) in itertools.product((False, True), (
+            ("0x7", colours["host"], 0), ("0x9", colours["dev"], 29), ("0xa", "123456", 0))):
+        how = "locked" if locked else "with the panels off"
         with tempfile.TemporaryDirectory() as name, \
                 Desk(accent, Path(name), Compositor(*answers),
                      lambda surface: answers[surface["window_id"]],
@@ -3367,20 +3379,30 @@ def check_covered(accent, colours) -> None:
             require(desk.colours() == shown and desk.keyboard[0] == colour,
                     f"in sight the desk shows {desk.colours()} and {desk.keyboard}")
             asked = questions_about(desk)
-            desk.actuator.covered.value = desk.borders.covered.value = True
+
+            def cover(on: bool, desk=desk, what="locker_runs" if locked else "value") -> None:
+                for screen in (desk.actuator.covered, desk.borders.covered):
+                    setattr(screen, what, on)
+
+            def told(desk=desk) -> tuple[bool, str]:
+                data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
+                return data["follows"], data["reason"]
+
+            follows = (False, "session-locked") if locked else (True, "focus-trust")
+            cover(True)
             desk.run(1.0)
             require(desk.colours() == {**shown, "0x7": UNKNOWN_BORDER, "0x8": UNKNOWN_BORDER},
                     f"out of sight a Host grey outlived its proof: {desk.colours()}")
             del asked[:]
             worked = len(desk.worker.asked)
             desk.run(60.0)
-            # The keyboard can still be seen, and so can its network's colour.
             require(len(desk.worker.asked) == worked and set(asked) <= {"0x9"}
                     and again <= len(asked) <= again + 2,
-                    f"out of sight, with {focused} focused, the loop asked about {asked} and the "
+                    f"{how}, with {focused} focused, the loop asked about {asked} and the "
                     f"resolver process {len(desk.worker.asked) - worked} times")
-            require(desk.keyboard[0] == ("123456" if focused == "0x7" else colour),
-                    f"out of sight the keyboard shows {desk.keyboard}")
+            require(desk.keyboard[0] == ("123456" if locked or focused == "0x7" else colour),
+                    f"{how}, over {focused}, the keyboard shows {desk.keyboard}")
+            require(told() == follows, f"{how} the keyboard record says {told()}")
             # One that takes the focus meanwhile is asked about once: only its
             # answer says whether the keyboard has a network to show.
             del asked[:]
@@ -3391,10 +3413,46 @@ def check_covered(accent, colours) -> None:
                     f"a Host window focused out of sight left {desk.keyboard}")
             desk.focus(focused)
             desk.run(3.0)
-            desk.actuator.covered.value = desk.borders.covered.value = False
+            cover(False)
             desk.run(accent.UNCOVERED_CHECK_SECONDS + 0.5)
-            require(desk.colours() == shown and desk.keyboard[0] == colour,
-                    f"back in sight the desk shows {desk.colours()} and {desk.keyboard}")
+            require(desk.colours() == shown and desk.keyboard[0] == colour
+                    and told() == (True, "focus-trust"),
+                    f"back in sight the desk shows {desk.colours()} and {desk.keyboard}, "
+                    f"and the record says {told()}")
+    # A window that keeps changing its application name voids every answer
+    # about it, but not this: the lock does not depend on what has the focus.
+    with tempfile.TemporaryDirectory() as name, \
+            Desk(accent, Path(name), Compositor("0x9"), lambda _surface: network,
+                 rgb_mode="focus-trust") as desk:
+        desk.surfaces["0x9"] = {"pid": 9, "app_id": "foot", "xwayland": False}
+        desk.listed()
+        desk.focus("0x9")
+        desk.run(1.0)
+        require(desk.keyboard[0] == colours["dev"], f"in sight the keyboard shows {desk.keyboard}")
+        names = itertools.count()
+
+        def renamed() -> None:
+            desk.surfaces["0x9"]["app_id"] = f"foot-{next(names)}"
+            desk.focus("0x9")
+
+        desk.actuator.refresh_inputs = renamed
+        desk.actuator.covered.locker_runs = True
+        desk.run(1.0)
+        require(desk.keyboard[0] == "123456",
+                f"locked over a window that keeps its answers away the keyboard shows {desk.keyboard}")
+    # system-trust shows the host's own claim, whatever has the focus: there a
+    # network's colour never said whose window it is, and the ring stays.
+    with tempfile.TemporaryDirectory() as name, \
+            Desk(accent, Path(name), Compositor("0x9"), lambda _surface: network,
+                 rgb_mode="system-trust") as desk:
+        desk.actuator.on_trust(json.dumps({"known": True, "claimed": True, "class": "dev",
+                                           "identity": "dev", "level": 2}))
+        desk.run(1.0)
+        before = list(desk.keyboard)
+        require(before[0] == colours["dev"], f"system-trust shows {before}")
+        desk.actuator.covered.locker_runs = True
+        desk.run(5.0)
+        require(desk.keyboard == before, f"locked, system-trust changed {before} to {desk.keyboard}")
 
 
 def check_covered_facts(accent) -> None:
@@ -3435,6 +3493,7 @@ def check_covered_facts(accent) -> None:
                     f"with the panel {panel} and another display {other} the windows are "
                     f"{'covered' if not expected else 'in sight'}")
         connector("card1-eDP-1", "connected", "On")
+        connector("card2-HDMI-A-1", "disconnected", "Off")
         for locker in accent.LOCKERS:
             clock = [1000.0]
             with patch.object(accent.time, "monotonic", lambda clock=clock: clock[0]):
@@ -3443,10 +3502,21 @@ def check_covered_facts(accent) -> None:
                 (proc / "40").mkdir()
                 (proc / "40/exe").symlink_to(locker)
                 clock[0] += accent.COVERED_CHECK_SECONDS
-                require(screen.now(), f"{locker} does not lock the session")
+                require(screen.now() and screen.session_locked(),
+                        f"{locker} does not lock the session")
+                # A locked session whose panels went off is still locked, and
+                # panels that are off without a locker lock nothing.
+                connector("card1-eDP-1", "connected", "Off")
+                clock[0] += accent.COVERED_CHECK_SECONDS
+                require(screen.now() and screen.session_locked(),
+                        f"with the panels off {locker} no longer counts as a lock")
                 # The same PID is another program by now.
                 (proc / "40/exe").unlink()
                 (proc / "40/exe").symlink_to("/usr/bin/foot")
+                clock[0] += accent.UNCOVERED_CHECK_SECONDS
+                require(screen.now() and not screen.session_locked(),
+                        "panels that are off count as a lock")
+                connector("card1-eDP-1", "connected", "On")
                 clock[0] += accent.UNCOVERED_CHECK_SECONDS
                 require(not screen.now(), f"the session stayed locked without {locker}")
             shutil.rmtree(proc / "40")

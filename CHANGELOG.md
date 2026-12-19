@@ -140,6 +140,12 @@ none is a replay of frozen release commits.
   the keyboard light cannot tell the network, or when you choose Always. It
   also comes back after 20 seconds without any input, because the keyboard
   light may have gone out by then. The bar's focus item keeps to one line.
+  A fullscreen window without the focus, on a second screen, shows neither
+  ring nor border.
+- **Changed** (2026-12-19): while the host is locked, a keyboard that follows
+  the focused window shows your own colours instead of the network of the
+  window behind the lock. A lock screen under a network's colour is therefore
+  one that a guest has drawn: do not type the host's password there.
 
 ### Images, Templates and Machines
 

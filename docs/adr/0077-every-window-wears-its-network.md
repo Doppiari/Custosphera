@@ -68,7 +68,9 @@ Proposed, under Hyprland:
    last proof and comes back with the first one after. Only a focused window
    that reaches a Machine is still asked about, for the keyboard. A window
    that takes the focus meanwhile is asked about once, because only its answer
-   says whether it reaches one.
+   says whether it reaches one. (Since 2026-12-19 the keyboard shows no
+   window's network while the session is locked, ADR 0039; the answer is
+   kept for the unlock.)
 6. **Receipts for all of them.** At most 32 windows are owned at a time. A
    receipt is on disk before the first colour of a window is written, and is
    dropped when the window closes. Stopping the service, starting it after a
@@ -207,7 +209,9 @@ every Host window on screen twice a second.
    answer comes; so does one that comes back on screen while they show.
    Hyprland takes the key also while a guest viewer holds the
    keyboard or inhibits shortcuts (`dont_inhibit`), so a fullscreen guest
-   cannot keep it away; it is the only key that does. The key runs
+   cannot keep it away; it is the only key that does. A fullscreen window
+   without the focus, on a second output, shows nothing: it has no border,
+   and the ring is drawn for the focused window only. The key runs
    `privatestack-focus-accent show-networks`, which signals the accent
    service's main process (`SIGUSR1`) and asks the shell to show the
    fullscreen ring. Sway has no per-window colour and no ring, so the key

@@ -1225,15 +1225,18 @@ colours something else wrote, count as not following. A keyboard can also go
 dark by itself when nobody types, and nothing reports that, so the ring comes
 back after 20 seconds without any input, also while a viewer inhibits idling,
 and goes with the next input. Pointer movement counts as input, though it may
-not wake the light: with only the mouse in use, neither may show. Control Center, Appearance, "Fullscreen ring" sets a few seconds
+not wake the light: with only the mouse in use, neither may show. While the
+host is locked the keyboard does not follow either, so after the unlock the
+ring can stay for up to about 15 seconds. Control Center, Appearance, "Fullscreen ring" sets a few seconds
 (the default) or Always (`~/.config/hyperlab/fullscreen-ring`), and says
 why the ring stays when the keyboard cannot let it go.
 
 "Show networks", Super+N (`qs -c hyperlab ipc call networks show`, through
 `privatestack-focus-accent show-networks`), shows the ring and its label
 for four seconds, a Host window's in Host grey; pressed again while they
-show, until the next press. The same key shows every window's network on
-the borders. The ring and its label take no input and reserve no space; a
+show, until the next press. The same key shows every visible window's network
+on the borders; a fullscreen window without the focus, on a second output, has
+neither border nor ring. The ring and its label take no input and reserve no space; a
 guest cannot draw over them or turn them off.
 
 ## Durable machine operations
@@ -1472,7 +1475,9 @@ A title decides nothing, so a window that keeps renaming itself keeps its
 colour: the accent service asks about it no more often than every half second
 and voids no answer. While the session is locked or every panel is off it
 renews no Host proof, because no window can be seen; a window that takes the
-focus then is asked about once. The shell keeps its own pace then.
+focus then is asked about once. Locked, it also gives the operator's own
+keyboard colours back in focus-trust, so that a network's colour under a lock
+screen says that a guest drew it. The shell keeps its own pace then.
 
 ### Host windows and bounded freshness
 

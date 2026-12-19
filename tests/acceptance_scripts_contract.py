@@ -1007,8 +1007,9 @@ def check_12_run() -> None:
     # First the default (ADR 0039, amendment of 2026-12-18): the ring comes
     # by itself with its label and goes, it comes back when nobody gives any
     # input (the keyboard may be dark by then), Super+N brings it back while the
-    # viewer holds the keyboard, and without the keyboard light it stays and
-    # the setting says why; all before the setting holds the ring.
+    # viewer holds the keyboard, the host's own lock screen over the guest
+    # shows neither its colour nor a ring, and without the keyboard light the
+    # ring stays and the setting says why; all before the setting holds the ring.
     default = ["A few seconds and Keyboard lighting focused window",
                "PASS  ring comes by itself (operator)",
                "PASS  ring goes by itself (operator)",
@@ -1018,6 +1019,9 @@ def check_12_run() -> None:
                "PASS  keyboard stays lit with the mouse alone (operator)",
                "captured-input mode",
                "PASS  Show networks passes the guest's grab (operator)",
+               "press SUPER+Escape to lock the host",
+               "PASS  host lock shows no network (operator)",
+               "PASS  guest's colour returns after the unlock (operator)",
                "set Keyboard lighting to off",
                "PASS  ring stays without keyboard light (operator)",
                "PASS  setting says why the ring stays (operator)",
@@ -1033,7 +1037,7 @@ def check_12_run() -> None:
              "PASS  no ring once the unproven ssh ends (operator)",
              "hyperlabctl open console dev-01",
              "PASS  ring around the fullscreen SPICE console (operator)",
-             "group 12-fullscreen-ring: 14 passed, 0 failed, 0 skipped"]
+             "group 12-fullscreen-ring: 16 passed, 0 failed, 0 skipped"]
     stream = report.find("PASS  health is ok before the ring checks")
     require(0 <= stream < report.find("(operator)"),
             f"12 asks about the ring before dev-01's stream is healthy: {report}")
@@ -1069,6 +1073,10 @@ def check_12_run() -> None:
         "Did the keyboard stay lit in dev's colour all the time? [y/n]": "y",
         "Did the ring come back, labelled dev-01 · Dev, and go again after about 4 "
         "seconds? [y/n]": "y",
+        "While the host was locked, did the keyboard show your own colours instead of dev's, "
+        "with no ring on the screen, also after SUPER+N? [y/n]": "y",
+        "Within about 5 seconds of unlocking, did the keyboard show dev's colour again? "
+        "[y/n]": "y",
         "Within about 30 seconds, is the ring back around the guest, without its label, "
         "and does it stay? [y/n]": "y",
         "In the Control Center, does Fullscreen ring read Always, for now, with Keyboard "
@@ -1109,6 +1117,10 @@ def check_12_run() -> None:
          "keyboard stays lit with the mouse alone"),
         ("Did the ring come back, labelled dev-01 · Dev, and go again after about 4 "
          "seconds? [y/n]", "Show networks passes the guest's grab"),
+        ("While the host was locked, did the keyboard show your own colours instead of dev's, "
+         "with no ring on the screen, also after SUPER+N? [y/n]", "host lock shows no network"),
+        ("Within about 5 seconds of unlocking, did the keyboard show dev's colour again? [y/n]",
+         "guest's colour returns after the unlock"),
         ("Within about 30 seconds, is the ring back around the guest, without its label, "
          "and does it stay? [y/n]", "ring stays without keyboard light"),
         ("Is there a 4 px ring in the plain text colour, not amber and not dev's colour, "
@@ -1121,7 +1133,7 @@ def check_12_run() -> None:
     ):
         refused = run_12(FAKE_HYPERLABCTL_OK, answers={**answers, question: "n"})[0]
         require(f"FAIL  {step} (operator)" in refused
-                and refused.rstrip().endswith("group 12-fullscreen-ring: 13 passed, 1 failed, 0 skipped"),
+                and refused.rstrip().endswith("group 12-fullscreen-ring: 15 passed, 1 failed, 0 skipped"),
                 f"a 'no' to {step!r} did not fail 12: {refused}")
 
     # As group 16 (problems/looking-glass-acceptance-asked-before-the-stream.md):

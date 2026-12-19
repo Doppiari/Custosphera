@@ -28,7 +28,12 @@ if check "health is ok before the ring checks" health_ok 60; then
     ask "keyboard stays lit with the mouse alone" "Did the keyboard stay lit in dev's colour all the time?"
     report "Put Looking Glass in captured-input mode, so it holds the keyboard, then press SUPER+N."
     ask "Show networks passes the guest's grab" "Did the ring come back, labelled dev-01 · Dev, and go again after about 4 seconds?"
-    report "Leave captured-input mode, open the Control Center, set Keyboard lighting to off, and close it."
+    # The host asks for its password there too, and a guest can draw the same
+    # screen: a network's colour or a ring must mean that the guest drew it.
+    report "Leave captured-input mode and keep Looking Glass fullscreen. With the keyboard in dev's colour press SUPER+Escape to lock the host, wait 5 seconds, look at the keyboard and the screen's edges, and press SUPER+N. Then delete anything that typed and unlock."
+    ask "host lock shows no network" "While the host was locked, did the keyboard show your own colours instead of dev's, with no ring on the screen, also after SUPER+N?"
+    ask "guest's colour returns after the unlock" "Within about 5 seconds of unlocking, did the keyboard show dev's colour again?"
+    report "Open the Control Center, set Keyboard lighting to off, and close it."
     ask "ring stays without keyboard light" "Within about 30 seconds, is the ring back around the guest, without its label, and does it stay?"
     ask "setting says why the ring stays" "In the Control Center, does Fullscreen ring read Always, for now, with Keyboard lighting is off under it?"
     # The questions and screenshots below look at the ring's colour, so it

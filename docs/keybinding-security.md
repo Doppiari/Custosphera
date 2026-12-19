@@ -17,8 +17,12 @@ transport changes.
 One host key is taken even while a guest viewer holds the keyboard or
 inhibits shortcuts: `SUPER + N`, "Show networks" under Hyprland
 ([ADR 0077](adr/0077-every-window-wears-its-network.md)). It only shows the
-host ring and every window's network, and changes nothing, so a fullscreen
-guest cannot keep the operator from asking the host where the focus is.
+host ring around a focused fullscreen window and the network of every other
+visible window on its border, and changes nothing, so a fullscreen guest
+cannot keep the operator from asking the host where the focus is. A
+fullscreen window without the focus, on a second output, gets neither: it
+has no border, and the ring is drawn for the focused window only. Give it
+the focus to see whose it is.
 
 ## Fullscreen history
 

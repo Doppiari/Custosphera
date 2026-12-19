@@ -3521,6 +3521,8 @@ Scope {
             return "The keyboard light's brightness is 0";
         case "keyboard-changed":
             return "Something else changed the keyboard's colours";
+        case "session-locked":
+            return "The keyboard light was last seen with the session locked";
         default:
             return "The keyboard light is not known to follow the focused window";
         }

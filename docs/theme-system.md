@@ -354,14 +354,23 @@ says no: `rgb-mode-off`, `rgb-mode-system-trust`, `theme-not-trust-model`,
 not the ones the service wrote). The last two come from reading the broker
 again before each renewal while a network is focused, so a change made
 elsewhere is noticed within ten seconds; the service does not write over it.
+`session-locked` is the reason while the host is locked.
 The record cannot say whether the light is lit at this moment.
 
 While the session is locked (`hyprlock` or `swaylock` runs) or every connected
 panel is off, the service renews no Host proof: the grey borders and a grey
 keyboard go with their last proof and come back with the first one after. Only
-a focused window that reaches a Machine is still asked about, because the
-keyboard shows its colour also then. A window that takes the focus meanwhile
+a focused window that reaches a Machine is still asked about: with the panels
+off the keyboard keeps its colour. A window that takes the focus meanwhile
 is asked about once, to find out whether it reaches one.
+
+Locked, with the panels on or off, the keyboard shows the operator's own
+colours in focus-trust within about three seconds, and the focused window's
+network again after the unlock. The host's lock screen asks for a password and
+a fullscreen guest can draw the same screen, so a network's colour under a
+lock screen means that a guest drew it
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)). In `off` and
+`system-trust` the lock changes nothing.
 
 Borders are coloured only under `trust-model`. Other themes receive their own
 appearance border, never a provenance colour. Cleanup does not read the live

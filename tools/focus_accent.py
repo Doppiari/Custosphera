@@ -44,6 +44,11 @@ panel is off that is all of them, and only a focused window that reaches a
 Machine is still asked about, for the keyboard. One that takes the focus
 meanwhile is asked about once, to know whether it does.
 
+While the session is locked the keyboard shows no window's network in
+focus-trust: the operator's saved colours return until it is unlocked. The
+host's lock screen asks for a password and a fullscreen guest can draw one
+like it, so a network's colour under a lock screen says that a guest drew it.
+
 A new title of the focused window is not another window: its answers stand,
 and the next question comes after half a second at the soonest.
 
@@ -690,6 +695,8 @@ class Covered:
     Nothing on screen then depends on an answer, so no Host proof is renewed
     and a Host grey goes with the last one. Being wrong costs a colour, never
     a wrong one: no proof, no Host. One per loop: each has its own thread.
+    The keyboard needs to know which of the two it is: a locked session has
+    the host's own password prompt on screen, also while its panels are off.
     """
 
     def __init__(self, proc_root: Path = Path("/proc"), connectors: Path = CONNECTORS) -> None:
@@ -697,6 +704,7 @@ class Covered:
         self.look_at = 0.0
         self.locker = ""  # The process found last; looked at again first.
         self.value = False
+        self.locker_runs = False
 
     def locked(self) -> bool:
         if self.locker and is_locker(self.proc_root, self.locker):
@@ -712,10 +720,15 @@ class Covered:
     def now(self) -> bool:
         clock = time.monotonic()
         if clock >= self.look_at:
-            self.value = panels_off(self.connectors) or self.locked()
+            self.locker_runs = self.locked()
+            self.value = self.locker_runs or panels_off(self.connectors)
             self.look_at = clock + (UNCOVERED_CHECK_SECONDS if self.value
                                     else COVERED_CHECK_SECONDS)
         return self.value
+
+    def session_locked(self) -> bool:
+        self.now()
+        return self.locker_runs
 
 
 class ResolverSource:
@@ -2181,6 +2194,20 @@ class Actuator:
             self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
                             "zones": None, "reason": "focus-host-window-expired"}, None)
 
+    def locked_keyboard(self) -> bool:
+        """The host's lock screen is on, and the keyboard speaks for no window.
+
+        Like expire_host_grey(), bound to no report: whatever has the focus
+        behind the locker, its colour under a lock screen would say that a
+        guest drew it.
+        """
+        if (self.rgb_mode != "focus-trust" or self.theme != RGB_THEME
+                or not self.covered.session_locked()):
+            return False
+        self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
+                        "zones": None, "reason": "session-locked"}, None)
+        return True
+
     def release_focus_colour(self) -> None:
         """Before a handover: take away a colour that stands for the focus.
 
@@ -2206,6 +2233,7 @@ class Actuator:
     def apply(self) -> None:
         self.refresh_inputs()
         self.expire_host_grey()
+        self.locked_keyboard()
         token = self.correlation()
         if self.focus_pending or self.refresh_wait() == 0.0:
             refresh = not self.focus_pending
@@ -2256,6 +2284,8 @@ class Actuator:
             return False, "theme-not-trust-model"
         if self.state.rgb.degraded:
             return False, "keyboard-state-unsafe"
+        if self.covered.session_locked():
+            return False, "session-locked"
         if self.keyboard_ok is not True:
             return False, self.keyboard_trouble
         if self.keyboard_doubt:
@@ -2341,7 +2371,8 @@ class Actuator:
                 self.borders.report(*answer, self.resolve_seconds)
         if self.borders.thread is None:
             self.borders.step()
-        self.apply_rgb(decided["rgb"], token)
+        if not self.locked_keyboard():
+            self.apply_rgb(decided["rgb"], token)
 
     def shutdown(self) -> None:
         try:
@@ -2449,7 +2480,9 @@ class Actuator:
         if self.focus_pending:
             return None
         if self.covered.now() and focus_identity(self.provenance)[0] is None:
-            return None  # A network's colour is on the keyboard, in sight.
+            # A network's colour is on the keyboard, in sight, or goes back on
+            # it as soon as the session is unlocked.
+            return None
         now = time.monotonic()
         period = refresh_period(self.surface, self.provenance,
                                 None if self.host_at is None else now - self.host_at)

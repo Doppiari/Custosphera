@@ -978,30 +978,66 @@ gives any input; and by the key, which the compositor takes even
 while the guest viewer holds the keyboard. Where the keyboard cannot say it,
 or the host cannot place the window, the ring does not go.
 
-The host never asks for its password inside a guest's window: a privileged
-operation asks in its own operation window, a host terminal that opens
-floating and asks for the focus (`hyperlab-operation`, `focus_on_activate`).
-Whether that window is drawn above a fullscreen guest, makes the guest
+The host never asks for its password inside a guest's window. It asks in
+four places, and none of them shows a Machine's network:
+
+| Where the host asks | Keyboard in focus-trust | Ring when fullscreen |
+| --- | --- | --- |
+| the operation window, a host terminal (`hyperlab-operation`) | Host grey while it reads Host, else the operator's own colours | none while it reads Host, else the Unknown tone |
+| `sudo` in a host terminal, as the Gaming Mode command runs it | the operator's own colours: a window with a `sudo` below it reads Not verified | the Unknown tone |
+| the polkit agent's window | Host grey while it reads Host, else the operator's own colours | none while it reads Host, else the Unknown tone |
+| the lock screen (`hyprlock`, `swaylock`) | the operator's own colours, whatever is behind it | none: the lock covers it |
+
+The lock screen is the easiest to imitate: it fills the output, and the
+product's own guests run a themed `hyprlock` too. Until 2026-12-19 the keyboard
+kept the network of the window behind the host's lock, so a real lock and one
+a fullscreen guest drew looked the same. Now, in focus-trust, the service
+gives the operator's own colours back within about three seconds of the
+locker starting, also when the panels are off, and the network's colour
+returns with the unlock. The decision depends on no report about the focused
+window. The service's record then says that the keyboard does not follow
+(`session-locked`): the ring is on behind the lock, where nobody sees it,
+stays if a locker runs without covering the screen, and goes within about
+15 seconds of the unlock. Panels that are off without a lock keep the
+network's colour.
+
+The rule that follows: never type a host password while the keyboard or the
+ring shows a Machine's network, nor at a lock screen with any ring around it.
+Press a key first and look, because a keyboard that went dark lights up with
+it. At a lock screen Super+N is a second test: it brings the ring back over a
+guest's drawing. That a real lock covers the ring and does not answer the key
+(the bind has no `locked` option) was not observed; group 12 asks. In the other
+keyboard modes, `off` by default, the keyboard says nothing about a prompt,
+and the ring stays around every fullscreen guest. What remains: a guest can
+still draw the lock screen, and only these signs tell; they are weaker if the
+operator's own keyboard colours are a network's; while the service replaces
+itself after an update the keyboard shows the operator's colours for some
+seconds over a guest as well.
+
+The operation window opens floating and asks for the focus
+(`focus_on_activate`). Whether that window is drawn above a fullscreen guest, makes the guest
 leave fullscreen, or opens behind it without the focus is the compositor's
 choice (Hyprland's `misc.on_focus_under_fullscreen`). Nothing sets it here,
 and what its default does was not verified; the Nitro check observes it.
 When the focus moves to the host window, the keyboard and the ring change to
 its own answer. When it does not, they keep the guest's answer while the
 host waits behind it, the keys still go to the guest, and a prompt seen then
-is the guest's own drawing. Either way a password is typed into the host
-only while the keyboard shows the Host colour.
+is the guest's own drawing, under the guest's colour.
 
 Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
 `fullscreen-frame`: the cue and its label, its end, its return with a new
 answer, the ring that stays around a window the host cannot place, every
 reason the keyboard light does not follow, the return without input, the
-setting, and Show networks) and `tests/focus_provenance_accent_contract.py` (the keyboard
-record). Under a fullscreen Looking Glass window on the Nitro it is open.
+setting, and Show networks; that the shell reads the keyboard record again
+every 15 seconds and takes in its absence is checked on the source) and
+`tests/focus_provenance_accent_contract.py` (the keyboard record, and the
+keyboard while the host is locked). Under a fullscreen Looking Glass window on the Nitro it is open.
 Acceptance group 12 first asks, under the default setting, whether the ring
 comes by itself with its label and goes, whether it comes back when nobody
 touches keyboard or mouse, whether the keyboard stays lit while only the
 mouse is used, whether Super+N brings it back while
-Looking Glass holds the keyboard, and whether it stays, with the reason on
+Looking Glass holds the keyboard, whether the host's lock screen over the
+guest shows neither its colour nor a ring, and whether the ring stays, with the reason on
 the Appearance page, once keyboard lighting is off. Then it sets the ring to
 Always before its colour questions, so the ring it asks about and
 photographs stays, and asks for the Unknown ring in the plain text tone with
