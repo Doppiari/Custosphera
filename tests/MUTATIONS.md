@@ -8736,10 +8736,13 @@ in order and real, the documentation index and the development guide reachable
 from the project page, its terminal commands tied to the account step and the
 settings file of the setup guide, the local
 links and `<img>` sources of `README.md` and `CHANGELOG.md` real, and
-`docs/media/` down to the two small images that the pages show. It also runs
-`tools/docs/refresh-media` with a stand-in renderer and encoder. Save the file,
-apply one break, run the check, restore the saved copy byte-for-byte and run it
-again.
+`docs/media/` down to the two small images that the pages show. Links and images
+count only where a reader sees them, not in a comment or in code. It also runs
+`tools/docs/refresh-media` with a stand-in renderer and encoder, and with an
+`install` or `mv` that fails. Save the file, apply one break, run the check, restore
+the saved copy byte-for-byte and run it again. Every row was run on 2026-12-19, in
+copies of the tree and without the release runbook rehearsal, which reads none of
+these files; the whole check passed on the restored tree.
 
 | Mutation | Break | Observed red diagnostic | After restoration |
 | --- | --- | --- | --- |
@@ -8751,16 +8754,34 @@ again.
 | `earlier-work-moved` | Add a day below "Before 2026-12-07". | `the changelog does not end with '## Before 2026-12-07'` | Restored, OK. |
 | `entry-without-kind` | Paste a line of the list this page replaced under a day, as the union merge does. | `changelog entry does not say what kind of change it is: '- Every pair of networks is blocked at the host.'` | Restored, OK. |
 | `earlier-work-grows` | Paste twelve more lines under "Before 2026-12-07". | `the changelog's earlier work is over 60 lines` | Restored, OK. |
+| `day-underlined-repeat` | Repeat an earlier day as an underlined heading. | `changelog line 73 underlines a heading; write it with ##` | Restored, OK. |
+| `day-underlined-newer` | Underline a newer day below an older one. | The same message | Restored, OK. |
+| `day-empty` | Give a day no entry. | `changelog day 2026-12-14 has no entry` | Restored, OK. |
+| `day-in-comment` | Open a comment above a day. | `changelog line 72 hides text in a comment or a code block` | Restored, OK. |
+| `day-in-code` | Open a code block above a day. | The same message | Restored, OK. |
+| `entry-asterisk` | Add an entry without a kind as a `*` item. | `changelog line under 2026-12-14 is not part of an entry: '* Every pair of networks is blocked.'` | Restored, OK. |
+| `entry-nested` | Nest a `*` item in an entry. | `changelog line under 2026-12-14 is not part of an entry: '  * two'` | Restored, OK. |
+| `intro-heading` | Add a level-one heading above the first day. | `the changelog's introduction holds more than paragraphs: '# 2026-12-30'` | Restored, OK. |
 | `account-step-unnamed` | The first commands of `README.md` no longer link the setup guide's account step. | `README commands do not name the account step they need` | Restored, OK. |
-| `account-step-renamed` | Rename that step's heading in `evidence/SETUP.md`. | `evidence/SETUP.md lost the account step 2b-...` | Restored, OK. |
+| `account-step-renamed` | Rename that step's heading in `evidence/SETUP.md`. | `evidence/SETUP.md lost the step 2b-...` | Restored, OK. |
 | `first-run-without-settings` | The first preflight command of `README.md` drops the settings file. | `README.md '## Start here': release host commands are [...]` | Restored, OK. |
-| `update-without-settings` | The update section of `README.md` no longer names the settings file. | `README update commands do not mention the settings file` | Restored, OK. |
+| `update-preflight-without-settings`, `update-check-without-settings`, `update-first-apply-without-settings`, `update-second-apply-without-settings` | One of the four update commands for a terminal installation drops the settings file. | `README.md '#### Installed from the terminal': release host commands are [...]`, while the commands of the graphical installer still pass | Restored, OK. |
+| `update-no-settings-file` | The same block no longer sets `LAB_VARS`. | `README '#### Installed from the terminal' runs a playbook before it names the settings file` | Restored, OK. |
+| `graphical-with-settings` | The preflight of the graphical route names a settings file it does not have. | `README.md '#### Installed with the graphical installer': release host commands are [...]` | Restored, OK. |
+| `route-check-dropped` | `README.md` no longer links the network check of the setup guide. | `README leads to the first Machine through [...]` | Restored, OK. |
+| `route-private-image` | It links the top of the first-Machine page, which needs a private image. | The same message | Restored, OK. |
+| `route-step-renamed` | Rename step 4 of the setup guide. | `evidence/SETUP.md lost the step 4-prepare-and-seal-images` | Restored, OK. |
 | `development-unlinked` | `docs/README.md` no longer links `DEVELOPMENT.md`. | `development guide is not linked from the documentation index` | Restored, OK. |
 | `index-unlinked` | `README.md` links the playbook map instead of `docs/README.md`. | `documentation index is not linked from README` | Restored, OK. |
+| `index-in-comment` | The only link to the index is in a comment. | The same message; `performance_security_contract.py` says `the documentation index must stay reachable from README.md` | Restored, OK. |
+| `index-in-code` | The only link to the index is in a code block. | `documentation index is not linked from README` | Restored, OK. |
+| `links-in-comments` | `visible_targets()` reads comments. | `visible links and images of '<!-- [a](b.md)...` | Restored, OK. |
 | `changelog-broken-link` | `CHANGELOG.md` links a page that does not exist. | `broken local link in CHANGELOG.md: docs/release-notes.md` | Restored, OK. |
 | `logo-missing` | The `<img>` of `README.md` names a missing file. | `broken local link in README.md: tools/brand/logo.svg` | Restored, OK. |
 | `media-too-big` | Append 400,000 bytes to `tour.gif`. | `docs/media/tour.gif is over 600 KB` | Restored, OK. |
 | `media-unshown` | `docs/README.md` no longer shows `machines.png`. | `docs/media/machines.png is on neither index page` | Restored, OK. |
+| `media-as-link` | `machines.png` is linked, not shown. | The same message | Restored, OK. |
+| `tour-as-link` | `tour.gif` is linked, not shown. | `docs/media/tour.gif is on neither index page` | Restored, OK. |
 | `media-extra` | Add a third file to `docs/media/`. | `docs/media holds other files than tools/docs/refresh-media writes` | Restored, OK. |
 | `refresh-no-limit` | `refresh-media` drops its upper size limit. | `refresh-media with 600001 bytes` | Restored, OK. |
 | `refresh-replaces-early` | `refresh-media` installs each image before checking both sizes. | `refresh-media with 600001 bytes left the wrong images` | Restored, OK. |

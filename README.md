@@ -42,7 +42,7 @@ on a computer whose disks you can erase.
 | --- | --- |
 | Acer Nitro 5, RTX 3060 | Lending the graphics card and showing its picture have each worked. The complete test is still to do. |
 | Acer Predator Helios 300, RTX 3070 | Only a graphics card power fix has been confirmed. The complete test is still to do. |
-| Other computers | Refused, unless you choose the profile that does not lend the graphics card. |
+| Other computers | Not tested. The setup recognises the graphics card, not the laptop model: it stops on a card other than these two, unless you choose the profile that does not lend the graphics card. |
 | Arch and Fedora servers | Included and covered by the automated tests. No hardware result is published. |
 | Development workstation | Needs an image you build yourself; none is published. |
 | Debian server | Draft, not available yet. |
@@ -61,7 +61,9 @@ does not.
 are not installing to. Then choose a route:
 
 - **Graphical installer:** it encrypts the disk, installs the system, and sets
-  up the rest on the first start. There is no ISO to download yet. The
+  up the rest on the first start. **It checks the graphics card only on that first
+  start, after the disk has been erased**, so make sure that your laptop is in the
+  table above. There is no ISO to download yet. The
   [development medium](bootstrap/iso/live-installer/README.md) is built by hand,
   for the project's own laptops, and starts only with Secure Boot off.
 - **Terminal:** follow the [setup guide](evidence/SETUP.md), which begins with
@@ -84,12 +86,23 @@ ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"
 These commands are for the two laptops in the table above. On another computer,
 the guide says where to stop.
 
-The first playbook checks that the laptop is supported. The next one shows what
-would change. The last run must end with `changed=0`, `failed=0` and
+The first playbook stops if it does not recognise the graphics card. The next one
+shows what would change. The last run must end with `changed=0`, `failed=0` and
 `unreachable=0`.
 
-The virtual machines that Custosphera creates are called Machines. The next step
-is [your first one](docs/first-machine.md).
+The virtual machines that Custosphera creates are called Machines. A new computer has
+none, and no image to make one from. To get your first:
+
+1. [Check the five networks](evidence/SETUP.md#3-check-the-trust-domains) before you
+   run anything you do not trust.
+2. [Prepare an image](evidence/SETUP.md#4-prepare-and-seal-images). Arch Linux is the
+   example, and it is downloaded for you.
+3. [Create your SSH key](evidence/SETUP.md#5-exercise-explicit-vm-lifecycle).
+4. [Create a server](docs/first-machine.md#a-server-machine) from that image. The
+   workstation at the top of that page needs an image that is not published.
+
+If you installed from the terminal, add `-e "@$LAB_VARS"` to every playbook on those
+pages. If you used the graphical installer, leave it out where you see it.
 
 Fan, battery and keyboard light controls for the Acer Nitro 5 are optional and
 never installed by these commands, because they can replace a kernel driver. The
@@ -97,24 +110,36 @@ never installed by these commands, because they can replace a kernel driver. The
 
 ### Fast path after the first boot
 
-To update a computer that is already set up, pull the latest `main` in the
-project folder and run:
+To update a computer that is already set up, use the commands for the way you
+installed it. They are not the same: the wrong ones can set up another account.
+
+#### Installed with the graphical installer
+
+The project is in `~/Custosphera`, without a link to GitHub. Add it once, with
+`git remote add origin https://github.com/Doppiari/Custosphera.git`. Then, in that
+folder, run `git pull --ff-only origin main` and:
 
 ```bash
+cd ~/Custosphera
 ansible-playbook -K playbooks/preflight.yml
 ansible-playbook -K playbooks/v1-host.yml --check --diff
 ansible-playbook -K playbooks/v1-host.yml
 ansible-playbook -K playbooks/v1-host.yml   # must end with changed=0
 ```
 
-If you installed from the terminal, set `LAB_VARS` again as above and add
-`-e "@$LAB_VARS"` to each of these commands too. Without it they use the account
-name that comes with the project, not yours.
+#### Installed from the terminal
 
-The graphical installer keeps the project in `~/Custosphera`, without a link to
-GitHub. Add it once, with
-`git remote add origin https://github.com/Doppiari/Custosphera.git`, and update
-with `git pull --ff-only origin main`.
+Pull the latest `main` in `~/hyperlab-ansible`. The settings file holds your
+account's name. Without it, these commands use the name that comes with the project.
+
+```bash
+cd ~/hyperlab-ansible
+export LAB_VARS="$HOME/.config/hyperlab/host.yml"
+ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS"
+ansible-playbook -K playbooks/v1-host.yml --check --diff -e "@$LAB_VARS"
+ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"
+ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"   # must end with changed=0
+```
 
 ## Find your way around
 

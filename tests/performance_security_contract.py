@@ -3,12 +3,14 @@
 
 from pathlib import Path
 
+from docs_contract import visible_targets
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 INDEX = (ROOT / "docs/README.md").read_text(encoding="utf-8")
-assert "(docs/README.md)" in README, "the documentation index must stay reachable from README.md"
+assert "docs/README.md" in visible_targets(README)[0], "the documentation index must stay reachable from README.md"
 PROBLEM_INDEX = (ROOT / "problems/README.md").read_text(encoding="utf-8")
 HISTORICAL = (ROOT / "docs/historical-audit-m0.md").read_text(encoding="utf-8")
 VFIO = (ROOT / "roles/vfio_boot/defaults/main.yml").read_text(encoding="utf-8")
@@ -17,7 +19,7 @@ for doc in (
     "performance-security-contract.md",
     "nitro-secure-boot-acceptance.md",
 ):
-    assert f"({doc})" in INDEX, f"{doc} must stay reachable from docs/README.md"
+    assert doc in visible_targets(INDEX)[0], f"{doc} must stay reachable from docs/README.md"
 
 for problem in (
     "sbctl-export-enrolled-keys-landlock.md",

@@ -187,8 +187,11 @@ GIF. Two runs with Qt 6.11.2 `qmlscene` (software rasteriser) and ffmpeg 9.0.1
 were byte-identical. The images show text and icon glyphs drawn in Adwaita Sans
 and JetBrainsMono Nerd Font; no font file is included, and the terms of the
 merged icon glyphs stay as [section 5](#5-fonts-icons-and-themes) records them.
-No photograph, wallpaper or capture of a real session is used. The terms rest on
-the root GPL-3.0-or-later declaration for the generator and its inputs. The
+Behind the pages is the repository's own Isolation Ring wallpaper
+(`isolation-ring-1920x1080.png`), produced by
+`tools/wallpaper/render_isolation_ring.py`. No photograph or capture of a real
+session is used. The terms rest on the root GPL-3.0-or-later declaration for the
+generator and its inputs. The
 four files this change adds have inventory rows dated 2026-12-17; the summary
 counts remain the original audit snapshot.
 

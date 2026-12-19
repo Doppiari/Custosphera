@@ -62,7 +62,19 @@ MEDIA_LIMIT = 600_000
 # The text of the only changelog heading that is not a day.
 EARLIER_WORK = " Before 2026-12-07"
 EARLIER_LINES = 60
+# What the page before the first day, and the lines that continue an entry, may
+# not open: a heading, list, quote, HTML block or table would read as something
+# the checks do not see.
+MARKDOWN_BLOCK = re.compile(r"#|[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|[<>|]")
+CHANGE = re.compile(r"- \*\*(?:Added|Changed|Fixed|Removed)(?::\*\*|\*\*:?) \S")
 ACCOUNT_STEP = "evidence/SETUP.md#2b-set-the-account-password-transfer-ownership-log-in-anew"
+# What a new host needs before its first Machine, in order.
+FIRST_MACHINE_ROUTE = (
+    "evidence/SETUP.md#3-check-the-trust-domains",
+    "evidence/SETUP.md#4-prepare-and-seal-images",
+    "evidence/SETUP.md#5-exercise-explicit-vm-lifecycle",
+    "docs/first-machine.md#a-server-machine",
+)
 
 UNPUBLISHED = "operator-observed, unpublished"
 HARDWARE_CLAIM = re.compile(
@@ -103,6 +115,40 @@ MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]*)\)")
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
+
+
+# Comments and code: text that Markdown does not read as links or images.
+HIDDEN = re.compile(
+    r"^ {0,3}(?P<fence>`{3,}|~{3,}).*?(?:^ {0,3}(?P=fence)[`~]*[ \t]*$|\Z)"
+    r"|<!--.*?(?:-->|\Z)"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)"
+    r"|(?<=\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|\Z))+",
+    re.DOTALL | re.MULTILINE,
+)
+
+
+def visible_targets(text: str) -> tuple[list[str], list[str]]:
+    """(links, images) a reader of the page sees: none in a comment or in code."""
+    shown = HIDDEN.sub("", text)
+    links = re.findall(r"(?<![!\\])\[[^\]]*[^\]\s][^\]]*\]\(([^()\s]+)\)", shown)
+    images = re.findall(r"(?<!\\)!\[[^\]]*\]\(([^()\s]+)\)", shown)
+    return links, images + re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', shown)
+
+
+def check_visible_targets() -> None:
+    link, image = "[a](b.md)", "![a](b.png)"
+    for text, expected in (
+        (f"{link} and {image}", (["b.md"], ["b.png"])),
+        (f"<!-- {link}\n\n{image} --> {link}", (["b.md"], [])),
+        (f"<!-- {link}", ([], [])),
+        (f"```text\n{link}\n```\n{image}", ([], ["b.png"])),
+        (f"~~~\n{link}\n\n{image}", ([], [])),
+        (f"`{link}` ``{image}`` {link}", (["b.md"], [])),
+        (f"text\n\n    {link}\n\n{image}", ([], ["b.png"])),
+        (f"[](b.md) \\{link} \\{image}", ([], [])),
+        (f"a ` tick\n\n{link} ` b", (["b.md"], [])),
+    ):
+        require(visible_targets(text) == expected, f"visible links and images of {text!r}")
 
 
 def local_links(path: Path) -> list[str]:
@@ -573,6 +619,9 @@ def check_adr_status(root: Path) -> None:
 
 
 V1_HOST = "playbooks/v1-host.yml"
+GRAPHICAL_UPDATE = "#### Installed with the graphical installer"
+TERMINAL_UPDATE = "#### Installed from the terminal"
+SETTINGS_FILE = 'export LAB_VARS="$HOME/.config/hyperlab/host.yml"'
 CONVERGENCE = [
     ["ansible-playbook", "-K", V1_HOST, "--check", "--diff"],
     ["ansible-playbook", "-K", V1_HOST],
@@ -669,7 +718,8 @@ def check_v1_host_commands(root: Path) -> None:
     preflight = ["ansible-playbook", "-K", "playbooks/preflight.yml"]
     for path, heading, expected in (
         (readme, "## Start here", [[*argv, "-e", "@$LAB_VARS"] for argv in (preflight, *CONVERGENCE)]),
-        (readme, "### Fast path after the first boot", [preflight, *CONVERGENCE]),
+        (readme, GRAPHICAL_UPDATE, [preflight, *CONVERGENCE]),
+        (readme, TERMINAL_UPDATE, [[*argv, "-e", "@$LAB_VARS"] for argv in (preflight, *CONVERGENCE)]),
         (playbook_map, "### `playbooks/v1-host.yml`", CONVERGENCE),
         (release, "## 5. Host convergence", CONVERGENCE),
     ):
@@ -735,7 +785,8 @@ def check_v1_host_command_parsing() -> None:
             "## 5. Host convergence\n\nchanged=0, failed=0 and unreachable=0.\n\n" + block
         )
         (root / "README.md").write_text(
-            f"## Start here\n\n{first_run}\n### Fast path after the first boot\n\n{start}",
+            f"## Start here\n\n{first_run}\n### Fast path after the first boot\n\n"
+            f"{GRAPHICAL_UPDATE}\n\n{start}\n{TERMINAL_UPDATE}\n\n{first_run}",
             encoding="utf-8",
         )
         (root / "docs" / "playbooks.md").write_text(
@@ -1435,7 +1486,8 @@ def check_v3_release_runbook(root: Path) -> None:
 
 
 def check_changelog_days(text: str) -> None:
-    """Every level-two heading is a real day, but for the one that closes the list."""
+    """Every level-two heading is a real day with entries, but for the one that
+    closes the list; nothing on the page can hide or imitate a day."""
     headings = re.findall(r"^ {0,3}##(?!#)(.*)$", text, re.MULTILINE)
     require(headings[-1:] == [EARLIER_WORK], f"the changelog does not end with '##{EARLIER_WORK}'")
     days = headings[:-1]
@@ -1447,26 +1499,68 @@ def check_changelog_days(text: str) -> None:
         require(valid, f"changelog heading is not a day: {day!r}")
     require(bool(days) and days == sorted(set(days), reverse=True),
             "changelog days are missing, repeated or not newest first")
+    for number, line in enumerate(text.splitlines(), start=1):
+        require(re.match(r"\s*(?:=+|-+)\s*$", line) is None,
+                f"changelog line {number} underlines a heading; write it with ##")
+        require("<!--" not in line and re.match(r"\s*(?:`{3}|~{3})", line) is None,
+                f"changelog line {number} hides text in a comment or a code block")
     # The union merge of .gitattributes can paste lines a page no longer has.
     daily, earlier = text.split(f"\n##{EARLIER_WORK}\n")
-    for entry in re.findall(r"^- .*$", daily, re.MULTILINE):
-        require(re.match(r"- \*\*(Added|Changed|Fixed|Removed)\b", entry) is not None,
-                f"changelog entry does not say what kind of change it is: {entry!r}")
+    intro, *sections = re.split(r"^## .*\n", daily, flags=re.MULTILINE)
+    for line in intro.splitlines()[1:]:
+        require(MARKDOWN_BLOCK.match(line.lstrip()) is None,
+                f"the changelog's introduction holds more than paragraphs: {line!r}")
+    for day, section in zip(days, sections, strict=True):
+        entries = 0
+        for line in section.splitlines():
+            if line.startswith("- "):
+                require(CHANGE.match(line) is not None,
+                        f"changelog entry does not say what kind of change it is: {line!r}")
+                entries += 1
+            elif line.strip():
+                require(entries > 0 and re.match(r"  \S", line) is not None
+                        and MARKDOWN_BLOCK.match(line.strip()) is None,
+                        f"changelog line under{day} is not part of an entry: {line!r}")
+        require(entries > 0, f"changelog day{day} has no entry")
     require(len(earlier.splitlines()) <= EARLIER_LINES,
             f"the changelog's earlier work is over {EARLIER_LINES} lines")
 
 
-def check_first_run_account() -> None:
-    """The terminal commands need the account and the settings file that the
-    setup guide creates first; the update commands may need that file too."""
-    start = "\n".join(markdown_section(README, "## Start here")).split("```bash", 1)[0]
-    require(f"({ACCOUNT_STEP})" in start, "README commands do not name the account step they need")
-    page, anchor = ACCOUNT_STEP.split("#")
+def require_anchor(target: str) -> None:
+    """The page has a heading that GitHub gives this anchor."""
+    page, anchor = target.split("#")
     titles = re.findall(r"^#+ (.+)$", (ROOT / page).read_text(encoding="utf-8"), re.MULTILINE)
     slugs = [re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-") for title in titles]
-    require(anchor in slugs, f"{page} lost the account step {anchor}")
-    update = "\n".join(markdown_section(README, "### Fast path after the first boot"))
-    require('-e "@$LAB_VARS"' in update, "README update commands do not mention the settings file")
+    require(anchor in slugs, f"{page} lost the step {anchor}")
+
+
+def check_first_run_account() -> None:
+    """The terminal commands need the account and the settings file that the
+    setup guide creates first; both terminal routes load that file."""
+    section = markdown_section(README, "## Start here")
+    start = "\n".join(section).split("```bash", 1)[0]
+    require(ACCOUNT_STEP in visible_targets(start)[0],
+            "README commands do not name the account step they need")
+    require_anchor(ACCOUNT_STEP)
+    for heading in ("## Start here", TERMINAL_UPDATE):
+        block = bash_blocks(markdown_section(README, heading))[0]
+        commands = [line for line in block.splitlines() if line.strip()]
+        first = next(index for index, line in enumerate(commands) if line.startswith("ansible-playbook"))
+        require(SETTINGS_FILE in commands[:first],
+                f"README {heading!r} runs a playbook before it names the settings file")
+    for heading in (GRAPHICAL_UPDATE, TERMINAL_UPDATE):
+        require(len(bash_blocks(markdown_section(README, heading))) == 1,
+                f"README {heading!r} needs one block of commands")
+
+
+def check_first_machine_route() -> None:
+    """Isolation check, an image, the SSH key, then a Machine whose image is public."""
+    links = visible_targets("\n".join(markdown_section(README, "## Start here")))[0]
+    route = [link for link in links if link in FIRST_MACHINE_ROUTE or link.startswith("docs/first-machine.md")]
+    require(route == list(FIRST_MACHINE_ROUTE),
+            f"README leads to the first Machine through {route}, not {list(FIRST_MACHINE_ROUTE)}")
+    for target in FIRST_MACHINE_ROUTE:
+        require_anchor(target)
 
 
 def check_media(root: Path) -> None:
@@ -1477,7 +1571,7 @@ def check_media(root: Path) -> None:
     shown = {
         (page.parent / target).resolve()
         for page in (root / "README.md", root / "docs/README.md")
-        for target in local_links(page)
+        for target in visible_targets(page.read_text(encoding="utf-8"))[1]
     }
     for path in media:
         require(path.stat().st_size <= MEDIA_LIMIT, f"docs/media/{path.name} is over 600 KB")
@@ -1552,6 +1646,7 @@ def check_refresh_media() -> None:
 
 
 def main() -> int:
+    check_visible_targets()
     check_unique_entry_fixtures()
     check_checkbox_fence_boundaries()
     check_roadmap_evidence(ROOT)
@@ -1612,13 +1707,13 @@ def main() -> int:
 
     readme = README.read_text(encoding="utf-8")
     require("### Fast path after the first boot" in readme, "README fast path missing")
-    require("(docs/README.md)" in readme, "documentation index is not linked from README")
-    require("(desktop.md)" in (DOCS / "README.md").read_text(encoding="utf-8"),
-            "desktop guide is not linked from the documentation index")
-    require("(../DEVELOPMENT.md)" in (DOCS / "README.md").read_text(encoding="utf-8"),
-            "development guide is not linked from the documentation index")
+    require("docs/README.md" in visible_targets(readme)[0], "documentation index is not linked from README")
+    guides = visible_targets((DOCS / "README.md").read_text(encoding="utf-8"))[0]
+    require("desktop.md" in guides, "desktop guide is not linked from the documentation index")
+    require("../DEVELOPMENT.md" in guides, "development guide is not linked from the documentation index")
     check_changelog_days((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
     check_first_run_account()
+    check_first_machine_route()
     check_media(ROOT)
     check_refresh_media()
     require(

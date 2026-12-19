@@ -415,9 +415,10 @@ Every change adds one line to [`CHANGELOG.md`](CHANGELOG.md) in the same
 commit, under the day's date (`## 2026-12-17`), newest day first. Start it with
 **Added**, **Changed**, **Fixed** or **Removed** and say what is different for
 the reader: someone who uses or builds Custosphera. Leave out file names and
-test names. When the day is already there, add to it; `tests/docs_contract.py`
-refuses a repeated day, one out of order and an entry without one of those
-words. A change only under `tests/` needs no line. Git keeps both sides when two
+test names. When the day is already there, add to it. Write each entry as a `- `
+item with its further lines indented by two spaces: `tests/docs_contract.py`
+refuses any other form, a day that is repeated, empty or out of order, and an
+entry without one of those words. A change only under `tests/` needs no line. Git keeps both sides when two
 branches change this file, so read the whole page after a merge.
 
 ### Refresh the images
@@ -455,17 +456,20 @@ compare them:
   It ends `cross-repo contract: OK` with the number of profiles compared.
 - **Storage hand-off.** The installer writes a small file that says where the
   virtual machines are stored. The platform validates it with
-  `tools/bootstrap_storage_guard.py` and lists the accepted layouts in
-  `allowed_storage_topologies` of `release/acceptance.v4.yml`. When you change
-  either side, run the installer's verifier with the comparison on, from the
-  repository root:
+  `tools/bootstrap_storage_guard.py`. The comparison runs the installer's writer
+  and that guard, and checks the result against `allowed_storage_topologies` of
+  `release/acceptance.v2.yml`. When you change the writer, the guard or that list,
+  run the installer's verifier with the comparison on, from the repository root:
 
   ```bash
   HYPERLAB_ANSIBLE_REPO="$PWD" CROSS_REPO_STORAGE_REQUIRED=1 bash bootstrap/verify.sh
   ```
 
-  Without those variables it reports the comparison as skipped. Its
-  [release guide](bootstrap/docs/release-gates.md) describes what the comparison
+  Without those variables it reports the comparison as skipped. It does not read
+  the current manifest, `release/acceptance.v4.yml`. A change there is checked by
+  `python tests/release_acceptance_contract.py`, which compares its layouts with
+  those of the previous version. The
+  [release guide](bootstrap/docs/release-gates.md) describes what the first comparison
   does and does not prove.
 
 For a change in `evidence/`, run `python evidence/scripts/verify_repo.py`.

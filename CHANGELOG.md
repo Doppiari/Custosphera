@@ -12,17 +12,24 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 - **Added:** one command redraws the two pictures of the desktop on these pages. It
   replaces both or neither, also when it is stopped halfway.
+- **Fixed:** the front page now has separate update commands for each way of
+  installing, so that an update cannot set up the wrong account. It also says that
+  the graphical installer checks the graphics card only after erasing the disk, and
+  what a new computer needs before its first Machine.
 
 ## 2026-12-18
 
-- **Fixed:** Custosphera's own panel now reads as Host, with a grey border and grey
-  keyboard lights, also while it is busy with Machines. It is recognised by how it
-  was installed and started, not by its name. Another program that uses the same
-  name, or a panel changed by a personal setting, reads as not recognised.
-- **Fixed:** a window that has just become a Host window, for example when its SSH
-  session ends, turns grey at once. Before, it could first show the tone of a window
-  that cannot be placed.
-- **Fixed:** after an update, the window borders and keyboard lights use the new code
+- **Fixed:** Custosphera's own panel now reads as Host, also while it is busy with
+  Machines. On Hyprland its border is grey. The keyboard lights turn grey too, but
+  only if you have set them to follow the window you are using, which is off by
+  default. The panel is recognised by how it was installed and started, not by its
+  name. Another program that uses the same name, or a panel changed by a personal
+  setting, reads as not recognised.
+- **Fixed:** on Hyprland, the border of a window that has just become a Host window,
+  for example when its SSH session ends, turns grey at once. Before, it could first
+  show the tone of a window that cannot be placed.
+- **Fixed:** after an update, the service that colours the window borders on Hyprland,
+  and the keyboard lights if you let them follow the window, uses the new code
   within a few seconds, without logging out. This works from your next login on. An
   update that cannot be loaded is ignored, and the version that is running goes on.
   One that loads and then fails leaves the borders without network colours until a
@@ -41,6 +48,11 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the installation commands on the front page now come after the step
   that creates your account, and use your settings. Run earlier, or from another
   folder, they stopped halfway.
+- **Fixed:** on Hyprland, the grey border of a Host window no longer flashes when the
+  window keeps changing its title, as a terminal does. Nor do the keyboard lights, if
+  you have set them to follow the window you are using. Checking a
+  window also takes about a quarter of the processor time it took, and Host windows
+  are not checked while the screen is locked or off.
 
 ## 2026-12-15
 
@@ -241,8 +253,9 @@ Earlier work, grouped by area.
 
 **Host**
 
-- Recognises the two supported laptops and refuses others, unless you choose the
-  profile that does not lend the graphics card.
+- Recognises the graphics cards of the two reference laptops and stops on any other,
+  unless you choose the profile that does not lend the graphics card. It does not
+  check the laptop model.
 - Sets up five networks that cannot reach each other. A virtual machine can ask
   the host only for an address and for names.
 - Lends the NVIDIA GPU to one Machine at a time. Until the next restart of the
@@ -254,8 +267,9 @@ Earlier work, grouped by area.
 **Images and Machines**
 
 - Checks every image against its recorded checksum before using it.
-- The Workbench turns a prepared virtual machine into a reusable image, after
-  removing its accounts and personal files from the copy.
+- The Workbench turns a prepared virtual machine into a reusable image. It removes
+  the ordinary accounts, their home folders and known sensitive files from the copy.
+  It does not find private files kept in other places.
 - Machines can be created from the desktop or the command line. If the setup
   stops, it can continue from the failed step.
 - Arch and Fedora servers are reached over SSH. The host learns their key without
