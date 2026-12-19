@@ -115,6 +115,8 @@ proof.
 - [`product-wallpaper-material-and-resolution.md`](product-wallpaper-material-and-resolution.md):
   product relief lacked the preferred stone and sphere materials; native
   product rendering now shares v3, while the engine pins pool resolution.
+  A 4K render also ran out of time on a busy machine; it no longer works
+  out layers that draw nothing.
 - [`product-reader-edge-divergence.md`](product-reader-edge-divergence.md):
   newline translation, locale ranges and symlink following made product
   identity readers disagree on the same input.

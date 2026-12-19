@@ -66,3 +66,20 @@ The identity contract checks the 5 MiB ceiling for both committed files and
 every fresh native render. Exact decoded-pixel comparison remains mandatory,
 independent of the new file hashes. The old 4K files fail the new size stage;
 a valid oversized PNG mutation is rejected even with its pixels unchanged.
+
+## A 4K picture came close to its time limit on a busy machine
+
+On 2026-12-19 the identity contract failed in the nested lab: one native
+render passed the 120 seconds it is allowed, while other work shared the
+processors. No picture was wrong. One 3840x2160 image took 33 seconds on a
+quiet i5-10300H, and more than twice as long beside twelve busy processes.
+
+Most of that time drew nothing. For every pixel the shared scene worked out
+the grain of the arcs and the ring, and mixed it in with a weight of zero
+over the ground that fills most of the picture. It now skips both layers
+where neither has any weight. The same image takes 13 to 15 seconds and its
+pixels are identical. The limit is unchanged: it still ends a render that
+hangs.
+
+The existing contracts compare every pixel of all twenty images. Skipping
+one layer too many, or the soft edges, turns them red.

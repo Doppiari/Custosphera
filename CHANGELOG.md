@@ -149,6 +149,8 @@ none is a replay of frozen release commits.
   may have drawn that screen. With keyboard lighting off, or on system
   trust, the keyboard says nothing there. The fullscreen ring now also stays
   while the keyboard has not taken the colour of the window in use.
+- **Changed** (2026-12-19): drawing the product wallpapers again from source
+  is faster, and gives exactly the same pictures.
 
 ### Images, Templates and Machines
 

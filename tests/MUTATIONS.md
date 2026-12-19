@@ -3483,6 +3483,19 @@ untouched. SHA pinning remains a separate earlier gate in the full identity
 contract; the native pixel stages do not depend on a stale hash to detect
 artwork changes.
 
+### Layers of weight zero in the wallpaper drawing
+
+The shared drawing skips the arcs' and the ring's grain where both weigh
+nothing, which is most of the picture. The committed images and the 120 s
+limit per image did not change. Each row changes that one condition,
+`arc > 0 || ring > 0`, and was restored from a copy and seen green.
+
+| Mutation | Check | Observed result |
+| --- | --- | --- |
+| P-20: `arc > 0` | product material probe; identity `capture_contract()` at 1920×1080 | red: `grey ring/stone arc missing at (0.55, 0)`; red: `native generated pixel drift` |
+| P-21: `ring > 0` | the same two | red: `grey ring/stone arc missing at (0.72, 0)`; red: `native generated pixel drift` |
+| P-22: `arc > 0.5 \|\| ring > 0.5` | the same two | the probe stays green, it samples no soft edge; red: `native generated pixel drift` |
+
 ### Lossless native PNG file budget
 
 The two original 4K material captures were 6,930,410 and 6,929,379 bytes.
