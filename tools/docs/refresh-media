@@ -6,6 +6,7 @@
 # Renders the desktop from the demo data with `capture-shell --demo`, without
 # a session, then writes docs/media/machines.png and docs/media/tour.gif.
 # When either would be over 600 KB, or a step fails, both stay as they were.
+# docs, docs/media and the two images must be real, not symlinks.
 #
 # The pages are ones that look the same at every render, so an unchanged
 # desktop gives unchanged images. Diagnostics and the pane of one Machine
@@ -14,24 +15,65 @@
 set -u
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
-media="$(cd "${script_dir}/../../docs/media" && pwd -P)" || exit 1
-readonly script_dir media
+root="$(cd "${script_dir}/../.." && pwd -P)" || exit 1
+readonly script_dir root
+readonly media="${root}/docs/media"
 readonly limit=600000
+readonly -a images=(machines.png tour.gif)
 readonly -a pages=(sfere machines create workbench)
 work=""
+# 1 once the new images are being copied beside the old ones.
+staged=0
+# 1 from just before the first image is replaced until both are.
+replacing=0
 
+# Also runs when a signal ends the script between the two replacements.
 cleanup() {
+    local name
+
+    if (( replacing )); then
+        for name in "${images[@]}"; do
+            if ! cp -p -- "${work}/old/${name}" "${media}/.${name}.new" \
+                || ! mv -fT -- "${media}/.${name}.new" "${media}/${name}"; then
+                printf 'refresh-media: could not put %s back; the old images are in %s\n' \
+                    "${name}" "${work}/old" >&2
+                return
+            fi
+        done
+    fi
+    if (( staged )); then
+        for name in "${images[@]}"; do
+            rm -f -- "${media}/.${name}.new"
+        done
+    fi
     if [[ -n ${work} ]]; then
         rm -rf -- "${work}"
     fi
 }
 trap cleanup EXIT
 
-main() {
-    local page file size index=0
+# Refuse a destination that leads out of this checkout, or is not there.
+check_destination() {
+    local name
 
+    if [[ ! -d ${media} || "$(cd "${media}" && pwd -P)" != "${media}" ]]; then
+        printf 'refresh-media: docs/media is missing or redirected\n' >&2
+        return 1
+    fi
+    for name in "${images[@]}"; do
+        if [[ ! -f ${media}/${name} || -L ${media}/${name} ]]; then
+            printf 'refresh-media: docs/media/%s is missing or not a regular file\n' "${name}" >&2
+            return 1
+        fi
+    done
+}
+
+main() {
+    local page name size index=0
+
+    check_destination || return 1
     work="$(mktemp -d)" || return 1
-    mkdir -- "${work}/demo" "${work}/frames" "${work}/media" || return 1
+    mkdir -- "${work}/demo" "${work}/frames" "${work}/media" "${work}/old" || return 1
     "${script_dir}/capture-shell" --demo "${work}/demo" || return 1
 
     for page in "${pages[@]}"; do
@@ -44,17 +86,27 @@ main() {
         -filter_complex "scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none" \
         -final_delay 300 -fflags +bitexact "${work}/media/tour.gif" || return 1
 
-    for file in "${work}/media/machines.png" "${work}/media/tour.gif"; do
-        size="$(stat -c %s -- "${file}")" || return 1
+    for name in "${images[@]}"; do
+        size="$(stat -c %s -- "${work}/media/${name}")" || return 1
         if (( size == 0 || size > limit )); then
-            printf 'refresh-media: %s is %s bytes; the limit is %s\n' "${file##*/}" "${size}" "${limit}" >&2
+            printf 'refresh-media: %s is %s bytes; the limit is %s\n' "${name}" "${size}" "${limit}" >&2
             return 1
         fi
     done
-    for file in "${work}/media/machines.png" "${work}/media/tour.gif"; do
-        install -m 0644 -- "${file}" "${media}/${file##*/}" || return 1
-        printf 'refreshed docs/media/%s\n' "${file##*/}"
+
+    # Rendering takes a while: look at the destination again before writing.
+    check_destination || return 1
+    staged=1
+    for name in "${images[@]}"; do
+        cp -p -- "${media}/${name}" "${work}/old/${name}" || return 1
+        install -m 0644 -- "${work}/media/${name}" "${media}/.${name}.new" || return 1
     done
+    replacing=1
+    for name in "${images[@]}"; do
+        mv -fT -- "${media}/.${name}.new" "${media}/${name}" || return 1
+    done
+    replacing=0
+    printf 'refreshed docs/media/%s\n' "${images[@]}"
 }
 
 main "$@"

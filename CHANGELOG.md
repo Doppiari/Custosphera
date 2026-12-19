@@ -8,6 +8,26 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-19
+
+- **Added:** one command redraws the two pictures of the desktop on these pages. It
+  replaces both or neither, also when it is stopped halfway.
+
+## 2026-12-18
+
+- **Fixed:** Custosphera's own panel now reads as Host, with a grey border and grey
+  keyboard lights, also while it is busy with Machines. It is recognised by how it
+  was installed and started, not by its name. Another program that uses the same
+  name, or a panel changed by a personal setting, reads as not recognised.
+- **Fixed:** a window that has just become a Host window, for example when its SSH
+  session ends, turns grey at once. Before, it could first show the tone of a window
+  that cannot be placed.
+- **Fixed:** after an update, the window borders and keyboard lights use the new code
+  within a few seconds, without logging out. This works from your next login on. An
+  update that cannot be loaded is ignored, and the version that is running goes on.
+  One that loads and then fails leaves the borders without network colours until a
+  working update arrives.
+
 ## 2026-12-17
 
 - **Changed:** the front page is shorter and shows the desktop. The longer lists

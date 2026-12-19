@@ -8764,3 +8764,8 @@ again.
 | `media-extra` | Add a third file to `docs/media/`. | `docs/media holds other files than tools/docs/refresh-media writes` | Restored, OK. |
 | `refresh-no-limit` | `refresh-media` drops its upper size limit. | `refresh-media with 600001 bytes` | Restored, OK. |
 | `refresh-replaces-early` | `refresh-media` installs each image before checking both sizes. | `refresh-media with 600001 bytes left the wrong images` | Restored, OK. |
+| `refresh-no-rollback` | It does not note that a replacement began. | `refresh-media with a failed second mv left the wrong images` | Restored, OK. |
+| `refresh-leaves-staged` | It does not note that new images lie beside the old ones. | `refresh-media with a failed second install left the wrong images` | Restored, OK. |
+| `refresh-redirected-folder` | It does not compare `docs/media` with its real path. | `refresh-media with a redirected docs/media:` | Restored, OK. |
+| `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
+| `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |

@@ -1485,17 +1485,31 @@ def check_media(root: Path) -> None:
 
 
 def check_refresh_media() -> None:
-    """refresh-media replaces both images, or neither when one is too big.
+    """refresh-media replaces both images, or neither.
 
-    The renderer and ffmpeg are stand-ins: the real renders are proven by
-    tests/documentation_capture_contract.py.
+    The renderer, ffmpeg and the failing install and mv are stand-ins: the
+    real renders are proven by tests/documentation_capture_contract.py.
     """
-    for size, replaced in ((MEDIA_LIMIT, True), (MEDIA_LIMIT + 1, False)):
+    names = ("machines.png", "tour.gif")
+    for case, size, replaced in (
+        ("good images", MEDIA_LIMIT, True),
+        (f"{MEDIA_LIMIT + 1} bytes", MEDIA_LIMIT + 1, False),
+        ("a failed second install", 10, False),
+        ("a failed second mv", 10, False),
+        ("a stop at the second mv", 10, False),
+        ("a redirected docs/media", 10, False),
+        ("a redirected docs", 10, False),
+        ("a redirected image", 10, False),
+        ("a missing image", 10, False),
+    ):
         with TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory) / "checkout"
+            outside = Path(directory) / "outside"
             (root / "tools/docs").mkdir(parents=True)
             (root / "docs/media").mkdir(parents=True)
-            (root / "bin").mkdir()
+            outside.mkdir()
+            programs = Path(directory) / "bin"
+            programs.mkdir()
             shutil.copy2(ROOT / "tools/docs/refresh-media", root / "tools/docs/refresh-media")
             render = root / "tools/docs/capture-shell"
             render.write_text(
@@ -1504,21 +1518,37 @@ def check_refresh_media() -> None:
                 "for page in sfere machines create workbench; do\n"
                 '    printf "%s" "${page}" >"$2/demo-${page}-1920x1080.png" || exit 1\n'
                 "done\n", encoding="utf-8")
-            encoder = root / "bin/ffmpeg"
+            encoder = programs / "ffmpeg"
             encoder.write_text(f'#!/bin/bash\nhead -c {size} /dev/zero >"${{!#}}"\n', encoding="utf-8")
-            for path in (render, encoder):
+            scripts = [render, encoder]
+            if " second " in case:
+                tool = case.rsplit(" ", 1)[1]
+                fault = "exit 1" if "failed" in case else "{ kill -TERM $PPID; exit 1; }"
+                calls = Path(directory) / "calls"
+                scripts.append(programs / tool)
+                scripts[-1].write_text(
+                    f'#!/bin/bash\nprintf x >>"{calls}"\n'
+                    f'[[ $(stat -c %s "{calls}") != 2 ]] || {fault}\n'
+                    f'exec {shutil.which(tool)} "$@"\n', encoding="utf-8")
+            for path in scripts:
                 path.chmod(0o755)
             media = root / "docs/media"
-            for name in ("machines.png", "tour.gif"):
-                (media / name).write_text("before", encoding="utf-8")
+            for name in names:
+                (media / name).write_text(f"old {name}", encoding="utf-8")
+            if case.startswith("a redirected"):
+                link = {"docs/media": media, "docs": media.parent, "image": media / "tour.gif"}[case.split()[-1]]
+                shutil.move(link, outside / link.name)
+                link.symlink_to(outside / link.name)
+            elif case == "a missing image":
+                (media / "tour.gif").unlink()
+            before = {path.name: path.read_bytes() for path in media.iterdir()}
             result = subprocess.run(
                 [str(root / "tools/docs/refresh-media")], capture_output=True, text=True, check=False,
-                timeout=60, env=dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}"))
-            still = (media / "machines.png").read_text(encoding="utf-8")
-            require((result.returncode == 0) is replaced, f"refresh-media with {size} bytes: {result.stderr}")
-            require(still == ("machines" if replaced else "before")
-                    and (media / "tour.gif").stat().st_size == (size if replaced else len("before")),
-                    f"refresh-media with {size} bytes left the wrong images")
+                timeout=60, env=dict(os.environ, PATH=f"{programs}:{os.environ['PATH']}"))
+            require((result.returncode == 0) is replaced, f"refresh-media with {case}: {result.stderr}")
+            after = {path.name: path.read_bytes() for path in media.iterdir()}
+            require(after == ({"machines.png": b"machines", "tour.gif": bytes(size)} if replaced else before),
+                    f"refresh-media with {case} left the wrong images")
 
 
 def main() -> int:
