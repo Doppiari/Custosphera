@@ -8650,3 +8650,33 @@ size instead of refusing after the fact.
 | Take and release no Machine lock for a start | `Locked.test_start_through_the_lock`: the second receipt read occurred without the Machine lock |
 | Read a created receipt back without requiring it, without comparing its size, or expecting the spec's request after a reset | `Receipt.test_creation_records_the_request`, or `Receipt.test_reset_keeps_what_the_old_receipt_says` |
 | Read an expanded receipt back without requiring it, or without comparing it with the committed one | `ReadBack.test_expansion_reads_back_its_receipt` |
+## The host's clock is set by one time client
+
+`roles/base/tasks/clock.yml`, and the operation record that a corrected clock
+could block ([problem](../problems/host-clock-was-never-set.md)). Run on
+2026-12-19, each break one exact string: save a copy, break, run
+`python tests/host_clock_sync_contract.py` (the last two:
+`python tests/host_operation_lifecycle_contract.py`), copy the file back. Both
+checks exit 0 on the restored files.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `not-enabled` | `enabled: true` is dropped. | `systemd-timesyncd is not enabled: the next boot has no time client` |
+| `not-started` | `state: started` is dropped. | `systemd-timesyncd is not started: the clock waits for a reboot` |
+| `described-when-applied` | Describe-only no longer needs check mode. | `a run that changes the host passed over a missing time client` |
+| `check-run-asks-a-missing-unit` | Describe-only is always false. | `a check mode run without the unit did not only describe` |
+| `other-client-ignored` | The unit is enabled whoever owns the clock. | `the profile here names another client: systemd-timesyncd started` |
+| `any-client-accepted` | Any `time_client` value passes. | `a misspelt client was accepted` |
+| `first-profile-wins` | Of two matching profiles the first decides. | `two matching profiles that disagree was accepted` |
+| `no-gpu-profile-matches-everything` | A profile without VFIO IDs takes part in the automatic match. | `the profile here names another client: the role failed` |
+| `identity-case-kept` | PCI IDs are compared as the kernel prints them. | `the profile here names another client: systemd-timesyncd started` |
+| `unknown-profile-reaches-jinja` | A `host_profile` that does not exist is not refused by name. | `a profile that does not exist was accepted` |
+| `clock-tasks-not-run` | `roles/base/tasks/main.yml` does not import the clock tasks. | `the base role does not always run its clock tasks` |
+| `time-server-installed` | `lab_isolation` also installs `chrony`. | `roles/lab_isolation/tasks/main.yml names a time server: ['chrony']` |
+| `guests-may-ask-the-host` | The isolation template accepts UDP 123 from each guest bridge. | `the isolation ruleset has a rule for NTP` |
+| `flow-undocumented` | `docs/network-flows.md` loses the port of the flow. | `docs/network-flows.md does not name the host's time client flow` |
+| `transition-on-the-wall-clock` | An operation transition takes `time.time()` alone. | `Refused: invalid-operation-record` |
+| `transition-not-later` | A transition may carry the time of the one before. | `a transition is not later than the one before` |
+
+All sixteen were red. These observations are software verification only; that
+the Nitro's clock is synchronized after a restart is the operator's check.

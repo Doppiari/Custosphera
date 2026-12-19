@@ -135,6 +135,14 @@ none is a replay of frozen release commits.
   keyboard is given its own colours back before the new code starts, except
   for a colour that shows the host's own claim, which stays.
 
+- **Added** (2026-12-19): the host sets its clock from the network, now and
+  at every start, so its logs agree with those of its Machines. It only asks
+  for the time and answers nobody. A computer whose clock another program
+  already sets can say so in its hardware profile.
+- **Fixed** (2026-12-19): a clock corrected backwards while a Machine
+  operation runs no longer leaves that operation unfinished and the next ones
+  refused until the clock catches up.
+
 ### Images, Templates and Machines
 
 Nothing is adopted implicitly: a disk does not become an image, and a

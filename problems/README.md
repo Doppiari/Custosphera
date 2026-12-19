@@ -17,6 +17,9 @@ proof.
   a VM of the user session that stopped made the desktop ask for a password,
   because the sleep guard hook stopped its unit for every domain and for any
   account; it now acts only as root, and only on a unit that runs.
+- [`host-clock-was-never-set.md`](host-clock-was-never-set.md): the host ran
+  about a minute late because nothing set its clock; the base role now runs
+  one time client, and an operation record survives a clock stepped back.
 - [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the
