@@ -1285,6 +1285,10 @@ class Borders:
             if row is None or row.stable != stable:
                 self.add(window, stable, surface, visible)
                 continue
+            if visible and not row.visible and window != self.focused:
+                # What it showed before it left the screen may be old by now:
+                # it reads Unknown until it is asked again.
+                self.forget(row)
             if not row.known or surface != row.surface or (visible and not row.visible):
                 row.wanted_at = time.monotonic()
             row.surface, row.visible, row.known = surface, visible, True

@@ -2632,6 +2632,26 @@ def check_show_networks(accent, colours) -> None:
                     and "0x10" not in {who for at, who in desk.worker.asked
                                        if at >= desk.clock[0] - 1.0},
                     "a hidden window was shown")
+            # Held, a window that leaves the screen and comes back later reads
+            # Unknown until it is asked again, never what it wore before.
+            desk.press()
+            desk.hidden = ()
+            desk.listed()
+            desk.run(1.0)
+            require(borders.showing == "held" and desk.colours() == shown,
+                    f"back on screen while held, the windows wear {desk.colours()}")
+            desk.hidden = ("0x10",)
+            desk.listed()
+            answers["0x10"] = detected("services")
+            desk.run(5.0)
+            back = desk.clock[0]
+            desk.hidden = ()
+            desk.listed()
+            desk.run(1.0)
+            seen = [colour for at, who, colour in compositor.history
+                    if who == "0x10" and at >= back]
+            require(seen == [UNKNOWN_BORDER, "#" + colours["services"]],
+                    f"a window back on screen while the networks are held showed {seen}")
 
 
 def check_keyboard_status(accent, colours) -> None:

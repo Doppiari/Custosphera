@@ -198,7 +198,8 @@ every Host window on screen twice a second.
    answer on both border states for four seconds; pressed again while they
    show, until the next press. An answer is never an old one: every window
    but the focused one is asked again, and wears the Unknown tone until its
-   answer comes. Hyprland takes the key also while a guest viewer holds the
+   answer comes; so does one that comes back on screen while they show.
+   Hyprland takes the key also while a guest viewer holds the
    keyboard or inhibits shortcuts (`dont_inhibit`), so a fullscreen guest
    cannot keep it away; it is the only key that does. The key runs
    `privatestack-focus-accent show-networks`, which signals the accent
