@@ -914,14 +914,16 @@ remain.
 - [ADR 0077](0077-every-window-wears-its-network.md)
   - Decision: proposed.
   - Built: built — the list of windows, a painter for every border with its
-    cleanup receipts, the resolver process for windows without focus, and the
-    focus halo.
+    cleanup receipts that colours the focused window alone, the Super+N key
+    that shows every visible window's network, and the resolver process that
+    answers for the windows without focus while it does.
   - Activation: default — under Hyprland with the trust-model theme; Sway
     keeps its neutral borders.
   - Source: [`focus_accent.py`](../../tools/focus_accent.py),
     [`privatestack-compositor-adapter.sh`](../../roles/host_desktop_common/files/privatestack-compositor-adapter.sh),
     [`hyprland.lua.j2`](../../roles/host_desktop_hyprland/templates/hyprland.lua.j2),
     [`focus_provenance_accent_contract.py`](../../tests/focus_provenance_accent_contract.py)
-  - Prerequisites: on Nitro, four tiled windows on two networks keep their
-    colours in every focus order, the halo shows which one has focus, and the
-    processor cost with several Host windows on screen is recorded.
+  - Prerequisites: on Nitro, of four tiled windows on two networks only the
+    focused one is coloured in every focus order, Super+N shows all four, also
+    while a fullscreen guest viewer holds the keyboard, and the processor
+    cost with several Host windows shown is recorded.
