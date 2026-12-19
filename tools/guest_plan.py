@@ -19,6 +19,7 @@ LG_BUILD_RE = re.compile(r"^B[0-9]+-[0-9]+-g[0-9a-f]{10}$")
 UUID_NAMESPACE = uuid.UUID("c18dd2cb-f9d3-4d27-8f90-f2f54dbef5b6")
 # Not on the store: every boot empties /run, so a lock never outlives the boot
 # that took it (roles/guest/files/guest-lock.py makes the directory and locks).
+# A Machine's own lock starts with "vm-": one may be called gpu or capacity.
 LIFECYCLE_LOCK_ROOT = Path("/run/hyperlab-guest-locks")
 
 
@@ -444,7 +445,7 @@ def build_plan(
         "tpm_path": str(store / "tpm" / name),
         "state_path": str(state_root / f"{name}.yml"),
         "xml_path": str(xml_root / f"{name}.xml"),
-        "lock_path": str(LIFECYCLE_LOCK_ROOT / f"{name}.lock"),
+        "lock_path": str(LIFECYCLE_LOCK_ROOT / f"vm-{name}.lock"),
         "registry_lock_path": str(LIFECYCLE_LOCK_ROOT / "registry.lock"),
         "capacity_lock_path": str(LIFECYCLE_LOCK_ROOT / "capacity.lock"),
         "gpu_lock_path": str(LIFECYCLE_LOCK_ROOT / "gpu.lock"),

@@ -37,6 +37,17 @@ def check_locks() -> None:
             # The owner's publication lock has another account and its own contract.
             elif argv[0] == "{{ guest_mkdir_bin }}":
                 assert argv[1:] == ["{{ guest_identity_lock_path }}"], f"{path.name}: {name} takes a lock by hand"
+    # Only the operation that took a lock gives it back. The Machine's own lock
+    # is taken before the block, so whoever reaches its release holds it.
+    for filename, name, register in (
+        ("start.yml", "Release the global start-capacity lock", "guest_capacity_lock_acquire"),
+        ("start.yml", "Release the global GPU start lock", "guest_gpu_lock_acquire"),
+        ("main.yml", "Release the global guest registry lock owned by this operation", "guest_registry_lock_acquire"),
+    ):
+        tasks = yaml.safe_load((TASKS / filename).read_text(encoding="utf-8"))
+        release = [task for outer in tasks for task in outer.get("always", []) if task["name"] == name]
+        assert len(release) == 1, f"{filename}: {name} is not in an always section"
+        assert f"{register}.rc == 0" in release[0]["when"], f"{filename}: {name} runs for a lock it did not take"
     plan_locks = [f"{{{{ guest_plan.{key} }}}}" for key in
                   ("lock_path", "registry_lock_path", "gpu_lock_path", "capacity_lock_path")]
     assert taken == plan_locks, taken

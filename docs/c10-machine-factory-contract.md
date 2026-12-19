@@ -83,7 +83,9 @@ Materialization reuses the existing planners, locks, confirmations and libvirt
 transactions instead of creating a second VM engine. The lifecycle locks live
 in `/run/hyperlab-guest-locks` and end with the boot that took them; what an
 interrupted operation left half done is recorded by the Machine's own state
-and artefacts, never by a lock.
+and artefacts, never by a lock. Earlier revisions kept these locks on the
+image store: [update such a host while no operation
+runs](../problems/start-locks-outlived-a-boot.md#updating-a-host-that-ran-the-older-code).
 
 The resources a record receives come from one factory function. The creation
 plan reports what each profile resolves to and the custom limits through the

@@ -8653,24 +8653,34 @@ size instead of refusing after the fact.
 ## The guest lifecycle's locks end with the boot
 
 A lock on the image store outlived the power loss that stranded it
-([problem](../problems/start-locks-outlived-a-boot.md)). Run on 2026-12-19,
-each break in its own copy of the tree, with `test_start_locks` and
-`test_lock_tool` of `tests/guest_contract.py` (Start, Tool) and
-`tests/guest_order_contract.py` (Order); all three pass on the unbroken copy.
+([problem](../problems/start-locks-outlived-a-boot.md)). Run on 2026-12-20,
+each break in its own copy of the tree, with `test_start_locks`,
+`test_lock_names`, `test_registry_lock`, `test_update_from_store_locks` and
+`test_lock_tool` of `tests/guest_contract.py` (Start, Names, Registry, Update,
+Tool) and `tests/guest_order_contract.py` (Order); all pass on the unbroken
+tree.
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
 | `lock-on-the-store` | `guest_plan.py` puts the locks back in `store/state/locks`. | Start: `a lock of another boot refused the start`; `test_standard_plan`: `a lifecycle lock left /run` |
-| `lock-always-replaced` | `acquire()` removes a held lock and takes it again. | Start: `gpu_lock_path: a second start ran in the same boot: ['start', 'domstate']`; Tool: `acquire accepted a held lock` |
+| `lock-always-replaced` | `acquire()` removes a held lock and takes it again. | Start: `other-01: gpu_lock_path: a second start ran in the same boot: ['start', 'domstate']`; Tool: `acquire accepted a held lock` |
 | `check-always-passes` | `check()` returns at once. | Tool: `check accepted a held lock` |
 | `lock-made-if-missing-only` | The atomic `mkdir` becomes a look, then a `mkdir` that tolerates an existing lock. | Tool: `one lock, taken by many at once: [0, 0, 0, 0, 2, ...]` |
 | `refusal-without-path` | The refusal says "The lock". | Start: `the refusal does not name the lock` |
 | `refusal-without-age` | The refusal has no age. | Start: `no age` |
 | `refusal-without-remedy` | The refusal has no `rmdir` command. | Start: `the refusal does not say what to do` |
 | `capacity-before-gpu` | The two acquisitions of `start.yml` swap. | Start: `gpu_lock_path: the refusal does not name the lock`; Order: the list of locks taken |
-| `capacity-not-released` | `start.yml` loses the capacity release. | Start: `a start left ['capacity_lock_path'] behind`; Order: the list of locks released |
+| `capacity-not-released` | `start.yml` loses the capacity release. | Start: `a start left ['capacity_lock_path'] behind`; Order: `Release the global start-capacity lock is not in an always section` |
 | `lock-by-hand` | The capacity lock is taken with `mkdir` again. | Order: `start.yml: Acquire the global start-capacity lock takes a lock by hand` |
 | `registry-lock-on-the-store` | `main.yml` takes `registry.lock` in the store. | Order: the list of locks taken |
+| `machine-lock-named-like-a-global` | The Machine's own lock is `<name>.lock` again. | Names: `Machine capacity shares a lock path`; `test_standard_plan` |
+| `capacity-only-for-vfio` | Both capacity tasks run only for a GPU Machine. | Start: `plain-01: capacity_lock_path: a second start ran in the same boot: ['start', 'domstate']`; Names: the memory gate without `capacity.lock` |
+| `capacity-release-only-for-vfio` | Only the release is restricted. | Names: `capacity: start left [.../capacity.lock] behind` |
+| `capacity-release-without-ownership` | The release loses `guest_capacity_lock_acquire.rc == 0`. | Start: `a refused start changed [...]`; Order: `runs for a lock it did not take` |
+| `gpu-release-without-ownership` | The same for the GPU release. | Start: `a refused start changed [...]`; Order: `runs for a lock it did not take` |
+| `registry-release-without-ownership` | The same for the registry release of `main.yml`. | Registry: `a refused create removed the registry lock of another operation: []`; Order: `runs for a lock it did not take` |
+| `registry-not-taken-for-reset` | Reset no longer takes `registry.lock`. | Registry: `reset ran beside another one` |
+| `update-lists-only-gpu-locks` | The update's command lists only `gpu.lock`. | Update: `the procedure does not show the older start: ['gpu.lock']` |
 | `linked-directory-followed` | The locks' directory is opened without `O_NOFOLLOW`. | Tool: `link: check: ... returncode=0` |
 | `writable-directory-used` | Its mode is not checked. | Tool: `group-writable: check: ... returncode=0` |
 | `foreign-directory-used` | Its owner is not checked. | Tool: `check used another account's directory` |
@@ -8678,6 +8688,6 @@ each break in its own copy of the tree, with `test_start_locks` and
 | `planted-link-called-a-lock` | The planted link is followed when it is reported. | Tool: `link to a directory: ... was taken 0 s ago` |
 | `unnormalized-path` | A path with `..` is accepted. | Tool: `.../locks/../gpu.lock was accepted as a lock path` |
 
-All seventeen were red. `unnormalized-path` was green at first: the case ran
+All twenty-five were red. `unnormalized-path` was green at first: the case ran
 when the directory was missing, so the path failed for another reason; it now
 runs while the directory exists.
