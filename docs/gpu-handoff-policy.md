@@ -84,8 +84,12 @@ or corrupt `trust`) is not recorded: `hyperlabctl` then reports no known
 refusal, which is all it knows.
 
 The lock is the hook's own. The managed start's GPU and capacity locks are
-directories under the guest lock root, taken by the playbook around
-`virsh start`; the hook never takes them and the playbook never takes this one,
+directories in `/run/hyperlab-guest-locks`, taken by the playbook around
+`virsh start`, GPU first. Like the hook's state they end with the boot, so a
+start cut short by a power loss refuses nothing after it; a lock of the
+current boot is never replaced, and the refusal names it, its age and how to
+release it
+([problem](../problems/start-locks-outlived-a-boot.md)). The hook never takes them and the playbook never takes this one,
 so a managed start whose hook runs inside them cannot wait on itself. The
 managed locks order managed starts; this lock orders every `prepare`, managed
 or not.

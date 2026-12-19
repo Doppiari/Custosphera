@@ -8650,3 +8650,34 @@ size instead of refusing after the fact.
 | Take and release no Machine lock for a start | `Locked.test_start_through_the_lock`: the second receipt read occurred without the Machine lock |
 | Read a created receipt back without requiring it, without comparing its size, or expecting the spec's request after a reset | `Receipt.test_creation_records_the_request`, or `Receipt.test_reset_keeps_what_the_old_receipt_says` |
 | Read an expanded receipt back without requiring it, or without comparing it with the committed one | `ReadBack.test_expansion_reads_back_its_receipt` |
+## The guest lifecycle's locks end with the boot
+
+A lock on the image store outlived the power loss that stranded it
+([problem](../problems/start-locks-outlived-a-boot.md)). Run on 2026-12-19,
+each break in its own copy of the tree, with `test_start_locks` and
+`test_lock_tool` of `tests/guest_contract.py` (Start, Tool) and
+`tests/guest_order_contract.py` (Order); all three pass on the unbroken copy.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `lock-on-the-store` | `guest_plan.py` puts the locks back in `store/state/locks`. | Start: `a lock of another boot refused the start`; `test_standard_plan`: `a lifecycle lock left /run` |
+| `lock-always-replaced` | `acquire()` removes a held lock and takes it again. | Start: `gpu_lock_path: a second start ran in the same boot: ['start', 'domstate']`; Tool: `acquire accepted a held lock` |
+| `check-always-passes` | `check()` returns at once. | Tool: `check accepted a held lock` |
+| `lock-made-if-missing-only` | The atomic `mkdir` becomes a look, then a `mkdir` that tolerates an existing lock. | Tool: `one lock, taken by many at once: [0, 0, 0, 0, 2, ...]` |
+| `refusal-without-path` | The refusal says "The lock". | Start: `the refusal does not name the lock` |
+| `refusal-without-age` | The refusal has no age. | Start: `no age` |
+| `refusal-without-remedy` | The refusal has no `rmdir` command. | Start: `the refusal does not say what to do` |
+| `capacity-before-gpu` | The two acquisitions of `start.yml` swap. | Start: `gpu_lock_path: the refusal does not name the lock`; Order: the list of locks taken |
+| `capacity-not-released` | `start.yml` loses the capacity release. | Start: `a start left ['capacity_lock_path'] behind`; Order: the list of locks released |
+| `lock-by-hand` | The capacity lock is taken with `mkdir` again. | Order: `start.yml: Acquire the global start-capacity lock takes a lock by hand` |
+| `registry-lock-on-the-store` | `main.yml` takes `registry.lock` in the store. | Order: the list of locks taken |
+| `linked-directory-followed` | The locks' directory is opened without `O_NOFOLLOW`. | Tool: `link: check: ... returncode=0` |
+| `writable-directory-used` | Its mode is not checked. | Tool: `group-writable: check: ... returncode=0` |
+| `foreign-directory-used` | Its owner is not checked. | Tool: `check used another account's directory` |
+| `planted-file-called-a-lock` | A lock that is not a directory is reported as held. | Tool: `link to a directory: ... was taken 0 s ago` |
+| `planted-link-called-a-lock` | The planted link is followed when it is reported. | Tool: `link to a directory: ... was taken 0 s ago` |
+| `unnormalized-path` | A path with `..` is accepted. | Tool: `.../locks/../gpu.lock was accepted as a lock path` |
+
+All seventeen were red. `unnormalized-path` was green at first: the case ran
+when the directory was missing, so the path failed for another reason; it now
+runs while the directory exists.

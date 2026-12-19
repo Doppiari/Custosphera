@@ -13,6 +13,10 @@ proof.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.
+- [`start-locks-outlived-a-boot.md`](start-locks-outlived-a-boot.md):
+  a power loss during a Machine start left its lock directories on the image
+  store, and every later start was refused, reboots included; the guest
+  lifecycle's locks now live in `/run`, which a boot empties.
 - [`session-vm-asked-a-password-when-it-stopped.md`](session-vm-asked-a-password-when-it-stopped.md):
   a VM of the user session that stopped made the desktop ask for a password,
   because the sleep guard hook stopped its unit for every domain and for any

@@ -17,6 +17,9 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 LG_BUILD_RE = re.compile(r"^B[0-9]+-[0-9]+-g[0-9a-f]{10}$")
 UUID_NAMESPACE = uuid.UUID("c18dd2cb-f9d3-4d27-8f90-f2f54dbef5b6")
+# Not on the store: every boot empties /run, so a lock never outlives the boot
+# that took it (roles/guest/files/guest-lock.py makes the directory and locks).
+LIFECYCLE_LOCK_ROOT = Path("/run/hyperlab-guest-locks")
 
 
 class PlanError(ValueError):
@@ -388,7 +391,6 @@ def build_plan(
     seed_dir = store / "cloud-init" / name
     state_root = store / "state" / "vms"
     xml_root = store / "state" / "domains"
-    lock_root = store / "state" / "locks"
 
     return {
         "schema_version": 1,
@@ -442,9 +444,10 @@ def build_plan(
         "tpm_path": str(store / "tpm" / name),
         "state_path": str(state_root / f"{name}.yml"),
         "xml_path": str(xml_root / f"{name}.xml"),
-        "lock_path": str(lock_root / f"{name}.lock"),
-        "capacity_lock_path": str(lock_root / "capacity.lock"),
-        "gpu_lock_path": str(lock_root / "gpu.lock"),
+        "lock_path": str(LIFECYCLE_LOCK_ROOT / f"{name}.lock"),
+        "registry_lock_path": str(LIFECYCLE_LOCK_ROOT / "registry.lock"),
+        "capacity_lock_path": str(LIFECYCLE_LOCK_ROOT / "capacity.lock"),
+        "gpu_lock_path": str(LIFECYCLE_LOCK_ROOT / "gpu.lock"),
         "qemu_identity": qemu_identity_name(name),
     }
 

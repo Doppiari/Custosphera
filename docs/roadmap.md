@@ -729,6 +729,14 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       `tests/network_sphere_contract.py`, software-verified)
 - [ ] the same on Nitro: after several `verify.sh` runs a new X11 client
       still opens on the Hyprland session's Xwayland
+- [x] a power loss or a kill during a Machine start blocks no start after
+      the next boot: the guest lifecycle's locks live in `/run`, and a lock
+      of the current boot refuses with its path, age and remedy
+      ([problem](../problems/start-locks-outlived-a-boot.md);
+      `tests/guest_contract.py`, `tests/guest_order_contract.py`,
+      software-verified)
+- [ ] the same on Nitro: a start killed while it holds its locks, the
+      refusal read, then a start that works after a reboot
 - [x] Looking Glass stream health in the host shell: the guest agent's
       answer, the sender and the stream state on the selected Machine's pane,
       and a capture restart (sender and portals, the guest keeps running)

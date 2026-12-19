@@ -38,11 +38,16 @@
 - name: Gate and start the shut-off domain atomically against other starts
   when: guest_start_needed
   block:
+    # A held lock refuses the start and names itself. Both live below /run, so
+    # a start that a power loss or a kill cut short blocks nothing after a boot.
     - name: Acquire the global GPU start lock
       when: guest_plan.device_profile == 'vfio'
       ansible.builtin.command:
         argv:
-          - "{{ guest_mkdir_bin }}"
+          - "{{ guest_python_bin }}"
+          - "{{ guest_lock_tool }}"
+          - acquire
+          - --lock
           - "{{ guest_plan.gpu_lock_path }}"
       register: guest_gpu_lock_acquire
       check_mode: false
@@ -51,7 +56,10 @@
     - name: Acquire the global start-capacity lock
       ansible.builtin.command:
         argv:
-          - "{{ guest_mkdir_bin }}"
+          - "{{ guest_python_bin }}"
+          - "{{ guest_lock_tool }}"
+          - acquire
+          - --lock
           - "{{ guest_plan.capacity_lock_path }}"
       register: guest_capacity_lock_acquire
       check_mode: false

@@ -5,13 +5,19 @@ from __future__ import annotations
 import base64
 import configparser
 import hashlib
+import importlib.util
 import json
+import os
 import re
 import shutil
+import signal
 import site
+import stat
 import subprocess
 import sys
 import tempfile
+import time
+import types
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -26,6 +32,8 @@ MEMORY = ROOT / "tools/guest_memory.py"
 XML_CONTRACT = ROOT / "tools/guest_xml_contract.py"
 STATE_GUARD = ROOT / "tools/guest_state_guard.py"
 VFIO_REGISTRY = ROOT / "tools/vfio_registry.py"
+GUEST_LOCK = ROOT / "roles/guest/files/guest-lock.py"
+LOCK_KEYS = ("lock_path", "registry_lock_path", "capacity_lock_path", "gpu_lock_path")
 LG_BUILD = "B7-263-g0140a3f6fb"
 
 
@@ -242,7 +250,13 @@ def test_standard_plan() -> None:
         assert plan["device_profile"] == "standard"
         assert plan["looking_glass"] is False
         assert plan["looking_glass_mode"] is None
-        assert plan["gpu_lock_path"].endswith("/state/locks/gpu.lock")
+        # A lock below the store would outlive the boot that took it.
+        assert {key: plan[key] for key in LOCK_KEYS} == {
+            "lock_path": "/run/hyperlab-guest-locks/debian-test.lock",
+            "registry_lock_path": "/run/hyperlab-guest-locks/registry.lock",
+            "capacity_lock_path": "/run/hyperlab-guest-locks/capacity.lock",
+            "gpu_lock_path": "/run/hyperlab-guest-locks/gpu.lock",
+        }, "a lifecycle lock left /run"
 
         manifest_path = root / "images/debian.yml"
         manifest = yaml.safe_load(manifest_path.read_text())
@@ -896,6 +910,250 @@ def test_disposable_start_proof() -> None:
         assert not any(argv[0] == "destroy" for argv in calls), f"{label}: the domain was stopped: {calls}"
 
 
+class StartBench:
+    """The role's own locks and start on planner-built plans, on a host whose /run a boot empties.
+
+    The plan's paths below /run point into `boot`; every other path stays
+    where the planner put it, in the fixture's store, which a boot keeps.
+    """
+
+    LOCKED = ("Check whether the operation lock already exists",
+              "Execute the selected operation under the lifecycle locks")
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.boot = root / "boot"
+        self.boot.mkdir(mode=0o755)
+        (root / "repository").mkdir()
+        spec, store = standard_fixture(root / "repository")
+        (store / "state/locks").mkdir(parents=True)
+        self.plan = {**build_plan(root / "repository", spec, store), "device_profile": "vfio",
+                     "lifecycle": "permanent", "qemu_guest_agent": False, "tags": ["fixture"]}
+        for key in LOCK_KEYS:
+            path = Path(self.plan[key])
+            if path.is_relative_to("/run"):
+                self.plan[key] = str(self.boot / path.relative_to("/run"))
+        self.old_locks = store / "state/locks"
+        self.tasks = root / "lifecycle"
+        self.tasks.mkdir()
+        main = load_unique((ROOT / "roles/guest/tasks/main.yml").read_text(encoding="utf-8"))
+        names = [task.get("name") for task in main]
+        first, last = (names.index(name) for name in self.LOCKED)
+        write_yaml(self.tasks / "locked.yml", main[first:last + 1])
+        shutil.copy(START_TASKS, self.tasks / "start.yml")
+        write_yaml(self.tasks / "validate.yml", [{  # type: ignore[arg-type]
+            "name": "Use the validated fixture domain", "ansible.builtin.debug": {"msg": "valid"}}])
+        for step in ("vfio-registry", "memory"):
+            # Each gate records which locks exist while it runs. A run told to
+            # pause stays in the last gate until the test kills it.
+            write_yaml(self.tasks / f"{step}.yml", [{  # type: ignore[arg-type]
+                "name": f"Record the locks held at {step}",
+                "ansible.builtin.command": {"argv": [
+                    sys.executable, "-c", HELD_LOCKS, step, str(root / "held.jsonl"),
+                    *(self.plan[key] for key in LOCK_KEYS),
+                    "{{ fixture_pause | default('') }}" if step == "memory" else ""]},
+                "changed_when": False}])
+
+    def lock(self, key: str) -> Path:
+        return Path(self.plan[key])
+
+    def locks(self) -> list[str]:
+        return [key for key in LOCK_KEYS if os.path.lexists(self.plan[key])]
+
+    def reboot(self) -> None:
+        shutil.rmtree(self.boot)
+        self.boot.mkdir(mode=0o755)
+
+    def invocation(self, machine: str | None, start: dict[str, Any], pause: Path | None,
+                   ) -> tuple[list[str], dict[str, str]]:
+        plan = self.plan if machine is None else {
+            **self.plan, "name": machine, "lock_path": str(self.lock("lock_path").with_name(f"{machine}.lock"))}
+        stub = write_stub_virsh(self.root / "stub", {"start": [start], "domstate": [{"stdout": "running"}]})
+        (self.root / "held.jsonl").unlink(missing_ok=True)
+        return playbook_invocation(self.root, [{
+            "name": "Start one Machine under the lifecycle locks", "hosts": "localhost", "connection": "local",
+            "gather_facts": False, "vars_files": [str(ROOT / "roles/guest/defaults/main.yml")],
+            "tasks": [{"name": "Run the locked lifecycle",
+                       "ansible.builtin.include_tasks": str(self.tasks / "locked.yml")}]}], {
+            "guest_operation": "start", "guest_plan": plan, "guest_domain_state": "shut off",
+            "guest_existing_state": {"memory_mb": 2048}, "guest_repository_root": str(ROOT),
+            "guest_python_bin": sys.executable, "guest_virsh_bin": str(stub),
+            "guest_mkdir_bin": "/usr/bin/mkdir", "guest_rmdir_bin": "/usr/bin/rmdir",
+            "guest_wait_for_qga": False, "fixture_pause": str(pause or ""),
+        })
+
+    def start(self, machine: str | None = None, start: dict[str, Any] | None = None) -> tuple[int, str, list[str]]:
+        """Exit status, output and the virsh verbs of one managed start."""
+        argv, environment = self.invocation(machine, start or {}, None)
+        result = subprocess.run(argv, cwd=self.root, env=environment, text=True, capture_output=True, check=False)
+        return result.returncode, result.stdout + result.stderr, [call[0] for call in stub_calls(self.root / "stub")]
+
+    def lose_power(self) -> None:
+        """Start, and kill Ansible while it holds every start lock: nothing runs `always`."""
+        paused = self.root / "paused"
+        paused.unlink(missing_ok=True)
+        argv, environment = self.invocation(None, {}, paused)
+        with (self.root / "killed.log").open("w", encoding="utf-8") as log:
+            ansible = subprocess.Popen(argv, cwd=self.root, env=environment, stdout=log, stderr=log)
+            try:
+                deadline = time.monotonic() + 120
+                while not paused.exists():
+                    assert ansible.poll() is None and time.monotonic() < deadline, (
+                        (self.root / "killed.log").read_text(encoding="utf-8"))
+                    time.sleep(0.05)
+            finally:
+                ansible.send_signal(signal.SIGKILL)
+                ansible.wait()
+        # The gate sees this and ends, so no worker outlives the test.
+        paused.unlink()
+
+    def held(self) -> list[list[Any]]:
+        return [json.loads(line) for line in (self.root / "held.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+HELD_LOCKS = '''
+import json, os, pathlib, sys, time
+step, log, *locks, pause = sys.argv[1:]
+with open(log, "a", encoding="utf-8") as record:
+    record.write(json.dumps([step, [os.path.basename(path) for path in locks if os.path.isdir(path)]]) + "\\n")
+if pause:
+    paused = pathlib.Path(pause)
+    paused.touch()
+    deadline = time.monotonic() + 120
+    while paused.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+'''
+
+
+def test_start_locks() -> None:
+    """A start's locks refuse a second start in the same boot, and nothing in the next one."""
+    with tempfile.TemporaryDirectory() as td:
+        bench = StartBench(Path(td))
+        held = ["debian-test.lock", "capacity.lock", "gpu.lock"]
+
+        status, output, calls = bench.start()
+        assert status == 0, output
+        assert calls == ["start", "domstate"], calls
+        assert bench.held() == [["vfio-registry", held], ["memory", held]], bench.held()
+        assert bench.locks() == [], f"a start left {bench.locks()} behind"
+
+        status, output, calls = bench.start(start={"rc": 1, "stderr": "error: fixture start failed"})
+        assert status != 0 and "fixture start failed" in output, output
+        assert bench.locks() == [], f"a failed start left {bench.locks()} behind"
+
+        bench.lose_power()
+        assert bench.locks() == ["lock_path", "capacity_lock_path", "gpu_lock_path"], bench.locks()
+        # The same boot: the Machine itself is refused by its own lock, another
+        # one by the GPU lock and, without a GPU start under way, by capacity.
+        for machine, key in ((None, "lock_path"), ("other-01", "gpu_lock_path"), ("other-01", "capacity_lock_path")):
+            before = bench.locks()
+            status, output, calls = bench.start(machine)
+            text = " ".join(output.replace("\\n", " ").split())
+            assert status != 0 and calls == [], f"{key}: a second start ran in the same boot: {calls}"
+            assert f"{bench.plan[key]} was taken " in text, f"{key}: the refusal does not name the lock: {output}"
+            assert re.search(r"was taken (\d+ h )?(\d+ min )?\d+ s ago", text), f"{key}: no age: {output}"
+            assert f"sudo rmdir {bench.plan[key]}" in text, f"{key}: the refusal does not say what to do: {output}"
+            assert bench.locks() == before, f"{key}: a refused start changed {before} into {bench.locks()}"
+            assert not os.path.lexists(bench.lock("lock_path").with_name("other-01.lock"))
+            if key == "gpu_lock_path":
+                assert "capacity.lock" not in text, f"capacity was tried before the GPU lock: {output}"
+                bench.lock(key).rmdir()
+
+        bench.reboot()
+        # What a start before this change left on the store refuses nothing either.
+        for name in ("gpu.lock", "capacity.lock", "debian-test.lock"):
+            (bench.old_locks / name).mkdir(exist_ok=True)
+        status, output, calls = bench.start()
+        assert status == 0, f"a lock of another boot refused the start: {output}"
+        assert calls == ["start", "domstate"], calls
+        assert bench.locks() == [], bench.locks()
+
+
+def test_lock_tool() -> None:
+    """The lock is one mkdir in a directory only its owner can write; anything planted refuses."""
+    def lock(verb: str, path: Path | str) -> subprocess.CompletedProcess[str]:
+        return run(sys.executable, "-I", str(GUEST_LOCK), verb, "--lock", str(path))
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        root = tmp / "locks"
+        gpu = root / "gpu.lock"
+
+        assert lock("check", gpu).returncode == 0, "check refused a free lock"
+        assert not root.exists(), "check wrote to the host"
+        assert lock("acquire", gpu).returncode == 0, "acquire refused a free lock"
+        for made in (root, gpu):
+            info = made.lstat()
+            assert stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700, oct(info.st_mode)
+        os.utime(gpu, (time.time() - 7384, time.time() - 7384))
+        for verb in ("check", "acquire"):
+            refused = lock(verb, gpu)
+            assert refused.returncode == 2, f"{verb} accepted a held lock"
+            assert f"{gpu} was taken 2 h 3 min " in refused.stderr, refused.stderr
+            assert f"sudo rmdir {gpu}" in refused.stderr, refused.stderr
+        assert gpu.is_dir()
+        gpu.rmdir()
+
+        # One of many takes it.
+        racers = [subprocess.Popen([sys.executable, "-I", str(GUEST_LOCK), "acquire", "--lock", str(gpu)],
+                                   stderr=subprocess.DEVNULL) for _ in range(12)]
+        outcomes = sorted(racer.wait() for racer in racers)
+        assert outcomes == [0] + [2] * 11, f"one lock, taken by many at once: {outcomes}"
+        gpu.rmdir()
+
+        # Planted in place of the lock.
+        elsewhere = tmp / "elsewhere"
+        elsewhere.mkdir(mode=0o700)
+        for label, plant in (("link to a directory", lambda: gpu.symlink_to(elsewhere)),
+                             ("dangling link", lambda: gpu.symlink_to(tmp / "nowhere")),
+                             ("file", lambda: gpu.write_text("", encoding="utf-8"))):
+            plant()
+            for verb in ("check", "acquire"):
+                refused = lock(verb, gpu)
+                assert refused.returncode == 2, f"{label}: {verb} accepted it"
+                assert f"{gpu} is not a lock" in refused.stderr, f"{label}: {refused.stderr}"
+                assert "rmdir" not in refused.stderr, f"{label}: {refused.stderr}"
+            gpu.unlink()
+        gpu.mkdir()
+        (gpu / "planted").touch()
+        assert lock("acquire", gpu).returncode == 2 and (gpu / "planted").exists(), "a filled directory was taken"
+        for bad in ("gpu.lock", "/", f"{root}/../gpu.lock"):
+            assert lock("acquire", bad).returncode == 2, f"{bad} was accepted as a lock path"
+        shutil.rmtree(root)
+
+        # Planted in place of the directory that holds the locks.
+        for label, plant in (("link", lambda: root.symlink_to(elsewhere)),
+                             ("file", lambda: root.write_text("", encoding="utf-8")),
+                             ("group-writable", lambda: (root.mkdir(), root.chmod(0o770))),
+                             ("world-writable", lambda: (root.mkdir(), root.chmod(0o1777)))):
+            plant()
+            for verb in ("check", "acquire"):
+                refused = lock(verb, gpu)
+                assert refused.returncode == 2 and str(root) in refused.stderr, f"{label}: {verb}: {refused}"
+            assert list(elsewhere.iterdir()) == [], f"{label}: the lock was made through it"
+            if root.is_dir() and not root.is_symlink():
+                assert list(root.iterdir()) == [], f"{label}: the lock was made in it"
+                root.rmdir()
+            else:
+                root.unlink()
+
+        # A directory of another account. Its owner check runs in process, so
+        # it needs no second account and holds when the tests run as root.
+        spec = importlib.util.spec_from_file_location("guest_lock_tool", GUEST_LOCK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        root.mkdir(mode=0o700)
+        module.os = types.SimpleNamespace(**{**vars(os), "geteuid": lambda: os.geteuid() + 1})
+        for verb in (module.check, module.acquire):
+            try:
+                verb(gpu)
+            except module.LockRefused as exc:
+                assert str(root) in str(exc), exc
+            else:
+                raise AssertionError(f"{verb.__name__} used another account's directory")
+        assert list(root.iterdir()) == [], "a lock was made in another account's directory"
+
+
 def test_domain_templates() -> None:
     env = template_env()
     with tempfile.TemporaryDirectory() as td:
@@ -1522,6 +1780,8 @@ def main() -> int:
         test_domain_templates,
         test_disposable_seed,
         test_disposable_start_proof,
+        test_start_locks,
+        test_lock_tool,
         test_state_guard,
         test_memory,
         test_vfio_registry,

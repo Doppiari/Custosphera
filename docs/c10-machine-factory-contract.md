@@ -80,7 +80,10 @@ The runtime registry must not claim running state, trust, provenance, GPU
 ownership or transport availability.
 
 Materialization reuses the existing planners, locks, confirmations and libvirt
-transactions instead of creating a second VM engine.
+transactions instead of creating a second VM engine. The lifecycle locks live
+in `/run/hyperlab-guest-locks` and end with the boot that took them; what an
+interrupted operation left half done is recorded by the Machine's own state
+and artefacts, never by a lock.
 
 The resources a record receives come from one factory function. The creation
 plan reports what each profile resolves to and the custom limits through the
