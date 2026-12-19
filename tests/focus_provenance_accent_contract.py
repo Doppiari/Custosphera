@@ -2621,6 +2621,7 @@ def check_focus_only(accent, colours) -> None:
 
 def check_show_networks(accent, colours) -> None:
     """One key shows every visible window's answer for a while, never an old one."""
+    require(accent.SHOW_NETWORKS_SECONDS == 4.0, "Show networks must last four seconds")
     grey = "#" + colours["host"]
     with tempfile.TemporaryDirectory() as name:
         answers: dict = {}

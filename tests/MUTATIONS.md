@@ -8517,6 +8517,22 @@ with the original code. The capacity case above was replayed as well.
 | `discard-focused-answer` | Forget on return as well as on departure. | `check_answer_under_way` | The listing discarded a fresh focus answer. |
 | `hidden-focus-kept` | Keep the answer of a hidden window that loses focus during a show. | `check_show_networks` | The returning window showed services before a fresh answer. |
 
+#### Fullscreen expiry and refusal labels (2026-12-19)
+
+The fullscreen scenario delivers the two retained timers' signals. Each
+break below failed separately and passed after restoration.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `cue-disconnected` | Empty the cue timer handler. | The clock did not end its cue. |
+| `networks-disconnected` | Empty the Show networks handler. | Show networks did not go by itself. |
+| `cue-not-started`, `networks-not-started` | Remove the respective restart. | The expiry clock was never started. |
+| `cue-not-stopped` | Leave the cue clock running over Host. | The cue clock kept running. |
+| `networks-not-stopped` | Leave the brief clock running when held. | A second press did not stop the clock. |
+| `cue-duration`, `networks-duration` | Set each interval to 90 seconds in turn. | The clocks must run once for three and four seconds. |
+| `service-duration` | Set the service's duration to five seconds. | The focus accent contract requires four seconds. |
+| `generic-refusal` | Give SSH and X11 the same fallback explanation. | The fullscreen label omitted the reviewed refusal. |
+
 ## The border and keyboard service runs the code in the checkout
 
 The service replaces itself when its own file changes

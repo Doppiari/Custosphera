@@ -963,6 +963,7 @@ Scope {
             "host": host,
             "identity": guest ? provenance.identity : "",
             "machine": guest ? String(provenance.domain) : "",
+            "reason": provenance.state === "unresolved" ? provenance.reason : "",
             "pending": provenance.state === "loading" || provenance.state === "resolving"
         };
     }
@@ -1017,6 +1018,7 @@ Scope {
             "resolved": surface.guest || surface.host,
             "host": surface.host,
             "machine": surface.machine,
+            "reason": surface.reason,
             "labelled": visible && labelled,
             // Why the ring is not brief: the setting, the keyboard light
             // (which may be out when nobody types), or a window the host

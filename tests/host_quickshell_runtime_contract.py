@@ -179,6 +179,8 @@ def adapt_state(source: str) -> str:
     }
     readonly property bool provenanceFixtureConnecting: provenanceConnectingClock.running
         && provenanceConnectingClock.interval === state.provenanceConnectingMs
+    readonly property var fixtureCueClock: fullscreenCueClock
+    readonly property var fixtureNetworksClock: networksClock
 """, 1)
     source = source.replace(
         '    property string productRaw: ""',
@@ -4464,6 +4466,32 @@ FULLSCREEN = """
             const label = window.find(fullscreenFrame, "fullscreen-frame-label");
             const words = window.find(fullscreenFrame, "fullscreen-frame-words");
             check(label !== null && words !== null, "the ring has no label");
+            const cueClock = sharedState.fixtureCueClock;
+            const showClock = sharedState.fixtureNetworksClock;
+            check(cueClock.interval === 3000 && !cueClock.repeat
+                  && showClock.interval === 4000 && !showClock.repeat && !showClock.running,
+                  "the ring and Show networks need one-shot clocks of three and four seconds");
+            // Deliver the real timers' signals without waiting for wall time.
+            function fire(clock) {
+                check(clock.running, "the expiry clock was never started");
+                clock.stop();
+                clock.triggered();
+            }
+            for (const [refusal, explanation] of [
+                    ["ssh-peer-unproven", "An SSH connection's destination cannot be proven"],
+                    ["x11-pid-unverifiable", "An X11 window names its own process, which proves nothing"]]) {
+                focus(910, "foot", "0x10", true);
+                answer(Object.assign({}, real.windows.foot, { "transport_refusal": refusal }));
+                check(label.visible && words.text === "Not verified · " + explanation,
+                      "the fullscreen label omitted the reviewed refusal: " + words.text);
+            }
+            focus(910, "foot", "0x10", true);
+            answer(Object.assign({}, real.windows.foot, { "transport_refusal": "invented" }));
+            check(label.visible && words.text === "Not verified · the host cannot tell what this window shows",
+                  "the fullscreen label trusted an invalid refusal");
+            focus(920, "foot", "0x20", true, true);
+            answer(real.host);
+            check(!cueClock.running, "the cue clock kept running over a proven Host window");
             const now = Date.now() / 1000;
             function light(follows, reason, writtenAt) {
                 sharedState.applyKeyboardLight(JSON.stringify({
@@ -4471,7 +4499,8 @@ FULLSCREEN = """
                     "written_at": writtenAt === undefined ? now : writtenAt }), now);
             }
             function expire() {
-                sharedState.fullscreenCueExpired(sharedState.fullscreenCueSerial);
+                fire(cueClock);
+                check(!sharedState.fullscreenCue, "the cue clock did not end its cue");
             }
             light(true, "focus-trust");
             check(sharedState.keyboardLight.follows === true, "a fresh keyboard record was refused");
@@ -4629,12 +4658,13 @@ FULLSCREEN = """
                   && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("host"))
                   && words.text === "Host",
                   "Show networks did not show the Host window's grey");
-            sharedState.networksExpired(sharedState.networksSerial);
+            fire(showClock);
             check(sharedState.networksShown === "off" && !fullscreenFrame.visible,
                   "Show networks did not go by itself");
             sharedState.showNetworks();
             const briefSerial = sharedState.networksSerial;
-            check(sharedState.showNetworks() === "held", "a second press did not keep the networks");
+            check(showClock.running && sharedState.showNetworks() === "held" && !showClock.running,
+                  "a second press did not keep the networks and stop the clock");
             sharedState.networksExpired(briefSerial);
             sharedState.networksExpired(sharedState.networksSerial);
             check(sharedState.networksShown === "held" && fullscreenFrame.visible,
@@ -4645,7 +4675,8 @@ FULLSCREEN = """
             check(fullscreenFrame.visible && label.visible
                   && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev")),
                   "held networks did not show the guest's ring");
-            check(sharedState.showNetworks() === "off", "a third press did not end the networks");
+            check(sharedState.showNetworks() === "off" && !showClock.running,
+                  "a third press did not end the networks");
             check(!fullscreenFrame.visible, "the ring stayed after the networks were hidden");
             sharedState.applyKeyboardLight(null, now);
 

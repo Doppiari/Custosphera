@@ -1208,8 +1208,10 @@ evidence is at most one second old, and the Unknown ring once it is older
 The ring shows by itself for three seconds, with a label at the top of the
 output ("dev-01 · Dev", or "Not verified" and a plain reason), when a
 window not proven Host becomes fullscreen, gets the focus while fullscreen
-or changes its answer (amendment of 2026-12-18). A report of the same
-window with the same answer, such as a new title or the 30-second
+or changes its answer (amendment of 2026-12-18). The reason comes from
+the host's list of explanations, such as an SSH destination it cannot
+prove. An invalid or unavailable answer gets a generic explanation.
+A report of the same window with the same answer, such as a new title or the 30-second
 heartbeat, does not bring it back. In between, the focus-trust keyboard
 tells the network of a verified guest. Around a window the host cannot
 place, or one still being checked, the ring stays without its label: the

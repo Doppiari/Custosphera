@@ -70,9 +70,9 @@ PanelWindow {
         if (frame.state.resolved)
             return frame.state.machine + " · " + frame.theme.provenanceLabel(frame.state.identity);
 
-        return frame.state.pending
-            ? "Not verified · still checking this window"
-            : "Not verified · the host cannot tell what this window shows";
+        const reason = frame.state.pending ? "still checking this window"
+            : frame.state.reason || "the host cannot tell what this window shows";
+        return "Not verified · " + reason;
     }
 
     Rectangle {
