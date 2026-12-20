@@ -326,8 +326,8 @@ def clock_step_contract(op, root, base):
         running = []
 
         class Child:
-            def __init__(self, argv, **kwargs):
-                running.append(op.read(root, record['operation_id']))
+            def __init__(self, argv, seen=running, oid=record['operation_id'], **kwargs):
+                seen.append(op.read(root, oid))
 
             def wait(self, code=rc, **kwargs):
                 return code
