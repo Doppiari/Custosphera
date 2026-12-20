@@ -8,10 +8,16 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-20
+
+- **Fixed:** the command that redraws the two pictures of the desktop no longer
+  touches other files in their folder. If it runs twice at the same time, the
+  second one waits, so the pictures always belong together.
+
 ## 2026-12-19
 
 - **Added:** one command redraws the two pictures of the desktop on these pages. It
-  replaces both or neither, also when it is stopped halfway.
+  replaces both or neither, also when you stop it halfway.
 - **Fixed:** the front page now has separate update commands for each way of
   installing, so that an update cannot set up the wrong account. It also says that
   the graphical installer checks the graphics card only after erasing the disk, and

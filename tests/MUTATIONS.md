@@ -8736,12 +8736,14 @@ in order and real, the documentation index and the development guide reachable
 from the project page, its terminal commands tied to the account step and the
 settings file of the setup guide, the local
 links and `<img>` sources of `README.md` and `CHANGELOG.md` real, and
-`docs/media/` down to the two small images that the pages show. Links and images
+`docs/media/` down to the two small images that the pages show, whole and with
+four different pages in the tour. Links and images
 count only where a reader sees them, not in a comment or in code. It also runs
 `tools/docs/refresh-media` with a stand-in renderer and encoder, and with an
-`install` or `mv` that fails. Save the file, apply one break, run the check, restore
-the saved copy byte-for-byte and run it again. Every row was run on 2026-12-19, in
-copies of the tree and without the release runbook rehearsal, which reads none of
+`install` or `mv` that fails, beside files that are not its own, and twice at once.
+Save the file, apply one break, run the check, restore
+the saved copy byte-for-byte and run it again. The rows of the images were run on
+2026-12-20 and the others on 2026-12-19, in copies of the tree and without the release runbook rehearsal, which reads none of
 these files; the whole check passed on the restored tree.
 
 | Mutation | Break | Observed red diagnostic | After restoration |
@@ -8778,15 +8780,26 @@ these files; the whole check passed on the restored tree.
 | `links-in-comments` | `visible_targets()` reads comments. | `visible links and images of '<!-- [a](b.md)...` | Restored, OK. |
 | `changelog-broken-link` | `CHANGELOG.md` links a page that does not exist. | `broken local link in CHANGELOG.md: docs/release-notes.md` | Restored, OK. |
 | `logo-missing` | The `<img>` of `README.md` names a missing file. | `broken local link in README.md: tools/brand/logo.svg` | Restored, OK. |
-| `media-too-big` | Append 400,000 bytes to `tour.gif`. | `docs/media/tour.gif is over 600 KB` | Restored, OK. |
+| `media-at-limit` | Fill `tour.gif` up to exactly 600,000 bytes. | `docs/media/tour.gif is empty or not under 600 KB` | Restored, OK. |
+| `media-empty` | Empty `tour.gif`. | The same message | Restored, OK. |
+| `media-tour-cut` | Cut 200 bytes off the end of `tour.gif`. | `docs/media/tour.gif ends before its last block` | Restored, OK. |
+| `media-page-cut` | Cut 200 bytes off the end of `machines.png`. | `docs/media/machines.png has a damaged chunk` | Restored, OK. |
+| `media-same-page` | Encode `tour.gif` from four copies of one page. | `docs/media/tour.gif shows the same page twice` | Restored, OK. |
 | `media-unshown` | `docs/README.md` no longer shows `machines.png`. | `docs/media/machines.png is on neither index page` | Restored, OK. |
 | `media-as-link` | `machines.png` is linked, not shown. | The same message | Restored, OK. |
 | `tour-as-link` | `tour.gif` is linked, not shown. | `docs/media/tour.gif is on neither index page` | Restored, OK. |
 | `media-extra` | Add a third file to `docs/media/`. | `docs/media holds other files than tools/docs/refresh-media writes` | Restored, OK. |
-| `refresh-no-limit` | `refresh-media` drops its upper size limit. | `refresh-media with 600001 bytes` | Restored, OK. |
-| `refresh-replaces-early` | `refresh-media` installs each image before checking both sizes. | `refresh-media with 600001 bytes left the wrong images` | Restored, OK. |
-| `refresh-no-rollback` | It does not note that a replacement began. | `refresh-media with a failed second mv left the wrong images` | Restored, OK. |
-| `refresh-leaves-staged` | It does not note that new images lie beside the old ones. | `refresh-media with a failed second install left the wrong images` | Restored, OK. |
+| `refresh-limit-off-by-one` | `refresh-media` accepts exactly 600,000 bytes. | `refresh-media with 600000 bytes` | Restored, OK. |
+| `refresh-no-limit` | It drops its upper size limit. | The same message | Restored, OK. |
+| `refresh-empty-accepted` | It accepts an empty image. | `refresh-media with empty images` | Restored, OK. |
+| `refresh-replaces-early` | It goes on after an image of the wrong size. | The same message | Restored, OK. |
+| `refresh-no-rollback` | It does not note that a replacement began. | `refresh-media with a failed second mv left the wrong files` | Restored, OK. |
+| `refresh-leaves-staging` | It does not remove its own folder. | `refresh-media with good images left the wrong files` | Restored, OK. |
+| `refresh-shared-staging` | It stages in a folder with a fixed name, which somebody else has. | `refresh-media with files of somebody else left the wrong files` | Restored, OK. |
+| `refresh-old-staging-names` | It stages as `.machines.png.new` and `.tour.gif.new`, as it did before. | `refresh-media with a failed second install left the wrong files` | Restored, OK. |
+| `refresh-no-lock` | It does not wait for another run. | `a second refresh replaced images in the middle of the first` | Restored, OK. |
+| `refresh-repeated-page` | The tour shows Machines twice. | `refresh-media with good images: frame 3 is not create` | Restored, OK. |
+| `refresh-pages-swapped` | The tour swaps its first two pages. | `refresh-media with good images: frame 1 is not sfere` | Restored, OK. |
 | `refresh-redirected-folder` | It does not compare `docs/media` with its real path. | `refresh-media with a redirected docs/media:` | Restored, OK. |
 | `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |

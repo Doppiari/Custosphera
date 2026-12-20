@@ -45,8 +45,13 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
+import time
+import zlib
 from datetime import date
+from itertools import combinations
+from operator import ne
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
@@ -57,8 +62,9 @@ README = ROOT / "README.md"
 DOCS = ROOT / "docs"
 MARKDOWN = [README, ROOT / "CHANGELOG.md", *sorted(DOCS.rglob("*.md")), ROOT / "tools/hyperlabctl/README.md"]
 
-# GitHub shows the images at every visit: 600 KB each is the agreed ceiling.
+# GitHub shows the images at every visit: each stays under 600 KB.
 MEDIA_LIMIT = 600_000
+TOUR_PAGES = 4
 # The text of the only changelog heading that is not a day.
 EARLIER_WORK = " Before 2026-12-07"
 EARLIER_LINES = 60
@@ -1563,8 +1569,128 @@ def check_first_machine_route() -> None:
         require_anchor(target)
 
 
+def png_size(data: bytes) -> tuple[int, int]:
+    """Width and height of one complete RGB PNG; anything else is refused."""
+    require(data.startswith(b"\x89PNG\r\n\x1a\n"), "is not a PNG")
+    position, chunks = 8, []
+    while position < len(data):
+        head = data[position:position + 8]
+        require(len(head) == 8, "ends inside a chunk")
+        length, kind = struct.unpack(">I4s", head)
+        body, check = data[position + 8:position + 8 + length], data[position + 8 + length:position + 12 + length]
+        require(len(check) == 4 and zlib.crc32(kind + body) == int.from_bytes(check), "has a damaged chunk")
+        chunks.append((kind, body))
+        position += 12 + length
+    kinds = [kind for kind, _ in chunks]
+    require(kinds[:1] == [b"IHDR"] and kinds[-1:] == [b"IEND"], "is not a complete PNG")
+    width, height, *layout = struct.unpack(">II5B", chunks[0][1])
+    require(layout == [8, 2, 0, 0, 0], "is not a plain 8-bit RGB PNG")
+    try:
+        pixels = zlib.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"))
+    except zlib.error as error:
+        raise AssertionError(f"has damaged pixels: {error}") from error
+    require(len(pixels) == height * (1 + 3 * width), "does not hold all its pixels")
+    return width, height
+
+
+def gif_pixels(data: bytes, code_size: int, count: int) -> bytes:
+    """The palette indexes of one GIF frame (LZW, codes of growing width)."""
+    clear, end = 1 << code_size, (1 << code_size) + 1
+    roots = [bytes([value]) for value in range(clear)] + [b"", b""]
+    table, width, previous = list(roots), code_size + 1, b""
+    pixels: list[bytes] = []
+    bits = held = 0
+    for byte in data:
+        bits |= byte << held
+        held += 8
+        while held >= width:
+            code = bits & ((1 << width) - 1)
+            bits >>= width
+            held -= width
+            if code == end:
+                found = b"".join(pixels)
+                require(len(found) == count, "does not hold all the pixels of a frame")
+                return found
+            if code == clear:
+                table, width, previous = list(roots), code_size + 1, b""
+                continue
+            require(code < len(table) or (code == len(table) and previous != b""), "has a damaged frame")
+            entry = table[code] if code < len(table) else previous + previous[:1]
+            pixels.append(entry)
+            if previous and len(table) < 4096:
+                table.append(previous + entry[:1])
+                if len(table) == 1 << width and width < 12:
+                    width += 1
+            previous = entry
+    raise AssertionError("ends inside a frame")
+
+
+def gif_pages(data: bytes) -> tuple[tuple[int, int], list[bytes]]:
+    """The size of a complete GIF and what it shows after each frame."""
+    require(data[:6] == b"GIF89a" and len(data) > 13, "is not a GIF")
+    width, height, flags = struct.unpack("<HHB", data[6:11])
+    require(bool(flags & 0x80), "has no palette")
+    position = 13 + 3 * (2 << (flags & 7))
+    canvas, transparent, pages = bytearray(width * height), -1, []
+
+    def blocks() -> bytes:
+        nonlocal position
+        found = []
+        while size := data[position]:
+            found.append(data[position + 1:position + 1 + size])
+            position += 1 + size
+        position += 1
+        return b"".join(found)
+
+    try:
+        while (mark := data[position]) != 0x3B:
+            if mark == 0x21:
+                label, position = data[position + 1], position + 2
+                body = blocks()
+                if label == 0xF9:
+                    require(body[0] >> 2 & 7 in (0, 1), "does not keep a page under the next one")
+                    transparent = body[3] if body[0] & 1 else -1
+                continue
+            require(mark == 0x2C, "has a damaged block")
+            left, top, columns, rows, flags = struct.unpack("<4HB", data[position + 1:position + 10])
+            require(flags & 0xC0 == 0, "has an interlaced frame or a second palette")
+            require(left + columns <= width and top + rows <= height, "has a frame outside the picture")
+            code_size, position = data[position + 10], position + 11
+            pixels = gif_pixels(blocks(), code_size, columns * rows)
+            for row in range(rows):
+                start = (top + row) * width + left
+                drawn = pixels[row * columns:(row + 1) * columns]
+                canvas[start:start + columns] = bytes(
+                    old if new == transparent else new
+                    for new, old in zip(drawn, canvas[start:start + columns], strict=True))
+            pages.append(bytes(canvas))
+            transparent = -1
+    except (IndexError, struct.error) as error:
+        raise AssertionError("ends before its last block") from error
+    require(position == len(data) - 1, "has bytes after its end")
+    return (width, height), pages
+
+
+def check_image(name: str, data: bytes) -> None:
+    """machines.png is one whole page; tour.gif shows four different ones."""
+    require(0 < len(data) < MEDIA_LIMIT, f"docs/media/{name} is empty or not under 600 KB")
+    try:
+        if name == "machines.png":
+            require(png_size(data) == (1920, 1080), "is not 1920x1080")
+            return
+        size, pages = gif_pages(data)
+        require(size == (1280, 720), "is not 1280x720")
+        require(len(pages) == TOUR_PAGES, f"shows {len(pages)} pages, not {TOUR_PAGES}")
+        for first, second in combinations(pages, 2):
+            # Two pages share the bar and the background, never nearly all.
+            changed = sum(map(ne, first, second))
+            require(changed * 20 >= len(first), "shows the same page twice")
+    except AssertionError as error:
+        raise AssertionError(f"docs/media/{name} {error}") from error
+
+
 def check_media(root: Path) -> None:
-    """Every image in docs/media is small and shown on one of the two index pages."""
+    """Every image in docs/media is whole, small and shown on one of the two index pages."""
     media = sorted((root / "docs/media").iterdir())
     require([path.name for path in media] == ["machines.png", "tour.gif"],
             "docs/media holds other files than tools/docs/refresh-media writes")
@@ -1574,20 +1700,82 @@ def check_media(root: Path) -> None:
         for target in visible_targets(page.read_text(encoding="utf-8"))[1]
     }
     for path in media:
-        require(path.stat().st_size <= MEDIA_LIMIT, f"docs/media/{path.name} is over 600 KB")
+        data = path.read_bytes()
+        check_image(path.name, data)
+        for broken in (b"", data[:1], data[:-1], data[: len(data) // 2], data.ljust(MEDIA_LIMIT, b"\0")):
+            try:
+                check_image(path.name, broken)
+            except AssertionError:
+                continue
+            raise AssertionError(f"docs/media/{path.name} cut or filled to {len(broken)} bytes was accepted")
         require(path.resolve() in shown, f"docs/media/{path.name} is on neither index page")
 
 
+class MediaCheckout:
+    """A copy of refresh-media with stand-ins for the renderer and ffmpeg.
+
+    The renderer writes each page's name as its image. The encoder takes only
+    the four pages in the order of the tour, and writes SIZE bytes of FILL.
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self.root = directory / "checkout"
+        self.media = self.root / "docs/media"
+        self.programs = directory / "bin"
+        for path in (self.root / "tools/docs", self.media, self.programs, directory / "outside"):
+            path.mkdir(parents=True)
+        shutil.copy2(ROOT / "tools/docs/refresh-media", self.root / "tools/docs/refresh-media")
+        self.program(self.root / "tools/docs/capture-shell", (
+            '[[ $1 == --demo ]] || exit 2\n'
+            "for page in sfere machines create workbench; do\n"
+            '    printf "%s%s" "${page}" "${RUN-}" >"$2/demo-${page}-1920x1080.png" || exit 1\n'
+            "done\n"))
+        self.program(self.programs / "ffmpeg", (
+            'while [[ $1 != -i ]]; do shift || exit 2; done\n'
+            "index=0\n"
+            "for page in sfere machines create workbench; do\n"
+            "    index=$((index + 1))\n"
+            '    [[ $(<"${2/\\%d/${index}}") == "${page}${RUN-}" ]] || { echo "frame ${index} is not ${page}" >&2; exit 1; }\n'
+            "done\n"
+            '[[ ! -e ${2/\\%d/5} ]] || { echo "a fifth frame" >&2; exit 1; }\n'
+            'head -c "${SIZE}" /dev/zero | tr "\\0" "${FILL}" >"${!#}"\n'))
+        for name in ("machines.png", "tour.gif"):
+            (self.media / name).write_text(f"old {name}", encoding="utf-8")
+
+    @staticmethod
+    def program(path: Path, body: str) -> None:
+        path.write_text(f"#!/bin/bash\n{body}", encoding="utf-8")
+        path.chmod(0o755)
+
+    def start(self, size: int = 10, fill: str = "a", run: str = "") -> subprocess.Popen[str]:
+        return subprocess.Popen(
+            [str(self.root / "tools/docs/refresh-media")], text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=dict(os.environ, PATH=f"{self.programs}:{os.environ['PATH']}",
+                     SIZE=str(size), FILL=fill, RUN=run))
+
+    def files(self) -> dict[str, str | bytes]:
+        """Everything in docs/media and beside the checkout; a link is its target."""
+        return {
+            str(path.relative_to(self.directory)): (
+                f"-> {os.readlink(path)}" if path.is_symlink()
+                else path.read_bytes() if path.is_file() else "folder")
+            for folder in (self.media, self.directory / "outside")
+            for path in sorted(folder.rglob("*"))
+        }
+
+
 def check_refresh_media() -> None:
-    """refresh-media replaces both images, or neither.
+    """refresh-media replaces both images, or neither, and nothing else.
 
     The renderer, ffmpeg and the failing install and mv are stand-ins: the
     real renders are proven by tests/documentation_capture_contract.py.
     """
-    names = ("machines.png", "tour.gif")
     for case, size, replaced in (
-        ("good images", MEDIA_LIMIT, True),
-        (f"{MEDIA_LIMIT + 1} bytes", MEDIA_LIMIT + 1, False),
+        ("good images", MEDIA_LIMIT - 1, True),
+        ("empty images", 0, False),
+        (f"{MEDIA_LIMIT} bytes", MEDIA_LIMIT, False),
         ("a failed second install", 10, False),
         ("a failed second mv", 10, False),
         ("a stop at the second mv", 10, False),
@@ -1595,54 +1783,88 @@ def check_refresh_media() -> None:
         ("a redirected docs", 10, False),
         ("a redirected image", 10, False),
         ("a missing image", 10, False),
+        ("files of somebody else", 10, True),
+        ("files of somebody else and a failed second mv", 10, False),
+        ("a failed first cp into docs/media", 10, False),
     ):
         with TemporaryDirectory() as directory:
-            root = Path(directory) / "checkout"
-            outside = Path(directory) / "outside"
-            (root / "tools/docs").mkdir(parents=True)
-            (root / "docs/media").mkdir(parents=True)
-            outside.mkdir()
-            programs = Path(directory) / "bin"
-            programs.mkdir()
-            shutil.copy2(ROOT / "tools/docs/refresh-media", root / "tools/docs/refresh-media")
-            render = root / "tools/docs/capture-shell"
-            render.write_text(
-                "#!/bin/bash\n"
-                '[[ $1 == --demo ]] || exit 2\n'
-                "for page in sfere machines create workbench; do\n"
-                '    printf "%s" "${page}" >"$2/demo-${page}-1920x1080.png" || exit 1\n'
-                "done\n", encoding="utf-8")
-            encoder = programs / "ffmpeg"
-            encoder.write_text(f'#!/bin/bash\nhead -c {size} /dev/zero >"${{!#}}"\n', encoding="utf-8")
-            scripts = [render, encoder]
+            checkout = MediaCheckout(Path(directory))
+            media, outside = checkout.media, checkout.directory / "outside"
             if " second " in case:
                 tool = case.rsplit(" ", 1)[1]
                 fault = "exit 1" if "failed" in case else "{ kill -TERM $PPID; exit 1; }"
-                calls = Path(directory) / "calls"
-                scripts.append(programs / tool)
-                scripts[-1].write_text(
-                    f'#!/bin/bash\nprintf x >>"{calls}"\n'
+                calls = checkout.directory / "calls"
+                checkout.program(checkout.programs / tool, (
+                    f'printf x >>"{calls}"\n'
                     f'[[ $(stat -c %s "{calls}") != 2 ]] || {fault}\n'
-                    f'exec {shutil.which(tool)} "$@"\n', encoding="utf-8")
-            for path in scripts:
-                path.chmod(0o755)
-            media = root / "docs/media"
-            for name in names:
-                (media / name).write_text(f"old {name}", encoding="utf-8")
+                    f'exec {shutil.which(tool)} "$@"\n'))
+            if case.startswith("a failed first cp"):
+                # The four frames and machines.png are copied before it.
+                checkout.program(checkout.programs / "cp", (
+                    '[[ ${!#} != */old/* ]] || exit 1\n'
+                    f'exec {shutil.which("cp")} "$@"\n'))
             if case.startswith("a redirected"):
                 link = {"docs/media": media, "docs": media.parent, "image": media / "tour.gif"}[case.split()[-1]]
                 shutil.move(link, outside / link.name)
                 link.symlink_to(outside / link.name)
             elif case == "a missing image":
                 (media / "tour.gif").unlink()
-            before = {path.name: path.read_bytes() for path in media.iterdir()}
-            result = subprocess.run(
-                [str(root / "tools/docs/refresh-media")], capture_output=True, text=True, check=False,
-                timeout=60, env=dict(os.environ, PATH=f"{programs}:{os.environ['PATH']}"))
-            require((result.returncode == 0) is replaced, f"refresh-media with {case}: {result.stderr}")
-            after = {path.name: path.read_bytes() for path in media.iterdir()}
-            require(after == ({"machines.png": b"machines", "tour.gif": bytes(size)} if replaced else before),
-                    f"refresh-media with {case} left the wrong images")
+            if "somebody else" in case or "first cp" in case:
+                # What an older version, or another program, may have left.
+                (media / ".machines.png.new").write_text("not ours", encoding="utf-8")
+                (media / ".tour.gif.new").symlink_to(outside)
+                (media / ".refresh.mine").mkdir()
+                (media / ".refresh.mine/notes").write_text("not ours", encoding="utf-8")
+                (outside / "tour.gif").write_text("outside", encoding="utf-8")
+            before = checkout.files()
+            process = checkout.start(size)
+            _, errors = process.communicate(timeout=60)
+            require((process.returncode == 0) is replaced, f"refresh-media with {case}: {errors}")
+            expected = dict(before)
+            if replaced:
+                expected |= {"checkout/docs/media/machines.png": b"machines",
+                             "checkout/docs/media/tour.gif": b"a" * size}
+            require(checkout.files() == expected, f"refresh-media with {case} left the wrong files")
+
+
+def check_overlapping_refreshes() -> None:
+    """A refresh that meets another one waits: the pair is always one run's."""
+    with TemporaryDirectory() as directory:
+        checkout = MediaCheckout(Path(directory))
+        paused, resume = checkout.directory / "paused", checkout.directory / "resume"
+        # Only the first run stops, between its two replacements.
+        checkout.program(checkout.programs / "mv", (
+            f'if [[ ${{RUN-}} == 1 && ${{!#}} == *tour.gif ]]; then\n    : >"{paused}"\n'
+            f'    for (( wait = 0; wait < 600; wait++ )); do [[ -e "{resume}" ]] && break; sleep 0.1; done\nfi\n'
+            f'exec {shutil.which("mv")} "$@"\n'))
+        first = checkout.start(fill="a", run="1")
+        second = None
+        try:
+            for _ in range(600):
+                if paused.exists() or first.poll() is not None:
+                    break
+                time.sleep(0.05)
+            require(paused.exists(), "the first refresh never replaced an image")
+            second = checkout.start(fill="b", run="2")
+            try:
+                second.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                raise AssertionError("a second refresh replaced images in the middle of the first")
+            resume.touch()
+            for process in (first, second):
+                _, errors = process.communicate(timeout=60)
+                require(process.returncode == 0, f"overlapping refreshes: {errors}")
+        finally:
+            resume.touch()
+            for process in (first, second):
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait()
+        require(checkout.files() == {"checkout/docs/media/machines.png": b"machines2",
+                                     "checkout/docs/media/tour.gif": b"b" * 10},
+                "overlapping refreshes left the images of two runs, or other files")
 
 
 def main() -> int:
@@ -1716,6 +1938,7 @@ def main() -> int:
     check_first_machine_route()
     check_media(ROOT)
     check_refresh_media()
+    check_overlapping_refreshes()
     require(
         "ansible-playbook -K playbooks/v1-host.yml   # must end with changed=0" in readme,
         "fast path does not state the idempotence gate",
