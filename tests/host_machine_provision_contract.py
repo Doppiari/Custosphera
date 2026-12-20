@@ -1407,6 +1407,106 @@ def verification_receipt(state: str = "verified", asserted: tuple = EARLIER, *, 
             "reason": reason, "steps": steps_}
 
 
+def check_without_domain() -> None:
+    """A Machine libvirt does not list is never provisioned nor waiting to be
+    verified, whatever its receipt says; a listed one reads as before."""
+    import fcntl
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from c10_machine_cli_product_inventory_contract import run_cli, runtime_domain
+
+    from hyperlabctl import cli
+    from hyperlabctl.commands import machine
+    from hyperlabctl.config import Config, Context
+    from hyperlabctl.machine_provision import ASSERTED, earlier_step_ids, step_ids, verification_checks
+    from hyperlabctl.machine_registry import record_sha256
+    from hyperlabctl.runner import RecordedRunner
+
+    with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+        root, state = Path(temp), Path(temp) / "state"
+        for directory in ("templates", "images"):
+            shutil.copytree(ROOT / directory, root / directory)
+        (root / "vm-specs").mkdir()
+        value = run_cli(root, state, "create", "server-arch", "srv-g", "--owner", "tester",
+                        "--network-profile", "services", "--project")["machine"]
+        listed = runtime_domain("srv-g", state="running", device_profile=value["device_capability"],
+                                provenance=value["network_profile"], product_managed=True,
+                                image=value["image"]["id"], image_sha256=value["image"]["sha256"])
+        stack.enter_context(patch.dict(os.environ, XDG_STATE_HOME=str(state)))
+        receipts = receipt_directory(state)
+        receipts.mkdir(mode=0o700)
+        path = receipts / "srv-g.json"
+
+        def write(status: str, results: list[str], ids: list[str] | None = None) -> bytes:
+            exits = {"ok": 0, "failed": 1}
+            path.write_text(json.dumps({
+                "schema": 1, "machine": "srv-g", "record_sha256": record_sha256("srv-g", state_home=state),
+                "state": status, "started_at": "2026-12-20T10:00:00Z",
+                "ended_at": None if status == "running" else "2026-12-20T10:01:00Z", "from_step": 1, "reason": "",
+                "steps": [{"id": step, "label": step, "result": result, "exit": exits.get(result)}
+                          for step, result in zip(ids or step_ids(value), results, strict=True)]}))
+            path.chmod(0o600)
+            return path.read_bytes()
+
+        def inventory(domains: list[dict], *flags: str) -> str:
+            output = io.StringIO()
+            ctx = Context(Config(repo_root=root, read_files=False), RecordedRunner())
+            with patch.object(machine.doc, "build", return_value={"domains": domains}), \
+                    contextlib.redirect_stdout(output):
+                require(cli.main(["machine", "inventory", *flags], ctx=ctx) == 0, "fixture inventory failed")
+            return output.getvalue()
+
+        def row(domains: list[dict]) -> dict:
+            return json.loads(inventory(domains, "--json"))["machines"][0]
+
+        absent = row([])
+        require(absent["state"] == "not-created" and absent["provisioning"]["text"] == "Not created"
+                and absent["provisioning"]["receipt"] == "missing" and absent["provisioning"]["resume"] is None,
+                f"a Machine without a domain or a receipt reads {absent['provisioning']}")
+        require(absent["create_command"] == "privatestack-machine-provision srv-g",
+                "a Machine without a domain lost its creation command")
+        require(inventory([]).rstrip().endswith("Not created"), "the inventory table does not say Not created")
+        created = row([listed])
+        require(created["state"] == "running" and created["provisioning"]["text"] == "Not verified yet"
+                and created["provisioning"]["resume"] is not None,
+                f"a listed Machine without a receipt reads {created['provisioning']}")
+
+        checks = list(verification_checks(value))
+        earlier = earlier_step_ids(value)
+        for status, results, ids, text in (
+                ("finished", ["ok"] * len(step_ids(value)), None, "Provisioned"),
+                ("verified", ["ok"] * len(checks), checks, "Provisioning verified 2026-12-20"),
+                ("verified", [ASSERTED] * len(earlier) + ["ok"] * len(checks), earlier + checks,
+                 "Verified · set up by hand")):
+            before = write(status, results, ids)
+            gone = row([])["provisioning"]
+            require(gone["text"] == "Not created: its domain is gone" and gone["receipt"] == status
+                    and gone["resume"] is None, f"a {status} receipt without its domain reads {gone}")
+            require(inventory([]).rstrip().endswith("Not created: its domain is gone"),
+                    "the inventory table does not say that the domain is gone")
+            require(path.read_bytes() == before, "reading the inventory changed the receipt")
+            kept = row([listed])["provisioning"]
+            require(kept["text"] == text, f"a {status} receipt with its domain reads {kept}")
+            # A listing that failed proves nothing about the domain.
+            unknown = row(None)
+            require(unknown["state"] == "runtime-unavailable" and unknown["provisioning"]["text"] == text,
+                    f"an unreadable runtime called the domain gone: {unknown['provisioning']}")
+
+        total = len(step_ids(value))
+        write("failed", ["failed"] + ["pending"] * (total - 1))
+        require(row([])["provisioning"]["text"].startswith(f"Provisioning incomplete: step 1 of {total} ("),
+                "a failed creation no longer says where it stopped")
+        write("running", ["running"] + ["pending"] * (total - 1))
+        lock = receipts / "srv-g.lock"
+        lock.touch(mode=0o600)
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            live = row([])
+        require(live["state"] == "not-created" and live["provisioning"]["running"] is True
+                and live["provisioning"]["step"] == 1 and live["provisioning"]["resume"] is None
+                and "create_command" not in live, f"a creation in progress reads {live['provisioning']}")
+
+
 def check_asserted_reader() -> None:
     """An operator-asserted step is read only in a verified receipt, before
     the observed checks; anywhere else the receipt is unreadable. A check
@@ -2080,6 +2180,7 @@ def main() -> int:
     check_lock(module)
     check_reader(module)
     check_asserted_reader()
+    check_without_domain()
     check_verify()
     check_existing()
     check_close_access()

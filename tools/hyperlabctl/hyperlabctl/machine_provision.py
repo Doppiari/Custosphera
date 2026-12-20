@@ -619,6 +619,18 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
     return status
 
 
+def without_domain(reading: dict[str, Any]) -> dict[str, Any]:
+    """The same reading for a Machine libvirt does not list. A receipt
+    describes the domain its run left; without that domain nothing is
+    provisioned, and there is nothing to verify either. A run in progress or
+    stopped half way, and evidence that cannot be read, keep their words."""
+    if reading["receipt"] in ("finished", "verified"):
+        return dict(reading, text="Not created: its domain is gone", resume=None)
+    if reading["receipt"] == "missing":
+        return dict(reading, text="Not created", resume=None)
+    return reading
+
+
 # ---------------------------------------------------------- the last step
 
 # Streams in which the Looking Glass sender has started a capture: it got

@@ -196,7 +196,12 @@ read the receipt:
 | `running`, while its lock is held | the same, `running now`, with no resume command |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
 | missing | `Not verified yet` |
+| `finished` or `verified`, but libvirt lists no domain | `Not created: its domain is gone` (Details and `machine inventory`) |
+| missing, and libvirt lists no domain | `Not created` |
 | unreadable, linked, of another record or other steps | `Provisioning unknown` |
+
+`machine show` reads the registry and the receipt, never libvirt, so it
+cannot tell that a domain is gone.
 
 The card shows one status line and never a command: `Not verified yet`,
 `Provisioning unknown`, `Provisioning incomplete: step N of M (label)`,
