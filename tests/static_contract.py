@@ -53,6 +53,18 @@ def role_name(entry: Any) -> str:
     return "<invalid>"
 
 
+def shared_rule_answers(root: Path, profiles: dict[str, Any]) -> list[list[str]] | str:
+    """What the probe's filter selects on no device at all, then on the Nitro."""
+    namespace: dict[str, Any] = {"__name__": "host_profiles"}
+    path = root / "roles/hardware_probe/filter_plugins/host_profiles.py"
+    try:
+        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)  # noqa: S102
+        rule = namespace["FilterModule"]().filters()["matching_host_profiles"]
+        return [rule(profiles, detected) for detected in ([], ["8086:9bc4", "10de:2520", "10de:228e"])]
+    except (OSError, SyntaxError, KeyError, ValueError) as exc:
+        return f"{type(exc).__name__}: {exc}"
+
+
 def collect_errors(root: Path = ROOT) -> list[str]:
     global ROOT
     ROOT = root.resolve()
@@ -248,8 +260,12 @@ def collect_errors(root: Path = ROOT) -> list[str]:
     check("lspci" in hardware_tasks and "-Dn" in hardware_tasks, "hardware probe must use numeric PCI discovery")
     check("- name: Leave the evidence needed to add an unknown machine\n      when: host_profile == 'auto'\n"
           in hardware_main, "unknown-machine rescue must be limited to automatic selection")
-    check("hardware_probe_matches: >-\n      {{ host_profiles | dict2items\n"
-          "         | rejectattr('value.gpu_passthrough', 'defined')\n" in hardware_tasks,
+    matching = [task["ansible.builtin.set_fact"]["hardware_probe_matches"]
+                for task in yaml.safe_load((ROOT / "roles/hardware_probe/tasks/select.yml").read_text())
+                if "hardware_probe_matches" in task.get("ansible.builtin.set_fact", {})]
+    check(matching == ["{{ host_profiles | matching_host_profiles(hardware_probe_detected_ids) }}"],
+          "automatic selection must use the rule it shares with the installer")
+    check(shared_rule_answers(ROOT, profiles) == [[], ["nitro-3060"]],
           "automatic selection must never consider a profile without GPU passthrough")
     check("Unknown host_profile={{ host_profile }}" in hardware_tasks, "explicit unknown host profile must keep its own error")
     check("requested_host_profile:" in hardware_tasks, "unknown report must name the requested host profile")

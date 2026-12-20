@@ -151,10 +151,23 @@ class ContractMutationTests(unittest.TestCase):
 
     def test_auto_never_considers_a_profile_without_gpu(self) -> None:
         def mutation(root: Path) -> None:
-            path = root / "roles/hardware_probe/tasks/select.yml"
-            path.write_text(path.read_text().replace("         | rejectattr('value.gpu_passthrough', 'defined')\n", "", 1))
+            path = root / "roles/hardware_probe/filter_plugins/host_profiles.py"
+            text = path.read_text()
+            skip = '        if "gpu_passthrough" in profile:\n            continue\n'
+            self.assertIn(skip, text)
+            path.write_text(text.replace(skip, "", 1))
 
         self.assert_mutation_fails(mutation, "automatic selection must never consider a profile without GPU passthrough")
+
+    def test_probe_must_use_the_rule_it_shares_with_the_installer(self) -> None:
+        def mutation(root: Path) -> None:
+            path = root / "roles/hardware_probe/tasks/select.yml"
+            text = path.read_text()
+            shared = "{{ host_profiles | matching_host_profiles(hardware_probe_detected_ids) }}"
+            self.assertIn(shared, text)
+            path.write_text(text.replace(shared, "{{ ['nitro-3060'] }}", 1))
+
+        self.assert_mutation_fails(mutation, "automatic selection must use the rule it shares with the installer")
 
     def test_memory_ratio_is_part_of_host_data(self) -> None:
         self.assert_mutation_fails(
