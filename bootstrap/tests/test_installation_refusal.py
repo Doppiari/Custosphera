@@ -8,8 +8,8 @@ The supported computer walks the same harness to the end: it proves that the
 recorder sees those calls when they do happen."""
 
 from copy import deepcopy
-import os
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -456,6 +456,79 @@ class Allowed(Installer):
         window = self.open(observed)
         self.button(window, "English").click()
         self.assertEqual(self.warnings(window), [ENGLISH])
+
+    def test_a_rescan_that_ends_on_the_summary_asks_for_the_tick_again(self):
+        window = self.open(self.computer("nitro"))
+        late = []
+
+        class Later:
+            """A rescan whose answer has not come yet."""
+
+            def __init__(self, target, args=(), daemon=None):
+                late.append(target)
+
+            def start(self):
+                pass
+
+        def box():
+            return next(item for item in window.walk() if isinstance(item, fake_gtk.CheckButton))
+
+        def reach_summary(name):
+            if name == "account":
+                with patch.object(wizard, "Thread", Later):
+                    self.button(window.stack.names["disk"], window.t["disk_rescan"]).click()
+            if name == "summary":
+                box().click()
+                self.assertTrue(window.confirm_matches())
+                answer, = late
+                answer()
+                # The tick shown must be the one that counts.
+                self.assertEqual(window.stack.get_visible_child_name(), "summary")
+                self.assertFalse(box().get_active())
+                self.assertFalse(window.confirm_matches())
+                self.assertFalse(window.next.sensitive)
+                self.assertEqual(self.writes(), [])
+
+        self.install(window, reach_summary)
+        self.assertEqual(self.installed, [DISK])
+        # An answer that comes after the summary leaves the open page alone.
+        self.assertEqual(window.stack.get_visible_child_name(), "done")
+        with patch.object(wizard, "Thread", Later):
+            self.button(window.stack.names["disk"], window.t["disk_rescan"]).click()
+        late.pop()()
+        self.assertEqual(window.stack.get_visible_child_name(), "done")
+
+    def test_a_rescan_that_finds_the_disk_busy_drops_the_tick_too(self):
+        # No row is selected again for a disk that became busy, so nothing
+        # but the rescan's own answer can drop the confirmation.
+        original = self.computer("nitro", [disk(layout=True), disk(OTHER_DISK, 250 * GB)])
+        busy = deepcopy(original)
+        busy["storage"][0]["in_use"] = True
+        window = self.open(original, later=busy)
+        late = []
+
+        def box():
+            return next(item for item in window.walk() if isinstance(item, fake_gtk.CheckButton))
+
+        class Reached(Exception):
+            pass
+
+        def reach_summary(name):
+            if name == "summary":
+                box().click()
+                self.assertTrue(window.confirm_matches())
+                with patch.object(wizard, "Thread", lambda target, **_options: late.append(target) or Now(int)):
+                    window.refresh_disks(rediscover=True)
+                late.pop()()
+                raise Reached
+
+        with self.assertRaises(Reached):
+            self.install(window, reach_summary)
+        self.assertEqual(window.stack.get_visible_child_name(), "summary")
+        self.assertFalse(box().get_active())
+        self.assertFalse(window.confirm_matches())
+        self.assertFalse(window.next.sensitive)
+        self.assertEqual(self.writes(), [])
 
     def test_the_warning_is_red(self):
         window = self.open(self.computer("vm", pci=VIRTUAL_MACHINE, cmdline=FLAG))

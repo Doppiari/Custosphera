@@ -46,7 +46,8 @@ none is a replay of frozen release commits.
 - **Fixed** (2026-12-20) The graphical installer checks the laptop, 64-bit
   UEFI, Secure Boot, memory and internal storage before offering a disk.
   It stops before erasing anything if the confirmed disk or its partitions
-  change.
+  change, and a disk scan that ends on the summary page asks for the
+  confirmation again.
 - **Added** (2026-12-20) A virtual machine can use the installer with
   `custosphera.unsupported=test` on the kernel command line. Every page
   shows a red warning and disk confirmation is still required.

@@ -1159,6 +1159,11 @@ class Wizard(Gtk.ApplicationWindow):
             if self.refused:
                 return GLib.SOURCE_REMOVE
             self.fill_disks()
+            if self.stack.get_visible_child_name() == "summary":
+                # The answer came after the summary opened: its tick no longer
+                # counts, so the page is drawn again from this reading.
+                self.confirmed_plan = None
+                self.open_step(STEPS.index("summary"))
             self.update_actions()
             return GLib.SOURCE_REMOVE
 

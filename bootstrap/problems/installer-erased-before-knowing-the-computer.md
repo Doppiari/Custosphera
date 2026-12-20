@@ -101,3 +101,11 @@ partition row is accepted only when it is the same. `test_installation_run`
 builds a sysfs tree where only the disk has `diskseq`, runs this system's
 `lsblk` over it and gives the answer to the wipe, which must reach
 `wipefs`; a changed number, size or offset in that tree must stop it.
+
+## A tick that no longer counted
+
+A rescan started on the disk page could answer after the summary was open
+and ticked. Selecting the row again dropped the confirmation, and the box
+stayed ticked: the button went grey beside a tick that looked valid.
+Nothing could be erased, but the page lied. The answer now draws the
+summary again from the new reading, with the box empty.
