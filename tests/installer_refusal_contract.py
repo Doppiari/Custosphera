@@ -36,6 +36,7 @@ LEFT_TO_THE_INSTALLER = {
 REQUIRED = {
     "test_installation_support.Support.test_a_supported_laptop_is_named_and_its_disk_can_be_reviewed",
     "test_installation_support.Support.test_a_missing_device_is_named_and_the_review_refuses",
+    "test_installation_support.Medium.test_the_image_embeds_the_exported_policy",
     "test_installation_refusal.Refused.test_no_button_and_no_step_reaches_a_disk",
     "test_installation_refusal.Allowed.test_the_flag_goes_on_with_the_warning_on_every_page",
     "test_installation_run.RealListing.test_the_real_listing_of_a_partitioned_disk_reaches_the_wipe",

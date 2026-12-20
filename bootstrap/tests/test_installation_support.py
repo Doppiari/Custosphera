@@ -6,6 +6,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -267,7 +268,7 @@ class Medium(Computer):
                                 capture_output=True, text=True)
         self.assertIsNone(json.loads(result.stdout))
 
-    def image_inputs(self):
+    def image_inputs(self, repo: Path = BOOTSTRAP.parent):
         new, lab, firmware = (self.temp / name for name in ("new", "lab", "firmware"))
         for folder in (new, lab / "packages", firmware, self.temp / "bin"):
             folder.mkdir(parents=True)
@@ -283,7 +284,7 @@ class Medium(Computer):
         base.write_bytes(b"".join(b"%s D 1 755 0 0\n" % name for name in (
             b"/", b"etc", b"etc/systemd", b"etc/systemd/system", b"usr", b"usr/share", b"usr/lib"))
             + b"# START OF DATA - DO NOT MODIFY\n#\n")
-        command = [sys.executable, "-I", MEDIUM / "embed-payload.py", base, new, lab, BOOTSTRAP.parent, firmware]
+        command = [sys.executable, "-I", MEDIUM / "embed-payload.py", base, new, lab, repo, firmware]
         return new, firmware, command, {**os.environ, "PATH": f"{self.temp / 'bin'}:{os.environ['PATH']}"}
 
     def test_the_image_is_not_built_without_the_platform_files(self):
@@ -300,13 +301,53 @@ class Medium(Computer):
                 self.assertIn("run platform-files.py first", refused.stderr)
                 self.assertFalse((new / "embedded.pseudo").exists())
 
+    @staticmethod
+    def firmware_packages(firmware: Path, *, compressed: bool) -> None:
+        for name in ("intel", "realtek", "mediatek", "atheros", "broadcom", "amdgpu", "whence"):
+            package = firmware / f"linux-firmware-{name}-1-1-any.pkg.tar.zst"
+            if compressed:
+                tarfile.open(package, "w:zst").close()
+            else:
+                package.touch()
+            package.with_name(package.name + ".sig").write_text("fixture")
+
+    def test_the_image_embeds_the_exported_policy(self) -> None:
+        source = self.temp / "source/bootstrap"
+        new, firmware, command, environment = self.image_inputs(source.parent)
+        self.firmware_packages(firmware, compressed=False)
+        subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", BOOTSTRAP.parent, new / "platform"],
+                       check=True)
+        exported = {name: (new / "platform" / name).read_bytes() for name in ("host_profiles.py", "hardware.json")}
+        # A Git export omits the artwork. Supply it in a disposable copy so
+        # the same policy check runs in an export and in a checkout.
+        shutil.copytree(BOOTSTRAP / "tools", source / "tools")
+        for name in ("bootstrap", "installer"):
+            shutil.copyfile(BOOTSTRAP / name, source / name)
+        (source / "tools/assets").mkdir(exist_ok=True)
+        (source / "tools/assets/custosphera.svg").touch()
+        # Python before 3.14 cannot unpack zstd. Give the writer empty
+        # firmware archives while exercising the real pseudo-file layout.
+        with (patch.object(sys, "argv", list(map(str, command[2:]))),
+              patch.dict(os.environ, PATH=environment["PATH"]),
+              patch.object(tarfile, "open") as archive, redirect_stdout(StringIO())):
+            archive.return_value.__enter__.return_value.getmembers.return_value = []
+            runpy.run_path(sys.argv[0])
+
+        header, data = (new / "embedded.pseudo").read_bytes().split(b"# START OF DATA - DO NOT MODIFY\n#\n", 1)
+        records = [line.split() for line in header.decode().splitlines()]
+        for name, contents in exported.items():
+            path = f"usr/share/custosphera-live-preview/platform/{name}"
+            matches = [row for row in records if row[0] == path]
+            self.assertEqual(len(matches), 1, path)
+            record = matches[0]
+            self.assertEqual(record[1], "R")
+            size, offset = map(int, record[6:8])
+            self.assertEqual(data[offset:offset + size], contents, path)
+
     @unittest.skipIf(sys.version_info < (3, 14), "reading .pkg.tar.zst needs Python 3.14, as the image build does")
     def test_the_image_carries_the_platform_files(self):
         new, firmware, command, environment = self.image_inputs()
-        for name in ("intel", "realtek", "mediatek", "atheros", "broadcom", "amdgpu", "whence"):
-            package = firmware / f"linux-firmware-{name}-1-1-any.pkg.tar.zst"
-            tarfile.open(package, "w:zst").close()
-            package.with_name(package.name + ".sig").write_text("fixture")
+        self.firmware_packages(firmware, compressed=True)
         subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", BOOTSTRAP.parent, new / "platform"],
                        check=True)
         subprocess.run(command, env=environment, check=True, capture_output=True)

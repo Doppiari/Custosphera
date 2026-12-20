@@ -8760,7 +8760,8 @@ check was run there. Paths are short: `wizard` and `plan` are
 | `repeated-device-passes` | plan: a device present twice is accepted | support: every other reason |
 | `small-disk-passes` | plan: a disk below the minimum has no finding | support: the disk minimum |
 | `normal-medium-has-flag` | `boot-entry.sh`: every medium starts with the flag | support: only the test medium |
-| `image-without-platform-files` | `embed-payload.py`: the two files are checked, not embedded | support: the image carries the platform files |
+| `image-without-platform-files` | `embed-payload.py`: check the two files and omit them from the image | Support finds no entry for the exported rule |
+| `image-wrong-platform-bytes` | `embed-payload.py`: exchange the contents of the rule and profile files, keeping both names | Support reads the wrong bytes at the rule's offset |
 | `platform-check-dropped` | `embed-payload.py`: a missing file is no longer refused by name | support: the image is not built without them, on every Python |
 
 A further guard in the wizard's `advance` stayed green without it: `go` and
@@ -8873,6 +8874,13 @@ typed listing and failed the same two checks.
 | `rescan-redraws-any-page` | wizard: the answer opens the summary whatever page is shown | refusal: the finished page is replaced |
 
 ### The platform's battery runs the installer's tests
+
+The two image mutations above also failed the platform contract in a copy
+without Git history or installer artwork. The portable test supplies empty
+firmware archives so the image writer can run on Python versions without
+zstd support. It reads both files back from the SquashFS pseudo file and
+compares their bytes with the export. The separate test with compressed
+firmware still runs on Python 3.14 and later in the installer suite.
 
 | Mutation | Edit | Red |
 | --- | --- | --- |
