@@ -9,8 +9,9 @@ every call and keeps its state in files, and requires:
   1. a first run enables and starts the unit, a second one changes nothing;
   2. a check mode run calls nothing that changes the host, and on a host
      without the unit it only describes it, which no other run may do;
-  3. the client comes from the profile this computer has, found by the same
-     rule as hardware_probe; an unknown or ambiguous answer refuses;
+  3. the client comes from the profile this computer has, selected by
+     hardware_probe's own checks; an unknown, ambiguous or absent computer, or
+     an unknown client, refuses before the unit is touched;
   4. no role installs a time server, the isolation ruleset has no rule for
      NTP, and docs/network-flows.md names the flow.
 """
@@ -137,13 +138,31 @@ def check_role_runs_it() -> None:
     tasks = yaml.safe_load((ROOT / "roles/base/tasks/main.yml").read_text())
     imports = [number for number, task in enumerate(tasks)
                if task.get("ansible.builtin.import_tasks") == "clock.yml"]
-    require(len(imports) == 1 and "when" not in tasks[imports[0]], "the base role does not always run its clock tasks")
+    require(len(imports) == 1 and set(tasks[imports[0]]) == {"name", "ansible.builtin.import_tasks"},
+            "the base role does not always run its clock tasks")
     stamp = [task["name"] for task in tasks].index("Record that the base brick landed")
     require(imports[0] < stamp, "the base brick is stamped before the clock is set up")
     defaults = yaml.safe_load((ROOT / "roles/base/defaults/main.yml").read_text())
     require(defaults.get("base_timesyncd_unit_path") == f"/usr/lib/systemd/system/{UNIT}",
             "the role looks for another unit")
     require(defaults.get("base_pci_devices_path") == "/proc/bus/pci/devices", "the role reads other PCI identities")
+
+
+def check_playbooks_run_it() -> None:
+    """A normal run of every playbook with the base role reaches the clock.
+
+    Ansible itself lists what it would run, so a tag that hides the task is
+    seen wherever it is set: on the task, the import, the role or the play.
+    """
+    def listed(playbook: str) -> tuple[str, bool]:
+        result = subprocess.run(["ansible-playbook", "--list-tasks", "-i", "inventory.ini", f"playbooks/{playbook}"],
+                                capture_output=True, text=True, cwd=ROOT, check=False)
+        require(result.returncode == 0, f"{playbook} cannot be listed: {result.stderr}")
+        return playbook, "base : Keep the host clock synchronized\t" in result.stdout
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for playbook, found in pool.map(listed, ("foundation.yml", "lab.yml", "v1-host.yml", "kvm-host.yml")):
+            require(found, f"a normal run of playbooks/{playbook} skips the clock")
 
 
 def check_apply(base: Path) -> None:
@@ -187,13 +206,19 @@ def check_owner(base: Path) -> None:
         ("a host without GPU names another client", {"host_profiles": profiles(no_gpu="other")}, True),
         ("that host is selected by name",
          {"host_profiles": profiles(no_gpu="other"), "host_profile": "no-gpu"}, False),
-        ("no profile matches", {"host_profiles": {"another": PROFILES["another"]}}, True))
-    twins = {**profiles(this_one="other"), "twin": {"vfio_ids": ["10de:2520"]}}
+        ("a host without GPU selected by name", {"host_profile": "no-gpu"}, True),
+        ("a GPU host selected by name", {"host_profile": "this-one"}, True))
+    twin = {"twin": {"vfio_ids": ["10de:2520"]}}
     refused = (
         ("a misspelt client", {"host_profiles": profiles(this_one="systemd-timesynd")}, "time_client"),
         ("an empty client", {"host_profiles": profiles(this_one="")}, "time_client"),
         ("a null client", {"host_profiles": profiles(this_one=None)}, "time_client"),
-        ("two matching profiles that disagree", {"host_profiles": twins}, "time_client"),
+        ("no matching profile", {"host_profiles": {"another": PROFILES["another"]}}, "found none"),
+        ("half of a profile", {"host_profiles": {"another": {"vfio_ids": ["10de:2520", "10de:249d"]}}}, "found none"),
+        ("two matching profiles that agree", {"host_profiles": {**PROFILES, **twin}}, "found this-one, twin"),
+        ("two matching profiles that disagree", {"host_profiles": {**profiles(this_one="other"), **twin}},
+         "found this-one, twin"),
+        ("a named profile whose devices are absent", {"host_profile": "another"}, "this computer does not have"),
         ("a profile that does not exist", {"host_profile": "nitro"}, "Unknown host_profile=nitro"))
     with ThreadPoolExecutor(max_workers=4) as pool:
         runs = {label: pool.submit(attempt, label, **variables) for label, variables, _ in (*accepted, *refused)}
@@ -206,7 +231,7 @@ def check_owner(base: Path) -> None:
     for label, _, reason in refused:
         ok, started, output = runs[label].result()
         require(not ok and not started, f"{label} was accepted:\n{output}")
-        require(reason in output, f"{label} was refused without naming the cause:\n{output}")
+        require(reason in " ".join(output.split()), f"{label} was refused without naming the cause:\n{output}")
 
 
 def check_pci_reading() -> None:
@@ -253,6 +278,7 @@ def check_no_server() -> None:
 
 def main() -> int:
     check_role_runs_it()
+    check_playbooks_run_it()
     check_pci_reading()
     check_no_server()
     with tempfile.TemporaryDirectory(prefix="hyperlab-clock-") as temporary:

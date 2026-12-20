@@ -98,7 +98,8 @@ remain explicit transactions.
 
 ## Narrow host reconciliation
 
-- `kvm-host.yml` — base plus headless KVM only.
+- `kvm-host.yml` — base plus headless KVM only. Like the foundation, it
+  refuses a computer whose host profile it cannot select.
 - `image-store.yml` — validate stage-1 storage and reconcile the empty layout.
 - `bootstrap-storage-adopt.yml` — take over a VM store that was already
   validated by hand, without touching the storage itself. It exists so that
