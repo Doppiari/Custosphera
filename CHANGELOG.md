@@ -19,6 +19,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   checks these again.
 - **Fixed:** the front page now says that you assign each virtual machine to one of
   five shared networks. Before, it read as if each one got a network of its own.
+- **Fixed:** five entries further down this page promised too much. They now say what
+  a disposable Machine forgets, which Machine can take the graphics card, which
+  window borders are coloured, which pages were corrected for the licence, and what
+  the installer can do about the first restart.
 
 ## 2026-12-19
 
@@ -57,6 +61,16 @@ mean each one has been checked on a laptop. Hardware results are kept
   Machine in it, the bar changes within about a second. A window that cannot be
   checked still reads as not recognised. The keyboard lights follow the same rule
   when they show the network in use.
+- **Changed:** on Hyprland, the borders of windows you are not using now show the
+  colour of their network too. Grey is a window of the laptop itself, and a light
+  neutral tone is a window that cannot be placed. A soft halo marks the window you
+  are using. At most 32 windows are coloured at a time. Sway keeps its neutral
+  borders.
+- **Changed:** a helper program that a window leaves running, such as a browser's
+  crash handler, is now checked too, instead of making the window read as not
+  recognised. Asking the system to wait before a shutdown no longer does so
+  either. Chrome and Firefox still read as not recognised for other reasons, and so
+  does a terminal that either was opened from.
 - **Fixed:** the installation commands on the front page now come after the step
   that creates your account, and use your settings. Run earlier, or from another
   folder, they stopped halfway.
@@ -146,10 +160,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   is kept.
 - **Changed:** the graphical installer asks you to tick a box before it erases
   the disk, instead of typing the disk's name.
-- **Changed:** the documentation states the current licence, GPL-3.0-or-later,
-  everywhere.
-- **Fixed:** after installation, the computer restarts from its new disk even with
-  the installer stick still plugged in.
+- **Changed:** the project page and the installer's pages now state the current
+  licence, GPL-3.0-or-later.
+- **Fixed:** after installation, the installer asks the computer to start the new
+  disk first, even with the installer stick still plugged in. This can fail, and
+  the installer may then start again.
 
 - **Added** (2026-12-19): the host sets its clock from the network, now and
   at every start, so its logs agree with those of its Machines. It only asks
@@ -270,8 +285,9 @@ Earlier work, grouped by area.
   check the laptop model.
 - Sets up five networks that cannot reach each other. A virtual machine can ask
   the host only for an address and for names.
-- Lends the NVIDIA GPU to one Machine at a time. Until the next restart of the
-  laptop, the GPU can pass only to an equally or less trusted network.
+- Lends the NVIDIA GPU to one Machine at a time. Each Machine that can use it
+  has a GPU trust level, which is set separately from its network. Until the next restart
+  of the laptop, the GPU can pass only to a Machine with an equal or lower level.
 - Refuses to keep virtual machines, or swap, on storage that is not encrypted.
 - Keeps the laptop awake while a Machine uses the GPU.
 - Offers Hyprland as the main desktop and Sway as the second choice.
@@ -286,7 +302,7 @@ Earlier work, grouped by area.
   stops, it can continue from the failed step.
 - Arch and Fedora servers are reached over SSH. The host learns their key without
   trusting the network.
-- A disposable Machine forgets everything it wrote when it stops.
+- A disposable Machine discards the changes to its virtual disk when it stops.
 
 **Workstation inside a Machine**
 
