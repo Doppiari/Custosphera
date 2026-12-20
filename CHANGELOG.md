@@ -13,13 +13,19 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the command that redraws the two pictures of the desktop no longer
   touches other files in their folder. If it runs twice at the same time, the
   second one waits, so the pictures always belong together.
+- **Changed:** on the front page, looking at an update and applying it are now two
+  separate steps. Each step stops at the first thing that fails: a missing folder, a
+  missing settings file, a graphics card it does not recognise. Applying an update
+  checks these again.
+- **Fixed:** the front page now says that you assign each virtual machine to one of
+  five shared networks. Before, it read as if each one got a network of its own.
 
 ## 2026-12-19
 
 - **Added:** one command redraws the two pictures of the desktop on these pages. It
   replaces both or neither, also when you stop it halfway.
 - **Fixed:** the front page now has separate update commands for each way of
-  installing, so that an update cannot set up the wrong account. It also says that
+  installing, because the wrong ones can set up another account. It also says that
   the graphical installer checks the graphics card only after erasing the disk, and
   what a new computer needs before its first Machine.
 

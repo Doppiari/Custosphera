@@ -3,8 +3,8 @@
 <img src="tools/brand/custosphera.svg" alt="Custosphera logo" width="96">
 
 **One laptop, several separate computers.** Custosphera turns an Arch Linux
-laptop into a workstation where each kind of work runs in its own virtual
-machine, on its own network.
+laptop into a workstation made of separate virtual machines. You assign each
+one to one of five shared networks.
 
 [![ci](https://github.com/Doppiari/Custosphera/actions/workflows/ci.yml/badge.svg)](https://github.com/Doppiari/Custosphera/actions/workflows/ci.yml)
 
@@ -72,23 +72,36 @@ are not installing to. Then choose a route:
 Before the commands below, finish steps 2a and 2b of the guide. They
 [create your administrator account](evidence/SETUP.md#2b-set-the-account-password-transfer-ownership-log-in-anew),
 put the project in its home folder and save a small settings file with the
-account's name. Then log in with that account and run:
-
-```bash
-cd ~/hyperlab-ansible
-export LAB_VARS="$HOME/.config/hyperlab/host.yml"
-ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS"
-ansible-playbook -K playbooks/v1-host.yml --check --diff -e "@$LAB_VARS"
-ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"
-ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"
-```
+account's name. Then log in with that account.
 
 These commands are for the two laptops in the table above. On another computer,
-the guide says where to stop.
+the guide says where to stop. Each step asks for your password, and runs only if
+the one before it worked.
 
-The first playbook stops if it does not recognise the graphics card. The next one
-shows what would change. The last run must end with `changed=0`, `failed=0` and
-`unreachable=0`.
+**1. Look first.** This stops if it does not recognise the graphics card. Then it
+shows what would change:
+
+```bash
+cd ~/hyperlab-ansible &&
+  export LAB_VARS="$HOME/.config/hyperlab/host.yml" &&
+  ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS" &&
+  ansible-playbook -K playbooks/v1-host.yml --check --diff -e "@$LAB_VARS"
+```
+
+**2. Read what it printed.** Stop here if there is an error, or a change that you do
+not expect. The [setup guide](evidence/SETUP.md#2c-reconcile-the-existing-laptop-target-stop-before-claiming-v1)
+says what to look for.
+
+**3. Apply it.** This checks the graphics card again and applies the changes twice. The
+last run must end with `changed=0`, `failed=0` and `unreachable=0`:
+
+```bash
+cd ~/hyperlab-ansible &&
+  export LAB_VARS="$HOME/.config/hyperlab/host.yml" &&
+  ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS" &&
+  ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS" &&
+  ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"   # must end with changed=0
+```
 
 The virtual machines that Custosphera creates are called Machines. A new computer has
 none, and no image to make one from. To get your first:
@@ -112,33 +125,55 @@ never installed by these commands, because they can replace a kernel driver. The
 
 To update a computer that is already set up, use the commands for the way you
 installed it. They are not the same: the wrong ones can set up another account.
+Each way has two blocks. The first gets the latest version and shows what would
+change. Run the second only after you have read that.
 
 #### Installed with the graphical installer
 
 The project is in `~/Custosphera`, without a link to GitHub. Add it once, with
-`git remote add origin https://github.com/Doppiari/Custosphera.git`. Then, in that
-folder, run `git pull --ff-only origin main` and:
+`git -C ~/Custosphera remote add origin https://github.com/Doppiari/Custosphera.git`.
+The installer wrote your account's name in a file there; the commands stop if it is
+missing.
 
 ```bash
-cd ~/Custosphera
-ansible-playbook -K playbooks/preflight.yml
-ansible-playbook -K playbooks/v1-host.yml --check --diff
-ansible-playbook -K playbooks/v1-host.yml
-ansible-playbook -K playbooks/v1-host.yml   # must end with changed=0
+cd ~/Custosphera &&
+  ls group_vars/all/zz-local-identity.yml &&
+  git pull --ff-only origin main &&
+  ansible-playbook -K playbooks/preflight.yml &&
+  ansible-playbook -K playbooks/v1-host.yml --check --diff
+```
+
+Stop if there is an error, or a change that you do not expect. Otherwise apply it:
+
+```bash
+cd ~/Custosphera &&
+  ls group_vars/all/zz-local-identity.yml &&
+  ansible-playbook -K playbooks/preflight.yml &&
+  ansible-playbook -K playbooks/v1-host.yml &&
+  ansible-playbook -K playbooks/v1-host.yml   # must end with changed=0
 ```
 
 #### Installed from the terminal
 
-Pull the latest `main` in `~/hyperlab-ansible`. The settings file holds your
-account's name. Without it, these commands use the name that comes with the project.
+The project is in `~/hyperlab-ansible`. The settings file holds your account's name.
+Without it, these commands would use the name that comes with the project.
 
 ```bash
-cd ~/hyperlab-ansible
-export LAB_VARS="$HOME/.config/hyperlab/host.yml"
-ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS"
-ansible-playbook -K playbooks/v1-host.yml --check --diff -e "@$LAB_VARS"
-ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"
-ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"   # must end with changed=0
+cd ~/hyperlab-ansible &&
+  export LAB_VARS="$HOME/.config/hyperlab/host.yml" &&
+  git pull --ff-only origin main &&
+  ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS" &&
+  ansible-playbook -K playbooks/v1-host.yml --check --diff -e "@$LAB_VARS"
+```
+
+Stop if there is an error, or a change that you do not expect. Otherwise apply it:
+
+```bash
+cd ~/hyperlab-ansible &&
+  export LAB_VARS="$HOME/.config/hyperlab/host.yml" &&
+  ansible-playbook -K playbooks/preflight.yml -e "@$LAB_VARS" &&
+  ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS" &&
+  ansible-playbook -K playbooks/v1-host.yml -e "@$LAB_VARS"   # must end with changed=0
 ```
 
 ## Find your way around

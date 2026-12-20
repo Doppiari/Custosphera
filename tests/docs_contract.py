@@ -20,8 +20,10 @@ four V1 sections, the preserved Sfere gates and a structured qualification
 receipt. The nontechnical-user walkthrough requires an observation receipt.
 The v1 host target, playbooks/v1-host.yml, is what README's first run and
 fast path, the playbook map and the release host-convergence runbook use
-for check/diff, first apply and second apply. Their bash blocks are parsed
-into command argv; a comment or prose naming a playbook is not a command.
+for check/diff, first apply and second apply. The bash blocks of the last
+two are parsed into command argv; a comment or prose naming a playbook is
+not a command. Those of README are run with stand-ins, because what the
+shell makes of them decides the checkout and the account.
 lab.yml and the component playbooks stay documented as narrower targets.
 ADRs 0017, 0018 and 0022 carry one recognized Status line right below
 their title, and their index entries open with the same status. This
@@ -41,12 +43,14 @@ observation.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
 import shutil
 import struct
 import subprocess
+import sys
 import time
 import zlib
 from datetime import date
@@ -627,7 +631,6 @@ def check_adr_status(root: Path) -> None:
 V1_HOST = "playbooks/v1-host.yml"
 GRAPHICAL_UPDATE = "#### Installed with the graphical installer"
 TERMINAL_UPDATE = "#### Installed from the terminal"
-SETTINGS_FILE = 'export LAB_VARS="$HOME/.config/hyperlab/host.yml"'
 CONVERGENCE = [
     ["ansible-playbook", "-K", V1_HOST, "--check", "--diff"],
     ["ansible-playbook", "-K", V1_HOST],
@@ -717,15 +720,13 @@ def section_commands(path: Path, heading: str) -> list[list[str]]:
 
 
 def check_v1_host_commands(root: Path) -> None:
-    """Check/diff, first and second apply all name the v1 host target."""
-    readme = root / "README.md"
+    """Check/diff, first and second apply all name the v1 host target.
+
+    The commands of README.md are run, not read: check_readme_routes().
+    """
     playbook_map = root / "docs" / "playbooks.md"
     release = root / "docs" / "release-evidence.md"
-    preflight = ["ansible-playbook", "-K", "playbooks/preflight.yml"]
     for path, heading, expected in (
-        (readme, "## Start here", [[*argv, "-e", "@$LAB_VARS"] for argv in (preflight, *CONVERGENCE)]),
-        (readme, GRAPHICAL_UPDATE, [preflight, *CONVERGENCE]),
-        (readme, TERMINAL_UPDATE, [[*argv, "-e", "@$LAB_VARS"] for argv in (preflight, *CONVERGENCE)]),
         (playbook_map, "### `playbooks/v1-host.yml`", CONVERGENCE),
         (release, "## 5. Host convergence", CONVERGENCE),
     ):
@@ -771,12 +772,6 @@ def check_v1_host_command_parsing() -> None:
             f"{apply}   # must end with changed=0\n"
             "```\n"
         )
-        start = "```bash\nansible-playbook -K playbooks/preflight.yml\n" + block[8:]
-        settings = ' -e "@$LAB_VARS"'
-        first_run = (start.replace("preflight.yml", f"preflight.yml{settings}")
-                     .replace(" --check --diff", f" --check --diff{settings}")
-                     .replace(f"{apply} |&", f"{apply}{settings} |&")
-                     .replace(f"{apply}   #", f"{apply}{settings}   #"))
         lab = block.replace(V1_HOST, "playbooks/lab.yml")
         narrow = "".join(
             f"- `{name}` — component.\n"
@@ -789,11 +784,6 @@ def check_v1_host_command_parsing() -> None:
         )
         release = (
             "## 5. Host convergence\n\nchanged=0, failed=0 and unreachable=0.\n\n" + block
-        )
-        (root / "README.md").write_text(
-            f"## Start here\n\n{first_run}\n### Fast path after the first boot\n\n"
-            f"{GRAPHICAL_UPDATE}\n\n{start}\n{TERMINAL_UPDATE}\n\n{first_run}",
-            encoding="utf-8",
         )
         (root / "docs" / "playbooks.md").write_text(
             f"### `playbooks/v1-host.yml`\n\n{block}\n### `playbooks/lab.yml`\n\n{lab}\n"
@@ -1542,21 +1532,169 @@ def require_anchor(target: str) -> None:
 
 def check_first_run_account() -> None:
     """The terminal commands need the account and the settings file that the
-    setup guide creates first; both terminal routes load that file."""
+    setup guide creates first."""
     section = markdown_section(README, "## Start here")
     start = "\n".join(section).split("```bash", 1)[0]
     require(ACCOUNT_STEP in visible_targets(start)[0],
             "README commands do not name the account step they need")
     require_anchor(ACCOUNT_STEP)
-    for heading in ("## Start here", TERMINAL_UPDATE):
-        block = bash_blocks(markdown_section(README, heading))[0]
-        commands = [line for line in block.splitlines() if line.strip()]
-        first = next(index for index, line in enumerate(commands) if line.startswith("ansible-playbook"))
-        require(SETTINGS_FILE in commands[:first],
-                f"README {heading!r} runs a playbook before it names the settings file")
-    for heading in (GRAPHICAL_UPDATE, TERMINAL_UPDATE):
-        require(len(bash_blocks(markdown_section(README, heading))) == 1,
-                f"README {heading!r} needs one block of commands")
+
+
+LOCAL_IDENTITY = "group_vars/all/zz-local-identity.yml"
+# What each route of README.md works in, and whose settings it must use.
+README_ROUTES = (
+    ("## Start here", "hyperlab-ansible", ".config/hyperlab/host.yml", False),
+    (GRAPHICAL_UPDATE, "Custosphera", f"Custosphera/{LOCAL_IDENTITY}", True),
+    (TERMINAL_UPDATE, "hyperlab-ansible", ".config/hyperlab/host.yml", True),
+)
+# Stands in for git and ansible-playbook. It records what it was really given,
+# the settings that decide the account included, and fails at the named step.
+RECORDER = r"""
+import json, os, sys
+from pathlib import Path
+
+program, argv = Path(sys.argv[0]).name, sys.argv[1:]
+extra = [argv[i + 1] for i, word in enumerate(argv[:-1]) if word == "-e"]
+settings = Path(extra[-1][1:]) if extra else Path("%(identity)s")
+playbook = next((Path(word) for word in argv if word.startswith("playbooks/")), None)
+if program == "git":
+    step = "pull" if argv[:1] == ["pull"] else "git"
+elif playbook is None or not playbook.is_file():
+    step = "no playbook"
+else:
+    step = {"preflight.yml": "preflight"}.get(playbook.name, "preview" if "--check" in argv else "apply")
+with open(os.environ["RECORD"], "a", encoding="utf-8") as record:
+    json.dump({"step": step, "argv": [program, *argv], "folder": os.getcwd(),
+               "settings": settings.read_text() if program != "git" and settings.is_file() else None}, record)
+    record.write("\n")
+sys.exit(step == os.environ["FAIL"] or step == "no playbook" or bool(extra) and not settings.is_file())
+""" % {"identity": LOCAL_IDENTITY}
+
+
+def run_route(blocks: list[str], folder: str, *, missing: str = "", fail: str = "") -> tuple[int, list[dict]]:
+    """Run blocks in one bash, as pasted into a terminal opened in another checkout.
+
+    The home has both checkouts and both settings files, each with its own
+    content, so a wrong one is seen. Nothing but the stand-ins and ls is in PATH.
+    """
+    with TemporaryDirectory() as directory:
+        home = Path(directory).resolve() / "home"
+        for checkout in ("elsewhere", "hyperlab-ansible", "Custosphera"):
+            for name in ("playbooks/preflight.yml", "playbooks/v1-host.yml", LOCAL_IDENTITY):
+                path = home / checkout / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"from {checkout}/{name}", encoding="utf-8")
+        for name in (".config/hyperlab/host.yml", "other.yml"):
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"from {name}", encoding="utf-8")
+        if missing:
+            path = home / missing
+            path.rename(path.with_name("moved-away"))
+        programs = home.parent / "bin"
+        programs.mkdir()
+        for name in ("git", "ansible-playbook"):
+            (programs / name).write_text(f"#!{sys.executable} -I\n{RECORDER}", encoding="utf-8")
+            (programs / name).chmod(0o755)
+        listing = shutil.which("ls")
+        require(listing is not None, "ls is needed to run the README commands")
+        (programs / "ls").symlink_to(listing)
+        record = home.parent / "record"
+        record.touch()
+        bash = shutil.which("bash")
+        require(bash is not None, "bash is needed to run the README commands")
+        result = subprocess.run(
+            [bash, "--noprofile", "--norc", "-s"], input="\n".join([*blocks, ""]), text=True,
+            cwd=home / "elsewhere", capture_output=True, check=False, timeout=60,
+            env={"HOME": str(home), "PATH": str(programs), "RECORD": str(record), "FAIL": fail,
+                 "LAB_VARS": str(home / "other.yml"), "LC_ALL": "C"})
+        events = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
+        for event in events:
+            event["folder"] = event["folder"].removeprefix(f"{home}/")
+            event["argv"] = [word.replace(f"@{home}/", "@~/") for word in event["argv"]]
+        return result.returncode, events
+
+
+def check_readme_route(readme: Path, heading: str, folder: str, settings: str, pulls: bool) -> None:
+    """Each route previews, stops for the reader, then applies twice; what runs
+    is the right checkout with the right settings, and a failure ends it."""
+    section = markdown_section(readme, heading)
+    if heading == "## Start here":
+        section = section[:next(i for i, line in enumerate(section) if line.startswith("### "))]
+    blocks = bash_blocks(section)
+    require(len(blocks) == 2, f"README {heading!r} needs a preview and an apply, in two blocks")
+    between = "\n".join(section).split("```")[2]
+    require(re.search(r"\bstop\b", between, re.IGNORECASE) is not None,
+            f"README {heading!r} does not ask the reader to check the preview before the apply")
+    extra = ["-e", f"@~/{settings}"] if settings.startswith(".config") else []
+
+    def step(name: str, *argv: str, loaded: bool = True) -> dict:
+        return {"step": name, "argv": list(argv), "folder": folder,
+                "settings": f"from {settings}" if loaded else None}
+
+    pull = [step("pull", "git", "pull", "--ff-only", "origin", "main", loaded=False)] if pulls else []
+    preflight = step("preflight", "ansible-playbook", "-K", "playbooks/preflight.yml", *extra)
+    preview = step("preview", *CONVERGENCE[0], *extra)
+    apply = step("apply", *CONVERGENCE[1], *extra)
+    for name, block, expected in (
+        ("preview", blocks[0], [*pull, preflight, preview]),
+        ("apply", blocks[1], [preflight, apply, apply]),
+    ):
+        status, events = run_route([block], folder)
+        require((status, events) == (0, expected),
+                f"README {heading!r}: the {name} runs {events!r} (status {status}), not {expected!r}")
+    # Both blocks pasted at once: what the apply needs, it checks itself.
+    for missing, fail, expected in (
+        (folder, "", []),
+        (settings, "", None),
+        ("", "preflight", [*pull, preflight, preflight]),
+    ):
+        status, events = run_route(blocks, folder, missing=missing, fail=fail)
+        require(status != 0 and all(event["step"] != "apply" for event in events)
+                and expected in (None, events),
+                f"README {heading!r} without {missing or fail}: runs {events!r} (status {status})")
+    # The preview block fails where its step fails, and the reader stops there.
+    for fail, expected in (*((("pull", pull),) if pulls else ()), ("preview", [*pull, preflight, preview])):
+        status, events = run_route(blocks[:1], folder, fail=fail)
+        require(status != 0 and events == expected,
+                f"README {heading!r} with a failed {fail}: runs {events!r} (status {status})")
+    status, events = run_route(blocks[1:], folder, fail="apply")
+    require(status != 0 and events == [preflight, apply],
+            f"README {heading!r} with a failed first apply: runs {events!r} (status {status})")
+
+
+def check_readme_routes(readme: Path) -> None:
+    for route in README_ROUTES:
+        check_readme_route(readme, *route)
+
+
+def check_readme_route_mutations() -> None:
+    """Changes that read almost the same, and do something else, are seen."""
+    text = README.read_text(encoding="utf-8")
+    with TemporaryDirectory() as directory:
+        page = Path(directory) / "README.md"
+        export = 'export LAB_VARS="$HOME/.config/hyperlab/host.yml" &&\n'
+        for name, old, new in (
+            ("a literal file name", '"@$LAB_VARS"', "'@$LAB_VARS'"),
+            ("the other checkout", "cd ~/Custosphera &&", "cd ~/hyperlab-ansible &&"),
+            ("a second settings file", export, export + '  export LAB_VARS="$HOME/other.yml" &&\n'),
+            ("a folder that is not required", "cd ~/hyperlab-ansible &&", "cd ~/hyperlab-ansible"),
+            ("a preflight that is not required", 'playbooks/preflight.yml -e "@$LAB_VARS" &&',
+             'playbooks/preflight.yml -e "@$LAB_VARS"'),
+            ("an account file that is not required", f"{LOCAL_IDENTITY} &&", f"{LOCAL_IDENTITY}"),
+        ):
+            for count in range(text.count(old)):
+                parts = text.split(old)
+                before = old.join(parts[:count + 1])
+                if before.count("```") % 2 == 0:
+                    continue  # In the prose, not in a command.
+                page.write_text(before + new + old.join(parts[count + 1:]), encoding="utf-8")
+                try:
+                    check_readme_routes(page)
+                except AssertionError:
+                    continue
+                raise AssertionError(f"README commands with {name} ({count + 1}) were accepted")
+            require(old in text, f"README commands no longer hold {old!r}")
 
 
 def check_first_machine_route() -> None:
@@ -1935,6 +2073,8 @@ def main() -> int:
     require("../DEVELOPMENT.md" in guides, "development guide is not linked from the documentation index")
     check_changelog_days((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
     check_first_run_account()
+    check_readme_routes(README)
+    check_readme_route_mutations()
     check_first_machine_route()
     check_media(ROOT)
     check_refresh_media()

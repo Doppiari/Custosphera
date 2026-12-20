@@ -8731,20 +8731,24 @@ and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
 ## The front page, the changelog days and the desktop images
 
-`python tests/docs_contract.py` is the check. It keeps the changelog's days
-in order and real, the documentation index and the development guide reachable
-from the project page, its terminal commands tied to the account step and the
-settings file of the setup guide, the local
-links and `<img>` sources of `README.md` and `CHANGELOG.md` real, and
-`docs/media/` down to the two small images that the pages show, whole and with
-four different pages in the tour. Links and images
+`python tests/docs_contract.py` is the check. It keeps the changelog's days in
+order and real, the documentation index and the development guide reachable
+from the project page, the local links and `<img>` sources of `README.md` and
+`CHANGELOG.md` real, and `docs/media/` down to the two small images that the
+pages show, whole and with four different pages in the tour. Links and images
 count only where a reader sees them, not in a comment or in code. It also runs
 `tools/docs/refresh-media` with a stand-in renderer and encoder, and with an
-`install` or `mv` that fails, beside files that are not its own, and twice at once.
-Save the file, apply one break, run the check, restore
-the saved copy byte-for-byte and run it again. The rows of the images were run on
-2026-12-20 and the others on 2026-12-19, in copies of the tree and without the release runbook rehearsal, which reads none of
-these files; the whole check passed on the restored tree.
+`install` or `mv` that fails, beside files that are not its own, and twice at
+once. The commands of `README.md` are run in bash, in a home with both
+checkouts and both settings files, with stand-ins that record the folder, the
+arguments and the settings they were really given. Each thing they need is then
+taken away in turn: no apply may follow. The first-Machine rows
+(`route-check-dropped`, `route-private-image`, `route-step-renamed`) read the
+links only. Save the file, apply one break, run the check, restore the saved
+copy byte-for-byte and run it again. The rows of the images and of the commands
+(`route-*`) were run on 2026-12-20 and the others on 2026-12-19, in copies of
+the tree and without the release runbook rehearsal, which reads none of these
+files; the whole check passed on the restored tree.
 
 | Mutation | Break | Observed red diagnostic | After restoration |
 | --- | --- | --- | --- |
@@ -8766,10 +8770,19 @@ these files; the whole check passed on the restored tree.
 | `intro-heading` | Add a level-one heading above the first day. | `the changelog's introduction holds more than paragraphs: '# 2026-12-30'` | Restored, OK. |
 | `account-step-unnamed` | The first commands of `README.md` no longer link the setup guide's account step. | `README commands do not name the account step they need` | Restored, OK. |
 | `account-step-renamed` | Rename that step's heading in `evidence/SETUP.md`. | `evidence/SETUP.md lost the step 2b-...` | Restored, OK. |
-| `first-run-without-settings` | The first preflight command of `README.md` drops the settings file. | `README.md '## Start here': release host commands are [...]` | Restored, OK. |
-| `update-preflight-without-settings`, `update-check-without-settings`, `update-first-apply-without-settings`, `update-second-apply-without-settings` | One of the four update commands for a terminal installation drops the settings file. | `README.md '#### Installed from the terminal': release host commands are [...]`, while the commands of the graphical installer still pass | Restored, OK. |
-| `update-no-settings-file` | The same block no longer sets `LAB_VARS`. | `README '#### Installed from the terminal' runs a playbook before it names the settings file` | Restored, OK. |
-| `graphical-with-settings` | The preflight of the graphical route names a settings file it does not have. | `README.md '#### Installed with the graphical installer': release host commands are [...]` | Restored, OK. |
+| `route-literal-settings` | A command writes `'@$LAB_VARS'` in single quotes. | `README '## Start here': the preview runs [...]`, with `@$LAB_VARS` as the file name | Restored, OK. |
+| `route-other-checkout` | The graphical update enters `~/hyperlab-ansible`. | `README '#### Installed with the graphical installer': the preview runs [...]` | Restored, OK. |
+| `route-second-settings` | A second `export` names another settings file. | `README '#### Installed from the terminal': the preview runs [...]` | Restored, OK. |
+| `route-no-settings-file` | A block no longer sets `LAB_VARS`. | `README '## Start here': the apply runs [...]`, with the file of the surrounding shell | Restored, OK. |
+| `route-preflight-without-settings`, `route-check-without-settings`, `route-second-apply-without-settings` | One command of the terminal update drops the settings file. | `README '#### Installed from the terminal': the preview runs [...]`, or `the apply runs [...]` | Restored, OK. |
+| `route-graphical-with-settings` | The preflight of the graphical route names a settings file it does not have. | `README '#### Installed with the graphical installer': the preview runs [...]` | Restored, OK. |
+| `route-folder-not-required` | `cd` loses its `&&`. | `README '## Start here' without hyperlab-ansible: runs [...]` | Restored, OK. |
+| `route-account-not-required` | The look at the installer's account file loses its `&&`. | `README '#### Installed with the graphical installer' without Custosphera: runs [...]` | Restored, OK. |
+| `route-pull-not-required`, `route-preflight-not-required`, `route-first-apply-not-required` | `git pull`, the preflight or the first apply loses its `&&`. | The same message | Restored, OK. |
+| `route-apply-without-preflight` | The apply block drops its own preflight. | `README '#### Installed with the graphical installer': the apply runs [...]` | Restored, OK. |
+| `route-component-playbook` | The second apply runs `lab.yml`. | The same message | Restored, OK. |
+| `route-one-block` | The preview and the apply are one block. | `README '#### Installed with the graphical installer' needs a preview and an apply, in two blocks` | Restored, OK. |
+| `route-no-review` | The text between them no longer tells the reader when to stop. | `README '#### Installed with the graphical installer' does not ask the reader to check the preview before the apply` | Restored, OK. |
 | `route-check-dropped` | `README.md` no longer links the network check of the setup guide. | `README leads to the first Machine through [...]` | Restored, OK. |
 | `route-private-image` | It links the top of the first-Machine page, which needs a private image. | The same message | Restored, OK. |
 | `route-step-renamed` | Rename step 4 of the setup guide. | `evidence/SETUP.md lost the step 4-prepare-and-seal-images` | Restored, OK. |
