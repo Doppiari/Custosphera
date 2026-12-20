@@ -109,3 +109,11 @@ and ticked. Selecting the row again dropped the confirmation, and the box
 stayed ticked: the button went grey beside a tick that looked valid.
 Nothing could be erased, but the page lied. The answer now draws the
 summary again from the new reading, with the box empty.
+
+## Checks that only the installer's own script ran
+
+The refusal page's tests ran from `bootstrap/verify.sh` alone. The
+platform's battery, the one run before a change is accepted, never started
+them: with the guard in `go` removed it stayed green. The contract
+`tests/installer_refusal_contract.py` now discovers and runs them there,
+and names the tests whose pass it requires.
