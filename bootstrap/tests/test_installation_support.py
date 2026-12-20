@@ -135,7 +135,14 @@ class Support(Computer):
         large = disk(OTHER_DISK, 250 * GB)
         boot = disk(STICK, layout=True)
         boot["children"][0]["mountpoints"] = ["/run/archiso/bootmnt"]
-        for extra in (boot, {**large, "tran": "usb"}, {**large, "tran": None},
+        # A laptop's own disk may sit on any of these buses.
+        for transport in ("nvme", "sata", "ata", "virtio"):
+            with self.subTest(transport=transport):
+                observed = self.computer([small, {**large, "tran": transport}])
+                self.assertEqual(planning.hardware_support(observed)["problems"], [])
+                result = planning.plan(observed, "standard-workstation", "iso", OTHER_DISK)
+                self.assertEqual(planning.review_bootstrap(result, observed)["target"], OTHER_DISK)
+        for extra in (boot, {**large, "tran": "usb"}, {**large, "tran": None}, {**large, "tran": "mmc"},
                       {**large, "rm": None}, {**large, "ro": None}):
             with self.subTest(extra=extra):
                 self.assertEqual(self.reasons([small, extra]), ["disk_small"])
@@ -260,18 +267,13 @@ class Medium(Computer):
                                 capture_output=True, text=True)
         self.assertIsNone(json.loads(result.stdout))
 
-    @unittest.skipIf(sys.version_info < (3, 14), "reading .pkg.tar.zst needs Python 3.14, as the image build does")
-    def test_the_image_carries_the_platform_files_or_is_not_built(self):
+    def image_inputs(self):
         new, lab, firmware = (self.temp / name for name in ("new", "lab", "firmware"))
         for folder in (new, lab / "packages", firmware, self.temp / "bin"):
             folder.mkdir(parents=True)
         for index in range(132):
             for suffix in ("", ".sig"):
                 (lab / f"packages/p{index}.pkg.tar.zst{suffix}").write_text("fixture")
-        for name in ("intel", "realtek", "mediatek", "atheros", "broadcom", "amdgpu", "whence"):
-            package = firmware / f"linux-firmware-{name}-1-1-any.pkg.tar.zst"
-            tarfile.open(package, "w:zst").close()
-            package.with_name(package.name + ".sig").write_text("fixture")
         for name in ("live-install.sh", "live-install.service", "custosphera.bundle"):
             (new / name).write_text("fixture")
         keyring = self.temp / "bin/pacman-key"
@@ -282,10 +284,29 @@ class Medium(Computer):
             b"/", b"etc", b"etc/systemd", b"etc/systemd/system", b"usr", b"usr/share", b"usr/lib"))
             + b"# START OF DATA - DO NOT MODIFY\n#\n")
         command = [sys.executable, "-I", MEDIUM / "embed-payload.py", base, new, lab, BOOTSTRAP.parent, firmware]
-        environment = {**os.environ, "PATH": f"{self.temp / 'bin'}:{os.environ['PATH']}"}
-        refused = subprocess.run(command, env=environment, capture_output=True, text=True, check=False)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("platform", refused.stderr)
+        return new, firmware, command, {**os.environ, "PATH": f"{self.temp / 'bin'}:{os.environ['PATH']}"}
+
+    def test_the_image_is_not_built_without_the_platform_files(self):
+        # The refusal comes before any package is opened, on every Python.
+        new, _firmware, command, environment = self.image_inputs()
+        for present in ((), ("host_profiles.py",), ("hardware.json",)):
+            with self.subTest(present=present):
+                shutil.rmtree(new / "platform", ignore_errors=True)
+                (new / "platform").mkdir()
+                for name in present:
+                    (new / "platform" / name).write_text("fixture")
+                refused = subprocess.run(command, env=environment, capture_output=True, text=True, check=False)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("run platform-files.py first", refused.stderr)
+                self.assertFalse((new / "embedded.pseudo").exists())
+
+    @unittest.skipIf(sys.version_info < (3, 14), "reading .pkg.tar.zst needs Python 3.14, as the image build does")
+    def test_the_image_carries_the_platform_files(self):
+        new, firmware, command, environment = self.image_inputs()
+        for name in ("intel", "realtek", "mediatek", "atheros", "broadcom", "amdgpu", "whence"):
+            package = firmware / f"linux-firmware-{name}-1-1-any.pkg.tar.zst"
+            tarfile.open(package, "w:zst").close()
+            package.with_name(package.name + ".sig").write_text("fixture")
         subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", BOOTSTRAP.parent, new / "platform"],
                        check=True)
         subprocess.run(command, env=environment, check=True, capture_output=True)

@@ -123,6 +123,20 @@ fi
                 self.assertFalse(self.marker.exists())
             (checkout / path).write_bytes(original)
         self.assertEqual(self.export(checkout, self.root / "out", bundle, env=env).returncode, 0)
+        # The output directory is the build's own: however it is spelled, the
+        # build resolves it before the export looks for a redirection. The
+        # fixture has no packages, so the step after the export stops it.
+        (self.root / "sub").mkdir()
+        (self.root / "link").symlink_to(self.root / "sub")
+        for spelled, real in ((self.root / "sub/../indirect", self.root / "indirect"),
+                              (self.root / "link/linked", self.root / "sub/linked")):
+            with self.subTest(out=spelled):
+                build[5] = spelled
+                result = subprocess.run(build, env=env, capture_output=True, text=True, check=False)
+                self.assertNotIn("Redirected", result.stderr)
+                self.assertIn("132 reviewed packages", result.stderr)
+                self.assertEqual(json.loads((real / "platform/hardware.json").read_text()),
+                                 json.loads((self.root / "out/hardware.json").read_text()))
 
 
 if __name__ == "__main__":

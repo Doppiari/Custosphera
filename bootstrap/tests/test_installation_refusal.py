@@ -7,6 +7,7 @@ so a path that partitions, formats or encrypts shows up whatever starts it.
 The supported computer walks the same harness to the end: it proves that the
 recorder sees those calls when they do happen."""
 
+import ast
 from copy import deepcopy
 import json
 import os
@@ -21,7 +22,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_gtk  # noqa: E402
 from installer_fixtures import (  # noqa: E402
-    DISK, FLAG, GB, NITRO, OTHER_DISK, STICK, VIRTUAL_MACHINE, disk, observe, planning, write_computer,
+    DISK, FLAG, GB, NITRO, OTHER_DISK, PREDATOR, STICK, VIRTUAL_MACHINE, disk, observe, planning, write_computer,
 )
 
 import installation_run as run  # noqa: E402
@@ -177,25 +178,67 @@ class Refused(Installer):
         self.assertIn("10de:228e", text)
         self.assertNotIn("Questo computer", text)
 
+    def reasons_the_planner_can_give(self):
+        """Every problem id written in the planner's three deciding functions."""
+        tree = ast.parse(Path(planning.__file__).read_text())
+        functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+        found = set()
+        for node in ast.walk(functions["firmware_problem"]):
+            if isinstance(node, ast.Return):
+                answers = [node.value.body, node.value.orelse] if isinstance(node.value, ast.IfExp) else [node.value]
+                self.assertTrue(all(isinstance(answer, ast.Constant) for answer in answers))
+                found.update(answer.value for answer in answers if answer.value is not None)
+        for name in ("profile_problem", "hardware_support"):
+            for node in ast.walk(functions[name]):
+                if isinstance(node, ast.Dict):
+                    found.update(value.value for key, value in zip(node.keys, node.values, strict=True)
+                                 if isinstance(key, ast.Constant) and key.value == "id"
+                                 and isinstance(value, ast.Constant))
+        return found
+
     def test_every_reason_has_words_in_both_languages(self):
-        for index, facts in enumerate(({"pci": VIRTUAL_MACHINE}, {"pci": (*NITRO, "10de:2520")}, {"uefi": False},
-                                       {"secure_boot": True}, {"secure_boot": None}, {"memory_mib": 4096},
-                                       {"disks": [disk(size=64 * GB)]})):
-            observed = self.computer(str(index), **facts)
+        nitro = self.computer("nitro")
+        cases = {
+            "no_uefi": {"uefi": False}, "uefi_width": {"width": "32"},
+            "secure_boot_on": {"secure_boot": True}, "secure_boot_unknown": {"secure_boot": None},
+            "architecture": {**nitro, "architecture": "riscv64"},
+            "virtualization": {**nitro, "cpu": {**nitro["cpu"], "virtualization_flag": False}},
+            "memory_unknown": {**nitro, "memory": {"total_bytes": None, "available_bytes": None}},
+            "memory_small": {"memory_mib": 4096},
+            "layout_unknown": {**nitro, "efi_partition_bytes": None},
+            "disk_unknown": {**nitro, "storage": []},
+            "disk_no_room": {"disks": [disk(size=planning.GIB)]},
+            "disk_small": {"disks": [disk(size=64 * GB)]},
+            "profiles_unreadable": {**nitro, "host_profile": None},
+            "pci_incomplete": {**nitro, "host_profile": {"matches": [], "candidates": [], "incomplete": True}},
+            "ambiguous_computer": {"pci": (*NITRO, *PREDATOR)},
+            "repeated_device": {"pci": (*NITRO, "10de:2520")},
+            "unknown_computer": {"pci": VIRTUAL_MACHINE}, "missing_device": {"pci": NITRO[:3]},
+        }
+        # A reason added to the planner needs a case here, and its words.
+        self.assertEqual(set(cases), self.reasons_the_planner_can_give())
+        for language in ("it", "en"):
+            self.assertEqual(set(wizard.TEXT[language]["unsupported"]), set(cases))
+        for reason, facts in cases.items():
+            observed = facts if "version" in facts else self.computer(reason, **facts)
             problems = planning.hardware_support(observed)["problems"]
-            self.assertEqual(len(problems), 1)
-            self.assertEqual(set(wizard.TEXT["it"]["unsupported"]), set(wizard.TEXT["en"]["unsupported"]))
+            self.assertEqual([problem["id"] for problem in problems], [reason])
             for language in ("it", "en"):
-                window = self.open(observed)
-                window.lang = language
-                window.relanguage()
-                reason, advice = window.problem_text(problems[0])
-                self.assertNotIn("{", reason + advice)
-                self.assertIn(reason, self.texts(window))
-                self.assertIn(advice, self.texts(window))
+                with self.subTest(reason=reason, language=language):
+                    window = self.open(observed)
+                    self.assert_refused(window)
+                    window.lang = language
+                    window.relanguage()
+                    words, advice = window.problem_text(problems[0])
+                    self.assertTrue(words.strip() and advice.strip())
+                    self.assertNotIn("{", words + advice)
+                    self.assertIn(words, self.texts(window))
+                    self.assertIn(advice, self.texts(window))
         self.assertIn("4 GiB", window_text := "\n".join(
             self.texts(self.open(self.computer("small", memory_mib=4096)))))
         self.assertIn("8 GiB", window_text)
+        self.assertIn("Acer Nitro 5 / RTX 3060 Mobile, Acer Predator Helios 300", "\n".join(
+            self.texts(self.open(self.computer("two", pci=(*NITRO, *PREDATOR))))))
 
     def test_no_button_and_no_step_reaches_a_disk(self):
         self.refusal_only = True

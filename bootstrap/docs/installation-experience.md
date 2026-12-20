@@ -141,7 +141,9 @@ copies the rule and exports the profiles as JSON
 (`iso/live-installer/platform-files.py`). The rule and data must be regular
 files under real directories, from one source. Duplicate keys invalidate
 the entire policy, including at the first start where the probe checks the
-original YAML before accepting the values Ansible loaded. A laptop needs
+original YAML before accepting the values Ansible loaded. Profiles given
+through extra or host variables differ from that file and are refused
+there: the installer could not have seen them. A laptop needs
 two distinct PCI IDs for its GPU and audio. The explicit no-passthrough
 profile must disable passthrough with a boolean and name no IDs.
 `tests/installer_hardware_contract.py` at the repository root changes the

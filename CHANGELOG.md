@@ -89,6 +89,10 @@ none is a replay of frozen release commits.
   the Acer Nitro 5 with an RTX 3060 and the Acer Predator Helios 300 with an
   RTX 3070. A third profile, `no-gpu-passthrough`, is used only when you
   name it, and gives a host without GPU passthrough.
+- **Changed** (2026-12-20) The first start takes the laptop profiles only
+  from the reviewed list in the repository. A list supplied through Ansible
+  variables is refused, because the installer could not have checked the
+  computer against it.
 - `hyperlabctl doctor --hardware` checks a computer read-only before
   installation and proposes a profile to review.
 

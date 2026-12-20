@@ -90,12 +90,15 @@ def copy_checkout(target: Path) -> None:
     shutil.copy(ROOT / "ansible.cfg", target / "ansible.cfg")
 
 
-def probe_answers(checkout: Path, buses: dict[str, tuple[str, ...]] = BUSES) -> dict[str, str | None]:
+def probe_answers(checkout: Path, buses: dict[str, tuple[str, ...]] = BUSES,
+                  override: dict[str, Any] | None = None) -> dict[str, str | None]:
     (checkout / "play.yml").write_text(PLAY, encoding="utf-8")
     (checkout / "ask.yml").write_text(ASK, encoding="utf-8")
     out = checkout / "answers.json"
     out.unlink(missing_ok=True)
     extra = {"buses": {name: list(ids) for name, ids in buses.items()}, "out": str(out)}
+    if override is not None:
+        extra["host_profiles"] = override
     environment = {**os.environ, "ANSIBLE_CONFIG": str(checkout / "ansible.cfg"),
                    "ANSIBLE_LOCAL_TEMP": str(checkout / "tmp"), "ANSIBLE_REMOTE_TEMP": str(checkout / "tmp"),
                    "PYTHONDONTWRITEBYTECODE": "1"}
@@ -239,6 +242,22 @@ def invalid_policy(case: str) -> None:
                 f"{case}: probe {probe}, planner {planner}, export {export.returncode}")
 
 
+def profiles_given_on_the_command_line() -> None:
+    """The first start takes its profiles from the reviewed file only: a set
+    given by extra variables would decide there and not in the installer."""
+    with tempfile.TemporaryDirectory(prefix="custosphera-override-") as temporary:
+        checkout = Path(temporary) / "checkout"
+        copy_checkout(checkout)
+        cases = {name: BUSES[name] for name in ("nitro", "predator", "other")}
+        reviewed = probe_answers(checkout, cases)
+        require(reviewed == {"nitro": "nitro-3060", "predator": "predator-3070", "other": None},
+                f"the reviewed profiles answer {reviewed}")
+        profiles = yaml.safe_load((checkout / PROFILES).read_text(encoding="utf-8"))["host_profiles"]
+        replaced(profiles)
+        given = probe_answers(checkout, cases, override=profiles)
+        require(given == dict.fromkeys(cases), f"profiles from extra variables answer {given}")
+
+
 INVALID = ("duplicate key", "repeated ID", "one ID", "disabled with IDs", "invalid boolean")
 
 
@@ -247,7 +266,9 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=len(CASES)) as pool:
         for finished in [pool.submit(same_answers, change, expected) for change, expected in CASES]:
             finished.result()
+        override = pool.submit(profiles_given_on_the_command_line)
         list(pool.map(invalid_policy, INVALID))
+        override.result()
     same_memory_minimum()
     print(f"installer hardware contract: OK ({len(CASES)} profile sets, three readers, one memory minimum)")
 
