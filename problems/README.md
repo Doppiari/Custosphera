@@ -19,7 +19,8 @@ proof.
   account; it now acts only as root, and only on a unit that runs.
 - [`host-clock-was-never-set.md`](host-clock-was-never-set.md): the host ran
   about a minute late because nothing set its clock; the base role now runs
-  one time client, and an operation record survives a clock stepped back.
+  one time client, and operation records, their verification and the age of
+  what the shell shows survive a clock stepped back.
 - [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the

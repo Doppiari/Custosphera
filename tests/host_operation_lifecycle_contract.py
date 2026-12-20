@@ -320,6 +320,31 @@ def clock_step_contract(op, root, base):
         (base / again['unit']).unlink()
         op.recover(root, op.read(root, again['operation_id']))
 
+    # The same while the command runs: however it ends, the end is recorded.
+    for rc, phase in ((0, 'succeeded'), (7, 'failed')):
+        record = op.launch('vm.managed-start', 'two')
+        running = []
+
+        class Child:
+            def __init__(self, argv, **kwargs):
+                running.append(op.read(root, record['operation_id']))
+
+            def wait(self, code=rc, **kwargs):
+                return code
+
+            def poll(self):
+                return 0
+
+        with patch.object(op.subprocess, 'Popen', Child), \
+                patch.object(op.time, 'time', lambda now=time.time: now() - 3600):
+            op.run(record['operation_id'])
+        ended = op.read(root, record['operation_id'])
+        require(ended['phase'] == phase and ended['rc'] == rc, 'a clock step back lost how an operation ended: '
+                '%s' % ended['phase'])
+        require(record['updated_at'] < running[0]['updated_at'] < ended['updated_at'],
+                'the end of an operation is not later than its start')
+        (base / record['unit']).unlink()
+
 
 def provision_contract(op, root, repo, specs, fake_cli):
     """machine.provision runs exactly [provisioner, NAME] on NAME's projection.

@@ -1221,6 +1221,11 @@ Managed start, shutdown, reboot, force stop, power cycle and reset run through
   presentation after execution succeeds because both start and finish in
   Running; a future typed backend transition receipt may strengthen that
   status without making QML a lifecycle authority.
+- A state is fresh when its reading came after the shell saw the operation
+  end, and it counts for a minute of elapsed time. The order is the one the
+  shell saw, not the dates, because the host's clock may be corrected
+  backwards meanwhile. An end first seen with a date in the future is
+  `unverified`.
 - The shell polls `operations` every 2 s. A shell restart rehydrates from the
   records, and a record-less active unit refuses new lifecycle requests.
 

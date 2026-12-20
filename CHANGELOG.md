@@ -139,9 +139,13 @@ none is a replay of frozen release commits.
   at every start, so its logs agree with those of its Machines. It only asks
   for the time and answers nobody. A computer whose clock another program
   already sets can say so in its hardware profile.
-- **Fixed** (2026-12-19): a clock corrected backwards while a Machine
-  operation runs no longer leaves that operation unfinished and the next ones
-  refused until the clock catches up.
+  Because the profile decides, an unknown computer is refused before its
+  clock is touched, also by the playbook that only installs KVM.
+- **Fixed** (2026-12-20): correcting the host's clock backwards no longer
+  leaves a Machine operation unfinished, its Machine busy and the next
+  operations refused until the clock catches up. The desktop no longer takes
+  an old reading for a confirmation, or shows a stale one as current, because
+  the clock moved.
 
 ### Images, Templates and Machines
 

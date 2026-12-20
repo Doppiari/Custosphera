@@ -8652,12 +8652,15 @@ size instead of refusing after the fact.
 | Read an expanded receipt back without requiring it, or without comparing it with the committed one | `ReadBack.test_expansion_reads_back_its_receipt` |
 ## The host's clock is set by one time client
 
-`roles/base/tasks/clock.yml`, and the operation record that a corrected clock
-could block ([problem](../problems/host-clock-was-never-set.md)). Run on
-2026-12-19, each break one exact string: save a copy, break, run
-`python tests/host_clock_sync_contract.py` (the last two:
-`python tests/host_operation_lifecycle_contract.py`), copy the file back. Both
-checks exit 0 on the restored files.
+`roles/base/tasks/clock.yml`, and what a corrected clock could break
+([problem](../problems/host-clock-was-never-set.md)): the operation record,
+`OperationTracker.qml` and `ShellState.qml`. Run on 2026-12-20, each in its own
+copy of the tree. The check is `python tests/host_clock_sync_contract.py` down
+to `flow-undocumented`, `python tests/host_operation_lifecycle_contract.py` for
+the three transitions, `python tests/host_operation_qml_contract.py` down to
+`deadline-does-not-stop-proof`, and the `clock-step` scenario of
+`tests/host_quickshell_runtime_contract.py` for the rest. All exit 0 on the
+unbroken tree.
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
@@ -8667,16 +8670,37 @@ checks exit 0 on the restored files.
 | `check-run-asks-a-missing-unit` | Describe-only is always false. | `a check mode run without the unit did not only describe` |
 | `other-client-ignored` | The unit is enabled whoever owns the clock. | `the profile here names another client: systemd-timesyncd started` |
 | `any-client-accepted` | Any `time_client` value passes. | `a misspelt client was accepted` |
-| `first-profile-wins` | Of two matching profiles the first decides. | `two matching profiles that disagree was accepted` |
-| `no-gpu-profile-matches-everything` | A profile without VFIO IDs takes part in the automatic match. | `the profile here names another client: the role failed` |
-| `identity-case-kept` | PCI IDs are compared as the kernel prints them. | `the profile here names another client: systemd-timesyncd started` |
-| `unknown-profile-reaches-jinja` | A `host_profile` that does not exist is not refused by name. | `a profile that does not exist was accepted` |
+| `unknown-computer-gets-the-default` | A failed selection is only reported, and the default client is used. | `a named profile whose devices are absent was accepted` |
+| `several-profiles-accepted` | `hardware_probe/tasks/select.yml` takes the first of several matches. | `two matching profiles that agree was accepted` |
+| `absent-devices-accepted` | `select.yml` does not look for the devices of the selected profile. | `a named profile whose devices are absent was accepted` |
+| `identity-case-kept` | PCI IDs are compared as the kernel prints them. | `a check mode run did not only preview` |
 | `clock-tasks-not-run` | `roles/base/tasks/main.yml` does not import the clock tasks. | `the base role does not always run its clock tasks` |
+| `import-tagged-never` | The import carries `tags: [never]`. | `the base role does not always run its clock tasks` |
+| `task-tagged-never` | The task that enables the unit carries `tags: [never]`. | `a normal run of playbooks/foundation.yml skips the clock` |
+| `role-tagged-never` | `foundation.yml` gives the base role `tags: [never]`. | `a normal run of playbooks/foundation.yml skips the clock` |
 | `time-server-installed` | `lab_isolation` also installs `chrony`. | `roles/lab_isolation/tasks/main.yml names a time server: ['chrony']` |
 | `guests-may-ask-the-host` | The isolation template accepts UDP 123 from each guest bridge. | `the isolation ruleset has a rule for NTP` |
 | `flow-undocumented` | `docs/network-flows.md` loses the port of the flow. | `docs/network-flows.md does not name the host's time client flow` |
 | `transition-on-the-wall-clock` | An operation transition takes `time.time()` alone. | `Refused: invalid-operation-record` |
+| `success-on-the-wall-clock` | Only the transition to `succeeded` does. | `Refused: invalid-operation-record` |
 | `transition-not-later` | A transition may carry the time of the one before. | `a transition is not later than the one before` |
+| `reading-at-hand-verifies` | `fresh()` takes the reading that was at hand when the operation ended. | `a reading older than the end verified it after a clock step back` |
+| `no-deadline-in-elapsed-time` | `late()` compares dates only. | `a clock step back kept the target busy past its minute` |
+| `no-deadline-on-the-date` | `late()` counts only the time since the end was seen. | `late restart borrowed Running after the verification deadline` |
+| `step-back-counts-as-time` | A step back is added to the elapsed time. | `a clock step back ended the verification early` |
+| `future-finish-trusted` | A finish first seen with a date in the future counts as recent. | `a finish dated in the future was taken as a recent one` |
+| `order-by-date` | The newer operation is the one created later, by its date. | `an operation took the result of one launched after a clock step back` |
+| `deadline-does-not-stop-proof` | A fresh reading completes an operation past its deadline. | `a reading was taken as proof after the deadline` |
+| `ages-on-the-wall-clock` | `clockNow()` returns the host's clock. | `a clock step back made a stale reading current again` |
+| `tick-on-the-wall-clock` | The freshness timer takes `Date.now()`. | `ShellState reads the host's clock outside clockNow()` |
+| `time-shown-uncorrected` | `observedText()` shows the shell's own clock. | `a reading after a clock step back shows the time before the correction` |
+| `poll-bound-on-the-wall-clock` | `startPoll()` measures on the host's clock. | `a hung poll outlived its bound after a clock step back` |
 
-All sixteen were red. These observations are software verification only; that
-the Nitro's clock is synchronized after a restart is the operator's check.
+All 31 were red. `deadline-does-not-stop-proof` was green at first: a
+deadline that passes normally settles the operation before a reading can come.
+It is red since the scenario in which the status bridge is silent while both
+happen. The tracker as it was before the change is red with the same
+diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
+`tracker-close-completed`, catalogued above for the same file, were run again
+and stayed red. These observations are software verification only; that the
+Nitro's clock is synchronized after a restart is the operator's check.

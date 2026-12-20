@@ -164,6 +164,17 @@ def adapt_state(source: str) -> str:
     evidence_clocks = re.findall(r"    Timer \{\n        id: provenance(?:EvidenceClock[AB]|ConnectingClock)"
                                  r"\n.*?^    \}\n",
                                  source, re.M | re.S)
+    # One function reads the host's clock, so a scenario can move it. Every
+    # age and deadline goes through clockNow(); only the two values taken
+    # while the shell is created read it directly.
+    wall = "    function wallNow() {\n        return Date.now();\n    }\n"
+    direct = re.findall(r"(?m)^.*Date\.now\(\).*$", source.replace(wall, ""))
+    if (source.count(wall) != 1 or direct != ["    property real observationNow: Date.now()",
+                                              "    readonly property real startedAt: Date.now()"]):
+        raise SystemExit("HyperLab Quickshell runtime contract: ShellState reads the host's clock "
+                         f"outside clockNow(): {direct}")
+    source = source.replace(wall, "    property real wallFixtureShift: 0\n"
+                                  + wall.replace("Date.now()", "Date.now() + state.wallFixtureShift"))
     source = strip_blocks(source, "Process", "FileView", "SystemClock", "Timer")
     # The Host evidence clocks stay real: a scenario reads which request each
     # one times and expires them through provenanceEvidenceExpired(). So does
@@ -1117,6 +1128,59 @@ NETWORKS_DISABLED = r"""
             check(sharedSurfaces.subpage === "session", "disabled page opened by workspace navigation");
             check(sharedState.networkFixtureLaunches.length === 0,
                   "invalid features launched network inventory");
+"""
+
+# The host's clock is corrected backwards while the shell runs.
+CLOCK_STEP = """
+            function at(shift) {
+                sharedState.wallFixtureShift = shift;
+                sharedState.observationNow = sharedState.clockNow();
+            }
+            const trusted = () => sharedState.sourceState(sharedState.trustSourceState, sharedState.trustObservedAt);
+            const sealed = () => sharedState.sealSources.some(source => source.fresh);
+            function readings() {
+                return [trusted(), sharedState.sourceState("ok", sharedState.machinesObservedAt),
+                        sharedState.sourceState("ok", sharedState.telemetryObservedAt)];
+            }
+            at(0);
+            check(readings().every(value => value === "ok") && sharedState.gpuOwnership.known,
+                  "fixture readings are not current");
+
+            // Already stale, then the clock goes back by an hour.
+            at(120000);
+            check(readings().every(value => value === "stale") && !sharedState.gpuOwnership.known && !sealed(),
+                  "two minutes without a reading left one current");
+            at(120000 - 3600000);
+            check(readings().every(value => value === "stale") && !sharedState.gpuOwnership.known && !sealed(),
+                  "a clock step back made a stale reading current again");
+            at(150000 - 3600000);
+            check(readings().every(value => value === "stale") && !sharedState.gpuOwnership.known && !sealed(),
+                  "a stale reading became current after a clock step back");
+
+            // Only a new reading restores it, shows the corrected time, and
+            // ages from there like any other, across a second step too.
+            sharedState.applyGpuPayload(JSON.stringify({text: "", known: true, owner: "fixture-000", bound: true}));
+            check(sharedState.gpuOwnership.known, "a fresh reading after a clock step back is not current");
+            check(sharedState.observedText(sharedState.gpuObservedAt)
+                  === Qt.formatDateTime(new Date(sharedState.wallNow()), "HH:mm"),
+                  "a reading after a clock step back shows the time before the correction");
+            at(210000 - 3600000);
+            check(sharedState.gpuOwnership.known, "a reading a minute old is not current");
+            at(210000 - 7200000);
+            check(sharedState.gpuOwnership.known, "a clock step back aged a current reading");
+            at(241000 - 7200000);
+            check(!sharedState.gpuOwnership.known, "a reading taken after a clock step back never ages");
+
+            // A poll that hangs across a step is still stopped at its bound.
+            const poll = {running: false, startedAt: 0};
+            sharedState.startPoll(poll);
+            at(243000 - 7200000);
+            at(243000 - 10800000);
+            sharedState.startPoll(poll);
+            check(poll.running, "a clock step back stopped a young poll");
+            at(290000 - 10800000);
+            sharedState.startPoll(poll);
+            check(!poll.running, "a hung poll outlived its bound after a clock step back");
 """
 
 NETWORKS_LOADING = r"""
@@ -4867,6 +4931,7 @@ def main() -> int:
                  json.dumps(backend_trust_payloads()),
              )),
             ("freshness", 1920, 1080, populated, FRESHNESS),
+            ("clock-step", 1920, 1080, populated, CLOCK_STEP),
             ("provenance", 1920, 1080, populated,
              PROVENANCE.replace(
                  "@@PROVENANCE@@",

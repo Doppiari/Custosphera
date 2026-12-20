@@ -23,9 +23,11 @@ so the host ran on its hardware clock alone.
 `roles/base` enables and starts `systemd-timesyncd`. It writes no
 configuration, so the distribution's server pool stays. A host profile with
 `time_client: other` keeps the role away from the clock; any other unknown
-value, or two matching profiles that disagree, is refused. `roles/base` runs
-before `hardware_probe` selects the profile, so it finds the profile itself,
-by the same PCI identities. The new flow is in
+value is refused. `roles/base` runs before `hardware_probe`, so it first
+selects the profile with that role's own checks: no match, two matches, or a
+named profile whose devices are absent are refused before the clock is
+touched. `kvm-host.yml`, which never probed the hardware, refuses such a
+computer too now. The new flow is in
 [`network-flows.md`](../docs/network-flows.md#the-host-to-the-internet).
 
 ## What a correction touches
@@ -45,7 +47,8 @@ place that keeps or compares a time was read for this change:
 | hourly integrity check | systemd calendar timer | systemd computes it again when the clock changes |
 | Hyprland watch heartbeat | wall clock, bounded after a step back | at most one heartbeat late |
 | **Machine operation records** | a transition may not be older than the operation | **broke, fixed here** |
-| age of what the shell shows | wall clock | see below |
+| **the shell's verification of an operation** | compared the record's date with the date of a reading | **broke, fixed here** |
+| **age of what the shell shows** | wall clock | **broke, fixed here** |
 
 **Operation records.** A step back while an operation ran made its next
 transition older than its creation. The record was refused, so the operation
@@ -53,18 +56,31 @@ never reached its end, and listing or starting any other operation was refused
 too until the clock had caught up. A transition is now always later than the
 one before it.
 
-**Age of what the shell shows.** After a step forward the shell may call its
-readings stale until the next poll, at most 30 seconds. After a step back, a
-source that stops answering at that very moment reads as current for longer,
-by the size of the step, and the result of an operation that ended just before
-it can wait as "verifying" for as long. Neither shows a state that was not
-read from the host. This is left as it is: it needs a step back and a failing
-source together, and the next successful poll ends it.
+**Verification of an operation.** The shell called an operation completed when
+a reading was dated after its end. After a step back, a reading from before
+the end could be dated later and confirm it, and a fresh one was dated earlier
+and could not, so the Machine stayed busy until the clock had caught up. The
+shell now goes by the order in which it saw things: a reading counts when it
+came after the end was seen, within a minute of elapsed time. A shell that
+starts after the step and finds an end dated in the future cannot tell how old
+it is and calls it unverified.
+
+**Age of what the shell shows.** A step back made readings look younger: a
+trust or GPU reading already marked stale became current again without a new
+one, and a hung poll outlived its bound. The shell now measures ages and
+bounds on a clock of its own that never goes back. It learns of a step the
+next time it looks at the clock, at most 15 seconds later, so an age can read
+short by that much. The time shown next to a reading is the corrected one.
+After a step forward the shell may call its readings stale until the next
+poll, at most 30 seconds.
 
 ## Regression proof
 
 `tests/host_clock_sync_contract.py` runs the role's own tasks with Ansible
 over a fake `systemctl`: first apply, second apply without a change, check
-mode with and without the unit, and who owns the clock.
-`tests/host_operation_lifecycle_contract.py` steps the clock back an hour
-during an operation.
+mode with and without the unit, who owns the clock and which computers are
+refused. It also asks Ansible which tasks a normal run of each playbook with
+the base role reaches. `tests/host_operation_lifecycle_contract.py` steps the
+clock back an hour before an operation ends, however it ends.
+`tests/host_operation_qml_contract.py` and the `clock-step` scenario of
+`tests/host_quickshell_runtime_contract.py` do the same to the shell.
