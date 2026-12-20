@@ -29,18 +29,18 @@ libvirt releases the domain. Two assumptions were wrong:
 
 - The hook does nothing for an account other than root. Only the system's
   libvirt starts or stops the inhibitor.
-- On `release` it first asks `systemctl is-active`, which needs no
-  authentication, and stops the unit unless the answer is that it is not
-  running. If the question itself fails, it still tries the stop: root is
-  never asked for a password, and an inhibitor left behind would keep the
-  host awake.
+- On `release` the hook asks `systemctl is-active` about that domain's unit.
+  It stops the unit only if the command succeeds and returns a single
+  `active` line. A failed query, an empty, malformed or repeated answer,
+  or a unit still in `activating` leaves the unit untouched.
 
 What happens on `started` is unchanged for the system's Machines.
 
 ## Regression proof
 
-`tests/host_sleep_guard_contract.py` runs the hook with a chosen account and
-a recorded `systemctl`: a release with the unit stopped asks and does nothing
-else, a release with the unit running or starting stops it, and an ordinary
-account runs no command in either phase. It also runs the file itself as an
+`tests/host_sleep_guard_contract.py` runs the script entry point with a
+chosen account and records the commands. It checks the exact start, query
+and stop arguments for two domains and verifies that an unconfirmed release
+runs only the query. An ordinary account runs no command in either phase,
+with or without dry-run. A separate process also runs the hook as an
 ordinary account. The breaks are in `tests/MUTATIONS.md`.

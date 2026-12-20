@@ -8419,27 +8419,49 @@ These observations are software verification only. That an update on Nitro
 reaches the running service within seconds, and what the handover looks like
 on the panel and the keyboard, is the operator's check.
 
-## The sleep guard acts as root, on a unit that runs
+## The sleep guard stops only a confirmed active unit as root
 
-`python tests/host_sleep_guard_contract.py` runs the libvirt hook with a
-chosen account and a recorded `systemctl`, then runs the file itself as an
-ordinary account. Each break below was applied to
-`roles/host_sleep_guard/files/hyperlab-vfio-sleep-guard.py` in a disposable
-copy of the tree (2026-12-20). The contract exited 1 with the message shown,
-and an unchanged copy gave `Host sleep guard contract: OK`.
+On 2026-12-20 each change below was made separately to
+`roles/host_sleep_guard/files/hyperlab-vfio-sleep-guard.py`.
+`python tests/host_sleep_guard_contract.py` exited 1 for all 26 changes.
+After each one the saved file was copied back, compared byte for byte
+and checked again with the same command. Each time it exited 0 with
+`Host sleep guard contract: OK`.
 
-| Mutation | Break | Observed red diagnostic |
+The contract runs the script entry point, records the arguments and supplies
+the exit status and output of `is-active` independently. For a rejected
+release the diagnostic starts with `release without confirmed activity`
+and names the pair shown below. The uncorrected hook failed on
+`(3, 'activating\n')`.
+
+| Mutation | Break | Observed failure |
 | --- | --- | --- |
-| `unconditional-stop` | `release` stops without asking whether the unit runs. | `a release stopped a unit that was not running (inactive)` |
-| `answer-ignored` | The unit is asked about, but every answer counts as running. | `a release stopped a unit that was not running (inactive)` |
-| `no-account-check` | The check for root is removed. | `the hook acted for the user session on started` |
-| `account-check-on-release-only` | Only `release` checks for root. | `the hook acted for the user session on started` |
-| `account-check-on-start-only` | Only `started` checks for root. | `the hook acted for the user session on release` |
-| `never-stops` | `release` never stops the unit. | `the inhibitor outlives the Machine (unit state 'active')` |
-| `starting-unit-left` | Only exit code 0 of `is-active` counts as running, so a unit still starting is left. | `the inhibitor outlives the Machine (unit state 'activating')` |
-| `failed-question-left` | No answer counts as not running. | `the inhibitor outlives the Machine (unit state '')` |
-| `failed-unit-stopped` | `failed` no longer counts as not running. | `a release stopped a unit that was not running (failed)` |
-| `other-unit-asked` | The domain is asked about instead of its unit. | `release with the unit active ran [[...'is-active', 'dev-01'], ...` |
+| `unconditional-stop` | Stop without querying the unit. | `(3, 'inactive\n')`, no query, stop printed |
+| `answer-ignored` | Query but always return true. | `(3, 'inactive\n')`, stop printed |
+| `production-stop` | Always return true outside dry-run. | `(3, 'inactive\n')`, stop recorded |
+| `status-only` | Accept exit status 0 alone. | `(0, '')` |
+| `status-ignored` | Accept the word alone. | `(1, 'active\n')` |
+| `failed-query-stop` | Stop on a query failure. | `(1, '')` |
+| `failed-unit-stopped` | Accept a failed unit. | `(3, 'failed\n')` |
+| `unknown-unit-stopped` | Accept an unknown unit. | `(3, 'unknown\n')` |
+| `starting-unit-stopped` | Accept a unit still starting. | `(3, 'activating\n')` |
+| `malformed-accepted` | Accept the word `invalid`. | `(0, 'invalid\n')` |
+| `first-line-only` | Read only the first line. | `(0, 'active\nactive\n')` |
+| `trimmed-output` | Strip all surrounding whitespace. | `(0, 'active\n\n')` |
+| `active-substring` | Look for `active` anywhere in the output. | `(0, 'inactive\n')` |
+| `never-stops` | Always return false. | `active inhibitor was not released for (0, 'active\n')` |
+| `newline-required` | Require a final newline. | `active inhibitor was not released for (0, 'active')` |
+| `no-account-check` | Remove the root check. | `the hook acted for the user session (dry_run=True)`, both phases |
+| `account-check-on-release-only` | Check for root only on release. | Same, `started` |
+| `account-check-on-start-only` | Check for root only on start. | Same, `release` |
+| `dry-run-account-only` | Check for root only in dry-run. | `the hook acted for the user session (dry_run=False)`, start recorded on `started`, query and stop on `release` |
+| `entry-bypassed` | Exit 0 instead of calling `main`. | `a VFIO Machine did not take the inhibitor` |
+| `no-capture` | Omit `capture_output=True`. | `is-active did not capture text` |
+| `no-text` | Omit `text=True`. | `is-active did not capture text` |
+| `other-unit-asked` | Pass the bare domain to the query. | Query targeted `srv-01` instead of its unit |
+| `constant-domain` | Always build the unit for `dev-01`. | Query for `srv-01` targeted `hyperlab-vfio-inhibit@dev-01.service` |
+| `other-domain-stop` | Always stop the unit for `dev-01`. | `dev-02 release ran` a query for its own unit and a stop for `dev-01` |
+| `other-domain-start` | Always start the unit for `dev-01`. | `dev-02 started ran` a start for `dev-01` |
 
-All ten were red. This is software verification only: that no password prompt
-appears on a desktop is the operator's check.
+This is software verification only. The desktop password check remains
+a hardware check.
