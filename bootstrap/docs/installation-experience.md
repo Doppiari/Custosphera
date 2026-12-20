@@ -121,6 +121,10 @@ findings block the operation. The final disk listing must still have the
 same attachment number, capacity and partition paths, sizes and offsets.
 A failed check requires a fresh selection and confirmation. After erasure,
 the bootstrap review requires an empty disk with the same attachment,
+The kernel keeps that number on the whole disk only, so it is read from the
+disk's own row, and each partition must name the disk as its parent. A
+partition row may repeat the number and may never carry another one. A
+test runs this system's `lsblk` over a sysfs tree written that way.
 capacity and EFI allocation.
 
 The laptop rule exists once, in

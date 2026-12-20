@@ -84,3 +84,20 @@ The wizard tests replay each substitution with another eligible disk still
 attached. They record every command and bootstrap start. Before the fix a
 40 GB replacement reached both `wipefs` and `sgdisk`. The same replay now
 stops without either command and asks for a fresh selection.
+
+## The last listing trusted a column the kernel does not fill
+
+The final check asked `lsblk` for raw columns and wanted the disk's
+attachment number on every row. The kernel writes `diskseq` for the whole
+disk only. `lsblk` 2.39 and later answer for a partition from its parent
+directory, so the check passed here, but only hand-written listings had
+ever been given to it. Had a partition row come back empty, every
+installation onto a disk with partitions would have stopped at "the disk
+changed", with nothing erased and nothing a test could see.
+
+The listing is now typed JSON. The number is taken from the disk's own
+row, a partition is tied to the disk by its parent, and a number on a
+partition row is accepted only when it is the same. `test_installation_run`
+builds a sysfs tree where only the disk has `diskseq`, runs this system's
+`lsblk` over it and gives the answer to the wipe, which must reach
+`wipefs`; a changed number, size or offset in that tree must stop it.

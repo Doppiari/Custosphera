@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The graphical installer's execution path, against a fake bootstrap."""
 
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import threading
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import installation_plan as planning  # noqa: E402
 import installation_run as run  # noqa: E402
 
 FAKE_BOOTSTRAP = r'''#!/usr/bin/env bash
@@ -130,37 +132,186 @@ class Wipe(unittest.TestCase):
     expected = {"path": "/dev/vda", "size_bytes": 200000000000, "attachment_sequence": 7,
                 "partitions": [{"path": "/dev/vda1", "size_bytes": 1048576, "start_sector": 2048},
                                {"path": "/dev/vda2", "size_bytes": 2097152, "start_sector": 4096}]}
-    listing = ("/dev/vda disk 200000000000 7  \n"
-               "/dev/vda1 part 1048576 7 2048 \n"
-               "/dev/vda2 part 2097152 7 4096 \n")
+    rows = [{"name": "/dev/vda", "type": "disk", "size": 200000000000, "disk-seq": 7, "start": None,
+             "pkname": None, "mountpoints": []},
+            {"name": "/dev/vda1", "type": "part", "size": 1048576, "disk-seq": 7, "start": 2048,
+             "pkname": "/dev/vda", "mountpoints": []},
+            {"name": "/dev/vda2", "type": "part", "size": 2097152, "disk-seq": 7, "start": 4096,
+             "pkname": "/dev/vda", "mountpoints": []}]
+
+    def listing(self, *changes, extra=()):
+        """The typed list lsblk prints, with (row, key, value) changes."""
+        rows = deepcopy(self.rows)
+        for row, key, value in changes:
+            rows[row][key] = value
+        return json.dumps({"blockdevices": [*rows, *extra]})
 
     def test_wipe_requires_the_typed_path_and_an_idle_disk(self):
-        calls, fake = self.runner(self.listing)
+        calls, fake = self.runner(self.listing())
         with self.assertRaisesRegex(ValueError, "confirm_mismatch"):
             run.wipe_disk("/dev/vda", "/dev/vdb", expected=self.expected, runner=fake)
         self.assertEqual(calls, [])
         run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
-        self.assertEqual(calls[0], ["lsblk", "-nrpbo", "NAME,TYPE,SIZE,DISK-SEQ,START,MOUNTPOINTS", "/dev/vda"])
+        self.assertEqual(calls[0], ["lsblk", "-J", "-b", "-p", "-l", "-o",
+                                    "NAME,TYPE,SIZE,DISK-SEQ,START,PKNAME,MOUNTPOINTS", "/dev/vda"])
         wiped = [call[-1] for call in calls if call[0] == "wipefs"]
         self.assertEqual(wiped, ["/dev/vda2", "/dev/vda1", "/dev/vda"])
         self.assertIn(["sgdisk", "--zap-all", "/dev/vda"], calls)
 
-        for listing in (self.listing.replace("2048 ", "2048 /boot"),
-                        self.listing + "/dev/mapper/old crypt 1048576 8  \n"):
+        holder = {"name": "/dev/mapper/old", "type": "crypt", "size": 1048576, "disk-seq": 8, "start": None,
+                  "pkname": "/dev/vda2", "mountpoints": []}
+        for listing in (self.listing((1, "mountpoints", ["/boot"])), self.listing((0, "mountpoints", [None, "/mnt"])),
+                        self.listing(extra=[holder])):
             calls, fake = self.runner(listing)
             with self.assertRaisesRegex(ValueError, "in_use"):
                 run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
             self.assertFalse(any(call[0] in {"wipefs", "sgdisk"} for call in calls))
 
+    def test_the_attachment_number_comes_from_the_whole_disk(self):
+        # The kernel has `diskseq` on the whole disk only. Whether lsblk
+        # repeats it on a partition row is its own choice, in either tree
+        # or list form of the mount column.
+        for listing in (self.listing((1, "disk-seq", None), (2, "disk-seq", None)),
+                        self.listing((1, "disk-seq", None), (0, "mountpoints", [None]))):
+            calls, fake = self.runner(listing)
+            run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
+            self.assertEqual([call[-1] for call in calls if call[0] == "wipefs"],
+                             ["/dev/vda2", "/dev/vda1", "/dev/vda"])
+
     def test_last_listing_must_still_match_every_confirmed_device(self):
-        for listing in ("", self.listing.replace(" 7 ", " 8 "), self.listing.replace("2048", "3072"),
-                        self.listing.replace("200000000000", "40000000000"), self.listing.replace(" 7 ", "  "),
-                        self.listing.replace("vda1", "vdb1"), self.listing + self.listing.splitlines()[1]):
-            with self.subTest(listing=listing):
+        stranger = {**self.rows[1], "name": "/dev/vda3", "start": 8192}
+        changed = {
+            "empty": "", "not JSON": "/dev/vda disk 200000000000 7  \n", "no devices": json.dumps({}),
+            "no rows": json.dumps({"blockdevices": []}),
+            "another attachment": self.listing(*((row, "disk-seq", 8) for row in range(3))),
+            "disk without a number": self.listing((0, "disk-seq", None)),
+            "disk number as text": self.listing((0, "disk-seq", "7")),
+            "disk number as a boolean": json.dumps({"blockdevices": [
+                {**self.rows[0], "disk-seq": True}]}),
+            "partition of another attachment": self.listing((2, "disk-seq", 8)),
+            "partition number as text": self.listing((1, "disk-seq", "7")),
+            "unnumbered partition of another disk": self.listing((1, "disk-seq", None), (1, "pkname", "/dev/vdb")),
+            "numbered partition of another disk": self.listing((1, "pkname", "/dev/vdb")),
+            "partition without a parent": self.listing((1, "pkname", None)),
+            "moved partition": self.listing((1, "start", 3072)),
+            "unknown offset": self.listing((1, "start", None)),
+            "smaller disk": self.listing((0, "size", 40000000000)),
+            "size as text": self.listing((0, "size", "200000000000")),
+            "renamed partition": self.listing((1, "name", "/dev/vdb1")),
+            "missing partition": json.dumps({"blockdevices": self.rows[:2]}),
+            "added partition": self.listing(extra=[stranger]),
+            "repeated partition": self.listing(extra=[self.rows[1]]),
+            "disk with a parent": self.listing((0, "pkname", "/dev/vdz")),
+            "unreadable mounts": self.listing((1, "mountpoints", None)),
+            "missing column": json.dumps({"blockdevices": [
+                {key: value for key, value in row.items() if key != "pkname"} for row in self.rows]}),
+        }
+        for name, listing in changed.items():
+            with self.subTest(name):
                 calls, fake = self.runner(listing)
-                with self.assertRaisesRegex(ValueError, "changed"):
+                with self.assertRaisesRegex(run.TargetChanged, "changed"):
                     run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
                 self.assertEqual([command[0] for command in calls], ["lsblk"])
+        # The first disk of a boot has number 1, which a boolean equals.
+        calls, fake = self.runner(self.listing(*((row, "disk-seq", True) for row in range(3))))
+        with self.assertRaisesRegex(run.TargetChanged, "changed"):
+            run.wipe_disk("/dev/vda", "/dev/vda", expected={**self.expected, "attachment_sequence": 1}, runner=fake)
+        self.assertEqual([command[0] for command in calls], ["lsblk"])
+        for sequence in (None, 0, True, "7"):
+            with self.subTest(sequence=sequence):
+                calls, fake = self.runner(self.listing())
+                with self.assertRaisesRegex(run.TargetChanged, "changed"):
+                    run.wipe_disk("/dev/vda", "/dev/vda", expected={**self.expected, "attachment_sequence": sequence},
+                                  runner=fake)
+                self.assertEqual(calls, [])
+
+
+class RealListing(unittest.TestCase):
+    """The lsblk of this system over a disposable sysfs, where only the whole
+    disk has `diskseq`, as the kernel writes it. The planner's reading of that
+    tree is what the wipe is asked to find again."""
+
+    DEVICES = "sys/devices/pci0000:00/0000:00:04.0/virtio1/block"
+
+    def system(self, root, disks):
+        for folder in ("sys/block", "sys/class/block", "sys/dev/block", "proc/self", "dev"):
+            (root / folder).mkdir(parents=True)
+        for name in ("proc/self/mountinfo", "proc/swaps"):
+            (root / name).write_text("")
+        for minor, (name, sequence, sectors, partitions) in enumerate(disks):
+            device = root / self.DEVICES / name
+            self.node(root, device, f"254:{minor * 16}", size=sectors, diskseq=sequence, ro=0, removable=0)
+            (root / "sys/block" / name).symlink_to(Path("..") / self.DEVICES.removeprefix("sys/") / name)
+            for number, (start, size) in enumerate(partitions, 1):
+                self.node(root, device / f"{name}{number}", f"254:{minor * 16 + number}",
+                          size=size, start=start, partition=number)
+
+    @staticmethod
+    def node(root, folder, number, **attributes):
+        folder.mkdir(parents=True)
+        for key, value in {"dev": number, **attributes}.items():
+            (folder / key).write_text(f"{value}\n")
+        for index in (root / "sys/dev/block" / number, root / "sys/class/block" / folder.name):
+            index.symlink_to(Path("../..") / folder.relative_to(root / "sys"))
+
+    def lsblk(self, root, *options):
+        return subprocess.run(["lsblk", "--sysroot", str(root), *options],
+                              capture_output=True, text=True, check=True).stdout
+
+    def confirmed(self, root, path):
+        """What the summary would hold for this disk: the planner's own facts."""
+        tree = json.loads(self.lsblk(
+            root, "-J", "-b", "--tree", "-o", "PATH,TYPE,SIZE,FSTYPE,PTTYPE,PARTTYPE,START,MOUNTPOINTS,RO,RM,TRAN"))
+        facts = planning.disk_facts(
+            tree, sequence_for=lambda name: planning.disk_sequence(name, root / "sys/class/block"))
+        return next(disk for disk in facts if disk["path"] == path)
+
+    def runner(self, root, calls):
+        def run_listing(command, **_options):
+            calls.append(command)
+            stdout = ""
+            if command[0] == "lsblk":
+                # Under --sysroot a device argument is still looked up in the
+                # real /dev, so the tree holds this disk alone.
+                self.assertEqual(command[-1], "/dev/vda")
+                stdout = self.lsblk(root, *command[1:-1])
+            return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
+        return run_listing
+
+    def test_the_real_listing_of_a_partitioned_disk_reaches_the_wipe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.system(root, [("vda", 7, 390625000, [(2048, 2048), (4096, 4096)])])
+            for partition in ("vda1", "vda2"):
+                self.assertFalse((root / self.DEVICES / "vda" / partition / "diskseq").exists())
+            expected = self.confirmed(root, "/dev/vda")
+            self.assertEqual(
+                (expected["size_bytes"], expected["attachment_sequence"],
+                 [(part["path"], part["size_bytes"], part["start_sector"]) for part in expected["partitions"]]),
+                (200000000000, 7, [("/dev/vda1", 1048576, 2048), ("/dev/vda2", 2097152, 4096)]))
+            calls = []
+            run.wipe_disk("/dev/vda", "/dev/vda", expected=expected, runner=self.runner(root, calls))
+            self.assertEqual([call[-1] for call in calls if call[0] == "wipefs"],
+                             ["/dev/vda2", "/dev/vda1", "/dev/vda"])
+            self.assertIn(["sgdisk", "--zap-all", "/dev/vda"], calls)
+
+    def test_the_real_listing_of_a_replaced_disk_stops_before_the_wipe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.system(root, [("vda", 7, 390625000, [(2048, 2048), (4096, 4096)])])
+            expected = self.confirmed(root, "/dev/vda")
+            changes = {"vda/diskseq": "8", "vda/size": "390625001", "vda/vda1/start": "2049",
+                       "vda/vda2/size": "4097"}
+            for name, value in changes.items():
+                with self.subTest(name):
+                    attribute = root / self.DEVICES / name
+                    original = attribute.read_text()
+                    attribute.write_text(f"{value}\n")
+                    calls = []
+                    with self.assertRaisesRegex(run.TargetChanged, "disk_changed"):
+                        run.wipe_disk("/dev/vda", "/dev/vda", expected=expected, runner=self.runner(root, calls))
+                    self.assertEqual([call[0] for call in calls], ["lsblk"])
+                    attribute.write_text(original)
 
 
 class Network(unittest.TestCase):

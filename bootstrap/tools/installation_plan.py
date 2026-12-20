@@ -215,8 +215,8 @@ def partition_fact(node):
     }
 
 
-def disk_sequence(path):
-    sequence = read_value(Path("/sys/class/block") / Path(path).name / "diskseq")
+def disk_sequence(path, block=Path("/sys/class/block")):
+    sequence = read_value(block / Path(path).name / "diskseq")
     return int(sequence) if sequence and sequence.isdecimal() else None
 
 

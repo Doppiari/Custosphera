@@ -9,6 +9,7 @@ recorder sees those calls when they do happen."""
 
 from copy import deepcopy
 import os
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -83,11 +84,13 @@ class Installer(unittest.TestCase):
             self.fail(f"unexpected command on the refusal page: {argv}")
         self.commands.append(argv)
         listing = ""
-        if argv[:2] == ["lsblk", "-nrpbo"]:
+        if argv[:-1] == list(run.LISTING):
             target = next(item for item in self.observations[-1]["storage"] if item["path"] == argv[-1])
-            listing = f"{argv[-1]} disk {target['size_bytes']} {self.last_sequence}  \n"
-            for part in target["partitions"]:
-                listing += f"{part['path']} part {part['size_bytes']} {self.last_sequence} {part['start_sector']} \n"
+            row = {"disk-seq": self.last_sequence, "mountpoints": []}
+            listing = json.dumps({"blockdevices": [
+                {**row, "name": argv[-1], "type": "disk", "size": target["size_bytes"], "start": None, "pkname": None},
+                *({**row, "name": part["path"], "type": "part", "size": part["size_bytes"],
+                   "start": part["start_sector"], "pkname": argv[-1]} for part in target["partitions"])]})
         return subprocess.CompletedProcess(argv, 0, stdout=listing, stderr="")
 
     def writes(self):

@@ -516,29 +516,47 @@ class TargetChanged(ValueError):
     """The last read-only checks failed before any wipe command."""
 
 
+LISTING = ("lsblk", "-J", "-b", "-p", "-l", "-o", "NAME,TYPE,SIZE,DISK-SEQ,START,PKNAME,MOUNTPOINTS")
+
+
+def listed_devices(listing: str, sequence: int) -> list[tuple]:
+    """The idle disk and its partitions from one typed listing, or a refusal."""
+    try:
+        rows = [(row["name"], row["type"], row["size"], row["start"], row["pkname"],
+                 row["disk-seq"], row["mountpoints"]) for row in json.loads(listing)["blockdevices"]]
+    except (ValueError, KeyError, TypeError) as error:
+        raise TargetChanged("disk_changed") from error
+    devices = []
+    for name, kind, size, start, parent, attachment, mounts in rows:
+        if not isinstance(mounts, list):
+            raise TargetChanged("disk_changed")
+        if any(mount is not None for mount in mounts) or kind not in ("disk", "part"):
+            raise TargetChanged("in_use")
+        # The kernel numbers the whole disk. A partition is tied to it by
+        # its parent; lsblk may repeat the number there, never another one.
+        if attachment is None and kind == "part":
+            attachment = sequence
+        if type(attachment) is not int or attachment != sequence:
+            raise TargetChanged("disk_changed")
+        devices.append((name, kind, size, start, parent))
+    return devices
+
+
 def wipe_disk(disk: str, confirmation: str, *, expected: dict, runner=subprocess.run) -> None:
     """Check the last listing against the confirmed disk before removing signatures."""
     if not disk.startswith("/dev/") or confirmation != disk or expected["path"] != disk:
         raise TargetChanged("confirm_mismatch")
     if disk == boot_medium_disk():
         raise TargetChanged("boot_medium")
-    listing = runner(["lsblk", "-nrpbo", "NAME,TYPE,SIZE,DISK-SEQ,START,MOUNTPOINTS", disk],
-                     capture_output=True, text=True, check=True).stdout.splitlines()
-    # Raw output separates fields with one space, retaining empty fields.
-    # DISK-SEQ is the kernel attachment number, also on the partitions.
-    sequence = str(expected["attachment_sequence"])
-    wanted = [(disk, "disk", str(expected["size_bytes"]), sequence, "")]
-    wanted.extend((part["path"], "part", str(part["size_bytes"]), sequence, str(part["start_sector"]))
+    sequence = expected["attachment_sequence"]
+    if type(sequence) is not int or sequence <= 0:
+        raise TargetChanged("disk_changed")
+    listing = runner([*LISTING, disk], capture_output=True, text=True, check=True).stdout
+    wanted = [(disk, "disk", expected["size_bytes"], None, None)]
+    wanted.extend((part["path"], "part", part["size_bytes"], part["start_sector"], disk)
                   for part in expected["partitions"])
-    actual = []
-    for line in listing:
-        fields = line.split(" ", 5)
-        if len(fields) != 6:
-            raise TargetChanged("disk_changed")
-        if fields[5] or fields[1] not in ("disk", "part"):
-            raise TargetChanged("in_use")
-        actual.append(tuple(fields[:5]))
-    if sorted(actual) != sorted(wanted):
+    # Canonical encodings keep a JSON boolean distinct from a number.
+    if sorted(map(json.dumps, listed_devices(listing, sequence))) != sorted(map(json.dumps, wanted)):
         raise TargetChanged("disk_changed")
     names = [entry[0] for entry in wanted]
     for name in reversed(names):
