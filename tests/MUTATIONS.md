@@ -8465,3 +8465,26 @@ and names the pair shown below. The uncorrected hook failed on
 
 This is software verification only. The desktop password check remains
 a hardware check.
+
+## Read qcow2 references before running disk tools
+
+On 2026-12-21 each edit below to `tools/qcow2_header.py` was made
+separately. Run `python tests/qcow2_header_contract.py HeaderContract`
+or just the named method. Each change failed its indicated check.
+Copying the saved file back and rerunning that check passed each time.
+The tests create empty images in a temporary directory. Each CLI refusal
+must return JSON and exit 2 within one second.
+
+| Break | Red check in HeaderContract |
+| --- | --- |
+| Accept only version 3, or treat dirty as corrupt | `test_allowed` on version 2 or dirty lazy refcounts |
+| Drop `O_NOFOLLOW` or `O_NONBLOCK`, or open the disk a second time | `test_one_regular_open` on the flags or call count |
+| Ignore the descriptor type | `test_non_regular_descriptor` |
+| Allow a redirected parent, accept a repeated path, or exit 0 on refusal | `test_refused_inputs` |
+| Ignore magic, version, corruption, an unknown incompatible bit or the raw external flag | `test_header_fields` on the corresponding field |
+| Remove only the incompatible bit 2 check | `test_header_fields` on a standalone header with bit 2 and no DATA extension |
+| Ignore the DATA extension | `test_header_fields` on DATA after a padded extension with bit 2 clear |
+| Allow duplicate extensions, a nonempty terminator, a truncated cluster or an extension overrun | `test_header_fields` |
+| Allow an overlay without a plan, or ignore the exact backing bytes | `test_backing` on an unexpected overlay or a substituted name including a FIFO |
+| Accept a standalone disk when a backing is required | `test_refused_inputs` |
+| Ignore the backing format or allow it to be absent | `test_backing` on a changed or missing format extension |
