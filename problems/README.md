@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`session-vm-asked-a-password-when-it-stopped.md`](session-vm-asked-a-password-when-it-stopped.md):
+  a VM of the user session that stopped made the desktop ask for a password,
+  because the sleep guard hook stopped its unit for every domain and for any
+  account; it now acts only as root, and only on a unit that runs.
 - [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the

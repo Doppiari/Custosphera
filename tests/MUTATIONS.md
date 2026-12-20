@@ -8418,3 +8418,28 @@ that check could otherwise cause.
 These observations are software verification only. That an update on Nitro
 reaches the running service within seconds, and what the handover looks like
 on the panel and the keyboard, is the operator's check.
+
+## The sleep guard acts as root, on a unit that runs
+
+`python tests/host_sleep_guard_contract.py` runs the libvirt hook with a
+chosen account and a recorded `systemctl`, then runs the file itself as an
+ordinary account. Each break below was applied to
+`roles/host_sleep_guard/files/hyperlab-vfio-sleep-guard.py` in a disposable
+copy of the tree (2026-12-20). The contract exited 1 with the message shown,
+and an unchanged copy gave `Host sleep guard contract: OK`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `unconditional-stop` | `release` stops without asking whether the unit runs. | `a release stopped a unit that was not running (inactive)` |
+| `answer-ignored` | The unit is asked about, but every answer counts as running. | `a release stopped a unit that was not running (inactive)` |
+| `no-account-check` | The check for root is removed. | `the hook acted for the user session on started` |
+| `account-check-on-release-only` | Only `release` checks for root. | `the hook acted for the user session on started` |
+| `account-check-on-start-only` | Only `started` checks for root. | `the hook acted for the user session on release` |
+| `never-stops` | `release` never stops the unit. | `the inhibitor outlives the Machine (unit state 'active')` |
+| `starting-unit-left` | Only exit code 0 of `is-active` counts as running, so a unit still starting is left. | `the inhibitor outlives the Machine (unit state 'activating')` |
+| `failed-question-left` | No answer counts as not running. | `the inhibitor outlives the Machine (unit state '')` |
+| `failed-unit-stopped` | `failed` no longer counts as not running. | `a release stopped a unit that was not running (failed)` |
+| `other-unit-asked` | The domain is asked about instead of its unit. | `release with the unit active ran [[...'is-active', 'dev-01'], ...` |
+
+All ten were red. This is software verification only: that no password prompt
+appears on a desktop is the operator's check.

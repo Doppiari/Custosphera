@@ -99,6 +99,10 @@ none is a replay of frozen release commits.
   trust ladder clean → dev → dirty → lab; going back takes a host reboot.
 - `playbooks/host-sleep-guard.yml`, outside `lab.yml`, keeps the host from
   suspending while a Machine holds the GPU.
+- **Fixed** (2026-12-20): stopping a virtual machine of your own user session
+  no longer asks for a password. Keeping the host awake is now left to the
+  system's Machines, and a Machine that never held the GPU has nothing to
+  release when it stops.
 - The preferred Hyprland session and the HyperLab shell (Machines, Control
   Center, Diagnostics, the Create view) are installed by a separate
   playbook, `playbooks/host-desktop-hyprland.yml`, outside `lab.yml`. It
