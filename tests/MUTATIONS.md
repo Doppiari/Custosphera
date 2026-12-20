@@ -8760,7 +8760,8 @@ check was run there. Paths are short: `wizard` and `plan` are
 | `repeated-device-passes` | plan: a device present twice is accepted | support: every other reason |
 | `small-disk-passes` | plan: a disk below the minimum has no finding | support: the disk minimum |
 | `normal-medium-has-flag` | `boot-entry.sh`: every medium starts with the flag | support: only the test medium |
-| `image-without-platform-files` | `embed-payload.py`: the two files are checked, not embedded | support: the image carries them or is not built |
+| `image-without-platform-files` | `embed-payload.py`: the two files are checked, not embedded | support: the image carries the platform files |
+| `platform-check-dropped` | `embed-payload.py`: a missing file is no longer refused by name | support: the image is not built without them, on every Python |
 
 A further guard in the wizard's `advance` stayed green without it: `go` and
 `begin_install` already stop everything it could open. It was removed instead
@@ -8832,3 +8833,54 @@ checking that no wipe was attempted, the same edit turned red.
 | `waive-everything`, `waive-esp` | Let the flag excuse missing inputs or a disk no larger than the EFI partition | Support finds an installable test machine |
 | `flag-in-quote` | Match a whitespace-delimited substring anywhere | Support activates the flag inside a quoted value |
 | `rounded-memory`, `rounded-disk`, `small-tag` | Round up 8191 MiB or a disk just below 120 GB, or label it as needing inspection | Refusal checks the values and the small-disk explanation |
+
+### The last listing as the real tool prints it
+
+`run` is `bootstrap/tools/installation_run.py` and its test file. The real
+listing tests run this system's `lsblk` over a sysfs tree in which only the
+whole disk has `diskseq`.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `partition-needs-own-number` | run: a partition row without a number is refused, as before | run: the attachment number comes from the whole disk |
+| `disk-number-not-required` | run: the disk's own row may lack the number too | run: the last listing, `disk without a number` |
+| `number-type-loose` | run: the number is compared without its type | run: a boolean stands for the first disk of a boot |
+| `partition-any-parent` | run: the parent of a partition row is not compared | run: a partition of another disk, numbered or not |
+| `mounted-ignored` | run: a mounted row is listed like an idle one | run: the wipe requires an idle disk |
+| `listing-without-bytes`, `listing-as-tree` | run: sizes in human units, or partitions nested under the disk | run: the real listing of a partitioned disk reaches the wipe |
+| `real-listing-ignored` | run: the listing is read and not compared | run: the real listing of a replaced disk stops before the wipe |
+
+`last-listing` and `last-listing-partition` above were made again on the
+typed listing and failed the same two checks.
+
+### Computers refused by mistake or never tried
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `pci-narrow-domain` | plan: a PCI address has a domain of exactly four digits | contract: the installer in a checkout loses the Nitro whose audio function sits in domain `10000` |
+| `sata-dropped`, `ata-dropped` | plan: one internal bus is no longer named | support: only confirmed internal disks count, for that transport |
+| `ambiguous-words-deleted`, `architecture-words-deleted` | wizard: a reason loses its words in both languages | refusal: every reason has words in both languages |
+| `reason-without-a-case` | plan: a reason is given under a new id | refusal: the same test, which reads the ids from the planner's source |
+| `extra-vars-profiles-accepted` | rule: the loaded profiles and the file are each checked, and not compared | contract: profiles from extra variables select a laptop |
+| `build-out-unresolved` | `build`: the output directory is passed on as it was spelled | policy: the build with `sub/../` or a linked parent stops at "Redirected" |
+
+### A scan that answers on the summary
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `rescan-leaves-summary` | wizard: the answer leaves the open summary as it is | refusal: the box stays ticked while the confirmation is gone |
+| `summary-keeps-stale-tick` | wizard: the summary is drawn again and the confirmation kept | refusal: a disk found busy keeps its tick |
+| `rescan-redraws-any-page` | wizard: the answer opens the summary whatever page is shown | refusal: the finished page is replaced |
+
+### The platform's battery runs the installer's tests
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `go-unguarded` | wizard: as in the first table | `tests/installer_refusal_contract.py`: the installer's tests failed |
+| `required-test-renamed` | refusal: the test that presses every button gets another name | the same contract: a required test did not run to a pass |
+
+After the typed listing replaced the raw one, the mutations of "What the
+disk confirmation covers" and "Firmware, PCI and test mode" were made again
+in a copy of the tree, with `button-opens-disk-step`, `begin-unguarded`,
+`no-red-class`, `progress-no-red`, `nitro-ids-hard-coded` and
+`dirty-policy`. Each failed its check and passed when restored.
