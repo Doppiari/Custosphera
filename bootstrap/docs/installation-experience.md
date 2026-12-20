@@ -19,7 +19,7 @@ python3 -B -m unittest discover -s tests -p test_installation_plan.py
 Discovery uses read-only EFI variables, sysfs and the lsblk device tree. It
 keeps observed CPU, memory, PCI and IOMMU membership, firmware, KVM, peripheral
 presence and disk layout facts separate from decisions. The JSON manifest and
-plan are versioned at 3. Exported observations omit serial numbers, UUIDs, mount
+plan are versioned at 4. Exported observations omit serial numbers, UUIDs, mount
 names, MAC addresses and credentials. Current missing sources include actual
 GPU display ownership and reset validation, individual firmware guidance,
 Windows installation identification and boot trust. Treat even a disk with an
@@ -86,6 +86,48 @@ A single optical development image then reached the GTK preview in UEFI
 without an interactive login. The test guest's disk image retained its hash.
 Graphical execution with explicit disk authorization, stage-2 provisioning and
 the installed desktop boot remain open.
+
+## Supported computers
+
+The installer decides whether it supports a computer before any page that
+leads to a disk, and again right before the first write. `hardware_support`
+in `tools/installation_plan.py` gives the answer and every reason for a
+refusal; the plan carries it as the `supported-computer` capability, and
+`review_bootstrap` refuses a plan without it. So the terminal's
+`--reviewed-plan` path stops before partitioning too. `bootstrap` started
+without a plan does not run this check: it stays the expert route.
+
+| Check | Accepted |
+| --- | --- |
+| Laptop | Exactly one profile of `group_vars/all/hardware.yml` that passes a GPU through has all its `vfio_ids` on the PCI bus, each once |
+| Firmware | 64-bit UEFI with Secure Boot off. The new system signs its boot files with its own keys, which the firmware learns only after the installation; an unreadable state is refused |
+| Memory | At least 8 GiB as the system sees it (`MemTotal`), the limit `hyperlabctl doctor --hardware` applies. A computer sold with 8 GB shows less and is refused |
+| Disk | An internal disk of at least 120 GB (120 × 10⁹ bytes): the 1 GiB EFI partition, the host, and the 100 GiB disk floor of the workstation Template |
+
+A reading that fails is a refusal, never a pass.
+
+The laptop rule exists once, in
+`roles/hardware_probe/filter_plugins/host_profiles.py`. `hardware_probe`
+uses it as a filter at the first start and the planner loads the same file.
+The live system has neither Ansible nor a YAML parser, so the image build
+copies the rule and exports the profiles as JSON
+(`iso/live-installer/platform-files.py`).
+`tests/installer_hardware_contract.py` at the repository root changes the
+profiles and checks that the probe, the planner in a checkout and the planner
+on the medium all follow.
+
+### The test flag
+
+A virtual machine is never a supported laptop. For tests there, the kernel
+command line can carry `custosphera.unsupported=test`, exactly once and with
+exactly that value. The installer then goes on, also below the memory and
+disk minimums, and every page keeps a red line: "Modalità di prova: hardware
+non supportato". The plan says `test_override: true`. A UEFI boot and a disk
+larger than the EFI partition stay required, and so do the erase confirmation
+and every storage check. The
+[live installer notes](../iso/live-installer/README.md#testing-in-a-virtual-machine)
+say how to set the flag. The first start keeps its own check: in a virtual
+machine it still needs `host_profile: no-gpu-passthrough`.
 
 ## Predator evidence and requirements
 

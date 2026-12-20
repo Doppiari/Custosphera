@@ -32,6 +32,12 @@ for name in ('installer', 'bootstrap', 'tools/installation_plan.py', 'tools/inst
              'tools/installation_wizard.css', 'tools/first_boot.py', 'tools/assets/custosphera.svg'):
     inputs[f'{share}/{name}'] = repo / 'bootstrap' / name
 inputs[f'{share}/custosphera.bundle'] = new / 'custosphera.bundle'
+# How the installer recognises a supported computer (platform-files.py).
+# Without it every computer would be refused, so the image is not built.
+for name in ('platform/host_profiles.py', 'platform/hardware.json'):
+    if not (new / name).is_file():
+        raise ValueError(f'Missing {name}: run platform-files.py first')
+    inputs[f'{share}/{name}'] = new / name
 
 # Firmware: each package is checked against pacman's keyring, then only its
 # firmware and licence files are unpacked into a staging tree.

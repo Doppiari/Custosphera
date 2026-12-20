@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""The installer and hardware_probe accept the same computers.
+
+The installer decides before it erases a disk; hardware_probe decides again
+at the first start. This contract copies the profiles, the probe and the
+planner into a disposable checkout, changes the profiles there, and asks both
+sides: the real select.yml under ansible-playbook, and the real planner over
+a fixture PCI bus, read from the checkout and from the files the live medium
+carries. A second copy of the PCI IDs, or a second rule, gives two answers.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+PROFILES = "group_vars/all/hardware.yml"
+NITRO = ("8086:9bc4", "10de:2520", "10de:228e")
+PREDATOR = ("8086:9bc4", "10de:249d", "10de:228b")
+OTHER = ("8086:9bc4", "10de:9999", "10de:8888")
+BUSES = {"nitro": NITRO, "predator": PREDATOR, "other": OTHER, "both": (*NITRO, *PREDATOR), "half": NITRO[:2],
+         "none": ()}
+
+PLAY = """- hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Ask the probe about every bus
+      ansible.builtin.include_tasks: ask.yml
+      loop: "{{ buses | dict2items }}"
+      loop_control:
+        loop_var: bus
+    - name: Write the answers
+      ansible.builtin.copy:
+        content: "{{ answers | to_json }}"
+        dest: "{{ out }}"
+        mode: "0600"
+"""
+ASK = """- name: One bus
+  block:
+    - name: Select
+      ansible.builtin.include_role:
+        name: hardware_probe
+        tasks_from: select.yml
+      vars:
+        hardware_probe_detected_ids: "{{ bus.value }}"
+    - name: Keep the profile
+      ansible.builtin.set_fact:
+        answers: "{{ answers | default({}) | combine({bus.key: hardware_probe_selected_host_profile}) }}"
+  rescue:
+    - name: Keep the refusal
+      ansible.builtin.set_fact:
+        answers: "{{ answers | default({}) | combine({bus.key: none}) }}"
+"""
+ASK_INSTALLER = """
+import json, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import installation_plan as planning
+answers = {}
+for name, root in json.loads(sys.argv[2]).items():
+    root = pathlib.Path(root)
+    observed = planning.discover(root, root, storage_probe=lambda: [], efi_size_probe=lambda: None)
+    known = observed["host_profile"]
+    problem = planning.profile_problem(observed)
+    answers[name] = known["matches"][0] if problem is None else None
+print(json.dumps(answers))
+"""
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"installer hardware contract: {message}")
+
+
+def copy_checkout(target: Path) -> None:
+    for relative in ("roles/hardware_probe", "bootstrap/tools", "bootstrap/iso/live-installer"):
+        shutil.copytree(ROOT / relative, target / relative, ignore=shutil.ignore_patterns("__pycache__"))
+    (target / PROFILES).parent.mkdir(parents=True)
+    shutil.copy(ROOT / PROFILES, target / PROFILES)
+    shutil.copy(ROOT / "ansible.cfg", target / "ansible.cfg")
+
+
+def probe_answers(checkout: Path) -> dict[str, str | None]:
+    (checkout / "play.yml").write_text(PLAY, encoding="utf-8")
+    (checkout / "ask.yml").write_text(ASK, encoding="utf-8")
+    out = checkout / "answers.json"
+    out.unlink(missing_ok=True)
+    extra = {"buses": {name: list(ids) for name, ids in BUSES.items()}, "out": str(out)}
+    environment = {**os.environ, "ANSIBLE_CONFIG": str(checkout / "ansible.cfg"),
+                   "ANSIBLE_LOCAL_TEMP": str(checkout / "tmp"), "ANSIBLE_REMOTE_TEMP": str(checkout / "tmp"),
+                   "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        ["ansible-playbook", "-i", "localhost,", "-c", "local", "-e", f"@{checkout / PROFILES}",
+         "-e", json.dumps(extra), "-e", json.dumps({"ansible_python_interpreter": sys.executable}),
+         str(checkout / "play.yml")],
+        cwd=checkout, env=environment, capture_output=True, text=True, check=False)
+    require(result.returncode == 0 and out.is_file(), f"the probe did not run:\n{result.stdout}{result.stderr}")
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def buses(folder: Path) -> dict[str, str]:
+    roots = {}
+    for name, identities in BUSES.items():
+        root = folder / name
+        root.mkdir(parents=True)
+        for index, identity in enumerate(identities):
+            device = root / f"bus/pci/devices/0000:{index:02x}:00.0"
+            device.mkdir(parents=True)
+            for key, value in zip(("vendor", "device"), identity.split(":"), strict=True):
+                (device / key).write_text(f"0x{value}\n", encoding="utf-8")
+        roots[name] = str(root)
+    return roots
+
+
+def installer_answers(tools: Path, roots: dict[str, str]) -> dict[str, str | None]:
+    result = subprocess.run([sys.executable, "-B", "-c", ASK_INSTALLER, str(tools), json.dumps(roots)],
+                            capture_output=True, text=True, check=False)
+    require(result.returncode == 0, f"the installer did not answer:\n{result.stderr}")
+    return json.loads(result.stdout)
+
+
+def medium(checkout: Path, target: Path) -> Path:
+    """The tools and platform files as they lie on the live medium."""
+    shutil.copytree(checkout / "bootstrap/tools", target / "tools")
+    subprocess.run([sys.executable, "-I", str(checkout / "bootstrap/iso/live-installer/platform-files.py"),
+                    str(checkout), str(target / "platform")], check=True)
+    return target / "tools"
+
+
+def same_answers(change: Callable[[dict[str, Any]], None], expected: dict[str, str]) -> None:
+    with tempfile.TemporaryDirectory(prefix="custosphera-hardware-") as temporary:
+        checkout = Path(temporary) / "checkout"
+        copy_checkout(checkout)
+        data = yaml.safe_load((checkout / PROFILES).read_text(encoding="utf-8"))
+        change(data["host_profiles"])
+        (checkout / PROFILES).write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        roots = buses(Path(temporary) / "buses")
+        wanted = {name: expected.get(name) for name in BUSES}
+        answers = {
+            "hardware_probe": probe_answers(checkout),
+            "the installer in a checkout": installer_answers(checkout / "bootstrap/tools", roots),
+            "the installer on the medium": installer_answers(medium(checkout, Path(temporary) / "medium"), roots),
+        }
+        for side, given in answers.items():
+            require(given == wanted, f"{side} answers {given}, expected {wanted}")
+
+
+def unchanged(_profiles: dict[str, Any]) -> None:
+    pass
+
+
+def replaced(profiles: dict[str, Any]) -> None:
+    profiles["nitro-3060"]["vfio_ids"] = list(OTHER[1:])
+
+
+def added(profiles: dict[str, Any]) -> None:
+    profiles["other-laptop"] = {**profiles["nitro-3060"], "label": "Other laptop", "vfio_ids": list(OTHER[1:])}
+
+
+def removed(profiles: dict[str, Any]) -> None:
+    del profiles["predator-3070"]
+
+
+CASES: Sequence[tuple[Callable[[dict[str, Any]], None], dict[str, str]]] = (
+    (unchanged, {"nitro": "nitro-3060", "predator": "predator-3070"}),
+    (replaced, {"other": "nitro-3060", "predator": "predator-3070", "both": "predator-3070"}),
+    (added, {"nitro": "nitro-3060", "predator": "predator-3070", "other": "other-laptop"}),
+    (removed, {"nitro": "nitro-3060", "both": "nitro-3060"}),
+)
+
+
+def same_memory_minimum() -> None:
+    """`hyperlabctl doctor --hardware` and the installer draw one line."""
+    script = ("import sys\n"
+              "sys.path[:0] = sys.argv[1:]\n"
+              "import pathlib, tempfile\n"
+              "import installation_plan as planning\n"
+              "from hyperlabctl import hardware\n"
+              "facts = hardware.read_host(pathlib.Path(tempfile.mkdtemp()))\n"
+              "minimum = planning.MIN_MEMORY_BYTES // 2**20\n"
+              "for memory, refused in ((minimum - 1, True), (minimum, False)):\n"
+              "    status, = [item['status'] for item in hardware.assess({**facts, 'memory_mb': memory})\n"
+              "               if item['id'] == 'memory']\n"
+              "    assert (status == 'fail') is refused, (memory, status)\n")
+    result = subprocess.run([sys.executable, "-B", "-c", script, str(ROOT / "bootstrap/tools"),
+                             str(ROOT / "tools/hyperlabctl")], capture_output=True, text=True, check=False)
+    require(result.returncode == 0, f"the two memory minimums differ:\n{result.stderr}")
+
+
+def main() -> None:
+    # Each profile set has a checkout of its own, so they run side by side.
+    with ThreadPoolExecutor(max_workers=len(CASES)) as pool:
+        for finished in [pool.submit(same_answers, change, expected) for change, expected in CASES]:
+            finished.result()
+    same_memory_minimum()
+    print(f"installer hardware contract: OK ({len(CASES)} profile sets, three readers, one memory minimum)")
+
+
+if __name__ == "__main__":
+    main()

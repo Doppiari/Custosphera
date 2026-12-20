@@ -4,6 +4,7 @@
 import argparse
 import json
 from copy import deepcopy
+import importlib.util
 import os
 from pathlib import Path
 import platform
@@ -13,13 +14,23 @@ import stat
 import subprocess
 import sys
 
-VERSION = 3
+VERSION = 4
 GIB = 1024 ** 3
 PROFILES = ("standard-workstation", "gpu-workstation", "headless")
 DISK_PATH = re.compile(r"/dev/[a-zA-Z0-9._-]+\Z")
 PCI_ADDRESS = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\Z")
 GLOBAL_VARIABLE = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 INSTALLER = Path(__file__).resolve().parents[1] / "installer"
+# The live medium carries the hardware probe's rule and profiles here
+# (iso/live-installer/platform-files.py); a checkout has the originals.
+MEDIUM_PLATFORM = Path(__file__).resolve().parents[1] / "platform"
+CHECKOUT = Path(__file__).resolve().parents[2]
+# The least the platform is of use with. Memory is what the system sees, the
+# limit `hyperlabctl doctor --hardware` applies too; the reasons are in
+# docs/installation-experience.md.
+MIN_MEMORY_BYTES = 8 * GIB
+MIN_DISK_BYTES = 120 * 10 ** 9
+TEST_FLAG = "custosphera.unsupported"
 
 
 def efi_boolean(sysroot, name):
@@ -68,6 +79,44 @@ def pci_devices(sysroot):
             "boot_vga": read_value(path / "boot_vga") == "1" if (path / "boot_vga").exists() else None,
         })
     return devices
+
+
+def platform_sources():
+    """The matching rule and the host profiles, from the medium or the checkout."""
+    if MEDIUM_PLATFORM.is_dir():
+        return MEDIUM_PLATFORM / "host_profiles.py", MEDIUM_PLATFORM / "hardware.json"
+    return (CHECKOUT / "roles/hardware_probe/filter_plugins/host_profiles.py",
+            CHECKOUT / "group_vars/all/hardware.yml")
+
+
+def observe_host_profile(devices):
+    """Which reviewed laptop this is, by the rule hardware_probe applies at
+    the first start. None when the rule or the profiles cannot be read."""
+    rule_path, profiles_path = platform_sources()
+    try:
+        specification = importlib.util.spec_from_file_location("host_profiles", rule_path)
+        rule = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(rule)
+        profiles = rule.read_profiles(profiles_path)
+        detected = [f"{device['vendor'][2:]}:{device['device'][2:]}".lower() for device in devices
+                    if device["vendor"] and device["device"]]
+        return {
+            "matches": rule.matching_host_profiles(profiles, detected),
+            "candidates": [{
+                "name": name, "label": profiles[name]["label"], "devices": profiles[name]["vfio_ids"],
+                "missing": missing,
+                "repeated": [item for item in profiles[name]["vfio_ids"] if detected.count(item) > 1],
+            } for name, missing in rule.missing_devices(profiles, detected).items()],
+        }
+    except (ImportError, OSError, SyntaxError, ValueError):
+        return None
+
+
+def unsupported_test(procroot):
+    """True only for exactly one `custosphera.unsupported=test`."""
+    options = [option for option in (read_value(procroot / "cmdline") or "").split()
+               if option.partition("=")[0] == TEST_FLAG]
+    return options == [f"{TEST_FLAG}=test"]
 
 
 def block_children(node):
@@ -203,6 +252,7 @@ def discover(sysroot=Path("/sys"), procroot=Path("/proc"), *,
         kvm_node = False
     except OSError:
         kvm_node = None
+    devices = pci_devices(sysroot)
     return {
         "version": VERSION,
         "architecture": platform.machine(),
@@ -213,7 +263,9 @@ def discover(sysroot=Path("/sys"), procroot=Path("/proc"), *,
                      "secure_boot": efi_boolean(sysroot, "SecureBoot"),
                      "setup_mode": efi_boolean(sysroot, "SetupMode")},
         "kvm_device": kvm_node,
-        "pci": pci_devices(sysroot),
+        "pci": devices,
+        "host_profile": observe_host_profile(devices),
+        "unsupported_test": unsupported_test(procroot),
         "peripherals": {
             "tpm_observed": any((sysroot / "class/tpm").glob("tpm[0-9]*")),
             "detected_displays": sum(read_value(path) == "connected"
@@ -232,6 +284,78 @@ def discover(sysroot=Path("/sys"), procroot=Path("/proc"), *,
 def capability(status, evidence, requirement):
     return {"status": status, "evidence": evidence, "requirement": requirement,
             "validation": "discovery-only", "execution_authorized": False}
+
+
+def profile_problem(observed):
+    """Why this computer is not one reviewed laptop, or None."""
+    known = observed["host_profile"]
+    if known is None:
+        return {"id": "profiles_unreadable"}
+    candidates = {item["name"]: item for item in known["candidates"]}
+
+    def described(item, identities):
+        # hardware_probe reads the GPU first and its audio function second.
+        return [{"id": identity, "kind": {0: "gpu", 1: "gpu_audio"}.get(item["devices"].index(identity), "device")}
+                for identity in identities]
+
+    if len(known["matches"]) > 1:
+        return {"id": "ambiguous_computer", "labels": [candidates[name]["label"] for name in known["matches"]]}
+    if known["matches"]:
+        item = candidates[known["matches"][0]]
+        if not item["repeated"]:
+            return None
+        return {"id": "repeated_device", "profile": item["name"], "label": item["label"],
+                "devices": described(item, item["repeated"])}
+    nearest = max(known["candidates"], default=None,
+                  key=lambda item: len(item["devices"]) - len(item["missing"]))
+    if nearest is None or nearest["missing"] == nearest["devices"]:
+        return {"id": "unknown_computer"}
+    return {"id": "missing_device", "profile": nearest["name"], "label": nearest["label"],
+            "devices": described(nearest, nearest["missing"])}
+
+
+def hardware_support(observed):
+    """Whether Custosphera may be installed on this computer, and every reason
+    why not. A reading that failed is a reason. Only the test flag of a
+    virtual machine's medium turns the reasons into a warning."""
+    problems = []
+    firmware = observed["firmware"]
+    if firmware["uefi"] is not True:
+        problems.append({"id": "no_uefi"})
+    elif firmware["secure_boot"] is not False:
+        # The new system signs its boot files with keys of its own, which the
+        # firmware learns only after the installation.
+        problems.append({"id": "secure_boot_on" if firmware["secure_boot"] is True else "secure_boot_unknown"})
+    memory_bytes = observed["memory"]["total_bytes"]
+    if memory_bytes is None:
+        problems.append({"id": "memory_unknown"})
+    elif memory_bytes < MIN_MEMORY_BYTES:
+        problems.append({"id": "memory_small", "size_bytes": memory_bytes, "minimum_bytes": MIN_MEMORY_BYTES})
+    if observed["storage"] is None:
+        problems.append({"id": "disk_unknown"})
+    else:
+        sizes = [disk["size_bytes"] or 0 for disk in observed["storage"]
+                 if disk["removable"] is not True and disk["read_only"] is not True]
+        if max(sizes, default=0) < MIN_DISK_BYTES:
+            problems.append({"id": "disk_small", "size_bytes": max(sizes, default=0),
+                             "minimum_bytes": MIN_DISK_BYTES})
+    if (problem := profile_problem(observed)) is not None:
+        problems.append(problem)
+    test = observed["unsupported_test"] is True
+    matches = (observed["host_profile"] or {"matches": []})["matches"]
+    return {"status": "SUPPORTED" if not problems else "EXPERIMENTAL" if test else "UNSUPPORTED",
+            "profile": matches[0] if len(matches) == 1 else None,
+            "problems": problems, "test_override": test}
+
+
+def installable(support):
+    return support["status"] in {"SUPPORTED", "EXPERIMENTAL"}
+
+
+def problem_summary(problem):
+    """One problem for the terminal; the guided installer has its own words."""
+    devices = " ".join(device["id"] for device in problem.get("devices", ()))
+    return problem["id"].replace("_", " ") + (f" ({problem['label']}: {devices})" if devices else "")
 
 
 def storage_findings(disk):
@@ -267,6 +391,11 @@ def plan(observed, profile, source, target=None):
                     and type(efi_size) is int and chosen["size_bytes"] <= efi_size)
     if insufficient:
         findings.append("insufficient_capacity")
+    support = hardware_support(observed)
+    below_minimum = (chosen is not None and not insufficient and not support["test_override"]
+                     and type(chosen["size_bytes"]) is int and chosen["size_bytes"] < MIN_DISK_BYTES)
+    if below_minimum:
+        findings.append("below_minimum_capacity")
     if source == "existing-arch":
         storage_status = "UNKNOWN"
         storage_reason = "Existing-system conversion needs a supported-system and preservation check."
@@ -276,6 +405,9 @@ def plan(observed, profile, source, target=None):
     elif insufficient:
         storage_status = "UNSUPPORTED"
         storage_reason = "The disk must have room for the EFI partition and the system partition."
+    elif below_minimum:
+        storage_status = "UNSUPPORTED"
+        storage_reason = f"The disk must hold at least {MIN_DISK_BYTES // 10 ** 9} GB."
     elif findings:
         storage_status = "CONFIGURATION_REQUIRED"
         storage_reason = "Choose a dedicated unoccupied disk. Preserve the observed data and avoid live media."
@@ -290,6 +422,9 @@ def plan(observed, profile, source, target=None):
     else:
         boot_status = "UNKNOWN"
     capabilities = {
+        "supported-computer": capability(
+            support["status"], {key: value for key, value in support.items() if key != "status"},
+            "One reviewed laptop, UEFI with Secure Boot off, and the minimum memory and disk."),
         "architecture": capability("SUPPORTED" if observed["architecture"] == "x86_64" else "UNSUPPORTED",
                                    observed["architecture"], "The initial release targets x86-64."),
         "firmware-preflight": capability(boot_status, firmware,
@@ -349,6 +484,10 @@ def review_bootstrap(candidate, observed):
         raise ValueError("The reviewed bootstrap requires an x86-64 system.")
     if reviewed["capabilities"]["firmware-preflight"]["evidence"]["uefi"] is not True:
         raise ValueError("The reviewed bootstrap requires a UEFI boot.")
+    support = reviewed["capabilities"]["supported-computer"]
+    if not installable(support):
+        reasons = ", ".join(problem_summary(problem) for problem in support["evidence"]["problems"])
+        raise ValueError(f"This computer is not supported: {reasons}.")
 
     storage = reviewed["capabilities"]["storage"]
     target = storage["evidence"]

@@ -10,6 +10,10 @@ starts only with Secure Boot off.
   system installs with `SigLevel = Required` before anything runs;
 - the bootstrap, the installer and the planner tools;
 - a bundle of this repository at the commit that was built;
+- what the installer needs to recognise a supported laptop before it touches a
+  disk: the hardware probe's own rule, and the host profiles of
+  `group_vars/all/hardware.yml` exported as JSON (`platform-files.py`).
+  Without these two files the image is not built;
 - device firmware from Arch's `linux-firmware` split packages, each checked
   with `pacman-key --verify` before it is unpacked: Wi-Fi (`intel`,
   `realtek`, `mediatek`, `atheros`, `broadcom`), AMD graphics (`amdgpu`)
@@ -18,7 +22,7 @@ starts only with Secure Boot off.
   never appear, so the installer would only ever see a cable.
 
 ```
-build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR FIRMWARE-DIR
+build BASE.pseudo BASE.iso PACKAGES-DIR OUT-DIR FIRMWARE-DIR [--unsupported-test]
 ```
 
 FIRMWARE-DIR holds exactly one version of each of those seven packages with
@@ -33,6 +37,26 @@ quietly, so the screen goes from the menu to the installer. The entry lives
 in the EFI partition appended to the image; `esp-file.py` rewrites that one
 file inside its existing clusters, so no FAT tool is needed and every other
 byte of the partition stays the same.
+
+## Testing in a virtual machine
+
+The installer refuses a computer that is not a
+[supported laptop](../../docs/installation-experience.md#supported-computers),
+and a virtual machine is not one. To test there, the kernel must start with
+`custosphera.unsupported=test`:
+
+- `build … --unsupported-test` makes a medium whose only boot entry carries
+  the flag. The entry is named "Custosphera - PROVA, hardware non supportato"
+  and the file name says `unsupported-test`. Keep it off sticks meant for a
+  real computer;
+- on an ordinary medium, press `e` in the boot menu and add the flag to the
+  options. It lasts for that start only.
+
+Every page then shows the red line "Modalità di prova: hardware non
+supportato". The first start on the new disk still runs its own check: name
+`host_profile: no-gpu-passthrough` for it, as before.
+
+## What happens at start-up
 
 At start-up `live-install.sh` opens the guided installer
 (`installation_plan.py --installer`) full screen under `cage`, as root, with

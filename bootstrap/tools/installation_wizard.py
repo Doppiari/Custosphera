@@ -2,7 +2,8 @@
 """Custosphera's guided installer for the live medium.
 
 Welcome, connection, disk, account and encryption, summary, installation and
-result, one step at a time. Discovery and the plan come from
+result, one step at a time. A computer Custosphera does not support gets one
+page that says why, and none of the steps. Discovery and the plan come from
 installation_plan, execution from installation_run: this module only presents
 them and collects the person's answers.
 """
@@ -23,7 +24,10 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from installation_plan import discover, plan, review_bootstrap, validate_plan  # noqa: E402
+from installation_plan import (  # noqa: E402
+    MIN_DISK_BYTES, MIN_MEMORY_BYTES, discover, hardware_support, installable, plan, review_bootstrap,
+    validate_plan,
+)
 import installation_run as run  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -47,6 +51,45 @@ TEXT = {
         "check_uefi": "Firmware UEFI", "check_virt": "Virtualizzazione", "check_memory": "Memoria {size}",
         "check_failed": "Questo computer non può ospitare Custosphera: {what}. Controlla le impostazioni del firmware.",
         "no_uefi": "manca l’avvio UEFI", "no_virt": "la virtualizzazione è spenta",
+        "test_line": "Modalità di prova: hardware non supportato",
+        "unsupported_title": "Questo computer non è supportato",
+        "unsupported_body": "L’installazione si ferma qui. Sul disco non è stato scritto niente: "
+                            "i tuoi dati e il sistema che c’è già sono rimasti com’erano.",
+        "unsupported_written": "L’installazione si ferma qui. Il tentativo precedente può aver già scritto sul disco scelto.",
+        "unsupported_why": "Perché", "unsupported_do": "Cosa puoi fare",
+        "unsupported_leave": "Per tornare al sistema di prima premi «Riavvia» e togli la chiavetta.",
+        "unsupported_list": "Custosphera si installa su: {labels}.",
+        "check_again": "Controlla di nuovo",
+        "device": {"gpu": "scheda grafica, {id}", "gpu_audio": "audio della scheda grafica, {id}",
+                   "device": "dispositivo {id}"},
+        # For each problem: the reason, then what to do about it.
+        "unsupported": {
+            "no_uefi": ("Il computer non è partito in modalità UEFI.",
+                        "Nelle impostazioni del firmware scegli l’avvio UEFI e spegni quello «Legacy» o «CSM»."),
+            "secure_boot_on": ("Secure Boot è acceso: il sistema appena installato non partirebbe.",
+                               "Spegni Secure Boot nelle impostazioni del firmware, poi riparti dalla chiavetta."),
+            "secure_boot_unknown": ("Non riesco a leggere se Secure Boot è acceso o spento.",
+                                    "Controlla nelle impostazioni del firmware che Secure Boot sia spento."),
+            "memory_unknown": ("Non riesco a leggere quanta memoria ha il computer.",
+                               "Riavvia dalla chiavetta e riprova."),
+            "memory_small": ("La memoria utilizzabile è {size}: ne servono almeno {minimum}.",
+                             "Aggiungi memoria, oppure usa un altro computer tra quelli supportati."),
+            "disk_unknown": ("Non riesco a leggere i dischi del computer.",
+                             "Premi «Controlla di nuovo». Se non basta, riavvia dalla chiavetta."),
+            "disk_small": ("Non c’è un disco interno abbastanza grande: servono almeno {minimum}.",
+                           "Monta un disco interno più grande, poi premi «Controlla di nuovo»."),
+            "profiles_unreadable": ("Su questa chiavetta manca l’elenco dei computer supportati, o è rovinato.",
+                                    "Prepara di nuovo la chiavetta."),
+            "unknown_computer": ("Nessun componente corrisponde a un portatile provato con Custosphera.",
+                                 "Usa uno dei computer supportati."),
+            "missing_device": ("Sembra {label}, ma manca un componente: {devices}.",
+                               "Se il firmware ha un’opzione per la scheda grafica dedicata, accendila e riprova. "
+                               "Altrimenti il modello è diverso da quello provato."),
+            "repeated_device": ("Sembra {label}, ma un componente compare più di una volta: {devices}.",
+                                "Scollega le schede grafiche aggiunte e riprova."),
+            "ambiguous_computer": ("Corrisponde a più di un modello: {labels}.",
+                                   "Scollega le schede grafiche aggiunte e riprova."),
+        },
         "network_title": "Connettiti a Internet",
         "network_body": "L’installazione scarica il sistema, circa 1 GB. Collega un cavo di rete oppure scegli una rete Wi‑Fi.",
         "online": "Sei connesso a Internet", "offline": "Non sei ancora connesso",
@@ -126,6 +169,8 @@ TEXT = {
         "failed_title": "L’installazione si è fermata",
         "failed_body": "Si è fermata durante: {phase}. Puoi riprovare: il disco verrà svuotato di nuovo e ti chiederò ancora password e passphrase.",
         "failed_plan": "Il disco non è pronto per l’installazione: {reason}",
+        "failed_support": "Prima di toccare il disco ho ricontrollato il computer, e non è più come prima. {reason} "
+                          "Questo tentativo non ha scritto niente.",
         "failed_wipe": "Non sono riuscito a svuotare il disco: {reason}",
         "retry": "Riprova",
         "repository_failed": "Il repository della piattaforma non è stato copiato: lo potrai clonare dopo il primo avvio.",
@@ -146,6 +191,44 @@ TEXT = {
         "check_uefi": "UEFI firmware", "check_virt": "Virtualization", "check_memory": "{size} memory",
         "check_failed": "This computer cannot host Custosphera: {what}. Check the firmware settings.",
         "no_uefi": "it did not start in UEFI mode", "no_virt": "virtualization is turned off",
+        "test_line": "Test mode: unsupported hardware",
+        "unsupported_title": "This computer is not supported",
+        "unsupported_body": "The installation stops here. Nothing was written to the disk: "
+                            "your files and the system already there are as they were.",
+        "unsupported_written": "The installation stops here. The earlier attempt may already have written to the chosen disk.",
+        "unsupported_why": "Why", "unsupported_do": "What you can do",
+        "unsupported_leave": "To go back to your previous system, press “Restart” and remove the USB stick.",
+        "unsupported_list": "Custosphera installs on: {labels}.",
+        "check_again": "Check again",
+        "device": {"gpu": "graphics card, {id}", "gpu_audio": "graphics card audio, {id}",
+                   "device": "device {id}"},
+        "unsupported": {
+            "no_uefi": ("The computer did not start in UEFI mode.",
+                        "In the firmware settings choose UEFI boot and turn “Legacy” or “CSM” off."),
+            "secure_boot_on": ("Secure Boot is on: the newly installed system would not start.",
+                               "Turn Secure Boot off in the firmware settings, then start from the stick again."),
+            "secure_boot_unknown": ("Whether Secure Boot is on or off could not be read.",
+                                    "Check in the firmware settings that Secure Boot is off."),
+            "memory_unknown": ("How much memory the computer has could not be read.",
+                               "Restart from the stick and try again."),
+            "memory_small": ("The usable memory is {size}: at least {minimum} are needed.",
+                             "Add memory, or use another of the supported computers."),
+            "disk_unknown": ("The computer’s disks could not be read.",
+                             "Press “Check again”. If that is not enough, restart from the stick."),
+            "disk_small": ("No internal disk is large enough: at least {minimum} are needed.",
+                           "Fit a larger internal disk, then press “Check again”."),
+            "profiles_unreadable": ("The list of supported computers on this stick is missing or damaged.",
+                                    "Prepare the stick again."),
+            "unknown_computer": ("No component matches a laptop tested with Custosphera.",
+                                 "Use one of the supported computers."),
+            "missing_device": ("This looks like {label}, but a component is missing: {devices}.",
+                               "If the firmware has an option for the dedicated graphics card, turn it on and try "
+                               "again. Otherwise this model differs from the tested one."),
+            "repeated_device": ("This looks like {label}, but a component appears more than once: {devices}.",
+                                "Disconnect any added graphics card and try again."),
+            "ambiguous_computer": ("It matches more than one model: {labels}.",
+                                   "Disconnect any added graphics card and try again."),
+        },
         "network_title": "Connect to the Internet",
         "network_body": "The installation downloads the system, about 1 GB. Plug in a network cable or choose a Wi‑Fi network.",
         "online": "You are connected to the Internet", "offline": "You are not connected yet",
@@ -225,6 +308,8 @@ TEXT = {
         "failed_title": "The installation stopped",
         "failed_body": "It stopped during: {phase}. You can try again: the disk is erased again and the passwords are asked once more.",
         "failed_plan": "The disk is not ready for the installation: {reason}",
+        "failed_support": "The computer was checked again before touching the disk, and it has changed. {reason} "
+                          "This attempt wrote nothing.",
         "failed_wipe": "The disk could not be erased: {reason}",
         "retry": "Try again",
         "repository_failed": "The platform repository was not copied: clone it after the first start.",
@@ -363,6 +448,7 @@ class Wizard(Gtk.ApplicationWindow):
         self.lang = "it" if os.environ.get("LANG", "it").startswith("it") else "en"
         self.step = 0
         self.disk_path = None
+        self.wrote = False  # an attempt has started to write to the chosen disk
         self.online = None
         self.wifi_state = None
         self.wifi_signature = None
@@ -383,6 +469,9 @@ class Wizard(Gtk.ApplicationWindow):
         main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         main.add_css_class("wz-main")
         root.append(main)
+        # Outside the pages, so that no page can leave it out.
+        self.test_line = label("", "wz-test-line", xalign=0.5)
+        main.append(self.test_line)
         self.stack = Gtk.Stack(vexpand=True, transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
                                transition_duration=260)
         main.append(self.stack)
@@ -416,8 +505,16 @@ class Wizard(Gtk.ApplicationWindow):
     def t(self):
         return TEXT[self.lang]
 
+    @property
+    def refused(self):
+        """Custosphera does not support this computer: no step may be opened."""
+        return not installable(hardware_support(self.observed))
+
     def build(self):
-        """(Re)build the sidebar and every page in the current language."""
+        """(Re)build the sidebar and every page in the current language. A
+        refused computer gets the refusal page alone: the others do not exist."""
+        self.test_line.set_text(self.t["test_line"])
+        self.test_line.set_visible(hardware_support(self.observed)["test_override"])
         while child := self.sidebar.get_first_child():
             self.sidebar.remove(child)
         brand = Gtk.Box(spacing=px(12))
@@ -455,11 +552,11 @@ class Wizard(Gtk.ApplicationWindow):
             power.append(button)
         self.sidebar.append(power)
 
-        for name in STEPS + ("done", "failed"):
+        for name in STEPS + ("done", "failed", "unsupported"):
             old = self.stack.get_child_by_name(name)
             if old is not None:
                 self.stack.remove(old)
-        for name in STEPS[:5]:
+        for name in ("unsupported",) if self.refused else STEPS[:5]:
             self.stack.add_named(getattr(self, f"page_{name}")(), name)
         self.back.set_label(self.t["back"])
 
@@ -485,6 +582,23 @@ class Wizard(Gtk.ApplicationWindow):
         return box
 
     def go(self, index):
+        """Open one step, or the refusal when the computer is not supported."""
+        if self.refused:
+            self.show_refusal()
+        else:
+            self.open_step(index)
+
+    def observe_again(self, observed):
+        """Take a new reading of the computer. When it crosses the line
+        between supported and not, the pages change with it."""
+        before = self.refused
+        self.observed = observed
+        if before or self.refused:
+            self.build()
+            self.go(0)
+            self.poll()
+
+    def open_step(self, index):
         index = max(0, min(index, len(STEPS) - 1))
         if STEPS[index] == "network" and self.step != index:
             self.wifi_signature = None
@@ -513,7 +627,7 @@ class Wizard(Gtk.ApplicationWindow):
 
     def update_actions(self):
         name = STEPS[self.step]
-        self.actions.get_parent().set_visible(name != "install")
+        self.actions.get_parent().set_visible(name != "install" and not self.refused)
         self.back.set_visible(0 < self.step < len(STEPS) - 1)
         self.next.remove_css_class("wz-danger")
         if name == "welcome":
@@ -554,6 +668,58 @@ class Wizard(Gtk.ApplicationWindow):
         else:
             self.go(self.step + 1)
 
+    # ---- unsupported computer -------------------------------------------------
+
+    def show_refusal(self):
+        if self.stack.get_child_by_name("unsupported") is None:
+            self.build()
+        self.step = 0
+        self.disk_path = None
+        self.stack.set_visible_child_name("unsupported")
+        self.update_actions()
+
+    def problem_text(self, problem):
+        """The reason and the advice, in the current language."""
+        names = self.t["device"]
+        values = {
+            "label": problem.get("label"), "labels": ", ".join(problem.get("labels", ())),
+            "devices": "; ".join(names[item["kind"]].format(id=item["id"]) for item in problem.get("devices", ())),
+        }
+        if problem["id"] == "memory_small":
+            size = f"{problem['size_bytes'] / 2**30:.1f}".removesuffix(".0")
+            values["size"] = (size.replace(".", ",") if self.lang == "it" else size) + " GiB"
+            values["minimum"] = f"{MIN_MEMORY_BYTES // 2**30} GiB"
+        elif problem["id"] == "disk_small":
+            values["minimum"] = human_size(MIN_DISK_BYTES, self.lang)
+        return tuple(text.format(**values) for text in self.t["unsupported"][problem["id"]])
+
+    def page_unsupported(self):
+        """Why this computer is refused and what to do. Its only action reads
+        the computer again; nothing here may open a step by itself."""
+        scroller, column = self.page(None)
+        column.append(icon("dialog-warning-symbolic", 56, "wz-failed-icon"))
+        column.append(label(self.t["unsupported_title"], "wz-hero-title", xalign=0.5))
+        column.append(label(self.t["unsupported_written" if self.wrote else "unsupported_body"], "wz-hero-body", xalign=0.5, chars=64))
+        texts = [self.problem_text(problem) for problem in hardware_support(self.observed)["problems"]]
+        advice = list(dict.fromkeys(text for _reason, text in texts))
+        known = self.observed["host_profile"]
+        if known is not None:
+            labels = ", ".join(item["label"] for item in known["candidates"])
+            advice.append(self.t["unsupported_list"].format(labels=labels))
+        if not self.wrote:
+            advice.append(self.t["unsupported_leave"])
+        for title, lines in (("unsupported_why", [reason for reason, _advice in texts]), ("unsupported_do", advice)):
+            card = self.card(self.t[title])
+            for line in lines:
+                card.append(label(line, "wz-row-text", chars=80))
+            column.append(card)
+        again = Gtk.Button(label=self.t["check_again"], halign=Gtk.Align.CENTER)
+        again.add_css_class("wz-secondary")
+        again.connect("clicked", lambda _b: self.refresh_disks(rediscover=True))
+        column.append(again)
+        column.append(self.language_choice())
+        return scroller
+
     # ---- welcome ------------------------------------------------------------
 
     def hardware_problem(self):
@@ -573,17 +739,7 @@ class Wizard(Gtk.ApplicationWindow):
         column.append(label(self.t["welcome_title"], "wz-hero-title", xalign=0.5))
         column.append(label(self.t["tagline"], "wz-hero-tagline", xalign=0.5))
         column.append(label(self.t["welcome_body"], "wz-hero-body", xalign=0.5, chars=64))
-        languages = Gtk.Box(spacing=0, halign=Gtk.Align.CENTER)
-        languages.add_css_class("wz-segmented")
-        group = None
-        for code, name in (("it", "Italiano"), ("en", "English")):
-            button = Gtk.ToggleButton(label=name, active=self.lang == code)
-            if group:
-                button.set_group(group)
-            group = group or button
-            button.connect("toggled", self.choose_language, code)
-            languages.append(button)
-        column.append(languages)
+        column.append(self.language_choice())
         chips = Gtk.Box(spacing=px(10), halign=Gtk.Align.CENTER)
         chips.add_css_class("wz-chips")
         memory = self.observed.get("memory", {}).get("total_bytes")
@@ -603,6 +759,19 @@ class Wizard(Gtk.ApplicationWindow):
             chips.append(chip)
         column.append(chips)
         return scroller
+
+    def language_choice(self):
+        languages = Gtk.Box(spacing=0, halign=Gtk.Align.CENTER)
+        languages.add_css_class("wz-segmented")
+        group = None
+        for code, name in (("it", "Italiano"), ("en", "English")):
+            button = Gtk.ToggleButton(label=name, active=self.lang == code)
+            if group:
+                button.set_group(group)
+            group = group or button
+            button.connect("toggled", self.choose_language, code)
+            languages.append(button)
+        return languages
 
     def choose_language(self, button, code):
         if button.get_active() and code != self.lang:
@@ -677,7 +846,7 @@ class Wizard(Gtk.ApplicationWindow):
     def poll(self):
         """Every few seconds: Internet reachability, and the Wi-Fi state on the
         connection step. The work runs off the interface thread."""
-        if STEPS[self.step] == "install" or self.stack.get_visible_child_name() in {"done", "failed"}:
+        if self.refused or STEPS[self.step] == "install" or self.stack.get_visible_child_name() in {"done", "failed"}:
             return GLib.SOURCE_CONTINUE
         self.polls += 1
         want_wifi = STEPS[self.step] == "network" and self.wifi is not None
@@ -952,7 +1121,9 @@ class Wizard(Gtk.ApplicationWindow):
 
         def done(observed):
             if observed is not None:
-                self.observed = observed
+                self.observe_again(observed)
+            if self.refused:
+                return GLib.SOURCE_REMOVE
             self.fill_disks()
             self.update_actions()
             return GLib.SOURCE_REMOVE
@@ -1175,6 +1346,9 @@ class Wizard(Gtk.ApplicationWindow):
     # ---- installation -------------------------------------------------------
 
     def begin_install(self):
+        if self.refused:
+            self.show_refusal()
+            return
         v = dict(self.values)
         user = v["user"].strip()
         root = v["password"] if v["same_root"] else v["root"]
@@ -1343,6 +1517,17 @@ class Wizard(Gtk.ApplicationWindow):
     def install_worker(self, path, user, passphrase, root, password, needs_wipe):
         deps = self.deps
         state = self.install_state
+        # The wipe is the first write: read the computer once more before it.
+        try:
+            support = hardware_support(deps["rediscover"]())
+        except (ValueError, OSError) as error:
+            GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=error))
+            return
+        if not installable(support):
+            reasons = " ".join(self.problem_text(problem)[0] for problem in support["problems"])
+            GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=reasons))
+            return
+        self.wrote = True
         if needs_wipe:
             GLib.idle_add(self.set_current, "wipe")
             try:

@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Which computers the installer accepts, before any disk is touched."""
+
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from installer_fixtures import (  # noqa: E402
+    DISK, FLAG, GB, NITRO, OTHER_DISK, PREDATOR, STICK, VIRTUAL_MACHINE, disk, observe, planning, write_computer,
+)
+
+BOOTSTRAP = Path(__file__).resolve().parents[1]
+MEDIUM = BOOTSTRAP / "iso/live-installer"
+
+
+class Computer(unittest.TestCase):
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.temp)
+        self.count = 0
+
+    def computer(self, disks=None, **facts):
+        self.count += 1
+        root = self.temp / str(self.count)
+        root.mkdir()
+        return observe(write_computer(root, **facts), disks)
+
+    def support(self, disks=None, **facts):
+        return planning.hardware_support(self.computer(disks, **facts))
+
+    def reasons(self, disks=None, **facts):
+        support = self.support(disks, **facts)
+        self.assertEqual(support["status"], "UNSUPPORTED")
+        self.assertFalse(planning.installable(support))
+        return [problem["id"] for problem in support["problems"]]
+
+
+class Support(Computer):
+    def test_a_supported_laptop_is_named_and_its_disk_can_be_reviewed(self):
+        for pci, name in ((NITRO, "nitro-3060"), (PREDATOR, "predator-3070")):
+            with self.subTest(name=name):
+                observed = self.computer(pci=pci)
+                result = planning.plan(observed, "standard-workstation", "iso", DISK)
+                support = result["capabilities"]["supported-computer"]
+                self.assertEqual(support["status"], "SUPPORTED")
+                self.assertEqual(support["evidence"]["profile"], name)
+                self.assertEqual(support["evidence"]["problems"], [])
+                self.assertEqual(planning.review_bootstrap(result, observed)["target"], DISK)
+
+    def test_a_missing_device_is_named_and_the_review_refuses(self):
+        for absent in ("10de:2520", "10de:228e"):
+            with self.subTest(absent=absent):
+                observed = self.computer(pci=[item for item in NITRO if item != absent])
+                result = planning.plan(observed, "standard-workstation", "iso", DISK)
+                support = result["capabilities"]["supported-computer"]
+                self.assertEqual(support["status"], "UNSUPPORTED")
+                problem, = support["evidence"]["problems"]
+                self.assertEqual((problem["id"], problem["profile"]), ("missing_device", "nitro-3060"))
+                self.assertEqual([item["id"] for item in problem["devices"]], [absent])
+                with self.assertRaisesRegex(ValueError, f"not supported.*{absent}"):
+                    planning.review_bootstrap(result, observed)
+
+    def test_the_interactive_target_is_not_given_for_an_unsupported_computer(self):
+        # installer's reviewed_target reads this command before it partitions.
+        observed = self.computer(pci=VIRTUAL_MACHINE)
+        candidate = planning.plan(observed, "standard-workstation", "iso", DISK)
+        with (patch.object(planning, "discover", return_value=observed),
+              patch("sys.argv", ["installation_plan.py", "--review-bootstrap-target"]),
+              patch("sys.stdin", StringIO(json.dumps(candidate))),
+              redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()) as errors):
+            self.assertEqual(planning.main(), 2)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("not supported", errors.getvalue())
+
+    def test_every_other_reason_to_refuse(self):
+        self.assertEqual(self.reasons(pci=VIRTUAL_MACHINE), ["unknown_computer"])
+        self.assertEqual(self.reasons(pci=()), ["unknown_computer"])
+        self.assertEqual(self.reasons(pci=(*NITRO, *PREDATOR)), ["ambiguous_computer"])
+        # The hardware probe wants one address for each device it hands over.
+        self.assertEqual(self.reasons(pci=(*NITRO, "10de:2520")), ["repeated_device"])
+        self.assertEqual(self.reasons(uefi=False), ["no_uefi"])
+        self.assertEqual(self.reasons(secure_boot=True), ["secure_boot_on"])
+        self.assertEqual(self.reasons(secure_boot=None), ["secure_boot_unknown"])
+        self.assertEqual(self.reasons(memory_mib=8 * 1024 - 1), ["memory_small"])
+        self.assertEqual(self.support(memory_mib=8 * 1024)["problems"], [])
+        self.assertEqual(self.reasons(pci=VIRTUAL_MACHINE, secure_boot=True, memory_mib=2048),
+                         ["secure_boot_on", "memory_small", "unknown_computer"])
+
+    def test_a_reading_that_failed_is_a_refusal(self):
+        observed = self.computer()
+        for change, reason in (({"memory": {"total_bytes": None, "available_bytes": None}}, "memory_unknown"),
+                               ({"storage": None}, "disk_unknown"), ({"host_profile": None}, "profiles_unreadable")):
+            with self.subTest(reason=reason):
+                support = planning.hardware_support({**observed, **change})
+                self.assertEqual([problem["id"] for problem in support["problems"]], [reason])
+                self.assertFalse(planning.installable(support))
+
+    def test_the_disk_minimum(self):
+        self.assertEqual(planning.MIN_DISK_BYTES, 120 * GB)
+        small, exact = disk(size=120 * GB - 512), disk(OTHER_DISK, 120 * GB)
+        stick = disk(STICK, 256 * GB, removable=True)
+        self.assertEqual(self.reasons([small, stick]), ["disk_small"])
+        observed = self.computer([small, exact])
+        self.assertEqual(planning.hardware_support(observed)["problems"], [])
+        result = planning.plan(observed, "standard-workstation", "iso", DISK)
+        self.assertIn("below_minimum_capacity", result["capabilities"]["storage"]["findings"])
+        self.assertEqual(result["capabilities"]["storage"]["status"], "UNSUPPORTED")
+        with self.assertRaisesRegex(ValueError, "below_minimum_capacity"):
+            planning.review_bootstrap(result, observed)
+        result = planning.plan(observed, "standard-workstation", "iso", OTHER_DISK)
+        self.assertEqual(planning.review_bootstrap(result, observed)["target"], OTHER_DISK)
+
+
+class TestFlag(Computer):
+    def test_the_flag_lets_the_review_go_on_and_stays_visible_in_the_plan(self):
+        observed = self.computer([disk(size=40 * GB)], pci=VIRTUAL_MACHINE, cmdline=f"quiet {FLAG}",
+                                 secure_boot=None, memory_mib=4096)
+        result = planning.plan(observed, "standard-workstation", "iso", DISK)
+        support = result["capabilities"]["supported-computer"]
+        self.assertEqual(support["status"], "EXPERIMENTAL")
+        self.assertTrue(support["evidence"]["test_override"])
+        self.assertIn("unknown_computer", [problem["id"] for problem in support["evidence"]["problems"]])
+        self.assertEqual(planning.review_bootstrap(result, observed)["target"], DISK)
+        # The same plan does not outlive the flag.
+        with self.assertRaisesRegex(ValueError, "stale"):
+            planning.review_bootstrap(result, {**observed, "unsupported_test": False})
+
+    def test_only_the_exact_flag_counts(self):
+        for cmdline in ("custosphera.unsupported", "custosphera.unsupported=", "custosphera.unsupported=1",
+                        "custosphera.unsupported=tests", "xcustosphera.unsupported=test",
+                        f"{FLAG} custosphera.unsupported=no", f"{FLAG} {FLAG}", "quiet"):
+            with self.subTest(cmdline=cmdline):
+                self.assertEqual(self.reasons(pci=VIRTUAL_MACHINE, cmdline=cmdline), ["unknown_computer"])
+
+    def test_the_flag_never_replaces_a_uefi_boot(self):
+        observed = self.computer(uefi=False, cmdline=FLAG)
+        result = planning.plan(observed, "standard-workstation", "iso", DISK)
+        with self.assertRaisesRegex(ValueError, "UEFI"):
+            planning.review_bootstrap(result, observed)
+
+
+class Medium(Computer):
+    """What iso/live-installer puts on the stick."""
+
+    def test_the_medium_carries_the_probe_s_own_rule_and_profiles(self):
+        platform = self.temp / "share/platform"
+        subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", BOOTSTRAP.parent, platform], check=True)
+        tools = self.temp / "share/tools"
+        tools.mkdir()
+        shutil.copy(BOOTSTRAP / "tools/installation_plan.py", tools)
+        rule = BOOTSTRAP.parent / "roles/hardware_probe/filter_plugins/host_profiles.py"
+        self.assertEqual((platform / "host_profiles.py").read_bytes(), rule.read_bytes())
+        root = self.temp / "nitro"
+        root.mkdir()
+        write_computer(root)
+        # As on the live system: no checkout around it and no YAML parser.
+        script = ("import json, pathlib, sys\n"
+                  "sys.modules['yaml'] = None\n"
+                  "sys.path.insert(0, sys.argv[1])\n"
+                  "import installation_plan as planning\n"
+                  "root = pathlib.Path(sys.argv[2])\n"
+                  "observed = planning.discover(root, root, storage_probe=lambda: [], efi_size_probe=lambda: 1)\n"
+                  "print(json.dumps(observed['host_profile']))\n")
+        result = subprocess.run([sys.executable, "-B", "-c", script, tools, root], check=True,
+                                capture_output=True, text=True)
+        self.assertEqual(json.loads(result.stdout)["matches"], ["nitro-3060"])
+        (platform / "hardware.json").unlink()
+        result = subprocess.run([sys.executable, "-B", "-c", script, tools, root], check=True,
+                                capture_output=True, text=True)
+        self.assertIsNone(json.loads(result.stdout))
+
+    @unittest.skipIf(sys.version_info < (3, 14), "reading .pkg.tar.zst needs Python 3.14, as the image build does")
+    def test_the_image_carries_the_platform_files_or_is_not_built(self):
+        new, lab, firmware = (self.temp / name for name in ("new", "lab", "firmware"))
+        for folder in (new, lab / "packages", firmware, self.temp / "bin"):
+            folder.mkdir(parents=True)
+        for index in range(132):
+            for suffix in ("", ".sig"):
+                (lab / f"packages/p{index}.pkg.tar.zst{suffix}").write_text("fixture")
+        for name in ("intel", "realtek", "mediatek", "atheros", "broadcom", "amdgpu", "whence"):
+            package = firmware / f"linux-firmware-{name}-1-1-any.pkg.tar.zst"
+            tarfile.open(package, "w:zst").close()
+            package.with_name(package.name + ".sig").write_text("fixture")
+        for name in ("live-install.sh", "live-install.service", "custosphera.bundle"):
+            (new / name).write_text("fixture")
+        keyring = self.temp / "bin/pacman-key"
+        keyring.write_text("#!/bin/sh\n")
+        keyring.chmod(0o755)
+        base = self.temp / "base.pseudo"
+        base.write_bytes(b"".join(b"%s D 1 755 0 0\n" % name for name in (
+            b"/", b"etc", b"etc/systemd", b"etc/systemd/system", b"usr", b"usr/share", b"usr/lib"))
+            + b"# START OF DATA - DO NOT MODIFY\n#\n")
+        command = [sys.executable, "-I", MEDIUM / "embed-payload.py", base, new, lab, BOOTSTRAP.parent, firmware]
+        environment = {**os.environ, "PATH": f"{self.temp / 'bin'}:{os.environ['PATH']}"}
+        refused = subprocess.run(command, env=environment, capture_output=True, text=True, check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("platform", refused.stderr)
+        subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", BOOTSTRAP.parent, new / "platform"],
+                       check=True)
+        subprocess.run(command, env=environment, check=True, capture_output=True)
+        names = [line.split()[0] for line in (new / "embedded.pseudo").read_bytes().split(b"# START OF DATA")[0]
+                 .decode().splitlines()]
+        for name in ("host_profiles.py", "hardware.json"):
+            self.assertIn(f"usr/share/custosphera-live-preview/platform/{name}", names)
+
+    def entry(self, *arguments):
+        entry = self.temp / "01-live.conf"
+        shutil.copy(BOOTSTRAP / "iso/profile/efiboot/loader/entries/01-live.conf", entry)
+        subprocess.run(["bash", MEDIUM / "boot-entry.sh", entry, *arguments], check=True)
+        fields = dict(line.split(None, 1) for line in entry.read_text().splitlines())
+        return fields["title"], fields["options"].split()
+
+    def test_only_the_test_medium_starts_with_the_flag(self):
+        title, options = self.entry()
+        self.assertTrue(title.startswith("Custosphera"))
+        self.assertFalse([option for option in options if option.startswith("custosphera.")])
+        self.assertIn("quiet", options)
+        test_title, test_options = self.entry("--unsupported-test")
+        self.assertEqual(test_options, [*options, FLAG])
+        self.assertIn("PROVA", test_title)
+        refused = subprocess.run(["bash", MEDIUM / "boot-entry.sh", self.temp / "01-live.conf", "--other"],
+                                 capture_output=True, check=False)
+        self.assertNotEqual(refused.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

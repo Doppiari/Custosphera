@@ -22,11 +22,17 @@ class TestInstallationPlan(unittest.TestCase):
         self.root = Path(self.temp.name)
         variables = self.root / "firmware/efi/efivars"
         variables.mkdir(parents=True)
-        for name, value in (("SecureBoot", True), ("SetupMode", False)):
+        for name, value in (("SecureBoot", False), ("SetupMode", False)):
             (variables / f"{name}-{GLOBAL_VARIABLE}").write_bytes(b"\x00" * 4 + bytes([value]))
+        # A supported laptop, so that each test below meets only its own refusal.
+        for address, device in (("0000:01:00.0", "2520"), ("0000:01:00.1", "228e")):
+            (self.root / "bus/pci/devices" / address).mkdir(parents=True)
+            (self.root / "bus/pci/devices" / address / "vendor").write_text("0x10de\n")
+            (self.root / "bus/pci/devices" / address / "device").write_text(f"0x{device}\n")
+        (self.root / "meminfo").write_text(f"MemTotal: {16 * 1024 * 1024} kB\n")
         (self.root / "cpuinfo").write_text("flags : vmx lm\n")
         self.storage = disk_facts({"blockdevices": [
-            {"type": "disk", "path": "/dev/vda", "size": 20_000_000_000, "ro": False, "rm": False,
+            {"type": "disk", "path": "/dev/vda", "size": 200_000_000_000, "ro": False, "rm": False,
              "mountpoints": [None], "pttype": "gpt", "children": [
                  {"type": "part", "path": "/dev/vda2", "start": 4096,
                   "fstype": "BitLocker", "mountpoints": ["/private"]},
@@ -34,7 +40,7 @@ class TestInstallationPlan(unittest.TestCase):
                   "fstype": "vfat", "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
                   "mountpoints": [None]},
              ]},
-            {"type": "disk", "path": "/dev/vdb", "size": 30_000_000_000, "ro": False,
+            {"type": "disk", "path": "/dev/vdb", "size": 300_000_000_000, "ro": False,
              "rm": False, "mountpoints": [None]},
             {"type": "disk", "path": "/dev/zram0", "mountpoints": ["[SWAP]"]},
         ]}, sequence_for=lambda path: {"/dev/vda": 1, "/dev/vdb": 2}[path])
@@ -75,7 +81,6 @@ class TestInstallationPlan(unittest.TestCase):
                 self.assertFalse(result["execution_authorized"])
 
     def test_unavailable_bootstrap_layout_keeps_capacity_unknown(self):
-        self.storage[1]["size_bytes"] = GIB // 2
         source = discover(self.root, self.root, storage_probe=lambda: self.storage, efi_size_probe=lambda: None)
         storage = plan(source, "standard-workstation", "iso", "/dev/vdb")["capabilities"]["storage"]
         self.assertEqual(storage["status"], "UNKNOWN")
@@ -133,7 +138,7 @@ class TestInstallationPlan(unittest.TestCase):
             validate_plan(result, {**self.observed, "storage": None})
 
     def test_old_plan_prompts_for_a_new_scan(self):
-        for version in (1, 2):
+        for version in (1, 2, 3):
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, "different plan format"):
                 validate_plan({"version": version}, self.observed)
 

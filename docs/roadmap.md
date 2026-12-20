@@ -1282,6 +1282,9 @@ Fabrisphera as a separately distributed, optional onboarding component.
       bootstrap and copies the repository to the new user's home. In
       disposable UEFI it completed installation, unlocked with the Italian
       layout and ran platform setup after an explicit VM profile override.
+      On a computer that is not a supported laptop it now stops on a page that
+      gives the reasons, before any disk page (software-verified); a virtual
+      machine needs `custosphera.unsupported=test` on the kernel command line.
       The latest owner observation and pending installed-desktop checks are
       in the [owner acceptance rows](#naming-sessions-and-appearance).
 - [ ] **Secure Boot Installation Workflow.** Test firmware prerequisite

@@ -8729,3 +8729,42 @@ diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
 `tracker-close-completed`, catalogued above for the same file, were run again
 and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
+## The installer knows the computer before it erases the disk
+
+Each edit was made on its own in a disposable copy of the tree and the named
+check was run there. Paths are short: `wizard` and `plan` are
+`bootstrap/tools/installation_wizard.py` and `installation_plan.py`; `refusal` and `support` are
+`bootstrap/tests/test_installation_refusal.py` and
+`test_installation_support.py`; `contract` is
+`tests/installer_hardware_contract.py`.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `button-opens-disk-step` | wizard: **Check again** calls `open_step` on the disk step | refusal: no button and no step reaches a disk |
+| `button-goes-to-disk-step` | wizard: the same button calls `go`, which refuses; the computer is no longer read again | refusal: the same test, and checking again |
+| `go-unguarded` | wizard: `go` opens the step it is asked for | refusal: five tests |
+| `all-pages-built` | wizard: a refused computer still gets the pages of the steps | refusal: no button and no step |
+| `begin-unguarded` | wizard: `begin_install` starts on a refused computer | refusal: no button and no step |
+| `wipe-before-check` | wizard: the worker ignores the reading it takes before the wipe | refusal: the worker reads the computer again |
+| `rescan-ignored` | wizard: a rescan that finds an unsupported computer changes no page | refusal: a rescan leaves the disk page |
+| `page-denies-earlier-write` | wizard: an attempt that started to write is not remembered | refusal: the page does not deny an earlier attempt |
+| `test-line-hidden`, `test-line-always` | wizard: the red line is never, or always, visible | refusal: the flag on every page; a supported laptop installs as before |
+| `nitro-ids-hard-coded` | plan: the two Nitro IDs decide instead of the profiles | contract: the installer in a checkout |
+| `probe-own-rule` | `select.yml`: a Jinja rule of its own | contract: `hardware_probe`; also `contract_mutations.py` |
+| `medium-own-profiles` | `platform-files.py`: the medium gets a fixed Nitro profile | contract: the installer on the medium |
+| `memory-minimum-drifts` | plan: 6 GiB instead of 8 | contract: the two memory minimums |
+| `review-accepts` | plan: `review_bootstrap` ignores the support verdict | support: the review refuses; the interactive target is not given |
+| `flag-any-value` | plan: any `custosphera.unsupported` counts | support: only the exact flag |
+| `secure-boot-unknown-passes` | plan: only a Secure Boot that reads on is refused | support: every other reason |
+| `unreadable-profiles-pass` | plan: profiles that cannot be read refuse nothing | support: a reading that failed |
+| `repeated-device-passes` | plan: a device present twice is accepted | support: every other reason |
+| `small-disk-passes` | plan: a disk below the minimum has no finding | support: the disk minimum |
+| `normal-medium-has-flag` | `boot-entry.sh`: every medium starts with the flag | support: only the test medium |
+| `image-without-platform-files` | `embed-payload.py`: the two files are checked, not embedded | support: the image carries them or is not built |
+
+A further guard in the wizard's `advance` stayed green without it: `go` and
+`begin_install` already stop everything it could open. It was removed instead
+of being kept without a test that needs it.
+
+These are software results. Which page a real laptop and another computer show
+is the operator's check.

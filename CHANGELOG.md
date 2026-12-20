@@ -43,6 +43,12 @@ none is a replay of frozen release commits.
   console no longer receives what is typed into the installer. A complete
   installation, unlock and login passed in disposable UEFI booted as a USB
   stick (2026-12-07); the Predator run is the next hardware step.
+- **Fixed** (2026-12-20): the graphical installer checks the computer before
+  it offers a disk, not at the first start after erasing it. On a computer
+  that is not a supported laptop, with Secure Boot on, less than 8 GiB of
+  memory or no internal disk of 120 GB, it says why and what to do, and writes
+  nothing. A virtual machine needs `custosphera.unsupported=test` on the
+  kernel command line, and every page then says so in red.
 - `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
   systemd-boot, the hardened kernel and zram instead of a swap partition. A
   second disk can be dedicated, encrypted, to virtual machine storage.
