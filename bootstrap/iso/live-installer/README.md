@@ -13,7 +13,10 @@ starts only with Secure Boot off.
 - what the installer needs to recognise a supported laptop before it touches a
   disk: the hardware probe's own rule, and the host profiles of
   `group_vars/all/hardware.yml` exported as JSON (`platform-files.py`).
-  Without these two files the image is not built;
+  The build compares both sources with the regular files in the commit
+  named by the bundle's HEAD and branch. Missing files, conflicting
+  revisions or uncommitted changes to either input stop the build
+  before the matching rule runs;
 - device firmware from Arch's `linux-firmware` split packages, each checked
   with `pacman-key --verify` before it is unpacked: Wi-Fi (`intel`,
   `realtek`, `mediatek`, `atheros`, `broadcom`), AMD graphics (`amdgpu`)

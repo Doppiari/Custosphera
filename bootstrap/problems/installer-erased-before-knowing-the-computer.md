@@ -57,3 +57,9 @@ Python file the installer runs with privilege. Discovery and export open
 each component without following links and read both files before executing
 the checked source bytes. A test substitutes a rule that leaves a marker
 and verifies that it never runs.
+
+The live files once came from the working directory while the installed
+checkout came from a Git bundle. Even valid profiles could disagree after
+an uncommitted edit. The build compares the bytes it will use with both
+blobs in the bundled revision before running the rule. The build fixture
+changes each file separately and checks that export stops.
