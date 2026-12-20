@@ -23,6 +23,7 @@ class Widget:
         self.children = []
         self.parent = None
         self.handlers = []
+        self.css_classes = set()
         self.sensitive = True
         self.visible = True
 
@@ -61,6 +62,12 @@ class Widget:
 
     def get_parent(self):
         return self.parent
+
+    def add_css_class(self, value: str) -> None:
+        self.css_classes.add(value)
+
+    def remove_css_class(self, value: str) -> None:
+        self.css_classes.discard(value)
 
     def set_sensitive(self, value):
         self.sensitive = value

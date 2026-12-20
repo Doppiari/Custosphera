@@ -8785,3 +8785,10 @@ exporter, the checkout planner and the role under Ansible.
 | `one-id`, `repeated-id` | Accept one ID or the same ID twice | The hardware contract recognises the laptop without audio |
 | `bad-passthrough`, `untyped-passthrough` | Ignore IDs alongside disabled passthrough or accept a string as the boolean | The hardware contract accepts a damaged policy |
 | `dirty-policy` | Omit the bundle argument in the build | The build fixture accepts an unpublished profile or runs the altered rule |
+
+### Refusal actions and the visible warning
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `missing-device-command` | Run a recorded encryption command on **Check again** only for a missing Nitro device | Refusal fails immediately on both partial buses |
+| `no-red-class`, `progress-no-red` | Remove the red class from the label everywhere or only on the installation page | Refusal inspects the visible label on every step |

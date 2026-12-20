@@ -65,6 +65,7 @@ class Installer(unittest.TestCase):
         self.temp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.temp)
         self.commands, self.installed, self.observations = [], [], []
+        self.refusal_only = False
         language = patch.dict(os.environ, LANG="it_IT.UTF-8")
         language.start()
         self.addCleanup(language.stop)
@@ -76,6 +77,8 @@ class Installer(unittest.TestCase):
 
     def command(self, argv, **_options):
         argv = [str(item) for item in argv]
+        if self.refusal_only and argv not in (["systemctl", "reboot"], ["systemctl", "poweroff"]):
+            self.fail(f"unexpected command on the refusal page: {argv}")
         self.commands.append(argv)
         listing = f"{argv[-1]} disk \n" if argv[:2] == ["lsblk", "-nrpo"] else ""
         return subprocess.CompletedProcess(argv, 0, stdout=listing, stderr="")
@@ -182,7 +185,14 @@ class Refused(Installer):
         self.assertIn("8 GiB", window_text)
 
     def test_no_button_and_no_step_reaches_a_disk(self):
-        observed = self.computer("vm", pci=VIRTUAL_MACHINE)
+        self.refusal_only = True
+        for index, pci in enumerate((VIRTUAL_MACHINE, NITRO[:3], (*NITRO[:2], NITRO[3]))):
+            with self.subTest(pci=pci):
+                self.commands.clear()
+                self.observations.clear()
+                self.exercise_refusal(self.computer(str(index), pci=pci))
+
+    def exercise_refusal(self, observed):
         window = self.open(observed)
         self.assert_refused(window)
         self.assertNotIn("disk", window.stack.names)
@@ -253,7 +263,10 @@ class Refused(Installer):
 
 class Allowed(Installer):
     def warnings(self, window):
-        return [text for text in self.texts(window) if text in (ITALIAN, ENGLISH)]
+        labels = [widget for widget in window.walk() if widget.get_text() in (ITALIAN, ENGLISH)]
+        for widget in labels:
+            self.assertIn("wz-test-line", widget.css_classes)
+        return [widget.get_text() for widget in labels]
 
     def test_a_supported_laptop_installs_as_before(self):
         window = self.open(self.computer("nitro"))
@@ -271,13 +284,13 @@ class Allowed(Installer):
             with self.subTest(last=last):
                 window = self.open(observed, code=code)
                 shown = []
-                original = window.page_install
+                original = window.install_worker
 
-                def page_install(window=window, shown=shown, original=original):
-                    shown.append(("install", self.warnings(window)))
-                    return original()
+                def worker(*args, window=window, shown=shown, original=original):
+                    shown.append((window.stack.get_visible_child_name(), self.warnings(window)))
+                    return original(*args)
 
-                window.page_install = page_install
+                window.install_worker = worker
                 self.install(window, lambda name, shown=shown, window=window: shown.append(
                     (name, self.warnings(window))))
                 self.assertEqual(shown, [(name, [ITALIAN]) for name in (*wizard.STEPS, last)])
@@ -289,6 +302,7 @@ class Allowed(Installer):
     def test_the_warning_is_red(self):
         window = self.open(self.computer("vm", pci=VIRTUAL_MACHINE, cmdline=FLAG))
         self.assertEqual(window.test_line.get_text(), ITALIAN)
+        self.assertIn("wz-test-line", window.test_line.css_classes)
         style = Path(wizard.__file__).with_suffix(".css").read_text()
         self.assertRegex(style, r"\.wz-test-line \{[^}]*background-color: #b3261e;")
 
