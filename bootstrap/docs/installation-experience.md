@@ -108,6 +108,8 @@ The processor must be x86-64 with virtualization enabled. The installer
 reads the UEFI width from `fw_platform_size`. It refuses an incomplete PCI
 scan even if it already found a matching laptop. Every device needs a
 readable vendor and product ID, each in the form `0x` and four hex digits.
+A device may sit in a PCI domain above `ffff`, which the kernel writes with
+more than four digits.
 
 Only writable, non-removable NVMe, SATA, ATA and VirtIO disks with known
 transport and attachment count toward the minimum. The live medium, disks

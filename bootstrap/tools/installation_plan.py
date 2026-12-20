@@ -18,7 +18,8 @@ VERSION = 5
 GIB = 1024 ** 3
 PROFILES = ("standard-workstation", "gpu-workstation", "headless")
 DISK_PATH = re.compile(r"/dev/[a-zA-Z0-9._-]+\Z")
-PCI_ADDRESS = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\Z")
+# The kernel pads a PCI domain to four digits and prints a larger one whole.
+PCI_ADDRESS = re.compile(r"[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\Z")
 GLOBAL_VARIABLE = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 INSTALLER = Path(__file__).resolve().parents[1] / "installer"
 # The live medium carries the hardware probe's rule and profiles here

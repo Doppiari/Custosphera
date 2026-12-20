@@ -28,6 +28,7 @@ PROFILES = "group_vars/all/hardware.yml"
 NITRO = ("8086:9bc4", "10de:2520", "10de:228e")
 PREDATOR = ("8086:9bc4", "10de:249d", "10de:228b")
 OTHER = ("8086:9bc4", "10de:9999", "10de:8888")
+WIDE_DOMAIN = "10000:e1:00.0"
 BUSES = {"nitro": NITRO, "predator": PREDATOR, "other": OTHER, "both": (*NITRO, *PREDATOR), "half": NITRO[:2],
          "none": ()}
 
@@ -113,7 +114,10 @@ def buses(folder: Path) -> dict[str, str]:
         root = folder / name
         root.mkdir(parents=True)
         for index, identity in enumerate(identities):
-            device = root / f"bus/pci/devices/0000:{index:02x}:00.0"
+            # Linux gives a domain above ffff five digits (Intel VMD starts
+            # at 10000). The Nitro's audio function sits there in this bus.
+            address = WIDE_DOMAIN if (name, identity) == ("nitro", NITRO[-1]) else f"0000:{index:02x}:00.0"
+            device = root / "bus/pci/devices" / address
             device.mkdir(parents=True)
             for key, value in zip(("vendor", "device"), identity.split(":"), strict=True):
                 (device / key).write_text(f"0x{value}\n", encoding="utf-8")
