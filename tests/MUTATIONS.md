@@ -8736,17 +8736,18 @@ order and real, the documentation index and the development guide reachable
 from the project page, the local links and `<img>` sources of `README.md` and
 `CHANGELOG.md` real, and `docs/media/` down to the two small images that the
 pages show, whole and with four different pages in the tour. Links and images
-count only where a reader sees them, not in a comment or in code. It also runs
-`tools/docs/refresh-media` with a stand-in renderer and encoder, and with an
-`install` or `mv` that fails, beside files that are not its own, and twice at
-once. The commands of `README.md` are run in bash, in a home with both
-checkouts and both settings files, with stand-ins that record the folder, the
-arguments and the settings they were really given. Each thing they need is then
-taken away in turn: no apply may follow. The first-Machine rows
-(`route-check-dropped`, `route-private-image`, `route-step-renamed`) read the
-links only. Save the file, apply one break, run the check, restore the saved
-copy byte-for-byte and run it again. The rows of the images and of the commands
-(`route-*`) were run on 2026-12-20 and the others on 2026-12-19, in copies of
+count only where a reader sees them, not in a comment, in code or in
+preformatted HTML. It also runs `tools/docs/refresh-media` with a stand-in
+renderer and encoder, and with an `install` or `mv` that fails, beside files
+that are not its own, and twice at once. The commands of `README.md` are run in
+bash, in a home with both checkouts and both settings files, with stand-ins
+that record the folder, the arguments and the settings they were really given.
+Each thing they need is then taken away in turn: no apply may follow. The
+first-Machine rows (`route-check-dropped`, `route-private-image`,
+`route-step-renamed`) read the links only. Save the file, apply one break, run
+the check, restore the saved copy byte-for-byte and run it again. The rows of
+the images and of the commands (`route-*`) and those of the index link
+(`index-*`) were run on 2026-12-20 and the others on 2026-12-19, in copies of
 the tree and without the release runbook rehearsal, which reads none of these
 files; the whole check passed on the restored tree.
 
@@ -8789,7 +8790,13 @@ files; the whole check passed on the restored tree.
 | `development-unlinked` | `docs/README.md` no longer links `DEVELOPMENT.md`. | `development guide is not linked from the documentation index` | Restored, OK. |
 | `index-unlinked` | `README.md` links the playbook map instead of `docs/README.md`. | `documentation index is not linked from README` | Restored, OK. |
 | `index-in-comment` | The only link to the index is in a comment. | The same message; `performance_security_contract.py` says `the documentation index must stay reachable from README.md` | Restored, OK. |
-| `index-in-code` | The only link to the index is in a code block. | `documentation index is not linked from README` | Restored, OK. |
+| `index-in-code`, `index-in-inline-code` | The only link to the index is in a code block, or in inline code. | The same messages | Restored, OK. |
+| `index-in-pre` | The only link to the index is in `<pre>...</pre>`. | The same messages | Restored, OK. |
+| `index-in-split-by-code` | Inline code stands between `[Documentation]` and `(docs/README.md)`. | The same messages | Restored, OK. |
+| `index-table-only` | Only the link of the table is left. | None: green, as it must be. A reader can still follow it. | Restored, OK. |
+| `index-code-spans-dropped` | `visible_targets()` removes inline code without a mark. | ``visible links and images of '[`a/`](b.md) ...`` | Restored, OK. |
+| `index-pre-shown` | `visible_targets()` reads `<pre>`. | `visible links and images of '<pre>...` | Restored, OK. |
+| `index-html-block-shown` | `visible_targets()` reads Markdown in a block of HTML. | `visible links and images of '<div>...` | Restored, OK. |
 | `links-in-comments` | `visible_targets()` reads comments. | `visible links and images of '<!-- [a](b.md)...` | Restored, OK. |
 | `changelog-broken-link` | `CHANGELOG.md` links a page that does not exist. | `broken local link in CHANGELOG.md: docs/release-notes.md` | Restored, OK. |
 | `logo-missing` | The `<img>` of `README.md` names a missing file. | `broken local link in README.md: tools/brand/logo.svg` | Restored, OK. |

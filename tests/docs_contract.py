@@ -127,22 +127,34 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
-# Comments and code: text that Markdown does not read as links or images.
+# Comments, code and preformatted HTML: text that shows no link or image.
 HIDDEN = re.compile(
     r"^ {0,3}(?P<fence>`{3,}|~{3,}).*?(?:^ {0,3}(?P=fence)[`~]*[ \t]*$|\Z)"
     r"|<!--.*?(?:-->|\Z)"
-    r"|(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)"
+    r"|<(?P<raw>pre|script|style|textarea|template)\b.*?(?:</(?P=raw)\s*>|\Z)"
+    r"|(?P<code>(?<![`\\])(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`))"
     r"|(?<=\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|\Z))+",
-    re.DOTALL | re.MULTILINE,
+    re.DOTALL | re.MULTILINE | re.IGNORECASE,
 )
+# A block that opens with an HTML tag, up to the next empty line: GitHub shows
+# its <img>, and prints a Markdown link in it as plain text.
+HTML_BLOCK = re.compile(r"^ {0,3}</?[a-z][a-z0-9-]*(?=[\s/>])(?:[^\n]*\S[^\n]*(?:\n|\Z))+", re.MULTILINE | re.IGNORECASE)
+IMG = re.compile(r'<img\b[^>]*\bsrc="([^"]+)"')
+# The label of a link: no bracket, unless it is escaped.
+LABEL = r"(?:\\.|[^\[\]\\])"
 
 
 def visible_targets(text: str) -> tuple[list[str], list[str]]:
-    """(links, images) a reader of the page sees: none in a comment or in code."""
-    shown = HIDDEN.sub("", text)
-    links = re.findall(r"(?<![!\\])\[[^\]]*[^\]\s][^\]]*\]\(([^()\s]+)\)", shown)
-    images = re.findall(r"(?<!\\)!\[[^\]]*\]\(([^()\s]+)\)", shown)
-    return links, images + re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', shown)
+    """(links, images) a reader of the page sees: none in a comment or in code.
+
+    Inline code leaves a mark where it was. It can be the text of a link, and
+    it keeps the two halves of a link apart when it stands between them.
+    """
+    shown = HIDDEN.sub(lambda match: "\N{REPLACEMENT CHARACTER}" if match["code"] else "\n\n", text)
+    images = IMG.findall(shown)
+    prose = HTML_BLOCK.sub("\n", shown)
+    links = re.findall(rf"(?<![!\\])\[(?=\s*[^\]\s]){LABEL}+\]\(([^()\s]+)\)", prose)
+    return links, re.findall(rf"(?<!\\)!\[{LABEL}*\]\(([^()\s]+)\)", prose) + images
 
 
 def check_visible_targets() -> None:
@@ -157,8 +169,47 @@ def check_visible_targets() -> None:
         (f"text\n\n    {link}\n\n{image}", ([], ["b.png"])),
         (f"[](b.md) \\{link} \\{image}", ([], [])),
         (f"a ` tick\n\n{link} ` b", (["b.md"], [])),
+        # Code is the text of a link, or it stands between its two halves.
+        ("[`a/`](b.md) | [`c`](d.md) e", (["b.md", "d.md"], [])),
+        ("[a]`code`(b.md) ![a]`code`(b.png)", ([], [])),
+        ("[a`](b.md)`", ([], [])),
+        (f"\\`{link}\\`", (["b.md"], [])),
+        ("[a\\](b.md) [a\\]](c.md)", (["c.md"], [])),
+        # Preformatted HTML, and Markdown inside a block of HTML.
+        (f"<pre>\n{link}\n\n{image}\n</pre>\n\n{link}", (["b.md"], [])),
+        (f"text <PRE class='x'>{link}</PRE>", ([], [])),
+        (f"<pre>{link}", ([], [])),
+        (f"<div>\n{link}\n</div>\n\n{link}", (["b.md"], [])),
+        (f'<img src="c.png" alt="c">\n\n{link}', (["b.md"], ["c.png"])),
+        (f'<pre><img src="c.png"></pre>\n\n`<img src="d.png">` {link}', (["b.md"], [])),
+        (f"<https://example.org> {link}", (["b.md"], [])),
     ):
-        require(visible_targets(text) == expected, f"visible links and images of {text!r}")
+        require(visible_targets(text) == expected,
+                f"visible links and images of {text!r}: {visible_targets(text)!r}")
+
+
+def check_index_link(text: str) -> None:
+    """The project page links the documentation index where a reader sees it."""
+    require("docs/README.md" in visible_targets(text)[0], "documentation index is not linked from README")
+
+
+def check_index_link_is_visible(readme: str) -> None:
+    """The table's link alone is enough; a hidden one never is."""
+    table = "[`docs/`](docs/README.md)"
+    plain = "[Documentation](docs/README.md)"
+    require(readme.count(table) == 1 and readme.count(plain) == 1 and readme.count("(docs/README.md)") == 2,
+            "README does not link the documentation index twice, at the top and in the table")
+    check_index_link(readme.replace(plain, "Documentation"))
+    check_index_link(readme.replace(table, "`docs/`"))
+    bare = readme.replace(plain, "Documentation").replace(table, "`docs/`")
+    for hidden in ("", f"<!-- {plain} -->", f"<pre>\n{plain}\n</pre>", f"<pre>{plain}</pre>",
+                   "[Documentation]`code`(docs/README.md)", f"`{plain}`", f"```\n{plain}\n```",
+                   f"<div>\n{plain}\n</div>", f"\\{plain}"):
+        try:
+            check_index_link(bare.replace("## Find your way around", f"{hidden}\n\n## Find your way around"))
+        except AssertionError:
+            continue
+        raise AssertionError(f"a documentation index linked only as {hidden!r} was accepted")
 
 
 def local_links(path: Path) -> list[str]:
@@ -2067,7 +2118,8 @@ def main() -> int:
 
     readme = README.read_text(encoding="utf-8")
     require("### Fast path after the first boot" in readme, "README fast path missing")
-    require("docs/README.md" in visible_targets(readme)[0], "documentation index is not linked from README")
+    check_index_link(readme)
+    check_index_link_is_visible(readme)
     guides = visible_targets((DOCS / "README.md").read_text(encoding="utf-8"))[0]
     require("desktop.md" in guides, "desktop guide is not linked from the documentation index")
     require("../DEVELOPMENT.md" in guides, "development guide is not linked from the documentation index")
