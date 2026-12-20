@@ -8355,6 +8355,31 @@ mutation.
 | --- | --- | --- |
 | `drained-answer-unadmitted` | `drain()` takes in answers and focus changes without deciding again which Host proofs fit. | `a Host answer that came in during a write showed ['#f0f6fc', '#8b949e']` |
 
+### The window's processes during a rescan (2026-12-20)
+
+[Write-up](../problems/host-window-changed-during-a-rescan.md). Save a copy
+of `tools/surface_provenance.py`, make one break, run
+`PYTHONPATH=tests python -B -c 'import surface_provenance_contract as s; s.check_window_during_rescan()'`,
+restore the copy and repeat. Each break below exited 1 and each restored run
+exited 0. Before the fix a local command and SSH both read Unknown in either
+look. In the second look the new background connection and the reparented
+job both left the window Host.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `rescan-child-ignored` | Check only the original members in `again()`. | `a foot that started a local job in look 1 is not a host window` |
+| `rescan-only-tty` | Check only new children with a controlling terminal. | `a new child with a Machine connection in look 2 gained a trusted identity or presentation` |
+| `rescan-member-ignored` | Check for new children alone. | `a job reparented outside its terminal in look 2 gained a trusted identity or presentation` |
+| `pipe-keeps-old-tree` | Pass an empty set from `verify_pipes()`. | `a foot that started a local job in look 1 is not a host window` |
+| `terminal-keeps-old-tree` | Pass an empty set from `verify_terminal_holders()`. | `a foot that started SSH in look 1 did not read dev (sid, ssh)` |
+| `changed-tree-is-outside` | Report `session-outside-window` for a changed tree. | `a foot that started a local job in look 1 is not a host window` |
+
+Replayed with `check_host_proof_cost()`, `ended-process-table-kept` and
+`look-again-keeps-listings` still fail. `ended-member-indexed` alone now
+passes because `again()` catches the missing member before the descriptor
+lookup. Combined with `rescan-member-ignored` it still fails in look 2 with
+`detection-failed`. All restored runs passed.
+
 ## The border and keyboard service runs the code in the checkout
 
 The service replaces itself when its own file changes

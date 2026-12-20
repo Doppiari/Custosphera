@@ -17,6 +17,9 @@ proof.
   a VM of the user session that stopped made the desktop ask for a password,
   because the sleep guard hook stopped its unit for every domain and for any
   account; it now acts only as root, and only on a unit that runs.
+- [`host-window-changed-during-a-rescan.md`](host-window-changed-during-a-rescan.md)
+  explains why checking a fresh process table against an old window tree
+  could also miss a background connection to a Machine.
 - [`host-clock-was-never-set.md`](host-clock-was-never-set.md): the host ran
   about a minute late because nothing set its clock; the base role now runs
   one time client, and operation records, their verification and the age of

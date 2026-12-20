@@ -146,6 +146,9 @@ none is a replay of frozen release commits.
   operations refused until the clock catches up. The desktop no longer takes
   an old reading for a confirmation, or shows a stale one as current, because
   the clock moved.
+- **Fixed** (2026-12-20) a brief loss of the grey Host border when a local
+  command started just as another process exited. The same timing could
+  leave the border grey when a new background program connected to a Machine.
 
 ### Images, Templates and Machines
 
