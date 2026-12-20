@@ -82,6 +82,12 @@ Item {
         && pane.provisioning?.status !== "finished" && pane.provisioning?.status !== "verified"
     readonly property bool verifiable: pane.present && pane.machine.state !== "not-created"
         && ["missing", "verification-failed"].includes(pane.provisioning?.receipt)
+    // A run that still holds its lock. Its window is the shell's only when
+    // the shell started it; a run started in a terminal has that terminal.
+    readonly property bool provisioningRunning: pane.present && pane.provisioning?.status === "incomplete"
+        && pane.provisioning.running === true
+    readonly property bool provisioningWindow: pane.provisioningRunning
+        && pane.machineActions.activeOperationFor(pane.identifier)?.verb === "provision"
     readonly property bool accessOpen: pane.verifiable
         && pane.provisioning.receipt === "verification-failed" && pane.provisioning.next === "close-access"
 
@@ -396,6 +402,8 @@ Item {
                 description:
                     pane.shellState.shellOutdated
                     ? pane.shellState.shellOutdatedNotice
+                    : pane.present && pane.machine.state === "not-created"
+                    ? "Not created"
                     : pane.capabilitiesReady
                     ? "Transports this machine currently supports"
                     : (
@@ -689,7 +697,7 @@ Item {
                 width: parent.width
                 tokens: pane.tokens
                 role: "body"
-                wrapMode: Text.WrapAnywhere
+                wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 readonly property var reading: pane.provisioning
                 readonly property bool absent: pane.present && pane.machine.state === "not-created"
@@ -697,7 +705,9 @@ Item {
                     ? "Check generated spec" : ""
                 // The provisioner runs only in the reviewed checkout; its
                 // path is the operator's and is never printed here.
+                // A run in progress has no next command.
                 readonly property string command: {
+                    if (pane.provisioningRunning) return "";
                     if (absent) {
                         if (pane.machine.projection === "missing")
                             return "hyperlabctl machine project " + pane.identifier;
@@ -719,9 +729,31 @@ Item {
                     if (!match || match[1] !== pane.identifier) return "";
                     return "cd <checkout> && privatestack-machine-provision " + pane.identifier + (match[2] || "");
                 }
-                text: [reading?.text, guidance, command].filter(Boolean).join("\n")
+                // From step 2 on the provisioner reads the guest through its
+                // agent, and no step starts a domain that is shut off.
+                readonly property string condition: pane.present && pane.machine.state === "shut off"
+                    && / --from ([2-9]|[1-9][0-9]+)$/.test(command) ? "Start " + pane.identifier + ", then resume:" : ""
+                readonly property string summary: pane.provisioningRunning
+                    ? String(reading.text).replace("Provisioning incomplete: ", "Provisioning: ")
+                    : reading?.text || ""
+                text: [summary, guidance, condition, command].filter(Boolean).join("\n")
                 visible: text.length > 0
                 color: pane.theme.textPrimary
+            }
+
+            PanelRow {
+                objectName: "machine-provisioning-operation"
+                width: parent.width
+                tokens: pane.tokens
+                theme: pane.theme
+                glyph: pane.icons.consoleTransport
+                title: "Open operation window"
+                hint: "attach"
+                visible: pane.provisioningRunning
+                enabled: pane.provisioningWindow
+                disabledReason: "The shell tracks no operation window for this run"
+                interactive: true
+                onActivated: pane.machineActions.viewOperation(pane.identifier)
             }
 
             // The one sentence a verification records when it finds the
@@ -957,7 +989,9 @@ Item {
 
             PanelRow {
                 width: parent.width
+                // Details already offers the window of a provisioning.
                 visible: pane.machineActions.activeOperationFor(pane.identifier) !== null
+                    && !pane.provisioningWindow
                 tokens: pane.tokens
                 theme: pane.theme
                 glyph: pane.icons.consoleTransport

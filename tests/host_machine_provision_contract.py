@@ -2083,6 +2083,9 @@ Window {
 """
 
 
+STEP_ONE = "Provisioning incomplete: step 1 of 3 (Create and start the domain)"
+
+
 def check_card() -> None:
     """A card reports status without publishing the recovery command."""
     sys.path.insert(0, str(ROOT / "tests"))
@@ -2115,6 +2118,16 @@ def check_card() -> None:
              "text": "Verified · set up by hand"}),
         dict(base, name="stale-01", provisioning={"status": "unknown", "receipt": "stale",
              "text": "Not verified yet"}),
+        *(dict(base, name=name, state="not-created", provisioning={
+            "status": "incomplete", "receipt": receipt, "running": running, "step": 1, "steps": 3,
+            "label": "Create and start the domain", "text": STEP_ONE + suffix, "resume": None})
+          for name, receipt, running, suffix in (
+              ("live-01", "running", True, ", running now"), ("dead-01", "failed", False, ""),
+              ("cut-01", "interrupted", False, ""), ("claims-01", "running", "yes", ", running now"))),
+        dict(base, name="gone-01", state="not-created", provisioning={
+            "status": "finished", "receipt": "finished", "text": "Not created: its domain is gone", "resume": None}),
+        dict(base, name="odd-02", provisioning={"status": "incomplete", "receipt": "running", "running": True,
+             "text": "Almost ready", "resume": None}),
     ]
     checks = """
             const done = tiles.itemAt(0), sid = tiles.itemAt(1), old = tiles.itemAt(2);
@@ -2149,6 +2162,40 @@ def check_card() -> None:
                   "a malformed assertion is shown as set up by hand");
             check(window.visibleText(stale, "Provisioning unknown"),
                   "a stale receipt reads Not verified yet, which Verify cannot replace");
+            function line(name) {
+                function walk(item) {
+                    if (item.objectName === "machine-provisioning-" + name) return item;
+                    for (const child of item.children || []) {
+                        const found = walk(child);
+                        if (found) return found;
+                    }
+                    return null;
+                }
+                return walk(tiles.itemAt(window.rows.findIndex(row => row.name === name)));
+            }
+            const warning = Qt.color(sharedTheme.palette.warn), working = Qt.color(sharedTheme.palette.subtext);
+            check(!Qt.colorEqual(warning, working), "fixture: the palette cannot tell working from warning");
+            const live = line("live-01"), dead = line("dead-01");
+            check(live.visible && live.text === "Provisioning: step 1 of 3 (Create and start the domain)",
+                  "a running provisioning does not read as running on the card");
+            check(Qt.colorEqual(live.color, working), "a running provisioning is not in the working colour");
+            check(tiles.itemAt(12).accessibleName.indexOf("Provisioning: step 1 of 3") >= 0
+                  && tiles.itemAt(12).accessibleName.indexOf("incomplete") < 0,
+                  "the card's accessible name calls a running provisioning incomplete");
+            for (const stopped of [dead, line("cut-01")])
+                check(stopped.visible && stopped.text
+                      === "Provisioning incomplete: step 1 of 3 (Create and start the domain)"
+                      && Qt.colorEqual(stopped.color, warning),
+                      "a stopped provisioning lost its warning on the card");
+            check(live.text !== dead.text, "a running and a failed provisioning read the same");
+            const claims = line("claims-01");
+            check(claims.text.indexOf("Provisioning incomplete: ") === 0 && claims.text.endsWith(", running now")
+                  && Qt.colorEqual(claims.color, warning),
+                  "a malformed running flag is shown as a running provisioning, or its claim was hidden");
+            check(!line("gone-01").visible && window.visibleText(tiles.itemAt(16), "Not created"),
+                  "a Machine whose domain is gone does not read Not created alone");
+            check(line("odd-02").text === "Provisioning unknown" && Qt.colorEqual(line("odd-02").color, warning),
+                  "a malformed running reading is shown as work in progress");
     """
     numbered, messages = runtime.number_checks(checks)
     directory = runtime.stage()

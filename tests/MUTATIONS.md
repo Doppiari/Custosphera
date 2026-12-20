@@ -8858,3 +8858,46 @@ exit 0 on the unbroken tree.
 
 All twelve were red, and the restored tree is green. These observations are
 software verification only.
+## A live provisioning is not a stopped one, and a removed domain is not provisioned
+
+`check_card` and `check_without_domain` in
+`tests/host_machine_provision_contract.py` hold the card and the inventory of
+a scratch registry; the `machine-provisioning` and `machine-not-created`
+scenarios of `tests/host_quickshell_runtime_contract.py` hold the pane, with
+a stub that answers for a Machine without a domain as the real bridge does.
+See [the problem note](../problems/running-provisioning-read-as-stopped.md).
+
+Run on 2026-12-20, each break one edit in its own copy of the tree: the named
+function or scenario alone, then the original file back and the same check
+again. Before the change `check_card`, `check_without_domain` and
+`machine-not-created` failed with the diagnostics of
+`running-reads-incomplete`, `missing-still-unverified` and
+`absent-machine-probed`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `suffix-stripped-without-flag` | `MachineTile.qml` strips `, running now` whatever the `running` flag says. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-flag-truthy` | `MachineTile.qml` takes any truthy `running` as a live run. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-reads-incomplete` | `MachineTile.qml` keeps `Provisioning incomplete:` for a live run. | `provisioning card: "a running provisioning does not read as running on the card"` | Restored, OK. |
+| `running-in-warning-colour` | `MachineTile.qml` gives a live run the warning colour. | `provisioning card: "a running provisioning is not in the working colour"` | Restored, OK. |
+| `colour-without-text` | `MachineTile.qml` colours by the flag alone, whatever the text became. | `provisioning card: "a malformed running reading is shown as work in progress"` | Restored, OK. |
+| `receipt-before-state` | `commands/machine.py` reads the receipt without looking at the row's state. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `gone-domain-verified-only` | `without_domain` leaves a `finished` receipt as it reads. | `a finished receipt without its domain reads {... 'text': 'Provisioned' ...}` | Restored, OK. |
+| `gone-domain-finished-only` | `without_domain` leaves a `verified` receipt as it reads. | `a verified receipt without its domain reads {... 'text': 'Provisioning verified 2026-12-20' ...}` | Restored, OK. |
+| `missing-still-unverified` | `without_domain` leaves a missing receipt as it reads. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `unlisted-is-gone` | The row counts as gone whenever no runtime was read, a failed listing included. | `an unreadable runtime called the domain gone: {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `live-run-called-not-created` | `without_domain` rewrites every other reading as `Not created`. | `a failed creation no longer says where it stopped` | Restored, OK. |
+| `pane-command-while-running` | `MachineContextPane.qml` computes a command during a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-running-incomplete` | Details keep `Provisioning incomplete:` for a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-window-dropped` | The **Open operation window** row of Details is never visible. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `pane-window-of-any-operation` | That row accepts any operation of the Machine as the provisioning. | `machine-provisioning: "a run started outside the shell offers a window it does not have"` | Restored, OK. |
+| `pane-window-twice` | Activity offers the same window again. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `resume-without-start` | Details drop `Start NAME, then resume:`. | `machine-provisioning: "the resume command of a Machine that is shut off does not say to start it"` | Restored, OK. |
+| `start-asked-of-running` | Details say it whatever the Machine's state. | `machine-provisioning: "a running Machine is told to start before it resumes"` | Restored, OK. |
+| `start-asked-at-any-step` | Details say it above any command. | `machine-provisioning: "a run that starts again at step 1 asks for a started Machine"` | Restored, OK. |
+| `absent-machine-probed` | `MachineStage.qml` asks the bridge about a Machine without a domain. | `machine-not-created: "the bridge was asked what a Machine without a domain supports"` | Restored, OK. |
+| `absent-reason-unread` | `capabilityFor` in `ShellState.qml` does not look at the row's state. | `machine-not-created: "a row of a Machine without a domain does not say Not created"` | Restored, OK. |
+| `connect-still-checking` | The Connect header keeps `Checking what this machine supports`. | `machine-not-created: "Connect does not say Not created"` | Restored, OK. |
+
+These observations are software verification only. The colour and the words on
+a real card during step 1 are the operator's check on Nitro.
