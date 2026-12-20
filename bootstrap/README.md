@@ -40,7 +40,7 @@ installer (`tools/installation_plan.py --installer`, GTK 4, Italian and
 English) opens full screen as root with `CUSTOSPHERA_LIVE=1`. Before any step it checks
 that this is a computer Custosphera supports: one of the laptops in
 `group_vars/all/hardware.yml`, recognised by the same rule as the first
-start, with UEFI, Secure Boot off and the
+start, with 64-bit UEFI, Secure Boot off, virtualization enabled and the
 [minimum memory and disk](docs/installation-experience.md#supported-computers).
 On any other computer it shows one page, "Questo computer non è supportato",
 with the reasons and what to do, and no step that leads to a disk. On a
@@ -61,9 +61,10 @@ supported one a sidebar shows six steps:
    keymap, with a strength guide.
 5. **Summary**: what will happen, a warning naming the disk, and a box to
    tick ("everything on this disk will be erased") that enables Install.
-6. **Installation**: the computer is checked once more, then a disk that holds
-   data is erased first; then the plan is
-   rebuilt from a fresh observation, validated and reviewed, and
+6. **Installation** checks the computer and the confirmed disk's attachment,
+   capacity and partitions again. A change requires a new selection and
+   confirmation. If the disk holds data, the installer erases it and
+   verifies that the same disk is now empty. Then
    `bootstrap --reviewed-plan PLAN --single-disk` runs with the answers on
    standard input, never in an argument or the environment. Progress follows
    the stage events on descriptor 3 and pacman's package counts. At the end

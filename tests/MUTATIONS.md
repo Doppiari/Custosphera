@@ -8792,3 +8792,37 @@ exporter, the checkout planner and the role under Ansible.
 | --- | --- | --- |
 | `missing-device-command` | Run a recorded encryption command on **Check again** only for a missing Nitro device | Refusal fails immediately on both partial buses |
 | `no-red-class`, `progress-no-red` | Remove the red class from the label everywhere or only on the installation page | Refusal inspects the visible label on every step |
+
+### What the disk confirmation covers
+
+The wizard fixtures use an existing table and a second large internal disk.
+Each change below failed its named check in a disposable copy. The same
+check passed again after restoring the file.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `fresh-instead-of-confirmed` | Compare the fresh disk with itself | Refusal records writes on changed capacity, partition layout or attachment |
+| `late-confirmation` | Capture the disk when ticking the box after the summary is displayed | Refusal detects a replacement between display and click |
+| `stale-message` | Omit the instruction to confirm again after a disk change | Refusal checks the Italian recovery message |
+| `retry-same-path` | Keep the disk path on retry | Refusal expects a new selection |
+| `erase-any-finding` | Waive all findings on a confirmed occupied disk | Support exercises the erase review with mounted, external, undersized and unknown targets |
+| `no-attachment`, `no-efi-layout` | Allow unknown attachment or unreadable partition size | Refusal can confirm a disk in test mode |
+| `last-listing`, `last-listing-partition` | Ignore the final listing or compare only its first row | Refusal sees a replacement wiped or the runner accepts changed partitions |
+| `post-wipe-substitution` | Accept a different attachment after wiping | Refusal records a bootstrap start on the replacement |
+| `usb-internal`, `unknown-disk-flags` | Count USB storage or unknown writable and removable flags | Support accepts a small internal disk beside a large ineligible one |
+| `boot-disk` | Ignore the boot disk reported by the mount lookup | Refusal opens the welcome page for a large boot disk and a small internal one |
+
+The first `late-confirmation` edit stayed green. The last listing in the
+fixture still reported the old attachment, which caught the replacement
+later. After making the replacement persist through that listing and
+checking that no wipe was attempted, the same edit turned red.
+
+### Firmware, PCI and test mode
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `accept-32`, `boot-reversed` | Ignore firmware width or report Secure Boot on as ready | Support requires 64-bit UEFI and consistent installation readiness |
+| `pci-prefix`, `pci-skip` | Ignore the hex prefix or omit unreadable devices | Refusal accepts the otherwise complete Nitro bus |
+| `waive-everything`, `waive-esp` | Let the flag excuse missing inputs or a disk no larger than the EFI partition | Support finds an installable test machine |
+| `flag-in-quote` | Match a whitespace-delimited substring anywhere | Support activates the flag inside a quoted value |
+| `rounded-memory`, `rounded-disk`, `small-tag` | Round up 8191 MiB or a disk just below 120 GB, or label it as needing inspection | Refusal checks the values and the small-disk explanation |

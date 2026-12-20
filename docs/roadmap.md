@@ -1285,6 +1285,9 @@ Fabrisphera as a separately distributed, optional onboarding component.
       On a computer that is not a supported laptop it now stops on a page that
       gives the reasons, before any disk page (software-verified); a virtual
       machine needs `custosphera.unsupported=test` on the kernel command line.
+      Software checks also cover 64-bit UEFI, incomplete PCI scans and
+      refusal before erasure if the confirmed disk or its layout changes.
+      The test flag leaves these checks in force.
       The latest owner observation and pending installed-desktop checks are
       in the [owner acceptance rows](#naming-sessions-and-appearance).
 - [ ] **Secure Boot Installation Workflow.** Test firmware prerequisite

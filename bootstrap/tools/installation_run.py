@@ -512,23 +512,35 @@ def boot_medium_disk():
     return f"/dev/{parent}" if parent else source
 
 
-def wipe_disk(disk, confirmation, runner=subprocess.run):
-    """Remove every partition table and filesystem signature from one whole
-    disk the person named twice. Refuses the live medium and anything mounted."""
-    if not disk.startswith("/dev/") or confirmation != disk:
-        raise ValueError("confirm_mismatch")
+class TargetChanged(ValueError):
+    """The last read-only checks failed before any wipe command."""
+
+
+def wipe_disk(disk: str, confirmation: str, *, expected: dict, runner=subprocess.run) -> None:
+    """Check the last listing against the confirmed disk before removing signatures."""
+    if not disk.startswith("/dev/") or confirmation != disk or expected["path"] != disk:
+        raise TargetChanged("confirm_mismatch")
     if disk == boot_medium_disk():
-        raise ValueError("boot_medium")
-    listing = runner(["lsblk", "-nrpo", "NAME,TYPE,MOUNTPOINTS", disk],
+        raise TargetChanged("boot_medium")
+    listing = runner(["lsblk", "-nrpbo", "NAME,TYPE,SIZE,DISK-SEQ,START,MOUNTPOINTS", disk],
                      capture_output=True, text=True, check=True).stdout.splitlines()
-    names = []
+    # Raw output separates fields with one space, retaining empty fields.
+    # DISK-SEQ is the kernel attachment number, also on the partitions.
+    sequence = str(expected["attachment_sequence"])
+    wanted = [(disk, "disk", str(expected["size_bytes"]), sequence, "")]
+    wanted.extend((part["path"], "part", str(part["size_bytes"]), sequence, str(part["start_sector"]))
+                  for part in expected["partitions"])
+    actual = []
     for line in listing:
-        fields = line.split(" ")
-        if len(fields) >= 3 and fields[2]:
-            raise ValueError("in_use")
-        if fields[1:2] not in (["disk"], ["part"]):
-            raise ValueError("in_use")
-        names.append(fields[0])
+        fields = line.split(" ", 5)
+        if len(fields) != 6:
+            raise TargetChanged("disk_changed")
+        if fields[5] or fields[1] not in ("disk", "part"):
+            raise TargetChanged("in_use")
+        actual.append(tuple(fields[:5]))
+    if sorted(actual) != sorted(wanted):
+        raise TargetChanged("disk_changed")
+    names = [entry[0] for entry in wanted]
     for name in reversed(names):
         runner(["wipefs", "--all", "--quiet", name], check=True, capture_output=True)
     runner(["sgdisk", "--zap-all", disk], check=True, capture_output=True)

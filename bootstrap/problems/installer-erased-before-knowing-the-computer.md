@@ -63,3 +63,24 @@ checkout came from a Git bundle. Even valid profiles could disagree after
 an uncommitted edit. The build compares the bytes it will use with both
 blobs in the bundled revision before running the rule. The build fixture
 changes each file separately and checks that export stops.
+
+## The right computer could still have the wrong disk
+
+A second large disk could keep the computer eligible after the selected
+disk was replaced with a smaller one. Even an equal-sized replacement at
+the same path could be erased. The wizard reviewed the new plan only after
+erasure, when the original partition table was already gone. Likewise the
+bootstrap checked the UEFI width too late. In test mode the override could
+even turn a failed storage scan into a warning.
+
+Discovery now checks 64-bit UEFI and every PCI identity. Only stated
+compatibility exceptions can become warnings. The summary keeps a copy of
+the plan, including the selected attachment, size and layout. The worker
+validates that plan before wiping and checks the attachment again before
+starting the bootstrap. The last listing used to choose which signatures
+to remove must itself agree with the confirmed disk and partitions.
+
+The wizard tests replay each substitution with another eligible disk still
+attached. They record every command and bootstrap start. Before the fix a
+40 GB replacement reached both `wipefs` and `sgdisk`. The same replay now
+stops without either command and asks for a fresh selection.

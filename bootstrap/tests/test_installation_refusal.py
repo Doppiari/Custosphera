@@ -7,6 +7,7 @@ so a path that partitions, formats or encrypts shows up whatever starts it.
 The supported computer walks the same harness to the end: it proves that the
 recorder sees those calls when they do happen."""
 
+from copy import deepcopy
 import os
 from pathlib import Path
 import shutil
@@ -19,7 +20,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_gtk  # noqa: E402
 from installer_fixtures import (  # noqa: E402
-    DISK, FLAG, GB, NITRO, VIRTUAL_MACHINE, disk, observe, planning, write_computer,
+    DISK, FLAG, GB, NITRO, OTHER_DISK, STICK, VIRTUAL_MACHINE, disk, observe, planning, write_computer,
 )
 
 import installation_run as run  # noqa: E402
@@ -66,6 +67,7 @@ class Installer(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.temp)
         self.commands, self.installed, self.observations = [], [], []
         self.refusal_only = False
+        self.last_sequence = 7
         language = patch.dict(os.environ, LANG="it_IT.UTF-8")
         language.start()
         self.addCleanup(language.stop)
@@ -80,7 +82,12 @@ class Installer(unittest.TestCase):
         if self.refusal_only and argv not in (["systemctl", "reboot"], ["systemctl", "poweroff"]):
             self.fail(f"unexpected command on the refusal page: {argv}")
         self.commands.append(argv)
-        listing = f"{argv[-1]} disk \n" if argv[:2] == ["lsblk", "-nrpo"] else ""
+        listing = ""
+        if argv[:2] == ["lsblk", "-nrpbo"]:
+            target = next(item for item in self.observations[-1]["storage"] if item["path"] == argv[-1])
+            listing = f"{argv[-1]} disk {target['size_bytes']} {self.last_sequence}  \n"
+            for part in target["partitions"]:
+                listing += f"{part['path']} part {part['size_bytes']} {self.last_sequence} {part['start_sector']} \n"
         return subprocess.CompletedProcess(argv, 0, stdout=listing, stderr="")
 
     def writes(self):
@@ -92,10 +99,13 @@ class Installer(unittest.TestCase):
         # The fixture's own discovery needs no command.
         return observe(write_computer(root, **facts), disks or [disk(layout=True)])
 
-    def open(self, observed, later=None, code=0):
+    def open(self, observed, later=None, code=0, boot_disk=None, after_wipe=None):
+        start = len(self.commands)
+
         def rediscover():
             now = later or observed
-            if any(argv[0] == "sgdisk" for argv in self.commands):
+            if any(argv[0] == "sgdisk" for argv in self.commands[start:]):
+                now = after_wipe or now
                 now = {**now, "storage": [{**item, "contains_layout": False, "partitions": [], "partition_count": 0,
                                            "partition_table": None} for item in now["storage"]]}
             self.observations.append(now)
@@ -103,9 +113,9 @@ class Installer(unittest.TestCase):
 
         return wizard.Wizard(
             None, observed, wifi_factory=self.no_wifi, online=lambda _timeout: True,
-            wipe=lambda path, confirmation: run.wipe_disk(path, confirmation, runner=self.command),
+            wipe=lambda *args, **kwargs: run.wipe_disk(*args, **kwargs, runner=self.command),
             installer=Installation(code, self.installed), rediscover=rediscover,
-            finalize=lambda _user, **_options: [], release=lambda: True, boot_disk=lambda: None,
+            finalize=lambda _user, **_options: [], release=lambda: True, boot_disk=lambda: boot_disk,
             describe=lambda _path: ("Disk", "nvme"), boot_next=lambda _disk: True, boot_entry=lambda _disk: 1)
 
     @staticmethod
@@ -133,7 +143,7 @@ class Installer(unittest.TestCase):
             self.assertEqual(page(), name)
             seen(name)
             if name == "disk":
-                row, = [row for row in window.disk_list.children if row.get_activatable()]
+                row, = [row for row in window.disk_list.children if row.get_activatable() and row.disk_path == DISK]
                 window.disk_list.select_row(row)
             if name == "account":
                 for key in ("password", "password2", "passphrase", "passphrase2"):
@@ -224,6 +234,135 @@ class Refused(Installer):
         window.poll()
         self.assert_refused(window)
 
+    def test_incomplete_pci_scan_cannot_hide_a_second_device(self):
+        for index, (field, value) in enumerate((("vendor", None), ("device", None), ("vendor", "xx10de"),
+                                                 ("device", "xx2520"), ("device", "0x123"))):
+            with self.subTest(field=field, value=value):
+                root = write_computer(self.temp / str(index), pci=(*NITRO, "10de:9999"), cmdline=FLAG)
+                attribute = root / "bus/pci/devices/0000:04:00.0" / field
+                if value is None:
+                    attribute.unlink()
+                else:
+                    attribute.write_text(value)
+                observed = observe(root, [disk(layout=True)])
+                window = self.open(observed)
+                self.assert_refused(window)
+                self.assertIn("PCI", " ".join(self.texts(window)))
+                self.assertIsNone(planning.hardware_support(observed)["profile"])
+                with self.assertRaises(ValueError):
+                    planning.review_bootstrap(planning.plan(observed, wizard.PROFILE, "iso", DISK), observed)
+
+    def test_the_firmware_width_is_checked_on_entry_and_before_wiping(self):
+        initial = self.computer("original", cmdline=FLAG)
+        for index, width in enumerate(("32", None, "malformed")):
+            with self.subTest(width=width):
+                later = self.computer(str(index), width=width, cmdline=FLAG)
+                window = self.open(later)
+                self.assert_refused(window)
+                for language in ("it", "en"):
+                    window.lang = language
+                    window.relanguage()
+                    self.assertIn("64", " ".join(self.texts(window)))
+                self.no_install(initial, later)
+
+    def no_install(self, original, changed):
+        window = self.open(original, later=changed)
+        self.install(window)
+        self.assertEqual(self.writes(), [])
+        self.assertFalse(window.wrote)
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+        self.button(window, window.t["retry"]).click()
+        self.assertFalse(window.confirm_matches())
+        self.assertIsNone(window.disk_path)
+        self.assertIn(window.stack.get_visible_child_name(), ("disk", "unsupported"))
+        self.assertEqual(self.writes(), [])
+
+    def test_revalidate_the_confirmed_disk_even_with_another_large_disk(self):
+        for flag in ("", FLAG):
+            original = self.computer("nitro" + flag, [disk(layout=True), disk(OTHER_DISK, 250 * GB)], cmdline=flag)
+            for key, value in (("size_bytes", 40 * GB), ("size_bytes", 300 * GB), ("attachment_sequence", 8),
+                               ("attachment_sequence", None), ("attachment_sequence", True), ("partition_table", "dos"),
+                               ("in_use", True), ("read_only", None), ("removable", None), ("transport", "usb"),
+                               ("live_medium", True), ("partitions", [])):
+                with self.subTest(flag=flag, key=key, value=value):
+                    changed = deepcopy(original)
+                    changed["storage"][0][key] = value
+                    self.no_install(original, changed)
+            for key, value in (("efi_partition_bytes", None), ("efi_partition_bytes", 2 * planning.GIB),
+                               ("storage", None), ("storage", original["storage"][1:]), ("host_profile", None)):
+                with self.subTest(flag=flag, key=key):
+                    self.no_install(original, {**original, key: value})
+            shifted = deepcopy(original)
+            shifted["storage"][0]["partitions"][0]["start_sector"] += 1
+            self.no_install(original, shifted)
+
+    def test_a_missing_attachment_or_layout_cannot_be_confirmed(self):
+        original = self.computer("nitro", cmdline=FLAG)
+        for change in ({"efi_partition_bytes": None}, {"storage": [{**original["storage"][0],
+                                                                    "attachment_sequence": None}]}):
+            with self.subTest(change=change):
+                window = self.open({**original, **change})
+                window.go(wizard.STEPS.index("disk"))
+                self.assertFalse(window.disk_eligible(DISK))
+                self.assertEqual(self.writes(), [])
+
+    def test_boot_media_and_external_disks_cannot_be_selected(self):
+        for index, extra in enumerate((disk(STICK), disk(OTHER_DISK, transport="usb"),
+                                       {**disk(OTHER_DISK), "rm": None}, {**disk(OTHER_DISK), "ro": None})):
+            with self.subTest(extra=extra):
+                window = self.open(self.computer(f"small{index}", [disk(size=64 * GB), extra]), boot_disk=STICK)
+                self.assert_refused(window)
+                window = self.open(self.computer(f"big{index}", [disk(), extra], cmdline=FLAG), boot_disk=STICK)
+                window.go(wizard.STEPS.index("disk"))
+                self.assertEqual([row.disk_path for row in window.disk_list.children if row.get_activatable()], [DISK])
+                self.assertFalse(window.disk_eligible(extra["path"]))
+
+    def test_the_last_listing_cannot_substitute_another_disk(self):
+        window = self.open(self.computer("nitro"))
+        self.last_sequence = 8
+        self.install(window)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+        self.assertIn("conferma", " ".join(self.texts(window)))
+
+    def test_the_checkbox_keeps_the_snapshot_shown_on_the_summary(self):
+        initial = self.computer("nitro")
+        window = self.open(initial)
+
+        def replace_before_click(page):
+            if page == "summary":
+                initial["storage"][0]["attachment_sequence"] += 1
+                self.last_sequence = initial["storage"][0]["attachment_sequence"]
+
+        self.install(window, replace_before_click)
+        self.assertFalse(window.wrote)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+        self.assertIn("conferma", " ".join(self.texts(window)))
+
+    def test_a_replacement_after_the_wipe_cannot_start_the_bootstrap(self):
+        original = self.computer("nitro")
+        changed = deepcopy(original)
+        changed["storage"][0]["attachment_sequence"] += 1
+        window = self.open(original, after_wipe=changed)
+        self.install(window)
+        self.assertIn(["sgdisk", "--zap-all", DISK], self.writes())
+        self.assertEqual(self.installed, [])
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+
+    def test_limits_are_explained_without_rounding_up(self):
+        window = self.open(self.computer("low", memory_mib=8191))
+        self.assert_refused(window)
+        self.assertIn("8191 MiB", " ".join(self.texts(window)))
+        for index, size in enumerate((120 * GB - 1, planning.GIB)):
+            window = self.open(self.computer(str(index), [disk(size=size), disk(OTHER_DISK)]))
+            window.go(wizard.STEPS.index("disk"))
+            row = next(item for item in window.disk_list.children if item.disk_path == DISK)
+            self.assertFalse(row.get_activatable())
+            self.assertIn(window.t["disk_small"], self.texts(row))
+            if size == 120 * GB - 1:
+                self.assertIn("< 120 GB", " ".join(self.texts(row)))
+
     def test_the_worker_reads_the_computer_again_before_the_wipe(self):
         window = self.open(self.computer("nitro"), later=self.computer("changed", pci=NITRO[:3]))
         self.install(window)
@@ -267,6 +406,15 @@ class Allowed(Installer):
         for widget in labels:
             self.assertIn("wz-test-line", widget.css_classes)
         return [widget.get_text() for widget in labels]
+
+    def test_a_blank_disk_needs_no_wipe_but_still_needs_a_fresh_review(self):
+        original = self.computer("blank", [disk()])
+        changed = deepcopy(original)
+        changed["storage"][0]["attachment_sequence"] += 1
+        self.install(self.open(original, later=changed))
+        self.assertEqual(self.writes(), [])
+        self.install(self.open(original))
+        self.assertEqual(self.writes(), [DISK])
 
     def test_a_supported_laptop_installs_as_before(self):
         window = self.open(self.computer("nitro"))

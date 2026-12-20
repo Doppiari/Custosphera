@@ -14,7 +14,7 @@ import subprocess
 import sys
 from types import ModuleType
 
-VERSION = 4
+VERSION = 5
 GIB = 1024 ** 3
 PROFILES = ("standard-workstation", "gpu-workstation", "headless")
 DISK_PATH = re.compile(r"/dev/[a-zA-Z0-9._-]+\Z")
@@ -33,6 +33,10 @@ PROFILES_FILE = Path("group_vars/all/hardware.yml")
 MIN_MEMORY_BYTES = 8 * GIB
 MIN_DISK_BYTES = 120 * 10 ** 9
 TEST_FLAG = "custosphera.unsupported"
+TEST_EXCEPTIONS = {"unknown_computer", "missing_device", "secure_boot_on", "secure_boot_unknown",
+                   "memory_small", "disk_small"}
+WIPEABLE = {"contains_layout", "encrypted_observed"}
+PCI_COMPONENT = re.compile(r"0x[0-9a-fA-F]{4}")
 
 
 def efi_boolean(sysroot, name):
@@ -50,8 +54,8 @@ def efi_boolean(sysroot, name):
 
 def read_value(path):
     try:
-        return path.read_text().strip()
-    except OSError:
+        return path.read_text().removesuffix("\n")
+    except (OSError, UnicodeError):
         return None
 
 
@@ -66,9 +70,9 @@ def memory(procroot):
 
 def pci_devices(sysroot):
     devices = []
-    for path in sorted((sysroot / "bus/pci/devices").glob("*")):
+    for path in sorted((sysroot / "bus/pci/devices").iterdir()):
         if not PCI_ADDRESS.fullmatch(path.name):
-            continue
+            raise ValueError("Invalid PCI address")
         category = read_value(path / "class")
         vendor = read_value(path / "vendor")
         product = read_value(path / "device")
@@ -131,8 +135,10 @@ def observe_host_profile(devices):
         source, raw = policy_bytes(rule_path), policy_bytes(profiles_path)
         rule = load_rule(source)
         profiles = rule.parse_profiles(raw, exported=profiles_path.suffix == ".json")
-        detected = [f"{device['vendor'][2:]}:{device['device'][2:]}".lower() for device in devices
-                    if device["vendor"] and device["device"]]
+        if devices is None or any(not PCI_COMPONENT.fullmatch(device[key] or "")
+                                  for device in devices for key in ("vendor", "device")):
+            return {"matches": [], "candidates": [], "incomplete": True}
+        detected = [f"{device['vendor'][2:]}:{device['device'][2:]}".lower() for device in devices]
         return {
             "matches": rule.matching_host_profiles(profiles, detected),
             "candidates": [{
@@ -147,9 +153,17 @@ def observe_host_profile(devices):
 
 def unsupported_test(procroot):
     """True only for exactly one `custosphera.unsupported=test`."""
-    options = [option for option in (read_value(procroot / "cmdline") or "").split()
-               if option.partition("=")[0] == TEST_FLAG]
-    return options == [f"{TEST_FLAG}=test"]
+    line = read_value(procroot / "cmdline") or ""
+    if any(char.isspace() and char not in " \t" for char in line):
+        return False
+    # Mask well-formed quoted values, preserving their option names for
+    # duplicate detection. Reject any other quoting or escaping.
+    line = re.sub(r'(?<!\S)([^\s="\\]+)="[^"\\]*"(?=\s|$)', r'\1=', line)
+    if any(char in line for char in ('"', "'", "\\", "\n", "\r")):
+        return False
+    args = line.split()
+    options = [option for option in args if option.partition("=")[0] == TEST_FLAG]
+    return options == [f"{TEST_FLAG}=test"] and ("--" not in args or args.index(options[0]) < args.index("--"))
 
 
 def block_children(node):
@@ -206,6 +220,12 @@ def disk_sequence(path):
     return int(sequence) if sequence and sequence.isdecimal() else None
 
 
+def holds_live_medium(node: dict) -> bool:
+    mounts = node.get("mountpoints")
+    return (isinstance(mounts, list) and "/run/archiso/bootmnt" in mounts
+            or any(holds_live_medium(child) for child in block_children(node)))
+
+
 def disk_facts(tree, sequence_for=disk_sequence):
     if not isinstance(tree, dict) or not isinstance(tree.get("blockdevices"), list):
         raise ValueError("Invalid lsblk result")
@@ -227,6 +247,8 @@ def disk_facts(tree, sequence_for=disk_sequence):
         disks.append({
             "path": path,
             "size_bytes": byte_count(node.get("size")),
+            "transport": block_kind(node.get("tran")),
+            "live_medium": holds_live_medium(node),
             "read_only": node.get("ro") if type(node.get("ro")) is bool else None,
             "removable": node.get("rm") if type(node.get("rm")) is bool else None,
             "in_use": block_use(node),
@@ -251,7 +273,7 @@ def observe_storage():
         return None
     try:
         result = subprocess.run(
-            [command, "-J", "-b", "--tree", "-o", "PATH,TYPE,SIZE,FSTYPE,PTTYPE,PARTTYPE,START,MOUNTPOINTS,RO,RM"],
+            [command, "-J", "-b", "--tree", "-o", "PATH,TYPE,SIZE,FSTYPE,PTTYPE,PARTTYPE,START,MOUNTPOINTS,RO,RM,TRAN"],
             capture_output=True, check=True, text=True, timeout=8,
         )
         return disk_facts(json.loads(result.stdout))
@@ -285,7 +307,11 @@ def discover(sysroot=Path("/sys"), procroot=Path("/proc"), *,
         kvm_node = False
     except OSError:
         kvm_node = None
-    devices = pci_devices(sysroot)
+    try:
+        devices = pci_devices(sysroot)
+    except (ValueError, OSError):
+        devices = None
+    width = read_value(sysroot / "firmware/efi/fw_platform_size")
     return {
         "version": VERSION,
         "architecture": platform.machine(),
@@ -293,10 +319,11 @@ def discover(sysroot=Path("/sys"), procroot=Path("/proc"), *,
                 "logical_processors": len(re.findall(r"^processor\s*:", cpu, re.M)) or None},
         "memory": memory(procroot),
         "firmware": {"uefi": (sysroot / "firmware/efi").is_dir(),
+                     "fw_platform_size": int(width) if width in ("32", "64") else None,
                      "secure_boot": efi_boolean(sysroot, "SecureBoot"),
                      "setup_mode": efi_boolean(sysroot, "SetupMode")},
         "kvm_device": kvm_node,
-        "pci": devices,
+        "pci": devices or [],
         "host_profile": observe_host_profile(devices),
         "unsupported_test": unsupported_test(procroot),
         "peripherals": {
@@ -324,6 +351,8 @@ def profile_problem(observed):
     known = observed["host_profile"]
     if known is None:
         return {"id": "profiles_unreadable"}
+    if known.get("incomplete"):
+        return {"id": "pci_incomplete"}
     candidates = {item["name"]: item for item in known["candidates"]}
 
     def described(item, identities):
@@ -347,36 +376,54 @@ def profile_problem(observed):
             "devices": described(nearest, nearest["missing"])}
 
 
-def hardware_support(observed):
-    """Whether Custosphera may be installed on this computer, and every reason
-    why not. A reading that failed is a reason. Only the test flag of a
-    virtual machine's medium turns the reasons into a warning."""
-    problems = []
-    firmware = observed["firmware"]
+def firmware_problem(firmware: dict) -> str | None:
     if firmware["uefi"] is not True:
-        problems.append({"id": "no_uefi"})
-    elif firmware["secure_boot"] is not False:
-        # The new system signs its boot files with keys of its own, which the
-        # firmware learns only after the installation.
-        problems.append({"id": "secure_boot_on" if firmware["secure_boot"] is True else "secure_boot_unknown"})
+        return "no_uefi"
+    if firmware.get("fw_platform_size") != 64:
+        return "uefi_width"
+    if firmware["secure_boot"] is not False:
+        return "secure_boot_on" if firmware["secure_boot"] is True else "secure_boot_unknown"
+    return None
+
+
+def internal_disk(disk: dict) -> bool:
+    """Only known internal buses, never removable, read-only or live media."""
+    return (disk.get("transport") in {"nvme", "sata", "ata", "virtio"}
+            and disk.get("live_medium") is False
+            and disk["removable"] is False and disk["read_only"] is False)
+
+
+def hardware_support(observed):
+    """Report all failures. Test mode can waive only named compatibility limits."""
+    problems = []
+    if (reason := firmware_problem(observed["firmware"])) is not None:
+        problems.append({"id": reason})
+    if observed["architecture"] != "x86_64":
+        problems.append({"id": "architecture"})
+    if observed["cpu"]["virtualization_flag"] is not True:
+        problems.append({"id": "virtualization"})
     memory_bytes = observed["memory"]["total_bytes"]
     if memory_bytes is None:
         problems.append({"id": "memory_unknown"})
     elif memory_bytes < MIN_MEMORY_BYTES:
         problems.append({"id": "memory_small", "size_bytes": memory_bytes, "minimum_bytes": MIN_MEMORY_BYTES})
-    if observed["storage"] is None:
+    efi_size = observed.get("efi_partition_bytes")
+    if type(efi_size) is not int or efi_size <= 0:
+        problems.append({"id": "layout_unknown"})
+    sizes = [disk["size_bytes"] for disk in observed["storage"] or []
+             if set(storage_findings(disk)) <= WIPEABLE]
+    if not sizes:
         problems.append({"id": "disk_unknown"})
-    else:
-        sizes = [disk["size_bytes"] or 0 for disk in observed["storage"]
-                 if disk["removable"] is not True and disk["read_only"] is not True]
-        if max(sizes, default=0) < MIN_DISK_BYTES:
-            problems.append({"id": "disk_small", "size_bytes": max(sizes, default=0),
-                             "minimum_bytes": MIN_DISK_BYTES})
+    elif type(efi_size) is int and max(sizes) <= efi_size:
+        problems.append({"id": "disk_no_room"})
+    elif max(sizes) < MIN_DISK_BYTES:
+        problems.append({"id": "disk_small", "size_bytes": max(sizes), "minimum_bytes": MIN_DISK_BYTES})
     if (problem := profile_problem(observed)) is not None:
         problems.append(problem)
     test = observed["unsupported_test"] is True
     matches = (observed["host_profile"] or {"matches": []})["matches"]
-    return {"status": "SUPPORTED" if not problems else "EXPERIMENTAL" if test and observed["host_profile"] is not None else "UNSUPPORTED",
+    waived = test and all(problem["id"] in TEST_EXCEPTIONS for problem in problems)
+    return {"status": "SUPPORTED" if not problems else "EXPERIMENTAL" if waived else "UNSUPPORTED",
             "profile": matches[0] if len(matches) == 1 else None,
             "problems": problems, "test_override": test}
 
@@ -396,7 +443,12 @@ def storage_findings(disk):
     for field in ("in_use", "read_only", "removable", "encrypted_observed", "contains_layout"):
         if disk[field] is True:
             findings.append(field)
-    if any(disk[field] is None for field in ("in_use", "read_only", "removable", "size_bytes")):
+    if not internal_disk(disk):
+        findings.append("not_internal")
+    if type(disk["attachment_sequence"]) is not int or disk["attachment_sequence"] <= 0:
+        findings.append("attachment_unknown")
+    if (disk["in_use"] is None or type(disk["size_bytes"]) is not int
+            or any(part[key] is None for part in disk["partitions"] for key in ("path", "size_bytes", "start_sector"))):
         findings.append("unknown")
     return findings
 
@@ -409,9 +461,6 @@ def plan(observed, profile, source, target=None):
     if target is not None and (not DISK_PATH.fullmatch(target) or source != "iso"):
         raise ValueError("Disk selection requires the clean ISO planning path")
     firmware = observed["firmware"].copy()
-    uefi = firmware["uefi"]
-    secure = firmware["secure_boot"]
-    setup = firmware["setup_mode"]
     kvm = observed["kvm_device"]
     virt = observed["cpu"]["virtualization_flag"]
     disks = observed["storage"]
@@ -448,20 +497,21 @@ def plan(observed, profile, source, target=None):
         storage_status = "UNKNOWN"
         storage_reason = ("The bootstrap storage layout could not be read." if efi_size is None else
                           "An empty observed layout still requires destructive-plan validation and approval.")
-    if uefi is True and secure is True and setup is False:
+    issue = firmware_problem(firmware)
+    if issue is None:
         boot_status = "SUPPORTED"
-    elif uefi is False or secure is False or setup is True:
-        boot_status = "CONFIGURATION_REQUIRED"
-    else:
+    elif issue == "secure_boot_unknown" or (issue == "uefi_width" and firmware.get("fw_platform_size") is None):
         boot_status = "UNKNOWN"
+    else:
+        boot_status = "CONFIGURATION_REQUIRED"
     capabilities = {
         "supported-computer": capability(
             support["status"], {key: value for key, value in support.items() if key != "status"},
-            "One reviewed laptop, UEFI with Secure Boot off, and the minimum memory and disk."),
+            "One reviewed laptop, 64-bit UEFI with Secure Boot off, and the minimum memory and disk."),
         "architecture": capability("SUPPORTED" if observed["architecture"] == "x86_64" else "UNSUPPORTED",
                                    observed["architecture"], "The initial release targets x86-64."),
         "firmware-preflight": capability(boot_status, firmware,
-                                         "Check the boot mode, Secure Boot and existing recovery keys."),
+                                         "Install from 64-bit UEFI with Secure Boot off. Preserve existing recovery keys."),
         "installed-boot-integrity": capability("UNKNOWN", None,
                                                  "Verify the installed boot chain separately from live media."),
         "virtualization": capability("SUPPORTED" if virt is True and kvm is True else (
@@ -508,8 +558,8 @@ def validate_plan(candidate, observed):
     return expected
 
 
-def review_bootstrap(candidate, observed):
-    """Check a fresh clean-install target before the bootstrap can offer execution."""
+def review_target(candidate: dict, observed: dict, *, erase_confirmed: bool) -> dict:
+    """Check the target against a fresh scan, before any write."""
     reviewed = validate_plan(candidate, observed)
     if reviewed["source"] != "iso":
         raise ValueError("The bootstrap supports the clean ISO path. Conversion needs a separate workflow.")
@@ -517,26 +567,30 @@ def review_bootstrap(candidate, observed):
         raise ValueError("The reviewed bootstrap requires an x86-64 system.")
     if reviewed["capabilities"]["firmware-preflight"]["evidence"]["uefi"] is not True:
         raise ValueError("The reviewed bootstrap requires a UEFI boot.")
+    storage = reviewed["capabilities"]["storage"]
+    target = storage["evidence"]
+    if target is not None and "attachment_unknown" in storage["findings"]:
+        raise ValueError("The selected disk attachment could not be identified for this boot.")
     support = reviewed["capabilities"]["supported-computer"]
     if not installable(support):
         reasons = ", ".join(problem_summary(problem) for problem in support["evidence"]["problems"])
         raise ValueError(f"This computer is not supported: {reasons}.")
 
-    storage = reviewed["capabilities"]["storage"]
-    target = storage["evidence"]
     if target is None:
         raise ValueError("Select a dedicated disk and export a fresh plan.")
-    if storage["findings"]:
+    allowed = WIPEABLE if erase_confirmed and target["contains_layout"] else set()
+    if set(storage["findings"]) - allowed:
         raise ValueError(f'The selected disk {target["path"]} needs review: {", ".join(storage["findings"])}.')
-    if storage["efi_partition_bytes"] is None:
-        raise ValueError("The bootstrap partition layout could not be read.")
-    if type(target["attachment_sequence"]) is not int:
-        raise ValueError("The selected disk attachment could not be identified for this boot.")
 
     return {"version": 1, "type": "custosphera-bootstrap-review", "status": "preview-accepted",
             "target": target["path"], "size_bytes": target["size_bytes"],
             "attachment_sequence": target["attachment_sequence"],
             "efi_partition_bytes": storage["efi_partition_bytes"], "execution_authorized": False}
+
+
+def review_bootstrap(candidate, observed):
+    """The bootstrap always needs an empty verified target."""
+    return review_target(candidate, observed, erase_confirmed=False)
 
 
 def preview_bootstrap_partitions(candidate, observed):

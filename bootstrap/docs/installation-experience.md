@@ -19,7 +19,7 @@ python3 -B -m unittest discover -s tests -p test_installation_plan.py
 Discovery uses read-only EFI variables, sysfs and the lsblk device tree. It
 keeps observed CPU, memory, PCI and IOMMU membership, firmware, KVM, peripheral
 presence and disk layout facts separate from decisions. The JSON manifest and
-plan are versioned at 4. Exported observations omit serial numbers, UUIDs, mount
+plan are versioned at 5. Exported observations omit serial numbers, UUIDs, mount
 names, MAC addresses and credentials. Current missing sources include actual
 GPU display ownership and reset validation, individual firmware guidance,
 Windows installation identification and boot trust. Treat even a disk with an
@@ -30,8 +30,8 @@ labels, profile and detected disk choices, a readable plan and explicit JSON
 export to a new file. Selecting a disk exposes its observed partitions, sizes,
 filesystem types and EFI markers. Active mounts, device mappings and encryption
 are called out when observed. RAM disks are omitted from the dedicated disk
-list. Where available, the kernel attachment sequence helps detect replacement
-behind the same device path during the same boot.
+list. The kernel attachment sequence is required for installation. It detects
+replacement behind the same device path during the same boot.
 
 The planner reads the EFI partition size from `bash installer --describe-storage`.
 That read-only command uses the same value as the actual partition operation.
@@ -104,7 +104,24 @@ without a plan does not run this check: it stays the expert route.
 | Memory | At least 8 GiB as the system sees it (`MemTotal`), the limit `hyperlabctl doctor --hardware` applies. A computer sold with 8 GB shows less and is refused |
 | Disk | An internal disk of at least 120 GB (120 × 10⁹ bytes): the 1 GiB EFI partition, the host, and the 100 GiB disk floor of the workstation Template |
 
-A reading that fails is a refusal, never a pass.
+The processor must be x86-64 with virtualization enabled. The installer
+reads the UEFI width from `fw_platform_size`. It refuses an incomplete PCI
+scan even if it already found a matching laptop. Every device needs a
+readable vendor and product ID, each in the form `0x` and four hex digits.
+
+Only writable, non-removable NVMe, SATA, ATA and VirtIO disks with known
+transport and attachment count toward the minimum. The live medium, disks
+in use and disks with unknown eligibility cannot satisfy the requirement.
+The selected disk must independently meet the minimum.
+
+The erase checkbox refers to the plan shown on the summary page. A fresh
+scan must match that plan before any signature is erased. Confirmation
+permits an existing layout, including encrypted data. All other storage
+findings block the operation. The final disk listing must still have the
+same attachment number, capacity and partition paths, sizes and offsets.
+A failed check requires a fresh selection and confirmation. After erasure,
+the bootstrap review requires an empty disk with the same attachment,
+capacity and EFI allocation.
 
 The laptop rule exists once, in
 `roles/hardware_probe/filter_plugins/host_profiles.py`. `hardware_probe`
@@ -124,12 +141,18 @@ on the medium all follow.
 ### The test flag
 
 A virtual machine is never a supported laptop. For tests there, the kernel
-command line can carry `custosphera.unsupported=test`, exactly once and with
-exactly that value. The installer then goes on, also below the memory and
-disk minimums, and every page keeps a red line: "Modalità di prova: hardware
-non supportato". The plan says `test_override: true`. A UEFI boot and a disk
-larger than the EFI partition stay required, and so do the erase confirmation
-and every storage check. The
+command line can carry `custosphera.unsupported=test` as one unquoted
+argument. Repetitions, conflicting values and ambiguous quoting disable
+the override. Text inside another option's quoted value cannot activate it.
+
+Test mode allows an unknown or incomplete laptop match, Secure Boot on
+or unavailable, and known memory or disk sizes below the minimums. Every
+page keeps the red line "Modalità di prova: hardware non supportato".
+The plan records `test_override: true`. The profile policy must still be
+readable and valid, PCI discovery complete and the processor and 64-bit
+UEFI checks successful. A missing memory reading, ambiguous match or
+repeated device stops installation. The same disk checks and confirmation
+apply, including room beyond the EFI partition. The
 [live installer notes](../iso/live-installer/README.md#testing-in-a-virtual-machine)
 say how to set the flag. The first start keeps its own check: in a virtual
 machine it still needs `host_profile: no-gpu-passthrough`.

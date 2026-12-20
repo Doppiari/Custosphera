@@ -25,8 +25,8 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from installation_plan import (  # noqa: E402
-    MIN_DISK_BYTES, MIN_MEMORY_BYTES, discover, hardware_support, installable, plan, review_bootstrap,
-    validate_plan,
+    MIN_DISK_BYTES, MIN_MEMORY_BYTES, WIPEABLE, discover, hardware_support, installable, internal_disk,
+    plan, review_bootstrap, review_target,
 )
 import installation_run as run  # noqa: E402
 
@@ -34,7 +34,6 @@ HERE = Path(__file__).resolve().parent
 GUARDIAN = HERE / "assets" / "custosphera.svg"
 PROFILE = "standard-workstation"
 WIDTH = 860
-WIPEABLE = {"contains_layout", "encrypted_observed"}
 STEPS = ("welcome", "network", "disk", "account", "summary", "install")
 
 TEXT = {
@@ -66,6 +65,15 @@ TEXT = {
         "unsupported": {
             "no_uefi": ("Il computer non è partito in modalità UEFI.",
                         "Nelle impostazioni del firmware scegli l’avvio UEFI e spegni quello «Legacy» o «CSM»."),
+            "uefi_width": ("Non riesco a confermare che il firmware UEFI sia a 64 bit.",
+                           "Controlla che il computer usi UEFI a 64 bit e riavvia dalla chiavetta."),
+            "architecture": ("Il processore non è x86-64.", "Usa un portatile supportato con processore x86-64."),
+            "virtualization": ("La virtualizzazione non è disponibile.",
+                               "Attiva la virtualizzazione nelle impostazioni del firmware e riavvia."),
+            "layout_unknown": ("Non riesco a leggere la dimensione della partizione di avvio.",
+                               "Prepara di nuovo la chiavetta."),
+            "pci_incomplete": ("Non riesco a identificare tutti i dispositivi PCI.",
+                               "Riavvia dalla chiavetta e controlla i dispositivi PCI nel firmware."),
             "secure_boot_on": ("Secure Boot è acceso: il sistema appena installato non partirebbe.",
                                "Spegni Secure Boot nelle impostazioni del firmware, poi riparti dalla chiavetta."),
             "secure_boot_unknown": ("Non riesco a leggere se Secure Boot è acceso o spento.",
@@ -74,8 +82,10 @@ TEXT = {
                                "Riavvia dalla chiavetta e riprova."),
             "memory_small": ("La memoria utilizzabile è {size}: ne servono almeno {minimum}.",
                              "Aggiungi memoria, oppure usa un altro computer tra quelli supportati."),
-            "disk_unknown": ("Non riesco a leggere i dischi del computer.",
+            "disk_unknown": ("Non trovo un disco interno libero e scrivibile di cui possa verificare il collegamento.",
                              "Premi «Controlla di nuovo». Se non basta, riavvia dalla chiavetta."),
+            "disk_no_room": ("Non resta spazio per il sistema dopo la partizione di avvio.",
+                             "Usa un disco interno più grande e riprova."),
             "disk_small": ("Non c’è un disco interno abbastanza grande: servono almeno {minimum}.",
                            "Monta un disco interno più grande, poi premi «Controlla di nuovo»."),
             "profiles_unreadable": ("Su questa chiavetta manca l’elenco dei computer supportati, o è rovinato.",
@@ -171,6 +181,8 @@ TEXT = {
         "failed_plan": "Il disco non è pronto per l’installazione: {reason}",
         "failed_support": "Prima di toccare il disco ho ricontrollato il computer, e non è più come prima. {reason} "
                           "Questo tentativo non ha scritto niente.",
+        "failed_target": "Il disco o il piano di installazione è cambiato o non è più verificabile. "
+                         "Questo tentativo non ha scritto niente. Scegli e conferma di nuovo il disco.",
         "failed_wipe": "Non sono riuscito a svuotare il disco: {reason}",
         "retry": "Riprova",
         "repository_failed": "Il repository della piattaforma non è stato copiato: lo potrai clonare dopo il primo avvio.",
@@ -205,6 +217,15 @@ TEXT = {
         "unsupported": {
             "no_uefi": ("The computer did not start in UEFI mode.",
                         "In the firmware settings choose UEFI boot and turn “Legacy” or “CSM” off."),
+            "uefi_width": ("The firmware could not be verified as 64-bit UEFI.",
+                           "Check that the computer uses 64-bit UEFI and restart from the stick."),
+            "architecture": ("The processor is not x86-64.", "Use a supported laptop with an x86-64 processor."),
+            "virtualization": ("Virtualization is unavailable.",
+                               "Enable virtualization in firmware settings and restart."),
+            "layout_unknown": ("The size of the boot partition could not be read.",
+                               "Prepare the installation stick again."),
+            "pci_incomplete": ("Some PCI devices could not be identified.",
+                               "Restart from the stick and check the PCI devices in the firmware settings."),
             "secure_boot_on": ("Secure Boot is on: the newly installed system would not start.",
                                "Turn Secure Boot off in the firmware settings, then start from the stick again."),
             "secure_boot_unknown": ("Whether Secure Boot is on or off could not be read.",
@@ -213,8 +234,10 @@ TEXT = {
                                "Restart from the stick and try again."),
             "memory_small": ("The usable memory is {size}: at least {minimum} are needed.",
                              "Add memory, or use another of the supported computers."),
-            "disk_unknown": ("The computer’s disks could not be read.",
+            "disk_unknown": ("No idle, writable internal disk with a verified attachment was found.",
                              "Press “Check again”. If that is not enough, restart from the stick."),
+            "disk_no_room": ("No space would remain for the system after the boot partition.",
+                             "Use a larger internal disk and try again."),
             "disk_small": ("No internal disk is large enough: at least {minimum} are needed.",
                            "Fit a larger internal disk, then press “Check again”."),
             "profiles_unreadable": ("The list of supported computers on this stick is missing or damaged.",
@@ -310,6 +333,8 @@ TEXT = {
         "failed_plan": "The disk is not ready for the installation: {reason}",
         "failed_support": "The computer was checked again before touching the disk, and it has changed. {reason} "
                           "This attempt wrote nothing.",
+        "failed_target": "The disk or installation plan changed or could no longer be verified. "
+                         "This attempt wrote nothing. Select and confirm the disk again.",
         "failed_wipe": "The disk could not be erased: {reason}",
         "retry": "Try again",
         "repository_failed": "The platform repository was not copied: clone it after the first start.",
@@ -352,6 +377,8 @@ def human_size(size, lang):
     """Disk sizes as vendors print them, in decimal units."""
     if not isinstance(size, int):
         return "?"
+    if size < MIN_DISK_BYTES and round(size / 1e9) == MIN_DISK_BYTES // 10**9:
+        return f"< {MIN_DISK_BYTES // 10**9} GB"
     value, unit = (size / 1e12, "TB") if size >= 1e12 else (size / 1e9, "GB")
     text = f"{value:.1f}".rstrip("0").rstrip(".") if value < 100 else f"{value:.0f}"
     return (text.replace(".", ",") if lang == "it" else text) + f" {unit}"
@@ -435,12 +462,12 @@ class Wizard(Gtk.ApplicationWindow):
         if fullscreen:
             self.set_decorated(False)
             self.fullscreen()
-        self.observed = observed
+        self.boot_disk = boot_disk
+        self.observed = self.protect_medium(observed)
         self.deps = {"online": online, "installer": installer, "wipe": wipe, "rediscover": rediscover,
                      "finalize": finalize, "release": release, "boot_next": boot_next,
                      "boot_entry": boot_entry}
         self.describe = describe
-        self.boot_disk = boot_disk()
         try:
             self.wifi = wifi_factory()
         except (ImportError, GLib.Error, OSError):
@@ -448,6 +475,7 @@ class Wizard(Gtk.ApplicationWindow):
         self.lang = "it" if os.environ.get("LANG", "it").startswith("it") else "en"
         self.step = 0
         self.disk_path = None
+        self.confirmed_plan = None
         self.wrote = False  # an attempt has started to write to the chosen disk
         self.online = None
         self.wifi_state = None
@@ -457,7 +485,7 @@ class Wizard(Gtk.ApplicationWindow):
         self.iwd_started = False
         self.polls = 0
         self.values = {"user": "sid", "password": "", "password2": "", "same_root": True,
-                       "root": "", "root2": "", "passphrase": "", "passphrase2": "", "confirm": ""}
+                       "root": "", "root2": "", "passphrase": "", "passphrase2": ""}
         self.labels = {}
         self.entries = {}
 
@@ -592,7 +620,8 @@ class Wizard(Gtk.ApplicationWindow):
         """Take a new reading of the computer. When it crosses the line
         between supported and not, the pages change with it."""
         before = self.refused
-        self.observed = observed
+        self.observed = self.protect_medium(observed)
+        self.test_line.set_visible(self.observed["unsupported_test"])
         if before or self.refused:
             self.build()
             self.go(0)
@@ -675,6 +704,7 @@ class Wizard(Gtk.ApplicationWindow):
             self.build()
         self.step = 0
         self.disk_path = None
+        self.confirmed_plan = None
         self.stack.set_visible_child_name("unsupported")
         self.update_actions()
 
@@ -686,8 +716,8 @@ class Wizard(Gtk.ApplicationWindow):
             "devices": "; ".join(names[item["kind"]].format(id=item["id"]) for item in problem.get("devices", ())),
         }
         if problem["id"] == "memory_small":
-            size = f"{problem['size_bytes'] / 2**30:.1f}".removesuffix(".0")
-            values["size"] = (size.replace(".", ",") if self.lang == "it" else size) + " GiB"
+            size = problem["size_bytes"]
+            values["size"] = f"{size // 2**20} MiB" if size % 2**30 else f"{size // 2**30} GiB"
             values["minimum"] = f"{MIN_MEMORY_BYTES // 2**30} GiB"
         elif problem["id"] == "disk_small":
             values["minimum"] = human_size(MIN_DISK_BYTES, self.lang)
@@ -703,7 +733,7 @@ class Wizard(Gtk.ApplicationWindow):
         texts = [self.problem_text(problem) for problem in hardware_support(self.observed)["problems"]]
         advice = list(dict.fromkeys(text for _reason, text in texts))
         known = self.observed["host_profile"]
-        if known is not None:
+        if known and known["candidates"]:
             labels = ", ".join(item["label"] for item in known["candidates"])
             advice.append(self.t["unsupported_list"].format(labels=labels))
         if not self.wrote:
@@ -1065,13 +1095,17 @@ class Wizard(Gtk.ApplicationWindow):
 
     # ---- disk ---------------------------------------------------------------
 
+    def protect_medium(self, observed: dict) -> dict:
+        """Also exclude the boot disk found by findmnt, even if lsblk missed its mount."""
+        boot = self.boot_disk()
+        if not boot or not observed["storage"]:
+            return observed
+        return {**observed, "storage": [
+            {**disk, "live_medium": True} if disk["path"] == boot else disk for disk in observed["storage"]
+        ]}
+
     def disks(self):
-        result = []
-        for disk in self.observed.get("storage") or []:
-            if disk["removable"] or disk["read_only"] or disk["path"] == self.boot_disk:
-                continue
-            result.append(disk)
-        return result
+        return [disk for disk in self.observed.get("storage") or [] if internal_disk(disk)]
 
     def disk_findings(self, path):
         try:
@@ -1081,7 +1115,7 @@ class Wizard(Gtk.ApplicationWindow):
         return set(preview["capabilities"]["storage"]["findings"])
 
     def disk_eligible(self, path):
-        return self.disk_findings(path) <= WIPEABLE
+        return not self.refused and self.disk_findings(path) <= WIPEABLE
 
     def selected_disk(self):
         return next((disk for disk in self.observed.get("storage") or [] if disk["path"] == self.disk_path), None)
@@ -1174,7 +1208,7 @@ class Wizard(Gtk.ApplicationWindow):
         box.append(text)
         if "in_use" in findings:
             tag = ("disk_in_use", "off")
-        elif "insufficient_capacity" in findings:
+        elif {"insufficient_capacity", "below_minimum_capacity"} & findings:
             tag = ("disk_small", "off")
         elif not eligible:
             tag = ("disk_unknown", "off")
@@ -1194,7 +1228,7 @@ class Wizard(Gtk.ApplicationWindow):
     def disk_selected(self, _listbox, row):
         if row is not None and getattr(row, "disk_path", None):
             self.disk_path = row.disk_path
-            self.values["confirm"] = ""
+            self.confirmed_plan = None
         self.update_actions()
 
     # ---- account ------------------------------------------------------------
@@ -1211,7 +1245,8 @@ class Wizard(Gtk.ApplicationWindow):
                                   v["user"].strip(), v["password"], v["password2"], root, root2)
 
     def confirm_matches(self):
-        return bool(self.disk_path) and self.values["confirm"] == self.disk_path
+        return (self.confirmed_plan is not None
+                and self.confirmed_plan["capabilities"]["storage"]["evidence"]["path"] == self.disk_path)
 
     def field(self, box, caption, key, secret=True):
         box.append(label(caption, "wz-field"))
@@ -1329,12 +1364,14 @@ class Wizard(Gtk.ApplicationWindow):
         warning.append(label(self.t["summary_warning"].format(disk=disk_text), "wz-warning-text"))
         column.append(warning)
         confirm = self.card()
+        # Capture what this page shows, including the attachment and partition tree.
+        preview = plan(self.observed, PROFILE, "iso", self.disk_path) if disk else None
         check = Gtk.CheckButton(label=self.t["summary_confirm"].format(name=disk_text))
         check.add_css_class("wz-confirm")
         check.set_active(self.confirm_matches())
 
         def toggled(button):
-            self.values["confirm"] = self.disk_path if button.get_active() and self.disk_path else ""
+            self.confirmed_plan = preview if button.get_active() else None
             self.update_actions()
 
         check.connect("toggled", toggled)
@@ -1349,13 +1386,16 @@ class Wizard(Gtk.ApplicationWindow):
         if self.refused:
             self.show_refusal()
             return
+        if self.problem("summary") is not None:
+            return
+        confirmed = self.confirmed_plan
+        self.confirmed_plan = None
         v = dict(self.values)
         user = v["user"].strip()
         root = v["password"] if v["same_root"] else v["root"]
         for key in ("password", "password2", "root", "root2", "passphrase", "passphrase2"):
             self.values[key] = ""
-        disk = self.selected_disk()
-        needs_wipe = bool(disk and disk["contains_layout"])
+        needs_wipe = confirmed["capabilities"]["storage"]["evidence"]["contains_layout"]
         self.install_state = {"started": time.monotonic(), "completed": set(), "current": None,
                               "failed": None, "lines": [], "packages_total": 0, "downloaded": 0,
                               "installed": 0, "wipe": needs_wipe, "warnings": [], "error": None}
@@ -1370,8 +1410,8 @@ class Wizard(Gtk.ApplicationWindow):
         self.step_rows[self.step][0].add_css_class("current")
         self.update_actions()
         GLib.timeout_add(500, self.tick)
-        Thread(target=self.install_worker, args=(self.disk_path, user, v["passphrase"], root, v["password"],
-                                                needs_wipe), daemon=True).start()
+        Thread(target=self.install_worker, args=(confirmed, user, v["passphrase"], root, v["password"]),
+               daemon=True).start()
 
     def page_install(self):
         scroller, column = self.page(self.t["install_title"], self.t["install_body"])
@@ -1514,35 +1554,46 @@ class Wizard(Gtk.ApplicationWindow):
             self.log_view.scroll_to_iter(buffer.get_end_iter(), 0, False, 0, 1)
         return GLib.SOURCE_REMOVE
 
-    def install_worker(self, path, user, passphrase, root, password, needs_wipe):
+    def install_worker(self, confirmed: dict, user: str, passphrase: str, root: str, password: str) -> None:
         deps = self.deps
         state = self.install_state
-        # The wipe is the first write: read the computer once more before it.
+        # The wipe is the first write. Compare the summary with a fresh scan
+        # while the original partition layout is still available.
         try:
-            support = hardware_support(deps["rediscover"]())
-        except (ValueError, OSError) as error:
-            GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=error))
+            observed = self.protect_medium(deps["rediscover"]())
+            support = hardware_support(observed)
+            if not installable(support):
+                reasons = " ".join(self.problem_text(problem)[0] for problem in support["problems"])
+                GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=reasons))
+                return
+            target = review_target(confirmed, observed, erase_confirmed=True)
+        except (ValueError, OSError):
+            GLib.idle_add(self.install_failed, self.t["failed_target"])
             return
-        if not installable(support):
-            reasons = " ".join(self.problem_text(problem)[0] for problem in support["problems"])
-            GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=reasons))
-            return
-        self.wrote = True
-        if needs_wipe:
+        path = target["target"]
+        verified = confirmed
+        if state["wipe"]:
             GLib.idle_add(self.set_current, "wipe")
             try:
-                deps["wipe"](path, path)
+                deps["wipe"](path, path, expected=confirmed["capabilities"]["storage"]["evidence"])
+                self.wrote = True
+            except run.TargetChanged:
+                GLib.idle_add(self.install_failed, self.t["failed_target"])
+                return
             except (ValueError, OSError, subprocess.SubprocessError) as error:
+                self.wrote = True  # a failed command may already have written
                 GLib.idle_add(self.install_failed, self.t["failed_wipe"].format(reason=error))
                 return
         try:
-            observed = deps["rediscover"]()
-            preview = plan(observed, PROFILE, "iso", path)
-            verified = validate_plan(preview, observed)
-            review_bootstrap(verified, observed)
+            if state["wipe"]:
+                observed = self.protect_medium(deps["rediscover"]())
+                verified = plan(observed, PROFILE, "iso", path)
+            if review_bootstrap(verified, observed) != target:
+                raise ValueError("The selected disk changed after the wipe.")
         except (ValueError, OSError) as error:
             GLib.idle_add(self.install_failed, self.t["failed_plan"].format(reason=error))
             return
+        self.wrote = True
         GLib.idle_add(self.set_current, "check-privileges")
 
         def on_exit(code):
@@ -1636,9 +1687,10 @@ class Wizard(Gtk.ApplicationWindow):
         retry.add_css_class("wz-primary")
 
         def again(_button):
-            self.values["confirm"] = ""
+            self.disk_path = None
+            self.confirmed_plan = None
             self.refresh_disks(rediscover=True)
-            self.go(STEPS.index("account"))
+            self.go(STEPS.index("disk"))
 
         retry.connect("clicked", again)
         column.append(retry)

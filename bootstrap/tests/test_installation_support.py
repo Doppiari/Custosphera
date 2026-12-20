@@ -105,6 +105,64 @@ class Support(Computer):
                 self.assertEqual([problem["id"] for problem in support["problems"]], [reason])
                 self.assertFalse(planning.installable(support))
 
+    def test_uefi_width_is_mandatory_even_in_test_mode(self):
+        for width in ("32", "64", None, "64bit", " 64", "64\n32"):
+            for flag in ("", FLAG):
+                with self.subTest(width=width, flag=flag):
+                    observed = self.computer(width=width, cmdline=flag)
+                    result = planning.plan(observed, "standard-workstation", "iso", DISK)
+                    capabilities = result["capabilities"]
+                    if width == "64":
+                        self.assertEqual(planning.review_bootstrap(result, observed)["target"], DISK)
+                        self.assertEqual(capabilities["firmware-preflight"]["status"], "SUPPORTED")
+                    else:
+                        self.assertEqual(capabilities["supported-computer"]["status"], "UNSUPPORTED")
+                        self.assertNotEqual(capabilities["firmware-preflight"]["status"], "SUPPORTED")
+                        with self.assertRaisesRegex(ValueError, "UEFI|uefi"):
+                            planning.review_bootstrap(result, observed)
+
+    def test_firmware_readiness_describes_installation(self):
+        for secure, expected in ((True, "CONFIGURATION_REQUIRED"), (False, "SUPPORTED"), (None, "UNKNOWN")):
+            with self.subTest(secure=secure):
+                observed = self.computer(secure_boot=secure)
+                caps = planning.plan(observed, "standard-workstation", "iso", DISK)["capabilities"]
+                self.assertEqual(caps["firmware-preflight"]["status"], expected)
+                self.assertEqual(caps["supported-computer"]["status"] == "SUPPORTED", secure is False)
+                self.assertEqual(caps["installed-boot-integrity"]["status"], "UNKNOWN")
+
+    def test_only_confirmed_internal_disks_count(self):
+        small = disk(size=64 * GB)
+        large = disk(OTHER_DISK, 250 * GB)
+        boot = disk(STICK, layout=True)
+        boot["children"][0]["mountpoints"] = ["/run/archiso/bootmnt"]
+        for extra in (boot, {**large, "tran": "usb"}, {**large, "tran": None},
+                      {**large, "rm": None}, {**large, "ro": None}):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.reasons([small, extra]), ["disk_small"])
+                for flag in ("", FLAG):
+                    observed = self.computer([disk(), extra], cmdline=flag)
+                    result = planning.plan(observed, "standard-workstation", "iso", extra["path"])
+                    with self.assertRaises(ValueError):
+                        planning.review_bootstrap(result, observed)
+
+    def test_erase_confirmation_only_allows_the_existing_layout(self):
+        target = disk(layout=True)
+        target["children"][0]["fstype"] = "crypto_LUKS"
+        for change in ({}, {"rm": True}, {"ro": True}, {"size": GB}, {"size": 64 * GB},
+                       {"mountpoints": ["/busy"]}, {"mountpoints": None}, {"tran": "usb"}):
+            with self.subTest(change=change):
+                observed = self.computer([{**target, **change}, disk(OTHER_DISK)])
+                preview = planning.plan(observed, "standard-workstation", "iso", DISK)
+                with self.assertRaises(ValueError):
+                    planning.review_bootstrap(preview, observed)
+                if change:
+                    with self.assertRaises(ValueError):
+                        planning.review_target(preview, observed, erase_confirmed=True)
+                else:
+                    reviewed = planning.review_target(preview, observed, erase_confirmed=True)
+                    self.assertEqual(reviewed["target"], DISK)
+                    self.assertFalse(reviewed["execution_authorized"])
+
     def test_the_disk_minimum(self):
         self.assertEqual(planning.MIN_DISK_BYTES, 120 * GB)
         small, exact = disk(size=120 * GB - 512), disk(OTHER_DISK, 120 * GB)
@@ -138,9 +196,32 @@ class TestFlag(Computer):
     def test_only_the_exact_flag_counts(self):
         for cmdline in ("custosphera.unsupported", "custosphera.unsupported=", "custosphera.unsupported=1",
                         "custosphera.unsupported=tests", "xcustosphera.unsupported=test",
-                        f"{FLAG} custosphera.unsupported=no", f"{FLAG} {FLAG}", "quiet"):
+                        f"{FLAG} custosphera.unsupported=no", f"{FLAG} {FLAG}", "quiet",
+                        f'quiet message="testing {FLAG} inside"', f"'quoted {FLAG} value'",
+                        f'"{FLAG}"', f'quiet "unterminated {FLAG}', f'{FLAG} unmatched="',
+                        f'custosphera.unsupported="no" {FLAG}', f"-- {FLAG}", f"quiet\\ {FLAG}", f"quiet\u00a0{FLAG}"):
             with self.subTest(cmdline=cmdline):
                 self.assertEqual(self.reasons(pci=VIRTUAL_MACHINE, cmdline=cmdline), ["unknown_computer"])
+
+    def test_override_exceptions_are_limited_to_known_compatibility_problems(self):
+        for pci in ((*NITRO, *PREDATOR), (*NITRO, "10de:2520")):
+            with self.subTest(pci=pci):
+                self.assertFalse(planning.installable(self.support(cmdline=FLAG, pci=pci)))
+        self.assertFalse(planning.installable(self.support([disk(size=planning.GIB)], cmdline=FLAG)))
+        allowed = self.support(cmdline=f'quiet name="some text" {FLAG}', pci=VIRTUAL_MACHINE)
+        self.assertEqual(allowed["status"], "EXPERIMENTAL")
+
+    def test_test_mode_never_waives_missing_evidence(self):
+        observed = self.computer(cmdline=FLAG)
+        for change in ({"host_profile": None}, {"memory": {"total_bytes": None}}, {"storage": None},
+                       {"storage": []}, {"efi_partition_bytes": None}, {"architecture": "other"},
+                       {"cpu": {"virtualization_flag": False}}):
+            with self.subTest(change=change):
+                fresh = {**observed, **change}
+                self.assertFalse(planning.installable(planning.hardware_support(fresh)))
+                target = DISK if fresh["storage"] else None
+                with self.assertRaises(ValueError):
+                    planning.review_bootstrap(planning.plan(fresh, "standard-workstation", "iso", target), fresh)
 
     def test_the_flag_never_replaces_a_uefi_boot(self):
         observed = self.computer(uefi=False, cmdline=FLAG)

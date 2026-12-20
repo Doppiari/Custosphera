@@ -127,22 +127,40 @@ class Wipe(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout=listing, stderr="")
         return calls, fake
 
+    expected = {"path": "/dev/vda", "size_bytes": 200000000000, "attachment_sequence": 7,
+                "partitions": [{"path": "/dev/vda1", "size_bytes": 1048576, "start_sector": 2048},
+                               {"path": "/dev/vda2", "size_bytes": 2097152, "start_sector": 4096}]}
+    listing = ("/dev/vda disk 200000000000 7  \n"
+               "/dev/vda1 part 1048576 7 2048 \n"
+               "/dev/vda2 part 2097152 7 4096 \n")
+
     def test_wipe_requires_the_typed_path_and_an_idle_disk(self):
-        calls, fake = self.runner("/dev/vda disk \n/dev/vda1 part \n/dev/vda2 part \n")
+        calls, fake = self.runner(self.listing)
         with self.assertRaisesRegex(ValueError, "confirm_mismatch"):
-            run.wipe_disk("/dev/vda", "/dev/vdb", runner=fake)
+            run.wipe_disk("/dev/vda", "/dev/vdb", expected=self.expected, runner=fake)
         self.assertEqual(calls, [])
-        run.wipe_disk("/dev/vda", "/dev/vda", runner=fake)
+        run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
+        self.assertEqual(calls[0], ["lsblk", "-nrpbo", "NAME,TYPE,SIZE,DISK-SEQ,START,MOUNTPOINTS", "/dev/vda"])
         wiped = [call[-1] for call in calls if call[0] == "wipefs"]
         self.assertEqual(wiped, ["/dev/vda2", "/dev/vda1", "/dev/vda"])
         self.assertIn(["sgdisk", "--zap-all", "/dev/vda"], calls)
 
-        for listing in ("/dev/vda disk \n/dev/vda1 part /boot\n",
-                        "/dev/vda disk \n/dev/vda1 part \n/dev/mapper/old crypt \n"):
+        for listing in (self.listing.replace("2048 ", "2048 /boot"),
+                        self.listing + "/dev/mapper/old crypt 1048576 8  \n"):
             calls, fake = self.runner(listing)
             with self.assertRaisesRegex(ValueError, "in_use"):
-                run.wipe_disk("/dev/vda", "/dev/vda", runner=fake)
+                run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
             self.assertFalse(any(call[0] in {"wipefs", "sgdisk"} for call in calls))
+
+    def test_last_listing_must_still_match_every_confirmed_device(self):
+        for listing in ("", self.listing.replace(" 7 ", " 8 "), self.listing.replace("2048", "3072"),
+                        self.listing.replace("200000000000", "40000000000"), self.listing.replace(" 7 ", "  "),
+                        self.listing.replace("vda1", "vdb1"), self.listing + self.listing.splitlines()[1]):
+            with self.subTest(listing=listing):
+                calls, fake = self.runner(listing)
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
+                self.assertEqual([command[0] for command in calls], ["lsblk"])
 
 
 class Network(unittest.TestCase):

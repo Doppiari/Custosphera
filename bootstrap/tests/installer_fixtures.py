@@ -20,16 +20,17 @@ VIRTUAL_MACHINE = ("8086:29c0", "1af4:1050", "1af4:1041")
 DISK, OTHER_DISK, STICK = "/dev/fixture0", "/dev/fixture1", "/dev/fixture2"
 
 
-def disk(path=DISK, size=512 * GB, *, layout=False, removable=False):
-    node = {"type": "disk", "path": path, "size": size, "ro": False, "rm": removable, "mountpoints": [None]}
+def disk(path=DISK, size=512 * GB, *, layout=False, removable=False, transport="nvme"):
+    node = {"type": "disk", "path": path, "tran": transport, "size": size, "ro": False, "rm": removable, "mountpoints": [None]}
     if layout:
         node.update(pttype="gpt", children=[{"type": "part", "path": f"{path}p1", "start": 2048,
                                              "size": GB, "fstype": "ntfs", "mountpoints": [None]}])
     return node
 
 
-def write_computer(root, *, pci=NITRO, memory_mib=15800, cmdline="quiet", uefi=True, secure_boot=False):
+def write_computer(root, *, pci=NITRO, memory_mib=15800, cmdline="quiet", uefi=True, secure_boot=False, width="64"):
     root = Path(root)
+    (root / "bus/pci/devices").mkdir(parents=True)
     for index, identity in enumerate(pci):
         vendor, device = identity.split(":")
         folder = root / f"bus/pci/devices/0000:{index:02x}:00.0"
@@ -39,6 +40,8 @@ def write_computer(root, *, pci=NITRO, memory_mib=15800, cmdline="quiet", uefi=T
     if uefi:
         variables = root / "firmware/efi/efivars"
         variables.mkdir(parents=True)
+        if width is not None:
+            (variables.parent / "fw_platform_size").write_text(f"{width}\n")
         for name, value in (("SecureBoot", secure_boot), ("SetupMode", False)):
             if value is not None:
                 (variables / f"{name}-{planning.GLOBAL_VARIABLE}").write_bytes(bytes([6, 0, 0, 0, value]))
