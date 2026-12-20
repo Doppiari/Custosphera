@@ -89,12 +89,12 @@ def copy_checkout(target: Path) -> None:
     shutil.copy(ROOT / "ansible.cfg", target / "ansible.cfg")
 
 
-def probe_answers(checkout: Path) -> dict[str, str | None]:
+def probe_answers(checkout: Path, buses: dict[str, tuple[str, ...]] = BUSES) -> dict[str, str | None]:
     (checkout / "play.yml").write_text(PLAY, encoding="utf-8")
     (checkout / "ask.yml").write_text(ASK, encoding="utf-8")
     out = checkout / "answers.json"
     out.unlink(missing_ok=True)
-    extra = {"buses": {name: list(ids) for name, ids in BUSES.items()}, "out": str(out)}
+    extra = {"buses": {name: list(ids) for name, ids in buses.items()}, "out": str(out)}
     environment = {**os.environ, "ANSIBLE_CONFIG": str(checkout / "ansible.cfg"),
                    "ANSIBLE_LOCAL_TEMP": str(checkout / "tmp"), "ANSIBLE_REMOTE_TEMP": str(checkout / "tmp"),
                    "PYTHONDONTWRITEBYTECODE": "1"}
@@ -196,11 +196,54 @@ def same_memory_minimum() -> None:
     require(result.returncode == 0, f"the two memory minimums differ:\n{result.stderr}")
 
 
+def invalid_policy(case: str) -> None:
+    """Ansible may have collapsed duplicate keys before a filter sees the values."""
+    with tempfile.TemporaryDirectory(prefix="custosphera-policy-") as temporary:
+        root = Path(temporary)
+        checkout = root / "checkout"
+        copy_checkout(checkout)
+        path = checkout / PROFILES
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        profiles = data["host_profiles"]
+        nitro = profiles["nitro-3060"]
+        if case == "duplicate key":
+            # The last pair would match a bus missing the audio function.
+            text = path.read_text(encoding="utf-8").replace(
+                '      - "10de:228e"', '      - "10de:228e"\n    vfio_ids: ["10de:2520", "8086:9bc4"]')
+        else:
+            if case == "repeated ID":
+                nitro["vfio_ids"] = [NITRO[1], NITRO[1]]
+            elif case == "one ID":
+                nitro["vfio_ids"] = [NITRO[1]]
+            elif case == "disabled with IDs":
+                profiles["no-gpu-passthrough"]["vfio_ids"] = list(OTHER[1:])
+            elif case == "invalid boolean":
+                profiles["predator-3070"]["gpu_passthrough"] = "false"
+            else:
+                raise AssertionError(case)
+            text = yaml.safe_dump(data, sort_keys=False)
+        path.write_text(text, encoding="utf-8")
+        roots = buses(root / "buses")
+        cases = {name: BUSES[name] for name in ("nitro", "half", "predator")}
+        refused = dict.fromkeys(cases)
+        probe = probe_answers(checkout, cases)
+        planner = installer_answers(checkout / "bootstrap/tools", {key: roots[key] for key in cases})
+        export = subprocess.run(
+            [sys.executable, "-I", str(checkout / "bootstrap/iso/live-installer/platform-files.py"),
+             str(checkout), str(root / "platform")], capture_output=True, check=False)
+        require(probe == refused and planner == refused and export.returncode != 0,
+                f"{case}: probe {probe}, planner {planner}, export {export.returncode}")
+
+
+INVALID = ("duplicate key", "repeated ID", "one ID", "disabled with IDs", "invalid boolean")
+
+
 def main() -> None:
     # Each profile set has a checkout of its own, so they run side by side.
     with ThreadPoolExecutor(max_workers=len(CASES)) as pool:
         for finished in [pool.submit(same_answers, change, expected) for change, expected in CASES]:
             finished.result()
+        list(pool.map(invalid_policy, INVALID))
     same_memory_minimum()
     print(f"installer hardware contract: OK ({len(CASES)} profile sets, three readers, one memory minimum)")
 

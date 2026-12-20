@@ -19,45 +19,74 @@ from typing import Any
 PCI_ID = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
 
 
-def read_profiles(path: Path) -> dict[str, dict[str, Any]]:
-    """`host_profiles` from hardware.yml or its JSON export. Raises
-    ValueError or OSError: a file that cannot be trusted names no computer."""
-    text = Path(path).read_text(encoding="utf-8")
-    if Path(path).suffix == ".json":
-        data = json.loads(text)
+def unique_mapping(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, Any]:
+    result = {}
+    for key, value in pairs:
+        if not isinstance(key, str) or key in result:
+            raise ValueError("Invalid or duplicate hardware policy key")
+        result[key] = value
+    return result
+
+
+def parse_profiles(raw: bytes, *, exported: bool) -> dict[str, dict[str, Any]]:
+    """Reject duplicate keys before a decoder can silently discard either value."""
+    text = raw.decode("utf-8")
+    if exported:
+        data = json.loads(text, object_pairs_hook=unique_mapping)
     else:
         try:
             import yaml
         except ImportError as error:
             raise ValueError("PyYAML is needed to read the host profiles") from error
+
+        class ProfileLoader(yaml.SafeLoader):
+            def construct_mapping(self, node: Any, deep: bool = False) -> dict[Any, Any]:
+                return unique_mapping(self.construct_pairs(node, deep=deep))
+
         try:
-            data = yaml.safe_load(text)
+            data = yaml.load(text, Loader=ProfileLoader)
         except yaml.YAMLError as error:
             raise ValueError("The host profiles are not valid YAML") from error
     profiles = data.get("host_profiles") if isinstance(data, dict) else None
-    if not isinstance(profiles, dict) or not profiles:
+    validate_profiles(profiles)
+    return profiles
+
+
+def validate_profiles(profiles: Mapping[str, Any]) -> None:
+    if not isinstance(profiles, Mapping) or not profiles:
         raise ValueError("No host profiles")
     for name, profile in profiles.items():
-        if not isinstance(profile, dict) or not isinstance(profile.get("label"), str):
+        if not isinstance(name, str) or not name or not isinstance(profile, Mapping):
+            raise ValueError("Invalid host profile")
+        if not isinstance(profile.get("label"), str) or not profile["label"].strip():
             raise ValueError(f"Host profile {name} has no label")
         devices = profile.get("vfio_ids")
-        if not isinstance(devices, list) or not all(
-                isinstance(item, str) and PCI_ID.fullmatch(item) for item in devices):
-            raise ValueError(f"Host profile {name} has no valid PCI IDs")
-    return profiles
+        if "gpu_passthrough" in profile:
+            if profile["gpu_passthrough"] is not False or devices != []:
+                raise ValueError(f"Host profile {name} must disable passthrough and name no IDs")
+        elif (not isinstance(devices, list) or len(devices) != 2 or devices[0] == devices[1]
+              or not all(isinstance(item, str) and PCI_ID.fullmatch(item) for item in devices)):
+            raise ValueError(f"Host profile {name} needs distinct GPU and audio PCI IDs")
+
+
+def reviewed_host_profiles(profiles: Mapping[str, Any], role_path: str) -> bool:
+    """Check the original policy too. Ansible may already have merged duplicate keys."""
+    path = Path(role_path).parents[1] / "group_vars/all/hardware.yml"
+    if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError("Redirected hardware policy")
+    return profiles == parse_profiles(path.read_bytes(), exported=False)
 
 
 def missing_devices(profiles: Mapping[str, Any], detected: Iterable[str]) -> dict[str, list[str]]:
     """For each profile that passes a GPU through, the devices this computer
     lacks. ADR 0052: a profile without GPU passthrough is chosen by name
     only, so it never takes part; without IDs it would match any computer."""
+    validate_profiles(profiles)
     present = set(detected)
     missing = {}
     for name, profile in profiles.items():
         if "gpu_passthrough" in profile:
             continue
-        if not profile["vfio_ids"]:
-            raise ValueError(f"Host profile {name} names no VFIO IDs")
         missing[name] = [item for item in profile["vfio_ids"] if item not in present]
     return missing
 
@@ -72,4 +101,4 @@ class FilterModule:
     """What Ansible looks for in a role's filter_plugins."""
 
     def filters(self) -> dict[str, Any]:
-        return {"matching_host_profiles": matching_host_profiles}
+        return {"matching_host_profiles": matching_host_profiles, "reviewed_host_profiles": reviewed_host_profiles}

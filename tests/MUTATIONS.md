@@ -8768,3 +8768,19 @@ of being kept without a test that needs it.
 
 These are software results. Which page a real laptop and another computer show
 is the operator's check.
+
+### Hardware policy inputs
+
+The policy fixtures run in `bootstrap/tests/test_installation_policy.py`.
+The hardware contract also checks each malformed YAML file against the
+exporter, the checkout planner and the role under Ansible.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `file-link`, `parent-link` | Follow the final file or a directory in a policy path | The redirected checkout and live fixtures run the marker |
+| `two-sources` | Prefer medium files when a checkout is present too | The ambiguous fixture runs the marker |
+| `policy-override` | Let the test flag replace an unreadable policy | The policy fixtures find the machine installable |
+| `json-duplicates`, `yaml-duplicates` | Decode with the default last-key-wins behaviour | The live fixture or the hardware contract accepts the substituted pair |
+| `ansible-last-key` | Check only the mapping Ansible already decoded | The probe alone accepts the modified pair |
+| `one-id`, `repeated-id` | Accept one ID or the same ID twice | The hardware contract recognises the laptop without audio |
+| `bad-passthrough`, `untyped-passthrough` | Ignore IDs alongside disabled passthrough or accept a string as the boolean | The hardware contract accepts a damaged policy |

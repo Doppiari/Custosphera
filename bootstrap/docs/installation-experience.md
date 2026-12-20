@@ -111,7 +111,12 @@ The laptop rule exists once, in
 uses it as a filter at the first start and the planner loads the same file.
 The live system has neither Ansible nor a YAML parser, so the image build
 copies the rule and exports the profiles as JSON
-(`iso/live-installer/platform-files.py`).
+(`iso/live-installer/platform-files.py`). The rule and data must be regular
+files under real directories, from one source. Duplicate keys invalidate
+the entire policy, including at the first start where the probe checks the
+original YAML before accepting the values Ansible loaded. A laptop needs
+two distinct PCI IDs for its GPU and audio. The explicit no-passthrough
+profile must disable passthrough with a boolean and name no IDs.
 `tests/installer_hardware_contract.py` at the repository root changes the
 profiles and checks that the probe, the planner in a checkout and the planner
 on the medium all follow.

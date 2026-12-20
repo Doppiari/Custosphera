@@ -2,9 +2,8 @@
 """Custosphera read-only discovery and installation planning."""
 
 import argparse
-import json
 from copy import deepcopy
-import importlib.util
+import json
 import os
 from pathlib import Path
 import platform
@@ -13,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from types import ModuleType
 
 VERSION = 4
 GIB = 1024 ** 3
@@ -23,8 +23,10 @@ GLOBAL_VARIABLE = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 INSTALLER = Path(__file__).resolve().parents[1] / "installer"
 # The live medium carries the hardware probe's rule and profiles here
 # (iso/live-installer/platform-files.py); a checkout has the originals.
-MEDIUM_PLATFORM = Path(__file__).resolve().parents[1] / "platform"
-CHECKOUT = Path(__file__).resolve().parents[2]
+MEDIUM_PLATFORM = Path(__file__).absolute().parents[1] / "platform"
+CHECKOUT = Path(__file__).absolute().parents[2]
+RULE = Path("roles/hardware_probe/filter_plugins/host_profiles.py")
+PROFILES_FILE = Path("group_vars/all/hardware.yml")
 # The least the platform is of use with. Memory is what the system sees, the
 # limit `hyperlabctl doctor --hardware` applies too; the reasons are in
 # docs/installation-experience.md.
@@ -81,23 +83,54 @@ def pci_devices(sysroot):
     return devices
 
 
-def platform_sources():
-    """The matching rule and the host profiles, from the medium or the checkout."""
-    if MEDIUM_PLATFORM.is_dir():
-        return MEDIUM_PLATFORM / "host_profiles.py", MEDIUM_PLATFORM / "hardware.json"
-    return (CHECKOUT / "roles/hardware_probe/filter_plugins/host_profiles.py",
-            CHECKOUT / "group_vars/all/hardware.yml")
+def policy_bytes(path: Path) -> bytes:
+    """Pin each directory while opening its child. Never follow a policy link."""
+    path = path.absolute()
+    if ".." in path.parts:
+        raise ValueError("Invalid policy path")
+    directory = os.open(path.anchor, os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected one regular policy file")
+        return stream.read()
+
+
+def platform_sources() -> tuple[Path, Path]:
+    """A partial or redirected medium must never fall back to another source."""
+    checkout = (CHECKOUT / RULE, CHECKOUT / PROFILES_FILE)
+    try:
+        MEDIUM_PLATFORM.lstat()
+    except FileNotFoundError:
+        return checkout
+    if any(os.path.lexists(path) for path in checkout):
+        raise ValueError("Ambiguous hardware policy")
+    return MEDIUM_PLATFORM / "host_profiles.py", MEDIUM_PLATFORM / "hardware.json"
+
+
+def load_rule(source: bytes) -> ModuleType:
+    # Execute only the bytes already checked, without a second open or a bytecode cache.
+    rule = ModuleType("host_profiles")
+    exec(compile(source, "host_profiles.py", "exec"), vars(rule))
+    return rule
 
 
 def observe_host_profile(devices):
     """Which reviewed laptop this is, by the rule hardware_probe applies at
     the first start. None when the rule or the profiles cannot be read."""
-    rule_path, profiles_path = platform_sources()
     try:
-        specification = importlib.util.spec_from_file_location("host_profiles", rule_path)
-        rule = importlib.util.module_from_spec(specification)
-        specification.loader.exec_module(rule)
-        profiles = rule.read_profiles(profiles_path)
+        rule_path, profiles_path = platform_sources()
+        source, raw = policy_bytes(rule_path), policy_bytes(profiles_path)
+        rule = load_rule(source)
+        profiles = rule.parse_profiles(raw, exported=profiles_path.suffix == ".json")
         detected = [f"{device['vendor'][2:]}:{device['device'][2:]}".lower() for device in devices
                     if device["vendor"] and device["device"]]
         return {
@@ -108,7 +141,7 @@ def observe_host_profile(devices):
                 "repeated": [item for item in profiles[name]["vfio_ids"] if detected.count(item) > 1],
             } for name, missing in rule.missing_devices(profiles, detected).items()],
         }
-    except (ImportError, OSError, SyntaxError, ValueError):
+    except (AttributeError, ImportError, OSError, SyntaxError, TypeError, ValueError):
         return None
 
 
@@ -343,7 +376,7 @@ def hardware_support(observed):
         problems.append(problem)
     test = observed["unsupported_test"] is True
     matches = (observed["host_profile"] or {"matches": []})["matches"]
-    return {"status": "SUPPORTED" if not problems else "EXPERIMENTAL" if test else "UNSUPPORTED",
+    return {"status": "SUPPORTED" if not problems else "EXPERIMENTAL" if test and observed["host_profile"] is not None else "UNSUPPORTED",
             "profile": matches[0] if len(matches) == 1 else None,
             "problems": problems, "test_override": test}
 

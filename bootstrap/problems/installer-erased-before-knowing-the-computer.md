@@ -43,3 +43,17 @@ One trap while writing the first: `wipe_disk` takes `subprocess.run` as a
 default argument, bound when the module loads. Replacing `subprocess.run`
 later does not reach it, so the test passes its recorder explicitly and names
 a disk that no computer has.
+
+## When the two readers appeared to agree
+
+A duplicate key in the profiles could silently replace the required audio
+device. Even a list with the GPU twice looked complete to a set comparison.
+The role must check the original YAML because duplicate keys may have
+disappeared by the time Ansible hands it a mapping. The shared decoder
+rejects duplicates in both formats and validates the pair before matching.
+
+A link in either input path could also redirect the policy, including the
+Python file the installer runs with privilege. Discovery and export open
+each component without following links and read both files before executing
+the checked source bytes. A test substitutes a rule that leaves a marker
+and verifies that it never runs.
