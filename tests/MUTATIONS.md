@@ -8793,6 +8793,12 @@ exporter, the checkout planner and the role under Ansible.
 | `missing-device-command` | Run a recorded encryption command on **Check again** only for a missing Nitro device | Refusal fails immediately on both partial buses |
 | `no-red-class`, `progress-no-red` | Remove the red class from the label everywhere or only on the installation page | Refusal inspects the visible label on every step |
 
+After the summary started keeping the confirmed plan, `begin-unguarded`
+initially stayed green. The navigation loop had already cleared the disk
+selection and the form itself stopped the call. With a complete form and
+a stale confirmation supplied again before that call, removing the guard
+turned the test red on all three buses. Restoring it turned the test green.
+
 ### What the disk confirmation covers
 
 The wizard fixtures use an existing table and a second large internal disk.

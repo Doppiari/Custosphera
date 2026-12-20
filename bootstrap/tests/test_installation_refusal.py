@@ -220,7 +220,8 @@ class Refused(Installer):
                          [["systemctl", "poweroff"], ["systemctl", "reboot"]])
         # Not by the hidden bar, a key press or a late call either.
         window.disk_path = DISK
-        window.values.update(confirm=DISK, password="p", password2="p", passphrase="long enough",
+        window.confirmed_plan = planning.plan(observed, wizard.PROFILE, "iso", DISK)
+        window.values.update(password="p", password2="p", passphrase="long enough",
                              passphrase2="long enough")
         window.next.sensitive = True
         window.next.click()
@@ -229,6 +230,12 @@ class Refused(Installer):
         for index in range(len(wizard.STEPS)):
             window.go(index)
             self.assert_refused(window)
+        # Navigation cleared the selection. Simulate a delayed submit with
+        # complete answers so the form itself cannot mask a missing guard.
+        window.disk_path = DISK
+        window.confirmed_plan = planning.plan(observed, wizard.PROFILE, "iso", DISK)
+        window.online = True
+        self.assertIsNone(window.problem("summary"))
         window.begin_install()
         self.assert_refused(window)
         window.poll()
