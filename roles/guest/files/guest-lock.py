@@ -54,6 +54,14 @@ def refusal(path: Path, root: int) -> LockRefused:
     if not stat.S_ISDIR(info.st_mode):
         return LockRefused(f"{path} is not a lock: something that is not a directory was put in its place. "
                            "Find out what made it before removing it")
+    inside = os.open(path.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=root)
+    try:
+        filled = bool(os.listdir(inside))
+    finally:
+        os.close(inside)
+    if filled:
+        return LockRefused(f"{path} is not a lock: a lock is an empty directory and this one holds something. "
+                           "Find out what made it before removing it")
     return LockRefused(
         f"{path} was taken {age(time.time() - info.st_mtime)} ago, in this boot. Another managed operation may "
         "still be running: wait for it and retry. If none is running, the one that took it was killed: "

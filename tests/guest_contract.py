@@ -989,9 +989,11 @@ class StartBench:
         })
 
     def start(self, plan: dict[str, Any] | None = None, start: dict[str, Any] | None = None,
-              operation: str = "start") -> tuple[int, str, list[str]]:
-        """Exit status, output and the virsh verbs of one managed start (or create, or reset)."""
+              operation: str = "start", check_mode: bool = False) -> tuple[int, str, list[str]]:
+        """Exit status, output and the virsh verbs of one managed start (or another operation)."""
         argv, environment = self.invocation(plan or self.plan, start or {}, None, operation)
+        if check_mode:
+            argv.insert(-1, "--check")
         result = subprocess.run(argv, cwd=self.root, env=environment, text=True, capture_output=True, check=False)
         return result.returncode, result.stdout + result.stderr, [call[0] for call in stub_calls(self.root / "stub")]
 
@@ -1075,6 +1077,17 @@ def test_start_locks() -> None:
             if key == "gpu_lock_path":
                 assert "capacity.lock" not in text, f"capacity was tried before the GPU lock: {output}"
 
+        # Validation and a dry run take no lock, so only the check before the
+        # acquisition can refuse them while the Machine is held.
+        bench.lock("capacity_lock_path").rmdir()
+        for label, arguments in (("validation", {"operation": "validate"}), ("a dry run", {"check_mode": True})):
+            status, output, calls = bench.start(**arguments)
+            text = " ".join(output.replace("\\n", " ").split())
+            assert status != 0 and calls == [], f"{label} ran on a Machine another operation holds: {calls}"
+            assert f"{bench.plan['lock_path']} was taken " in text, f"{label}: not refused by the lock: {output}"
+            assert "Use the validated fixture domain" not in output, f"{label} reached validation: {output}"
+            assert bench.locks() == ["lock_path"], f"{label} changed the locks: {bench.locks()}"
+
         bench.reboot()
         # What a start before this change left on the store refuses nothing either.
         for name in ("gpu.lock", "capacity.lock", "debian-test.lock"):
@@ -1083,6 +1096,11 @@ def test_start_locks() -> None:
         assert status == 0, f"a lock of another boot refused the start: {output}"
         assert calls == ["start", "domstate"], calls
         assert bench.locks() == [], bench.locks()
+
+        bench.reboot()
+        status, output, calls = bench.start(operation="validate")
+        assert status == 0 and "Use the validated fixture domain" in output, f"a free Machine was not validated: {output}"
+        assert calls == [] and list(bench.boot.iterdir()) == [], "validation wrote below /run"
 
 
 def test_lock_names() -> None:
@@ -1195,9 +1213,15 @@ def test_lock_tool() -> None:
                 assert f"{gpu} is not a lock" in refused.stderr, f"{label}: {refused.stderr}"
                 assert "rmdir" not in refused.stderr, f"{label}: {refused.stderr}"
             gpu.unlink()
+        # A lock is an empty directory: rmdir would not give a filled one back.
         gpu.mkdir()
         (gpu / "planted").touch()
-        assert lock("acquire", gpu).returncode == 2 and (gpu / "planted").exists(), "a filled directory was taken"
+        for verb in ("check", "acquire"):
+            refused = lock(verb, gpu)
+            assert refused.returncode == 2, f"filled directory: {verb} accepted it"
+            assert f"{gpu} is not a lock" in refused.stderr, f"filled directory: {refused.stderr}"
+            assert "rmdir" not in refused.stderr and "was taken" not in refused.stderr, refused.stderr
+        assert (gpu / "planted").exists(), "a filled directory was emptied"
         for bad in ("gpu.lock", "/", f"{root}/../gpu.lock"):
             assert lock("acquire", bad).returncode == 2, f"{bad} was accepted as a lock path"
         shutil.rmtree(root)

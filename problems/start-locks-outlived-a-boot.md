@@ -40,8 +40,15 @@ both decide that. With `/run` nothing ever replaces a lock.
 `roles/guest/files/guest-lock.py` takes them. It makes the directory with mode
 `0700` and refuses one that is a link, belongs to another account or can be
 written by others; then one `mkdir` takes the lock. A held lock refuses with
-its path, its age and what to do. Order and release are unchanged: the
-Machine's lock, then GPU, then capacity, given back in reverse.
+its path, its age and what to do. A file, a link or a directory that holds
+something is not a lock: it is refused too, without a command to remove it,
+because `rmdir` is the wrong answer to something nobody here made. Order and
+release are unchanged: the Machine's lock, then GPU, then capacity, given
+back in reverse.
+
+Validation and a dry run (`--check`) take no lock. The check that comes
+before the acquisition, and writes nothing, is what refuses them while
+another operation holds the Machine.
 
 The Machine's own lock is now `vm-<machine>.lock`. It was `<machine>.lock`, in
 the same directory as the global ones, so a Machine called `capacity`, or one
@@ -110,7 +117,9 @@ starts refused in the same boot, empties `/run` as a boot does and sees the
 start succeed, with old locks still on the store. It starts Machines with and
 without the GPU, and Machines named like a global lock; it refuses a create
 and a reset beside another one and sees that one's lock untouched; it runs the
-update's own command over an older start's locks. It also plants links, files
-and writable directories in place of the lock and of its directory.
+update's own command over an older start's locks. It validates and dry-runs
+a Machine that another operation holds and sees both refused by the lock. It
+also plants links, files, filled directories and writable directories in
+place of the lock and of its directory.
 `tests/guest_order_contract.py` refuses a lifecycle lock taken any other way,
-or released by an operation that did not take it.
+released by an operation that did not take it, or checked after it is taken.

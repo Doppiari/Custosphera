@@ -48,6 +48,19 @@ def check_locks() -> None:
         release = [task for outer in tasks for task in outer.get("always", []) if task["name"] == name]
         assert len(release) == 1, f"{filename}: {name} is not in an always section"
         assert f"{register}.rc == 0" in release[0]["when"], f"{filename}: {name} runs for a lock it did not take"
+    # Validation and a dry run take no lock: the check that writes nothing is
+    # what refuses them, so it runs for every operation, before the acquisition.
+    main = yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))
+    names = [task["name"] for task in main]
+    assert names.count("Check whether the operation lock already exists") == 1, "main.yml: no check of the lock"
+    at = names.index("Check whether the operation lock already exists")
+    check, refuse, acquire = main[at:at + 3]
+    assert check["ansible.builtin.command"]["argv"] == [*TOOL, "check", "--lock", "{{ guest_plan.lock_path }}"], check
+    assert "when" not in check and check.get("check_mode") is False and check["changed_when"] is False, (
+        f"the check of the lock skips an operation or a dry run: {check}")
+    assert "when" not in refuse and refuse.get("ansible.builtin.assert", {}).get("that") == [
+        f"{check['register']}.rc == 0"], f"the check of the lock is not enforced at once: {refuse}"
+    assert acquire["name"] == "Acquire the per-VM operation lock", "the lock is taken before it is checked"
     plan_locks = [f"{{{{ guest_plan.{key} }}}}" for key in
                   ("lock_path", "registry_lock_path", "gpu_lock_path", "capacity_lock_path")]
     assert taken == plan_locks, taken

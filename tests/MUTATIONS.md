@@ -8684,10 +8684,27 @@ tree.
 | `linked-directory-followed` | The locks' directory is opened without `O_NOFOLLOW`. | Tool: `link: check: ... returncode=0` |
 | `writable-directory-used` | Its mode is not checked. | Tool: `group-writable: check: ... returncode=0` |
 | `foreign-directory-used` | Its owner is not checked. | Tool: `check used another account's directory` |
-| `planted-file-called-a-lock` | A lock that is not a directory is reported as held. | Tool: `link to a directory: ... was taken 0 s ago` |
-| `planted-link-called-a-lock` | The planted link is followed when it is reported. | Tool: `link to a directory: ... was taken 0 s ago` |
+| `planted-file-called-a-lock` | A lock that is not a directory is reported as held. | Tool: `link to a directory: guest lock refused: [Errno 20] Not a directory: 'gpu.lock'` |
+| `planted-link-called-a-lock` | The planted link is followed when it is reported. | Tool: `link to a directory: guest lock refused: [Errno 20] Not a directory: 'gpu.lock'` |
 | `unnormalized-path` | A path with `..` is accepted. | Tool: `.../locks/../gpu.lock was accepted as a lock path` |
 
 All twenty-five were red. `unnormalized-path` was green at first: the case ran
 when the directory was missing, so the path failed for another reason; it now
 runs while the directory exists.
+
+Added on 2026-12-21, run the same way. A filled directory in place of a lock
+is not one, and the check before the acquisition is the only refusal for
+validation and for a dry run, which take no lock.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `filled-directory-called-a-lock` | A directory that holds something is reported as a held lock. | Tool: `filled directory: ... was taken 0 s ago ... sudo rmdir` |
+| `precheck-removed` | `main.yml` loses the check of the Machine's lock and its assertion. | Order: `main.yml: no check of the lock`; Start cannot cut its tasks (`ValueError`, the first task it runs is gone) |
+| `precheck-not-enforced` | Only the assertion is removed. | Start: `validation ran on a Machine another operation holds`; Order: `the check of the lock is not enforced at once` |
+| `precheck-not-in-a-dry-run` | The check loses `check_mode: false`. | Start: `a dry run ran on a Machine another operation holds`; Order: `the check of the lock skips an operation or a dry run` |
+| `precheck-not-for-validation` | The check and its assertion skip `validate`. | Start: `validation ran on a Machine another operation holds`; Order: `the check of the lock skips an operation or a dry run` |
+| `precheck-after-the-acquisition` | The check and its assertion move below the acquisition. | Order: `the lock is taken before it is checked`; Start: the first start fails |
+
+All six were red. The twenty-five above were run again on this tree and were
+red too; the two planted ones now stop at the open that reads the directory,
+which follows no link, before the report they break.
