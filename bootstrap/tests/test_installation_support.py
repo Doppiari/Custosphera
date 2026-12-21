@@ -498,6 +498,71 @@ class Medium(Computer):
                                  capture_output=True, check=False)
         self.assertNotEqual(refused.returncode, 0)
 
+    def test_an_entry_that_is_flagged_or_ambiguous_is_refused(self):
+        # Only the requested mode may decide the flag: an entry that already
+        # carries it, or whose title or options would be missed, is no input.
+        clean = (BOOTSTRAP / "iso/profile/efiboot/loader/entries/01-live.conf").read_text()
+        title = next(line for line in clean.splitlines() if line.startswith("title"))
+        options = next(line for line in clean.splitlines() if line.startswith("options"))
+        cases = {
+            "flagged": clean.replace(options, f"{options} {FLAG}"),
+            "flagged elsewhere": f"{clean}# {FLAG}\n",
+            "two options": f"{clean}{options}\n",
+            "two titles": f"{title}\n{clean}",
+            "no options": clean.replace(f"{options}\n", ""),
+            "tab title": clean.replace("title    ", "title\t"),
+            "indented options": clean.replace(options, f"  {options}"),
+        }
+        entry = self.temp / "01-live.conf"
+        for name, content in cases.items():
+            for arguments in ((), ("--unsupported-test",)):
+                with self.subTest(name=name, arguments=arguments):
+                    entry.write_text(content)
+                    refused = subprocess.run(["bash", MEDIUM / "boot-entry.sh", entry, *arguments],
+                                             capture_output=True, text=True, check=False)
+                    self.assertEqual(refused.returncode, 1, refused.stderr)
+                    self.assertEqual(entry.read_text(), content)
+
+    def test_the_build_hands_its_mode_to_the_boot_entry(self):
+        # Every tool the build runs is a stand-in here except boot-entry.sh:
+        # the entry it writes into the medium is the one read back.
+        source = self.temp / "source"
+        shutil.copytree(MEDIUM, source)
+        for name in ("platform-files.py", "embed-payload.py", "esp-file.py"):
+            (source / name).write_text("")
+        tools = self.temp / "tools"
+        tools.mkdir()
+        loader = BOOTSTRAP / "iso/profile/efiboot/loader"
+        stand_ins = {
+            "git": f'case "$*" in *--show-toplevel) echo {source};; *symbolic-ref*) echo main;;'
+                   ' *"bundle create"*) : > "$5";; *) exit 1;; esac',
+            "mksquashfs": ": > \"$2\"",
+            "xorriso": f'case "$*" in *-report_system_area*) echo "GPT start and size :   2   0   1";;'
+                       f' *-extract*) cp -r {loader} "$7";;'
+                       ' *-outdev*) : > "$4";; *) exit 1;; esac',
+        }
+        for name, body in stand_ins.items():
+            tool = tools / name
+            tool.write_text(f"#!/bin/bash\nset -eu\n{body}\n")
+            tool.chmod(0o755)
+        (self.temp / "lab/packages").mkdir(parents=True)
+        for name in ("base.pseudo", "base.iso"):
+            (self.temp / name).write_bytes(bytes(512))
+        environment = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+        for arguments, flagged in (((), False), (("--unsupported-test",), True)):
+            with self.subTest(flagged=flagged):
+                out = self.temp / f"out-{flagged}"
+                built = subprocess.run(
+                    ["bash", source / "build", self.temp / "base.pseudo", self.temp / "base.iso",
+                     self.temp / "lab/packages", out, self.temp, *arguments],
+                    env=environment, cwd=self.temp, capture_output=True, text=True, check=False)
+                self.assertEqual(built.returncode, 0, built.stderr)
+                fields = dict(line.split(None, 1) for line in
+                              (out / "loader/entries/01-live.conf").read_text().splitlines())
+                self.assertEqual(FLAG in fields["options"].split(), flagged)
+                self.assertEqual(Path(built.stdout.strip()).name.endswith("-unsupported-test-unsigned.iso"),
+                                 flagged)
+
 
 if __name__ == "__main__":
     unittest.main()

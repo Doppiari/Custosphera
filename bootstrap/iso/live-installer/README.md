@@ -51,7 +51,9 @@ and a virtual machine is not one. To test there, the kernel must start with
 - `build … --unsupported-test` makes a medium whose only boot entry carries
   the flag. The entry is named "Custosphera - PROVA, hardware non supportato"
   and the file name says `unsupported-test`. Keep it off sticks meant for a
-  real computer;
+  real computer. Without `--unsupported-test` the entry never carries the
+  flag: the build stops if the entry taken from the ISO already names it, or
+  has more or fewer than one `title` and one `options` line;
 - on an ordinary medium, press `e` in the boot menu and add the flag to the
   options. It lasts for that start only.
 
