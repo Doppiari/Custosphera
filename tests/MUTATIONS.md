@@ -8648,3 +8648,5 @@ size instead of refusing after the fact.
 | Read the reservation JSON keeping the last key | `Budget.test_duplicate_reservations` |
 | Lose the reason a reservation was refused | `Start.test_duplicate_service_receipt` |
 | Take and release no Machine lock for a start | `Locked.test_start_through_the_lock`: the second receipt read occurred without the Machine lock |
+| Read a created receipt back without requiring it, without comparing its size, or expecting the spec's request after a reset | `Receipt.test_creation_records_the_request`, or `Receipt.test_reset_keeps_what_the_old_receipt_says` |
+| Read an expanded receipt back without requiring it, or without comparing it with the committed one | `ReadBack.test_expansion_reads_back_its_receipt` |

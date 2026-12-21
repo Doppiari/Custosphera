@@ -318,14 +318,19 @@ class Spec(unittest.TestCase):
 class Receipt(unittest.TestCase):
     """What the receipt says about the request, at creation and across a reset."""
 
-    def render(self, request: str | int, existing: dict[str, Any] | None = None) -> dict[str, Any]:
+    def render(self, request: str | int, existing: dict[str, Any] | None = None,
+               meanwhile: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """The receipt creation (or a reset) commits and reads back; with `meanwhile`, the failure instead."""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             spec, store = guest.standard_fixture(root)
-            plan = dict(guest.build_plan(root, spec, store), memory_request=request)
+            plan = dict(guest.build_plan(root, spec, store), memory_request=request, state_path=str(root / "state.yml"))
             (root / "state.yml.j2").write_bytes((ROLE / "templates/state.yml.j2").read_bytes())
+            (root / "receipt.yml").write_bytes((ROLE / "tasks/receipt.yml").read_bytes())
             variables = {"guest_plan": plan, "guest_resolved_memory_mb": 8192, "guest_vfio": None,
-                         "guest_cloud_init_user": "sid", "guest_cloud_init_ssh_public_keys": []}
+                         "guest_cloud_init_user": "sid", "guest_cloud_init_ssh_public_keys": [],
+                         "guest_python_bin": sys.executable, "guest_receipt_tool": str(RECEIPT_TOOL),
+                         "guest_operation": "create" if existing is None else "reset"}
             tasks: list[dict[str, Any]] = []
             if existing is not None:
                 # The two real reset tasks that carry the old receipt into the replacement.
@@ -337,16 +342,37 @@ class Receipt(unittest.TestCase):
                 tasks += [preserve, reuse]
                 variables["guest_existing_state"] = existing
             tasks.append({"ansible.builtin.template": {"src": "state.yml.j2", "dest": str(root / "state.yml")}})
+            # create.yml's own read-back: the receipt must exist and record what was committed.
+            created = {task.get("name"): task for task in guest.walk_tasks(
+                yaml.safe_load((ROLE / "tasks/create.yml").read_text()))}
+            tasks += [*(meanwhile or []), created["Read the new managed state"],
+                      created["Require the receipt this transaction committed"]]
+            if meanwhile is not None:
+                tasks = [{"block": tasks, "rescue": [{"ansible.builtin.copy": {
+                    "dest": str(root / "failure"), "content": "{{ ansible_failed_result.msg }}"}}]}]
             play = {"hosts": "localhost", "connection": "local", "gather_facts": False, "vars": variables,
                     "tasks": tasks}
             result = guest.run_playbook(root, [play], {})
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            if meanwhile is not None:
+                return {"failure": (root / "failure").read_text() if (root / "failure").exists() else ""}
             return yaml.safe_load((root / "state.yml").read_text())
 
     def test_creation_records_the_request(self) -> None:
         self.assertEqual(self.render("auto")["memory_request"], "auto")
         fixed = self.render(16384)
         self.assertEqual((fixed["memory_request"], fixed["memory_mb"]), (16384, 8192))
+        # Between the commit and its read-back the receipt disappears, or says another size.
+        for name, meanwhile, words in (
+            ("removed", {"ansible.builtin.file": {"path": "{{ guest_plan.state_path }}", "state": "absent"}},
+             "is missing after this create committed it"),
+            ("another size", {"ansible.builtin.copy": {"dest": "{{ guest_plan.state_path }}",
+                                                       "content": "memory_mb: 4096\nmemory_request: auto\n"}},
+             "does not record what this create committed (memory_mb 8192, memory_request auto)"),
+        ):
+            with self.subTest(name):
+                answer = self.render("auto", meanwhile=[{"name": "Another hand changes the receipt", **meanwhile}])
+                self.assertIn(words, answer["failure"])
 
     def test_reset_keeps_what_the_old_receipt_says(self) -> None:
         """A reset is not a reconfiguration: today's spec cannot turn a fixed size into an automatic one."""
@@ -360,6 +386,58 @@ class Receipt(unittest.TestCase):
                 self.assertEqual(state["memory_mb"], 4096)
                 self.assertEqual(state.get("memory_request"), expected)
                 self.assertEqual("memory_request" in state, expected is not None)
+
+
+class ReadBack(unittest.TestCase):
+    """A disk expansion reads back the receipt it committed, with resize.yml's own tasks."""
+
+    def expand(self, meanwhile: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "receipt.yml").write_bytes((ROLE / "tasks/receipt.yml").read_bytes())
+            state = root / "state.yml"
+            receipt = {"schema_version": 1, "name": "dev-01", "memory_mb": 16384, "memory_request": "auto",
+                       "disk_gib": 100, "resource_profile": None, "looking_glass_mode": None,
+                       "vfio": {"gpu_pci": "01:00.0", "cpu_pinning": {"enabled": False, "threads": [2, 3]}},
+                       "resize_pending": {"from_gib": 100, "to_gib": 200}}
+            guest.write_yaml(state, receipt)
+            tasks = {task.get("name"): task for task in guest.walk_tasks(
+                yaml.safe_load((ROLE / "tasks/resize.yml").read_text()))}
+            commit = tasks["Atomically commit the new managed disk size"]
+            for field in ("owner", "group"):
+                commit["ansible.builtin.copy"].pop(field)
+            failure = root / "failure"
+            play = {"hosts": "localhost", "connection": "local", "gather_facts": False, "vars": {
+                "guest_plan": {"name": "dev-01", "state_path": str(state)}, "guest_operation": "resize",
+                "guest_python_bin": sys.executable, "guest_receipt_tool": str(RECEIPT_TOOL),
+                "guest_resize_target_gib": 200}, "tasks": [
+                    {"ansible.builtin.include_tasks": "receipt.yml"},
+                    {"block": [
+                        tasks["Remove pending metadata from the committed state mapping"],
+                        tasks["Build the final committed resize state"], commit, *meanwhile,
+                        tasks["Read and publish the committed resized state"],
+                        tasks["Require the receipt this expansion committed"]],
+                     "rescue": [{"ansible.builtin.copy": {"dest": str(failure),
+                                                          "content": "{{ ansible_failed_result.msg }}"}}]}]}
+            result = guest.run_playbook(root, [play], {})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return (failure.read_text() if failure.exists() else "",
+                    yaml.safe_load(state.read_text()) if state.exists() else {})
+
+    def test_expansion_reads_back_its_receipt(self) -> None:
+        failure, state = self.expand([])
+        self.assertEqual(failure, "")
+        self.assertEqual((state["disk_gib"], state["memory_mb"], "resize_pending" in state), (200, 16384, False))
+        for name, meanwhile, words in (
+            ("removed", {"ansible.builtin.file": {"path": "{{ guest_plan.state_path }}", "state": "absent"}},
+             "is missing after this resize committed it"),
+            ("the size before", {"ansible.builtin.copy": {"dest": "{{ guest_plan.state_path }}", "content":
+                                 "{{ guest_resize_committed_state | combine({'disk_gib': 100}) | to_nice_yaml }}"}},
+             "dev-01's receipt does not record what this resize committed (disk_gib 200"),
+        ):
+            with self.subTest(name):
+                failure, _ = self.expand([{"name": "Another hand changes the receipt", **meanwhile}])
+                self.assertIn(words, failure)
 
 
 RECEIPT_TOOL = ROOT / "tools/guest_receipt.py"
