@@ -93,6 +93,9 @@ def pci_devices(sysroot):
     return devices
 
 
+# hardware_probe's rule file has this same function for the first start; the
+# planner needs its own to read that file before running it. The hardware
+# contract keeps the two identical.
 def policy_bytes(path: Path) -> bytes:
     """Pin each directory while opening its child. Never follow a policy link."""
     path = path.absolute()

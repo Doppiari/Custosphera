@@ -11,9 +11,11 @@ its build exports from group_vars/all/hardware.yml.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 import re
+import stat
 from typing import Any
 
 PCI_ID = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
@@ -69,12 +71,37 @@ def validate_profiles(profiles: Mapping[str, Any]) -> None:
             raise ValueError(f"Host profile {name} needs distinct GPU and audio PCI IDs")
 
 
+def policy_bytes(path: Path) -> bytes:
+    """Pin each directory while opening its child. Never follow a policy link."""
+    path = path.absolute()
+    if ".." in path.parts:
+        raise ValueError("Invalid policy path")
+    directory = os.open(path.anchor, os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected one regular policy file")
+        return stream.read()
+
+
 def reviewed_host_profiles(profiles: Mapping[str, Any], role_path: str) -> bool:
-    """Check the original policy too. Ansible may already have merged duplicate keys."""
-    path = Path(role_path).parents[1] / "group_vars/all/hardware.yml"
-    if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
-        raise ValueError("Redirected hardware policy")
-    return profiles == parse_profiles(path.read_bytes(), exported=False)
+    """Check the original policy too. Ansible may already have merged duplicate keys.
+
+    The bytes parsed are those of the file that was opened and checked: a
+    name checked first and opened afterwards could be another file by then."""
+    try:
+        raw = policy_bytes(Path(role_path).parents[1] / "group_vars/all/hardware.yml")
+    except OSError as error:
+        raise ValueError("Redirected or unreadable hardware policy") from error
+    return profiles == parse_profiles(raw, exported=False)
 
 
 def missing_devices(profiles: Mapping[str, Any], detected: Iterable[str]) -> dict[str, list[str]]:

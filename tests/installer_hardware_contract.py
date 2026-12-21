@@ -10,6 +10,9 @@ carries. A second copy of the PCI IDs, or a second rule, gives two answers.
 """
 from __future__ import annotations
 
+import ast
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -20,11 +23,14 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = "group_vars/all/hardware.yml"
+RULE = "roles/hardware_probe/filter_plugins/host_profiles.py"
+PLANNER = "bootstrap/tools/installation_plan.py"
 NITRO = ("8086:9bc4", "10de:2520", "10de:228e")
 PREDATOR = ("8086:9bc4", "10de:249d", "10de:228b")
 OTHER = ("8086:9bc4", "10de:9999", "10de:8888")
@@ -280,6 +286,72 @@ def redirected_policy(kind: str) -> None:
         require(probe == refused and planner == refused, f"{kind}: probe {probe}, planner {planner}")
 
 
+def replaced_while_read(kind: str) -> None:
+    """The first start parses the bytes of the file it opened, component by
+    component, without following a link. Here the file, or its directory,
+    becomes a link to an identical copy at the moment something is opened:
+    a reader that checks the name first and opens it afterwards accepts it."""
+    spec = importlib.util.spec_from_file_location("host_profiles_under_test", ROOT / RULE)
+    assert spec is not None and spec.loader is not None
+    rule = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rule)
+    with tempfile.TemporaryDirectory(prefix="custosphera-replaced-") as temporary:
+        root = Path(temporary).resolve()
+        checkout = root / "checkout"
+        copy_checkout(checkout)
+        path = checkout / PROFILES
+        role = str(checkout / "roles/hardware_probe")
+        profiles = rule.parse_profiles(path.read_bytes(), exported=False)
+        require(rule.reviewed_host_profiles(profiles, role) is True, "the unchanged policy file is refused")
+        moved = root / "moved"
+        target = path if kind == "file" else path.parent
+        replaced: list[bool] = []
+        real_os_open, real_io_open = os.open, io.open
+
+        def replace(name: object) -> None:
+            if replaced or Path(os.fspath(name)).name not in {target.name, path.name}:  # type: ignore[arg-type]
+                return
+            replaced.append(True)
+            target.rename(moved)
+            target.symlink_to(moved)
+
+        def os_open(name: Any, *arguments: Any, **options: Any) -> int:
+            replace(name)
+            return real_os_open(name, *arguments, **options)
+
+        def io_open(name: Any, *arguments: Any, **options: Any) -> Any:
+            replace(name)
+            return real_io_open(name, *arguments, **options)
+
+        with patch.object(os, "open", os_open), patch.object(io, "open", io_open):
+            try:
+                accepted = rule.reviewed_host_profiles(profiles, role)
+            except (OSError, ValueError):
+                accepted = False
+        require(bool(replaced), f"{kind}: nothing was replaced, the fixture proves nothing")
+        require(path.read_bytes() == (moved if kind == "file" else moved / path.name).read_bytes(),
+                f"{kind}: the copy differs")
+        require(accepted is False, f"{kind}: the probe accepted a policy file replaced by a link while it read it")
+
+
+def one_policy_reader() -> None:
+    """The planner reads the rule file before it can run it, so it carries
+    its own `policy_bytes`. Both must stay the same function."""
+    functions = []
+    for relative in (PLANNER, RULE):
+        tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
+        found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "policy_bytes"]
+        require(len(found) == 1, f"{relative} has {len(found)} policy_bytes")
+        functions.append(ast.dump(found[0]))
+    require(functions[0] == functions[1], "the planner and the probe read policy files differently")
+    tree = ast.parse((ROOT / RULE).read_text(encoding="utf-8"))
+    reviewed, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "reviewed_host_profiles"]
+    calls = {node.func.id for node in ast.walk(reviewed) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    attributes = {node.attr for node in ast.walk(reviewed) if isinstance(node, ast.Attribute)}
+    require("policy_bytes" in calls and not attributes & {"read_bytes", "read_text", "open"},
+            "reviewed_host_profiles opens the policy file by name")
+
+
 INVALID = ("duplicate key", "repeated ID", "one ID", "disabled with IDs", "invalid boolean")
 REDIRECTED = ("symbolic link", "second name")
 
@@ -293,6 +365,10 @@ def main() -> None:
         list(pool.map(invalid_policy, INVALID))
         list(pool.map(redirected_policy, REDIRECTED))
         override.result()
+    # These replace `os.open` for a moment, so they run with no thread beside them.
+    one_policy_reader()
+    for kind in ("file", "directory"):
+        replaced_while_read(kind)
     same_memory_minimum()
     print(f"installer hardware contract: OK ({len(CASES)} profile sets, three readers, one memory minimum)")
 
