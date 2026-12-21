@@ -3,7 +3,12 @@
 ## Vertical slice
 
 Use Linux with Python 3 and util-linux. The graphical preview uses GTK 4.10+ and PyGObject
-and runs directly on Wayland or on an X11 desktop. The CLI works without them. From this checkout:
+and runs directly on Wayland or on an X11 desktop. The CLI works without them.
+From a checkout the planner reads the laptop profiles from
+`group_vars/all/hardware.yml` and needs PyYAML for that (`python-yaml` on
+Arch). Without it no computer is supported: every plan reports
+`profiles_unreadable` and every review is refused. The live medium carries
+the profiles as JSON and needs no parser. From this checkout:
 
 ```bash
 python3 -B tools/installation_plan.py --observe
@@ -95,7 +100,10 @@ in `tools/installation_plan.py` gives the answer and every reason for a
 refusal; the plan carries it as the `supported-computer` capability, and
 `review_bootstrap` refuses a plan without it. So the terminal's
 `--reviewed-plan` path stops before partitioning too. `bootstrap` started
-without a plan does not run this check: it stays the expert route.
+without a plan does not run this check: it stays the expert route. What is
+accepted, and what each rule excludes, is recorded in
+[ADR 0081](../../docs/adr/0081-installer-supports-reviewed-laptops-only.md)
+(proposed).
 
 | Check | Accepted |
 | --- | --- |

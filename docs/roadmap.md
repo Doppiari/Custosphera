@@ -1287,7 +1287,10 @@ Fabrisphera as a separately distributed, optional onboarding component.
       machine needs `custosphera.unsupported=test` on the kernel command line.
       Software checks also cover 64-bit UEFI, incomplete PCI scans and
       refusal before erasure if the confirmed disk or its layout changes.
-      The test flag leaves these checks in force.
+      The test flag leaves these checks in force. What the installer accepts
+      is recorded in
+      [ADR 0081](adr/0081-installer-supports-reviewed-laptops-only.md)
+      (proposed).
       The latest owner observation and pending installed-desktop checks are
       in the [owner acceptance rows](#naming-sessions-and-appearance).
 - [ ] **Secure Boot Installation Workflow.** Test firmware prerequisite

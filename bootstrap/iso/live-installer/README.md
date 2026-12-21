@@ -56,10 +56,12 @@ and a virtual machine is not one. To test there, the kernel must start with
   options. It lasts for that start only.
 
 Use 64-bit UEFI with CPU virtualization and an idle, writable internal
-disk, for example a VirtIO disk. Its attachment must be readable, with
-space left after the EFI partition. Supply the flag as one standalone
-argument. A damaged medium or incomplete hardware scan still stops the
-installation.
+disk, for example a VirtIO disk. `lsblk -o TRAN` must print `virtio`,
+`nvme`, `sata` or `ata` for it: a disk whose bus reads empty or `usb` is
+not offered, with the flag or without. Its attachment must be readable,
+with space left after the EFI partition. Supply the flag as one standalone
+argument. A machine started without UEFI, a damaged medium or an
+incomplete hardware scan still stops the installation.
 
 Every page then shows the red line "Modalità di prova: hardware non
 supportato". The first start on the new disk still runs its own check: name

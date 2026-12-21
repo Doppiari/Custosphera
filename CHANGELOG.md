@@ -43,11 +43,16 @@ none is a replay of frozen release commits.
   console no longer receives what is typed into the installer. A complete
   installation, unlock and login passed in disposable UEFI booted as a USB
   stick (2026-12-07); the Predator run is the next hardware step.
-- **Fixed** (2026-12-20) The graphical installer checks the laptop, 64-bit
-  UEFI, Secure Boot, memory and internal storage before offering a disk.
-  It stops before erasing anything if the confirmed disk or its partitions
-  change, and a disk scan that ends on the summary page asks for the
-  confirmation again.
+- **Fixed** (2026-12-20) The graphical installer now refuses any computer
+  that is not one of the supported laptops, before it offers a disk: it
+  shows one page with the reasons and erases nothing. It also asks for
+  64-bit UEFI with Secure Boot off, 8 GiB of memory and a 120 GB internal
+  disk. Only internal disks are offered, so a USB disk that presents
+  itself as fixed can no longer be chosen as the target, and the terminal
+  route that works from a reviewed plan refuses the same computers. The
+  installer stops before erasing anything if the confirmed disk or its
+  partitions change, and a disk scan that ends on the summary page asks
+  for the confirmation again.
 - **Added** (2026-12-20) A virtual machine can use the installer with
   `custosphera.unsupported=test` on the kernel command line. Every page
   shows a red warning and disk confirmation is still required.
