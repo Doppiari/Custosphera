@@ -1286,7 +1286,9 @@ Fabrisphera as a separately distributed, optional onboarding component.
       gives the reasons, before any disk page (software-verified); a virtual
       machine needs `custosphera.unsupported=test` on the kernel command line.
       Software checks also cover 64-bit UEFI, incomplete PCI scans and
-      refusal before erasure if the confirmed disk or its layout changes.
+      refusal before erasure if the confirmed disk or its layout changes; a
+      disk that a later scan reads differently, or a scan that fails, asks
+      for the disk again (software-verified).
       The test flag leaves these checks in force. What the installer accepts
       is recorded in
       [ADR 0081](adr/0081-installer-supports-reviewed-laptops-only.md)

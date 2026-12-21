@@ -192,6 +192,22 @@ class Support(Computer):
                       [(problem["id"], problem.get("profile")) for problem in support["problems"]])
         self.assertFalse(planning.installable(support))
 
+    def test_a_complete_laptop_is_judged_on_its_own_devices(self):
+        # The rule picks the one laptop whose devices are all there, as the
+        # first start does. A device of another laptop, even twice, does
+        # not make it another computer; its own device twice does.
+        for flag in ("", FLAG):
+            with self.subTest(flag=flag):
+                observed = self.computer(pci=(*NITRO, "10de:249d", "10de:249d"), cmdline=flag)
+                support = planning.hardware_support(observed)
+                self.assertEqual((support["status"], support["profile"], support["problems"]),
+                                 ("SUPPORTED", "nitro-3060", []))
+                result = planning.plan(observed, "standard-workstation", "iso", DISK)
+                self.assertEqual(planning.review_bootstrap(result, observed)["status"], "preview-accepted")
+                observed = self.computer(pci=(*NITRO, "10de:2520"), cmdline=flag)
+                self.assertEqual([problem["id"] for problem in planning.hardware_support(observed)["problems"]],
+                                 ["repeated_device"])
+
     def test_room_for_the_system_is_never_waived(self):
         # The EFI partition, then at least the 3 GiB that make the 4 GiB disk
         # on which the bootstrap's storage pipeline test builds this layout.

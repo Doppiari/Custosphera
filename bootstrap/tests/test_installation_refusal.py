@@ -1014,6 +1014,60 @@ class Notes(unittest.TestCase):
         self.assertEqual(tuple(steps[:len(wizard.STEPS)]), wizard.TEXT["en"]["steps"])
         self.assertEqual(steps[len(wizard.STEPS):], ["First start"])
 
+    BOOTSTRAP = Path(__file__).resolve().parents[1]
+
+    def section(self, path, heading):
+        """The lines under one heading, up to the next heading of any level."""
+        lines = (self.BOOTSTRAP / path).read_text(encoding="utf-8").splitlines()
+        start = lines.index(heading) + 1
+        end = next((index for index in range(start, len(lines)) if lines[index].startswith("#")), len(lines))
+        return lines[start:end]
+
+    def table(self, path, heading):
+        """The first table under a heading, its rows keyed by their first cell."""
+        rows = [line for line in self.section(path, heading) if line.startswith("|")]
+        self.assertGreater(len(rows), 2, heading)
+        cells = [[cell.strip() for cell in row.strip().strip("|").split(" | ")] for row in rows[2:]]
+        self.assertTrue(all(len(row) == len(cells[0]) for row in cells), heading)
+        return {row[0]: row for row in cells}
+
+    def bullets(self, path, heading):
+        """The top-level bullets under a heading, each joined into one line."""
+        items = []
+        for line in self.section(path, heading):
+            if line.startswith("- "):
+                items.append(line[2:])
+            elif line.startswith("  ") and items:
+                items[-1] += " " + line.strip()
+        return items
+
+    def test_the_notes_tell_each_route_how_the_erase_is_confirmed(self):
+        # What the notes describe: the guided installer takes a tick on its
+        # summary and types the path back itself; the terminal asks for it.
+        self.assertIn("summary_confirm", wizard.TEXT["en"])
+        self.assertEqual(run.answer_bytes("/dev/fixture0", "p", "r", "a").split(b"\n")[0], b"/dev/fixture0")
+        retyped = [item for item in self.bullets("README.md", "## Safety principles") if "retyped" in item]
+        self.assertEqual(len(retyped), 1)
+        trusted = self.table("docs/threat-model.md", "## What is trusted")
+        guards = self.table("docs/threat-model.md", "### Accident guards")
+        confirmed = [row[0] for name, row in guards.items() if "`confirm_wipe`" in row[1].split(", ")
+                     and name.startswith("Every selected disk is confirmed")]
+        self.assertEqual(len(confirmed), 1)
+        for text in (retyped[0], trusted["The selected disks"][2], confirmed[0]):
+            with self.subTest(text=text[:40]):
+                self.assertIn("terminal", text)
+                self.assertIn("tick", text)
+                self.assertIn("guided installer", text)
+
+    def test_the_notes_say_where_secure_boot_is_required(self):
+        firmware = {"uefi": True, "fw_platform_size": 64, "secure_boot": False}
+        self.assertIsNone(planning.firmware_problem(firmware))
+        self.assertEqual(planning.firmware_problem({**firmware, "secure_boot": True}), "secure_boot_on")
+        checked = self.table("docs/threat-model.md", "## What is trusted")["The firmware"][2]
+        for words in ("`check_uefi`", "64-bit", "Secure Boot", "guided installer", "`--reviewed-plan`",
+                      "custosphera.unsupported=test"):
+            self.assertIn(words, checked)
+
 
 if __name__ == "__main__":
     unittest.main()

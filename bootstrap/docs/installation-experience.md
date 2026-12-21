@@ -156,7 +156,15 @@ capacity and EFI allocation.
 
 A disk scan may still be running when the summary opens. When its answer
 arrives there, the summary is drawn again from the new reading with the
-box empty, so a tick on the screen is always one that counts.
+box empty, so a tick on the screen is always one that counts. The chosen
+disk is kept only if the new reading of it is the same in every field
+(attachment number, size, partitions, use): any difference, even at the
+same path, drops the choice and the tick and opens the disk step with
+"Il disco scelto è cambiato: sceglilo di nuovo.". A scan that fails does
+the same and lists no disk until a scan succeeds. Passwords and the
+passphrase are emptied, in the answers and on the screen, when the
+computer is refused and when an installation starts, so Retry asks for
+them again.
 
 The laptop rule exists once, in
 `roles/hardware_probe/files/host_profiles.py`. `hardware_probe`
@@ -193,11 +201,18 @@ or unreadable, and known memory or disk sizes below the minimums. An
 unreadable Secure Boot state is the one failed reading it waives: test
 mode already accepts Secure Boot on. Every
 page keeps the red line "Modalità di prova: hardware non supportato".
-The plan records `test_override: true`. The profile policy must still be
+The plan records `test_override: true`, and so does the review of the
+target, with the reasons it waived. Every review mode of the planner, the
+one `bootstrap --reviewed-plan` reads its disk from included, then prints
+a `TEST MODE` line on stderr that names them; stdout keeps its answer. The profile policy must still be
 readable and valid, PCI discovery complete and the processor and 64-bit
 UEFI checks successful. A missing memory reading, ambiguous match or
 repeated device stops installation, a repeated device also when another
-one of the laptop is missing. The same disk checks and confirmation
+one of the laptop is missing. Repeats are looked for among the devices of
+the laptop that matched; when none matched completely, among those of
+every laptop in the list. Once one laptop is complete, a
+device of another laptop, even twice, changes nothing, as at the first
+start. The same disk checks and confirmation
 apply, including the 3 GiB beyond the EFI partition. The
 [live installer notes](../iso/live-installer/README.md#testing-in-a-virtual-machine)
 say how to set the flag. The first start keeps its own check: in a virtual

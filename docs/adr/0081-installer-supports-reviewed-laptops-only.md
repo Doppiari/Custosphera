@@ -50,13 +50,15 @@ Proposed:
    With `custosphera.unsupported=test` on the kernel command line the
    installer goes on despite an unknown or incomplete laptop match, Secure
    Boot on, and memory or disk below the minimum, with a red line on every
-   page. The one failed reading it also waives is an unreadable Secure Boot
+   page and, on the `--reviewed-plan` route, a TEST MODE line on the
+   terminal that names what it waived. The one failed reading it also waives is an unreadable Secure Boot
    state: test mode already accepts Secure Boot on, so a state that is
    either on or off asks nothing more of it. It never waives a start
    without 64-bit UEFI, a processor without x86-64 or virtualization, an
    unreadable profile list, an incomplete PCI scan, an ambiguous match, a
-   repeated device (also beside a missing one), an unreadable memory size,
-   or the disk checks, among them 3 GiB for the partition tables and the
+   repeated device of the laptop that matched or, when none matched
+   completely, of any laptop in the list (also beside a missing device),
+   an unreadable memory size, or the disk checks, among them 3 GiB for the partition tables and the
    encrypted system after the EFI partition. *Rules out:* a BIOS-started
    test machine, and using the flag to get past a damaged medium.
 

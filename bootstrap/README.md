@@ -110,8 +110,11 @@ disk.
 
 - `DRY_RUN=1` is the default. Partitioning uses `sgdisk --pretend` and writes
   nothing until the operator explicitly sets `DRY_RUN=0`.
-- Every selected disk requires the full device path to be retyped. The live
-  Archiso medium is refused.
+- On the terminal routes (`bootstrap`, `bootstrap --reviewed-plan`) every
+  selected disk requires the full device path to be retyped. The guided
+  installer asks instead for the tick on its summary, which names the disk,
+  and types the path back to the bootstrap itself. The live Archiso medium
+  is refused.
 - The primary disk is removed from the optional VM-disk menu; it cannot be
   selected twice.
 - Partitions are resolved through GPT partlabels, never by concatenating

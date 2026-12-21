@@ -169,3 +169,27 @@ contents. The probe now reads through the planner's function, which opens
 each directory without following links and checks the descriptor it reads
 from, and parses those bytes. A contract swaps the file, or its directory,
 at the moment of the open.
+
+## The same path, another disk
+
+A scan that answered while the summary was open kept the chosen path and
+redrew the summary from the new reading. A different disk attached at that
+path, with the same model and size, was then offered under the same name,
+and a new tick erased it although nobody had chosen it. A scan that failed
+counted as answered and left the earlier listing in place. The wizard now
+keeps the whole reading of the disk as it was when chosen: any difference,
+or a failed scan, drops the choice and the tick and reopens the disk step
+with the reason. Passwords typed before a refusal or an attempt are emptied
+in the fields as well as in the answers, so no field shows a secret that
+no answer holds.
+
+## Checked, then read again by name
+
+Two readers still trusted names after a check. The image writer embedded
+the staged policy files, and the bundle, by name after unpacking firmware;
+it now reads the bundle once, derives the policy again from the revision
+it holds and refuses staged files that differ or are reached through a
+link. At the first start Ansible loaded the matching rule itself as a
+filter plugin, following links; the rule now lives outside
+`filter_plugins/`, and the filter there opens it as the installer does.
+

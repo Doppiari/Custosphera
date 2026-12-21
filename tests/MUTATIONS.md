@@ -8946,3 +8946,26 @@ copy was put back.
 | `entry-flag-inherited`, `entry-shape-unchecked` | `boot-entry.sh`: an entry that already names the flag, or has two options lines, is accepted | support: an entry that is flagged or ambiguous is refused |
 | `build-drops-mode` | `build`: the last argument does not reach `boot-entry.sh` | support: the build hands its mode to the boot entry |
 | `notes-step-swapped` | `bootstrap/README.md`: two steps swapped | refusal: the notes list the steps in the order the sidebar shows |
+
+### Changed disks, emptied secrets and policy read once
+
+Made on 2026-12-21 after the third review of that day, each on a copy of
+the file kept aside; the named check passed before the edit and after the
+copy was put back.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `chosen-disk-by-path` | wizard: a rescan keeps the choice while the path is still listed | refusal: a disk replaced at the same path is chosen again; a rescan that finds the disk busy drops the tick too |
+| `failed-scan-ignored`, `failed-scan-lists-old-disks` | wizard: a failed rescan keeps the choice, or still lists the earlier disks | refusal: a disk scan that fails drops the choice until one succeeds |
+| `refusal-keeps-secrets` | wizard: the refusal page keeps the passwords | refusal: a refusal forgets the passwords typed before it |
+| `install-keeps-fields` | wizard: an installation empties the answers but not their fields | refusal: retry asks for the passwords again |
+| `terminal-override-silent` | plan: no TEST MODE line on stderr | support: the terminal route says when the flag waived the checks |
+| `review-hides-waiver` | plan: the review lists nothing as waived | the same test |
+| `filter-reads-rule-by-name` | probe filter: reads the rule by name | contract: a substituted rule behind a link runs |
+| `filter-keeps-own-rule` | probe filter: defines a matching function of its own | contract: the probe's filter defines more than the loader |
+| `review-hardcodes-nitro-gpu` | plan: the disk review asks for the original Nitro GPU when the profile is `nitro-3060` | contract: the installer answers "inconsistent" where the probe names the replaced profile (green before contract 4 compared the review) |
+| `embed-unchecked-staged` | image writer: embeds staged policy files without comparing them | support: the image refuses a policy changed after the export |
+| `embed-reads-staged-by-name` | image writer: reads staged files by name, following links | the same test, linked file and linked directory |
+| `embed-trusts-the-checkout` | export: derives the policy from the checkout, not the bundle | the same test, checkout and staged files changed together (green until that case was added) |
+| `repeat-of-any-laptop` | plan: repeats of every laptop count beside a complete match | support: a complete laptop is judged on its own devices |
+| `notes-retype-everywhere`, `notes-firmware-uefi-only` | `bootstrap/README.md` and the threat model: the old confirmation and firmware sentences | refusal: the notes tell each route how the erase is confirmed; the notes say where Secure Boot is required |

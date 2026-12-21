@@ -37,7 +37,7 @@ none is a replay of frozen release commits.
 ### Installing the encrypted host
 
 - A graphical installer on the development medium installs the host from
-  the planner: Wi-Fi, disk erase after a typed confirmation, disk passphrase,
+  the planner: Wi-Fi, disk erase after a confirmation on its summary, disk passphrase,
   user and passwords, progress, then the repository and a first-steps guide
   in the new home. The secrets travel on standard input only, and the live
   console no longer receives what is typed into the installer. A complete
@@ -59,9 +59,15 @@ none is a replay of frozen release commits.
 - **Fixed** (2026-12-21) A disk check that ends late can no longer replace
   the installation page with the refusal page, and Retry offers a disk only
   after the computer has been checked again. A disk needs 3 GiB beyond the
-  boot partition, even in test mode, and the same device found twice is
-  refused even when another one is missing. An ordinary medium can no
-  longer be built with the test flag in its boot entry.
+  boot partition, even in test mode. A device of the supported laptop found
+  twice is refused, even when another one is missing; once one laptop is
+  complete, devices of other laptops are not looked at. An ordinary medium
+  can no longer be built with the test flag in its boot entry.
+- **Fixed** (2026-12-21) The graphical installer asks for the disk again
+  when a check finds it changed or cannot read the disks, and forgets the
+  passwords after a refusal or a failed attempt. The terminal route says so
+  when test mode accepted the computer, and an installer medium is no longer
+  built when its laptop list differs from the repository copy it carries.
 - `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
   systemd-boot, the hardened kernel and zram instead of a swap partition. A
   second disk can be dedicated, encrypted, to virtual machine storage.
