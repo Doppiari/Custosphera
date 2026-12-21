@@ -44,15 +44,19 @@ Proposed:
    the disk is writable, not removable, not the live medium, idle, and has a
    readable attachment number. *Rules out:* installing to a USB disk, an SD
    card or eMMC, and to any disk whose bus `lsblk` leaves empty.
-4. **The test flag waives compatibility, never evidence.** With
-   `custosphera.unsupported=test` on the kernel command line the installer
-   goes on despite an unknown or incomplete laptop match, Secure Boot on or
-   unreadable, and memory or disk below the minimum, with a red line on
-   every page. It never waives a start without 64-bit UEFI, a processor
-   without x86-64 or virtualization, an unreadable profile list, an
-   incomplete PCI scan, an ambiguous or repeated match, an unreadable
-   memory size, or the disk checks. *Rules out:* a BIOS-started test
-   machine, and using the flag to get past a damaged medium.
+4. **The test flag waives compatibility, and one failed reading only.**
+   With `custosphera.unsupported=test` on the kernel command line the
+   installer goes on despite an unknown or incomplete laptop match, Secure
+   Boot on, and memory or disk below the minimum, with a red line on every
+   page. The one failed reading it also waives is an unreadable Secure Boot
+   state: test mode already accepts Secure Boot on, so a state that is
+   either on or off asks nothing more of it. It never waives a start
+   without 64-bit UEFI, a processor without x86-64 or virtualization, an
+   unreadable profile list, an incomplete PCI scan, an ambiguous match, a
+   repeated device (also beside a missing one), an unreadable memory size,
+   or the disk checks, among them 3 GiB for the partition tables and the
+   encrypted system after the EFI partition. *Rules out:* a BIOS-started
+   test machine, and using the flag to get past a damaged medium.
 
 The minimums are 8 GiB of memory as the system sees it, the limit
 `hyperlabctl doctor --hardware` already applies, and an internal disk of
@@ -82,7 +86,10 @@ disk in use, an unreadable firmware value, a damaged medium) sees the same
 page under a title that does not call it unsupported. Adding a laptop is a
 change to `hardware.yml` in the repository and a new medium; nothing on a
 running host or on a command line widens the list. An installation to an
-external disk is not possible through the guided installer.
+external disk is not possible through the guided installer. The plan for
+converting an existing Arch system is judged on the laptop, the processor
+and the memory only: its own disk is in use, its Secure Boot may be on, and
+that path authorizes nothing.
 
 `tests/installer_hardware_contract.py` changes the profiles in a disposable
 checkout and asks the real probe, the planner in a checkout and the planner

@@ -56,6 +56,12 @@ none is a replay of frozen release commits.
 - **Added** (2026-12-20) A virtual machine can use the installer with
   `custosphera.unsupported=test` on the kernel command line. Every page
   shows a red warning and disk confirmation is still required.
+- **Fixed** (2026-12-21) A disk check that ends late can no longer replace
+  the installation page with the refusal page, and Retry offers a disk only
+  after the computer has been checked again. A disk needs 3 GiB beyond the
+  boot partition, even in test mode, and the same device found twice is
+  refused even when another one is missing. An ordinary medium can no
+  longer be built with the test flag in its boot entry.
 - `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
   systemd-boot, the hardened kernel and zram instead of a swap partition. A
   second disk can be dedicated, encrypted, to virtual machine storage.

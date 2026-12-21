@@ -131,3 +131,41 @@ the firmware mode, Secure Boot on, the processor, a memory or disk size)
 keeps it. When every reason is a reading that failed, the page says "Non
 riesco a controllare questo computer". The refusal tests open one computer
 for each reason, in both languages, and two with mixed reasons.
+
+## A late answer over a running installation
+
+A disk scan and the installation run on threads of their own. A scan still
+out when Install was pressed could answer while the disk was being erased:
+if it found the computer unsupported, the refusal page, which says nothing
+was written, replaced the progress page. Retry had the reverse gap: it
+opened the disk page from the reading taken before the failure, while the
+worker had just found the computer unsupported.
+
+Scans are numbered now. Install stays off until the newest one has
+answered, an older answer is dropped, no scan starts during an
+installation, and an answer that still arrives then is ignored. The worker
+hands its reading to the wizard with the failure, and Retry opens the disk
+page only from the new scan's answer. The tests hold each thread and
+release them in both orders.
+
+## Three verdicts wider than the notes
+
+The notes said a disk needs room for the system after the EFI partition,
+but the code asked only for one byte more: with the test flag, an occupied
+disk of the EFI size plus one sector could be erased before partitioning
+found that nothing fits. It now needs 3 GiB more, which the flag never
+lowers. A repeated device was looked for only in a complete match, so the
+GPU twice without its audio function read as a missing device, which the
+flag waives; both are reported now. And the plan for converting a running
+Arch system applied the clean installation's rules, so a supported laptop
+was called unsupported because its own disk is mounted.
+
+## A policy file read by name after it was checked
+
+At the first start the probe checked `hardware.yml` by name (resolved path,
+regular file, one link) and then opened the name again to read it. Between
+the two, a component could become a link to another file with the same
+contents. The probe now reads through the planner's function, which opens
+each directory without following links and checks the descriptor it reads
+from, and parses those bytes. A contract swaps the file, or its directory,
+at the moment of the open.

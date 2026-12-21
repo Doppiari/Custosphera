@@ -286,7 +286,8 @@ entered the pipeline.
 81. [`0081-installer-supports-reviewed-laptops-only.md`](0081-installer-supports-reviewed-laptops-only.md)
     — proposed: the installer accepts only the laptops of the reviewed
     profile list and internal disks, by the first start's own rule, and its
-    test flag waives compatibility limits but never a failed reading.
+    test flag waives compatibility limits and an unreadable Secure Boot
+    state, never another failed reading.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,

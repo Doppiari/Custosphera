@@ -61,7 +61,7 @@ Use 64-bit UEFI with CPU virtualization and an idle, writable internal
 disk, for example a VirtIO disk. `lsblk -o TRAN` must print `virtio`,
 `nvme`, `sata` or `ata` for it: a disk whose bus reads empty or `usb` is
 not offered, with the flag or without. Its attachment must be readable,
-with space left after the EFI partition. Supply the flag as one standalone
+with at least 3 GiB left after the EFI partition. Supply the flag as one standalone
 argument. A machine started without UEFI, a damaged medium or an
 incomplete hardware scan still stops the installation.
 

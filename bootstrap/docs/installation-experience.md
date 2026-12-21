@@ -40,8 +40,10 @@ replacement behind the same device path during the same boot.
 
 The planner reads the EFI partition size from `bash installer --describe-storage`.
 That read-only command uses the same value as the actual partition operation.
-A disk that cannot hold the EFI partition and leave space for the system is
-reported as unsupported. For a vacant disk with no observed storage findings,
+A disk that cannot hold the EFI partition and 3 GiB more, for the partition
+tables and the encrypted system, is reported as unsupported. The 3 GiB come
+from the 4 GiB disk on which `tests/vm-pipeline-test` builds that layout,
+the smallest it has been built on; the test flag never lowers them. For a vacant disk with no observed storage findings,
 the graphical preview shows the proposed EFI allocation and the encrypted
 Btrfs system partition. Larger disks still need the complete storage and
 installation checks.
@@ -100,7 +102,10 @@ in `tools/installation_plan.py` gives the answer and every reason for a
 refusal; the plan carries it as the `supported-computer` capability, and
 `review_bootstrap` refuses a plan without it. So the terminal's
 `--reviewed-plan` path stops before partitioning too. `bootstrap` started
-without a plan does not run this check: it stays the expert route. What is
+without a plan does not run this check: it stays the expert route. The
+plan for converting an existing Arch system applies only the laptop,
+processor and memory checks below: its own disk is in use, its Secure Boot
+may be on, and that path authorizes nothing. What is
 accepted, and what each rule excludes, is recorded in
 [ADR 0081](../../docs/adr/0081-installer-supports-reviewed-laptops-only.md)
 (proposed).
@@ -181,13 +186,16 @@ argument. Repetitions, conflicting values and ambiguous quoting disable
 the override. Text inside another option's quoted value cannot activate it.
 
 Test mode allows an unknown or incomplete laptop match, Secure Boot on
-or unavailable, and known memory or disk sizes below the minimums. Every
+or unreadable, and known memory or disk sizes below the minimums. An
+unreadable Secure Boot state is the one failed reading it waives: test
+mode already accepts Secure Boot on. Every
 page keeps the red line "Modalità di prova: hardware non supportato".
 The plan records `test_override: true`. The profile policy must still be
 readable and valid, PCI discovery complete and the processor and 64-bit
 UEFI checks successful. A missing memory reading, ambiguous match or
-repeated device stops installation. The same disk checks and confirmation
-apply, including room beyond the EFI partition. The
+repeated device stops installation, a repeated device also when another
+one of the laptop is missing. The same disk checks and confirmation
+apply, including the 3 GiB beyond the EFI partition. The
 [live installer notes](../iso/live-installer/README.md#testing-in-a-virtual-machine)
 say how to set the flag. The first start keeps its own check: in a virtual
 machine it still needs `host_profile: no-gpu-passthrough`.
