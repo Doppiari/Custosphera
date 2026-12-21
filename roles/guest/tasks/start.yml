@@ -66,6 +66,26 @@
     - name: Recheck live memory while holding the capacity lock
       ansible.builtin.include_tasks: memory.yml
 
+    # The selected spec says what is asked for today. Only the receipt says
+    # what this Machine was given: a start changes a size the receipt records
+    # as automatic and nothing else (ADR 0007). A receipt from before that
+    # was recorded is ambiguous, and an ambiguous receipt is a refusal.
+    - name: Refuse to resize a Machine whose receipt does not record an automatic size
+      when:
+        - guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int
+        - guest_existing_state.memory_request | default('unrecorded') != 'auto'
+      ansible.builtin.fail:
+        msg: >-
+          {{ guest_plan.name }} has {{ guest_existing_state.memory_mb }} MiB
+          recorded and only {{ guest_resolved_memory_mb }} MiB fits now. Its
+          receipt
+          {{ 'records a fixed size'
+             if guest_existing_state.memory_request is defined
+             else 'does not record whether that size was automatic' }},
+          so a start will not change it. Free memory and start it again, or
+          resolve and record its size with playbooks/vm-reconfigure.yml and
+          -e guest_confirm_reconfigure={{ guest_plan.name }}.
+
     - name: Predict domain start in check mode
       when: ansible_check_mode
       ansible.builtin.debug:
@@ -111,6 +131,7 @@
       ansible.builtin.include_tasks: memory.yml
       vars:
         guest_memory_request_override: "{{ guest_existing_state.memory_mb }}"
+        guest_memory_fit_check: true
 
     - name: Require the definition to match the approved allocation
       when: not ansible_check_mode
@@ -126,6 +147,26 @@
     - name: Start QEMU and verify that it stayed up
       when: not ansible_check_mode
       block:
+        # A kill from an earlier attempt of the same name is still in the
+        # journal. Only what the kernel logs after this point belongs to this
+        # start; without a cursor nothing is blamed on memory. The cursor is
+        # also the time bound: journalctl refuses --since together with
+        # --after-cursor, and this mark is newer than any fixed window.
+        - name: Mark the kernel journal immediately before this start
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/journalctl
+              - -k
+              - -n
+              - "0"
+              - --show-cursor
+              - --no-pager
+              - -o
+              - cat
+          register: guest_start_journal_mark
+          changed_when: false
+          failed_when: false
+
         - name: Start the managed domain
           ansible.builtin.command:
             argv:
@@ -163,13 +204,22 @@
           changed_when: false
           failed_when: false
 
-        - name: Read recent kernel memory kills for a stopped domain
-          when: guest_start_reason.stdout | default('') | trim | lower is match('shut off')
+        - name: Read kernel memory kills logged since this start began
+          vars:
+            guest_start_journal_cursor: >-
+              {{ guest_start_journal_mark.stdout_lines | default([])
+                 | select('match', '-- cursor: ') | map('replace', '-- cursor: ', '')
+                 | map('trim') | list | first | default('') }}
+          when:
+            - guest_start_reason.rc | default(1) == 0
+            - guest_start_reason.stdout | default('') | trim | lower is match('shut off')
+            - guest_start_journal_mark.rc | default(1) == 0
+            - guest_start_journal_cursor | length > 0
           ansible.builtin.command:
             argv:
               - /usr/bin/journalctl
               - -k
-              - --since=-1min
+              - "--after-cursor={{ guest_start_journal_cursor }}"
               - --no-pager
               - -o
               - cat

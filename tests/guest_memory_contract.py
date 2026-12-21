@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,17 +26,20 @@ ACTIVE = "Domain: 'lab'\n  balloon.maximum=4194304\n"
 BIG = "Domain: 'big'\n  balloon.maximum={}\n"
 CLOSE = "close programs on the host"
 STOP = "stop a virtual machine"
+REVIEW = "review the service registrations"
 SMALLER = "or choose a smaller size"
 
 
 def resolve(available: int, request: str = "auto", *, profile: dict[str, Any] | str = NITRO,
             active: str = ACTIVE, extra: tuple[str, ...] = (), device: str = "vfio",
-            overcommit: bool = False) -> subprocess.CompletedProcess[str]:
+            overcommit: bool = False, services: int = 0, floor: int = 4096) -> subprocess.CompletedProcess[str]:
+    reserved = {"reserved_mb": services, "reservations": {"svc-fixture": services} if services else {}}
     return guest.run(
         sys.executable, str(guest.MEMORY), "--profile-json", profile if isinstance(profile, str) else json.dumps(profile),
         "--memtotal-mb", "31918", "--memavailable-mb", str(available),
-        "--floor-mb", "4096", "--request", request, "--device-profile", device,
-        "--overcommit", str(overcommit).lower(), *extra, stdin=active,
+        "--floor-mb", str(floor), "--request", request, "--device-profile", device,
+        "--overcommit", str(overcommit).lower(), "--service-reservations-json", json.dumps(reserved),
+        *extra, stdin=active,
     )
 
 
@@ -98,6 +102,24 @@ class Budget(unittest.TestCase):
                 self.assertIn("nothing is left", result.stderr)
                 self.assertNotRegex(result.stderr, r"-[0-9]")
 
+    def test_promised_to_services_only(self) -> None:
+        """Nothing runs: stopping a virtual machine is no remedy for a reservation."""
+        # 31918 - 2048 - 512 - 256 - 4096 reserved for a registered service that is shut off.
+        result = resolve(31000, "26000", active="", services=4096)
+        self.refused(result, (26000, 25006, 4096), f"{REVIEW} {SMALLER}", (CLOSE, STOP))
+        self.assertIn("running virtual machines hold 0 MiB", result.stderr)
+        self.assertEqual(resolve(31000, "25006", active="", services=4096).returncode, 0)
+        # The reservation leaves less than the image needs.
+        self.refused(resolve(31000, active="", services=26000), (4096, 3102, 26000), REVIEW, (CLOSE, STOP, SMALLER))
+        # A running domain beside a reservation can still be stopped.
+        self.refused(resolve(31000, "26000", services=4096), (26000, 20398), f"{STOP} {SMALLER}", (CLOSE, REVIEW))
+        # No domain, no reservation: the request is larger than this host can ever promise.
+        bare = {**NITRO, "host_headroom_mb": 0}
+        self.refused(resolve(31000, "30000", profile=bare, active=""), (30000, 29102), "choose a smaller size",
+                     (CLOSE, STOP, REVIEW))
+        self.refused(resolve(31000, profile={**bare, "max_auto_memory_mb": 31918}, active="", floor=30000), (30000, 29102),
+                     "this host cannot give this image its minimum", (CLOSE, STOP, REVIEW, SMALLER))
+
     def test_below_image_minimum(self) -> None:
         for available in (28000, 5000):
             with self.subTest(available=available):
@@ -143,6 +165,21 @@ class Budget(unittest.TestCase):
         self.assertEqual(resolve(15000, profile=missing).returncode, 2)
         self.assertEqual(resolve(15000, extra=("--memavailable-mb", "28000")).returncode, 2)
 
+    def test_repeated_inputs(self) -> None:
+        """A second value for any input is a contradiction, never a replacement."""
+        for first, second in (("8192", "16384"), ("16384", "8192")):
+            with self.subTest(recorded=first):
+                result = resolve(28000, extra=("--recorded-mb", first, "--recorded-mb", second))
+                self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+        for option, value in (("--request", "8192"), ("--floor-mb", "512"), ("--memtotal-mb", "64000"),
+                              ("--overcommit", "false"), ("--device-profile", "standard"),
+                              ("--profile-json", json.dumps(NITRO)), ("--candidate-name", "other"),
+                              ("--service-reservations-json", '{"reserved_mb":0,"reservations":{}}')):
+            with self.subTest(option=option):
+                result = resolve(28000, extra=(option, value, *((option, value) * (option == "--candidate-name"))))
+                self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                self.assertIn(option, result.stderr)
+
     def test_duplicate_policy(self) -> None:
         repeated = '{"host_headroom_mb": 0, ' + json.dumps(NITRO)[1:]
         result = resolve(15000, profile=repeated)
@@ -150,13 +187,94 @@ class Budget(unittest.TestCase):
         self.assertIn("duplicate", result.stderr)
 
 
+class Spec(unittest.TestCase):
+    """The selected spec says once what it asks for, or the planner builds nothing."""
+
+    def plan(self, root: Path, spec: Path, store: Path) -> subprocess.CompletedProcess[str]:
+        return guest.run(sys.executable, str(guest.PLAN), "--root", str(root), "--spec", str(spec), "--store", str(store))
+
+    def test_repeated_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spec, store = guest.standard_fixture(root)
+            original = spec.read_text()
+            self.assertEqual(json.loads(self.plan(root, spec, store).stdout)["memory_request"], "auto")
+            self.assertEqual(original.count("  memory_mb: auto\n"), 1)
+            manifest = root / "images/debian.yml"
+            sealed = manifest.read_text()
+            self.assertEqual(sealed.count("min_memory_mb: 2048\n"), 1)
+            for name, path, text in (
+                ("fixed then auto", spec, original.replace("  memory_mb: auto\n", "  memory_mb: 16384\n  memory_mb: auto\n")),
+                ("auto then fixed", spec, original.replace("  memory_mb: auto\n", "  memory_mb: auto\n  memory_mb: 16384\n")),
+                ("same value twice", spec, original.replace("  memory_mb: auto\n", "  memory_mb: auto\n  memory_mb: auto\n")),
+                ("top level", spec, original + "lifecycle: permanent\n"),
+                ("image minimum", manifest, sealed.replace("min_memory_mb: 2048\n", "min_memory_mb: 2048\nmin_memory_mb: 512\n")),
+            ):
+                with self.subTest(name):
+                    path.write_text(text)
+                    result = self.plan(root, spec, store)
+                    self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                    self.assertIn("duplicate", result.stderr)
+                    path.write_text(original if path == spec else sealed)
+            self.assertEqual(self.plan(root, spec, store).returncode, 0)
+
+
+class Receipt(unittest.TestCase):
+    """What the receipt says about the request, at creation and across a reset."""
+
+    def render(self, request: str | int, existing: dict[str, Any] | None = None) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spec, store = guest.standard_fixture(root)
+            plan = dict(guest.build_plan(root, spec, store), memory_request=request)
+            (root / "state.yml.j2").write_bytes((ROLE / "templates/state.yml.j2").read_bytes())
+            variables = {"guest_plan": plan, "guest_resolved_memory_mb": 8192, "guest_vfio": None,
+                         "guest_cloud_init_user": "sid", "guest_cloud_init_ssh_public_keys": []}
+            tasks: list[dict[str, Any]] = []
+            if existing is not None:
+                # The two real reset tasks that carry the old receipt into the replacement.
+                facts = [task for task in guest.walk_tasks(yaml.safe_load((ROLE / "tasks/reset.yml").read_text()))
+                         if "ansible.builtin.set_fact" in task]
+                preserve, = [task for task in facts if "guest_reset_memory_mb" in task["ansible.builtin.set_fact"]]
+                reuse, = [task for task in facts
+                          if task["ansible.builtin.set_fact"].get("guest_reuse_resolved_memory") is True]
+                tasks += [preserve, reuse]
+                variables["guest_existing_state"] = existing
+            tasks.append({"ansible.builtin.template": {"src": "state.yml.j2", "dest": str(root / "state.yml")}})
+            play = {"hosts": "localhost", "connection": "local", "gather_facts": False, "vars": variables,
+                    "tasks": tasks}
+            result = guest.run_playbook(root, [play], {})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return yaml.safe_load((root / "state.yml").read_text())
+
+    def test_creation_records_the_request(self) -> None:
+        self.assertEqual(self.render("auto")["memory_request"], "auto")
+        fixed = self.render(16384)
+        self.assertEqual((fixed["memory_request"], fixed["memory_mb"]), (16384, 8192))
+
+    def test_reset_keeps_what_the_old_receipt_says(self) -> None:
+        """A reset is not a reconfiguration: today's spec cannot turn a fixed size into an automatic one."""
+        for name, request, existing, expected in (
+            ("fixed receipt, spec now auto", "auto", {"memory_mb": 4096, "memory_request": 4096}, 4096),
+            ("auto receipt, spec now fixed", 4096, {"memory_mb": 4096, "memory_request": "auto"}, "auto"),
+            ("receipt from before the field", "auto", {"memory_mb": 4096}, None),
+        ):
+            with self.subTest(name):
+                state = self.render(request, existing)
+                self.assertEqual(state["memory_mb"], 4096)
+                self.assertEqual(state.get("memory_request"), expected)
+                self.assertEqual("memory_request" in state, expected is not None)
+
+
 # The live input remains unreadable until both start locks exist; only the
 # confirmed manual transaction, which takes neither, may read it without them.
 # Record the resolver's actual argv, the XML handed to libvirt and every start
-# attempt.
-STUB = r'''#!{python} -I
+# attempt. The journal keeps its order: a cursor is a line count, and a read
+# returns only later lines that match the requested pattern, as the real tool does.
+STUB = r"""#!{python} -I
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -171,35 +289,72 @@ if command == "python":
         args[args.index("/proc/meminfo")] = str(here / "meminfo")
     os.execv({python!r}, [{python!r}, *args])
 elif command == "journal":
-    print((here / "journal-data").read_text())
+    assert "-k" in args
+    lines = (here / "journal-data").read_text().splitlines()
+    if "--show-cursor" in args:
+        assert args[args.index("-n") + 1] == "0"
+        if not (here / "no-cursor").exists():
+            print(f"-- cursor: s=fixture;i={{len(lines)}}")
+    else:
+        after = [argument for argument in args if argument.startswith("--after-cursor=")]
+        if after and [argument for argument in args if argument.startswith("--since")]:
+            # What systemd 261 answers, and the read finds nothing.
+            sys.exit("Please specify only one of --since=, --cursor=, --cursor-file=, and --after-cursor=.")
+        pattern = [argument[len("--grep="):] for argument in args if argument.startswith("--grep=")]
+        later = lines[int(after[0].rsplit("=", 1)[1]) if after else 0:]
+        found = [line for line in later if not pattern or re.search(pattern[0], line)]
+        if not found:
+            sys.exit(1)
+        print("\n".join(found))
 elif args[0] == "domstats":
     print((here / "domstats").read_text() if (here / "domstats").exists() else {active!r})
+elif args[0] == "dumpxml":
+    assert args[1] == "--inactive"
+    sys.stdout.write((here / "inactive.xml").read_text())
 elif args[0] == "define":
     assert args[1] == "--validate"
-    (here / "defined.xml").write_bytes(Path(args[2]).read_bytes())
+    counter = here / "defines"
+    number = int(counter.read_text()) + 1 if counter.exists() else 1
+    counter.write_text(str(number))
+    if (here / "refused-define").exists() and number == int((here / "refused-define").read_text()):
+        sys.exit("error: Failed to define domain from the given file")
+    for name in ("defined.xml", "inactive.xml"):
+        (here / name).write_bytes(Path(args[2]).read_bytes())
     if (here / "pressure").exists():
         (here / "pressure").replace(here / "meminfo")
 elif args[0] == "domstate":
     if (here / "unreadable-state").exists():
         sys.exit("error: failed to get domain 'dev-01'")
-    print("shut off (crashed)" if "--reason" in args else
-          "shut off" if (here / "journal-data").exists() else "running")
+    if (here / "state-then-error").exists() and "--reason" in args:
+        print("shut off (crashed)")
+        sys.exit("error: failed to get domain 'dev-01'")
+    stopped = (here / "stopped").exists()
+    state = "shut off" if stopped else "running"
+    print(f"{{state}} ({{'crashed' if stopped else 'booted'}})" if "--reason" in args else state)
 elif args[0] == "autostart":
     sys.exit(int((here / "rollback").exists()))
 elif args[0] == "start":
     assert (here / "gpu.lock").is_dir() and (here / "capacity.lock").is_dir()
+    if (here / "kill").exists():
+        with (here / "journal-data").open("a") as journal:
+            journal.write((here / "kill").read_text())
+        (here / "stopped").touch()
     if (here / "refused-start").exists():
+        (here / "stopped").touch()
         sys.exit("error: Failed to start domain 'dev-01'")
 else:
     sys.exit(2)
-'''
+"""
 
 OOM = (r"oom-kill:constraint=CONSTRAINT_NONE,global_oom,task_memcg=/machine.slice/"
        r"machine-qemu\x2d4\x2ddev\x2d01.scope,task=qemu-system-x86,pid=123")
 MESSAGE = "The host ran out of memory while starting dev-01"
+UNBOUND = "does not describe the inactive domain dev-01"
 
 
 class Start(unittest.TestCase):
+    rendered: tuple[str, str] | None = None
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -253,33 +408,71 @@ class Start(unittest.TestCase):
         for filename in ("inspect.yml", "vfio-registry.yml"):
             (root / filename).write_text("[]\n")
 
-    def start(self, *, size: int = 16384, check: bool = False, journal: str | None = None,
-              recorded: dict[str, Any] | None = None) -> str:
+    def play(self, tasks: list[dict[str, Any]], *options: str, **variables: Any) -> subprocess.CompletedProcess[str]:
+        play = {"hosts": "localhost", "connection": "local", "gather_facts": False,
+                "vars": {**self.variables, **variables}, "tasks": tasks}
+        result = guest.run_playbook(self.root, [play], {}, *options)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def source_xml(self, size: int) -> str:
+        """The managed XML as creation wrote it for this plan: the real template, rendered once."""
+        if Start.rendered is None:
+            target = self.root / "rendered.xml"
+            self.play([{"ansible.builtin.template": {"src": "domain.xml.j2", "dest": str(target)}}],
+                      guest_resolved_memory_mb=16384)
+            Start.rendered = target.read_text(), str(self.root)
+        text, origin = Start.rendered
+        text = text.replace(origin, str(self.root))
+        self.assertEqual(text.count(">16384<"), 2)
+        return text.replace(">16384<", f">{size}<")
+
+    def start(self, *, size: int = 16384, check: bool = False, earlier: str = "", kill: str | None = None,
+              recorded: dict[str, Any] | None = None, managed: str | None = None) -> str:
+        """One managed start of dev-01, whose receipt says auto unless `recorded` says otherwise."""
         root = self.root
-        state = {"name": "dev-01", "resource_profile": None, "memory_mb": size,
+        state = {"name": "dev-01", "resource_profile": None, "memory_mb": size, "memory_request": "auto",
                  "vcpus": self.plan["vcpus"], "disk_gib": self.plan["disk_gib"], **(recorded or {})}
+        if state["memory_request"] is None:  # a receipt written before the request was recorded
+            del state["memory_request"]
         self.variables["guest_existing_state"] = state
         guest.write_yaml(root / "state.yml", state)
-        (root / "managed.xml").write_text("<original/>")
-        if journal is not None:
-            (root / "journal-data").write_text(journal)
-        play = {
-            "hosts": "localhost", "connection": "local", "gather_facts": False, "vars": self.variables,
-            "tasks": [{"block": [{"ansible.builtin.include_tasks": "start.yml"}],
-                       "rescue": [{"ansible.builtin.copy": {
-                           "dest": str(root / "failure"), "content": "{{ ansible_failed_result.msg }}"},
-                           "check_mode": False}]}],
-        }
-        result = guest.run_playbook(root, [play], {}, *(["--check"] if check else []))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.receipt = (root / "state.yml").read_bytes()
+        self.source = self.source_xml(size)
+        (root / "managed.xml").write_text(self.source if managed is None else managed)
+        (root / "inactive.xml").write_text(self.source)
+        (root / "journal-data").write_text(earlier)
+        if kill is not None:
+            (root / "kill").write_text(kill + "\n" if kill else "")
+        evidence = ("{{ {'sizing': guest_memory_evidence | default(none),"
+                    " 'fit': guest_memory_fit_evidence | default(none)} | to_json }}")
+        result = self.play([
+            {"block": [{"ansible.builtin.include_tasks": "start.yml"}],
+             "rescue": [{"ansible.builtin.copy": {
+                 "dest": str(root / "failure"), "content": "{{ ansible_failed_result.msg }}"},
+                 "check_mode": False}]},
+            {"ansible.builtin.copy": {"dest": str(root / "evidence.json"), "content": evidence},
+             "check_mode": False},
+        ], *(["--check"] if check else []))
         self.output = result.stdout
         log = root / "calls"
         self.calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         self.domain = [call[1:] for call in self.calls if call[0] == "domain"]
+        self.journal = [call[1:] for call in self.calls if call[0] == "journal"]
         for lock in ("gpu.lock", "capacity.lock"):
             self.assertFalse((root / lock).exists(), lock)
         self.committed = yaml.safe_load((root / "state.yml").read_text())
+        self.evidence = json.loads((root / "evidence.json").read_text())
         return (root / "failure").read_text() if (root / "failure").exists() else ""
+
+    def commands(self) -> list[str]:
+        return [argv[0] for argv in self.domain]
+
+    def untouched(self) -> None:
+        """Nothing persistent changed and nothing was launched."""
+        self.assertFalse({"define", "start", "autostart"} & set(self.commands()), self.domain)
+        self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+        self.assertEqual((self.root / "inactive.xml").read_text(), self.source)
 
     def test_check_mode(self) -> None:
         self.assertEqual(self.start(check=True), "", self.output)
@@ -288,7 +481,8 @@ class Start(unittest.TestCase):
         self.assertEqual(resolver[resolver.index("--request") + 1], "auto")
         self.assertRegex(self.output, r"would start dev-01 with 10240 MiB after the live capacity check, "
                                       r"reduced from 16384 MiB and kept at later starts\.")
-        self.assertEqual([argv[0] for argv in self.domain], ["domstats"])
+        self.assertEqual(self.commands(), ["domstats"])
+        self.assertEqual(self.journal, [])
         self.assertEqual(self.committed["memory_mb"], 16384)
 
     def test_invalid_read(self) -> None:
@@ -314,11 +508,13 @@ class Start(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_unconfirmed_reduction_only(self) -> None:
-        """Without confirmation a start may only make an automatic Machine smaller."""
+        """Without confirmation a start may only make smaller a Machine whose receipt and spec both say auto."""
         self.reconfigure()
         plan, variables = dict(self.plan), dict(self.variables)
         for name, (requested, changed, recorded) in {
             "fixed size": ({"memory_request": 16384}, {}, {}),
+            "receipt records a fixed size": ({}, {}, {"memory_request": 16384}),
+            "receipt records no request": ({}, {}, {"memory_request": None}),
             "not smaller": ({}, {"guest_resolved_memory_mb": 16384}, {}),
             "no capacity lock": ({}, {"guest_capacity_lock_acquire": {"rc": 1}}, {}),
             "other vcpus": ({}, {}, {"vcpus": plan["vcpus"] + 1}),
@@ -335,6 +531,30 @@ class Start(unittest.TestCase):
                 self.assertIn("guest_confirm_reconfigure=dev-01", self.start(recorded=recorded))
                 self.assertEqual(self.calls, [])
 
+    def test_receipt_must_record_auto(self) -> None:
+        """The spec says auto today; only the receipt says what this Machine was given."""
+        for name, request, words in (("fixed", 16384, "records a fixed size"),
+                                     ("silent", None, "does not record whether that size was automatic")):
+            for check in (False, True):
+                with self.subTest(name, check=check):
+                    (self.root / "calls").unlink(missing_ok=True)
+                    (self.root / "failure").unlink(missing_ok=True)
+                    failure = self.start(check=check, recorded={"memory_request": request})
+                    for expected in ("16384 MiB", "10240 MiB", words, "guest_confirm_reconfigure=dev-01"):
+                        self.assertIn(expected, failure)
+                    self.assertNotIn("would start", self.output)
+                    self.assertEqual(self.commands(), ["domstats"])
+                    self.untouched()
+                    self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        # While the recorded size fits, the same receipts start unchanged.
+        for request in (8192, None):
+            with self.subTest("fits", request=request):
+                (self.root / "calls").unlink(missing_ok=True)
+                (self.root / "failure").unlink(missing_ok=True)
+                self.assertEqual(self.start(size=8192, recorded={"memory_request": request}), "", self.output)
+                self.assertEqual(self.commands(), ["domstats", "start", "domstate"])
+                self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+
     def test_confirmed_reconfiguration_resolves_again(self) -> None:
         """The way back from a reduction: no recorded ceiling, today's reading."""
         self.reconfigure(guest_operation="reconfigure", guest_confirm_reconfigure="dev-01")
@@ -344,18 +564,30 @@ class Start(unittest.TestCase):
         resolver, = [call for call in self.calls if call[1] == str(guest.MEMORY)]
         self.assertEqual(resolver[resolver.index("--request") + 1], "auto")
         self.assertFalse([argument for argument in resolver if argument.startswith("--recorded-mb")])
-        self.assertEqual(self.committed["memory_mb"], 16384)
+        self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (16384, "auto"))
+
+    def test_confirmed_reconfiguration_records_the_request(self) -> None:
+        """Confirmation is what turns an ambiguous or changed request into a recorded one."""
+        self.reconfigure(guest_operation="reconfigure", guest_confirm_reconfigure="dev-01")
+        (self.root / "manual").touch()
+        (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
+        self.assertEqual(self.start(recorded={"memory_request": None}), "", self.output)
+        self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (16384, "auto"))
+        self.plan["memory_request"] = 8192
+        self.assertEqual(self.start(), "", self.output)
+        self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (8192, 8192))
 
     def test_shrink(self) -> None:
         self.assertEqual(self.start(), "", self.output)
-        self.assertEqual(self.committed["memory_mb"], 10240)
+        self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (10240, "auto"))
         xml = (self.root / "managed.xml").read_bytes()
         self.assertEqual(xml, (self.root / "defined.xml").read_bytes())
         for tag in ("memory", "currentMemory"):
             node = ET.fromstring(xml).find(tag)
             self.assertIsNotNone(node)
             self.assertEqual((node.attrib["unit"], node.text), ("MiB", "10240"))
-        commands = [argv[0] for argv in self.domain]
+        commands = self.commands()
+        self.assertLess(commands.index("dumpxml"), commands.index("define"))
         self.assertLess(commands.index("define"), commands.index("start"))
         self.assertRegex(self.output, r"dev-01 was reduced from 16384 MiB to 10240 MiB because the host has less "
                                       r"memory available\. It keeps 10240 MiB at later starts until "
@@ -363,12 +595,13 @@ class Start(unittest.TestCase):
         # A later start on an idle host keeps the reduced size: no second definition.
         (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
         self.assertEqual(self.start(size=10240), "", self.output)
+        self.assertEqual(self.source.encode(), xml)
         self.assertNotIn("dev-01 was reduced", self.output)
         self.assertEqual(self.committed["memory_mb"], 10240)
         resolver = [call for call in self.calls if call[1] == str(guest.MEMORY)][-1]
         self.assertIn("--recorded-mb=10240", resolver)
-        self.assertEqual([argv[0] for argv in self.domain].count("define"), 1)
-        self.assertEqual([argv[0] for argv in self.domain].count("start"), 2)
+        self.assertEqual(self.commands().count("define"), 1)
+        self.assertEqual(self.commands().count("start"), 2)
 
     def test_reduction_names_its_cause(self) -> None:
         """Plenty is free: what other virtual machines hold, or a lower profile maximum, decides."""
@@ -377,20 +610,70 @@ class Start(unittest.TestCase):
         self.assertEqual(self.start(), "", self.output)
         self.assertIn("dev-01 was reduced from 16384 MiB to 11264 MiB because other virtual machines hold or "
                       "reserve more memory.", self.output)
+        self.published("budget", 11264)
         (self.root / "domstats").unlink()
         profile = yaml.safe_load(Path(self.variables["guest_host_profile_report_path"]).read_text())["host_profile"]
         self.variables["host_profiles"][profile]["memory"]["max_auto_memory_mb"] = 8192
         self.assertEqual(self.start(size=11264), "", self.output)
         self.assertIn("dev-01 was reduced from 11264 MiB to 8192 MiB because the host profile allows an automatic "
                       "Machine less memory.", self.output)
+        self.published("ceiling", 8192)
+
+    def published(self, limit: str, size: int) -> None:
+        """After the whole start the evidence still names the limit that sized the Machine."""
+        sizing, fit = self.evidence["sizing"], self.evidence["fit"]
+        self.assertEqual((sizing["limiting_factor"], sizing["resolved_memory_mb"]), (limit, size))
+        self.assertEqual(fit["resolved_memory_mb"], size)
+        self.assertIn(fit["limiting_factor"], ("budget", "available"))
 
     def test_rollback(self) -> None:
         (self.root / "rollback").touch()
-        self.assertIn("reconfiguration failed", self.start())
-        self.assertEqual((self.root / "defined.xml").read_text(), "<original/>")
-        self.assertEqual((self.root / "managed.xml").read_text(), "<original/>")
-        self.assertEqual(self.committed["memory_mb"], 16384)
+        failure = self.start()
+        self.assertIn("reconfiguration failed. The previous managed XML, libvirt definition and state receipt "
+                      "were restored and checked.", failure)
+        for name in ("defined.xml", "inactive.xml", "managed.xml"):
+            self.assertEqual((self.root / name).read_text(), self.source, name)
+        self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+        self.assertEqual(self.commands().count("define"), 2)
         self.assertNotIn(["start", "dev-01"], self.domain)
+
+    def test_incomplete_rollback(self) -> None:
+        """The second definition, the one that would restore the source, is refused by libvirt."""
+        (self.root / "rollback").touch()
+        (self.root / "refused-define").write_text("2")
+        failure = self.start()
+        self.assertIn("recovery is incomplete: the libvirt definition is not the previous one.", failure)
+        self.assertIn("Do not start dev-01", failure)
+        self.assertNotIn("restored and checked", failure)
+        self.assertNotIn("receipt is not", failure)
+        self.assertEqual(self.commands().count("define"), 2)
+        self.assertNotIn(["start", "dev-01"], self.domain)
+        # What could be put back was: the files are the previous ones, the definition is not.
+        self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+        self.assertNotEqual((self.root / "inactive.xml").read_text(), self.source)
+
+    def test_stale_rollback_source(self) -> None:
+        """A saved XML that is valid but not this domain's is never what a failure returns to."""
+        source = self.source_xml(16384)
+        uuid = re.search(r"<uuid>([0-9a-f-]{36})</uuid>", source)
+        self.assertIsNotNone(uuid)
+        self.assertEqual(source.count("<name>dev-01</name>"), 1)
+        for name, stale in (
+            ("memory", source.replace(">16384<", ">8192<")),
+            ("uuid", source.replace(uuid[1], "0" * 8 + uuid[1][8:])),
+            ("name", source.replace("<name>dev-01</name>", "<name>dev-02</name>")),
+        ):
+            with self.subTest(name):
+                self.assertNotEqual(stale, source)
+                (self.root / "calls").unlink(missing_ok=True)
+                (self.root / "failure").unlink(missing_ok=True)
+                failure = self.start(managed=stale)
+                self.assertIn(UNBOUND, failure)
+                self.assertIn("Nothing was changed.", failure)
+                self.assertEqual(self.commands(), ["domstats", "dumpxml"])
+                self.untouched()
+                self.assertEqual((self.root / "managed.xml").read_text(), stale)
 
     def test_pressure_during_commit(self) -> None:
         (self.root / "pressure").write_text("MemAvailable: 5120000 kB\n")
@@ -398,35 +681,68 @@ class Start(unittest.TestCase):
         self.assertEqual(self.committed["memory_mb"], 10240)
         self.assertIn("dev-01 was reduced from 16384 MiB to 10240 MiB", self.output)
         self.assertNotIn(["start", "dev-01"], self.domain)
+        # The refused fit check did not replace what sized the Machine.
+        self.assertEqual(self.evidence["sizing"]["resolved_memory_mb"], 10240)
 
     def test_explicit(self) -> None:
         self.plan["memory_request"] = 16384
         self.assertIn("close programs on the host or choose a smaller size", self.start())
         self.assertEqual(self.committed["memory_mb"], 16384)
-        self.assertEqual([argv[0] for argv in self.domain], ["domstats"])
+        self.assertEqual(self.commands(), ["domstats"])
 
     def test_fitting(self) -> None:
         self.assertEqual(self.start(size=8192), "", self.output)
-        self.assertEqual([argv[0] for argv in self.domain], ["domstats", "start", "domstate"])
+        self.assertEqual(self.commands(), ["domstats", "start", "domstate"])
         self.assertEqual(self.committed["memory_mb"], 8192)
+        self.assertIsNone(self.evidence["fit"])
+
+    def journal_reads(self) -> list[list[str]]:
+        return [argv for argv in self.journal if "--show-cursor" not in argv]
 
     def test_oom(self) -> None:
-        self.assertEqual(self.start(size=8192, journal=OOM), MESSAGE, self.output)
+        self.assertEqual(self.start(size=8192, kill=OOM), MESSAGE, self.output)
         self.assertIn(["domstate", "--reason", "dev-01"], self.domain)
-        journal, = [argv for argv in self.calls if argv[0] == "journal"]
-        self.assertIn("-k", journal)
-        self.assertIn("--since=-1min", journal)
+        mark, read = self.journal
+        self.assertEqual(mark, ["-k", "-n", "0", "--show-cursor", "--no-pager", "-o", "cat"])
+        self.assertEqual(read, ["-k", "--after-cursor=s=fixture;i=0", "--no-pager", "-o", "cat",
+                                "--grep=oom-kill:|Out of memory: Killed process"])
+        # The mark is taken before the launch, the read after the failure.
+        order = [call[:2] for call in self.calls if call[0] == "journal" or call[1:2] == ["start"]]
+        self.assertEqual([entry[0] for entry in order], ["journal", "domain", "journal"])
+
+    def test_earlier_kill(self) -> None:
+        """A kill of the same name from the attempt before explains nothing about this one."""
+        (self.root / "refused-start").touch()
+        failure = self.start(size=8192, earlier=OOM + "\n")
+        self.assertIn("shut off (crashed); error: Failed to start domain 'dev-01'", failure, self.output)
+        self.assertNotIn(MESSAGE, failure)
+        self.assertIn("--after-cursor=s=fixture;i=1", self.journal_reads()[0])
+        (self.root / "refused-start").unlink()
+        # The same Machine dies quietly this time, with another scope number in the old line.
+        failure = self.start(size=8192, earlier=OOM.replace("x2d4", "x2d23") + "\n", kill="")
+        self.assertIn("did not reach running. Libvirt reported shut off (crashed)", failure, self.output)
+        self.assertNotIn(MESSAGE, failure)
+        # And a kill after the mark is still found behind the earlier one.
+        self.assertEqual(self.start(size=8192, earlier=OOM + "\n", kill=OOM.replace("x2d4", "x2d5")), MESSAGE)
+
+    def test_no_journal_mark(self) -> None:
+        """Without a cursor there is no way to tell this attempt's entries from older ones."""
+        (self.root / "no-cursor").touch()
+        failure = self.start(size=8192, kill=OOM)
+        self.assertIn("did not reach running. Libvirt reported shut off (crashed)", failure, self.output)
+        self.assertNotIn(MESSAGE, failure)
+        self.assertEqual(self.journal_reads(), [])
 
     def test_killed_inside_the_start_command(self) -> None:
         """Libvirt can still be starting QEMU when the kernel kills it: the wait never runs."""
         (self.root / "refused-start").touch()
-        self.assertEqual(self.start(size=8192, journal=OOM), MESSAGE, self.output)
+        self.assertEqual(self.start(size=8192, kill=OOM), MESSAGE, self.output)
         self.assertEqual(self.domain[-2:], [["start", "dev-01"], ["domstate", "--reason", "dev-01"]])
 
     def test_start_command_refused(self) -> None:
         """Another failure of the start command keeps libvirt's own words."""
         (self.root / "refused-start").touch()
-        failure = self.start(size=8192, journal=OOM.replace("01.scope", "011.scope"))
+        failure = self.start(size=8192, kill=OOM.replace("01.scope", "011.scope"))
         self.assertIn("shut off (crashed); error: Failed to start domain 'dev-01'", failure, self.output)
         self.assertNotIn(MESSAGE, failure)
         self.assertEqual(self.domain[-2:], [["start", "dev-01"], ["domstate", "--reason", "dev-01"]])
@@ -435,16 +751,27 @@ class Start(unittest.TestCase):
         """Without a state that says shut off, a kill line alone proves nothing."""
         for name in ("refused-start", "unreadable-state"):
             (self.root / name).touch()
-        failure = self.start(size=8192, journal=OOM)
+        failure = self.start(size=8192, kill=OOM)
         self.assertIn("Libvirt reported error: failed to get domain 'dev-01'; "
                       "error: Failed to start domain 'dev-01'.", failure, self.output)
-        self.assertFalse([call for call in self.calls if call[0] == "journal"])
+        self.assertEqual(self.journal_reads(), [])
+
+    def test_state_query_failed(self) -> None:
+        """A state query that printed shut off and then failed is not a state that was read."""
+        for name in ("refused-start", "state-then-error"):
+            (self.root / name).touch()
+        failure = self.start(size=8192, kill=OOM)
+        self.assertNotIn(MESSAGE, failure, self.output)
+        self.assertIn("error: failed to get domain 'dev-01'", failure)
+        self.assertEqual(self.journal_reads(), [])
 
     def test_unrelated_kill(self) -> None:
         other = OOM.replace("01.scope", "011.scope") + "\n" + OOM.replace("oom-kill:", "notice:")
-        failure = self.start(size=8192, journal=other)
+        failure = self.start(size=8192, kill=other)
         self.assertIn("shut off (crashed)", failure, self.output)
         self.assertNotIn(MESSAGE, failure)
+        # The pattern was applied by the journal itself: only the kill line came back.
+        self.assertEqual(len(self.journal_reads()), 1)
 
 
 if __name__ == "__main__":

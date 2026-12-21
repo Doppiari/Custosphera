@@ -14,6 +14,16 @@ class BudgetError(ValueError):
     pass
 
 
+class Once(argparse.Action):
+    """An input given twice is a contradiction: refuse it, never keep the last."""
+
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace,
+                 values: Any, option_string: str | None = None) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} was given more than once")
+        setattr(namespace, self.dest, values)
+
+
 def unique_policy(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     policy = dict(pairs)
     if len(policy) != len(pairs):
@@ -65,21 +75,21 @@ def service_reservation(value: str) -> tuple[int, dict[str, int]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile-json", required=True)
-    parser.add_argument("--memtotal-mb", required=True, type=int)
-    parser.add_argument("--memavailable-mb", required=True, type=int, action="append")
-    parser.add_argument("--request", required=True)
-    parser.add_argument("--recorded-mb", type=int, help="committed allocation on a shut-off start")
-    parser.add_argument("--floor-mb", required=True, type=int)
-    parser.add_argument("--overcommit", choices=["true", "false"], required=True)
-    parser.add_argument("--device-profile", choices=["standard", "vfio"], required=True)
-    parser.add_argument("--service-reservations-json", default='{"reserved_mb":0,"reservations":{}}')
-    parser.add_argument("--candidate-name", default="")
+    parser.add_argument("--profile-json", required=True, action=Once)
+    parser.add_argument("--memtotal-mb", required=True, type=int, action=Once)
+    parser.add_argument("--memavailable-mb", required=True, type=int, action=Once)
+    parser.add_argument("--request", required=True, action=Once)
+    parser.add_argument("--recorded-mb", type=int, action=Once, help="committed allocation on a shut-off start")
+    parser.add_argument("--floor-mb", required=True, type=int, action=Once)
+    parser.add_argument("--overcommit", choices=["true", "false"], required=True, action=Once)
+    parser.add_argument("--device-profile", choices=["standard", "vfio"], required=True, action=Once)
+    parser.add_argument("--service-reservations-json", action=Once)
+    parser.add_argument("--candidate-name", action=Once)
     args = parser.parse_args()
     try:
-        if len(args.memavailable_mb) != 1 or not 0 <= args.memavailable_mb[0] <= args.memtotal_mb:
-            raise BudgetError("expected one MemAvailable reading between zero and MemTotal")
-        available_mb = args.memavailable_mb[0]
+        if not 0 <= args.memavailable_mb <= args.memtotal_mb:
+            raise BudgetError("expected a MemAvailable reading between zero and MemTotal")
+        available_mb = args.memavailable_mb
         profile = json.loads(args.profile_json, object_pairs_hook=unique_policy)
         if not isinstance(profile, dict):
             raise BudgetError("profile JSON must be a mapping")
@@ -95,7 +105,8 @@ def main() -> int:
             raise BudgetError("standard_overcommit_ratio must be >= 1.0")
         if legacy_services_reserved_mb != 0:
             raise BudgetError("profile services_reserved_mb must stay 0; M7 uses registered service receipts")
-        dynamic_services_reserved_mb, service_reservations = service_reservation(args.service_reservations_json)
+        dynamic_services_reserved_mb, service_reservations = service_reservation(
+            args.service_reservations_json or '{"reserved_mb":0,"reservations":{}}')
         overcommit = args.overcommit == "true"
         if args.device_profile == "vfio" and overcommit:
             raise BudgetError("VFIO memory cannot be overcommitted because the IOMMU pins it")
@@ -155,10 +166,20 @@ def main() -> int:
                 )
             if limiting_factor == "budget":
                 left = f"only {capacity_mb} MiB is" if capacity_mb > 0 else "nothing is"
+                # The remedy follows what actually holds the memory. A
+                # reservation outlives the shutdown of every virtual machine.
+                if active_domain_count:
+                    remedy = f"stop a virtual machine{smaller}"
+                elif dynamic_services_reserved_mb:
+                    remedy = f"review the service registrations{smaller}"
+                elif smaller:
+                    remedy = "choose a smaller size"
+                else:
+                    remedy = "this host cannot give this image its minimum"
                 raise BudgetError(
                     f"{need}, but {left} left to promise (running virtual machines hold "
                     f"{active_guest_mb} MiB, registered services reserve "
-                    f"{dynamic_services_reserved_mb} MiB) — stop a virtual machine{smaller}."
+                    f"{dynamic_services_reserved_mb} MiB) — {remedy}."
                 )
             raise BudgetError(
                 f"{need}, but automatic sizing stops at {capacity_mb} MiB for this "
@@ -168,7 +189,7 @@ def main() -> int:
             raise BudgetError("explicit size differs from the recorded allocation, reconfigure it offline")
         print(json.dumps({
             "resolved_memory_mb": resolved_mb,
-            "candidate_name": args.candidate_name,
+            "candidate_name": args.candidate_name or "",
             "device_profile": args.device_profile,
             "memtotal_mb": args.memtotal_mb,
             "memavailable_mb": available_mb,

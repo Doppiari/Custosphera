@@ -28,8 +28,17 @@ fit fails before QEMU starts, and the refusal names what is in the way:
 programs on the host, or memory other virtual machines already hold. A
 reduced Machine keeps its smaller size until it is reconfigured, and
 the run says both sizes. If the start command fails or the domain shuts
-off afterwards, the role reads the libvirt reason and the last minute
-of kernel messages for an out-of-memory kill in that Machine's scope.
+off afterwards, the role reads the libvirt reason and the kernel
+messages logged since a journal cursor taken just before the start, for
+an out-of-memory kill in that Machine's scope. A kill left in the
+journal by an earlier attempt of the same name is never blamed.
+
+A first version bounded that read with `--since=-1min` as well as the
+cursor. systemd 261 refuses the two options together ("Please specify
+only one of --since=, --cursor=, --cursor-file=, and --after-cursor="),
+so every read would have failed and no kill would ever have been named.
+The fixture journal now answers the same way, and the cursor alone
+bounds the read: it is newer than any fixed window.
 
 ## Regression proof
 

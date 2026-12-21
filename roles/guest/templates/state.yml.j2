@@ -11,6 +11,15 @@ device_profile: {{ guest_plan.device_profile }}
 network_profile: {{ guest_plan.network_profile }}
 resource_profile: {{ guest_plan.resource_profile | to_json }}
 memory_mb: {{ guest_resolved_memory_mb }}
+{# What was asked for, so a later start can tell an automatic size from a
+   fixed one without trusting the spec it is handed. A reset carries the old
+   receipt's answer over, including the absence of one. #}
+{% set guest_state_memory_request = (guest_reset_memory_request
+                                     if guest_reuse_resolved_memory | default(false) | bool
+                                     else guest_plan.memory_request) %}
+{% if guest_state_memory_request != 'unrecorded' %}
+memory_request: {{ guest_state_memory_request | to_json }}
+{% endif %}
 vcpus: {{ guest_plan.vcpus }}
 disk_gib: {{ guest_plan.disk_gib }}
 disk_path: {{ guest_plan.disk_path | to_json }}

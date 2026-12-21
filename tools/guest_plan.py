@@ -26,11 +26,40 @@ class PlanError(ValueError):
 GPU_HANDOFF_LADDER = {"clean": 3, "dev": 2, "dirty": 1, "lab": 0}
 
 
+class UniqueLoader(yaml.SafeLoader):
+    """A plan input says each thing once: no repeated key, no alias.
+
+    The plain loader keeps the last of two equal keys without a word. A spec
+    that asked for a fixed size and for auto would then plan whichever came
+    last, and the resolver could never know that the request was ambiguous.
+    """
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        if self.check_event(yaml.AliasEvent):
+            raise PlanError("YAML aliases are not accepted in a plan input")
+        return super().compose_node(parent, index)
+
+    def construct_mapping(self, node: Any, deep: bool = False) -> dict[Any, Any]:
+        if not isinstance(node, yaml.MappingNode):
+            raise PlanError("expected a YAML mapping")
+        result: dict[Any, Any] = {}
+        for key_node, value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, str):
+                raise PlanError(f"mapping key must be text: {key!r}")
+            if key in result:
+                raise PlanError(f"duplicate mapping key: {key}")
+            result[key] = self.construct_object(value_node, deep=deep)
+        return result
+
+
 def load_mapping(path: Path, label: str) -> dict[str, Any]:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
     except FileNotFoundError as exc:
         raise PlanError(f"{label} does not exist: {path}") from exc
+    except PlanError as exc:
+        raise PlanError(f"{label} is ambiguous: {exc}") from exc
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise PlanError(f"{label} cannot be read as YAML: {exc}") from exc
     if not isinstance(data, dict):

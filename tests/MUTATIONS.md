@@ -8555,7 +8555,7 @@ They record command arguments and inspect the XML, state and lock files.
 | Omit the fit check after redefinition | `Start.test_pressure_during_commit` starts despite the drop in available RAM |
 | Suppress restoration of the committed state | `Start.test_rollback` retains 10 GiB after a failed transaction |
 | Allow manual reconfiguration without the exact confirmation | `Start.test_manual_confirmation` passes the wrong name through the gate |
-| Omit the libvirt reason, read an hour of journal messages, or decode escaped dashes as underscores | `Start.test_oom` loses the reason, the one-minute window or the matching kill |
+| Omit the libvirt reason, or decode escaped dashes as underscores | `Start.test_oom` loses the reason or the matching kill |
 | Accept any domain name in the scope | `Start.test_unrelated_kill` attributes a different Machine's kill to this one |
 | Reverse the release condition on the capacity lock | `Start.test_explicit` finds the lock after a refusal |
 | Remove the sentence that announces a reduction, or name the new size twice | `Start.test_shrink`. Removing it also fails `Start.test_pressure_during_commit` |
@@ -8567,7 +8567,28 @@ They record command arguments and inspect the XML, state and lock files.
 | Run the start command outside the diagnosed block, or decide from the wait's result | `Start.test_killed_inside_the_start_command` |
 | Drop libvirt's own error from the report, or ignore a failed start command | `Start.test_start_command_refused` |
 | Read the journal whatever the domain state says | `Start.test_state_unreadable` blames memory for a start whose state could not be read |
+| Read the spec, manifest or profile with the plain YAML loader | `Spec.test_repeated_keys` plans a spec that asks for 16384 MiB and `auto` |
+| Ignore the receipt's request in the start refusal | `Start.test_receipt_must_record_auto` loses the sentence for a fixed or unrecorded receipt |
+| Drop the receipt's request from the unconfirmed gate | The two receipt cases of `Start.test_unconfirmed_reduction_only` reach libvirt |
+| Let a reset write today's spec request into the receipt | `Receipt.test_reset_keeps_what_the_old_receipt_says` |
+| Leave the request out of a confirmed reconfiguration's receipt | `Start.test_confirmed_reconfiguration_records_the_request` |
+| Skip the refusal of a rollback source that differs from the inactive domain | `Start.test_stale_rollback_source` defines the stale memory, UUID or name |
+| Claim a restoration without checking it | `Start.test_incomplete_rollback` reports the transaction as restored |
+| Publish the final fit check as the sizing evidence | `Start.test_reduction_names_its_cause` loses `ceiling` after the start |
+| Read the journal without the cursor taken before the start | `Start.test_earlier_kill` blames the previous attempt's kill |
+| Add `--since=-1min` to the cursor read | `Start.test_oom`: journalctl refuses the pair, so no kill is found |
+| Read the journal when no cursor was taken | `Start.test_no_journal_mark` |
+| Search the journal for another pattern | `Start.test_oom` |
+| Accept a state query that failed after printing shut off | `Start.test_state_query_failed` blames memory |
+
+| Change to `tools/guest_memory.py` (third group) | Red check |
+| --- | --- |
+| Advise stopping a virtual machine when none is running | `Budget.test_promised_to_services_only` |
+| Keep the last of two values for any option | `Budget.test_repeated_inputs` resolves 16 GiB with two recorded sizes |
 
 The second group of rows in each table was added later the same
 day, together with a replay of every earlier row whose target text had
-changed.
+changed. The third group, from the guest tasks' table onwards, was added
+after that, when the receipt began to record the request; the journal
+row about the one-minute window was rewritten because the cursor replaced
+that window.

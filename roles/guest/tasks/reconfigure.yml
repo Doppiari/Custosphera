@@ -9,6 +9,7 @@
         (guest_operation in ['create', 'reset', 'start', 'power-cycle'] and
          guest_capacity_lock_acquire.rc == 0 and
          guest_plan.memory_request == 'auto' and
+         guest_existing_state.memory_request | default('unrecorded') == 'auto' and
          guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int and
          guest_plan.resource_profile == guest_existing_state.resource_profile and
          guest_plan.vcpus | int == guest_existing_state.vcpus | int)
@@ -90,6 +91,64 @@
       changed_when: false
       check_mode: false
 
+    - name: Preserve the committed source state transiently
+      ansible.builtin.copy:
+        src: "{{ guest_plan.state_path }}"
+        dest: "{{ guest_reconfigure_workspace.path }}/source-state.yml"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0600"
+      changed_when: false
+      check_mode: false
+
+    # If this transaction fails, the saved XML becomes the definition again.
+    # A file that no longer describes the inactive domain would roll back to
+    # something else, so nothing is defined until the two agree.
+    - name: Read the inactive domain a rollback would have to restore
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_virsh_bin }}"
+          - dumpxml
+          - --inactive
+          - "{{ guest_plan.name }}"
+      register: guest_reconfigure_inactive_xml
+      changed_when: false
+      check_mode: false
+
+    - name: Store that inactive domain XML transiently
+      ansible.builtin.copy:
+        content: "{{ guest_reconfigure_inactive_xml.stdout }}\n"
+        dest: "{{ guest_reconfigure_workspace.path }}/inactive.xml"
+        owner: root
+        group: root
+        mode: "0600"
+      changed_when: false
+      check_mode: false
+
+    - name: Compare the rollback source with the inactive domain
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_python_bin }}"
+          - "{{ guest_xml_contract_tool }}"
+          - --expected
+          - "{{ guest_reconfigure_workspace.path }}/source.xml"
+          - --actual
+          - "{{ guest_reconfigure_workspace.path }}/inactive.xml"
+      register: guest_reconfigure_source_contract
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Refuse a rollback source that does not describe the inactive domain
+      when: guest_reconfigure_source_contract.rc != 0
+      ansible.builtin.fail:
+        msg: >-
+          {{ guest_plan.xml_path }} does not describe the inactive domain
+          {{ guest_plan.name }}, so it cannot be the definition to return to
+          if this change fails. Nothing was changed.
+          {{ guest_reconfigure_source_contract.stderr | trim }}
+
     - name: Render the target managed domain XML transiently
       ansible.builtin.template:
         src: domain.xml.j2
@@ -115,6 +174,7 @@
              combine({
                'resource_profile': guest_reconfigure_target_plan.resource_profile,
                'memory_mb': guest_resolved_memory_mb | int,
+               'memory_request': guest_reconfigure_target_plan.memory_request,
                'vcpus': guest_reconfigure_target_plan.vcpus | int
              }) }}
 
@@ -217,20 +277,92 @@
         - name: Restore the source managed state after a failed commit
           when: guest_reconfigure_state_commit is defined
           ansible.builtin.copy:
-            content: >-
-              {{ guest_reconfigure_original_state |
-                 to_nice_yaml(indent=2, sort_keys=false) }}
+            src: "{{ guest_reconfigure_workspace.path }}/source-state.yml"
             dest: "{{ guest_plan.state_path }}"
+            remote_src: true
             owner: root
             group: root
             mode: "0640"
           failed_when: false
 
+        # A restoration is claimed only after looking at what is there now,
+        # whichever of the steps above failed or was not needed.
+        - name: Read the inactive domain after the restoration
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_virsh_bin }}"
+              - dumpxml
+              - --inactive
+              - "{{ guest_plan.name }}"
+          register: guest_reconfigure_restored_xml
+          changed_when: false
+          failed_when: false
+
+        - name: Store the restored inactive domain XML transiently
+          ansible.builtin.copy:
+            content: "{{ guest_reconfigure_restored_xml.stdout | default('') }}\n"
+            dest: "{{ guest_reconfigure_workspace.path }}/restored.xml"
+            owner: root
+            group: root
+            mode: "0600"
+          changed_when: false
+          failed_when: false
+
+        - name: Compare the restored definition with the saved source
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_python_bin }}"
+              - "{{ guest_xml_contract_tool }}"
+              - --expected
+              - "{{ guest_reconfigure_workspace.path }}/source.xml"
+              - --actual
+              - "{{ guest_reconfigure_workspace.path }}/restored.xml"
+          register: guest_reconfigure_restored_contract
+          changed_when: false
+          failed_when: false
+
+        - name: Compare the restored managed XML and state with the saved copies
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_python_bin }}"
+              - -c
+              - |
+                import filecmp
+                import sys
+
+                pairs = zip(sys.argv[1::2], sys.argv[2::2])
+                sys.exit(0 if all(filecmp.cmp(saved, now, shallow=False) for saved, now in pairs) else 1)
+              - "{{ guest_reconfigure_workspace.path }}/source.xml"
+              - "{{ guest_plan.xml_path }}"
+              - "{{ guest_reconfigure_workspace.path }}/source-state.yml"
+              - "{{ guest_plan.state_path }}"
+          register: guest_reconfigure_restored_files
+          changed_when: false
+          failed_when: false
+
         - name: Report the rolled-back reconfiguration failure
+          when:
+            - guest_reconfigure_restored_contract.rc | default(1) == 0
+            - guest_reconfigure_restored_files.rc | default(1) == 0
           ansible.builtin.fail:
             msg: >-
               Offline resource reconfiguration failed. The previous managed
-              XML, libvirt definition and state receipt were restored.
+              XML, libvirt definition and state receipt were restored and
+              checked.
+
+        - name: Report an incomplete recovery
+          ansible.builtin.fail:
+            msg: >-
+              Offline resource reconfiguration failed and the recovery is
+              incomplete:
+              {{ ([] if guest_reconfigure_restored_contract.rc | default(1) == 0
+                  else ['the libvirt definition is not the previous one'])
+                 | union([] if guest_reconfigure_restored_files.rc | default(1) == 0
+                         else ['the managed XML or the state receipt is not the previous one'])
+                 | join(' and ') }}.
+              Do not start {{ guest_plan.name }}. Compare
+              {{ guest_plan.xml_path }}, {{ guest_plan.state_path }} and the
+              inactive definition before any other operation.
 
   always:
     - name: Remove transient reconfiguration evidence

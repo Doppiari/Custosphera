@@ -127,6 +127,23 @@ allocation again before launch.
 A start never raises the size. Only the confirmed offline reconfiguration
 resolves `auto` again without that ceiling. An explicit size must fit
 unchanged. Both must meet `image.min_memory_mb`.
+
+The selected spec alone cannot say that a size was automatic: it can be
+edited between two starts. The state receipt records the request
+(`memory_request`) at creation and at each confirmed reconfiguration, and
+a reset carries the old receipt's value over. A start reduces a Machine
+only when both the receipt and the spec say `auto`. A receipt with a fixed
+size, or one written before the field existed, is refused like an explicit
+size until a confirmed reconfiguration records the request. A spec, image
+manifest or profile file that repeats a mapping key is refused before any
+plan is built, so one file cannot ask for a fixed size and for `auto`.
+
+Before the first definition change, the saved managed XML must describe
+the inactive domain, because it is what a failure is rolled back to. After
+a failed transaction, the run reports a restoration only once the
+definition, the managed XML and the receipt have been compared with the
+saved copies; otherwise it says that the recovery is incomplete and that
+the Machine must not be started.
 The evidence records which limit bound the calculation in
 `limiting_factor` (`budget`, `ceiling` or `available`).
 
@@ -136,7 +153,9 @@ that moves it, with the numbers that produced it and no path:
 - `available`: the request or image minimum, what fits, current
   availability and the host headroom. Close programs on the host.
 - `budget`: what is left to promise, what running virtual machines hold
-  and what registered services reserve. Stop a virtual machine.
+  and what registered services reserve. Stop a virtual machine; when none
+  is running, review the service registrations, whose reservations outlive
+  every shutdown.
 - `ceiling`: where automatic sizing stops for this Machine. Reconfigure it
   or give it a fixed size.
 - An explicit size under the image minimum: choose a larger size.
@@ -157,8 +176,10 @@ says that nothing is left; it never prints a negative amount.
   size on an idle one. It grows back only when the operator reconfigures
   it, never as a side effect of a start.
 - A start may redefine a domain without the reconfiguration confirmation in
-  one case: an automatic size that became smaller, same profile and vCPUs,
-  under the capacity lock. The definition is rendered again from the current
+  one case: a size that the receipt and the spec both record as automatic
+  and that became smaller, same profile and vCPUs, under the capacity lock.
+  A Machine created before the receipt recorded the request needs one
+  confirmed reconfiguration before a start may reduce it. The definition is rendered again from the current
   device contract, as in a confirmed reconfiguration.
 - The budget shown in diagnostics is still the commitment budget alone. It
   can exceed what a start resolves from live availability.
