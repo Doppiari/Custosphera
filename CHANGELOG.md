@@ -170,11 +170,12 @@ mean each one has been checked on a laptop. Hardware results are kept
   no generated definition matches the record's projection and no libvirt
   domain has that name. A stale, well-formed definition is kept; unreadable
   or unsafe inputs are refused.
-- The Machines view shows a provisioning that is still running as work in
-  progress, with its operation window one click away; only one that stopped
-  shows a warning. A Machine whose virtual machine is gone reads "Not
-  created" instead of "Provisioned", its disabled operations say so too, and
-  the resume command says when the Machine must be started first.
+- **Fixed** (2026-12-21): the Machines view shows a provisioning that is
+  still running as work in progress, with its operation window one click
+  away; only one that stopped shows a warning. A Machine whose virtual
+  machine is gone reads "Not created" instead of "Provisioned", its disabled
+  operations say so too, and the resume command says when the Machine must
+  be started first.
 - Server Machines (`server-arch`, `server-fedora`) are reached over SSH
   only. Their SSH host key is read through the QEMU guest agent and pinned,
   so the first connection never trusts a key offered on the network.
