@@ -8922,3 +8922,27 @@ the refusal test and the hardware contract as before, the third failed
 | `title-never-blames` | wizard: the page never says it | refusal: the page says what is missing and what to do |
 | `title-any-reading` | wizard: one failed reading among the reasons is enough for the other title | refusal: the title test, on a missing device beside an unread disk |
 | `busy-disk-blames` | wizard: `disk_unknown` is taken out of the failed readings | refusal: the title test, on a laptop without a free disk |
+
+### Late answers, room for the system and the boot entry
+
+Made on 2026-12-21 after the second review of that day, each on a copy of
+the file kept aside; the named check passed before the edit and after the
+copy was put back.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `pending-scan-starts-install` | wizard: the summary does not wait for the newest scan | refusal: the install waits for the scan it asked for |
+| `stale-answer-applied` | wizard: an answer older than the newest scan is applied | refusal: a scan that started before the install cannot replace the last page |
+| `scan-starts-while-installing` | wizard: a scan may start during an installation | refusal: an older scan cannot interrupt a running installation |
+| `late-answer-during-install` | wizard: an answer that arrives during an installation is applied | refusal: a scan answering during the installation is dropped even if not waited for |
+| `retry-opens-at-once` | wizard: Retry opens the disk page before the new scan answers | refusal: retry opens no disk page before the computer is read again |
+| `worker-keeps-reading` | wizard: the failure page drops the worker's reading | the same retry test: a disk stays eligible on a computer found unsupported |
+| `warning-hidden-on-refusal` | wizard: the refusal page hides the red test line | refusal: a refusal with the flag still shows the warning |
+| `room-is-efi-only` | plan: a disk one byte above the EFI partition has room | support: room for the system is never waived; refusal: a disk without room for the system is never erased |
+| `repeat-only-complete` | plan: a repeat is reported only in a complete match | support: a repeated device is not hidden by a missing one; refusal: the same with the flag |
+| `conversion-as-clean-install` | plan: a conversion is judged as a clean installation | support: the clean install rules are not applied to a conversion |
+| `probe-reads-by-name` | rule: `reviewed_host_profiles` reads the file by name | contract: the probe accepts a linked `hardware.yml` the planner refuses |
+| `probe-reader-follows-links` | rule: its `policy_bytes` follows a linked directory | contract: the planner and the probe read policy files differently |
+| `entry-flag-inherited`, `entry-shape-unchecked` | `boot-entry.sh`: an entry that already names the flag, or has two options lines, is accepted | support: an entry that is flagged or ambiguous is refused |
+| `build-drops-mode` | `build`: the last argument does not reach `boot-entry.sh` | support: the build hands its mode to the boot entry |
+| `notes-step-swapped` | `bootstrap/README.md`: two steps swapped | refusal: the notes list the steps in the order the sidebar shows |
