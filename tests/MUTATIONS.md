@@ -8510,3 +8510,42 @@ commands with a recorder and supply a copy with an external data file.
 | Skip the source check in seal or derive | `CallerContract.test_workbench` records a conversion instead of zero calls |
 | Skip the copy check in seal or derive | `CallerContract.test_workbench` reaches libguestfs |
 | Remove the input format from Workbench conversion or guestfish | `CallerContract.test_python_formats` |
+
+## Machine memory at managed start
+
+On 2026-12-21 each of these changes failed its indicated check. Save the
+file first, make one change, run `python tests/guest_memory_contract.py`
+with the indicated method, then copy the saved file back and repeat the
+check. Each restored check passed. The profile check runs separately with
+`python tests/static_contract.py`. Removing `host_headroom_mb` from the
+profile proposal in `tools/hyperlabctl/hyperlabctl/hardware.py` also failed
+`hw_profile_memory` in the hardware suite run by `python tests/hyperlabctl_contract.py`.
+
+| Change to the host profile or `tools/guest_memory.py` | Red check |
+| --- | --- |
+| Remove Nitro's `host_headroom_mb` | Static contract for the complete memory policy and reviewed margin |
+| Use total RAM in the live limit | `Budget.test_incident` gets 16 GiB |
+| Omit headroom | `Budget.test_incident` gets 13 GiB and `Budget.test_floor` admits a Machine with too little available RAM |
+| Omit the VFIO cost or charge the active guest twice | `Budget.test_explicit` at 11,161 or 11,160 MiB respectively |
+| Omit the new QEMU process | `Budget.test_floor` admits the guest one MiB too early |
+| Replace the ceiling or the remaining commitment budget with total RAM | `Budget.test_limits` loses the corresponding limit. Removing the budget also fails `Budget.test_explicit` |
+| Round up to GiB | `Budget.test_incident` |
+| Always report `budget` as the deciding limit | `Budget.test_incident` and `Budget.test_limits` |
+| Drop the suggested remedy | `Budget.test_explicit` and `Budget.test_floor` |
+| Clamp an explicit request to available capacity | `Budget.test_explicit` |
+| Discard the recorded ceiling or allow a different explicit size | `Budget.test_recorded` |
+| Accept a second availability argument or allow repeated profile keys | `Budget.test_invalid_inputs` or `Budget.test_duplicate_policy` respectively |
+
+The start fixtures exercise the guest tasks in a temporary directory.
+They record command arguments and inspect the XML, state and lock files.
+
+| Change to the guest tasks | Red check |
+| --- | --- |
+| Pass the cached free-memory fact, acquire a different capacity lock, or pass saved MiB as the original request | `Start.test_check_mode` sees 28,000 MiB, a failed locked read or a fixed-size refusal |
+| Accept the first of two readings or follow a redirected input | `Start.test_invalid_read` or `Start.test_linked_read` |
+| Run the start command during prediction | `Start.test_check_mode` records a start |
+| Reverse the comparison that triggers offline redefinition | `Start.test_shrink` fails before the definition matches |
+| Omit the fit check after redefinition | `Start.test_pressure_during_commit` starts despite the drop in available RAM |
+| Suppress restoration of the committed state | `Start.test_rollback` retains 10 GiB after a failed transaction |
+| Allow manual reconfiguration without the exact confirmation | `Start.test_manual_confirmation` passes the wrong name through the gate |
+| Reverse the release condition on the capacity lock | `Start.test_explicit` finds the lock after a refusal |

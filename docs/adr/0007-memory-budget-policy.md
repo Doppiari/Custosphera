@@ -32,6 +32,7 @@ approve capacity.
 Each physical `host_profile` declares:
 
 - `host_reserved_mb`: operating system, page cache and optional cockpit;
+- `host_headroom_mb`: RAM to leave available after starting a Machine;
 - `qemu_overhead_per_domain_mb`: memory outside each guest allocation;
 - `services_reserved_mb`: capacity promised to service VMs even while idle;
 - `vfio_fixed_overhead_mb`: kvmfr and the pinned-guest margin;
@@ -40,7 +41,7 @@ Each physical `host_profile` declares:
   `1.0` and never applied to VFIO.
 
 No profile declares total RAM: `memtotal_mb` is a run-time fact, so the
-pool grows on its own after an upgrade. The six values above are policy and
+pool grows on its own after an upgrade. The seven values above are policy and
 do not. `max_auto_memory_mb` in particular is a static ceiling, so a machine
 that gains RAM keeps handing out the old maximum to one `auto` candidate
 until the profile says otherwise. An upgrade is a profile review, not a
@@ -85,7 +86,7 @@ physical_remaining_mb = base_guest_pool_mb - active_guest_mb
 The `+ 1` charges QEMU overhead for the candidate as well as every running
 domain. Negative results fail closed.
 
-For VFIO, `physical_remaining_mb` is the final budget. Overcommit is always
+For VFIO, `physical_remaining_mb` bounds commitments. Overcommit is always
 refused, and starting any overcommitted standard VM while a VFIO domain is
 running is also refused.
 
@@ -104,17 +105,28 @@ The checker uses `commit_remaining_mb` only when the candidate is standard,
 it explicitly opts in, no VFIO domain is active, and the ratio is greater
 than `1.0`. Otherwise it uses `physical_remaining_mb`.
 
-### `auto`
+### Live availability and `auto`
+
+Read `MemAvailable` from the hypervisor at creation and again under the
+start locks. Leave 3072 MiB available on either laptop and 2048 MiB on
+the host profile without GPU passthrough. Running domains already consume
+RAM in this reading, so charge only the new QEMU process and its VFIO cost.
+Swap adds no capacity. The live limit applies even with standard overcommit.
 
 ```text
-memory_mb: auto -> min(selected_remaining_mb, max_auto_memory_mb)
+available_mb = memavailable_mb - host_headroom_mb
+             - qemu_overhead_per_domain_mb - candidate_vfio_overhead_mb
+memory_mb: auto -> min(selected_remaining_mb, max_auto_memory_mb, available_mb)
                   rounded down to a multiple of 1024
 ```
 
-The result must still meet `image.min_memory_mb`. Failure reports every input:
-total RAM, host reserve, service reserve consumed/unconsumed, active domain
-allocations, domain count, per-domain overhead, VFIO overhead, selected ratio,
-remaining capacity and the image floor.
+On a shut-off start, the recorded automatic size is also a ceiling. If it
+no longer fits, commit the smaller definition and state together and
+check the new allocation again before launch. An explicit size must fit
+unchanged. Both must meet `image.min_memory_mb`. A refusal gives the
+request or image minimum, current availability and host headroom.
+The evidence records which limit bound the calculation in
+`limiting_factor` (`budget`, `ceiling` or `available`).
 
 ## Consequences
 

@@ -425,6 +425,9 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
 
 - [ ] permanent and disposable Machines created, projected, defined and
       started on Nitro from a Template
+  - [x] managed starts check available RAM under the start locks, reduce
+        automatic memory when needed and refuse fixed sizes that cannot fit
+        ([ADR 0007](adr/0007-memory-budget-policy.md), software-verified)
 - [x] disposable Machines discard their writable layer on every stop: a
       libvirt transient disk over the lifecycle overlay; server Templates
       offer them ([ADR 0018](adr/0018-disposable-discards-on-stop.md),

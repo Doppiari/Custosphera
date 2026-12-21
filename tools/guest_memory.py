@@ -14,6 +14,13 @@ class BudgetError(ValueError):
     pass
 
 
+def unique_policy(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    policy = dict(pairs)
+    if len(policy) != len(pairs):
+        raise BudgetError("duplicate memory policy field")
+    return policy
+
+
 def parse_domstats(text: str) -> tuple[int, int]:
     active_mb = 0
     count = 0
@@ -60,7 +67,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile-json", required=True)
     parser.add_argument("--memtotal-mb", required=True, type=int)
+    parser.add_argument("--memavailable-mb", required=True, type=int, action="append")
     parser.add_argument("--request", required=True)
+    parser.add_argument("--recorded-mb", type=int, help="committed allocation on a shut-off start")
     parser.add_argument("--floor-mb", required=True, type=int)
     parser.add_argument("--overcommit", choices=["true", "false"], required=True)
     parser.add_argument("--device-profile", choices=["standard", "vfio"], required=True)
@@ -68,11 +77,15 @@ def main() -> int:
     parser.add_argument("--candidate-name", default="")
     args = parser.parse_args()
     try:
-        profile = json.loads(args.profile_json)
+        if len(args.memavailable_mb) != 1 or not 0 <= args.memavailable_mb[0] <= args.memtotal_mb:
+            raise BudgetError("expected one MemAvailable reading between zero and MemTotal")
+        available_mb = args.memavailable_mb[0]
+        profile = json.loads(args.profile_json, object_pairs_hook=unique_policy)
         if not isinstance(profile, dict):
             raise BudgetError("profile JSON must be a mapping")
         active_guest_mb, active_domain_count = parse_domstats(sys.stdin.read())
         host_reserved_mb = positive_int(profile, "host_reserved_mb")
+        host_headroom_mb = positive_int(profile, "host_headroom_mb")
         qemu_overhead_mb = positive_int(profile, "qemu_overhead_per_domain_mb")
         legacy_services_reserved_mb = positive_int(profile, "services_reserved_mb")
         vfio_fixed_overhead_mb = positive_int(profile, "vfio_fixed_overhead_mb")
@@ -97,37 +110,51 @@ def main() -> int:
             - overhead_mb
         )
         physical_remaining_mb = base_pool_mb - active_guest_mb
-        if physical_remaining_mb < 0:
-            raise BudgetError("host commitments already exceed the physical guest budget")
-        if overcommit:
+        if overcommit and physical_remaining_mb >= 0:
             commit_limit_mb = math.floor(base_pool_mb * float(ratio))
             selected_remaining_mb = commit_limit_mb - active_guest_mb
         else:
             commit_limit_mb = base_pool_mb
             selected_remaining_mb = physical_remaining_mb
-        if args.request == "auto":
-            resolved_mb = min(selected_remaining_mb, max_auto_mb)
-            resolved_mb = (resolved_mb // 1024) * 1024
+        # MemAvailable already reflects the running domains and their QEMU
+        # processes. Only this candidate has yet to consume its overhead.
+        limits = {
+            "budget": selected_remaining_mb,
+            "available": available_mb - host_headroom_mb - qemu_overhead_mb - candidate_fixed_mb,
+        }
+        automatic = args.request == "auto"
+        if automatic:
+            limits["ceiling"] = max_auto_mb
+            if args.recorded_mb is not None:
+                limits["ceiling"] = min(max_auto_mb, args.recorded_mb)
+        limiting_factor = min(limits, key=limits.__getitem__)
+        capacity_mb = limits[limiting_factor]
+        if automatic:
+            resolved_mb = (capacity_mb // 1024) * 1024
         else:
             try:
                 resolved_mb = int(args.request)
             except ValueError as exc:
                 raise BudgetError("memory request must be auto or an integer") from exc
-        if resolved_mb < args.floor_mb:
+        if resolved_mb < args.floor_mb or resolved_mb > capacity_mb:
+            need = (f"auto needs at least {args.floor_mb} MiB" if automatic
+                    else f"you requested {resolved_mb} MiB (image minimum {args.floor_mb} MiB)")
             raise BudgetError(
-                f"resolved memory {resolved_mb} MiB is below image floor {args.floor_mb} MiB; "
-                f"remaining={selected_remaining_mb} MiB"
+                f"{need}, but only {max(0, capacity_mb)} MiB fits "
+                f"({available_mb} MiB available now, host keeps {host_headroom_mb} MiB) "
+                "— close programs on the host or choose a smaller size."
             )
-        if resolved_mb > selected_remaining_mb:
-            raise BudgetError(
-                f"requested memory {resolved_mb} MiB exceeds remaining budget {selected_remaining_mb} MiB"
-            )
+        if not automatic and args.recorded_mb is not None and args.recorded_mb != resolved_mb:
+            raise BudgetError("explicit size differs from the recorded allocation, reconfigure it offline")
         print(json.dumps({
             "resolved_memory_mb": resolved_mb,
             "candidate_name": args.candidate_name,
             "device_profile": args.device_profile,
             "memtotal_mb": args.memtotal_mb,
+            "memavailable_mb": available_mb,
             "host_reserved_mb": host_reserved_mb,
+            "host_headroom_mb": host_headroom_mb,
+            "limiting_factor": limiting_factor,
             "services_reserved_mb": legacy_services_reserved_mb,
             "dynamic_services_reserved_mb": dynamic_services_reserved_mb,
             "service_reservations": service_reservations,

@@ -4,7 +4,14 @@
     that:
       - guest_transaction_complete
       - guest_domain_state == 'shut off'
-      - guest_confirm_reconfigure == guest_plan.name
+      - >-
+        (guest_operation == 'reconfigure' and guest_confirm_reconfigure == guest_plan.name) or
+        (guest_operation in ['create', 'reset', 'start', 'power-cycle'] and
+         guest_capacity_lock_acquire.rc == 0 and
+         guest_plan.memory_request == 'auto' and
+         guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int and
+         guest_plan.resource_profile == guest_existing_state.resource_profile and
+         guest_plan.vcpus | int == guest_existing_state.vcpus | int)
       - guest_existing_state is mapping
       - guest_existing_state.resource_profile is defined
       - guest_existing_state.memory_mb is defined
@@ -28,7 +35,10 @@
            'disk_gib': guest_existing_state.disk_gib | int
          }) }}
 
+# Start already validated the unchanged plan and resolved a smaller allocation
+# under the capacity lock. Rebinding the source would discard that decision.
 - name: Validate the committed source transaction before reconfiguration
+  when: guest_operation == 'reconfigure'
   block:
     - name: Bind validation to the committed source resource profile
       ansible.builtin.set_fact:
@@ -44,6 +54,7 @@
         guest_existing_state: "{{ guest_reconfigure_original_state }}"
 
 - name: Resolve the target memory against the live host budget
+  when: guest_operation == 'reconfigure'
   block:
     - name: Select the target plan memory request
       ansible.builtin.set_fact:

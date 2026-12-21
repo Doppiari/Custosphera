@@ -4,6 +4,9 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`machine-start-memory.md`](machine-start-memory.md) explains why the
+  kernel killed a GPU Machine at first boot and how managed starts now
+  account for the RAM used by programs on the host.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.

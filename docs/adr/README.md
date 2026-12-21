@@ -17,7 +17,7 @@ entered the pipeline.
 6. [`0006-hardware-profile-source-of-truth.md`](0006-hardware-profile-source-of-truth.md)
    — PrivateStack as the runtime hardware-profile authority.
 7. [`0007-memory-budget-policy.md`](0007-memory-budget-policy.md) — host reserve,
-   inactive-service reservations and guest capacity checks.
+   inactive-service reservations and live memory headroom at start.
 8. [`0008-standard-guest-transaction.md`](0008-standard-guest-transaction.md) —
    transactional standard-guest lifecycle.
 9. [`0009-vfio-guest-ownership.md`](0009-vfio-guest-ownership.md) — exclusive PCI

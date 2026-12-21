@@ -82,7 +82,12 @@ def collect_errors(root: Path = ROOT) -> list[str]:
         check(all(re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", str(x)) for x in vfio_ids), f"bad PCI ID in {name}")
         check("desktop" in profile, f"{name} must declare per-machine input")
         memory = profile.get("memory", {})
-        expected_memory = {"host_reserved_mb", "qemu_overhead_per_domain_mb", "services_reserved_mb", "vfio_fixed_overhead_mb", "max_auto_memory_mb", "standard_overcommit_ratio"}
+        expected_memory = {
+            "host_reserved_mb", "host_headroom_mb", "qemu_overhead_per_domain_mb", "services_reserved_mb",
+            "vfio_fixed_overhead_mb", "max_auto_memory_mb", "standard_overcommit_ratio",
+        }
+        check(memory.get("host_headroom_mb") == (3072 if name in laptops else 2048),
+              f"{name} must keep the reviewed host headroom available")
         check(set(memory) == expected_memory, f"{name} must declare the complete memory budget contract")
         for key in expected_memory - {"standard_overcommit_ratio"}:
             check(isinstance(memory.get(key), int) and memory.get(key, -1) >= 0, f"{name}.{key} must be a non-negative integer")

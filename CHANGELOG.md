@@ -140,6 +140,10 @@ none is a replay of frozen release commits.
 Nothing is adopted implicitly: a disk does not become an image, and a
 virtual machine does not become a Machine, because it exists.
 
+- **Fixed** (2026-12-21) Automatic memory now accounts for the RAM available
+  when a Machine starts and leaves 3 GiB for the host on both laptops.
+  If a fixed size will not fit, Custosphera explains how to free enough RAM
+  before launch.
 - **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
   and restores, and Golden Image builds now refuse disks that point to an
   external data file or an unexpected backing file.

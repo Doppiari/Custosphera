@@ -121,7 +121,7 @@ def entry_playbook(name: str, tmp: Path) -> list[dict[str, Any]]:
         "name": "Use the validated fixture domain", "ansible.builtin.assert": {
             "that": ["guest_plan.device_profile == 'standard'"]}}])
     guest_contract.write_yaml(task_dir / "memory.yml", [{
-        "name": "Use the fixture capacity", "ansible.builtin.debug": {"msg": "capacity available"}}])
+        "name": "Use the fixture capacity", "ansible.builtin.set_fact": {"guest_resolved_memory_mb": 2048}}])
     guest_contract.write_yaml(task_dir / "inspect.yml", [{
         "name": "Observe the stopped fixture", "ansible.builtin.set_fact": {"guest_domain_state": "shut off"}}])
     return [

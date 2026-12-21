@@ -244,6 +244,7 @@ def test_inactive_service_memory_reservations() -> None:
 
         profile = {
             "host_reserved_mb": 2048,
+            "host_headroom_mb": 3072,
             "qemu_overhead_per_domain_mb": 512,
             "services_reserved_mb": 0,
             "vfio_fixed_overhead_mb": 256,
@@ -255,6 +256,7 @@ def test_inactive_service_memory_reservations() -> None:
             str(MEMORY),
             "--profile-json", json.dumps(profile),
             "--memtotal-mb", "16384",
+            "--memavailable-mb", "14000",
             "--request", "4096",
             "--floor-mb", "2048",
             "--overcommit", "false",

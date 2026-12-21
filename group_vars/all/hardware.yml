@@ -34,6 +34,7 @@ host_profiles:
     # workloads have to fit next to a running VFIO guest.
     memory:
       host_reserved_mb: 2048
+      host_headroom_mb: 3072
       qemu_overhead_per_domain_mb: 512
       services_reserved_mb: 0
       vfio_fixed_overhead_mb: 256
@@ -81,6 +82,7 @@ host_profiles:
         tap: enabled
     memory:
       host_reserved_mb: 2048
+      host_headroom_mb: 2048
       qemu_overhead_per_domain_mb: 512
       services_reserved_mb: 0
       vfio_fixed_overhead_mb: 0
@@ -110,6 +112,7 @@ host_profiles:
     # has room to spare. See ADR 0007.
     memory:
       host_reserved_mb: 2560
+      host_headroom_mb: 3072
       qemu_overhead_per_domain_mb: 512
       services_reserved_mb: 0
       vfio_fixed_overhead_mb: 256

@@ -16,6 +16,7 @@
 # and check mode are not proved, and their pin is not replaced.
 - name: Decide whether this start makes a new disposable boot
   ansible.builtin.set_fact:
+    guest_start_needed: "{{ guest_domain_state == 'shut off' }}"
     guest_start_new_disposable_boot: >-
       {{ guest_domain_state == 'shut off'
          and not ansible_check_mode
@@ -32,36 +33,10 @@
   vars:
     guest_gpu_handoff_policy_action: ensure
 
-- name: Check VFIO ownership in start check mode
-  when:
-    - guest_domain_state == 'shut off'
-    - guest_plan.device_profile == 'vfio'
-    - ansible_check_mode
-  ansible.builtin.include_tasks: vfio-registry.yml
-  vars:
-    guest_vfio_registry_mode: start
-
-- name: Resolve the live capacity prediction in check mode
-  when:
-    - guest_domain_state == 'shut off'
-    - ansible_check_mode
-  ansible.builtin.include_tasks: memory.yml
-
-- name: Predict domain start in check mode
-  when:
-    - guest_domain_state == 'shut off'
-    - ansible_check_mode
-  ansible.builtin.debug:
-    msg: >-
-      CHECK MODE: would start {{ guest_plan.name }} with its recorded
-      {{ guest_existing_state.memory_mb }} MiB allocation after live capacity
-      and {{ 'exclusive GPU ownership' if guest_plan.device_profile == 'vfio' else 'standard device' }} gates.
-  changed_when: true
-
+# Predictions take the same short-lived locks as a real start. Neither a
+# definition change nor a QEMU start is permitted in check mode.
 - name: Gate and start the shut-off domain atomically against other starts
-  when:
-    - guest_domain_state == 'shut off'
-    - not ansible_check_mode
+  when: guest_start_needed
   block:
     - name: Acquire the global GPU start lock
       when: guest_plan.device_profile == 'vfio'
@@ -70,7 +45,8 @@
           - "{{ guest_mkdir_bin }}"
           - "{{ guest_plan.gpu_lock_path }}"
       register: guest_gpu_lock_acquire
-      changed_when: guest_gpu_lock_acquire.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_gpu_lock_acquire.rc == 0
 
     - name: Acquire the global start-capacity lock
       ansible.builtin.command:
@@ -78,7 +54,8 @@
           - "{{ guest_mkdir_bin }}"
           - "{{ guest_plan.capacity_lock_path }}"
       register: guest_capacity_lock_acquire
-      changed_when: guest_capacity_lock_acquire.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_capacity_lock_acquire.rc == 0
 
     - name: Recheck exclusive PCI and SPICE ownership under the GPU lock
       when: guest_plan.device_profile == 'vfio'
@@ -89,7 +66,40 @@
     - name: Recheck live memory while holding the capacity lock
       ansible.builtin.include_tasks: memory.yml
 
+    - name: Predict domain start in check mode
+      when: ansible_check_mode
+      ansible.builtin.debug:
+        msg: >-
+          CHECK MODE: would start {{ guest_plan.name }} with
+          {{ guest_resolved_memory_mb }} MiB after the live capacity check.
+      changed_when: true
+
+    - name: Reduce an automatic allocation that no longer fits
+      when:
+        - not ansible_check_mode
+        - guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int
+        - guest_plan.memory_request == 'auto'
+      ansible.builtin.include_tasks: reconfigure.yml
+      register: guest_start_reconfigure
+
+    # Rendering and verifying a new definition can take time. If pressure
+    # increased again, refuse this start and leave the new transaction intact.
+    - name: Recheck the committed allocation immediately before starting QEMU
+      when: guest_start_reconfigure is not skipped
+      ansible.builtin.include_tasks: memory.yml
+      vars:
+        guest_memory_request_override: "{{ guest_existing_state.memory_mb }}"
+
+    - name: Require the definition to match the approved allocation
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that:
+          - guest_domain_state == 'shut off'
+          - guest_existing_state.memory_mb | int == guest_resolved_memory_mb | int
+        fail_msg: The domain state or allocation changed during the start check.
+
     - name: Start the managed domain
+      when: not ansible_check_mode
       ansible.builtin.command:
         argv:
           - "{{ guest_virsh_bin }}"
@@ -98,6 +108,7 @@
       changed_when: true
 
     - name: Wait for the domain to report running
+      when: not ansible_check_mode
       ansible.builtin.command:
         argv:
           - "{{ guest_virsh_bin }}"
@@ -119,7 +130,8 @@
           - "{{ guest_rmdir_bin }}"
           - "{{ guest_plan.capacity_lock_path }}"
       register: guest_capacity_lock_release
-      changed_when: guest_capacity_lock_release.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_capacity_lock_release.rc == 0
       failed_when: guest_capacity_lock_release.rc != 0
 
     - name: Release the global GPU start lock
@@ -132,7 +144,8 @@
           - "{{ guest_rmdir_bin }}"
           - "{{ guest_plan.gpu_lock_path }}"
       register: guest_gpu_lock_release
-      changed_when: guest_gpu_lock_release.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_gpu_lock_release.rc == 0
       failed_when: guest_gpu_lock_release.rc != 0
 
 # A new disposable boot waits for its agent inside the proof below, with the

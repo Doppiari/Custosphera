@@ -67,6 +67,27 @@
     guest_service_reservations: >-
       {{ guest_service_reservations_command.stdout | from_json }}
 
+- name: Read current MemAvailable in MiB on the hypervisor
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - -c
+      - |
+        import os
+        import re
+        import sys
+
+        with os.fdopen(os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW)) as source:
+            readings = [line for line in source if line.startswith("MemAvailable:")]
+        match = re.fullmatch(r"MemAvailable:\s+([0-9]+)\s+kB\s*", readings[0]) if len(readings) == 1 else None
+        if not match:
+            sys.exit("Expected exactly one MemAvailable reading in kB")
+        print(int(match[1]) // 1024)
+      - /proc/meminfo
+  register: guest_live_memavailable
+  changed_when: false
+  check_mode: false
+
 - name: Resolve the candidate memory from the live budget
   ansible.builtin.command:
     argv:
@@ -76,13 +97,17 @@
       - "{{ host_profiles[guest_selected_host_profile].memory | to_json }}"
       - --memtotal-mb
       - "{{ ansible_facts['memtotal_mb'] | int }}"
+      - --memavailable-mb
+      - "{{ guest_live_memavailable.stdout }}"
       - --request
       - >-
         {{ guest_memory_request_override
            if guest_memory_request_override is not none
-           else (guest_existing_state.memory_mb
-                 if guest_state_stat.stat.exists
-                 else guest_plan.memory_request) }}
+           else guest_plan.memory_request }}
+      - >-
+        {{ '--recorded-mb=' ~ guest_existing_state.memory_mb
+           if guest_state_stat.stat.exists and guest_memory_request_override is none
+           else omit }}
       - --floor-mb
       - "{{ guest_plan.image_min_memory_mb | int }}"
       - --overcommit
@@ -98,7 +123,13 @@
       # hyperlab-domstats-eof
   register: guest_memory_command
   changed_when: false
+  failed_when: guest_memory_command.rc not in [0, 2]
   check_mode: false
+
+- name: Explain why the Machine does not fit
+  when: guest_memory_command.rc == 2
+  ansible.builtin.fail:
+    msg: "{{ guest_memory_command.stderr | trim }}"
 
 - name: Publish the resolved memory and evidence
   ansible.builtin.set_fact:

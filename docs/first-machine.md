@@ -59,8 +59,12 @@ hyperlabctl machine create workstation-dev dev-02 \
   --resource-profile custom --memory-mb 24576 --vcpus 6 --disk-gib 200
 ```
 
-The disk can never be smaller than the image (100 GiB here); memory is
-checked against the live host budget when the domain is created.
+The disk must be at least as large as the image (100 GiB here). At creation
+and each managed start, automatic memory leaves room for QEMU and aims to
+keep 3 GiB available on either laptop. If the saved size no longer fits,
+the Machine starts with a smaller whole number of GiB. An explicit size
+stays fixed. If it or the image minimum will not fit, check the available
+column of `free -m`, close programs on the host and retry.
 
 `create` only records intent outside Git: Template version, image id and
 digest, network, GPU class, resources. `project` writes the derived VM spec,
