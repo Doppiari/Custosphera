@@ -44,6 +44,29 @@ class Now:
         self.target(*self.args)
 
 
+class Held:
+    """Threads that run only when the test says so, in the order it says."""
+
+    def __init__(self):
+        self.waiting = []
+
+    def __call__(self, target, args=(), daemon=None):
+        held = self
+
+        class Thread:
+            def start(self):
+                held.waiting.append((target.__qualname__, lambda: target(*args)))
+        return Thread()
+
+    def names(self, part):
+        return [name for name, _call in self.waiting if part in name]
+
+    def run(self, part, index=0):
+        """Let the index-th waiting thread of that kind do its work now."""
+        position = [place for place, (name, _call) in enumerate(self.waiting) if part in name][index]
+        self.waiting.pop(position)[1]()
+
+
 class Installation:
     """Stands in for the bootstrap: one that succeeds, or fails, at once."""
 
@@ -157,14 +180,14 @@ class Installer(unittest.TestCase):
             self.button(window, label).click()
         seen(page())
 
-
-class Refused(Installer):
     def assert_refused(self, window):
         self.assertEqual(window.stack.get_visible_child_name(), "unsupported")
         titles = {window.t["unsupported_title"], window.t["unchecked_title"]}
         self.assertEqual(len(titles & set(self.texts(window))), 1)
         self.assertEqual(self.writes(), [])
 
+
+class Refused(Installer):
     def test_the_page_says_what_is_missing_and_what_to_do(self):
         window = self.open(self.computer("m", pci=NITRO[:3]))
         self.assert_refused(window)
@@ -498,6 +521,137 @@ class Refused(Installer):
         self.assert_refused(window)
 
 
+class Timing(Installer):
+    """A disk scan and the installation run on threads of their own. What a
+    slow one answers must never show a page that the other makes false."""
+
+    def never_both(self, window):
+        refusal = window.stack.get_visible_child_name() == "unsupported"
+        self.assertFalse(refusal and self.writes(), "the refusal page is shown while the disk is being written")
+
+    def test_install_waits_for_the_scan_it_asked_for(self):
+        missing = self.computer("missing", pci=NITRO[:3])
+        window = self.open(self.computer("nitro"))
+        held = Held()
+
+        def rescan_before_the_summary(name):
+            if name == "account":
+                with patch.object(wizard, "Thread", held):
+                    self.button(window.stack.names["disk"], window.t["disk_rescan"]).click()
+
+        # The box is ticked and Install pressed while the scan is still out.
+        self.install(window, rescan_before_the_summary)
+        self.never_both(window)
+        self.assertEqual(window.stack.get_visible_child_name(), "summary")
+        self.assertFalse(window.next.sensitive)
+        self.assertEqual(window.hint.get_text(), window.t["summary_scanning"])
+        window.begin_install()
+        self.assertEqual(self.writes(), [])
+        # The scan answers: the audio function is gone.
+        window.deps["rediscover"] = lambda: missing
+        held.run("refresh_disks")
+        self.never_both(window)
+        self.assert_refused(window)
+        self.assertEqual(held.waiting, [])
+
+    def test_an_older_scan_cannot_interrupt_a_running_installation(self):
+        missing = self.computer("missing", pci=NITRO[:3])
+        window = self.open(self.computer("nitro"))
+        held = Held()
+        current = window.deps["rediscover"]
+
+        def two_scans(name):
+            if name == "disk":
+                rescan = self.button(window.stack.names["disk"], window.t["disk_rescan"])
+                rescan.click()
+                rescan.click()
+                # The second answers first. The first is still out.
+                held.run("refresh_disks", 1)
+
+        with patch.object(wizard, "Thread", held):
+            self.install(window, two_scans)
+            self.assertEqual(window.stack.get_visible_child_name(), "install")
+            self.assertEqual(len(held.names("install_worker")), 1)
+            window.deps["rediscover"] = lambda: missing
+            held.run("refresh_disks")
+            self.never_both(window)
+            self.assertEqual(window.stack.get_visible_child_name(), "install")
+            # No new scan starts while the disk is being written, or after.
+            window.refresh_disks(rediscover=True)
+            self.assertEqual(held.names("refresh_disks"), [])
+            window.deps["rediscover"] = current
+            held.run("install_worker")
+            self.never_both(window)
+            self.assertEqual(window.stack.get_visible_child_name(), "done")
+            self.assertEqual(self.installed, [DISK])
+            window.refresh_disks(rediscover=True)
+            self.assertEqual(held.names("refresh_disks"), [])
+
+    def test_a_scan_that_started_before_the_install_cannot_replace_the_last_page(self):
+        missing = self.computer("missing", pci=NITRO[:3])
+        for code, last in ((0, "done"), (1, "failed")):
+            with self.subTest(last=last):
+                self.commands.clear()
+                window = self.open(self.computer(f"nitro {last}"), code=code)
+                held = Held()
+
+                def two_scans(name, window=window, held=held):
+                    if name == "disk":
+                        with patch.object(wizard, "Thread", held):
+                            rescan = self.button(window.stack.names["disk"], window.t["disk_rescan"])
+                            rescan.click()
+                            rescan.click()
+                            held.run("refresh_disks", 1)
+
+                self.install(window, two_scans)
+                self.assertEqual(window.stack.get_visible_child_name(), last)
+                window.deps["rediscover"] = lambda: missing
+                held.run("refresh_disks")
+                self.never_both(window)
+                self.assertEqual(window.stack.get_visible_child_name(), last)
+
+    def test_retry_opens_no_disk_page_before_the_computer_is_read_again(self):
+        nitro = self.computer("nitro", [disk(layout=True), disk(OTHER_DISK, 250 * GB)])
+        missing = self.computer("missing", [disk(layout=True), disk(OTHER_DISK, 250 * GB)], pci=NITRO[:3])
+        replaced = deepcopy(nitro)
+        replaced["storage"][0]["attachment_sequence"] += 1
+        for name, later, then in (("unsupported", missing, "unsupported"), ("another disk", replaced, "disk")):
+            with self.subTest(name=name):
+                window = self.open(nitro, later=later)
+                self.install(window)
+                self.assertEqual(window.stack.get_visible_child_name(), "failed")
+                self.assertEqual(self.writes(), [])
+                held = Held()
+                with patch.object(wizard, "Thread", held):
+                    retry = self.button(window, window.t["retry"])
+                    retry.click()
+                    # The answer is still out: nothing can be chosen meanwhile.
+                    self.assertEqual(window.stack.get_visible_child_name(), "failed")
+                    self.assertFalse(retry.sensitive)
+                    if then == "unsupported":
+                        # What the worker read is what the wizard knows now.
+                        self.assertTrue(window.refused)
+                        for path in (DISK, OTHER_DISK):
+                            self.assertFalse(window.disk_eligible(path))
+                    held.run("refresh_disks")
+                self.assertEqual(window.stack.get_visible_child_name(), then)
+                self.assertEqual(self.writes(), [])
+
+    def test_retry_stays_where_it_is_when_the_computer_cannot_be_read(self):
+        window = self.open(self.computer("nitro"), later=self.computer("missing", pci=NITRO[:3]))
+        self.install(window)
+
+        def unreadable():
+            raise OSError("no reading")
+
+        window.deps["rediscover"] = unreadable
+        retry = self.button(window, window.t["retry"])
+        retry.click()
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+        self.assertTrue(retry.sensitive)
+        self.assertEqual(self.writes(), [])
+
+
 class Allowed(Installer):
     def warnings(self, window):
         labels = [widget for widget in window.walk() if widget.get_text() in (ITALIAN, ENGLISH)]
@@ -579,11 +733,12 @@ class Allowed(Installer):
 
         self.install(window, reach_summary)
         self.assertEqual(self.installed, [DISK])
-        # An answer that comes after the summary leaves the open page alone.
+        # After the installation the hidden button starts no scan at all.
         self.assertEqual(window.stack.get_visible_child_name(), "done")
+        late.clear()
         with patch.object(wizard, "Thread", Later):
             self.button(window.stack.names["disk"], window.t["disk_rescan"]).click()
-        late.pop()()
+        self.assertEqual(late, [])
         self.assertEqual(window.stack.get_visible_child_name(), "done")
 
     def test_a_rescan_that_finds_the_disk_busy_drops_the_tick_too(self):

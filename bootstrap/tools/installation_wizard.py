@@ -159,6 +159,7 @@ TEXT = {
         "summary_confirm": "Ho capito: tutto quello che c'è su {name} verrà cancellato.",
         "summary_offline": "Sei offline: torna a «Connessione».",
         "summary_type": "Spunta la conferma per attivare l’installazione.",
+        "summary_scanning": "Controllo dei dischi in corso…",
         "install_title": "Installazione in corso",
         "install_body": "Non spegnere il computer e non togliere la chiavetta. Ci vogliono circa 10–20 minuti.",
         "phases": {
@@ -312,6 +313,7 @@ TEXT = {
         "summary_confirm": "I understand: everything on {name} will be erased.",
         "summary_offline": "You are offline: go back to “Connection”.",
         "summary_type": "Tick the confirmation to enable the installation.",
+        "summary_scanning": "Checking the disks…",
         "install_title": "Installing",
         "install_body": "Keep the computer on and the USB stick in. This takes about 10–20 minutes.",
         "phases": {
@@ -484,6 +486,13 @@ class Wizard(Gtk.ApplicationWindow):
         self.disk_path = None
         self.confirmed_plan = None
         self.wrote = False  # an attempt has started to write to the chosen disk
+        # Disk scans are numbered. Only the newest one is listened to, and
+        # the installation does not start before it has answered.
+        self.scan_wanted = 0
+        self.scan_answered = 0
+        # From the Install press until a failure, and for good after a
+        # success: no reading of the computer may change the page meanwhile.
+        self.installing = False
         self.online = None
         self.wifi_state = None
         self.wifi_signature = None
@@ -689,6 +698,9 @@ class Wizard(Gtk.ApplicationWindow):
             key = self.answer_problem(confirm=False)
             return None if key is None else (self.t[key] if self.typed() else True)
         if name == "summary":
+            if self.scan_wanted != self.scan_answered:
+                # Its answer may change the disk, or the verdict on the computer.
+                return self.t["summary_scanning"]
             if not self.online:
                 return self.t["summary_offline"]
             if self.answer_problem(confirm=True) is not None:
@@ -1150,10 +1162,18 @@ class Wizard(Gtk.ApplicationWindow):
         self.fill_disks()
         return scroller
 
-    def refresh_disks(self, rediscover=False):
+    def refresh_disks(self, rediscover=False, then=None):
+        """Fill the disk list; with `rediscover`, from a new reading of the
+        computer taken off the interface thread. `then` receives that reading
+        (None when it failed) instead of the usual redraw."""
         if not rediscover:
             self.fill_disks()
             return
+        if self.installing:
+            return
+        self.scan_wanted += 1
+        number = self.scan_wanted
+        self.update_actions()
 
         def work():
             try:
@@ -1163,8 +1183,15 @@ class Wizard(Gtk.ApplicationWindow):
             GLib.idle_add(done, observed)
 
         def done(observed):
+            if number != self.scan_wanted:
+                # A newer scan was asked for since: this answer is old.
+                return GLib.SOURCE_REMOVE
+            self.scan_answered = number
             if observed is not None:
                 self.observe_again(observed)
+            if then is not None:
+                then(observed)
+                return GLib.SOURCE_REMOVE
             if self.refused:
                 return GLib.SOURCE_REMOVE
             self.fill_disks()
@@ -1404,6 +1431,9 @@ class Wizard(Gtk.ApplicationWindow):
             return
         confirmed = self.confirmed_plan
         self.confirmed_plan = None
+        # The summary waited for the newest scan, and none starts from here
+        # on: whatever still answers belongs to an older question.
+        self.installing = True
         v = dict(self.values)
         user = v["user"].strip()
         root = v["password"] if v["same_root"] else v["root"]
@@ -1572,17 +1602,19 @@ class Wizard(Gtk.ApplicationWindow):
         deps = self.deps
         state = self.install_state
         # The wipe is the first write. Compare the summary with a fresh scan
-        # while the original partition layout is still available.
+        # while the original partition layout is still available. A reading
+        # that stops the installation goes to the wizard with the failure.
+        observed = None
         try:
             observed = self.protect_medium(deps["rediscover"]())
             support = hardware_support(observed)
             if not installable(support):
                 reasons = " ".join(self.problem_text(problem)[0] for problem in support["problems"])
-                GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=reasons))
+                GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=reasons), observed)
                 return
             target = review_target(confirmed, observed, erase_confirmed=True)
         except (ValueError, OSError):
-            GLib.idle_add(self.install_failed, self.t["failed_target"])
+            GLib.idle_add(self.install_failed, self.t["failed_target"], observed)
             return
         path = target["target"]
         verified = confirmed
@@ -1685,7 +1717,12 @@ class Wizard(Gtk.ApplicationWindow):
         self.stack.set_visible_child_name("done")
         return GLib.SOURCE_REMOVE
 
-    def install_failed(self, message):
+    def install_failed(self, message, observed=None):
+        self.installing = False
+        if observed is not None:
+            # What the worker read counts from here on: on a computer it
+            # found unsupported no disk is eligible, whatever was read before.
+            self.observed = observed
         state = self.install_state
         phase = self.current_phase()
         body = message or self.t["failed_body"].format(phase=self.t["phases"].get(phase, phase).lower())
@@ -1700,11 +1737,18 @@ class Wizard(Gtk.ApplicationWindow):
         retry = Gtk.Button(label=self.t["retry"], halign=Gtk.Align.CENTER)
         retry.add_css_class("wz-primary")
 
+        def reopen(observed):
+            if observed is None:
+                retry.set_sensitive(True)
+            else:
+                self.go(STEPS.index("disk"))
+
         def again(_button):
+            # The disk step opens from the new reading, never before it.
             self.disk_path = None
             self.confirmed_plan = None
-            self.refresh_disks(rediscover=True)
-            self.go(STEPS.index("disk"))
+            retry.set_sensitive(False)
+            self.refresh_disks(rediscover=True, then=reopen)
 
         retry.connect("clicked", again)
         column.append(retry)
