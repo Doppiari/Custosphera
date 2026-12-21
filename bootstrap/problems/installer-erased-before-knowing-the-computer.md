@@ -21,8 +21,8 @@ runs from the installed system.
 ## The fix
 
 The rule moved out of the role's Jinja into
-`roles/hardware_probe/filter_plugins/host_profiles.py`, which the role uses
-as a filter and the installer loads before its first page. The profiles stay
+`roles/hardware_probe/files/host_profiles.py`, which the role runs through
+its filters and the installer loads before its first page. The profiles stay
 in `group_vars/all/hardware.yml`; the image build exports them for the live
 system, which has no YAML parser.
 

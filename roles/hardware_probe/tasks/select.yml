@@ -10,8 +10,9 @@
       - host_profiles | reviewed_host_profiles(role_path)
     fail_msg: The loaded host profiles differ from the hardware policy.
 
-# The rule is filter_plugins/host_profiles.py: the installer runs the same
-# file before it erases a disk, so both always accept the same computers.
+# The rule is files/host_profiles.py, which filter_plugins/host_profiles.py
+# reads without following a link and runs: the installer runs the same file
+# before it erases a disk, so both always accept the same computers.
 - name: Match the profiles that pass a GPU through
   ansible.builtin.set_fact:
     hardware_probe_matches: "{{ host_profiles | matching_host_profiles(hardware_probe_detected_ids) }}"

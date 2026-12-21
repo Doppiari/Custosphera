@@ -29,7 +29,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = "group_vars/all/hardware.yml"
-RULE = "roles/hardware_probe/filter_plugins/host_profiles.py"
+RULE = "roles/hardware_probe/files/host_profiles.py"
+FILTER = "roles/hardware_probe/filter_plugins/host_profiles.py"
 PLANNER = "bootstrap/tools/installation_plan.py"
 NITRO = ("8086:9bc4", "10de:2520", "10de:228e")
 PREDATOR = ("8086:9bc4", "10de:249d", "10de:228b")
@@ -286,22 +287,64 @@ def redirected_policy(kind: str) -> None:
         require(probe == refused and planner == refused, f"{kind}: probe {probe}, planner {planner}")
 
 
+# Appended to a copy of the rule: it leaves a mark if the copy ever runs.
+SUBSTITUTE = "\nimport pathlib as _substitute\n_substitute.Path({marker!r}).write_text('ran')\n"
+
+
+def redirected_rule(kind: str) -> None:
+    """The rule is one regular file with one name too. A substituted rule
+    behind a link, in place of the file or of its directory, never runs on
+    either side; a second name for the reviewed rule is refused as well."""
+    with tempfile.TemporaryDirectory(prefix="custosphera-rule-") as temporary:
+        root = Path(temporary)
+        checkout = root / "checkout"
+        copy_checkout(checkout)
+        path = checkout / RULE
+        marker = root / "substitute-ran"
+        substitute = path.read_text(encoding="utf-8") + SUBSTITUTE.format(marker=str(marker))
+        if kind == "symbolic link":
+            (root / "elsewhere.py").write_text(substitute, encoding="utf-8")
+            path.unlink()
+            path.symlink_to(root / "elsewhere.py")
+        elif kind == "linked directory":
+            elsewhere = root / "elsewhere"
+            shutil.copytree(path.parent, elsewhere)
+            (elsewhere / path.name).write_text(substitute, encoding="utf-8")
+            shutil.rmtree(path.parent)
+            path.parent.symlink_to(elsewhere)
+        elif kind == "second name":
+            os.link(path, root / "second-name.py")
+        else:
+            raise AssertionError(kind)
+        cases = {name: BUSES[name] for name in ("nitro", "predator")}
+        roots = buses(root / "buses")
+        refused = dict.fromkeys(cases)
+        probe = probe_answers(checkout, cases)
+        planner = installer_answers(checkout / "bootstrap/tools", {key: roots[key] for key in cases})
+        export = subprocess.run(
+            [sys.executable, "-I", str(checkout / "bootstrap/iso/live-installer/platform-files.py"),
+             str(checkout), str(root / "platform")], capture_output=True, check=False)
+        require(not marker.exists(), f"rule {kind}: the substituted rule ran")
+        require(probe == refused and planner == refused and export.returncode != 0,
+                f"rule {kind}: probe {probe}, planner {planner}, export {export.returncode}")
+
+
 def replaced_while_read(kind: str) -> None:
     """The first start parses the bytes of the file it opened, component by
     component, without following a link. Here the file, or its directory,
     becomes a link to an identical copy at the moment something is opened:
     a reader that checks the name first and opens it afterwards accepts it."""
-    spec = importlib.util.spec_from_file_location("host_profiles_under_test", ROOT / RULE)
-    assert spec is not None and spec.loader is not None
-    rule = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(rule)
     with tempfile.TemporaryDirectory(prefix="custosphera-replaced-") as temporary:
         root = Path(temporary).resolve()
         checkout = root / "checkout"
         copy_checkout(checkout)
+        spec = importlib.util.spec_from_file_location("host_profiles_under_test", checkout / FILTER)
+        assert spec is not None and spec.loader is not None
+        rule = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rule)
         path = checkout / PROFILES
         role = str(checkout / "roles/hardware_probe")
-        profiles = rule.parse_profiles(path.read_bytes(), exported=False)
+        profiles = rule.shared_rule().parse_profiles(path.read_bytes(), exported=False)
         require(rule.reviewed_host_profiles(profiles, role) is True, "the unchanged policy file is refused")
         moved = root / "moved"
         target = path if kind == "file" else path.parent
@@ -309,7 +352,8 @@ def replaced_while_read(kind: str) -> None:
         real_os_open, real_io_open = os.open, io.open
 
         def replace(name: object) -> None:
-            if replaced or Path(os.fspath(name)).name not in {target.name, path.name}:  # type: ignore[arg-type]
+            # A descriptor is an open file already: os.fdopen of the rule passes one.
+            if replaced or isinstance(name, int) or Path(os.fspath(name)).name not in {target.name, path.name}:  # type: ignore[arg-type]
                 return
             replaced.append(True)
             target.rename(moved)
@@ -335,21 +379,32 @@ def replaced_while_read(kind: str) -> None:
 
 
 def one_policy_reader() -> None:
-    """The planner reads the rule file before it can run it, so it carries
-    its own `policy_bytes`. Both must stay the same function."""
-    functions = []
-    for relative in (PLANNER, RULE):
+    """The planner and the probe's filter both read the rule file before they
+    can run it, so each carries its own `policy_bytes` and `load_rule`. Both
+    must stay the same functions; the filter keeps no rule of its own, and
+    reads every policy file through them."""
+    def functions(relative: str) -> dict[str, ast.FunctionDef]:
         tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
-        found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "policy_bytes"]
-        require(len(found) == 1, f"{relative} has {len(found)} policy_bytes")
-        functions.append(ast.dump(found[0]))
-    require(functions[0] == functions[1], "the planner and the probe read policy files differently")
-    tree = ast.parse((ROOT / RULE).read_text(encoding="utf-8"))
-    reviewed, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "reviewed_host_profiles"]
-    calls = {node.func.id for node in ast.walk(reviewed) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
-    attributes = {node.attr for node in ast.walk(reviewed) if isinstance(node, ast.Attribute)}
-    require("policy_bytes" in calls and not attributes & {"read_bytes", "read_text", "open"},
-            "reviewed_host_profiles opens the policy file by name")
+        found = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+        require(len({node.name for node in found}) == len(found), f"{relative} defines a function twice")
+        return {node.name: node for node in found}
+
+    planner, probe = functions(PLANNER), functions(FILTER)
+    for name in ("policy_bytes", "load_rule"):
+        require(name in planner and name in probe, f"{name} is missing on one side")
+        require(ast.dump(planner[name]) == ast.dump(probe[name]),
+                f"the planner and the probe differ in {name}")
+    require(set(probe) == {"policy_bytes", "load_rule", "shared_rule", "reviewed_host_profiles",
+                           "matching_host_profiles"}, f"the probe's filter defines {sorted(probe)}")
+    rule = functions(RULE)
+    require(not set(rule) & {"policy_bytes", "load_rule", "reviewed_host_profiles"},
+            "the shared rule reads files itself")
+    for name in ("shared_rule", "reviewed_host_profiles"):
+        calls = {node.func.id for node in ast.walk(probe[name])
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+        attributes = {node.attr for node in ast.walk(probe[name]) if isinstance(node, ast.Attribute)}
+        require("policy_bytes" in calls and not attributes & {"read_bytes", "read_text", "open"},
+                f"{name} opens a policy file by name")
 
 
 INVALID = ("duplicate key", "repeated ID", "one ID", "disabled with IDs", "invalid boolean")
@@ -364,6 +419,7 @@ def main() -> None:
         override = pool.submit(profiles_given_on_the_command_line)
         list(pool.map(invalid_policy, INVALID))
         list(pool.map(redirected_policy, REDIRECTED))
+        list(pool.map(redirected_rule, (*REDIRECTED, "linked directory")))
         override.result()
     # These replace `os.open` for a moment, so they run with no thread beside them.
     one_policy_reader()

@@ -16,7 +16,7 @@ from installer_fixtures import FLAG, observe, planning, write_computer  # noqa: 
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPORT = ROOT / "bootstrap/iso/live-installer/platform-files.py"
-RULE = Path("roles/hardware_probe/filter_plugins/host_profiles.py")
+RULE = Path("roles/hardware_probe/files/host_profiles.py")
 PROFILES = Path("group_vars/all/hardware.yml")
 
 

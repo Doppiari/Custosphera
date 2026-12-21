@@ -24,8 +24,10 @@ something that used to pass.
 Proposed:
 
 1. **One rule and one list, read where they were reviewed.** The matching
-   rule is `roles/hardware_probe/filter_plugins/host_profiles.py`. The
-   first start uses it as a filter; the installer loads the same file, from
+   rule is `roles/hardware_probe/files/host_profiles.py`. The
+   first start runs it through the role's filters, which read it as the
+   installer does and never from `filter_plugins/` (Ansible loads that by
+   name); the installer loads the same file, from
    a checkout or from the copy the live medium carries together with the
    profiles exported as JSON. Rule and profiles must be regular files with
    one name, under real directories, from one source. At the first start

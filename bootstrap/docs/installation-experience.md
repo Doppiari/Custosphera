@@ -159,8 +159,10 @@ arrives there, the summary is drawn again from the new reading with the
 box empty, so a tick on the screen is always one that counts.
 
 The laptop rule exists once, in
-`roles/hardware_probe/filter_plugins/host_profiles.py`. `hardware_probe`
-uses it as a filter at the first start and the planner loads the same file.
+`roles/hardware_probe/files/host_profiles.py`. `hardware_probe`
+runs it through its filters at the first start and the planner loads the
+same file. Both open it without following a link and run the bytes they
+checked; it is not in `filter_plugins/`, which Ansible loads by name.
 The live system has neither Ansible nor a YAML parser, so the image build
 copies the rule and exports the profiles as JSON
 (`iso/live-installer/platform-files.py`). The rule and data must be regular

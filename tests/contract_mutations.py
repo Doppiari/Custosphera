@@ -151,7 +151,7 @@ class ContractMutationTests(unittest.TestCase):
 
     def test_auto_never_considers_a_profile_without_gpu(self) -> None:
         def mutation(root: Path) -> None:
-            path = root / "roles/hardware_probe/filter_plugins/host_profiles.py"
+            path = root / "roles/hardware_probe/files/host_profiles.py"
             text = path.read_text()
             skip = '        if "gpu_passthrough" in profile:\n            continue\n'
             self.assertIn(skip, text)

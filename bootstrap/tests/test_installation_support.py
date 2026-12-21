@@ -404,7 +404,7 @@ class Medium(Computer):
         tools = self.temp / "share/tools"
         tools.mkdir()
         shutil.copy(BOOTSTRAP / "tools/installation_plan.py", tools)
-        rule = BOOTSTRAP.parent / "roles/hardware_probe/filter_plugins/host_profiles.py"
+        rule = BOOTSTRAP.parent / "roles/hardware_probe/files/host_profiles.py"
         self.assertEqual((platform / "host_profiles.py").read_bytes(), rule.read_bytes())
         root = self.temp / "nitro"
         root.mkdir()

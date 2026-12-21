@@ -952,7 +952,8 @@ remain.
     checks every computer before its first step, and `hardware_probe`
     requires the reviewed list on every `foundation.yml` apply; the flag
     acts only when the kernel command line carries it.
-  - Source: [`host_profiles.py`](../../roles/hardware_probe/filter_plugins/host_profiles.py),
+  - Source: [`host_profiles.py`](../../roles/hardware_probe/files/host_profiles.py),
+    [`filter_plugins/host_profiles.py`](../../roles/hardware_probe/filter_plugins/host_profiles.py),
     [`select.yml`](../../roles/hardware_probe/tasks/select.yml),
     [`installation_plan.py`](../../bootstrap/tools/installation_plan.py),
     [`installation_wizard.py`](../../bootstrap/tools/installation_wizard.py),

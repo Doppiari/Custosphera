@@ -26,7 +26,7 @@ INSTALLER = Path(__file__).resolve().parents[1] / "installer"
 # (iso/live-installer/platform-files.py); a checkout has the originals.
 MEDIUM_PLATFORM = Path(__file__).absolute().parents[1] / "platform"
 CHECKOUT = Path(__file__).absolute().parents[2]
-RULE = Path("roles/hardware_probe/filter_plugins/host_profiles.py")
+RULE = Path("roles/hardware_probe/files/host_profiles.py")
 PROFILES_FILE = Path("group_vars/all/hardware.yml")
 # The least the platform is of use with. Memory is what the system sees, the
 # limit `hyperlabctl doctor --hardware` applies too; the reasons are in
@@ -93,7 +93,7 @@ def pci_devices(sysroot):
     return devices
 
 
-# hardware_probe's rule file has this same function for the first start; the
+# hardware_probe's filter has this same function for the first start; the
 # planner needs its own to read that file before running it. The hardware
 # contract keeps the two identical.
 def policy_bytes(path: Path) -> bytes:

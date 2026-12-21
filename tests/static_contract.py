@@ -55,8 +55,9 @@ def role_name(entry: Any) -> str:
 
 def shared_rule_answers(root: Path, profiles: dict[str, Any]) -> list[list[str]] | str:
     """What the probe's filter selects on no device at all, then on the Nitro."""
-    namespace: dict[str, Any] = {"__name__": "host_profiles"}
     path = root / "roles/hardware_probe/filter_plugins/host_profiles.py"
+    # The filter finds the shared rule beside itself, as under Ansible.
+    namespace: dict[str, Any] = {"__name__": "host_profiles", "__file__": str(path)}
     try:
         exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)  # noqa: S102
         rule = namespace["FilterModule"]().filters()["matching_host_profiles"]
