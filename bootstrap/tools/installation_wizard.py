@@ -10,6 +10,7 @@ them and collects the person's answers.
 
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,8 @@ GUARDIAN = HERE / "assets" / "custosphera.svg"
 PROFILE = "standard-workstation"
 WIDTH = 860
 STEPS = ("welcome", "network", "disk", "account", "summary", "install")
+# What forget_secrets empties: never kept past a refusal or an attempt.
+SECRETS = ("password", "password2", "root", "root2", "passphrase", "passphrase2")
 # Reasons that say what the installer could not read. A page made only of
 # these does not call the computer unsupported: a supported laptop with a
 # busy disk or a damaged stick shows them too.
@@ -129,6 +132,8 @@ TEXT = {
         "disk_in_use": "In uso", "disk_small": "Troppo piccolo", "disk_unknown": "Da verificare",
         "disk_will_erase": "Verrà cancellato",
         "disk_none": "Non trovo dischi interni utilizzabili.",
+        "disk_changed": "Il disco scelto è cambiato: sceglilo di nuovo.",
+        "disk_scan_failed": "Non riesco a leggere i dischi: ricontrollali.",
         "disk_generic": "Disco interno",
         "account_title": "Il tuo account e la cifratura",
         "account_body": "Questi dati servono a ogni avvio: scegli qualcosa che ricordi.",
@@ -283,6 +288,8 @@ TEXT = {
         "disk_in_use": "In use", "disk_small": "Too small", "disk_unknown": "Needs checking",
         "disk_will_erase": "Will be erased",
         "disk_none": "No usable internal disk was found.",
+        "disk_changed": "The chosen disk has changed: choose it again.",
+        "disk_scan_failed": "The disks could not be read: check them again.",
         "disk_generic": "Internal disk",
         "account_title": "Your account and encryption",
         "account_body": "You will need these at every start: choose something you will remember.",
@@ -484,6 +491,12 @@ class Wizard(Gtk.ApplicationWindow):
         self.lang = "it" if os.environ.get("LANG", "it").startswith("it") else "en"
         self.step = 0
         self.disk_path = None
+        # The chosen disk as it was read when chosen: a later reading that
+        # differs in anything asks for the choice again.
+        self.disk_evidence = None
+        self.disk_notice = None
+        # The newest disk scan failed: nothing may be chosen until one succeeds.
+        self.scan_failed = False
         self.confirmed_plan = None
         self.wrote = False  # an attempt has started to write to the chosen disk
         # Disk scans are numbered. Only the newest one is listened to, and
@@ -693,7 +706,10 @@ class Wizard(Gtk.ApplicationWindow):
         if name == "network":
             return None if self.online else True
         if name == "disk":
-            return None if self.disk_path and self.disk_eligible(self.disk_path) else True
+            if self.disk_path and self.disk_eligible(self.disk_path):
+                return None
+            notice = "disk_scan_failed" if self.scan_failed else self.disk_notice
+            return self.t[notice] if notice else True
         if name == "account":
             key = self.answer_problem(confirm=False)
             return None if key is None else (self.t[key] if self.typed() else True)
@@ -723,7 +739,10 @@ class Wizard(Gtk.ApplicationWindow):
             self.build()
         self.step = 0
         self.disk_path = None
+        self.disk_evidence = None
         self.confirmed_plan = None
+        # Nothing typed before the refusal waits behind it for another reading.
+        self.forget_secrets()
         self.stack.set_visible_child_name("unsupported")
         self.update_actions()
 
@@ -1192,12 +1211,21 @@ class Wizard(Gtk.ApplicationWindow):
                 # answer may replace the progress page or the last one.
                 return GLib.SOURCE_REMOVE
             if observed is not None:
+                self.scan_failed = False
                 self.observe_again(observed)
             if then is not None:
                 then(observed)
                 return GLib.SOURCE_REMOVE
             if self.refused:
                 return GLib.SOURCE_REMOVE
+            if observed is None:
+                # No reading: the last one may no longer be true.
+                self.scan_failed = True
+                self.drop_choice()
+            elif self.disk_path and self.selected_disk() != self.disk_evidence:
+                # Another disk, or the same one changed, at the chosen path.
+                self.disk_notice = "disk_changed"
+                self.drop_choice()
             self.fill_disks()
             if self.stack.get_visible_child_name() == "summary":
                 # The answer came after the summary opened: its tick no longer
@@ -1209,11 +1237,22 @@ class Wizard(Gtk.ApplicationWindow):
 
         Thread(target=work, daemon=True).start()
 
+    def drop_choice(self):
+        """Forget the chosen disk and its tick; past the disk step, go back to it."""
+        self.disk_path = None
+        self.disk_evidence = None
+        self.confirmed_plan = None
+        if self.step > STEPS.index("disk"):
+            self.open_step(STEPS.index("disk"))
+
     def fill_disks(self):
         if not hasattr(self, "disk_list"):
             return
         while row := self.disk_list.get_first_child():
             self.disk_list.remove(row)
+        if self.scan_failed:
+            self.disk_list.append(self.message_row("dialog-warning-symbolic", self.t["disk_scan_failed"]))
+            return
         disks = self.disks()
         if not disks:
             self.disk_list.append(self.message_row("drive-harddisk-symbolic", self.t["disk_none"]))
@@ -1273,6 +1312,8 @@ class Wizard(Gtk.ApplicationWindow):
     def disk_selected(self, _listbox, row):
         if row is not None and getattr(row, "disk_path", None):
             self.disk_path = row.disk_path
+            self.disk_evidence = deepcopy(self.selected_disk())
+            self.disk_notice = None
             self.confirmed_plan = None
         self.update_actions()
 
@@ -1280,6 +1321,14 @@ class Wizard(Gtk.ApplicationWindow):
 
     def typed(self):
         return any(self.values[key] for key in ("password", "passphrase"))
+
+    def forget_secrets(self):
+        """Empty every password and passphrase, in the answers and in the fields."""
+        for key in SECRETS:
+            self.values[key] = ""
+            entry = self.entries.get(key)
+            if entry is not None:
+                entry.set_text("")
 
     def answer_problem(self, confirm):
         disk = self.disk_path or ""
@@ -1441,8 +1490,8 @@ class Wizard(Gtk.ApplicationWindow):
         v = dict(self.values)
         user = v["user"].strip()
         root = v["password"] if v["same_root"] else v["root"]
-        for key in ("password", "password2", "root", "root2", "passphrase", "passphrase2"):
-            self.values[key] = ""
+        # A Retry types them again: no field shows what no answer holds.
+        self.forget_secrets()
         needs_wipe = confirmed["capabilities"]["storage"]["evidence"]["contains_layout"]
         self.install_state = {"started": time.monotonic(), "completed": set(), "current": None,
                               "failed": None, "lines": [], "packages_total": 0, "downloaded": 0,

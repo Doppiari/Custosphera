@@ -67,6 +67,10 @@ class Held:
         self.waiting.pop(position)[1]()
 
 
+class Stop(Exception):
+    """Ends a walk through the pages where the test wants to look."""
+
+
 class Installation:
     """Stands in for the bootstrap: one that succeeds, or fails, at once."""
 
@@ -398,10 +402,12 @@ class Refused(Installer):
         for index in range(len(wizard.STEPS)):
             window.go(index)
             self.assert_refused(window)
-        # Navigation cleared the selection. Simulate a delayed submit with
-        # complete answers so the form itself cannot mask a missing guard.
+        # Navigation cleared the selection and the secrets. Simulate a delayed
+        # submit with complete answers so the form itself cannot mask a missing guard.
         window.disk_path = DISK
         window.confirmed_plan = planning.plan(observed, wizard.PROFILE, "iso", DISK)
+        window.values.update(password="p", password2="p", passphrase="long enough",
+                             passphrase2="long enough")
         window.online = True
         self.assertIsNone(window.problem("summary"))
         window.begin_install()
@@ -733,6 +739,139 @@ class Timing(Installer):
         self.assertEqual(self.writes(), [])
 
 
+class Choice(Installer):
+    """The disk erased is the one the operator chose from a reading that
+    still holds, and no secret typed before a refusal or an attempt is kept."""
+
+    SECRETS = ("password", "password2", "passphrase", "passphrase2")
+
+    def box(self, window):
+        return next(item for item in window.walk() if isinstance(item, fake_gtk.CheckButton))
+
+    def rows(self, window):
+        return [row for row in window.disk_list.children if row.get_activatable()]
+
+    def on_summary(self, window, then):
+        """Ask for a scan on the account page, tick the summary, then let
+        `then` answer it. The walk stops there."""
+        held = Held()
+
+        def walk(name):
+            if name == "account":
+                with patch.object(wizard, "Thread", held):
+                    self.button(window.stack.names["disk"], window.t["disk_rescan"]).click()
+            if name == "summary":
+                self.box(window).click()
+                self.assertTrue(window.confirm_matches())
+                then()
+                held.run("refresh_disks")
+                raise Stop
+
+        with self.assertRaises(Stop):
+            self.install(window, walk)
+
+    def assert_choice_dropped(self, window, notice):
+        self.assertEqual(window.stack.get_visible_child_name(), "disk")
+        self.assertIsNone(window.disk_path)
+        self.assertIsNone(window.confirmed_plan)
+        self.assertFalse(window.next.sensitive)
+        self.assertEqual(window.hint.get_text(), window.t[notice])
+        window.advance()
+        self.assertEqual(window.stack.get_visible_child_name(), "disk")
+        window.begin_install()
+        self.assertEqual(self.writes(), [])
+
+    def test_a_disk_replaced_at_the_same_path_is_chosen_again(self):
+        replacement = self.computer("replaced", [disk(layout=True)])
+        replacement["storage"][0]["attachment_sequence"] = 8
+        # Every reading after the first, the worker's too, finds the replacement.
+        window = self.open(self.computer("blank", [disk()]), later=replacement)
+        self.assertEqual(replacement["storage"][0]["size_bytes"], window.observed["storage"][0]["size_bytes"])
+        self.on_summary(window, lambda: None)
+        self.assert_choice_dropped(window, "disk_changed")
+        # The replacement is offered, and erased only once chosen and ticked.
+        self.last_sequence = 8
+        row, = self.rows(window)
+        window.disk_list.select_row(row)
+        self.assertEqual(window.hint.get_text(), "")
+        self.button(window, window.t["next"]).click()
+        self.button(window, window.t["next"]).click()
+        self.assertEqual(window.stack.get_visible_child_name(), "summary")
+        self.assertFalse(window.next.sensitive)
+        self.box(window).click()
+        self.button(window, window.t["install"]).click()
+        self.assertIn(["sgdisk", "--zap-all", DISK], self.writes())
+        self.assertEqual(self.installed, [DISK])
+
+    def test_a_disk_scan_that_fails_drops_the_choice_until_one_succeeds(self):
+        nitro = self.computer("nitro")
+        window = self.open(nitro)
+
+        def unreadable():
+            raise OSError("no reading")
+
+        self.on_summary(window, lambda: window.deps.update(rediscover=unreadable))
+        self.assert_choice_dropped(window, "disk_scan_failed")
+        self.assertEqual(self.rows(window), [])
+        self.assertIn(window.t["disk_scan_failed"], self.texts(window))
+        # Again unreadable: still nothing to choose.
+        self.button(window, window.t["disk_rescan"]).click()
+        self.assert_choice_dropped(window, "disk_scan_failed")
+        window.deps["rediscover"] = lambda: nitro
+        self.button(window, window.t["disk_rescan"]).click()
+        self.assertEqual(window.stack.get_visible_child_name(), "disk")
+        self.assertIsNone(window.disk_path)
+        self.assertFalse(window.next.sensitive)
+        self.assertNotIn(window.t["disk_scan_failed"], self.texts(window))
+        row, = self.rows(window)
+        window.disk_list.select_row(row)
+        self.assertTrue(window.next.sensitive)
+
+    def assert_secrets_forgotten(self, window):
+        self.assertEqual(window.stack.get_visible_child_name(), "account")
+        for key in self.SECRETS:
+            self.assertEqual(window.values[key], "", key)
+            self.assertEqual(window.entries[key].get_text(), "", key)
+        self.assertFalse(window.next.sensitive)
+
+    def test_a_refusal_forgets_the_passwords_typed_before_it(self):
+        nitro = self.computer("nitro")
+        missing = self.computer("missing", pci=NITRO[:3])
+        window = self.open(nitro, later=missing)
+        typed = {}
+
+        def refuse_on_the_summary(name):
+            if name == "summary":
+                typed.update({key: window.entries[key] for key in self.SECRETS})
+                self.button(window.stack.names["disk"], window.t["disk_rescan"]).click()
+                self.assert_refused(window)
+                raise Stop
+
+        with self.assertRaises(Stop):
+            self.install(window, refuse_on_the_summary)
+        for key, entry in typed.items():
+            self.assertEqual(window.values[key], "", key)
+            self.assertEqual(entry.get_text(), "", key)
+        window.deps["rediscover"] = lambda: nitro
+        self.button(window, window.t["check_again"]).click()
+        self.assertEqual(window.stack.get_visible_child_name(), "welcome")
+        for label in ("start", "next"):
+            self.button(window, window.t[label]).click()
+        window.disk_list.select_row(self.rows(window)[0])
+        self.button(window, window.t["next"]).click()
+        self.assert_secrets_forgotten(window)
+
+    def test_retry_asks_for_the_passwords_again(self):
+        window = self.open(self.computer("nitro"), code=1)
+        self.install(window)
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+        self.button(window, window.t["retry"]).click()
+        self.assertEqual(window.stack.get_visible_child_name(), "disk")
+        window.disk_list.select_row(self.rows(window)[0])
+        self.button(window, window.t["next"]).click()
+        self.assert_secrets_forgotten(window)
+
+
 class Allowed(Installer):
     def test_a_blank_disk_needs_no_wipe_but_still_needs_a_fresh_review(self):
         original = self.computer("blank", [disk()])
@@ -818,7 +957,8 @@ class Allowed(Installer):
 
     def test_a_rescan_that_finds_the_disk_busy_drops_the_tick_too(self):
         # No row is selected again for a disk that became busy, so nothing
-        # but the rescan's own answer can drop the confirmation.
+        # but the rescan's own answer can drop the confirmation. The disk
+        # read differently from when it was chosen: the choice goes too.
         original = self.computer("nitro", [disk(layout=True), disk(OTHER_DISK, 250 * GB)])
         busy = deepcopy(original)
         busy["storage"][0]["in_use"] = True
@@ -842,10 +982,11 @@ class Allowed(Installer):
 
         with self.assertRaises(Reached):
             self.install(window, reach_summary)
-        self.assertEqual(window.stack.get_visible_child_name(), "summary")
-        self.assertFalse(box().get_active())
+        self.assertEqual(window.stack.get_visible_child_name(), "disk")
+        self.assertIsNone(window.disk_path)
         self.assertFalse(window.confirm_matches())
         self.assertFalse(window.next.sensitive)
+        self.assertEqual(window.hint.get_text(), window.t["disk_changed"])
         self.assertEqual(self.writes(), [])
 
     def test_the_warning_is_red(self):
