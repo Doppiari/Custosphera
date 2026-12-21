@@ -408,17 +408,45 @@ class Loader(unittest.TestCase):
         self.path.write_bytes(b"name: \xff\n")
         self.refused(None, "cannot be read as YAML")
 
+    def test_only_this_loader_publishes_the_receipt(self) -> None:
+        """No task of the role turns the receipt's bytes into facts by another road."""
+        published = []
+        for path in sorted((ROLE / "tasks").glob("*.yml")):
+            for task in guest.walk_tasks(yaml.safe_load(path.read_text())):
+                text = json.dumps(task)
+                self.assertFalse("ansible.builtin.slurp" in task and "state_path" in text, (path.name, task.get("name")))
+                value = task.get("ansible.builtin.set_fact", {}).get("guest_existing_state")
+                if value is None:
+                    continue
+                published.append(path.name)
+                if path.name == "receipt.yml":
+                    self.assertEqual(value, "{{ (guest_receipt_read.stdout | from_json).receipt }}")
+                    continue
+                # Elsewhere the fact is only bound to, or restored from, a copy already held.
+                self.assertRegex(value.strip(), r"(?s)^\{\{\s*guest_(reconfigure|resize)_original_state\b.*\}\}$",
+                                 (path.name, task.get("name")))
+                for parser in ("from_yaml", "from_json", "lookup", "slurp", "stdout", "content"):
+                    self.assertNotIn(parser, value, (path.name, task.get("name")))
+        self.assertEqual(published.count("receipt.yml"), 1)
+        # Every place that used to parse the file itself now includes the loader.
+        for filename in ("main.yml", "create.yml", "resize.yml", "reconfigure.yml"):
+            includes = [task for task in guest.walk_tasks(yaml.safe_load((ROLE / "tasks" / filename).read_text()))
+                        if task.get("ansible.builtin.include_tasks") == "receipt.yml"]
+            self.assertEqual(len(includes), 2 if filename == "main.yml" else 1, filename)
+
 
 # The live input remains unreadable until both start locks exist; only the
 # confirmed manual transaction, which takes neither, may read it without them.
 # Record the resolver's actual argv, the XML handed to libvirt and every start
 # attempt. The journal keeps its order: a cursor is a line count, and a read
-# returns only later lines that match the requested pattern, as the real tool does.
+# returns only later lines that match the requested pattern, as the real tool
+# does, each with the monotonic stamp of its age ("@90 text" is 90 seconds old).
 STUB = r"""#!{python} -I
 import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 here = Path(__file__).parent
@@ -444,16 +472,29 @@ elif command == "journal":
             # What systemd 261 answers, and the read finds nothing.
             sys.exit("Please specify only one of --since=, --cursor=, --cursor-file=, and --after-cursor=.")
         pattern = [argument[len("--grep="):] for argument in args if argument.startswith("--grep=")]
-        later = lines[int(after[0].rsplit("=", 1)[1]) if after else 0:]
-        found = [line for line in later if not pattern or re.search(pattern[0], line)]
+        later = [re.fullmatch(r"(?:@(-?[0-9]+) )?(.*)", line).groups()
+                 for line in lines[int(after[0].rsplit("=", 1)[1]) if after else 0:]]
+        found = [(int(age or 0), text) for age, text in later if not pattern or re.search(pattern[0], text)]
         if not found:
             sys.exit(1)
-        print("\n".join(found))
+        now = time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1000
+        for age, text in found:
+            if args[args.index("-o") + 1] == "json":
+                assert "--output-fields=MESSAGE" in args
+                print(json.dumps({{"MESSAGE": text, "__MONOTONIC_TIMESTAMP": str(now - age * 1000000),
+                                  "__CURSOR": "s=fixture", "_BOOT_ID": "fixture"}}))
+            else:
+                print(text)
 elif args[0] == "domstats":
     print((here / "domstats").read_text() if (here / "domstats").exists() else {active!r})
 elif args[0] == "dumpxml":
     assert args[1] == "--inactive"
     sys.stdout.write((here / "inactive.xml").read_text())
+    counter = here / "dumps"
+    number = int(counter.read_text()) + 1 if counter.exists() else 1
+    counter.write_text(str(number))
+    if (here / "failed-dump").exists() and number == int((here / "failed-dump").read_text()):
+        sys.exit("error: failed to get domain 'dev-01'")
 elif args[0] == "define":
     assert args[1] == "--validate"
     counter = here / "defines"
@@ -475,6 +516,9 @@ elif args[0] == "domstate":
     state = "shut off" if stopped else "running"
     print(f"{{state}} ({{'crashed' if stopped else 'booted'}})" if "--reason" in args else state)
 elif args[0] == "autostart":
+    if (here / "lose-saved-receipt").exists():
+        for saved in here.glob("privatestack-reconfigure.dev-01.*/source-state.yml"):
+            saved.unlink()
     sys.exit(int((here / "rollback").exists()))
 elif args[0] == "start":
     assert (here / "gpu.lock").is_dir() and (here / "capacity.lock").is_dir()
@@ -489,13 +533,33 @@ else:
     sys.exit(2)
 """
 
+# A second data disk the libvirt schema accepts, and what libvirt adds to a disk
+# it has defined: outside the managed fields, part of the document all the same.
+SECOND_DISK = ('    <disk type="file" device="disk">\n      <driver name="qemu" type="qcow2"/>\n'
+               '      <source file="/var/lib/libvirt/images/other.qcow2"/>\n'
+               '      <target dev="vdb" bus="virtio"/>\n    </disk>\n')
+TARGET = '      <target dev="vda" bus="virtio"/>\n'
+ADDRESS = '      <address type="pci" domain="0x0000" bus="0x04" slot="0x00" function="0x0"/>\n'
+PENDING = "no pending disk expansion"
+JOURNAL_READ = ["-k", "--after-cursor=s=fixture;i=0", "--no-pager", "-o", "json", "--output-fields=MESSAGE",
+                "--grep=oom-kill:|Out of memory: Killed process"]
+
+
+def disks(xml: str) -> list[tuple[str | None, ...]]:
+    """Every disk of a domain document, in order: source and target."""
+    return [(disk.get("device"), disk.find("source").get("file"), disk.find("target").get("dev"))
+            for disk in ET.fromstring(xml).findall("./devices/disk")]
+
+
 OOM = (r"oom-kill:constraint=CONSTRAINT_NONE,global_oom,task_memcg=/machine.slice/"
        r"machine-qemu\x2d4\x2ddev\x2d01.scope,task=qemu-system-x86,pid=123")
 MESSAGE = "The host ran out of memory while starting dev-01"
 UNBOUND = "does not describe the inactive domain dev-01"
 
 
-class Start(unittest.TestCase):
+class Bench(unittest.TestCase):
+    """dev-01 on the fixture host: the real task files, a recording libvirt, a journal and a receipt."""
+
     rendered: tuple[str, str] | None = None
 
     def setUp(self) -> None:
@@ -531,12 +595,12 @@ class Start(unittest.TestCase):
         (root / "meminfo").write_text("MemFree: 42 kB\nMemAvailable: 15361023 kB\nSwapFree: 99999999 kB\n")
         # Run the real tasks with temporary files, no root ownership, a short
         # retry window and fixture substitutes for unrelated hardware checks.
-        for filename in ("start.yml", "memory.yml", "reconfigure.yml"):
+        for filename in ("start.yml", "memory.yml", "reconfigure.yml", "receipt.yml"):
             tasks = yaml.safe_load((ROLE / "tasks" / filename).read_text())
             for task in guest.walk_tasks(tasks):
                 argv = task.get("ansible.builtin.command", {}).get("argv", [])
-                if argv and argv[0] == "/usr/bin/journalctl":
-                    argv[0] = str(root / "journal")
+                if isinstance(argv, list) and "/usr/bin/journalctl" in argv:
+                    argv[argv.index("/usr/bin/journalctl")] = str(root / "journal")
                 if task.get("register") == "guest_start_state":
                     task.update(retries=1, delay=0)
                 for module in ("ansible.builtin.copy", "ansible.builtin.template"):
@@ -560,18 +624,19 @@ class Start(unittest.TestCase):
 
     def source_xml(self, size: int) -> str:
         """The managed XML as creation wrote it for this plan: the real template, rendered once."""
-        if Start.rendered is None:
+        if Bench.rendered is None:
             target = self.root / "rendered.xml"
             self.play([{"ansible.builtin.template": {"src": "domain.xml.j2", "dest": str(target)}}],
                       guest_resolved_memory_mb=16384)
-            Start.rendered = target.read_text(), str(self.root)
-        text, origin = Start.rendered
+            Bench.rendered = target.read_text(), str(self.root)
+        text, origin = Bench.rendered
         text = text.replace(origin, str(self.root))
         self.assertEqual(text.count(">16384<"), 2)
         return text.replace(">16384<", f">{size}<")
 
     def start(self, *, size: int = 16384, check: bool = False, earlier: str = "", kill: str | None = None,
-              recorded: dict[str, Any] | None = None, managed: str | None = None) -> str:
+              recorded: dict[str, Any] | None = None, managed: str | None = None, inactive: str | None = None,
+              receipt: str | None = None, entry: list[dict[str, Any]] | None = None) -> str:
         """One managed start of dev-01, whose receipt says auto unless `recorded` says otherwise."""
         root = self.root
         state = {"name": "dev-01", "resource_profile": None, "memory_mb": size, "memory_request": "auto",
@@ -580,17 +645,20 @@ class Start(unittest.TestCase):
             del state["memory_request"]
         self.variables["guest_existing_state"] = state
         guest.write_yaml(root / "state.yml", state)
+        if receipt is not None:  # the bytes on disk, whatever a loader would make of them
+            (root / "state.yml").write_text(receipt)
         self.receipt = (root / "state.yml").read_bytes()
         self.source = self.source_xml(size)
+        self.defined = self.source if inactive is None else inactive
         (root / "managed.xml").write_text(self.source if managed is None else managed)
-        (root / "inactive.xml").write_text(self.source)
+        (root / "inactive.xml").write_text(self.defined)
         (root / "journal-data").write_text(earlier)
         if kill is not None:
             (root / "kill").write_text(kill + "\n" if kill else "")
         evidence = ("{{ {'sizing': guest_memory_evidence | default(none),"
                     " 'fit': guest_memory_fit_evidence | default(none)} | to_json }}")
         result = self.play([
-            {"block": [{"ansible.builtin.include_tasks": "start.yml"}],
+            {"block": entry or [{"ansible.builtin.include_tasks": "start.yml"}],
              "rescue": [{"ansible.builtin.copy": {
                  "dest": str(root / "failure"), "content": "{{ ansible_failed_result.msg }}"},
                  "check_mode": False}]},
@@ -604,7 +672,7 @@ class Start(unittest.TestCase):
         self.journal = [call[1:] for call in self.calls if call[0] == "journal"]
         for lock in ("gpu.lock", "capacity.lock"):
             self.assertFalse((root / lock).exists(), lock)
-        self.committed = yaml.safe_load((root / "state.yml").read_text())
+        self.committed = yaml.safe_load((root / "state.yml").read_text()) if (root / "state.yml").exists() else None
         self.evidence = json.loads((root / "evidence.json").read_text())
         return (root / "failure").read_text() if (root / "failure").exists() else ""
 
@@ -612,10 +680,30 @@ class Start(unittest.TestCase):
         return [argv[0] for argv in self.domain]
 
     def untouched(self) -> None:
-        """Nothing persistent changed and nothing was launched."""
+        """Nothing persistent changed, nothing was launched and no workspace was left behind."""
         self.assertFalse({"define", "start", "autostart"} & set(self.commands()), self.domain)
         self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
-        self.assertEqual((self.root / "inactive.xml").read_text(), self.source)
+        self.assertEqual((self.root / "inactive.xml").read_text(), self.defined)
+        self.assertEqual(list(self.root.glob("privatestack-reconfigure.*")), [])
+
+    def again(self) -> None:
+        """Forget what the last run recorded."""
+        for name in ("calls", "failure", "defines", "dumps"):
+            (self.root / name).unlink(missing_ok=True)
+
+    def reviewed_profiles(self, change: Any = None) -> dict[str, Any]:
+        """Hand the role a reviewed profile file of the fixture's own, and the same policy as a variable."""
+        profiles = yaml.safe_load(HARDWARE.read_text())
+        if change is not None:
+            change(profiles["host_profiles"]["nitro-3060"]["memory"])
+        guest.write_yaml(self.root / "hardware.yml", profiles)
+        self.variables.update(guest_host_profiles_file=str(self.root / "hardware.yml"),
+                              host_profiles=profiles["host_profiles"])
+        return profiles
+
+
+class Start(Bench):
+    """The start tasks themselves, entered where main.yml dispatches them."""
 
     def test_check_mode(self) -> None:
         self.assertEqual(self.start(check=True), "", self.output)
@@ -624,9 +712,39 @@ class Start(unittest.TestCase):
         self.assertEqual(resolver[resolver.index("--request") + 1], "auto")
         self.assertRegex(self.output, r"would start dev-01 with 10240 MiB after the live capacity check, "
                                       r"reduced from 16384 MiB and kept at later starts\.")
-        self.assertEqual(self.commands(), ["domstats"])
+        # The reduction's own prerequisites were checked first: it read the
+        # inactive domain, and predicted the definition it would commit.
+        self.assertEqual(self.commands(), ["domstats", "dumpxml"])
+        self.assertLess(self.output.index("would redefine dev-01"), self.output.index("would start dev-01"))
+        self.assertNotIn("dev-01 was reduced", self.output)
         self.assertEqual(self.journal, [])
         self.assertEqual(self.committed["memory_mb"], 16384)
+        self.untouched()
+        self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        # A size that fits predicts a plain start and reads nothing else.
+        self.again()
+        self.assertEqual(self.start(size=8192, check=True), "", self.output)
+        self.assertRegex(self.output, r"would start dev-01 with 8192 MiB after the live capacity check\.")
+        self.assertNotIn("would redefine", self.output)
+        self.assertEqual(self.commands(), ["domstats"])
+
+    def test_pending_expansion(self) -> None:
+        """A reduction the real start would refuse is refused as a prediction too, in the same words."""
+        failures = []
+        for check in (False, True):
+            with self.subTest(check=check):
+                self.again()
+                failure = self.start(check=check, recorded={"resize_pending": {"from_gib": 100, "to_gib": 200}})
+                self.assertIn(PENDING, failure)
+                self.assertNotIn("would start", self.output)
+                self.assertEqual(self.commands(), ["domstats"])
+                self.untouched()
+                failures.append(failure)
+        self.assertEqual(*failures)
+        # Without the marker the same reduction goes through.
+        self.again()
+        self.assertEqual(self.start(), "", self.output)
+        self.assertEqual(self.committed["memory_mb"], 10240)
 
     def test_invalid_read(self) -> None:
         with (self.root / "meminfo").open("a") as out:
@@ -674,17 +792,26 @@ class Start(unittest.TestCase):
                 self.assertIn("guest_confirm_reconfigure=dev-01", self.start(recorded=recorded))
                 self.assertEqual(self.calls, [])
 
+    def asked(self) -> tuple[str, list[str]]:
+        """What the last resolution asked for, and the recorded size it was given."""
+        resolver = [call for call in self.calls if call[1] == str(guest.MEMORY)][-1]
+        return (resolver[resolver.index("--request") + 1],
+                [argument for argument in resolver if argument.startswith("--recorded-mb")])
+
     def test_receipt_must_record_auto(self) -> None:
         """The spec says auto today; only the receipt says what this Machine was given."""
         for name, request, words in (("fixed", 16384, "records a fixed size"),
-                                     ("silent", None, "does not record whether that size was automatic")):
+                                     ("silent", None, "does not record whether its size was automatic")):
             for check in (False, True):
                 with self.subTest(name, check=check):
-                    (self.root / "calls").unlink(missing_ok=True)
-                    (self.root / "failure").unlink(missing_ok=True)
+                    self.again()
                     failure = self.start(check=check, recorded={"memory_request": request})
-                    for expected in ("16384 MiB", "10240 MiB", words, "guest_confirm_reconfigure=dev-01"):
+                    # Refused as the fixed size it is: what was asked, what is free, what the host keeps.
+                    for expected in ("you requested 16384 MiB", "15000 MiB available now", "host keeps 3072 MiB", CLOSE,
+                                     f"dev-01's receipt {words}", "asks for its 16384 MiB unchanged",
+                                     "guest_confirm_reconfigure=dev-01"):
                         self.assertIn(expected, failure)
+                    self.assertEqual(self.asked(), ("16384", ["--recorded-mb=16384"]))
                     self.assertNotIn("would start", self.output)
                     self.assertEqual(self.commands(), ["domstats"])
                     self.untouched()
@@ -692,11 +819,47 @@ class Start(unittest.TestCase):
         # While the recorded size fits, the same receipts start unchanged.
         for request in (8192, None):
             with self.subTest("fits", request=request):
-                (self.root / "calls").unlink(missing_ok=True)
-                (self.root / "failure").unlink(missing_ok=True)
+                self.again()
                 self.assertEqual(self.start(size=8192, recorded={"memory_request": request}), "", self.output)
                 self.assertEqual(self.commands(), ["domstats", "start", "domstate"])
                 self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+        # An automatic receipt is still asked for as auto, under its recorded ceiling.
+        self.again()
+        self.assertEqual(self.start(size=8192), "", self.output)
+        self.assertEqual(self.asked(), ("auto", ["--recorded-mb=8192"]))
+
+    def test_fixed_receipt_above_the_automatic_ceiling(self) -> None:
+        """20 GiB given as a fixed size: the 16 GiB automatic maximum is not this Machine's limit."""
+        self.assertEqual(NITRO["max_auto_memory_mb"], 16384)
+        for name, request, words in (("fixed", 20480, "records a fixed size"),
+                                     ("silent", None, "does not record whether its size was automatic")):
+            with self.subTest(name):
+                self.again()
+                (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
+                self.assertEqual(self.start(size=20480, recorded={"memory_request": request}), "", self.output)
+                self.assertEqual(self.asked(), ("20480", ["--recorded-mb=20480"]))
+                self.assertEqual(self.commands(), ["domstats", "start", "domstate"])
+                self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+                self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+                self.assertEqual(self.evidence["sizing"]["resolved_memory_mb"], 20480)
+                # Less is free now: a refusal about capacity, in both modes, and the same definition.
+                (self.root / "meminfo").write_text(f"MemAvailable: {15000 * 1024} kB\n")
+                for check in (False, True):
+                    self.again()
+                    failure = self.start(size=20480, check=check, recorded={"memory_request": request})
+                    for expected in ("you requested 20480 MiB", "only 11160 MiB fits", "15000 MiB available now", CLOSE,
+                                     f"dev-01's receipt {words}", "asks for its 20480 MiB unchanged"):
+                        self.assertIn(expected, failure)
+                    self.assertNotIn("automatic sizing stops", failure)
+                    self.assertEqual(self.commands(), ["domstats"])
+                    self.untouched()
+                    self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        # The same 20 GiB recorded as automatic is under the maximum again, and reduced to it.
+        self.again()
+        (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
+        self.assertEqual(self.start(size=20480), "", self.output)
+        self.assertEqual(self.committed["memory_mb"], 16384)
+        self.assertIn("because the host profile allows an automatic Machine less memory", self.output)
 
     def test_confirmed_reconfiguration_resolves_again(self) -> None:
         """The way back from a reduction: no recorded ceiling, today's reading."""
@@ -756,7 +919,8 @@ class Start(unittest.TestCase):
         self.published("budget", 11264)
         (self.root / "domstats").unlink()
         profile = yaml.safe_load(Path(self.variables["guest_host_profile_report_path"]).read_text())["host_profile"]
-        self.variables["host_profiles"][profile]["memory"]["max_auto_memory_mb"] = 8192
+        self.assertEqual(profile, "nitro-3060")
+        self.reviewed_profiles(lambda memory: memory.update(max_auto_memory_mb=8192))
         self.assertEqual(self.start(size=11264), "", self.output)
         self.assertIn("dev-01 was reduced from 11264 MiB to 8192 MiB because the host profile allows an automatic "
                       "Machine less memory.", self.output)
@@ -778,6 +942,55 @@ class Start(unittest.TestCase):
             self.assertEqual((self.root / name).read_text(), self.source, name)
         self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
         self.assertEqual(self.commands().count("define"), 2)
+        self.assertNotIn(["start", "dev-01"], self.domain)
+
+    def test_rollback_restores_the_captured_definition(self) -> None:
+        """Libvirt gets back the document it held, device for device; the managed file gets back its own."""
+        captured = self.source_xml(16384).replace(TARGET, TARGET + ADDRESS, 1)
+        self.assertEqual(captured.count(ADDRESS), 1)
+        (self.root / "rollback").touch()
+        failure = self.start(inactive=captured)
+        self.assertIn("were restored and checked.", failure)
+        # First the smaller target, then what was there before: not the managed file, which has no address.
+        self.assertEqual(self.commands().count("define"), 2)
+        for name in ("defined.xml", "inactive.xml"):
+            self.assertEqual((self.root / name).read_text(), captured, name)
+        self.assertEqual(disks((self.root / "inactive.xml").read_text()), disks(captured))
+        self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        self.assertNotEqual(self.source, captured)
+        self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+        self.assertNotIn(["start", "dev-01"], self.domain)
+        self.assertEqual(list(self.root.glob("privatestack-reconfigure.*")), [])
+
+    def test_rollback_readback_failed(self) -> None:
+        """The look at the restored definition printed the right XML and failed: nothing was seen."""
+        (self.root / "rollback").touch()
+        (self.root / "failed-dump").write_text("2")
+        failure = self.start()
+        self.assertIn("recovery is incomplete: the libvirt definition could not be read back.", failure)
+        self.assertIn("Do not start dev-01", failure)
+        self.assertNotIn("restored and checked", failure)
+        self.assertNotIn("receipt is not", failure)
+        self.assertEqual(self.commands().count("dumpxml"), 2)
+        # Everything was in fact put back; the run still does not say so without having seen it.
+        for name in ("inactive.xml", "managed.xml"):
+            self.assertEqual((self.root / name).read_text(), self.source, name)
+        self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+        self.assertNotIn(["start", "dev-01"], self.domain)
+
+    def test_rollback_file_restoration_failed(self) -> None:
+        """The saved receipt is gone when it is needed: the definition is back, the receipt is not."""
+        (self.root / "rollback").touch()
+        (self.root / "lose-saved-receipt").touch()
+        failure = self.start()
+        self.assertIn("recovery is incomplete: the managed XML or the state receipt is not the previous one.", failure)
+        self.assertIn("Do not start dev-01", failure)
+        self.assertNotIn("restored and checked", failure)
+        self.assertNotIn("libvirt definition", failure)
+        self.assertEqual((self.root / "inactive.xml").read_text(), self.source)
+        self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        self.assertEqual(self.committed["memory_mb"], 10240)
+        self.assertNotEqual((self.root / "state.yml").read_bytes(), self.receipt)
         self.assertNotIn(["start", "dev-01"], self.domain)
 
     def test_incomplete_rollback(self) -> None:
@@ -802,21 +1015,63 @@ class Start(unittest.TestCase):
         uuid = re.search(r"<uuid>([0-9a-f-]{36})</uuid>", source)
         self.assertIsNotNone(uuid)
         self.assertEqual(source.count("<name>dev-01</name>"), 1)
-        for name, stale in (
-            ("memory", source.replace(">16384<", ">8192<")),
-            ("uuid", source.replace(uuid[1], "0" * 8 + uuid[1][8:])),
-            ("name", source.replace("<name>dev-01</name>", "<name>dev-02</name>")),
+        extra = source.replace("    </disk>\n", "    </disk>\n" + SECOND_DISK, 1)
+        self.assertEqual(len(disks(extra)), len(disks(source)) + 1)
+        for name, stale, domain in (
+            ("memory", source.replace(">16384<", ">8192<"), None),
+            ("uuid", source.replace(uuid[1], "0" * 8 + uuid[1][8:]), None),
+            ("name", source.replace("<name>dev-01</name>", "<name>dev-02</name>"), None),
+            ("a second disk in the saved XML", extra, None),
+            ("a second disk only libvirt has", source, extra),
         ):
+            # The prediction is refused like the real start; two of the five cases show it.
+            for check in (False, True) if name in ("memory", "a second disk in the saved XML") else (False,):
+                with self.subTest(name, check=check):
+                    self.assertNotEqual(stale, source if domain is None else domain)
+                    self.again()
+                    failure = self.start(managed=stale, inactive=domain, check=check)
+                    self.assertIn(UNBOUND, failure)
+                    self.assertIn("Nothing was changed.", failure)
+                    self.assertNotIn("would start", self.output)
+                    self.assertEqual(self.commands(), ["domstats", "dumpxml"])
+                    self.untouched()
+                    self.assertEqual((self.root / "managed.xml").read_text(), stale)
+                    if "disk" in name:
+                        self.assertIn("- disks: expected", failure)
+        # What libvirt adds to a disk it defined is not another disk: the reduction goes through.
+        self.again()
+        self.assertEqual(self.start(inactive=source.replace(TARGET, TARGET + ADDRESS, 1)), "", self.output)
+        self.assertEqual(self.committed["memory_mb"], 10240)
+
+    def test_duplicate_host_policy(self) -> None:
+        """Two margins in the reviewed profile file refuse the start, whichever is last."""
+        raw = HARDWARE.read_text()
+        path = self.root / "hardware.yml"
+        self.variables["guest_host_profiles_file"] = str(path)
+        for name, lines in REPEATED_HEADROOM.items():
             with self.subTest(name):
-                self.assertNotEqual(stale, source)
-                (self.root / "calls").unlink(missing_ok=True)
-                (self.root / "failure").unlink(missing_ok=True)
-                failure = self.start(managed=stale)
-                self.assertIn(UNBOUND, failure)
-                self.assertIn("Nothing was changed.", failure)
-                self.assertEqual(self.commands(), ["domstats", "dumpxml"])
+                self.again()
+                path.write_text(raw.replace(HEADROOM, lines, 1))
+                failure = self.start()
+                self.assertIn("the reviewed host profile file is ambiguous: duplicate mapping key: host_headroom_mb",
+                              failure)
+                self.assertEqual(self.commands(), ["domstats"])
                 self.untouched()
-                self.assertEqual((self.root / "managed.xml").read_text(), stale)
+        # One margin, but not the one this play holds: 0 would let the Machine keep 13 GiB.
+        self.again()
+        path.write_text(raw.replace(HEADROOM, "      host_headroom_mb: 0\n", 1))
+        self.assertIn("differs from the reviewed host profile file", self.start())
+        self.assertEqual(self.commands(), ["domstats"])
+        self.untouched()
+        # The file as reviewed: the reduction to 10 GiB, from the file the role was pointed at.
+        self.again()
+        path.write_text(raw)
+        self.assertEqual(self.start(), "", self.output)
+        self.assertEqual(self.committed["memory_mb"], 10240)
+        resolver = [call for call in self.calls if call[1] == str(guest.MEMORY)][0]
+        self.assertEqual(resolver[resolver.index("--profile-file") + 1], str(path))
+        self.assertEqual(resolver[resolver.index("--profile-name") + 1], "nitro-3060")
+        self.assertEqual(json.loads(resolver[resolver.index("--profile-json") + 1]), NITRO)
 
     def test_pressure_during_commit(self) -> None:
         (self.root / "pressure").write_text("MemAvailable: 5120000 kB\n")
@@ -847,8 +1102,7 @@ class Start(unittest.TestCase):
         self.assertIn(["domstate", "--reason", "dev-01"], self.domain)
         mark, read = self.journal
         self.assertEqual(mark, ["-k", "-n", "0", "--show-cursor", "--no-pager", "-o", "cat"])
-        self.assertEqual(read, ["-k", "--after-cursor=s=fixture;i=0", "--no-pager", "-o", "cat",
-                                "--grep=oom-kill:|Out of memory: Killed process"])
+        self.assertEqual(read, JOURNAL_READ)
         # The mark is taken before the launch, the read after the failure.
         order = [call[:2] for call in self.calls if call[0] == "journal" or call[1:2] == ["start"]]
         self.assertEqual([entry[0] for entry in order], ["journal", "domain", "journal"])
@@ -867,6 +1121,28 @@ class Start(unittest.TestCase):
         self.assertNotIn(MESSAGE, failure)
         # And a kill after the mark is still found behind the earlier one.
         self.assertEqual(self.start(size=8192, earlier=OOM + "\n", kill=OOM.replace("x2d4", "x2d5")), MESSAGE)
+
+    def test_old_kill_inside_the_attempt(self) -> None:
+        """After the mark is not enough: a kill is blamed only if the journal stamped it within the last minute."""
+        late = OOM.replace("x2d4", "x2d5")
+        for name, kill, blamed in (
+            ("ninety seconds old", f"@90 {OOM}", False),
+            ("just over a minute", f"@62 {OOM}", False),
+            ("stamped in the future", f"@-30 {OOM}", False),
+            ("under a minute", f"@55 {OOM}", True),
+            ("an old one and a recent one", f"@90 {OOM}\n@5 {late}", True),
+            ("an old one and a recent one of another Machine", f"@90 {OOM}\n@5 {OOM.replace('01.scope', '011.scope')}", False),
+        ):
+            with self.subTest(name):
+                self.again()
+                (self.root / "stopped").unlink(missing_ok=True)
+                failure = self.start(size=8192, kill=kill)
+                self.assertEqual(self.journal_reads(), [JOURNAL_READ])
+                if blamed:
+                    self.assertEqual(failure, MESSAGE, self.output)
+                else:
+                    self.assertIn("did not reach running. Libvirt reported shut off (crashed)", failure, self.output)
+                    self.assertNotIn(MESSAGE, failure)
 
     def test_no_journal_mark(self) -> None:
         """Without a cursor there is no way to tell this attempt's entries from older ones."""
@@ -915,6 +1191,121 @@ class Start(unittest.TestCase):
         self.assertNotIn(MESSAGE, failure)
         # The pattern was applied by the journal itself: only the kill line came back.
         self.assertEqual(len(self.journal_reads()), 1)
+
+
+LOAD = "Load existing managed state when present"
+LOCK = "Acquire the per-VM operation lock"
+LOCKED_FIRST = "Check whether the operation lock already exists"
+LOCKED_LAST = "Execute the selected operation under the lifecycle locks"
+RECHECK = "Require the receipt this operation first read, now under the lock"
+CHANGED = "changed after this start first read it and before it held the Machine's lock"
+
+
+class Locked(Bench):
+    """The real receipt load, lock and dispatch of main.yml around the real start tasks."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.plan["lock_path"] = str(self.root / "machine.lock")
+        self.main = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
+        self.names = [task.get("name") for task in self.main]
+
+    def lifecycle(self, operation: str = "start", *, receipt: str | None = None, replaced: str | None = None,
+                  **options: Any) -> str:
+        """Run main.yml's own receipt load, then its lock tasks and locked block, in that order.
+
+        `replaced` is what another operation leaves in the receipt after this
+        one read it and before this one holds the lock.
+        """
+        load, first, last = (self.names.index(name) for name in (LOAD, LOCKED_FIRST, LOCKED_LAST))
+        meanwhile = [] if replaced is None else [{
+            "name": "Another operation completes and leaves its receipt",
+            "ansible.builtin.copy": {"dest": str(self.root / "state.yml"), "content": replaced}, "check_mode": False}]
+        self.variables["guest_operation"] = operation
+        failure = self.start(receipt=receipt, entry=[self.main[load], *meanwhile, *self.main[first:last + 1]], **options)
+        self.assertFalse((self.root / "machine.lock").exists())
+        return failure
+
+    def written(self, **changes: Any) -> str:
+        """The receipt `start()` writes for a 16 GiB automatic Machine, with other values."""
+        state = {"name": "dev-01", "resource_profile": None, "memory_mb": 16384, "memory_request": "auto",
+                 "vcpus": self.plan["vcpus"], "disk_gib": self.plan["disk_gib"], **changes}
+        return yaml.safe_dump(state, sort_keys=False)
+
+    def test_order(self) -> None:
+        """The receipt is loaded before anything reads it, and read again first thing under the lock."""
+        load, lock, last = (self.names.index(name) for name in (LOAD, LOCK, LOCKED_LAST))
+        self.assertEqual(self.main[load], {"name": LOAD, "ansible.builtin.include_tasks": "receipt.yml"})
+        for task in self.main[:load]:
+            self.assertNotIn("guest_existing_state", json.dumps(task), task.get("name"))
+        self.assertLess(load, lock)
+        self.assertLess(lock, last)
+        self.assertEqual(self.main[last]["block"][0], {
+            "name": RECHECK, "ansible.builtin.include_tasks": "receipt.yml", "vars": {"guest_receipt_recheck": True}})
+        self.assertEqual(len(self.main), last + 1)
+
+    def test_start_through_the_lock(self) -> None:
+        """The control: an unchanged automatic receipt is reduced, as its own bytes allow."""
+        self.assertEqual(self.lifecycle(), "", self.output)
+        self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (10240, "auto"))
+        self.assertEqual(self.commands(), ["domstats", "dumpxml", "define", "autostart", "domstats", "start", "domstate"])
+        # The same bytes written again by someone else are not a change.
+        self.again()
+        self.assertEqual(self.lifecycle(replaced=self.written()), "", self.output)
+        self.assertEqual(self.committed["memory_mb"], 10240)
+
+    def test_receipt_replaced_before_the_lock(self) -> None:
+        """A confirmed reconfiguration fixed the size while this start waited: same MiB, same XML."""
+        for name, replaced, check in (
+            ("now a fixed size", self.written(memory_request=16384), False),
+            ("now a fixed size, predicted", self.written(memory_request=16384), True),
+            ("now unrecorded", self.written().replace("memory_request: auto\n", ""), False),
+            ("another size", self.written(memory_mb=8192), False),
+        ):
+            with self.subTest(name):
+                self.again()
+                self.assertNotEqual(replaced, self.written())
+                failure = self.lifecycle(replaced=replaced, check=check)
+                self.assertIn(CHANGED, failure)
+                self.assertIn("Nothing was changed; run start again.", failure)
+                # Under memory pressure the stale automatic receipt would have been reduced.
+                self.assertEqual(self.domain, [])
+                self.assertNotIn("would start", self.output)
+                self.assertEqual((self.root / "state.yml").read_text(), replaced)
+                self.assertEqual((self.root / "inactive.xml").read_text(), self.source)
+                self.assertEqual((self.root / "managed.xml").read_text(), self.source)
+        # A receipt that appears or disappears in between is a change too.
+        self.again()
+        gone = [{"name": "Another operation destroys the Machine", "ansible.builtin.file": {
+            "path": str(self.root / "state.yml"), "state": "absent"}}]
+        load, first, last = (self.names.index(name) for name in (LOAD, LOCKED_FIRST, LOCKED_LAST))
+        self.assertIn(CHANGED, self.start(entry=[self.main[load], *gone, *self.main[first:last + 1]]))
+        self.assertEqual(self.domain, [])
+        self.assertIsNone(self.committed)
+        self.assertFalse((self.root / "machine.lock").exists())
+
+    def test_duplicate_receipt(self) -> None:
+        """A receipt with two answers stops every operation before libvirt hears of it."""
+        for name, request in TWO_ANSWERS.items():
+            text = self.written().replace("memory_request: auto\n", request)
+            self.assertEqual(text.count("memory_request"), 2)
+            for operation in ("start", "reset", "reconfigure", "power-cycle", "resize", "destroy"):
+                with self.subTest(name, operation=operation):
+                    self.again()
+                    failure = self.lifecycle(operation, receipt=text)
+                    self.assertIn("is ambiguous: duplicate mapping key: memory_request", failure)
+                    self.assertIn("dev-01's receipt must say each thing once", failure)
+                    self.assertEqual(self.domain, [])
+                    self.assertEqual((self.root / "state.yml").read_text(), text)
+                    for xml in ("inactive.xml", "managed.xml"):
+                        self.assertEqual((self.root / xml).read_text(), self.source)
+            # It can also arrive while the operation waits: the read under the lock uses the same loader.
+            with self.subTest(name, arrives="late"):
+                self.again()
+                failure = self.lifecycle(replaced=text)
+                self.assertIn("is ambiguous: duplicate mapping key: memory_request", failure)
+                self.assertEqual(self.domain, [])
+                self.assertEqual((self.root / "state.yml").read_text(), text)
 
 
 if __name__ == "__main__":

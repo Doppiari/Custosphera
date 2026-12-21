@@ -1,0 +1,55 @@
+---
+# The receipt says what this Machine was given and whether that size was
+# automatic: a start, a reset and a reconfiguration decide from it. It is
+# read here and nowhere else, by a tool that refuses a link, a repeated key
+# and an alias, so a receipt that gives two answers is a refusal and never
+# the last of the two (ADR 0007).
+- name: Read the managed receipt as one unambiguous record
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - "{{ guest_receipt_tool }}"
+      - --receipt
+      - "{{ guest_plan.state_path }}"
+  register: guest_receipt_read
+  changed_when: false
+  failed_when: guest_receipt_read.rc not in [0, 2]
+  check_mode: false
+
+- name: Refuse a receipt that is ambiguous or cannot be read
+  when: guest_receipt_read.rc == 2
+  ansible.builtin.fail:
+    msg: >-
+      {{ guest_receipt_read.stderr | trim }}. {{ guest_plan.name }}'s receipt
+      must say each thing once before any lifecycle operation.
+
+# Everything before the per-Machine lock was decided from a receipt another
+# operation could still replace. Under the lock the same bytes must still be
+# there: a receipt that changed in between is another transaction's, and
+# this operation stops instead of deciding from what it read earlier.
+- name: Refuse a receipt that changed while this operation waited for its lock
+  when: guest_receipt_recheck | default(false) | bool
+  ansible.builtin.assert:
+    that:
+      - (guest_receipt_read.stdout | from_json).sha256 == guest_existing_state_sha256
+    fail_msg: >-
+      {{ guest_plan.name }}'s receipt {{ guest_plan.state_path }} changed
+      after this {{ guest_operation }} first read it and before it held the
+      Machine's lock. Another operation completed in between. Nothing was
+      changed; run {{ guest_operation }} again.
+    quiet: true
+
+- name: Publish the managed receipt and the digest of its bytes
+  when:
+    - not (guest_receipt_recheck | default(false) | bool)
+    - (guest_receipt_read.stdout | from_json).exists
+  ansible.builtin.set_fact:
+    guest_existing_state: "{{ (guest_receipt_read.stdout | from_json).receipt }}"
+    guest_existing_state_sha256: "{{ (guest_receipt_read.stdout | from_json).sha256 }}"
+
+- name: Record that no receipt exists
+  when:
+    - not (guest_receipt_recheck | default(false) | bool)
+    - not (guest_receipt_read.stdout | from_json).exists
+  ansible.builtin.set_fact:
+    guest_existing_state_sha256: ""

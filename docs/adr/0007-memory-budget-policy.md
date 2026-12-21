@@ -133,17 +133,37 @@ edited between two starts. The state receipt records the request
 (`memory_request`) at creation and at each confirmed reconfiguration, and
 a reset carries the old receipt's value over. A start reduces a Machine
 only when both the receipt and the spec say `auto`. A receipt with a fixed
-size, or one written before the field existed, is refused like an explicit
-size until a confirmed reconfiguration records the request. A spec, image
-manifest or profile file that repeats a mapping key is refused before any
-plan is built, so one file cannot ask for a fixed size and for `auto`.
+size, or one written before the field existed, is asked for again exactly
+as recorded even when the spec now says `auto`: it starts unchanged while
+that size fits, above `max_auto_memory_mb` too, and is refused, never made
+smaller, when it does not, until a confirmed reconfiguration records
+another request.
+
+Every input that decides a size says each thing once. A spec, image
+manifest or resource profile file that repeats a mapping key is refused
+before any plan is built. The receipt is read by one loader for every
+lifecycle operation, without following a link and refusing a repeated key
+or an alias, so a receipt cannot say a fixed size and `auto`. The resolver
+reads the memory policy from the reviewed host profile file itself, with
+the same loader, and refuses it when it differs from the policy the play
+holds: two `host_headroom_mb` lines are a refusal, whichever is last.
+
+The receipt is first read before the operation holds the Machine's lock.
+Under the lock it is read again, and an operation whose receipt changed in
+between stops without changing anything: another operation completed
+while it waited, and what it decided from is no longer what is recorded.
 
 Before the first definition change, the saved managed XML must describe
-the inactive domain, because it is what a failure is rolled back to. After
-a failed transaction, the run reports a restoration only once the
-definition, the managed XML and the receipt have been compared with the
-saved copies; otherwise it says that the recovery is incomplete and that
-the Machine must not be started.
+the inactive domain on every managed field and on the whole disk
+inventory: a disk only one of them has is a refusal. If the transaction
+fails, libvirt gets back the inactive definition captured before the
+change, and the managed XML and the receipt get back their saved copies.
+The run reports a restoration only once the definition has been read back
+successfully and compared with the captured one, and the two files
+compared with their copies; otherwise it says that the recovery is
+incomplete and that the Machine must not be started. A `--check` start
+runs the same transaction up to its prediction, so what would refuse the
+reduction refuses the prediction.
 The evidence records which limit bound the calculation in
 `limiting_factor` (`budget`, `ceiling` or `available`).
 

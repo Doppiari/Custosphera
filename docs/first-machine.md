@@ -69,8 +69,9 @@ host: to size it again, shut it down and run `playbooks/vm-reconfigure.yml`
 on its spec with `-e guest_confirm_reconfigure=dev-01`. An explicit size
 stays fixed. Only a Machine whose state receipt records `auto` is made
 smaller: one created with a fixed size, or before the receipt recorded
-the request, is refused instead, and the same confirmed reconfiguration
-records what it asks for. A refusal says which limit decided: when it is
+the request, keeps the recorded size, starts while that size fits and is
+refused when it does not, and the same confirmed reconfiguration records
+what it asks for. A refusal says which limit decided: when it is
 the memory available now, check the available column of `free -m`, close
 programs on the host and retry; when it is what other virtual machines
 already hold, stop one; when only registered services reserve it, review

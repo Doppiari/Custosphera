@@ -66,25 +66,18 @@
     - name: Recheck live memory while holding the capacity lock
       ansible.builtin.include_tasks: memory.yml
 
-    # The selected spec says what is asked for today. Only the receipt says
-    # what this Machine was given: a start changes a size the receipt records
-    # as automatic and nothing else (ADR 0007). A receipt from before that
-    # was recorded is ambiguous, and an ambiguous receipt is a refusal.
-    - name: Refuse to resize a Machine whose receipt does not record an automatic size
+    # Only a size the receipt records as automatic is ever resolved smaller
+    # than recorded (memory.yml), and the offline transaction refuses any
+    # other reduction again (ADR 0007). In check mode that transaction runs
+    # up to its own prediction, so whatever would refuse the real reduction
+    # (a pending disk expansion, a saved XML that is not the inactive
+    # domain's) refuses the prediction too. Nothing is defined or launched.
+    - name: Reduce an automatic allocation that no longer fits
       when:
         - guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int
-        - guest_existing_state.memory_request | default('unrecorded') != 'auto'
-      ansible.builtin.fail:
-        msg: >-
-          {{ guest_plan.name }} has {{ guest_existing_state.memory_mb }} MiB
-          recorded and only {{ guest_resolved_memory_mb }} MiB fits now. Its
-          receipt
-          {{ 'records a fixed size'
-             if guest_existing_state.memory_request is defined
-             else 'does not record whether that size was automatic' }},
-          so a start will not change it. Free memory and start it again, or
-          resolve and record its size with playbooks/vm-reconfigure.yml and
-          -e guest_confirm_reconfigure={{ guest_plan.name }}.
+        - guest_plan.memory_request == 'auto'
+      ansible.builtin.include_tasks: reconfigure.yml
+      register: guest_start_reconfigure
 
     - name: Predict domain start in check mode
       when: ansible_check_mode
@@ -96,19 +89,13 @@
               if guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int else '' }}.
       changed_when: true
 
-    - name: Reduce an automatic allocation that no longer fits
-      when:
-        - not ansible_check_mode
-        - guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int
-        - guest_plan.memory_request == 'auto'
-      ansible.builtin.include_tasks: reconfigure.yml
-      register: guest_start_reconfigure
-
     # A start never grows the allocation back (ADR 0007): say so where the
     # operator reads the run, before anything else can refuse this start,
     # and name the limit that decided, not a cause it may not have had.
     - name: Say that the automatic allocation was reduced and stays reduced
-      when: guest_start_reconfigure is not skipped
+      when:
+        - not ansible_check_mode
+        - guest_start_reconfigure is not skipped
       vars:
         guest_start_reduction_causes:
           available: the host has less memory available
@@ -127,7 +114,9 @@
     # Rendering and verifying a new definition can take time. If pressure
     # increased again, refuse this start and leave the new transaction intact.
     - name: Recheck the committed allocation immediately before starting QEMU
-      when: guest_start_reconfigure is not skipped
+      when:
+        - not ansible_check_mode
+        - guest_start_reconfigure is not skipped
       ansible.builtin.include_tasks: memory.yml
       vars:
         guest_memory_request_override: "{{ guest_existing_state.memory_mb }}"
@@ -149,9 +138,9 @@
       block:
         # A kill from an earlier attempt of the same name is still in the
         # journal. Only what the kernel logs after this point belongs to this
-        # start; without a cursor nothing is blamed on memory. The cursor is
-        # also the time bound: journalctl refuses --since together with
-        # --after-cursor, and this mark is newer than any fixed window.
+        # start; without a cursor nothing is blamed on memory. The cursor
+        # orders entries but says nothing of their age, so the read below
+        # also keeps only the last minute.
         - name: Mark the kernel journal immediately before this start
           ansible.builtin.command:
             argv:
@@ -204,7 +193,13 @@
           changed_when: false
           failed_when: false
 
-        - name: Read kernel memory kills logged since this start began
+        # journalctl refuses --since together with --after-cursor, so the
+        # entries after the cursor come back with the stamp the journal gave
+        # them on its monotonic clock, and only those at most a minute old
+        # are kept. That clock is read here, on the same host; it never
+        # steps, unlike the wall clock. An entry that cannot be read this
+        # way fails the read, and a failed read blames nothing.
+        - name: Read kernel memory kills logged in the last minute of this start
           vars:
             guest_start_journal_cursor: >-
               {{ guest_start_journal_mark.stdout_lines | default([])
@@ -217,13 +212,31 @@
             - guest_start_journal_cursor | length > 0
           ansible.builtin.command:
             argv:
+              - "{{ guest_python_bin }}"
+              - -c
+              - |
+                import json
+                import subprocess
+                import sys
+                import time
+
+                journal, cursor, pattern, seconds = sys.argv[1:]
+                read = subprocess.run(
+                    [journal, "-k", f"--after-cursor={cursor}", "--no-pager", "-o", "json",
+                     "--output-fields=MESSAGE", f"--grep={pattern}"],
+                    check=False, capture_output=True, encoding="utf-8", errors="replace",
+                )
+                now = time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1000
+                for line in read.stdout.splitlines():
+                    entry = json.loads(line)
+                    age = now - int(entry["__MONOTONIC_TIMESTAMP"])
+                    if isinstance(entry.get("MESSAGE"), str) and 0 <= age <= int(seconds) * 1000000:
+                        print(entry["MESSAGE"])
+                sys.exit(read.returncode)
               - /usr/bin/journalctl
-              - -k
-              - "--after-cursor={{ guest_start_journal_cursor }}"
-              - --no-pager
-              - -o
-              - cat
-              - '--grep=oom-kill:|Out of memory: Killed process'
+              - "{{ guest_start_journal_cursor }}"
+              - 'oom-kill:|Out of memory: Killed process'
+              - "60"
           register: guest_start_journal
           changed_when: false
           failed_when: false

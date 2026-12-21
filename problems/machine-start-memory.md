@@ -37,8 +37,39 @@ A first version bounded that read with `--since=-1min` as well as the
 cursor. systemd 261 refuses the two options together ("Please specify
 only one of --since=, --cursor=, --cursor-file=, and --after-cursor="),
 so every read would have failed and no kill would ever have been named.
-The fixture journal now answers the same way, and the cursor alone
-bounds the read: it is newer than any fixed window.
+The fixture journal now answers the same way. A second version used the
+cursor alone and called it newer than any fixed window, which is wrong:
+a cursor orders entries, it does not limit their age, and the start
+command has no time limit. The read now asks for the entries after the
+cursor with the stamp the journal gave them on its monotonic clock, and
+keeps those at most 60 seconds old by that same clock, read on the host
+at that moment. The wall clock is not used: it can step.
+
+## Defects in the first versions of this fix
+
+The first versions of this fix trusted inputs they had not made
+unambiguous. Each of these was found by review and corrected:
+
+- The receipt that says whether a size was automatic was parsed by a
+  loader that keeps the last of two equal keys, and read before the
+  Machine's lock was held. A receipt with `memory_request: 16384` and
+  `memory_request: auto` could authorize a reduction, and a start could
+  act on a receipt another operation had just replaced. One loader now
+  reads the receipt for every lifecycle operation and refuses a repeated
+  key, and the receipt is read again under the lock and must be the same
+  bytes.
+- The host memory policy reached the resolver already parsed, so two
+  `host_headroom_mb` lines were whichever came last. The resolver now
+  reads the reviewed profile file itself and refuses a repeated key and
+  a difference from what it was handed; the static contract refuses the
+  repetition on its own.
+- A Machine whose receipt records a fixed size, with a spec edited to
+  `auto`, was measured against the automatic maximum and refused although
+  it fitted. Its recorded size is now asked for as a fixed size.
+- A `--check` start predicted a reduction that the real start would have
+  refused. The prediction now runs the reduction up to its own prediction.
+- The rollback and the disk comparison are described in
+  [`domain-xml-guard-missed-second-disk.md`](domain-xml-guard-missed-second-disk.md).
 
 ## Regression proof
 

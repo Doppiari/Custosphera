@@ -7,6 +7,9 @@ proof.
 - [`machine-start-memory.md`](machine-start-memory.md) explains why the
   kernel killed a GPU Machine at first boot and how managed starts now
   account for the RAM used by programs on the host.
+- [`domain-xml-guard-missed-second-disk.md`](domain-xml-guard-missed-second-disk.md):
+  the domain XML guard compared only the first disk, so a second one could
+  pass as managed and come back from a failed memory reduction.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.

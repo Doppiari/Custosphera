@@ -88,18 +88,36 @@
   changed_when: false
   check_mode: false
 
+# Only the receipt says what this Machine was given. A size it does not
+# record as automatic is asked for again exactly as recorded, even when
+# today's spec says auto: it starts unchanged while it fits, above the
+# automatic maximum too, and is refused, never made smaller, when it does not.
+- name: Decide whether the recorded size is asked for unchanged
+  ansible.builtin.set_fact:
+    guest_memory_keeps_recorded: >-
+      {{ guest_state_stat.stat.exists
+         and guest_memory_request_override is none
+         and guest_plan.memory_request == 'auto'
+         and guest_existing_state.memory_request | default('unrecorded') != 'auto' }}
+
 - name: Resolve the candidate memory from the live budget
   ansible.builtin.command:
     # The recorded size is one optional argument. It is appended, never left
-    # as a placeholder for the engine to drop from the list.
+    # as a placeholder for the engine to drop from the list. The policy goes
+    # twice: as this play holds it, and as the reviewed file the resolver
+    # reads itself, each key once. The two must agree.
     argv: >-
       {{ [guest_python_bin, guest_memory_tool,
           '--profile-json', host_profiles[guest_selected_host_profile].memory | to_json,
+          '--profile-file', guest_host_profiles_file,
+          '--profile-name', guest_selected_host_profile,
           '--memtotal-mb', ansible_facts['memtotal_mb'] | int | string,
           '--memavailable-mb', guest_live_memavailable.stdout | trim,
           '--request', (guest_memory_request_override
                         if guest_memory_request_override is not none
-                        else guest_plan.memory_request) | string] +
+                        else (guest_existing_state.memory_mb
+                              if guest_memory_keeps_recorded | bool
+                              else guest_plan.memory_request)) | string] +
          (['--recorded-mb=' ~ guest_existing_state.memory_mb]
           if guest_state_stat.stat.exists and guest_memory_request_override is none
           else []) +
@@ -119,7 +137,17 @@
 - name: Explain why the Machine does not fit
   when: guest_memory_command.rc == 2
   ansible.builtin.fail:
-    msg: "{{ guest_memory_command.stderr | trim }}"
+    msg: >-
+      {{ guest_memory_command.stderr | trim }}
+      {{- (' (' ~ guest_plan.name ~ "'s receipt "
+           ~ ('records a fixed size'
+              if guest_existing_state.memory_request is defined
+              else 'does not record whether its size was automatic')
+           ~ ': a start asks for its ' ~ guest_existing_state.memory_mb
+           ~ ' MiB unchanged and never makes it smaller. To resolve and record'
+           ~ ' another size, run playbooks/vm-reconfigure.yml with'
+           ~ ' -e guest_confirm_reconfigure=' ~ guest_plan.name ~ '.)')
+          if guest_memory_keeps_recorded | bool else '' }}
 
 - name: Publish the resolved memory and evidence
   when: not (guest_memory_fit_check | default(false) | bool)

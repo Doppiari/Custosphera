@@ -102,9 +102,11 @@
       changed_when: false
       check_mode: false
 
-    # If this transaction fails, the saved XML becomes the definition again.
-    # A file that no longer describes the inactive domain would roll back to
-    # something else, so nothing is defined until the two agree.
+    # If this transaction fails, libvirt gets back the definition captured
+    # here and the managed file gets back its saved copy. The two must agree
+    # before anything is defined: on every managed field and on the whole
+    # disk inventory, so a disk only one of them has is a refusal and never
+    # something this transaction adds or drops.
     - name: Read the inactive domain a rollback would have to restore
       ansible.builtin.command:
         argv:
@@ -234,23 +236,17 @@
         - name: Refresh observations after resource reconfiguration
           ansible.builtin.include_tasks: inspect.yml
 
-        - name: Read the committed reconfigured state
-          ansible.builtin.slurp:
-            src: "{{ guest_plan.state_path }}"
-          register: guest_reconfigure_committed_state_slurp
-
-        - name: Publish the committed reconfigured state
-          ansible.builtin.set_fact:
-            guest_existing_state: >-
-              {{ guest_reconfigure_committed_state_slurp.content |
-                 b64decode |
-                 from_yaml }}
+        - name: Read and publish the committed reconfigured state
+          ansible.builtin.include_tasks: receipt.yml
 
         - name: Validate the complete reconfigured transaction
           ansible.builtin.include_tasks: validate.yml
 
       rescue:
-        - name: Restore the source libvirt definition after a failed commit
+        # Libvirt gets back the document it held, not the managed file: the
+        # two describe the same contract, but only the captured definition
+        # is, device for device, what was there before.
+        - name: Restore the captured libvirt definition after a failed commit
           when:
             - guest_reconfigure_domain_define is defined
             - guest_reconfigure_domain_define.rc | default(1) == 0
@@ -259,7 +255,7 @@
               - "{{ guest_virsh_bin }}"
               - define
               - --validate
-              - "{{ guest_reconfigure_workspace.path }}/source.xml"
+              - "{{ guest_reconfigure_workspace.path }}/inactive.xml"
           changed_when: true
           failed_when: false
 
@@ -286,7 +282,8 @@
           failed_when: false
 
         # A restoration is claimed only after looking at what is there now,
-        # whichever of the steps above failed or was not needed.
+        # whichever of the steps above failed or was not needed. A look that
+        # failed is not a look, whatever it printed.
         - name: Read the inactive domain after the restoration
           ansible.builtin.command:
             argv:
@@ -308,13 +305,13 @@
           changed_when: false
           failed_when: false
 
-        - name: Compare the restored definition with the saved source
+        - name: Compare the restored definition with the captured one
           ansible.builtin.command:
             argv:
               - "{{ guest_python_bin }}"
               - "{{ guest_xml_contract_tool }}"
               - --expected
-              - "{{ guest_reconfigure_workspace.path }}/source.xml"
+              - "{{ guest_reconfigure_workspace.path }}/inactive.xml"
               - --actual
               - "{{ guest_reconfigure_workspace.path }}/restored.xml"
           register: guest_reconfigure_restored_contract
@@ -342,6 +339,7 @@
 
         - name: Report the rolled-back reconfiguration failure
           when:
+            - guest_reconfigure_restored_xml.rc | default(1) == 0
             - guest_reconfigure_restored_contract.rc | default(1) == 0
             - guest_reconfigure_restored_files.rc | default(1) == 0
           ansible.builtin.fail:
@@ -355,8 +353,10 @@
             msg: >-
               Offline resource reconfiguration failed and the recovery is
               incomplete:
-              {{ ([] if guest_reconfigure_restored_contract.rc | default(1) == 0
-                  else ['the libvirt definition is not the previous one'])
+              {{ (['the libvirt definition could not be read back']
+                  if guest_reconfigure_restored_xml.rc | default(1) != 0
+                  else ([] if guest_reconfigure_restored_contract.rc | default(1) == 0
+                        else ['the libvirt definition is not the previous one']))
                  | union([] if guest_reconfigure_restored_files.rc | default(1) == 0
                          else ['the managed XML or the state receipt is not the previous one'])
                  | join(' and ') }}.

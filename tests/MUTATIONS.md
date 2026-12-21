@@ -8568,7 +8568,7 @@ They record command arguments and inspect the XML, state and lock files.
 | Drop libvirt's own error from the report, or ignore a failed start command | `Start.test_start_command_refused` |
 | Read the journal whatever the domain state says | `Start.test_state_unreadable` blames memory for a start whose state could not be read |
 | Read the spec, manifest or profile with the plain YAML loader | `Spec.test_repeated_keys` plans a spec that asks for 16384 MiB and `auto` |
-| Ignore the receipt's request in the start refusal | `Start.test_receipt_must_record_auto` loses the sentence for a fixed or unrecorded receipt |
+| Ask for the spec's `auto` when the receipt records a fixed size or no request | `Start.test_receipt_must_record_auto` and `Start.test_fixed_receipt_above_the_automatic_ceiling` reach the refused reduction |
 | Drop the receipt's request from the unconfirmed gate | The two receipt cases of `Start.test_unconfirmed_reduction_only` reach libvirt |
 | Let a reset write today's spec request into the receipt | `Receipt.test_reset_keeps_what_the_old_receipt_says` |
 | Leave the request out of a confirmed reconfiguration's receipt | `Start.test_confirmed_reconfiguration_records_the_request` |
@@ -8592,3 +8592,46 @@ changed. The third group, from the guest tasks' table onwards, was added
 after that, when the receipt began to record the request; the journal
 row about the one-minute window was rewritten because the cursor replaced
 that window.
+
+The fourth group, below, was added the same day. Each change was made in a
+copy of `roles`, `tools`, `tests` and the variable files, and the indicated
+method of `python tests/guest_memory_contract.py` failed there; the
+unchanged tree passes all of them. The static contract's row was made in
+place, with the file saved first and copied back, and
+`python tests/contract_mutations.py` failed and passed again. The rows of
+the earlier groups that mention the rollback, the journal read, the
+recorded size, the cached fact, the announcement and the fit check were
+replayed on the new text and failed as before; the row about the start
+refusal was rewritten, because the resolver now asks for a fixed receipt's
+size instead of refusing after the fact.
+
+| Change to `tools/guest_receipt.py` or the receipt tasks | Red check |
+| --- | --- |
+| Read the receipt with the plain YAML loader | `Loader.test_two_answers` reads `auto` or 16384, and `Locked.test_duplicate_receipt` reaches libvirt |
+| Follow a link, or read a file of any size | `Loader.test_the_file_itself` |
+| Accept any `memory_request` | `Loader.test_not_a_receipt` |
+| Go on after the loader refused | `Locked.test_duplicate_receipt` loses the refusal that names the repeated key |
+| Parse the receipt with `from_yaml` again in `main.yml` or `create.yml` | `Loader.test_only_this_loader_publishes_the_receipt`; for `main.yml` also `Locked.test_order` |
+| Leave out the read under the Machine's lock, accept any receipt there, or adopt the new receipt instead of refusing | `Locked.test_receipt_replaced_before_the_lock` reduces a Machine whose receipt now records a fixed size |
+| Publish no digest at the first read | `Locked.test_start_through_the_lock` refuses an unchanged receipt |
+
+| Change to the host memory policy's path | Red check |
+| --- | --- |
+| Read the reviewed profile file with the plain YAML loader | `Budget.test_profile_file` and `Start.test_duplicate_host_policy` resolve with whichever margin is last |
+| Stop handing the reviewed file to the resolver | `Start.test_duplicate_host_policy` |
+| Accept a handed policy that differs from the file, or prefer it and never open the file | `Budget.test_profile_file` and `Start.test_duplicate_host_policy` |
+| Follow a linked profile file, or accept a profile name without its file | `Budget.test_profile_file` |
+| Load the static contract's files with the plain YAML loader | `ContractMutationTests.test_host_memory_policy_is_declared_once`: 0 then 3072 passes every static check |
+
+| Change to the reduction, its rollback or its prediction | Red check |
+| --- | --- |
+| Leave the disk inventory out of the XML contract | `Start.test_stale_rollback_source` defines a domain with a second disk |
+| Roll libvirt back to the managed file | `Start.test_rollback_restores_the_captured_definition` finds the managed XML as the definition |
+| Count a failed read-back as a look | `Start.test_rollback_readback_failed` reports a restoration |
+| Claim a restoration without the file comparison, or without the definition comparison | `Start.test_rollback_file_restoration_failed` or `Start.test_incomplete_rollback` |
+| Skip the reduction's prerequisites in check mode | `Start.test_check_mode`, `Start.test_pending_expansion` and `Start.test_stale_rollback_source` predict a start the real run refuses |
+| Commit the definition in check mode, recheck a size the prediction did not commit, or announce the prediction before the prerequisites | `Start.test_check_mode` |
+| Count a receipt without the request as automatic | `Start.test_receipt_must_record_auto` and `Start.test_fixed_receipt_above_the_automatic_ceiling` |
+| Leave the receipt's sentence out of the capacity refusal | The same two checks |
+| Keep every journal entry after the cursor whatever its age, accept a stamp in the future, or widen the window to two minutes | `Start.test_old_kill_inside_the_attempt` |
+| Ask the journal for plain lines | `Start.test_oom` finds no kill, because the read needs each entry's stamp |

@@ -246,7 +246,12 @@ both sizes and which limit decided: the memory available now, what other
 virtual machines hold or reserve, or the profile's automatic maximum. The
 definition is rendered again from the current device contract. A start
 never raises the size, and a fixed size is refused instead of changed; the
-confirmed command above resolves `auto` again.
+confirmed command above resolves `auto` again. A size the receipt does not
+record as automatic counts as fixed, whatever the spec says today. The
+`--check` prediction of a start that would reduce a Machine runs this
+transaction up to its own prediction, in a private directory under `/run`
+that it removes: a pending disk expansion, or a saved definition that is
+not the inactive domain's, refuses the prediction as it would the start.
 `vm-power-cycle.yml` reaches the same check only after its forced stop: a
 fixed-size Machine that no longer fits then stays shut off with the refusal,
 and an automatic one can come back smaller.

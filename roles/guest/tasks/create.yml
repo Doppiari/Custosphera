@@ -384,13 +384,7 @@
           ansible.builtin.include_tasks: inspect.yml
 
         - name: Read the new managed state
-          ansible.builtin.slurp:
-            src: "{{ guest_plan.state_path }}"
-          register: guest_new_state_slurp
-
-        - name: Publish the new managed state
-          ansible.builtin.set_fact:
-            guest_existing_state: "{{ guest_new_state_slurp.content | b64decode | from_yaml }}"
+          ansible.builtin.include_tasks: receipt.yml
 
         - name: Verify the complete transaction before returning success
           ansible.builtin.include_tasks: validate.yml

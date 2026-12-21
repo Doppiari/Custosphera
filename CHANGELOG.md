@@ -146,6 +146,12 @@ virtual machine does not become a Machine, because it exists.
   reconfigured. A refusal names what is in the way, programs on the host or
   other virtual machines, and a start that dies reports if the host ran out
   of memory.
+- **Fixed** (2026-12-21) A Machine whose virtual machine definition has
+  gained a disk outside Custosphera is now refused by every Machine
+  operation, and a failed memory reduction leaves the definition exactly as
+  it was. Settings that state the same value twice are refused instead of
+  read as the last one, and a fixed-size Machine larger than the automatic
+  maximum starts unchanged while it fits.
 - **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
   and restores, and Golden Image builds now refuse disks that point to an
   external data file or an unexpected backing file.

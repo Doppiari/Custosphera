@@ -332,17 +332,8 @@
     - name: Refresh observations after disk expansion
       ansible.builtin.include_tasks: inspect.yml
 
-    - name: Read the committed resized state
-      ansible.builtin.slurp:
-        src: "{{ guest_plan.state_path }}"
-      register: guest_resize_committed_state_slurp
-
-    - name: Publish the committed resized state
-      ansible.builtin.set_fact:
-        guest_existing_state: >-
-          {{ guest_resize_committed_state_slurp.content |
-             b64decode |
-             from_yaml }}
+    - name: Read and publish the committed resized state
+      ansible.builtin.include_tasks: receipt.yml
 
     - name: Validate the complete resized transaction
       ansible.builtin.include_tasks: validate.yml
