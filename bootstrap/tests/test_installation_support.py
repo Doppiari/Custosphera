@@ -22,6 +22,7 @@ from installer_fixtures import (  # noqa: E402
 
 BOOTSTRAP = Path(__file__).resolve().parents[1]
 MEDIUM = BOOTSTRAP / "iso/live-installer"
+RULE, PROFILES = planning.RULE, planning.PROFILES_FILE
 
 
 class Computer(unittest.TestCase):
@@ -425,19 +426,48 @@ class Medium(Computer):
                                 capture_output=True, text=True)
         self.assertIsNone(json.loads(result.stdout))
 
-    def image_inputs(self, repo: Path = BOOTSTRAP.parent):
-        new, lab, firmware = (self.temp / name for name in ("new", "lab", "firmware"))
+    @staticmethod
+    def git(source: Path, *arguments) -> None:
+        subprocess.run(["git", "-C", source, "-c", "user.name=fixture", "-c", "user.email=fixture@invalid",
+                        "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *arguments],
+                       check=True, capture_output=True)
+
+    def policy_source(self, tag: str = "") -> Path:
+        """A disposable repository whose one commit holds the reviewed rule and
+        profiles, beside the installer files the image embeds. An export made
+        with `git archive` has no history, so the test brings its own."""
+        source = self.temp / tag / "source"
+        for path in (RULE, PROFILES):
+            (source / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(BOOTSTRAP.parent / path, source / path)
+        self.git(source, "init", "-q")
+        self.git(source, "add", RULE, PROFILES)
+        self.git(source, "commit", "-q", "-m", "policy")
+        shutil.copytree(BOOTSTRAP / "tools", source / "bootstrap/tools",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("bootstrap", "installer"):
+            shutil.copyfile(BOOTSTRAP / name, source / "bootstrap" / name)
+        # A Git export omits the artwork: the copy has its own.
+        (source / "bootstrap/tools/assets").mkdir(exist_ok=True)
+        (source / "bootstrap/tools/assets/custosphera.svg").touch()
+        return source
+
+    def image_inputs(self, repo: Path, tag: str = ""):
+        """The build's directories with the bundle of `repo`'s HEAD, as `build`
+        leaves them before the image writer runs."""
+        new, lab, firmware = (self.temp / tag / name for name in ("new", "lab", "firmware"))
         for folder in (new, lab / "packages", firmware, self.temp / "bin"):
-            folder.mkdir(parents=True)
+            folder.mkdir(parents=True, exist_ok=True)
         for index in range(132):
             for suffix in ("", ".sig"):
                 (lab / f"packages/p{index}.pkg.tar.zst{suffix}").write_text("fixture")
-        for name in ("live-install.sh", "live-install.service", "custosphera.bundle"):
+        for name in ("live-install.sh", "live-install.service"):
             (new / name).write_text("fixture")
+        self.git(repo, "bundle", "create", new / "custosphera.bundle", "HEAD")
         keyring = self.temp / "bin/pacman-key"
         keyring.write_text("#!/bin/sh\n")
         keyring.chmod(0o755)
-        base = self.temp / "base.pseudo"
+        base = self.temp / tag / "base.pseudo"
         base.write_bytes(b"".join(b"%s D 1 755 0 0\n" % name for name in (
             b"/", b"etc", b"etc/systemd", b"etc/systemd/system", b"usr", b"usr/share", b"usr/lib"))
             + b"# START OF DATA - DO NOT MODIFY\n#\n")
@@ -446,7 +476,7 @@ class Medium(Computer):
 
     def test_the_image_is_not_built_without_the_platform_files(self):
         # The refusal comes before any package is opened, on every Python.
-        new, _firmware, command, environment = self.image_inputs()
+        new, _firmware, command, environment = self.image_inputs(self.policy_source())
         for present in ((), ("host_profiles.py",), ("hardware.json",)):
             with self.subTest(present=present):
                 shutil.rmtree(new / "platform", ignore_errors=True)
@@ -468,32 +498,91 @@ class Medium(Computer):
                 package.touch()
             package.with_name(package.name + ".sig").write_text("fixture")
 
-    def test_the_image_embeds_the_exported_policy(self) -> None:
-        source = self.temp / "source/bootstrap"
-        new, firmware, command, environment = self.image_inputs(source.parent)
-        self.firmware_packages(firmware, compressed=False)
-        subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", BOOTSTRAP.parent, new / "platform"],
-                       check=True)
-        exported = {name: (new / "platform" / name).read_bytes() for name in ("host_profiles.py", "hardware.json")}
-        # A Git export omits the artwork. Supply it in a disposable copy so
-        # the same policy check runs in an export and in a checkout.
-        shutil.copytree(BOOTSTRAP / "tools", source / "tools")
-        for name in ("bootstrap", "installer"):
-            shutil.copyfile(BOOTSTRAP / name, source / name)
-        (source / "tools/assets").mkdir(exist_ok=True)
-        (source / "tools/assets/custosphera.svg").touch()
-        # Python before 3.14 cannot unpack zstd. Give the writer empty
-        # firmware archives while exercising the real pseudo-file layout.
+    @staticmethod
+    def write_image(command, environment) -> None:
+        """Run the image writer here. Python before 3.14 cannot unpack zstd:
+        it gets empty firmware archives, and the real pseudo-file layout."""
         with (patch.object(sys, "argv", list(map(str, command[2:]))),
               patch.dict(os.environ, PATH=environment["PATH"]),
               patch.object(tarfile, "open") as archive, redirect_stdout(StringIO())):
             archive.return_value.__enter__.return_value.getmembers.return_value = []
             runpy.run_path(sys.argv[0])
 
+    def export(self, source: Path, new: Path) -> None:
+        subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", source, new / "platform",
+                        new / "custosphera.bundle"], check=True)
+
+    def test_the_image_refuses_a_policy_changed_after_the_export(self) -> None:
+        # Between the export and the image writer, the staged files are only
+        # names in the build's directory. What the image carries is checked
+        # again against the bundle it carries, and read without links.
+        def other_profiles(new: Path, _source: Path) -> None:
+            path = new / "platform/hardware.json"
+            data = json.loads(path.read_text())
+            data["host_profiles"]["nitro-3060"]["vfio_ids"] = ["10de:2520", "10de:8888"]
+            path.write_text(json.dumps(data, indent=2) + "\n")
+
+        def linked_directory(new: Path, _source: Path) -> None:
+            (new / "platform").rename(new / "elsewhere")
+            (new / "platform").symlink_to(new / "elsewhere")
+
+        def linked_file(new: Path, _source: Path) -> None:
+            path = new / "platform/hardware.json"
+            path.rename(new / "elsewhere.json")
+            path.symlink_to(new / "elsewhere.json")
+
+        def second_name(new: Path, _source: Path) -> None:
+            os.link(new / "platform/host_profiles.py", new / "second-name.py")
+
+        def another_bundle(new: Path, source: Path) -> None:
+            path = source / PROFILES
+            path.write_bytes(path.read_bytes().replace(b"10de:228e", b"10de:8888"))
+            self.git(source, "commit", "-q", "-a", "-m", "other policy")
+            (new / "custosphera.bundle").unlink()
+            self.git(source, "bundle", "create", new / "custosphera.bundle", "HEAD")
+
+        def another_checkout(new: Path, source: Path) -> None:
+            # The checkout and the staged files agree with each other, not
+            # with the revision the stick will clone.
+            path = source / PROFILES
+            path.write_bytes(path.read_bytes().replace(b"10de:228e", b"10de:8888"))
+            shutil.rmtree(new / "platform")
+            subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", source, new / "platform"],
+                           check=True)
+
+        def unchanged(_new: Path, _source: Path) -> None:
+            pass
+
+        for change in (unchanged, other_profiles, linked_directory, linked_file, second_name, another_bundle,
+                       another_checkout):
+            with self.subTest(change=change.__name__):
+                source = self.policy_source(change.__name__)
+                new, firmware, command, environment = self.image_inputs(source, change.__name__)
+                self.firmware_packages(firmware, compressed=False)
+                self.export(source, new)
+                change(new, source)
+                if change is unchanged:
+                    # The same inputs, untouched, make an image.
+                    self.write_image(command, environment)
+                    self.assertTrue((new / "embedded.pseudo").exists())
+                    continue
+                with self.assertRaises((OSError, ValueError)):
+                    self.write_image(command, environment)
+                self.assertFalse((new / "embedded.pseudo").exists())
+
+    def test_the_image_embeds_the_exported_policy(self) -> None:
+        source = self.policy_source()
+        new, firmware, command, environment = self.image_inputs(source)
+        self.firmware_packages(firmware, compressed=False)
+        self.export(source, new)
+        exported = {name: (new / "platform" / name).read_bytes() for name in ("host_profiles.py", "hardware.json")}
+        exported["custosphera.bundle"] = (new / "custosphera.bundle").read_bytes()
+        self.write_image(command, environment)
+
         header, data = (new / "embedded.pseudo").read_bytes().split(b"# START OF DATA - DO NOT MODIFY\n#\n", 1)
         records = [line.split() for line in header.decode().splitlines()]
         for name, contents in exported.items():
-            path = f"usr/share/custosphera-live-preview/platform/{name}"
+            path = f"usr/share/custosphera-live-preview/{'' if name.endswith('.bundle') else 'platform/'}{name}"
             matches = [row for row in records if row[0] == path]
             self.assertEqual(len(matches), 1, path)
             record = matches[0]
@@ -503,10 +592,10 @@ class Medium(Computer):
 
     @unittest.skipIf(sys.version_info < (3, 14), "reading .pkg.tar.zst needs Python 3.14, as the image build does")
     def test_the_image_carries_the_platform_files(self):
-        new, firmware, command, environment = self.image_inputs()
+        source = self.policy_source()
+        new, firmware, command, environment = self.image_inputs(source)
         self.firmware_packages(firmware, compressed=True)
-        subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", BOOTSTRAP.parent, new / "platform"],
-                       check=True)
+        self.export(source, new)
         subprocess.run(command, env=environment, check=True, capture_output=True)
         names = [line.split()[0] for line in (new / "embedded.pseudo").read_bytes().split(b"# START OF DATA")[0]
                  .decode().splitlines()]

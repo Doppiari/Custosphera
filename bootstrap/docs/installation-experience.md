@@ -165,8 +165,9 @@ same file. Both open it without following a link and run the bytes they
 checked; it is not in `filter_plugins/`, which Ansible loads by name.
 The live system has neither Ansible nor a YAML parser, so the image build
 copies the rule and exports the profiles as JSON
-(`iso/live-installer/platform-files.py`). The rule and data must be regular
-files under real directories, from one source. Duplicate keys invalidate
+(`iso/live-installer/platform-files.py`); the image writer derives both
+again from the bundle it embeds and refuses staged files that differ. The
+rule and data must be regular files under real directories, from one source. Duplicate keys invalidate
 the entire policy, including at the first start where the probe checks the
 original YAML before accepting the values Ansible loaded. Profiles given
 through extra or host variables differ from that file and are refused
