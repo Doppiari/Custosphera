@@ -1,8 +1,9 @@
 # ADR 0030 - How the disposable browser image gets its session
 
-Status: proposed. The operator chooses before the image is built; the draft
-`browser-disposable` Template and the `arch-browser` placeholder are the
-same whichever option is chosen.
+Status: accepted (2026-12-21, operator's decision: option A, Firefox).
+The image is built by a Workbench capture of a reviewed profile, and the
+browser is Firefox. Whether a download may ever leave the Machine stays
+open, as written below.
 
 ## Context
 
@@ -47,9 +48,35 @@ one ordinary profile role instead of a new Workbench capability, and the
 built domain can be tried before it is sealed. B can follow if more
 appliance images need configuration without a candidate VM.
 
-## Open with either option
+## Decision
 
-- the browser (Firefox recommended; Chromium is the alternative);
+Option A, with Firefox. The recipe:
+
+- `playbooks/guest-arch-browser.yml` and its one role,
+  `guest_disposable_browser`, build the candidate VM `arch-browser`
+  (`vm-specs/arch-browser.yml`: the sealed `arch` base, standard device,
+  `dirty` network, no clipboard, no shared folder, no USB);
+- a system account `browser`, UID 900, with no password, no login shell
+  and no group but its own, so no sudo and no polkit administrator; its
+  home `/var/lib/browser` is a memory-only tmpfs mounted before greetd
+  starts, so nothing the session writes reaches the disk, not even while
+  the candidate is tried before the seal;
+- greetd runs one session and no greeter: cage with Firefox, full screen,
+  as `browser`, started again when it ends; the SPICE agent, the guest end
+  of the host clipboard, is never installed;
+- Firefox policies: no saved passwords or form data, no Firefox account and
+  so no sync, everything cleared when Firefox closes, no self-update (the
+  browser's version is the image's).
+
+The candidate is then adopted, sealed, imported and validated as
+[`../disposable-browser-capture.md`](../disposable-browser-capture.md)
+lists. The Workbench is unchanged: adoption takes the `gaming-dirty`
+profile, the one whose network is `dirty`, and the manifest is reviewed
+before import. `browser-disposable` becomes `ready` only in the commit that
+records the sealed image's digest.
+
+## Still open
+
 - whether a download is ever allowed to leave the Machine: today nothing
   crosses back to the host, and the roadmap's data crossing (milestone 6)
   decides how a file could.

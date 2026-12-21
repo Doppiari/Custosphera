@@ -118,6 +118,14 @@ Then the import and validation commands the seal prints, `status: sealed`
 and the digest in `images/arch-dev-standard.yml`, `status: ready` in
 `templates/workstation-dev-standard.yml`, and the release.
 
+## The disposable browser: `arch-browser`
+
+`browser-disposable` names `arch-browser`, captured the same way from the
+candidate VM `arch-browser` (`playbooks/guest-arch-browser.yml`, ADR 0030).
+Its session is inside the image, so a Machine from it runs no profile
+playbook. The whole session, from the candidate's creation to the release,
+is [`disposable-browser-capture.md`](disposable-browser-capture.md).
+
 ## Deriving offline: `debian-server`
 
 Some images only need packages added to a sealed upstream base, and the

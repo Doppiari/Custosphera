@@ -8830,3 +8830,25 @@ run in the same way on 2026-12-22.
 | `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
 | `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
+### The disposable browser image recipe
+
+On 2026-12-21 each change below failed the named check of
+`python tests/guest_disposable_browser_contract.py`, which runs every check
+and names each one that fails; the contract passed again after the saved
+file was copied back. The template ready break also fails
+`python tests/schema_validate.py`.
+
+| Break | Red check |
+| --- | --- |
+| `guest_disposable_browser_uid: 1000` in the role defaults | `3 leftover scan` (the Workbench would remove the account) and `2 account` |
+| `status: ready` in `templates/browser-disposable.yml` | `4 template draft`; `schema_validate.py` |
+| `user = "greeter"` in the greetd configuration template | `2 greetd session` |
+| `groups: wheel` on the browser account | `2 account` |
+| Drop the check-mode guard of `Enable greetd` | `1 check-mode fixture` |
+| Drop the check-mode guard of the Firefox policies | `1 check-mode fixture` |
+| Drop the role's own proof of a UID below 1000 | `2 account` |
+| `What=/dev/vda3` in the home mount | `2 account` (the home is not memory only) |
+| `guest_disposable_browser_absent_packages: []` | `5 spec and capture guide` |
+| `clipboard: true` in `vm-specs/arch-browser.yml` | `5 spec and capture guide` |
+| `workbench_profile=gaming-clean` in the capture guide | `5 spec and capture guide` |
+| Drop `SanitizeOnShutdown` from the Firefox policies | `6 Firefox policies` |

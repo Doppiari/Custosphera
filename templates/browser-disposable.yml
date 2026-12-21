@@ -3,7 +3,7 @@ schema_version: 1
 id: browser-disposable
 display_name: Disposable Browser
 version: "1.0"
-# Draft until ADR 0030 is decided and arch-browser is sealed.
+# Draft until arch-browser is captured and sealed.
 status: draft
 class: disposable
 image: arch-browser

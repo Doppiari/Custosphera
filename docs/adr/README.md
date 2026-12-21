@@ -87,8 +87,9 @@ entered the pipeline.
     Template names a class that bounds its networks, devices, GPU profiles,
     lifecycles and presentation.
 30. [`0030-disposable-browser-image.md`](0030-disposable-browser-image.md)
-    — proposed: the disposable browser image gets its session through a
-    Workbench capture of a reviewed kiosk profile.
+    — accepted: the disposable browser image gets its session, Firefox
+    under cage as a system account, through a Workbench capture of a
+    reviewed profile (operator's decision, 2026-12-21, option A).
 31. [`0031-service-appliance-templates.md`](0031-service-appliance-templates.md)
     — proposed: a services Template names its reviewed service spec, which
     owns the appliance's address, exposure and backups.
@@ -368,17 +369,6 @@ remain.
     [`guest_desk_helper_contract.py`](../../tests/guest_desk_helper_contract.py)
   - Prerequisites: the choice between options A, B and C; for B, the shell's
     notification server and a contract that proves the name handover.
-
-- [ADR 0030](0030-disposable-browser-image.md)
-  - Decision: proposed; the operator chooses before the image is built.
-  - Built: none — the `browser-disposable` Template is a draft and the
-    `arch-browser` image manifest says `not-built`; there is no browser
-    profile playbook, account role or capture.
-  - Activation: none — the draft Template is not offered for creation.
-  - Source: none
-  - Prerequisites: the choice between options A and B, and of the browser;
-    the image built, sealed and validated; the download question of
-    milestone 6.
 
 - [ADR 0031](0031-service-appliance-templates.md)
   - Decision: proposed; the operator chooses before a services Template is

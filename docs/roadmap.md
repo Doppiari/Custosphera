@@ -184,6 +184,7 @@ until then the VM specs below are the reviewed definitions.
 | `arch-dev` | arch | dev | none | permanent | Nitro lifecycle gate passed; shared workstation roles | capture as `arch-dev-standard` for `workstation-dev-standard` |
 | `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
 | `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
+| `arch-browser` | arch | dirty | none | permanent (candidate) | profile, playbook, spec (software) | capture as `arch-browser` for `browser-disposable` |
 | `debian-dev` | debian-server (not built) | dev | none | permanent | spec only | capture `debian-server`, first boot on the shared roles |
 | `fedora-dev` | fedora (sealed upstream base) | dev | none | permanent | spec only | first boot on the shared roles |
 | `parrot-disposable` | parrot (not built) | lab | none | disposable | spec only | prepare and seal the Parrot image, prove reset |
@@ -407,6 +408,15 @@ optional lease does not make the Template runnable with the GPU.
 - [ ] `browser-disposable` ready: its image built as
       [ADR 0030](adr/0030-disposable-browser-image.md) decides, sealed, and a
       Machine reset on shutdown proven on Nitro
+  - [x] its recipe ([ADR 0030](adr/0030-disposable-browser-image.md)
+        accepted 2026-12-21: Workbench capture, Firefox): the candidate VM
+        spec `arch-browser`, `playbooks/guest-arch-browser.yml` with a
+        system account `browser` on a memory-only home, greetd starting
+        cage with Firefox, no clipboard agent, the Firefox policies, and
+        the [capture session](disposable-browser-capture.md)
+        (software-verified)
+  - [ ] the capture: built, tried, sealed, imported and validated, then
+        the Template ready on the sealed digest
 - [ ] Debian, Fedora and Parrot images prepared and sealed; `debian-dev`,
       `fedora-dev` and `parrot-disposable` proven from them
 - [ ] Windows masters sealed through the workshop; `win11clean` and
