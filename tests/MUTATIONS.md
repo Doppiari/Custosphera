@@ -8528,13 +8528,20 @@ profile proposal in `tools/hyperlabctl/hyperlabctl/hardware.py` also failed
 | Omit headroom | `Budget.test_incident` gets 13 GiB and `Budget.test_floor` admits a Machine with too little available RAM |
 | Omit the VFIO cost or charge the active guest twice | `Budget.test_explicit` at 11,161 or 11,160 MiB respectively |
 | Omit the new QEMU process | `Budget.test_floor` admits the guest one MiB too early |
-| Replace the ceiling or the remaining commitment budget with total RAM | `Budget.test_limits` loses the corresponding limit. Removing the budget also fails `Budget.test_explicit` |
+| Replace the ceiling or the remaining commitment budget with total RAM | `Budget.test_limits` loses the corresponding limit. Removing the budget also fails `Budget.test_promised` |
 | Round up to GiB | `Budget.test_incident` |
 | Always report `budget` as the deciding limit | `Budget.test_incident` and `Budget.test_limits` |
 | Drop the suggested remedy | `Budget.test_explicit` and `Budget.test_floor` |
 | Clamp an explicit request to available capacity | `Budget.test_explicit` |
 | Discard the recorded ceiling or allow a different explicit size | `Budget.test_recorded` |
 | Accept a second availability argument or allow repeated profile keys | `Budget.test_invalid_inputs` or `Budget.test_duplicate_policy` respectively |
+| Use the sentence about programs on the host for every refusal | `Budget.test_promised` and `Budget.test_below_image_minimum` |
+| Drop the sentence for a fixed size under the image minimum | `Budget.test_below_image_minimum` is told to close programs |
+| Describe a recorded ceiling as a commitment | `Budget.test_below_image_minimum` |
+| Offer a smaller size when the image minimum no longer fits | `Budget.test_floor` and `Budget.test_promised` |
+| Print the negative remainder, or leave out what running virtual machines hold | `Budget.test_promised` |
+| Skip the live limit under standard overcommit | `Budget.test_standard` resolves the 16 GiB ceiling |
+| Charge the VFIO cost to a standard candidate | `Budget.test_standard` refuses 11,416 MiB and resolves 10 GiB |
 
 The start fixtures exercise the guest tasks in a temporary directory.
 They record command arguments and inspect the XML, state and lock files.
@@ -8551,3 +8558,7 @@ They record command arguments and inspect the XML, state and lock files.
 | Omit the libvirt reason, read an hour of journal messages, or decode escaped dashes as underscores | `Start.test_oom` loses the reason, the one-minute window or the matching kill |
 | Accept any domain name in the scope | `Start.test_unrelated_kill` attributes a different Machine's kill to this one |
 | Reverse the release condition on the capacity lock | `Start.test_explicit` finds the lock after a refusal |
+
+The last seven rows of the first table were added later the same day,
+together with a replay of every earlier row whose target text had
+changed.

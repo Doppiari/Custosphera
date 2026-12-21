@@ -123,10 +123,24 @@ memory_mb: auto -> min(selected_remaining_mb, max_auto_memory_mb, available_mb)
 On a shut-off start, the recorded automatic size is also a ceiling. If it
 no longer fits, commit the smaller definition and state together and
 check the new allocation again before launch. An explicit size must fit
-unchanged. Both must meet `image.min_memory_mb`. A refusal gives the
-request or image minimum, current availability and host headroom.
+unchanged. Both must meet `image.min_memory_mb`.
 The evidence records which limit bound the calculation in
 `limiting_factor` (`budget`, `ceiling` or `available`).
+
+A refusal is one sentence that names the limit that decided and the remedy
+that moves it, with the numbers that produced it and no path:
+
+- `available`: the request or image minimum, what fits, current
+  availability and the host headroom. Close programs on the host.
+- `budget`: what is left to promise, what running virtual machines hold
+  and what registered services reserve. Stop a virtual machine.
+- `ceiling`: where automatic sizing stops for this Machine. Reconfigure it
+  or give it a fixed size.
+- An explicit size under the image minimum: choose a larger size.
+
+A smaller size is offered only while the image minimum still fits the
+deciding limit. When commitments already exceed the pool, the sentence
+says that nothing is left; it never prints a negative amount.
 
 ## Consequences
 

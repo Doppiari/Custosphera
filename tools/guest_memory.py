@@ -136,13 +136,33 @@ def main() -> int:
                 resolved_mb = int(args.request)
             except ValueError as exc:
                 raise BudgetError("memory request must be auto or an integer") from exc
+        if not automatic and resolved_mb < args.floor_mb:
+            raise BudgetError(
+                f"you requested {resolved_mb} MiB, but the image needs at least "
+                f"{args.floor_mb} MiB — choose a larger size."
+            )
         if resolved_mb < args.floor_mb or resolved_mb > capacity_mb:
+            # Name the limit that decided and the remedy that moves it. A
+            # smaller size is advice only while the image minimum still fits.
             need = (f"auto needs at least {args.floor_mb} MiB" if automatic
                     else f"you requested {resolved_mb} MiB (image minimum {args.floor_mb} MiB)")
+            smaller = " or choose a smaller size" if capacity_mb >= args.floor_mb else ""
+            if limiting_factor == "available":
+                raise BudgetError(
+                    f"{need}, but only {max(0, capacity_mb)} MiB fits "
+                    f"({available_mb} MiB available now, host keeps {host_headroom_mb} MiB) "
+                    f"— close programs on the host{smaller}."
+                )
+            if limiting_factor == "budget":
+                left = f"only {capacity_mb} MiB is" if capacity_mb > 0 else "nothing is"
+                raise BudgetError(
+                    f"{need}, but {left} left to promise (running virtual machines hold "
+                    f"{active_guest_mb} MiB, registered services reserve "
+                    f"{dynamic_services_reserved_mb} MiB) — stop a virtual machine{smaller}."
+                )
             raise BudgetError(
-                f"{need}, but only {max(0, capacity_mb)} MiB fits "
-                f"({available_mb} MiB available now, host keeps {host_headroom_mb} MiB) "
-                "— close programs on the host or choose a smaller size."
+                f"{need}, but automatic sizing stops at {capacity_mb} MiB for this "
+                "Machine — reconfigure it or give it a fixed size."
             )
         if not automatic and args.recorded_mb is not None and args.recorded_mb != resolved_mb:
             raise BudgetError("explicit size differs from the recorded allocation, reconfigure it offline")

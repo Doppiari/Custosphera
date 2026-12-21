@@ -22,13 +22,20 @@ NITRO = yaml.safe_load(HARDWARE.read_text())["host_profiles"]["nitro-3060"]["mem
 ACTIVE = "Domain: 'lab'\n  balloon.maximum=4194304\n"
 
 
+BIG = "Domain: 'big'\n  balloon.maximum={}\n"
+CLOSE = "close programs on the host"
+STOP = "stop a virtual machine"
+SMALLER = "or choose a smaller size"
+
+
 def resolve(available: int, request: str = "auto", *, profile: dict[str, Any] | str = NITRO,
-            active: str = ACTIVE, extra: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+            active: str = ACTIVE, extra: tuple[str, ...] = (), device: str = "vfio",
+            overcommit: bool = False) -> subprocess.CompletedProcess[str]:
     return guest.run(
         sys.executable, str(guest.MEMORY), "--profile-json", profile if isinstance(profile, str) else json.dumps(profile),
         "--memtotal-mb", "31918", "--memavailable-mb", str(available),
-        "--floor-mb", "4096", "--request", request, "--device-profile", "vfio",
-        "--overcommit", "false", *extra, stdin=active,
+        "--floor-mb", "4096", "--request", request, "--device-profile", device,
+        "--overcommit", str(overcommit).lower(), *extra, stdin=active,
     )
 
 
@@ -52,15 +59,22 @@ class Budget(unittest.TestCase):
                 self.assertEqual(evidence["limiting_factor"], limit)
                 self.assertEqual(evidence["resolved_memory_mb"], size)
 
-    def refusal(self, available: int, request: str, asked: int) -> None:
-        result = resolve(available, request)
+    def refused(self, result: subprocess.CompletedProcess[str], numbers: tuple[int, ...],
+                advice: str, absent: tuple[str, ...]) -> None:
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertEqual(result.stdout, "")
         self.assertEqual(len(result.stderr.splitlines()), 1)
         self.assertNotIn("/", result.stderr)
-        for value in (asked, available, 3072):
+        for value in numbers:
             self.assertIn(f"{value} MiB", result.stderr)
-        self.assertIn("close programs on the host or choose a smaller size", result.stderr)
+        self.assertTrue(result.stderr.rstrip().endswith(f"— {advice}."), result.stderr)
+        for words in absent:
+            self.assertNotIn(words, result.stderr)
+
+    def refusal(self, available: int, request: str, asked: int, *, fits: bool = True) -> None:
+        """The host's programs are the limit: what was asked, what is free, what the host keeps."""
+        self.refused(resolve(available, request), (asked, available, 3072),
+                     f"{CLOSE} {SMALLER}" if fits else CLOSE, (STOP,))
 
     def test_explicit(self) -> None:
         self.refusal(15000, "16384", 16384)
@@ -70,12 +84,46 @@ class Budget(unittest.TestCase):
             result = resolve(15000 if size == 11160 else 28000, str(size))
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["resolved_memory_mb"], size)
-        self.refusal(31000, "26000", 26000)  # available, but already promised
+
+    def test_promised(self) -> None:
+        # 31918 - 2048 - 2 * 512 - 256 - 4096: free now, but already promised.
+        self.refused(resolve(31000, "26000"), (26000, 24494, 4096), f"{STOP} {SMALLER}", (CLOSE, "31000"))
+        self.assertEqual(resolve(31000, "24494").returncode, 0)
+        # 28590 - 25600 leaves less than the image needs: no smaller size exists.
+        self.refused(resolve(28000, active=BIG.format(25600 * 1024)), (4096, 2990, 25600), STOP, (CLOSE, SMALLER))
+        for request, asked in (("auto", 4096), ("8192", 8192)):
+            with self.subTest(request=request):
+                result = resolve(28000, request, active=BIG.format(30720 * 1024))
+                self.refused(result, (asked, 30720), STOP, (CLOSE, SMALLER, "only"))
+                self.assertIn("nothing is left", result.stderr)
+                self.assertNotRegex(result.stderr, r"-[0-9]")
+
+    def test_below_image_minimum(self) -> None:
+        for available in (28000, 5000):
+            with self.subTest(available=available):
+                self.refused(resolve(available, "2048"), (2048, 4096), "choose a larger size", (CLOSE, STOP, SMALLER))
+        result = resolve(28000, extra=("--recorded-mb", "2048"))
+        self.refused(result, (4096, 2048), "reconfigure it or give it a fixed size", (CLOSE, STOP, SMALLER))
 
     def test_floor(self) -> None:
-        self.refusal(7000, "auto", 4096)
-        self.refusal(7935, "auto", 4096)
+        self.refusal(7000, "auto", 4096, fits=False)
+        self.refusal(7935, "auto", 4096, fits=False)
+        self.refusal(7000, "8192", 8192, fits=False)
         self.assertEqual(json.loads(resolve(7936).stdout)["resolved_memory_mb"], 4096)
+
+    def test_standard(self) -> None:
+        # No VFIO cost for a standard candidate: 15000 - 3072 - 512.
+        self.assertEqual(resolve(15000, "11416", device="standard").returncode, 0)
+        beyond = (11417, 15000, 3072), f"{CLOSE} {SMALLER}", (STOP,)
+        self.refused(resolve(15000, "11417", device="standard"), *beyond)
+        # Promises beyond physical RAM never lift the limit of what is free now.
+        generous = {**NITRO, "standard_overcommit_ratio": 1.5}
+        result = resolve(15000, profile=generous, device="standard", overcommit=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        evidence = json.loads(result.stdout)
+        self.assertEqual(evidence["selected_remaining_mb"], 39173)
+        self.assertEqual((evidence["limiting_factor"], evidence["resolved_memory_mb"]), ("available", 11264))
+        self.refused(resolve(15000, "11417", profile=generous, device="standard", overcommit=True), *beyond)
 
     def test_recorded(self) -> None:
         recorded = ("--recorded-mb", "8192")
