@@ -8548,4 +8548,6 @@ They record command arguments and inspect the XML, state and lock files.
 | Omit the fit check after redefinition | `Start.test_pressure_during_commit` starts despite the drop in available RAM |
 | Suppress restoration of the committed state | `Start.test_rollback` retains 10 GiB after a failed transaction |
 | Allow manual reconfiguration without the exact confirmation | `Start.test_manual_confirmation` passes the wrong name through the gate |
+| Omit the libvirt reason, read an hour of journal messages, or decode escaped dashes as underscores | `Start.test_oom` loses the reason, the one-minute window or the matching kill |
+| Accept any domain name in the scope | `Start.test_unrelated_kill` attributes a different Machine's kill to this one |
 | Reverse the release condition on the capacity lock | `Start.test_explicit` finds the lock after a refusal |

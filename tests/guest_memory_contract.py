@@ -120,6 +120,8 @@ if command == "python":
         assert (here / "gpu.lock").is_dir() and (here / "capacity.lock").is_dir()
         args[args.index("/proc/meminfo")] = str(here / "meminfo")
     os.execv({python!r}, [{python!r}, *args])
+elif command == "journal":
+    print((here / "journal-data").read_text())
 elif args[0] == "domstats":
     print({active!r})
 elif args[0] == "define":
@@ -128,7 +130,8 @@ elif args[0] == "define":
     if (here / "pressure").exists():
         (here / "pressure").replace(here / "meminfo")
 elif args[0] == "domstate":
-    print("running")
+    print("shut off (crashed)" if "--reason" in args else
+          "shut off" if (here / "journal-data").exists() else "running")
 elif args[0] == "autostart":
     sys.exit(int((here / "rollback").exists()))
 elif args[0] == "start":
@@ -137,12 +140,17 @@ else:
     sys.exit(2)
 '''
 
+OOM = (r"oom-kill:constraint=CONSTRAINT_NONE,global_oom,task_memcg=/machine.slice/"
+       r"machine-qemu\x2d4\x2ddev\x2d01.scope,task=qemu-system-x86,pid=123")
+MESSAGE = "The host ran out of memory while starting dev-01"
+
+
 class Start(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = root = Path(temporary.name)
-        for command in ("python", "domain"):
+        for command in ("python", "domain", "journal"):
             path = root / command
             path.write_text(STUB.format(python=sys.executable, active=ACTIVE))
             path.chmod(0o700)
@@ -169,11 +177,16 @@ class Start(unittest.TestCase):
             "host_profiles": yaml.safe_load(HARDWARE.read_text())["host_profiles"],
         }
         (root / "meminfo").write_text("MemFree: 42 kB\nMemAvailable: 15361023 kB\nSwapFree: 99999999 kB\n")
-        # Run the real tasks with temporary files, no root ownership, and
-        # fixture substitutes for unrelated hardware checks.
+        # Run the real tasks with temporary files, no root ownership, a short
+        # retry window and fixture substitutes for unrelated hardware checks.
         for filename in ("start.yml", "memory.yml", "reconfigure.yml"):
             tasks = yaml.safe_load((ROLE / "tasks" / filename).read_text())
             for task in guest.walk_tasks(tasks):
+                argv = task.get("ansible.builtin.command", {}).get("argv", [])
+                if argv and argv[0] == "/usr/bin/journalctl":
+                    argv[0] = str(root / "journal")
+                if task.get("register") == "guest_start_state":
+                    task.update(retries=1, delay=0)
                 for module in ("ansible.builtin.copy", "ansible.builtin.template"):
                     if module in task:
                         task[module].pop("owner", None)
@@ -186,13 +199,15 @@ class Start(unittest.TestCase):
         for filename in ("inspect.yml", "vfio-registry.yml"):
             (root / filename).write_text("[]\n")
 
-    def start(self, *, size: int = 16384, check: bool = False) -> str:
+    def start(self, *, size: int = 16384, check: bool = False, journal: str | None = None) -> str:
         root = self.root
         state = {"name": "dev-01", "resource_profile": None, "memory_mb": size,
                  "vcpus": self.plan["vcpus"], "disk_gib": self.plan["disk_gib"]}
         self.variables["guest_existing_state"] = state
         guest.write_yaml(root / "state.yml", state)
         (root / "managed.xml").write_text("<original/>")
+        if journal is not None:
+            (root / "journal-data").write_text(journal)
         play = {
             "hosts": "localhost", "connection": "local", "gather_facts": False, "vars": self.variables,
             "tasks": [{"block": [{"ansible.builtin.include_tasks": "start.yml"}],
@@ -275,6 +290,19 @@ class Start(unittest.TestCase):
         self.assertEqual(self.start(size=8192), "", self.output)
         self.assertEqual([argv[0] for argv in self.domain], ["domstats", "start", "domstate"])
         self.assertEqual(self.committed["memory_mb"], 8192)
+
+    def test_oom(self) -> None:
+        self.assertEqual(self.start(size=8192, journal=OOM), MESSAGE, self.output)
+        self.assertIn(["domstate", "--reason", "dev-01"], self.domain)
+        journal, = [argv for argv in self.calls if argv[0] == "journal"]
+        self.assertIn("-k", journal)
+        self.assertIn("--since=-1min", journal)
+
+    def test_unrelated_kill(self) -> None:
+        other = OOM.replace("01.scope", "011.scope") + "\n" + OOM.replace("oom-kill:", "notice:")
+        failure = self.start(size=8192, journal=other)
+        self.assertIn("shut off (crashed)", failure, self.output)
+        self.assertNotIn(MESSAGE, failure)
 
 
 if __name__ == "__main__":

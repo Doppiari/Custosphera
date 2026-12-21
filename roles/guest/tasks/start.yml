@@ -107,18 +107,71 @@
           - "{{ guest_plan.name }}"
       changed_when: true
 
-    - name: Wait for the domain to report running
+    - name: Verify that the new QEMU process stayed up
       when: not ansible_check_mode
-      ansible.builtin.command:
-        argv:
-          - "{{ guest_virsh_bin }}"
-          - domstate
-          - "{{ guest_plan.name }}"
-      register: guest_start_state
-      changed_when: false
-      retries: 20
-      delay: 1
-      until: guest_start_state.stdout | trim | lower == 'running'
+      block:
+        - name: Wait for the domain to report running
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_virsh_bin }}"
+              - domstate
+              - "{{ guest_plan.name }}"
+          register: guest_start_state
+          changed_when: false
+          retries: 20
+          delay: 1
+          until: guest_start_state.stdout | trim | lower == 'running'
+
+      rescue:
+        - name: Read the last libvirt reason for a stopped domain
+          when: guest_start_state.stdout | trim | lower == 'shut off'
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_virsh_bin }}"
+              - domstate
+              - --reason
+              - "{{ guest_plan.name }}"
+          register: guest_start_reason
+          changed_when: false
+          failed_when: false
+
+        - name: Read recent kernel memory kills for a stopped domain
+          when: guest_start_state.stdout | trim | lower == 'shut off'
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/journalctl
+              - -k
+              - --since=-1min
+              - --no-pager
+              - -o
+              - cat
+              - '--grep=oom-kill:|Out of memory: Killed process'
+          register: guest_start_journal
+          changed_when: false
+          failed_when: false
+          no_log: true
+
+        - name: Explain an out-of-memory kill of this Machine
+          vars:
+            guest_escaped_dash: '\x2d'
+            guest_oom_event: 'oom-kill:|Out of memory: Killed process'
+            guest_oom_scope: >-
+              \btask_memcg=/machine\.slice/machine-qemu-[0-9]+-{{ guest_plan.name | regex_escape }}\.scope(?:[,/\s]|$)
+          when:
+            - guest_start_journal.rc | default(1) == 0
+            - >-
+              guest_start_journal.stdout_lines | select('search', guest_oom_event)
+              | map('replace', guest_escaped_dash, '-') | select('search', guest_oom_scope)
+              | list | length > 0
+          ansible.builtin.fail:
+            msg: "The host ran out of memory while starting {{ guest_plan.name }}"
+
+        - name: Report the last domain state when no matching kill was found
+          ansible.builtin.fail:
+            msg: >-
+              {{ guest_plan.name }} did not reach running.
+              Libvirt reported {{ guest_start_reason.stdout | default('', true) | trim
+                                  or guest_start_state.stdout | trim or guest_start_state.stderr | trim }}.
 
   always:
     - name: Release the global start-capacity lock
