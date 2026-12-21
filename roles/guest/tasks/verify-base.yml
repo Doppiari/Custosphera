@@ -181,6 +181,8 @@
     argv:
       - "{{ guest_qemu_img_bin }}"
       - info
+      - -f
+      - qcow2
       - --output=json
       - "{{ guest_plan.base_path }}"
   register: guest_base_info_command

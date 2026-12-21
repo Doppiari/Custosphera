@@ -136,12 +136,43 @@
     fail_msg: >-
       Libvirt autostart for {{ guest_plan.name }} no longer matches the VM spec.
 
+# Some offline validations run without verify-base.yml. Check the planned
+# base independently so chain inspection cannot follow a second reference.
+- name: Check that the planned disposable base is standalone
+  when:
+    - guest_domain_state == 'shut off'
+    - guest_plan.lifecycle == 'disposable'
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - "{{ guest_qcow2_header_tool }}"
+      - --path
+      - "{{ guest_plan.base_path }}"
+  changed_when: false
+  check_mode: false
+
+- name: Check the managed disk header before following its chain
+  when: guest_domain_state == 'shut off'
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - "{{ guest_qcow2_header_tool }}"
+      - --path
+      - "{{ guest_plan.disk_path }}"
+      - >-
+        {{ '--expected-backing=' ~ guest_plan.base_path
+           if guest_plan.lifecycle == 'disposable' else '--standalone' }}
+  changed_when: false
+  check_mode: false
+
 - name: Inspect the managed qcow2 chain while the domain is shut off
   when: guest_domain_state == 'shut off'
   ansible.builtin.command:
     argv:
       - "{{ guest_qemu_img_bin }}"
       - info
+      - -f
+      - qcow2
       - --output=json
       - --backing-chain
       - "{{ guest_plan.disk_path }}"

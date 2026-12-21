@@ -146,6 +146,16 @@
               - not (service_registry_locked_restore_paths.results[2].stat.exists | default(false))
             fail_msg: Service disk or restore paths changed after lock acquisition.
 
+        - name: Recheck the selected backup header under the restore lock
+          ansible.builtin.command:
+            argv:
+              - "{{ service_registry_python_bin }}"
+              - "{{ service_registry_qcow2_header_tool }}"
+              - --path
+              - "{{ service_registry_recovery_plan.backup_disk }}"
+          changed_when: false
+          check_mode: false
+
         - name: Convert the verified backup into restore staging
           ansible.builtin.command:
             argv:
@@ -160,6 +170,16 @@
               - "{{ service_registry_recovery_plan.backup_disk }}"
               - "{{ service_registry_recovery_plan.restore_new_path }}"
           changed_when: true
+
+        - name: Require a standalone staged restore before inspection
+          ansible.builtin.command:
+            argv:
+              - "{{ service_registry_python_bin }}"
+              - "{{ service_registry_qcow2_header_tool }}"
+              - --path
+              - "{{ service_registry_recovery_plan.restore_new_path }}"
+          changed_when: false
+          check_mode: false
 
         - name: Check restore staging before touching the live disk
           ansible.builtin.command:
@@ -194,6 +214,16 @@
               - "{{ service_registry_plan.disk_path }}"
           changed_when: true
 
+        - name: Recheck the restored header after handing the disk to QEMU
+          ansible.builtin.command:
+            argv:
+              - "{{ service_registry_python_bin }}"
+              - "{{ service_registry_qcow2_header_tool }}"
+              - --path
+              - "{{ service_registry_plan.disk_path }}"
+          changed_when: false
+          check_mode: false
+
         - name: Check the committed restored service disk
           ansible.builtin.command:
             argv:
@@ -209,6 +239,8 @@
             argv:
               - "{{ service_registry_qemu_img_bin }}"
               - info
+              - -f
+              - qcow2
               - --output=json
               - "{{ service_registry_plan.disk_path }}"
           register: service_registry_restored_disk_info_command
@@ -223,7 +255,7 @@
           ansible.builtin.assert:
             that:
               - service_registry_restored_disk_info.format == 'qcow2'
-              - service_registry_restored_disk_info.get('backing-filename') is none
+              - "'backing-filename' not in service_registry_restored_disk_info"
               - service_registry_restored_disk_info['virtual-size'] | int > 0
             fail_msg: Committed restored disk is not an independent qcow2 image.
 

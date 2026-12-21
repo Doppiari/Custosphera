@@ -38,6 +38,7 @@ guest_gpu_handoff_static_domains: /etc/gpu-handoff/domains
 guest_kvmfr_size_tool: "{{ guest_repository_root }}/tools/kvmfr_size.py"
 guest_vfio_registry_tool: "{{ guest_repository_root }}/tools/vfio_registry.py"
 guest_image_plan_tool: "{{ guest_repository_root }}/tools/image_plan.py"
+guest_qcow2_header_tool: "{{ guest_repository_root }}/tools/qcow2_header.py"
 guest_image_receipt_guard_tool: "{{ guest_repository_root }}/tools/image_receipt_guard.py"
 guest_windows_workshop_guard_tool: >-
   {{ guest_repository_root }}/tools/windows_workshop_guard.py

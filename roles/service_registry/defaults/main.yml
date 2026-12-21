@@ -8,6 +8,8 @@ service_registry_supported_operations:
   - delete-backup
 
 service_registry_plan_tool: "{{ service_registry_repository_root }}/tools/service_plan.py"
+service_registry_qcow2_header_tool: >-
+  {{ service_registry_repository_root }}/tools/qcow2_header.py
 service_registry_receipt_guard_tool: >-
   {{ service_registry_repository_root }}/tools/service_receipt_guard.py
 service_registry_network_guard_tool: >-

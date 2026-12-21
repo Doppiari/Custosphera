@@ -283,6 +283,9 @@ Procedure: [`golden-image-workbench.md`](golden-image-workbench.md).
       privilege by `hyperlabctl workbench list` (software-verified)
 - [x] capture a shut-off disk as a flat copy outside the store; the source is
       only read (software-verified)
+- [x] require a standalone qcow2 before capture, derivation and image
+      inspection, and check the Workbench copy before generalization
+      (`tests/qcow2_header_contract.py`, software-verified)
 - [x] generalize the copy offline with `virt-sysprep`, every user account and
       home removed, and refuse on any leftover the scan finds
       (software-verified)
@@ -776,6 +779,11 @@ for owner-managed networks and explicit link permissions.
 
 ### 10. Hypervisor hardening
 
+- [x] refuse external data files and unplanned backing files before offline
+      Machine disk inspection, growth and service backup or restore
+      (`tests/qcow2_header_contract.py`, software-verified)
+- [ ] create, start, stop and grow a disposable Machine on Nitro with
+      the header checks in place
 - [ ] sVirt/AppArmor confinement of every QEMU process verified, not assumed:
       verified absent on Nitro (DAC only, one QEMU user for every Machine;
       [`problems/qemu-processes-share-one-identity.md`](../problems/qemu-processes-share-one-identity.md));

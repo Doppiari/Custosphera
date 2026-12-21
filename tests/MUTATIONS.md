@@ -8488,3 +8488,25 @@ must return JSON and exit 2 within one second.
 | Allow an overlay without a plan, or ignore the exact backing bytes | `test_backing` on an unexpected overlay or a substituted name including a FIFO |
 | Accept a standalone disk when a backing is required | `test_refused_inputs` |
 | Ignore the backing format or allow it to be absent | `test_backing` on a changed or missing format extension |
+
+### The callers check the input before opening it with a disk tool
+
+On 2026-12-21 the following changes each failed the indicated method in
+`python tests/qcow2_header_contract.py`. Each check passed again after
+copying back the saved file. The task checks parse the nested YAML blocks
+and render both lifecycle choices. The Workbench checks replace the disk
+commands with a recorder and supply a copy with an external data file.
+
+| Break | Red check |
+| --- | --- |
+| Move the disk header task below the chain inspection in guest validation | `RoleContract.test_disk_commands` on the task preceding info |
+| Remove the independent disposable base check or reverse the resize lifecycle choice | `RoleContract.test_disk_commands` on the base path or backing argument |
+| Remove the first resize gate, the gate just before growth or the gate before the final inspection | `RoleContract.test_disk_commands` on the corresponding input |
+| Drop `-f qcow2` from resize or sealed base info, or give overlay creation `-F raw` | `RoleContract.test_disk_commands` on the format |
+| Remove the source or staging check in service backup or restore, or the check on the committed restore | `RoleContract.test_disk_commands` on the unguarded conversion or check |
+| Point the guest header tool at the image inspector | `RoleContract.test_defaults` |
+| Skip the header check in image inspection, allow a raw format request or accept a null backing key | `CallerContract.test_image` on an early tool call or accepted metadata |
+| Skip the service backup guard's check or accept a null backing key | `CallerContract.test_service` on an early tool call or the wrong refusal |
+| Skip the source check in seal or derive | `CallerContract.test_workbench` records a conversion instead of zero calls |
+| Skip the copy check in seal or derive | `CallerContract.test_workbench` reaches libguestfs |
+| Remove the input format from Workbench conversion or guestfish | `CallerContract.test_python_formats` |

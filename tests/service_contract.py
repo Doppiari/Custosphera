@@ -13,6 +13,8 @@ from typing import Any
 
 import yaml
 
+from qcow2_header_contract import create_qcow2
+
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE_PLAN = ROOT / "tools/service_plan.py"
 RECEIPT_GUARD = ROOT / "tools/service_receipt_guard.py"
@@ -329,7 +331,7 @@ def test_recovery_plan_and_backup_guard() -> None:
         backup_dir = Path(recovery_plan["backup_dir"])
         disk = backup_dir / "disk.qcow2"
         disk.parent.mkdir(parents=True)
-        disk.write_bytes(b"independent backup fixture")
+        create_qcow2(disk, size_gib=64)
         context = dict(service_plan)
         context.update(recovery_plan)
         context["service_receipt_sha256"] = hashlib.sha256(b"service receipt").hexdigest()

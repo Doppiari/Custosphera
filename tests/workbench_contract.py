@@ -32,6 +32,8 @@ from pathlib import Path
 
 import yaml
 
+from qcow2_header_contract import create_qcow2
+
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools/workbench.py"
 sys.path.insert(0, str(ROOT / "tools"))
@@ -151,7 +153,7 @@ class Lab:
             path.chmod(0o755)
         self.disk = base / "domains/arch-dev-vfio.qcow2"
         self.disk.parent.mkdir()
-        self.disk.write_bytes(b"source-disk")
+        create_qcow2(self.disk, size_gib=100)
         self.log = base / "tools.log"
         self.scan = base / "scan.txt"
         self.scan.write_text(CLEAN_SCAN)
@@ -407,8 +409,8 @@ def check_derive(base_dir: Path) -> None:
     lab = Lab(base_dir)
     store = base_dir / "store"
     (store / "bases/linux").mkdir(parents=True)
-    base_bytes = b"sealed debian genericcloud"
-    (store / "bases/linux/debian.qcow2").write_bytes(base_bytes)
+    create_qcow2(store / "bases/linux/debian.qcow2", size_gib=100)
+    base_bytes = (store / "bases/linux/debian.qcow2").read_bytes()
     debian = yaml.safe_load((ROOT / "images/debian.yml").read_text())
     debian["sha256"] = hashlib.sha256(base_bytes).hexdigest()
     (lab.repo / "images/debian.yml").write_text(yaml.safe_dump(debian))

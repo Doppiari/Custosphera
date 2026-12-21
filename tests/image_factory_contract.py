@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from qcow2_header_contract import create_qcow2
+
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE_PLAN = ROOT / "tools/image_plan.py"
 IMAGE_INSPECT = ROOT / "tools/image_inspect.py"
@@ -213,7 +215,7 @@ def test_private_local_policy_and_receipt() -> None:
         manifest = base_manifest("win11clean", windows=True)
         write_yaml(manifest_path, manifest)
         source = root / "private-workshop-output.qcow2"
-        source.write_bytes(b"private Windows fixture")
+        create_qcow2(source, size_gib=128)
         source_hash = sha256(source)
         qemu_img = fake_qemu_img(root)
 
@@ -376,7 +378,7 @@ def test_qcow2_inspection() -> None:
         root = Path(td)
         qemu_img = fake_qemu_img(root)
         good = root / "debian.qcow2"
-        good.write_bytes(b"fixture")
+        create_qcow2(good, size_gib=20)
         result = run(
             sys.executable,
             str(IMAGE_INSPECT),
@@ -395,7 +397,7 @@ def test_qcow2_inspection() -> None:
         assert evidence["qemu_img_check"] == "pass"
 
         backed = root / "backed.qcow2"
-        backed.write_bytes(b"fixture")
+        backed.write_bytes(good.read_bytes())
         refused = run(
             sys.executable,
             str(IMAGE_INSPECT),

@@ -3,6 +3,7 @@
 workbench_root: /var/lib/hyperlab-workbench
 workbench_repository_root: "{{ playbook_dir | dirname }}"
 workbench_tool: "{{ workbench_repository_root }}/tools/workbench.py"
+workbench_qcow2_header_tool: "{{ workbench_repository_root }}/tools/qcow2_header.py"
 
 # adopt, seal or release; set by the playbook, never by the caller.
 workbench_operation: ""

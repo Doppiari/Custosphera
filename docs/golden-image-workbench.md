@@ -49,7 +49,8 @@ ansible-playbook -K playbooks/workbench-seal.yml -e workbench_domain=arch-dev-vf
 The playbook installs `guestfs-tools` on the host, and:
 
 1. refuses unless the domain is a candidate and shut off with exactly one
-   file disk;
+   standalone qcow2 disk. An external data file or a backing file stops
+   capture before conversion;
 2. copies the disk, flattened, to `/var/lib/hyperlab-workbench/staging/<id>/`
    (root only);
 3. generalizes the copy with `virt-sysprep`: every ordinary user account
