@@ -153,6 +153,24 @@ class Support(Computer):
                     with self.assertRaises(ValueError):
                         planning.review_bootstrap(result, observed)
 
+    def test_a_disk_that_cannot_be_erased_now_does_not_meet_the_minimum(self):
+        busy, unread = disk(), disk()
+        busy["mountpoints"] = ["/mnt/data"]
+        unread["mountpoints"] = None
+        for flag in ("", FLAG):
+            for lone in (busy, unread):
+                with self.subTest(flag=flag, mountpoints=lone["mountpoints"]):
+                    self.assertEqual(self.reasons([lone], cmdline=flag), ["disk_unknown"])
+            with self.subTest(flag=flag, attachment=None):
+                observed = self.computer(cmdline=flag)
+                observed["storage"][0]["attachment_sequence"] = None
+                support = planning.hardware_support(observed)
+                self.assertEqual([problem["id"] for problem in support["problems"]], ["disk_unknown"])
+                self.assertFalse(planning.installable(support))
+        # A large disk in use lends nothing to a free one that is too small.
+        self.assertEqual(self.reasons([busy, disk(OTHER_DISK, 64 * GB)]), ["disk_small"])
+        self.assertEqual(self.support([busy, disk(OTHER_DISK)])["problems"], [])
+
     def test_erase_confirmation_only_allows_the_existing_layout(self):
         target = disk(layout=True)
         target["children"][0]["fstype"] = "crypto_LUKS"
@@ -236,6 +254,36 @@ class TestFlag(Computer):
         result = planning.plan(observed, "standard-workstation", "iso", DISK)
         with self.assertRaisesRegex(ValueError, "UEFI"):
             planning.review_bootstrap(result, observed)
+
+
+class Checkout(Computer):
+    def test_a_checkout_without_a_yaml_parser_supports_no_computer(self):
+        # The terminal route reads hardware.yml itself and needs PyYAML for it.
+        root = self.temp / "nitro"
+        root.mkdir()
+        write_computer(root)
+        script = ("import json, pathlib, sys\n"
+                  "sys.modules['yaml'] = None\n"
+                  "sys.path.insert(0, sys.argv[1])\n"
+                  "import installation_plan as planning\n"
+                  "root = pathlib.Path(sys.argv[2])\n"
+                  "facts = planning.disk_facts({'blockdevices': [json.loads(sys.argv[3])]}, sequence_for=lambda path: 7)\n"
+                  "observed = planning.discover(root, root, storage_probe=lambda: facts,\n"
+                  "                             efi_size_probe=lambda: planning.GIB)\n"
+                  "result = planning.plan(observed, 'standard-workstation', 'iso', sys.argv[4])\n"
+                  "try:\n"
+                  "    planning.review_bootstrap(result, observed)\n"
+                  "    refusal = None\n"
+                  "except ValueError as error:\n"
+                  "    refusal = str(error)\n"
+                  "print(json.dumps([observed['host_profile'], result['capabilities']['supported-computer'], refusal]))\n")
+        result = subprocess.run([sys.executable, "-B", "-c", script, BOOTSTRAP / "tools", root, json.dumps(disk()), DISK],
+                                check=True, capture_output=True, text=True)
+        known, support, refusal = json.loads(result.stdout)
+        self.assertIsNone(known)
+        self.assertEqual(support["status"], "UNSUPPORTED")
+        self.assertEqual([problem["id"] for problem in support["evidence"]["problems"]], ["profiles_unreadable"])
+        self.assertIn("not supported: profiles unreadable", refusal)
 
 
 class Medium(Computer):

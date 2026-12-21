@@ -258,7 +258,31 @@ def profiles_given_on_the_command_line() -> None:
         require(given == dict.fromkeys(cases), f"profiles from extra variables answer {given}")
 
 
+def redirected_policy(kind: str) -> None:
+    """The profiles are one regular file with one name. A link in its place,
+    or a second name for it, is refused where the unchanged copy is read."""
+    with tempfile.TemporaryDirectory(prefix="custosphera-redirect-") as temporary:
+        root = Path(temporary)
+        checkout = root / "checkout"
+        copy_checkout(checkout)
+        path = checkout / PROFILES
+        if kind == "symbolic link":
+            path.rename(root / "elsewhere.yml")
+            path.symlink_to(root / "elsewhere.yml")
+        elif kind == "second name":
+            os.link(path, root / "second-name.yml")
+        else:
+            raise AssertionError(kind)
+        cases = {name: BUSES[name] for name in ("nitro", "predator")}
+        roots = buses(root / "buses")
+        refused = dict.fromkeys(cases)
+        probe = probe_answers(checkout, cases)
+        planner = installer_answers(checkout / "bootstrap/tools", {key: roots[key] for key in cases})
+        require(probe == refused and planner == refused, f"{kind}: probe {probe}, planner {planner}")
+
+
 INVALID = ("duplicate key", "repeated ID", "one ID", "disabled with IDs", "invalid boolean")
+REDIRECTED = ("symbolic link", "second name")
 
 
 def main() -> None:
@@ -268,6 +292,7 @@ def main() -> None:
             finished.result()
         override = pool.submit(profiles_given_on_the_command_line)
         list(pool.map(invalid_policy, INVALID))
+        list(pool.map(redirected_policy, REDIRECTED))
         override.result()
     same_memory_minimum()
     print(f"installer hardware contract: OK ({len(CASES)} profile sets, three readers, one memory minimum)")

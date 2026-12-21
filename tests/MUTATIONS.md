@@ -8892,3 +8892,24 @@ disk confirmation covers" and "Firmware, PCI and test mode" were made again
 in a copy of the tree, with `button-opens-disk-step`, `begin-unguarded`,
 `no-red-class`, `progress-no-red`, `nitro-ids-hard-coded` and
 `dirty-policy`. Each failed its check and passed when restored.
+
+### Guards that had no check of their own
+
+Made on 2026-12-21, after main was merged in. Each edit was made in a
+disposable copy of the installer, the probe role and the two root contracts;
+the named check passed there before the edit and after it was undone.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `busy-disk-counts` | plan: every internal disk counts toward the minimum, in use or not | support: a disk that cannot be erased now does not meet the minimum |
+| `planner-second-name` | plan: `policy_bytes` accepts a policy file that has two names | policy: a file with a second name never runs or exports |
+| `probe-second-name`, `probe-follows-link` | rule: `reviewed_host_profiles` drops the link count, or the comparison with the resolved path | contract: the probe accepts the twice-named or linked `hardware.yml` that the planner refuses |
+| `flag-waives-uefi` | plan: `no_uefi` joins the reasons the test flag waives | refusal: the flag does not open a computer started without UEFI |
+| `no-parser-is-unknown-computer` | plan: a policy that cannot be read becomes an empty list of matches | support: a checkout without a YAML parser supports no computer |
+
+The policy suite has one test that bundles HEAD, which a copy without
+history fails by itself, so `planner-second-name` was judged by its own
+test alone. `button-opens-disk-step`, `nitro-ids-hard-coded` and
+`go-unguarded` were made again on the merged tree: the first two failed
+the refusal test and the hardware contract as before, the third failed
+`tests/installer_refusal_contract.py`.

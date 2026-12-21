@@ -240,6 +240,16 @@ class Refused(Installer):
         self.assertIn("Acer Nitro 5 / RTX 3060 Mobile, Acer Predator Helios 300", "\n".join(
             self.texts(self.open(self.computer("two", pci=(*NITRO, *PREDATOR))))))
 
+    def test_the_flag_does_not_open_a_computer_started_without_uefi(self):
+        self.refusal_only = True
+        observed = self.computer("bios", uefi=False, pci=VIRTUAL_MACHINE, cmdline=FLAG)
+        self.assertTrue(observed["unsupported_test"])
+        self.assertEqual([problem["id"] for problem in planning.hardware_support(observed)["problems"]],
+                         ["no_uefi", "unknown_computer"])
+        self.exercise_refusal(observed)
+        window = self.open(observed)
+        self.assertIn(window.t["unsupported"]["no_uefi"][0], self.texts(window))
+
     def test_no_button_and_no_step_reaches_a_disk(self):
         self.refusal_only = True
         for index, pci in enumerate((VIRTUAL_MACHINE, NITRO[:3], (*NITRO[:2], NITRO[3]))):

@@ -77,6 +77,26 @@ class Policy(unittest.TestCase):
                     self.redirect(platform / name)
                 self.refuse(checkout if name == "both" else self.root / "absent", platform)
 
+    def test_a_policy_file_with_a_second_name_never_runs_or_exports(self) -> None:
+        # A second hard link lets another directory entry rewrite the policy.
+        for index, relative in enumerate((RULE, PROFILES)):
+            with self.subTest(path=relative):
+                checkout = self.checkout(f"named{index}")
+                self.instrument(checkout / RULE)
+                os.link(checkout / relative, checkout / "second-name")
+                result = self.export(checkout, checkout / "out")
+                self.assertFalse(self.marker.exists(), "exporter executed an untrusted rule")
+                self.assertNotEqual(result.returncode, 0)
+                self.refuse(checkout, checkout / "bootstrap/platform")
+        checkout = self.checkout("checkout")
+        for name in ("host_profiles.py", "hardware.json"):
+            with self.subTest(name=name):
+                platform = self.root / name / "platform"
+                self.assertEqual(self.export(checkout, platform).returncode, 0)
+                self.instrument(platform / "host_profiles.py")
+                os.link(platform / name, platform.parent / "second-name")
+                self.refuse(self.root / "absent", platform)
+
     def test_duplicate_json_key_cannot_replace_the_required_pair(self) -> None:
         platform = self.root / "platform"
         self.assertEqual(self.export(self.checkout("checkout"), platform).returncode, 0)
