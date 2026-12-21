@@ -141,9 +141,11 @@ Nothing is adopted implicitly: a disk does not become an image, and a
 virtual machine does not become a Machine, because it exists.
 
 - **Fixed** (2026-12-21) Automatic memory now accounts for the RAM available
-  when a Machine starts and leaves 3 GiB for the host on both laptops.
-  Custosphera explains when a fixed size will not fit and reports if the
-  host runs out of memory during startup.
+  when a Machine starts and leaves 3 GiB for the host on both laptops. A
+  Machine that had to be made smaller says so and keeps that size until it
+  is reconfigured. A refusal says whether programs on the host or other
+  virtual machines are in the way, and a start that dies reports if the
+  host ran out of memory.
 - **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
   and restores, and Golden Image builds now refuse disks that point to an
   external data file or an unexpected backing file.

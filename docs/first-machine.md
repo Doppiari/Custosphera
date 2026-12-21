@@ -62,9 +62,13 @@ hyperlabctl machine create workstation-dev dev-02 \
 The disk must be at least as large as the image (100 GiB here). At creation
 and each managed start, automatic memory leaves room for QEMU and aims to
 keep 3 GiB available on either laptop. If the saved size no longer fits,
-the Machine starts with a smaller whole number of GiB. An explicit size
-stays fixed. If it or the image minimum will not fit, check the available
-column of `free -m`, close programs on the host and retry.
+the Machine starts with a smaller whole number of GiB and the run says both
+sizes. It keeps the smaller size at later starts, even on an idle host: to
+size it again, shut it down and run `playbooks/vm-reconfigure.yml` on its
+spec with `-e guest_confirm_reconfigure=dev-01`. An explicit size stays fixed. A
+refusal says which limit decided: when it is the memory available now,
+check the available column of `free -m`, close programs on the host and
+retry; when it is what other virtual machines already hold, stop one.
 
 `create` only records intent outside Git: Template version, image id and
 digest, network, GPU class, resources. `project` writes the derived VM spec,

@@ -121,8 +121,10 @@ memory_mb: auto -> min(selected_remaining_mb, max_auto_memory_mb, available_mb)
 ```
 
 On a shut-off start, the recorded automatic size is also a ceiling. If it
-no longer fits, commit the smaller definition and state together and
-check the new allocation again before launch. An explicit size must fit
+no longer fits, commit the smaller definition and state together, say
+both sizes in the run, and check the new allocation again before launch.
+A start never raises the size. Only the confirmed offline reconfiguration
+resolves `auto` again without that ceiling. An explicit size must fit
 unchanged. Both must meet `image.min_memory_mb`.
 The evidence records which limit bound the calculation in
 `limiting_factor` (`budget`, `ceiling` or `available`).
@@ -150,6 +152,15 @@ says that nothing is left; it never prints a negative amount.
 - QEMU overhead scales with the number of active domains and includes the
   candidate.
 - Standard overcommit is explicit and data-driven; VFIO remains physical-only.
+- An automatic Machine created or started on a busy host keeps the smaller
+  size on an idle one. It grows back only when the operator reconfigures
+  it, never as a side effect of a start.
+- A start may redefine a domain without the reconfiguration confirmation in
+  one case: an automatic size that became smaller, same profile and vCPUs,
+  under the capacity lock. The definition is rendered again from the current
+  device contract, as in a confirmed reconfiguration.
+- The budget shown in diagnostics is still the commitment budget alone. It
+  can exceed what a start resolves from live availability.
 - CI validates consistency without pretending to validate fit.
 - M2 can implement the arithmetic directly without interpreting ambiguous
   prose.

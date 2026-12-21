@@ -238,6 +238,26 @@ ansible-playbook -K playbooks/vm-reconfigure.yml \
   -e guest_confirm_reconfigure=arch-dev-vfio
 ```
 
+One redefinition needs no confirmation
+([ADR 0007](adr/0007-memory-budget-policy.md)): a managed start that finds
+less memory available than an automatic (`memory_mb: auto`) Machine has
+recorded reduces it through this same transaction, with the same profile and
+vCPUs, and says both sizes. The definition is rendered again from the current
+device contract. A start never raises the size, and a fixed size is refused
+instead of changed; the confirmed command above resolves `auto` again.
+`vm-power-cycle.yml` reaches the same check only after its forced stop: a
+fixed-size Machine that no longer fits then stays shut off with the refusal,
+and an automatic one can come back smaller.
+
+A managed start, and its `--check` prediction, read the memory available
+while holding the capacity start lock and, for a GPU Machine, the GPU start
+lock: the empty directories `capacity.lock` and `gpu.lock` under
+`/var/lib/libvirt/images/hyperlab/state/locks/`, removed when the run ends.
+So a prediction writes that much host state. A run killed in between leaves
+a lock behind and every later start stops at it. While no start is running,
+remove it with `rmdir`, which refuses anything that is not an empty
+directory.
+
 Disk growth stays a separate irreversible transaction and must run before
 resource reconfiguration when both the checked-in disk size and profile change:
 

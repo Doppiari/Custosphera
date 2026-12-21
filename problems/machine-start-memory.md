@@ -24,9 +24,12 @@ The host also checks how much RAM is available at start. It keeps a
 margin for the host and charges the new Machine's overhead. A smaller
 automatic allocation goes through the same offline definition, state
 update and rollback as a resource change. A fixed request that cannot
-fit fails before QEMU starts. If the domain still shuts off, the role
-checks the libvirt reason and the last minute of kernel messages for
-an out-of-memory kill in that Machine's scope.
+fit fails before QEMU starts, and the refusal names what is in the way:
+programs on the host, or memory other virtual machines already hold. A
+reduced Machine keeps its smaller size until it is reconfigured, and
+the run says both sizes. If the start command fails or the domain shuts
+off afterwards, the role reads the libvirt reason and the last minute
+of kernel messages for an out-of-memory kill in that Machine's scope.
 
 ## Regression proof
 

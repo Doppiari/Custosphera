@@ -71,7 +71,9 @@
       ansible.builtin.debug:
         msg: >-
           CHECK MODE: would start {{ guest_plan.name }} with
-          {{ guest_resolved_memory_mb }} MiB after the live capacity check.
+          {{ guest_resolved_memory_mb }} MiB after the live capacity check
+          {{- (', reduced from ' ~ guest_existing_state.memory_mb ~ ' MiB and kept at later starts')
+              if guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int else '' }}.
       changed_when: true
 
     - name: Reduce an automatic allocation that no longer fits
@@ -81,6 +83,19 @@
         - guest_plan.memory_request == 'auto'
       ansible.builtin.include_tasks: reconfigure.yml
       register: guest_start_reconfigure
+
+    # A start never grows the allocation back (ADR 0007): say so where the
+    # operator reads the run, before anything else can refuse this start.
+    - name: Say that the automatic allocation was reduced and stays reduced
+      when: guest_start_reconfigure is not skipped
+      ansible.builtin.debug:
+        msg: >-
+          {{ guest_plan.name }} was reduced from
+          {{ guest_reconfigure_original_state.memory_mb }} MiB to
+          {{ guest_existing_state.memory_mb }} MiB because the host has less
+          memory available. It keeps {{ guest_existing_state.memory_mb }} MiB
+          at later starts until playbooks/vm-reconfigure.yml resolves its
+          automatic size again.
 
     # Rendering and verifying a new definition can take time. If pressure
     # increased again, refuse this start and leave the new transaction intact.
@@ -98,18 +113,20 @@
           - guest_existing_state.memory_mb | int == guest_resolved_memory_mb | int
         fail_msg: The domain state or allocation changed during the start check.
 
-    - name: Start the managed domain
-      when: not ansible_check_mode
-      ansible.builtin.command:
-        argv:
-          - "{{ guest_virsh_bin }}"
-          - start
-          - "{{ guest_plan.name }}"
-      changed_when: true
-
-    - name: Verify that the new QEMU process stayed up
+    # The kernel can kill QEMU while libvirt is still starting it, or a moment
+    # after. Either way the rescue reads the state itself: nothing registered
+    # by a task that may not have run decides the diagnosis.
+    - name: Start QEMU and verify that it stayed up
       when: not ansible_check_mode
       block:
+        - name: Start the managed domain
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_virsh_bin }}"
+              - start
+              - "{{ guest_plan.name }}"
+          changed_when: true
+
         - name: Wait for the domain to report running
           ansible.builtin.command:
             argv:
@@ -123,8 +140,12 @@
           until: guest_start_state.stdout | trim | lower == 'running'
 
       rescue:
-        - name: Read the last libvirt reason for a stopped domain
-          when: guest_start_state.stdout | trim | lower == 'shut off'
+        - name: Keep what libvirt said when the start or the wait failed
+          ansible.builtin.set_fact:
+            guest_start_failure: >-
+              {{ ansible_failed_result.stderr | default('', true) | trim }}
+
+        - name: Read the state and last libvirt reason of the domain
           ansible.builtin.command:
             argv:
               - "{{ guest_virsh_bin }}"
@@ -136,7 +157,7 @@
           failed_when: false
 
         - name: Read recent kernel memory kills for a stopped domain
-          when: guest_start_state.stdout | trim | lower == 'shut off'
+          when: guest_start_reason.stdout | trim | lower is match('shut off')
           ansible.builtin.command:
             argv:
               - /usr/bin/journalctl
@@ -169,9 +190,9 @@
         - name: Report the last domain state when no matching kill was found
           ansible.builtin.fail:
             msg: >-
-              {{ guest_plan.name }} did not reach running.
-              Libvirt reported {{ guest_start_reason.stdout | default('', true) | trim
-                                  or guest_start_state.stdout | trim or guest_start_state.stderr | trim }}.
+              {{ guest_plan.name }} did not reach running. Libvirt reported
+              {{ [guest_start_reason.stdout | trim, guest_start_reason.stderr | trim, guest_start_failure]
+                 | select | join('; ') | default('nothing', true) }}.
 
   always:
     - name: Release the global start-capacity lock

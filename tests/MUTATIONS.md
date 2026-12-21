@@ -8558,7 +8558,14 @@ They record command arguments and inspect the XML, state and lock files.
 | Omit the libvirt reason, read an hour of journal messages, or decode escaped dashes as underscores | `Start.test_oom` loses the reason, the one-minute window or the matching kill |
 | Accept any domain name in the scope | `Start.test_unrelated_kill` attributes a different Machine's kill to this one |
 | Reverse the release condition on the capacity lock | `Start.test_explicit` finds the lock after a refusal |
+| Remove the sentence that announces a reduction, or name the new size twice | `Start.test_shrink`. Removing it also fails `Start.test_pressure_during_commit` |
+| Predict the smaller size without naming the recorded one | `Start.test_check_mode` |
+| Never pass the recorded size | `Start.test_shrink` grows back on the idle host and `Start.test_fitting` fails the allocation check |
+| Pass the recorded size to the confirmed reconfiguration | `Start.test_confirmed_reconfiguration_resolves_again` stays at 10 GiB |
+| Remove one condition of the unconfirmed reduction (automatic request, smaller size, capacity lock, same profile, same vCPUs) or admit another operation | The matching case of `Start.test_unconfirmed_reduction_only` reaches libvirt |
+| Run the start command outside the diagnosed block, or decide from the wait's result | `Start.test_killed_inside_the_start_command` |
+| Drop libvirt's own error from the report, or ignore a failed start command | `Start.test_start_command_refused` |
 
-The last seven rows of the first table were added later the same day,
-together with a replay of every earlier row whose target text had
+The second group of rows in each table was added later the same
+day, together with a replay of every earlier row whose target text had
 changed.
