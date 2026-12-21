@@ -141,7 +141,7 @@ Nothing is adopted implicitly: a disk does not become an image, and a
 virtual machine does not become a Machine, because it exists.
 
 - **Fixed** (2026-12-21) Automatic memory now accounts for the RAM available
-  when a Machine starts and leaves 3 GiB for the host on both laptops; a
+  when a Machine starts and budgets 3 GiB for the host on both laptops; a
   Machine made smaller for that says so and keeps the size until it is
   reconfigured. A refusal names what is in the way, programs on the host or
   other virtual machines, and a start that dies reports if the host ran out
