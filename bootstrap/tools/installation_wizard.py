@@ -1187,6 +1187,10 @@ class Wizard(Gtk.ApplicationWindow):
                 # A newer scan was asked for since: this answer is old.
                 return GLib.SOURCE_REMOVE
             self.scan_answered = number
+            if self.installing:
+                # The worker reads the computer itself before the wipe: no
+                # answer may replace the progress page or the last one.
+                return GLib.SOURCE_REMOVE
             if observed is not None:
                 self.observe_again(observed)
             if then is not None:

@@ -641,6 +641,33 @@ class Timing(Installer):
             window.refresh_disks(rediscover=True)
             self.assertEqual(held.names("refresh_disks"), [])
 
+    def test_a_scan_answering_during_the_installation_is_dropped_even_if_not_waited_for(self):
+        # The summary waits for the newest scan. Should that wait ever lapse,
+        # the answer still must not replace the progress page.
+        missing = self.computer("missing", pci=NITRO[:3])
+        window = self.open(self.computer("nitro"))
+        held = Held()
+        current = window.deps["rediscover"]
+
+        def lapse(name):
+            if name == "disk":
+                self.button(window.stack.names["disk"], window.t["disk_rescan"]).click()
+            if name == "summary":
+                window.scan_answered = window.scan_wanted
+
+        with patch.object(wizard, "Thread", held):
+            self.install(window, lapse)
+            self.assertEqual(window.stack.get_visible_child_name(), "install")
+            window.deps["rediscover"] = lambda: missing
+            held.run("refresh_disks")
+            self.assertEqual(window.stack.get_visible_child_name(), "install")
+            self.assertFalse(window.refused)
+            window.deps["rediscover"] = current
+            held.run("install_worker")
+        self.never_both(window)
+        self.assertEqual(window.stack.get_visible_child_name(), "done")
+        self.assertEqual(self.installed, [DISK])
+
     def test_a_scan_that_started_before_the_install_cannot_replace_the_last_page(self):
         missing = self.computer("missing", pci=NITRO[:3])
         for code, last in ((0, "done"), (1, "failed")):
