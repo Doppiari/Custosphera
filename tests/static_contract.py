@@ -12,9 +12,30 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class OnceLoader(yaml.SafeLoader):
+    """Refuse a mapping that states a key twice.
+
+    The plain loader keeps the last value without a word, so a profile with
+    two host margins would pass every check below as whichever came last.
+    This check is this contract's own: it does not rely on the loader the
+    resolver uses at a start.
+    """
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        mapping = super().construct_mapping(node, deep=deep)
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate mapping key {key!r}", key_node.start_mark)
+            seen.add(key)
+        return mapping
+
+
 def load_mapping(path: Path, errors: list[str]) -> dict[str, Any]:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=OnceLoader)  # noqa: S506 - a SafeLoader subclass
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         errors.append(f"{path.relative_to(ROOT)} cannot be parsed: {exc}")
         return {}
