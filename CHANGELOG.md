@@ -148,10 +148,11 @@ virtual machine does not become a Machine, because it exists.
   of memory.
 - **Fixed** (2026-12-21) A Machine whose virtual machine definition has
   gained a disk outside Custosphera is now refused by every Machine
-  operation, and a failed memory reduction leaves the definition exactly as
-  it was. Settings that state the same value twice are refused instead of
-  read as the last one, and a fixed-size Machine larger than the automatic
-  maximum starts unchanged while it fits.
+  operation, and a failed memory reduction gives the virtual machine back
+  the definition it had before, or warns not to start the Machine when that
+  cannot be confirmed. Settings that state the same value twice are refused
+  instead of read as the last one, and a fixed-size Machine larger than the
+  automatic maximum starts unchanged while it fits.
 - **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
   and restores, and Golden Image builds now refuse disks that point to an
   external data file or an unexpected backing file.
