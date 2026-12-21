@@ -153,6 +153,12 @@ virtual machine does not become a Machine, because it exists.
   cannot be confirmed. Settings that state the same value twice are refused
   instead of read as the last one, and a fixed-size Machine larger than the
   automatic maximum starts unchanged while it fits.
+- **Fixed** (2026-12-21): a power loss or a killed run during a Machine
+  start no longer blocks the starts that follow a reboot. The locks that
+  keep two Machine operations apart now end with the boot that took them.
+  Update a host only while no Machine operation runs: the older and the
+  newer code do not see each other's locks. See
+  [the write-up](problems/start-locks-outlived-a-boot.md#updating-a-host-that-ran-the-older-code).
 - **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
   and restores, and Golden Image builds now refuse disks that point to an
   external data file or an unexpected backing file.
