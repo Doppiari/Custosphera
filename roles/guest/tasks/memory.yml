@@ -90,34 +90,24 @@
 
 - name: Resolve the candidate memory from the live budget
   ansible.builtin.command:
-    argv:
-      - "{{ guest_python_bin }}"
-      - "{{ guest_memory_tool }}"
-      - --profile-json
-      - "{{ host_profiles[guest_selected_host_profile].memory | to_json }}"
-      - --memtotal-mb
-      - "{{ ansible_facts['memtotal_mb'] | int }}"
-      - --memavailable-mb
-      - "{{ guest_live_memavailable.stdout }}"
-      - --request
-      - >-
-        {{ guest_memory_request_override
-           if guest_memory_request_override is not none
-           else guest_plan.memory_request }}
-      - >-
-        {{ '--recorded-mb=' ~ guest_existing_state.memory_mb
-           if guest_state_stat.stat.exists and guest_memory_request_override is none
-           else omit }}
-      - --floor-mb
-      - "{{ guest_plan.image_min_memory_mb | int }}"
-      - --overcommit
-      - "{{ guest_plan.memory_overcommit | bool | lower }}"
-      - --device-profile
-      - "{{ guest_plan.device_profile }}"
-      - --service-reservations-json
-      - "{{ guest_service_reservations | to_json }}"
-      - --candidate-name
-      - "{{ guest_plan.name }}"
+    # The recorded size is one optional argument. It is appended, never left
+    # as a placeholder for the engine to drop from the list.
+    argv: >-
+      {{ [guest_python_bin, guest_memory_tool,
+          '--profile-json', host_profiles[guest_selected_host_profile].memory | to_json,
+          '--memtotal-mb', ansible_facts['memtotal_mb'] | int | string,
+          '--memavailable-mb', guest_live_memavailable.stdout | trim,
+          '--request', (guest_memory_request_override
+                        if guest_memory_request_override is not none
+                        else guest_plan.memory_request) | string] +
+         (['--recorded-mb=' ~ guest_existing_state.memory_mb]
+          if guest_state_stat.stat.exists and guest_memory_request_override is none
+          else []) +
+         ['--floor-mb', guest_plan.image_min_memory_mb | int | string,
+          '--overcommit', guest_plan.memory_overcommit | bool | string | lower,
+          '--device-profile', guest_plan.device_profile,
+          '--service-reservations-json', guest_service_reservations | to_json,
+          '--candidate-name', guest_plan.name] }}
     stdin: |-
       {{ guest_live_domstats.stdout }}
       # hyperlab-domstats-eof
