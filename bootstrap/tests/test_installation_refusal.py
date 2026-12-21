@@ -856,5 +856,23 @@ class Allowed(Installer):
         self.assertRegex(style, r"\.wz-test-line \{[^}]*background-color: #b3261e;")
 
 
+class Notes(unittest.TestCase):
+    def test_the_notes_list_the_steps_in_the_order_the_sidebar_shows(self):
+        # The order says when the erase is confirmed: after the passwords.
+        lines = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8").splitlines()
+        start = lines.index("supported one a sidebar shows six steps:")
+        steps = []
+        for line in lines[start + 1:]:
+            number, dot, rest = line.partition(". **")
+            if dot and number.isdigit():
+                self.assertEqual(int(number), len(steps) + 1)
+                steps.append(rest.split("**", 1)[0].rstrip(":"))
+            elif steps and line and not line.startswith(" "):
+                break
+        # The six are followed by the first start on the new disk.
+        self.assertEqual(tuple(steps[:len(wizard.STEPS)]), wizard.TEXT["en"]["steps"])
+        self.assertEqual(steps[len(wizard.STEPS):], ["First start"])
+
+
 if __name__ == "__main__":
     unittest.main()
