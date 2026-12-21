@@ -620,10 +620,21 @@ def review_target(candidate: dict, observed: dict, *, erase_confirmed: bool) -> 
     if set(storage["findings"]) - allowed:
         raise ValueError(f'The selected disk {target["path"]} needs review: {", ".join(storage["findings"])}.')
 
-    return {"version": 1, "type": "custosphera-bootstrap-review", "status": "preview-accepted",
-            "target": target["path"], "size_bytes": target["size_bytes"],
-            "attachment_sequence": target["attachment_sequence"],
-            "efi_partition_bytes": storage["efi_partition_bytes"], "execution_authorized": False}
+    review = {"version": 1, "type": "custosphera-bootstrap-review", "status": "preview-accepted",
+              "target": target["path"], "size_bytes": target["size_bytes"],
+              "attachment_sequence": target["attachment_sequence"],
+              "efi_partition_bytes": storage["efi_partition_bytes"], "execution_authorized": False,
+              "test_override": support["evidence"]["test_override"]}
+    if review["test_override"]:
+        # What the flag let through, for the person who confirms the erase.
+        review["waived"] = [problem_summary(problem) for problem in support["evidence"]["problems"]]
+    return review
+
+
+def test_mode_warning(review: dict) -> str:
+    waived = ", ".join(review["waived"]) or "nothing on this computer"
+    return (f"custosphera installation planning: TEST MODE ({TEST_FLAG}=test on the kernel command line): "
+            f"unsupported hardware is accepted. Waived: {waived}.")
 
 
 def review_bootstrap(candidate, observed):
@@ -690,6 +701,9 @@ def main():
             else:
                 check = validate_plan
             report = check(json.loads(raw), observed)
+            if report.get("test_override") is True:
+                # stdout stays the machine-readable answer; the person reads stderr.
+                print(test_mode_warning(report), file=sys.stderr)
             if args.review_bootstrap_target:
                 print(f"{report['target']}:{report['attachment_sequence']}")
                 return 0

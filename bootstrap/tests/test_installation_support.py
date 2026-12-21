@@ -294,6 +294,40 @@ class TestFlag(Computer):
         with self.assertRaisesRegex(ValueError, "stale"):
             planning.review_bootstrap(result, {**observed, "unsupported_test": False})
 
+    def reviewed(self, observed, mode):
+        """The terminal route's entry point, as bootstrap/installer calls it."""
+        candidate = planning.plan(observed, "standard-workstation", "iso", DISK)
+        with (patch.object(planning, "discover", return_value=observed),
+              patch("sys.argv", ["installation_plan.py", mode]),
+              patch("sys.stdin", StringIO(json.dumps(candidate))),
+              redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()) as errors):
+            self.assertEqual(planning.main(), 0)
+        return output.getvalue(), errors.getvalue()
+
+    def test_the_terminal_route_says_when_the_flag_waived_the_checks(self):
+        flagged = self.computer([disk(size=40 * GB)], pci=VIRTUAL_MACHINE, cmdline=FLAG, secure_boot=None,
+                                memory_mib=4096)
+        for name, observed, waived in (
+                ("flagged", flagged, ["secure boot unknown", "memory small", "disk small", "unknown computer"]),
+                ("flagged laptop", self.computer(cmdline=FLAG), []),
+                ("ordinary", self.computer(), None)):
+            with self.subTest(name=name):
+                output, errors = self.reviewed(observed, "--review-bootstrap-target")
+                # The line the installer reads stays alone on stdout.
+                self.assertEqual(output, f"{DISK}:7\n")
+                report = json.loads(self.reviewed(observed, "--review-bootstrap")[0])
+                self.assertEqual(report["test_override"], waived is not None)
+                if waived is None:
+                    self.assertEqual(errors, "")
+                    self.assertNotIn("waived", report)
+                    continue
+                self.assertEqual(report["waived"], waived)
+                warning, = errors.splitlines()
+                self.assertIn("TEST MODE", warning)
+                self.assertIn(FLAG, warning)
+                for reason in waived:
+                    self.assertIn(reason, warning)
+
     def test_only_the_exact_flag_counts(self):
         for cmdline in ("custosphera.unsupported", "custosphera.unsupported=", "custosphera.unsupported=1",
                         "custosphera.unsupported=tests", "xcustosphera.unsupported=test",
