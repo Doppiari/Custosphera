@@ -8913,3 +8913,12 @@ test alone. `button-opens-disk-step`, `nitro-ids-hard-coded` and
 `go-unguarded` were made again on the merged tree: the first two failed
 the refusal test and the hardware contract as before, the third failed
 `tests/installer_refusal_contract.py`.
+
+### The title of the refusal page
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `title-always-blames` | wizard: the page always says the computer is not supported | refusal: the title blames the computer only for what it lacks, on each of the seven failed readings |
+| `title-never-blames` | wizard: the page never says it | refusal: the page says what is missing and what to do |
+| `title-any-reading` | wizard: one failed reading among the reasons is enough for the other title | refusal: the title test, on a missing device beside an unread disk |
+| `busy-disk-blames` | wizard: `disk_unknown` is taken out of the failed readings | refusal: the title test, on a laptop without a free disk |

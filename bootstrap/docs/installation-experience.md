@@ -114,7 +114,19 @@ more than four digits.
 Only writable, non-removable NVMe, SATA, ATA and VirtIO disks with known
 transport and attachment count toward the minimum. The live medium, disks
 in use and disks with unknown eligibility cannot satisfy the requirement.
-The selected disk must independently meet the minimum.
+The selected disk must independently meet the minimum. A USB disk, an SD
+card or eMMC is never offered, whatever it says about being removable.
+
+The refusal page has two titles. "Questo computer non è supportato" is
+shown when at least one reason is a fact about the computer: the laptop,
+the firmware mode, Secure Boot on, the processor, too little memory or too
+small a disk. When every reason is something the installer could not read
+(the UEFI width, the Secure Boot state, the memory size, the PCI devices,
+the profile list, its own partition layout, or a free internal disk whose
+attachment it can verify) the title is "Non riesco a controllare questo
+computer". A supported laptop with its disk still mounted after a failed
+attempt, or started from a damaged stick, sees that one. The reasons, the
+advice and the absence of any step are the same under both.
 
 The erase checkbox refers to the plan shown on the summary page. A fresh
 scan must match that plan before any signature is erased. Confirmation

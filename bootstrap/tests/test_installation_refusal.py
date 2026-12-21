@@ -161,7 +161,8 @@ class Installer(unittest.TestCase):
 class Refused(Installer):
     def assert_refused(self, window):
         self.assertEqual(window.stack.get_visible_child_name(), "unsupported")
-        self.assertIn(window.t["unsupported_title"], self.texts(window))
+        titles = {window.t["unsupported_title"], window.t["unchecked_title"]}
+        self.assertEqual(len(titles & set(self.texts(window))), 1)
         self.assertEqual(self.writes(), [])
 
     def test_the_page_says_what_is_missing_and_what_to_do(self):
@@ -196,9 +197,9 @@ class Refused(Installer):
                                  and isinstance(value, ast.Constant))
         return found
 
-    def test_every_reason_has_words_in_both_languages(self):
+    def one_computer_for_each_reason(self):
         nitro = self.computer("nitro")
-        cases = {
+        return {
             "no_uefi": {"uefi": False}, "uefi_width": {"width": "32"},
             "secure_boot_on": {"secure_boot": True}, "secure_boot_unknown": {"secure_boot": None},
             "architecture": {**nitro, "architecture": "riscv64"},
@@ -215,6 +216,9 @@ class Refused(Installer):
             "repeated_device": {"pci": (*NITRO, "10de:2520")},
             "unknown_computer": {"pci": VIRTUAL_MACHINE}, "missing_device": {"pci": NITRO[:3]},
         }
+
+    def test_every_reason_has_words_in_both_languages(self):
+        cases = self.one_computer_for_each_reason()
         # A reason added to the planner needs a case here, and its words.
         self.assertEqual(set(cases), self.reasons_the_planner_can_give())
         for language in ("it", "en"):
@@ -239,6 +243,37 @@ class Refused(Installer):
         self.assertIn("8 GiB", window_text)
         self.assertIn("Acer Nitro 5 / RTX 3060 Mobile, Acer Predator Helios 300", "\n".join(
             self.texts(self.open(self.computer("two", pci=(*NITRO, *PREDATOR))))))
+
+    def test_the_title_blames_the_computer_only_for_what_it_lacks(self):
+        # These say what the installer could not read. Alone they are no
+        # verdict on the computer: a supported laptop can show them.
+        unread = {"uefi_width", "secure_boot_unknown", "memory_unknown", "layout_unknown", "disk_unknown",
+                  "profiles_unreadable", "pci_incomplete"}
+        cases = self.one_computer_for_each_reason()
+        self.assertLess(unread, set(cases))
+        nitro = self.computer("supported")
+        cases["two readings"] = {**nitro, "efi_partition_bytes": None, "storage": None}
+        cases["a reading and a lack"] = {**self.computer("half", pci=NITRO[:3]), "storage": None}
+        for name, facts in cases.items():
+            observed = facts if "version" in facts else self.computer(f"title {name}", **facts)
+            blamed = name not in unread | {"two readings"}
+            for language, unsupported, unchecked in (("it", "Questo computer non è supportato",
+                                                      "Non riesco a controllare questo computer"),
+                                                     ("en", "This computer is not supported",
+                                                      "This computer could not be checked")):
+                with self.subTest(name=name, language=language):
+                    window = self.open(observed)
+                    window.lang = language
+                    window.relanguage()
+                    self.assert_refused(window)
+                    texts = self.texts(window)
+                    self.assertEqual(unsupported in texts, blamed)
+                    self.assertEqual(unchecked in texts, not blamed)
+        # The laptop itself was recognised in every case that is not blamed.
+        for name in unread - {"profiles_unreadable", "pci_incomplete"}:
+            facts = cases[name]
+            observed = facts if "version" in facts else self.computer(f"profile {name}", **facts)
+            self.assertEqual(planning.hardware_support(observed)["profile"], "nitro-3060")
 
     def test_the_flag_does_not_open_a_computer_started_without_uefi(self):
         self.refusal_only = True

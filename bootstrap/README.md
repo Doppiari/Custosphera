@@ -43,7 +43,9 @@ that this is a computer Custosphera supports: one of the laptops in
 start, with 64-bit UEFI, Secure Boot off, virtualization enabled and the
 [minimum memory and disk](docs/installation-experience.md#supported-computers).
 On any other computer it shows one page, "Questo computer non è supportato",
-with the reasons and what to do, and no step that leads to a disk. On a
+with the reasons and what to do, and no step that leads to a disk. When it
+could only not finish a check, for example because the disk is in use, the
+same page is titled "Non riesco a controllare questo computer". On a
 supported one a sidebar shows six steps:
 
 1. **Welcome**: language, and the UEFI, virtualization and memory checks.

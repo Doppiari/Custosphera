@@ -117,3 +117,17 @@ platform's battery, the one run before a change is accepted, never started
 them: with the guard in `go` removed it stayed green. The contract
 `tests/installer_refusal_contract.py` now discovers and runs them there,
 and names the tests whose pass it requires.
+
+## A supported laptop told it is not supported
+
+The refusal page had one title. A recognised Nitro whose disk was still
+mounted after a failed attempt, or whose stick could not describe its own
+partition layout, read "Questo computer non è supportato" above a reason
+that said something else. Nothing could be erased and **Controlla di
+nuovo** recovered, but the first line was false for that laptop.
+
+The title now follows the reasons. A fact about the computer (the laptop,
+the firmware mode, Secure Boot on, the processor, a memory or disk size)
+keeps it. When every reason is a reading that failed, the page says "Non
+riesco a controllare questo computer". The refusal tests open one computer
+for each reason, in both languages, and two with mixed reasons.

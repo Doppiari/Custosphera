@@ -35,6 +35,11 @@ GUARDIAN = HERE / "assets" / "custosphera.svg"
 PROFILE = "standard-workstation"
 WIDTH = 860
 STEPS = ("welcome", "network", "disk", "account", "summary", "install")
+# Reasons that say what the installer could not read. A page made only of
+# these does not call the computer unsupported: a supported laptop with a
+# busy disk or a damaged stick shows them too.
+UNREAD = frozenset({"uefi_width", "secure_boot_unknown", "memory_unknown", "layout_unknown", "disk_unknown",
+                    "profiles_unreadable", "pci_incomplete"})
 
 TEXT = {
     "it": {
@@ -52,6 +57,7 @@ TEXT = {
         "no_uefi": "manca l’avvio UEFI", "no_virt": "la virtualizzazione è spenta",
         "test_line": "Modalità di prova: hardware non supportato",
         "unsupported_title": "Questo computer non è supportato",
+        "unchecked_title": "Non riesco a controllare questo computer",
         "unsupported_body": "L’installazione si ferma qui. Sul disco non è stato scritto niente: "
                             "i tuoi dati e il sistema che c’è già sono rimasti com’erano.",
         "unsupported_written": "L’installazione si ferma qui. Il tentativo precedente può aver già scritto sul disco scelto.",
@@ -205,6 +211,7 @@ TEXT = {
         "no_uefi": "it did not start in UEFI mode", "no_virt": "virtualization is turned off",
         "test_line": "Test mode: unsupported hardware",
         "unsupported_title": "This computer is not supported",
+        "unchecked_title": "This computer could not be checked",
         "unsupported_body": "The installation stops here. Nothing was written to the disk: "
                             "your files and the system already there are as they were.",
         "unsupported_written": "The installation stops here. The earlier attempt may already have written to the chosen disk.",
@@ -728,9 +735,11 @@ class Wizard(Gtk.ApplicationWindow):
         the computer again; nothing here may open a step by itself."""
         scroller, column = self.page(None)
         column.append(icon("dialog-warning-symbolic", 56, "wz-failed-icon"))
-        column.append(label(self.t["unsupported_title"], "wz-hero-title", xalign=0.5))
+        problems = hardware_support(self.observed)["problems"]
+        blamed = any(problem["id"] not in UNREAD for problem in problems)
+        column.append(label(self.t["unsupported_title" if blamed else "unchecked_title"], "wz-hero-title", xalign=0.5))
         column.append(label(self.t["unsupported_written" if self.wrote else "unsupported_body"], "wz-hero-body", xalign=0.5, chars=64))
-        texts = [self.problem_text(problem) for problem in hardware_support(self.observed)["problems"]]
+        texts = [self.problem_text(problem) for problem in problems]
         advice = list(dict.fromkeys(text for _reason, text in texts))
         known = self.observed["host_profile"]
         if known and known["candidates"]:
