@@ -1,0 +1,27 @@
+---
+schema_version: 1
+name: arch-browser
+image: arch
+# The candidate VM of the disposable browser image (ADR 0030). It is built
+# by playbooks/guest-arch-browser.yml and captured through the Workbench as
+# the image arch-browser; it keeps its disk until the seal, so it is
+# permanent. Machines from the sealed image are disposable.
+lifecycle: permanent
+device_profile: standard
+network_profile: dirty
+resources:
+  memory_mb: 4096
+  vcpus: 2
+  disk_gib: 16
+memory_overcommit: false
+autostart: false
+qemu_guest_agent: true
+looking_glass: false
+clipboard: false
+shared_folders: false
+usb_allowlist: []
+owner: sid
+purpose: Candidate of the disposable browser image, Firefox under cage on the dirty network
+tags: [linux, browser, dirty, workbench-candidate]
+snapshot_policy: none
+backup_policy: none

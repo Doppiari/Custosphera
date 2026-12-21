@@ -1,0 +1,5 @@
+# Written by the guest_disposable_browser role; local edits are replaced.
+# The session starts only on its memory-only home: if the mount fails,
+# greetd does not start and nothing is written to the disk.
+[Unit]
+RequiresMountsFor={{ guest_disposable_browser_home }}
