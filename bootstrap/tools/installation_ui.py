@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
-from installation_plan import MIN_DISK_BYTES, PROFILES, diagnostics, discover, plan, review_bootstrap, validate_plan
+from installation_plan import MIN_DISK_BYTES, MIN_SYSTEM_BYTES, PROFILES, diagnostics, discover, plan, review_bootstrap, validate_plan
 
 STRINGS = {
     "English": {
@@ -42,7 +42,7 @@ STRINGS = {
         "attachment_unknown": "The disk attachment could not be verified.",
         "encrypted_observed": "An encrypted volume was detected.",
         "contains_layout": "Existing partitions or a filesystem were detected.",
-        "insufficient_capacity": "This disk is too small. The EFI partition alone needs {size}.",
+        "insufficient_capacity": "This disk is too small. The EFI partition and the system need at least {size}.",
         "below_minimum_capacity": "This disk is too small. Custosphera needs at least {minimum}.",
         "unknown": "Some storage information could not be verified.",
         "scanning": "Checking storage…",
@@ -89,7 +89,7 @@ STRINGS = {
         "attachment_unknown": "Non riesco a verificare il collegamento del disco.",
         "encrypted_observed": "È stato rilevato un volume cifrato.",
         "contains_layout": "Sono state rilevate partizioni o un filesystem.",
-        "insufficient_capacity": "Questo disco è troppo piccolo. La sola partizione EFI richiede {size}.",
+        "insufficient_capacity": "Questo disco è troppo piccolo. La partizione EFI e il sistema richiedono almeno {size}.",
         "below_minimum_capacity": "Questo disco è troppo piccolo. Custosphera richiede almeno {minimum}.",
         "unknown": "Alcune informazioni sul disco sono da verificare.",
         "scanning": "Controllo dei dischi in corso…",
@@ -315,9 +315,10 @@ class PlannerWindow(Gtk.ApplicationWindow):
             self.disk_review.append(label)
         if not disk["partitions"]:
             self.disk_review.append(Gtk.Label(label=text["no_partitions"], xalign=0, wrap=True))
+        efi_size = storage["efi_partition_bytes"]
+        layout = efi_size + MIN_SYSTEM_BYTES if type(efi_size) is int else None
         for finding in storage["findings"]:
-            message = text[finding].format(size=self.disk_size(storage["efi_partition_bytes"]),
-                                           minimum=f"{MIN_DISK_BYTES // 10 ** 9} GB")
+            message = text[finding].format(size=self.disk_size(layout), minimum=f"{MIN_DISK_BYTES // 10 ** 9} GB")
             label = Gtk.Label(label=message, xalign=0, wrap=True)
             label.add_css_class("planner-warning")
             self.disk_review.append(label)

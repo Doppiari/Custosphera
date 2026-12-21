@@ -71,8 +71,7 @@ for name, root in json.loads(sys.argv[2]).items():
     root = pathlib.Path(root)
     observed = planning.discover(root, root, storage_probe=lambda: [], efi_size_probe=lambda: None)
     known = observed["host_profile"]
-    problem = planning.profile_problem(observed)
-    answers[name] = known["matches"][0] if problem is None else None
+    answers[name] = None if planning.profile_problems(observed) else known["matches"][0]
 print(json.dumps(answers))
 """
 

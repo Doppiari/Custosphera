@@ -212,7 +212,7 @@ class Refused(Installer):
                 answers = [node.value.body, node.value.orelse] if isinstance(node.value, ast.IfExp) else [node.value]
                 self.assertTrue(all(isinstance(answer, ast.Constant) for answer in answers))
                 found.update(answer.value for answer in answers if answer.value is not None)
-        for name in ("profile_problem", "hardware_support"):
+        for name in ("profile_problems", "hardware_support"):
             for node in ast.walk(functions[name]):
                 if isinstance(node, ast.Dict):
                     found.update(value.value for key, value in zip(node.keys, node.values, strict=True)
@@ -307,6 +307,39 @@ class Refused(Installer):
         self.exercise_refusal(observed)
         window = self.open(observed)
         self.assertIn(window.t["unsupported"]["no_uefi"][0], self.texts(window))
+
+    def test_a_repeated_device_beside_a_missing_one_is_refused_with_the_flag(self):
+        self.refusal_only = True
+        for index, repeated in enumerate(("10de:2520", "10de:228e")):
+            with self.subTest(repeated=repeated):
+                self.commands.clear()
+                self.observations.clear()
+                observed = self.computer(f"twice{index}", pci=(*NITRO[:2], repeated, repeated), cmdline=FLAG)
+                self.exercise_refusal(observed)
+                self.assertIn(repeated, " ".join(self.texts(self.open(observed))))
+
+    def test_a_disk_without_room_for_the_system_is_never_erased(self):
+        # Test mode, an occupied disk one sector larger than the EFI
+        # partition, and a large second disk that keeps the computer eligible.
+        observed = self.computer("tiny", [disk(size=planning.GIB + 512, layout=True), disk(OTHER_DISK)],
+                                 pci=VIRTUAL_MACHINE, cmdline=FLAG)
+        window = self.open(observed)
+        self.assertFalse(window.refused)
+        window.go(wizard.STEPS.index("disk"))
+        row = next(item for item in window.disk_list.children if item.disk_path == DISK)
+        self.assertFalse(row.get_activatable())
+        self.assertFalse(window.disk_eligible(DISK))
+        # A request that got past the page with a complete form is stopped
+        # by the worker's own review, before the first signature is erased.
+        window.disk_path = DISK
+        window.confirmed_plan = planning.plan(observed, wizard.PROFILE, "iso", DISK)
+        window.values.update(password="long enough", password2="long enough", passphrase="long enough",
+                             passphrase2="long enough")
+        window.online = True
+        self.assertIsNone(window.problem("summary"))
+        window.begin_install()
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+        self.assertEqual(self.writes(), [])
 
     def test_no_button_and_no_step_reaches_a_disk(self):
         self.refusal_only = True

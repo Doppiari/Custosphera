@@ -33,6 +33,11 @@ PROFILES_FILE = Path("group_vars/all/hardware.yml")
 # docs/installation-experience.md.
 MIN_MEMORY_BYTES = 8 * GIB
 MIN_DISK_BYTES = 120 * 10 ** 9
+# What the bootstrap's layout needs after its EFI partition: the partition
+# tables and the encrypted system. With the 1 GiB EFI partition this is the
+# 4 GiB disk on which tests/vm-pipeline-test builds that layout, the smallest
+# it has been built on. The test flag lowers MIN_DISK_BYTES, never this.
+MIN_SYSTEM_BYTES = 3 * GIB
 TEST_FLAG = "custosphera.unsupported"
 TEST_EXCEPTIONS = {"unknown_computer", "missing_device", "secure_boot_on", "secure_boot_unknown",
                    "memory_small", "disk_small"}
@@ -347,13 +352,13 @@ def capability(status, evidence, requirement):
             "validation": "discovery-only", "execution_authorized": False}
 
 
-def profile_problem(observed):
-    """Why this computer is not one reviewed laptop, or None."""
+def profile_problems(observed):
+    """Why this computer is not one reviewed laptop. Empty when it is."""
     known = observed["host_profile"]
     if known is None:
-        return {"id": "profiles_unreadable"}
+        return [{"id": "profiles_unreadable"}]
     if known.get("incomplete"):
-        return {"id": "pci_incomplete"}
+        return [{"id": "pci_incomplete"}]
     candidates = {item["name"]: item for item in known["candidates"]}
 
     def described(item, identities):
@@ -361,20 +366,25 @@ def profile_problem(observed):
         return [{"id": identity, "kind": {0: "gpu", 1: "gpu_audio"}.get(item["devices"].index(identity), "device")}
                 for identity in identities]
 
-    if len(known["matches"]) > 1:
-        return {"id": "ambiguous_computer", "labels": [candidates[name]["label"] for name in known["matches"]]}
-    if known["matches"]:
-        item = candidates[known["matches"][0]]
-        if not item["repeated"]:
-            return None
+    def repeated(item):
         return {"id": "repeated_device", "profile": item["name"], "label": item["label"],
                 "devices": described(item, item["repeated"])}
+
+    if len(known["matches"]) > 1:
+        return [{"id": "ambiguous_computer", "labels": [candidates[name]["label"] for name in known["matches"]]}]
+    if known["matches"]:
+        item = candidates[known["matches"][0]]
+        return [repeated(item)] if item["repeated"] else []
+    # No laptop is complete. A device that is there twice is reported for
+    # every laptop it belongs to, beside what is missing: the test flag
+    # waives the missing one and never the repeat.
+    problems = [repeated(item) for item in known["candidates"] if item["repeated"]]
     nearest = max(known["candidates"], default=None,
                   key=lambda item: len(item["devices"]) - len(item["missing"]))
     if nearest is None or nearest["missing"] == nearest["devices"]:
-        return {"id": "unknown_computer"}
-    return {"id": "missing_device", "profile": nearest["name"], "label": nearest["label"],
-            "devices": described(nearest, nearest["missing"])}
+        return [*problems, {"id": "unknown_computer"}]
+    return [*problems, {"id": "missing_device", "profile": nearest["name"], "label": nearest["label"],
+                        "devices": described(nearest, nearest["missing"])}]
 
 
 def firmware_problem(firmware: dict) -> str | None:
@@ -387,6 +397,11 @@ def firmware_problem(firmware: dict) -> str | None:
     return None
 
 
+def room_for_layout(size: int, efi_size: int) -> bool:
+    """The EFI partition, the partition tables and a system beside them."""
+    return size >= efi_size + MIN_SYSTEM_BYTES
+
+
 def internal_disk(disk: dict) -> bool:
     """Only known internal buses, never removable, read-only or live media."""
     return (disk.get("transport") in {"nvme", "sata", "ata", "virtio"}
@@ -394,10 +409,15 @@ def internal_disk(disk: dict) -> bool:
             and disk["removable"] is False and disk["read_only"] is False)
 
 
-def hardware_support(observed):
-    """Report all failures. Test mode can waive only named compatibility limits."""
+def hardware_support(observed, source="iso"):
+    """Report all failures. Test mode can waive only named compatibility limits.
+
+    The firmware and disk requirements are those of a clean installation from
+    the medium. A conversion of the running system is judged on the computer
+    alone: its own disk is in use and its boot chain is already set up."""
+    clean = source == "iso"
     problems = []
-    if (reason := firmware_problem(observed["firmware"])) is not None:
+    if clean and (reason := firmware_problem(observed["firmware"])) is not None:
         problems.append({"id": reason})
     if observed["architecture"] != "x86_64":
         problems.append({"id": "architecture"})
@@ -409,18 +429,19 @@ def hardware_support(observed):
     elif memory_bytes < MIN_MEMORY_BYTES:
         problems.append({"id": "memory_small", "size_bytes": memory_bytes, "minimum_bytes": MIN_MEMORY_BYTES})
     efi_size = observed.get("efi_partition_bytes")
-    if type(efi_size) is not int or efi_size <= 0:
-        problems.append({"id": "layout_unknown"})
     sizes = [disk["size_bytes"] for disk in observed["storage"] or []
              if set(storage_findings(disk)) <= WIPEABLE]
-    if not sizes:
+    if clean and (type(efi_size) is not int or efi_size <= 0):
+        problems.append({"id": "layout_unknown"})
+    if not clean:
+        pass
+    elif not sizes:
         problems.append({"id": "disk_unknown"})
-    elif type(efi_size) is int and max(sizes) <= efi_size:
+    elif type(efi_size) is int and not room_for_layout(max(sizes), efi_size):
         problems.append({"id": "disk_no_room"})
     elif max(sizes) < MIN_DISK_BYTES:
         problems.append({"id": "disk_small", "size_bytes": max(sizes), "minimum_bytes": MIN_DISK_BYTES})
-    if (problem := profile_problem(observed)) is not None:
-        problems.append(problem)
+    problems.extend(profile_problems(observed))
     test = observed["unsupported_test"] is True
     matches = (observed["host_profile"] or {"matches": []})["matches"]
     waived = test and all(problem["id"] in TEST_EXCEPTIONS for problem in problems)
@@ -471,10 +492,10 @@ def plan(observed, profile, source, target=None):
     findings = storage_findings(chosen) if chosen else []
     efi_size = observed.get("efi_partition_bytes")
     insufficient = (chosen is not None and type(chosen["size_bytes"]) is int
-                    and type(efi_size) is int and chosen["size_bytes"] <= efi_size)
+                    and type(efi_size) is int and not room_for_layout(chosen["size_bytes"], efi_size))
     if insufficient:
         findings.append("insufficient_capacity")
-    support = hardware_support(observed)
+    support = hardware_support(observed, source)
     below_minimum = (chosen is not None and not insufficient and not support["test_override"]
                      and type(chosen["size_bytes"]) is int and chosen["size_bytes"] < MIN_DISK_BYTES)
     if below_minimum:
@@ -499,20 +520,33 @@ def plan(observed, profile, source, target=None):
         storage_reason = ("The bootstrap storage layout could not be read." if efi_size is None else
                           "An empty observed layout still requires destructive-plan validation and approval.")
     issue = firmware_problem(firmware)
-    if issue is None:
+    if source == "existing-arch":
+        # An installed system is read as it stands: its Secure Boot may be on.
+        secure, setup = firmware["secure_boot"], firmware["setup_mode"]
+        if firmware["uefi"] is True and secure is True and setup is False:
+            boot_status = "SUPPORTED"
+        elif firmware["uefi"] is False or secure is False or setup is True:
+            boot_status = "CONFIGURATION_REQUIRED"
+        else:
+            boot_status = "UNKNOWN"
+    elif issue is None:
         boot_status = "SUPPORTED"
     elif issue == "secure_boot_unknown" or (issue == "uefi_width" and firmware.get("fw_platform_size") is None):
         boot_status = "UNKNOWN"
     else:
         boot_status = "CONFIGURATION_REQUIRED"
+    clean = source == "iso"
     capabilities = {
         "supported-computer": capability(
             support["status"], {key: value for key, value in support.items() if key != "status"},
-            "One reviewed laptop, 64-bit UEFI with Secure Boot off, and the minimum memory and disk."),
+            "One reviewed laptop, 64-bit UEFI with Secure Boot off, and the minimum memory and disk." if clean else
+            "One reviewed laptop with the minimum memory. A conversion has its own firmware and storage checks."),
         "architecture": capability("SUPPORTED" if observed["architecture"] == "x86_64" else "UNSUPPORTED",
                                    observed["architecture"], "The initial release targets x86-64."),
-        "firmware-preflight": capability(boot_status, firmware,
-                                         "Install from 64-bit UEFI with Secure Boot off. Preserve existing recovery keys."),
+        "firmware-preflight": capability(
+            boot_status, firmware,
+            "Install from 64-bit UEFI with Secure Boot off. Preserve existing recovery keys." if clean else
+            "Check the boot mode, Secure Boot and existing recovery keys."),
         "installed-boot-integrity": capability("UNKNOWN", None,
                                                  "Verify the installed boot chain separately from live media."),
         "virtualization": capability("SUPPORTED" if virt is True and kvm is True else (

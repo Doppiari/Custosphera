@@ -171,6 +171,81 @@ class Support(Computer):
         self.assertEqual(self.reasons([busy, disk(OTHER_DISK, 64 * GB)]), ["disk_small"])
         self.assertEqual(self.support([busy, disk(OTHER_DISK)])["problems"], [])
 
+    def test_a_repeated_device_is_not_hidden_by_a_missing_one(self):
+        gpu, audio = "10de:2520", "10de:228e"
+        for repeated, missing in ((gpu, audio), (audio, gpu)):
+            for flag in ("", FLAG):
+                with self.subTest(repeated=repeated, flag=flag):
+                    observed = self.computer(pci=(*NITRO[:2], repeated, repeated), cmdline=flag)
+                    support = planning.hardware_support(observed)
+                    found = {problem["id"]: [item["id"] for item in problem["devices"]]
+                             for problem in support["problems"]}
+                    self.assertEqual(found, {"repeated_device": [repeated], "missing_device": [missing]})
+                    self.assertFalse(planning.installable(support))
+                    with self.assertRaisesRegex(ValueError, "not supported.*repeated device"):
+                        planning.review_bootstrap(planning.plan(observed, "standard-workstation", "iso", DISK), observed)
+        # The repeat may sit in the laptop that matches less.
+        observed = self.computer(pci=(NITRO[0], gpu, "10de:228b", "10de:228b"), cmdline=FLAG)
+        support = planning.hardware_support(observed)
+        self.assertIn(("repeated_device", "predator-3070"),
+                      [(problem["id"], problem.get("profile")) for problem in support["problems"]])
+        self.assertFalse(planning.installable(support))
+
+    def test_room_for_the_system_is_never_waived(self):
+        # The EFI partition, then at least the 3 GiB that make the 4 GiB disk
+        # on which the bootstrap's storage pipeline test builds this layout.
+        self.assertEqual(planning.MIN_SYSTEM_BYTES, 3 * planning.GIB)
+        floor = planning.GIB + planning.MIN_SYSTEM_BYTES
+        for size, fits in ((planning.GIB + 512, False), (floor - 512, False), (floor, True)):
+            for others in ((), (disk(OTHER_DISK),)):
+                with self.subTest(size=size, others=len(others)):
+                    observed = self.computer([disk(size=size, layout=True), *others], cmdline=FLAG, pci=VIRTUAL_MACHINE)
+                    result = planning.plan(observed, "standard-workstation", "iso", DISK)
+                    storage = result["capabilities"]["storage"]
+                    support = planning.hardware_support(observed)
+                    if fits:
+                        self.assertNotIn("insufficient_capacity", storage["findings"])
+                        self.assertEqual(planning.review_target(result, observed, erase_confirmed=True)["target"], DISK)
+                        continue
+                    self.assertIn("insufficient_capacity", storage["findings"])
+                    self.assertEqual(storage["status"], "UNSUPPORTED")
+                    for erase_confirmed in (False, True):
+                        with self.assertRaises(ValueError):
+                            planning.review_target(result, observed, erase_confirmed=erase_confirmed)
+                    reasons = [problem["id"] for problem in support["problems"]]
+                    self.assertEqual("disk_no_room" in reasons, not others)
+                    self.assertEqual(planning.installable(support), bool(others))
+
+    def test_the_clean_install_rules_are_not_applied_to_a_conversion(self):
+        # A running workstation: its own disk is mounted and Secure Boot is on.
+        system = disk()
+        system["mountpoints"] = ["/"]
+
+        def verdicts(source, **facts):
+            observed = self.computer([system], secure_boot=True, **facts)
+            result = planning.plan(observed, "standard-workstation", source)
+            support = result["capabilities"]["supported-computer"]
+            return (support["status"], [problem["id"] for problem in support["evidence"]["problems"]],
+                    result["capabilities"]["firmware-preflight"]["status"], result, observed)
+
+        self.assertEqual(verdicts("iso")[:3], ("UNSUPPORTED", ["secure_boot_on", "disk_unknown"], "CONFIGURATION_REQUIRED"))
+        status, problems, firmware, result, observed = verdicts("existing-arch")
+        self.assertEqual((status, problems, firmware), ("SUPPORTED", [], "SUPPORTED"))
+        self.assertEqual(result["capabilities"]["supported-computer"]["evidence"]["profile"], "nitro-3060")
+        self.assertEqual(result["capabilities"]["storage"]["status"], "UNKNOWN")
+        # A conversion is a preview: nothing executes from it.
+        with self.assertRaisesRegex(ValueError, "clean ISO path"):
+            planning.review_bootstrap(result, observed)
+        # The computer itself is judged on both paths.
+        self.assertEqual(verdicts("existing-arch", pci=VIRTUAL_MACHINE)[:2], ("UNSUPPORTED", ["unknown_computer"]))
+        self.assertEqual(verdicts("existing-arch", memory_mib=4096)[:2], ("UNSUPPORTED", ["memory_small"]))
+        # Its firmware keeps the reading of an installed system.
+        for secure, expected in ((True, "SUPPORTED"), (False, "CONFIGURATION_REQUIRED"), (None, "UNKNOWN")):
+            observed = self.computer([system], secure_boot=secure)
+            capabilities = planning.plan(observed, "standard-workstation", "existing-arch")["capabilities"]
+            self.assertEqual(capabilities["firmware-preflight"]["status"], expected)
+            self.assertEqual(capabilities["supported-computer"]["status"], "SUPPORTED")
+
     def test_erase_confirmation_only_allows_the_existing_layout(self):
         target = disk(layout=True)
         target["children"][0]["fstype"] = "crypto_LUKS"
