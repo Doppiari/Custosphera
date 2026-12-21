@@ -8565,6 +8565,7 @@ They record command arguments and inspect the XML, state and lock files.
 | Remove one condition of the unconfirmed reduction (automatic request, smaller size, capacity lock, same profile, same vCPUs) or admit another operation | The matching case of `Start.test_unconfirmed_reduction_only` reaches libvirt |
 | Run the start command outside the diagnosed block, or decide from the wait's result | `Start.test_killed_inside_the_start_command` |
 | Drop libvirt's own error from the report, or ignore a failed start command | `Start.test_start_command_refused` |
+| Read the journal whatever the domain state says | `Start.test_state_unreadable` blames memory for a start whose state could not be read |
 
 The second group of rows in each table was added later the same
 day, together with a replay of every earlier row whose target text had

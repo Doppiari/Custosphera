@@ -157,7 +157,7 @@
           failed_when: false
 
         - name: Read recent kernel memory kills for a stopped domain
-          when: guest_start_reason.stdout | trim | lower is match('shut off')
+          when: guest_start_reason.stdout | default('') | trim | lower is match('shut off')
           ansible.builtin.command:
             argv:
               - /usr/bin/journalctl
@@ -191,7 +191,8 @@
           ansible.builtin.fail:
             msg: >-
               {{ guest_plan.name }} did not reach running. Libvirt reported
-              {{ [guest_start_reason.stdout | trim, guest_start_reason.stderr | trim, guest_start_failure]
+              {{ [guest_start_reason.stdout | default('') | trim,
+                  guest_start_reason.stderr | default('') | trim, guest_start_failure]
                  | select | join('; ') | default('nothing', true) }}.
 
   always:

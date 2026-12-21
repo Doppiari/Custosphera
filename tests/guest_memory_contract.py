@@ -180,6 +180,8 @@ elif args[0] == "define":
     if (here / "pressure").exists():
         (here / "pressure").replace(here / "meminfo")
 elif args[0] == "domstate":
+    if (here / "unreadable-state").exists():
+        sys.exit("error: failed to get domain 'dev-01'")
     print("shut off (crashed)" if "--reason" in args else
           "shut off" if (here / "journal-data").exists() else "running")
 elif args[0] == "autostart":
@@ -413,6 +415,15 @@ class Start(unittest.TestCase):
         self.assertIn("shut off (crashed); error: Failed to start domain 'dev-01'", failure, self.output)
         self.assertNotIn(MESSAGE, failure)
         self.assertEqual(self.domain[-2:], [["start", "dev-01"], ["domstate", "--reason", "dev-01"]])
+
+    def test_state_unreadable(self) -> None:
+        """Without a state that says shut off, a kill line alone proves nothing."""
+        for name in ("refused-start", "unreadable-state"):
+            (self.root / name).touch()
+        failure = self.start(size=8192, journal=OOM)
+        self.assertIn("Libvirt reported error: failed to get domain 'dev-01'; "
+                      "error: Failed to start domain 'dev-01'.", failure, self.output)
+        self.assertFalse([call for call in self.calls if call[0] == "journal"])
 
     def test_unrelated_kill(self) -> None:
         other = OOM.replace("01.scope", "011.scope") + "\n" + OOM.replace("oom-kill:", "notice:")
