@@ -69,18 +69,37 @@ ASK = """- name: One bus
       ansible.builtin.set_fact:
         answers: "{{ answers | default({}) | combine({bus.key: none}) }}"
 """
+# The installer's last word before a wipe: the plan's verdict on the computer
+# and the review of the disk. Everything but the PCI bus is acceptable, so
+# only the profiles can refuse; a verdict and a review that disagree answer
+# "inconsistent", which no probe answer equals.
 ASK_INSTALLER = """
 import json, pathlib, sys
 sys.path.insert(0, sys.argv[1])
 import installation_plan as planning
+disk = {"type": "disk", "path": "/dev/contract0", "tran": "nvme", "size": 512 * 10**9, "ro": False,
+        "rm": False, "mountpoints": [None]}
+facts = planning.disk_facts({"blockdevices": [disk]}, sequence_for=lambda path: 7)
 answers = {}
 for name, root in json.loads(sys.argv[2]).items():
     root = pathlib.Path(root)
-    observed = planning.discover(root, root, storage_probe=lambda: [], efi_size_probe=lambda: None)
-    known = observed["host_profile"]
-    answers[name] = None if planning.profile_problems(observed) else known["matches"][0]
+    observed = planning.discover(root, root, kvm_path=pathlib.Path("/dev/null"), storage_probe=lambda: facts,
+                                 efi_size_probe=lambda: planning.GIB)
+    candidate = planning.plan(observed, "standard-workstation", "iso", disk["path"])
+    support = candidate["capabilities"]["supported-computer"]
+    try:
+        review = planning.review_bootstrap(candidate, observed)
+    except ValueError:
+        review = None
+    if support["status"] == "SUPPORTED" and review is not None and review["target"] == disk["path"]:
+        answers[name] = support["evidence"]["profile"]
+    elif support["status"] == "UNSUPPORTED" and review is None:
+        answers[name] = None
+    else:
+        answers[name] = "inconsistent"
 print(json.dumps(answers))
 """
+EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 
 
 def require(condition: bool, message: str) -> None:
@@ -117,11 +136,25 @@ def probe_answers(checkout: Path, buses: dict[str, tuple[str, ...]] = BUSES,
     return json.loads(out.read_text(encoding="utf-8"))
 
 
+def eligible_computer(root: Path) -> None:
+    """Everything the installer checks besides the PCI bus, acceptable:
+    64-bit UEFI with Secure Boot off, VT-x and 16 GiB of memory."""
+    variables = root / "firmware/efi/efivars"
+    variables.mkdir(parents=True)
+    (root / "firmware/efi/fw_platform_size").write_text("64\n", encoding="utf-8")
+    for variable in ("SecureBoot", "SetupMode"):
+        (variables / f"{variable}-{EFI_GLOBAL}").write_bytes(bytes([6, 0, 0, 0, 0]))
+    (root / "cpuinfo").write_text("processor : 0\nflags : vmx lm\n", encoding="utf-8")
+    (root / "meminfo").write_text(f"MemTotal: {16 * 2**20} kB\nMemAvailable: 1024 kB\n", encoding="utf-8")
+    (root / "cmdline").write_text("quiet\n", encoding="utf-8")
+
+
 def buses(folder: Path) -> dict[str, str]:
     roots = {}
     for name, identities in BUSES.items():
         root = folder / name
         root.mkdir(parents=True)
+        eligible_computer(root)
         for index, identity in enumerate(identities):
             # Linux gives a domain above ffff five digits (Intel VMD starts
             # at 10000). The Nitro's audio function sits there in this bus.
