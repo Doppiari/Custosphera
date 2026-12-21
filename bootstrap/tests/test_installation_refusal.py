@@ -180,6 +180,12 @@ class Installer(unittest.TestCase):
             self.button(window, label).click()
         seen(page())
 
+    def warnings(self, window):
+        labels = [widget for widget in window.walk() if widget.get_text() in (ITALIAN, ENGLISH)]
+        for widget in labels:
+            self.assertIn("wz-test-line", widget.css_classes)
+        return [widget.get_text() for widget in labels]
+
     def assert_refused(self, window):
         self.assertEqual(window.stack.get_visible_child_name(), "unsupported")
         titles = {window.t["unsupported_title"], window.t["unchecked_title"]}
@@ -307,6 +313,21 @@ class Refused(Installer):
         self.exercise_refusal(observed)
         window = self.open(observed)
         self.assertIn(window.t["unsupported"]["no_uefi"][0], self.texts(window))
+
+    def test_a_refusal_with_the_flag_still_shows_the_warning(self):
+        observed = self.computer("bios", uefi=False, pci=VIRTUAL_MACHINE, cmdline=FLAG)
+        window = self.open(observed, later=deepcopy(observed))
+        self.assert_refused(window)
+        self.assertEqual(self.warnings(window), [ITALIAN])
+        self.button(window, window.t["check_again"]).click()
+        self.assert_refused(window)
+        self.assertEqual(self.warnings(window), [ITALIAN])
+        self.button(window, "English").click()
+        self.assert_refused(window)
+        self.assertEqual(self.warnings(window), [ENGLISH])
+        self.button(window, window.t["check_again"]).click()
+        self.assert_refused(window)
+        self.assertEqual(self.warnings(window), [ENGLISH])
 
     def test_a_repeated_device_beside_a_missing_one_is_refused_with_the_flag(self):
         self.refusal_only = True
@@ -686,12 +707,6 @@ class Timing(Installer):
 
 
 class Allowed(Installer):
-    def warnings(self, window):
-        labels = [widget for widget in window.walk() if widget.get_text() in (ITALIAN, ENGLISH)]
-        for widget in labels:
-            self.assertIn("wz-test-line", widget.css_classes)
-        return [widget.get_text() for widget in labels]
-
     def test_a_blank_disk_needs_no_wipe_but_still_needs_a_fresh_review(self):
         original = self.computer("blank", [disk()])
         changed = deepcopy(original)
