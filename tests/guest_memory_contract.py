@@ -41,14 +41,16 @@ SMALLER = "or choose a smaller size"
 
 def resolve(available: int, request: str = "auto", *, profile: dict[str, Any] | str | None = NITRO,
             active: str = ACTIVE, extra: tuple[str, ...] = (), device: str = "vfio",
-            overcommit: bool = False, services: int = 0, floor: int = 4096) -> subprocess.CompletedProcess[str]:
+            overcommit: bool = False, services: int = 0, floor: int = 4096,
+            reservations: str | None = None) -> subprocess.CompletedProcess[str]:
     reserved = {"reserved_mb": services, "reservations": {"svc-fixture": services} if services else {}}
     policy = () if profile is None else ("--profile-json", profile if isinstance(profile, str) else json.dumps(profile))
     return guest.run(
         sys.executable, str(guest.MEMORY), *policy,
         "--memtotal-mb", "31918", "--memavailable-mb", str(available),
         "--floor-mb", str(floor), "--request", request, "--device-profile", device,
-        "--overcommit", str(overcommit).lower(), "--service-reservations-json", json.dumps(reserved),
+        "--overcommit", str(overcommit).lower(),
+        "--service-reservations-json", json.dumps(reserved) if reservations is None else reservations,
         *extra, stdin=active,
     )
 
@@ -195,6 +197,38 @@ class Budget(unittest.TestCase):
         result = resolve(15000, profile=repeated)
         self.assertEqual(result.returncode, 2)
         self.assertIn("duplicate", result.stderr)
+
+    def test_duplicate_reservations(self) -> None:
+        """A reservation stated twice is refused at any depth, whichever value comes last."""
+        for name, text in (
+            ("the total twice", '{"reserved_mb": 0, "reserved_mb": 4096, "reservations": {"svc-a": 4096}}'),
+            ("a service twice, smaller last", '{"reserved_mb": 4096, "reservations": {"svc-a": 16384, "svc-a": 4096}}'),
+            ("a service twice, larger last", '{"reserved_mb": 16384, "reservations": {"svc-a": 4096, "svc-a": 16384}}'),
+            ("a service twice, the same value", '{"reserved_mb": 4096, "reservations": {"svc-a": 4096, "svc-a": 4096}}'),
+        ):
+            with self.subTest(name):
+                parsed = json.loads(text)
+                self.assertEqual(parsed["reserved_mb"], sum(parsed["reservations"].values()))
+                result = resolve(28000, reservations=text)
+                self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                self.assertIn("guest memory refused: duplicate JSON key", result.stderr)
+        # Each said once: the same reservation is accepted.
+        result = resolve(28000, reservations='{"reserved_mb": 4096, "reservations": {"svc-a": 4096}}')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["dynamic_services_reserved_mb"], 4096)
+
+    def test_candidate_active(self) -> None:
+        """A Machine libvirt already counts as running is never sized as one about to start."""
+        both = ACTIVE + "Domain: 'dev-01'\n  balloon.maximum=16777216\n"
+        result = resolve(28000, active=both, extra=("--candidate-name", "dev-01"))
+        self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+        self.assertIn("dev-01 is already active", result.stderr)
+        # Another name, even a longer one with the same start, is another domain.
+        for name in ("dev-011", "dev-0", "lab-01"):
+            with self.subTest(name):
+                result = resolve(28000, active=both, extra=("--candidate-name", name))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["active_domain_count"], 2)
 
 
     def test_profile_file(self) -> None:
@@ -420,7 +454,10 @@ class Loader(unittest.TestCase):
                     continue
                 published.append(path.name)
                 if path.name == "receipt.yml":
-                    self.assertEqual(value, "{{ (guest_receipt_read.stdout | from_json).receipt }}")
+                    # The reader's answer, or nothing at all when no receipt exists.
+                    self.assertEqual(" ".join(value.split()),
+                                     "{{ (guest_receipt_read.stdout | from_json).receipt"
+                                     " if (guest_receipt_read.stdout | from_json).exists else {} }}")
                     continue
                 # Elsewhere the fact is only bound to, or restored from, a copy already held.
                 self.assertRegex(value.strip(), r"(?s)^\{\{\s*guest_(reconfigure|resize)_original_state\b.*\}\}$",
@@ -433,6 +470,43 @@ class Loader(unittest.TestCase):
             includes = [task for task in guest.walk_tasks(yaml.safe_load((ROLE / "tasks" / filename).read_text()))
                         if task.get("ansible.builtin.include_tasks") == "receipt.yml"]
             self.assertEqual(len(includes), 2 if filename == "main.yml" else 1, filename)
+
+
+RESERVATIONS = ROOT / "tools/service_reservations.py"
+SERVICE = "schema_version: 1\nid: svc-fixture\nvm: svc-fixture\n{memory}registered: true\n"
+SMALL, LARGE = "memory_reservation_mb: 4096\n", "memory_reservation_mb: 16384\n"
+# A registered service's commitment said twice: valid YAML a plain loader reads as its last line.
+TWO_RESERVATIONS = {"smaller, then larger": SMALL + LARGE, "larger, then smaller": LARGE + SMALL,
+                    "the same value twice": SMALL * 2}
+
+
+class Reservations(unittest.TestCase):
+    """The service commitments a start keeps free are read one key at a time."""
+
+    def test_one_answer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            receipts = Path(temporary)
+            path = receipts / "svc-fixture.yml"
+
+            def read() -> subprocess.CompletedProcess[str]:
+                return guest.run(sys.executable, str(RESERVATIONS), "--receipt-root", str(receipts),
+                                 "--candidate-name", "dev-01", stdin=ACTIVE)
+
+            path.write_text(SERVICE.format(memory=SMALL))
+            result = read()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["reservations"], {"svc-fixture": 4096})
+            for name, lines in TWO_RESERVATIONS.items():
+                with self.subTest(name):
+                    path.write_text(SERVICE.format(memory=lines))
+                    self.assertIn(yaml.safe_load(path.read_text())["memory_reservation_mb"], (4096, 16384))
+                    result = read()
+                    self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                    self.assertIn("is ambiguous: duplicate mapping key: memory_reservation_mb", result.stderr)
+            path.write_text("base: &size 4096\n" + SERVICE.format(memory="memory_reservation_mb: *size\n"))
+            result = read()
+            self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+            self.assertIn("aliases", result.stderr)
 
 
 # The live input remains unreadable until both start locks exist; only the
@@ -454,6 +528,9 @@ command = Path(__file__).name
 args = sys.argv[1:]
 with (here / "calls").open("a") as out:
     print(json.dumps([command, *args]), file=out)
+# Whether the Machine's own lock was held when this call was made.
+with (here / "held").open("a") as out:
+    print(json.dumps({{"call": [command, *args], "locked": (here / "machine.lock").is_dir()}}), file=out)
 if command == "python":
     if "/proc/meminfo" in args:
         assert (here / "manual").exists() or (here / "gpu.lock").is_dir() and (here / "capacity.lock").is_dir()
@@ -507,14 +584,18 @@ elif args[0] == "define":
     if (here / "pressure").exists():
         (here / "pressure").replace(here / "meminfo")
 elif args[0] == "domstate":
-    if (here / "unreadable-state").exists():
+    # The domain is shut off until something launches it; what goes wrong
+    # with the state query goes wrong after a launch.
+    launched = (here / "launched").exists()
+    if launched and (here / "unreadable-state").exists():
         sys.exit("error: failed to get domain 'dev-01'")
-    if (here / "state-then-error").exists() and "--reason" in args:
+    if launched and (here / "state-then-error").exists() and "--reason" in args:
         print("shut off (crashed)")
         sys.exit("error: failed to get domain 'dev-01'")
     stopped = (here / "stopped").exists()
-    state = "shut off" if stopped else "running"
-    print(f"{{state}} ({{'crashed' if stopped else 'booted'}})" if "--reason" in args else state)
+    state = "running" if launched and not stopped else "shut off"
+    reason = "booted" if state == "running" else "crashed" if stopped else "shutdown"
+    print(f"{{state}} ({{reason}})" if "--reason" in args else state)
 elif args[0] == "autostart":
     if (here / "lose-saved-receipt").exists():
         for saved in here.glob("privatestack-reconfigure.dev-01.*/source-state.yml"):
@@ -522,6 +603,7 @@ elif args[0] == "autostart":
     sys.exit(int((here / "rollback").exists()))
 elif args[0] == "start":
     assert (here / "gpu.lock").is_dir() and (here / "capacity.lock").is_dir()
+    (here / "launched").touch()
     if (here / "kill").exists():
         with (here / "journal-data").open("a") as journal:
             journal.write((here / "kill").read_text())
@@ -653,6 +735,7 @@ class Bench(unittest.TestCase):
         (root / "managed.xml").write_text(self.source if managed is None else managed)
         (root / "inactive.xml").write_text(self.defined)
         (root / "journal-data").write_text(earlier)
+        (root / "launched").unlink(missing_ok=True)  # inspected shut off, as guest_domain_state says
         if kill is not None:
             (root / "kill").write_text(kill + "\n" if kill else "")
         evidence = ("{{ {'sizing': guest_memory_evidence | default(none),"
@@ -670,6 +753,8 @@ class Bench(unittest.TestCase):
         self.calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         self.domain = [call[1:] for call in self.calls if call[0] == "domain"]
         self.journal = [call[1:] for call in self.calls if call[0] == "journal"]
+        held = root / "held"
+        self.held = [json.loads(line) for line in held.read_text().splitlines()] if held.exists() else []
         for lock in ("gpu.lock", "capacity.lock"):
             self.assertFalse((root / lock).exists(), lock)
         self.committed = yaml.safe_load((root / "state.yml").read_text()) if (root / "state.yml").exists() else None
@@ -688,7 +773,7 @@ class Bench(unittest.TestCase):
 
     def again(self) -> None:
         """Forget what the last run recorded."""
-        for name in ("calls", "failure", "defines", "dumps"):
+        for name in ("calls", "held", "failure", "defines", "dumps"):
             (self.root / name).unlink(missing_ok=True)
 
     def reviewed_profiles(self, change: Any = None) -> dict[str, Any]:
@@ -714,7 +799,7 @@ class Start(Bench):
                                       r"reduced from 16384 MiB and kept at later starts\.")
         # The reduction's own prerequisites were checked first: it read the
         # inactive domain, and predicted the definition it would commit.
-        self.assertEqual(self.commands(), ["domstats", "dumpxml"])
+        self.assertEqual(self.commands(), ["domstate", "domstats", "dumpxml"])
         self.assertLess(self.output.index("would redefine dev-01"), self.output.index("would start dev-01"))
         self.assertNotIn("dev-01 was reduced", self.output)
         self.assertEqual(self.journal, [])
@@ -726,7 +811,7 @@ class Start(Bench):
         self.assertEqual(self.start(size=8192, check=True), "", self.output)
         self.assertRegex(self.output, r"would start dev-01 with 8192 MiB after the live capacity check\.")
         self.assertNotIn("would redefine", self.output)
-        self.assertEqual(self.commands(), ["domstats"])
+        self.assertEqual(self.commands(), ["domstate", "domstats"])
 
     def test_pending_expansion(self) -> None:
         """A reduction the real start would refuse is refused as a prediction too, in the same words."""
@@ -737,7 +822,7 @@ class Start(Bench):
                 failure = self.start(check=check, recorded={"resize_pending": {"from_gib": 100, "to_gib": 200}})
                 self.assertIn(PENDING, failure)
                 self.assertNotIn("would start", self.output)
-                self.assertEqual(self.commands(), ["domstats"])
+                self.assertEqual(self.commands(), ["domstate", "domstats"])
                 self.untouched()
                 failures.append(failure)
         self.assertEqual(*failures)
@@ -813,7 +898,7 @@ class Start(Bench):
                         self.assertIn(expected, failure)
                     self.assertEqual(self.asked(), ("16384", ["--recorded-mb=16384"]))
                     self.assertNotIn("would start", self.output)
-                    self.assertEqual(self.commands(), ["domstats"])
+                    self.assertEqual(self.commands(), ["domstate", "domstats"])
                     self.untouched()
                     self.assertEqual((self.root / "managed.xml").read_text(), self.source)
         # While the recorded size fits, the same receipts start unchanged.
@@ -821,7 +906,7 @@ class Start(Bench):
             with self.subTest("fits", request=request):
                 self.again()
                 self.assertEqual(self.start(size=8192, recorded={"memory_request": request}), "", self.output)
-                self.assertEqual(self.commands(), ["domstats", "start", "domstate"])
+                self.assertEqual(self.commands(), ["domstate", "domstats", "start", "domstate"])
                 self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
         # An automatic receipt is still asked for as auto, under its recorded ceiling.
         self.again()
@@ -838,7 +923,7 @@ class Start(Bench):
                 (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
                 self.assertEqual(self.start(size=20480, recorded={"memory_request": request}), "", self.output)
                 self.assertEqual(self.asked(), ("20480", ["--recorded-mb=20480"]))
-                self.assertEqual(self.commands(), ["domstats", "start", "domstate"])
+                self.assertEqual(self.commands(), ["domstate", "domstats", "start", "domstate"])
                 self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
                 self.assertEqual((self.root / "managed.xml").read_text(), self.source)
                 self.assertEqual(self.evidence["sizing"]["resolved_memory_mb"], 20480)
@@ -851,7 +936,7 @@ class Start(Bench):
                                      f"dev-01's receipt {words}", "asks for its 20480 MiB unchanged"):
                         self.assertIn(expected, failure)
                     self.assertNotIn("automatic sizing stops", failure)
-                    self.assertEqual(self.commands(), ["domstats"])
+                    self.assertEqual(self.commands(), ["domstate", "domstats"])
                     self.untouched()
                     self.assertEqual((self.root / "managed.xml").read_text(), self.source)
         # The same 20 GiB recorded as automatic is under the maximum again, and reduced to it.
@@ -1024,8 +1109,8 @@ class Start(Bench):
             ("a second disk in the saved XML", extra, None),
             ("a second disk only libvirt has", source, extra),
         ):
-            # The prediction is refused like the real start; two of the five cases show it.
-            for check in (False, True) if name in ("memory", "a second disk in the saved XML") else (False,):
+            # The prediction is refused like the real start; three of the five cases show it.
+            for check in (False, True) if name == "memory" or "disk" in name else (False,):
                 with self.subTest(name, check=check):
                     self.assertNotEqual(stale, source if domain is None else domain)
                     self.again()
@@ -1033,7 +1118,7 @@ class Start(Bench):
                     self.assertIn(UNBOUND, failure)
                     self.assertIn("Nothing was changed.", failure)
                     self.assertNotIn("would start", self.output)
-                    self.assertEqual(self.commands(), ["domstats", "dumpxml"])
+                    self.assertEqual(self.commands(), ["domstate", "domstats", "dumpxml"])
                     self.untouched()
                     self.assertEqual((self.root / "managed.xml").read_text(), stale)
                     if "disk" in name:
@@ -1055,13 +1140,13 @@ class Start(Bench):
                 failure = self.start()
                 self.assertIn("the reviewed host profile file is ambiguous: duplicate mapping key: host_headroom_mb",
                               failure)
-                self.assertEqual(self.commands(), ["domstats"])
+                self.assertEqual(self.commands(), ["domstate", "domstats"])
                 self.untouched()
         # One margin, but not the one this play holds: 0 would let the Machine keep 13 GiB.
         self.again()
         path.write_text(raw.replace(HEADROOM, "      host_headroom_mb: 0\n", 1))
         self.assertIn("differs from the reviewed host profile file", self.start())
-        self.assertEqual(self.commands(), ["domstats"])
+        self.assertEqual(self.commands(), ["domstate", "domstats"])
         self.untouched()
         # The file as reviewed: the reduction to 10 GiB, from the file the role was pointed at.
         self.again()
@@ -1072,6 +1157,119 @@ class Start(Bench):
         self.assertEqual(resolver[resolver.index("--profile-file") + 1], str(path))
         self.assertEqual(resolver[resolver.index("--profile-name") + 1], "nitro-3060")
         self.assertEqual(json.loads(resolver[resolver.index("--profile-json") + 1]), NITRO)
+
+    def test_receipt_lost_after_commit(self) -> None:
+        """A committed reconfiguration reads back the receipt it wrote, or it is rolled back."""
+        self.reconfigure(guest_operation="reconfigure", guest_confirm_reconfigure="dev-01")
+        (self.root / "manual").touch()
+        (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
+        # Same size, fixed to auto: only the request tells the new receipt from the old one.
+        state = str(self.root / "state.yml")
+        saved = "{{ guest_reconfigure_workspace.path }}/source-state.yml"
+        for name, meanwhile, words in (
+            ("removed", {"ansible.builtin.file": {"path": state, "state": "absent"}},
+             "dev-01's receipt " + state + " is missing after this reconfigure committed it"),
+            ("the previous request", {"ansible.builtin.copy": {"src": saved, "dest": state, "remote_src": True}},
+             "dev-01's receipt does not record what this reconfigure committed"),
+        ):
+            with self.subTest(name):
+                self.again()
+                # After the post-commit inspection, before the receipt is read back.
+                guest.write_yaml(self.root / "inspect.yml", [{"name": "Another hand changes the receipt", **meanwhile}])
+                failure = self.start(recorded={"memory_request": 16384})
+                self.assertIn(words, self.output)
+                self.assertIn("were restored and checked.", failure)
+                self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+                self.assertEqual(self.committed["memory_request"], 16384)
+                for xml in ("inactive.xml", "managed.xml"):
+                    self.assertEqual((self.root / xml).read_text(), self.source, xml)
+                self.assertEqual(self.commands().count("define"), 2)
+                self.assertNotIn("start", self.commands())
+                self.assertEqual(list(self.root.glob("privatestack-reconfigure.*")), [])
+        # Nobody interferes: the receipt read back is the one committed, auto at the same size.
+        self.again()
+        (self.root / "inspect.yml").write_text("[]\n")
+        self.assertEqual(self.start(recorded={"memory_request": 16384}), "", self.output)
+        self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (16384, "auto"))
+        self.assertEqual(self.commands().count("define"), 1)
+
+    def test_absence_clears_the_last_read(self) -> None:
+        """No receipt is an answer only where none is required, and it leaves nothing of an earlier read."""
+        state, facts, failure = self.root / "state.yml", self.root / "facts.json", self.root / "failure"
+        for required in (False, True):
+            with self.subTest(required=required):
+                failure.unlink(missing_ok=True)
+                facts.unlink(missing_ok=True)
+                guest.write_yaml(state, {"name": "dev-01", "memory_mb": 16384, "memory_request": "auto"})
+                self.play([{"block": [
+                    {"ansible.builtin.include_tasks": "receipt.yml"},
+                    {"ansible.builtin.file": {"path": str(state), "state": "absent"}},
+                    {"ansible.builtin.include_tasks": "receipt.yml", "vars": {"guest_receipt_required": required}},
+                    {"ansible.builtin.copy": {"dest": str(facts), "content":
+                        "{{ {'state': guest_existing_state, 'sha256': guest_existing_state_sha256} | to_json }}"}},
+                ], "rescue": [{"ansible.builtin.copy": {"dest": str(failure),
+                                                        "content": "{{ ansible_failed_result.msg }}"}}]}])
+                if required:
+                    self.assertIn(f"dev-01's receipt {state} is missing after this start committed it",
+                                  failure.read_text())
+                    self.assertFalse(facts.exists())
+                else:
+                    self.assertFalse(failure.exists(), failure.read_text() if failure.exists() else "")
+                    self.assertEqual(json.loads(facts.read_text()), {"state": {}, "sha256": ""})
+
+    def test_ambiguous_host_profile_report(self) -> None:
+        """The report that selects the host's margin names one profile, in a file that is not a link."""
+        report = Path(self.variables["guest_host_profile_report_path"])
+        raw = report.read_text()
+        nitro, laptop = "host_profile: nitro-3060\n", "host_profile: no-gpu-passthrough\n"
+        self.assertEqual(raw.count(nitro), 1)
+        self.assertIn("no-gpu-passthrough", self.variables["host_profiles"])
+        for name, text in (("this host, then another", raw.replace(nitro, nitro + laptop)),
+                           ("another, then this host", raw.replace(nitro, laptop + nitro))):
+            with self.subTest(name):
+                self.again()
+                report.write_text(text)
+                self.assertIn(yaml.safe_load(text)["host_profile"], ("nitro-3060", "no-gpu-passthrough"))
+                failure = self.start()
+                self.assertIn("the host profile report is ambiguous: duplicate mapping key: host_profile", failure)
+                self.assertEqual(self.commands(), ["domstate"])
+                self.untouched()
+        with self.subTest("redirected"):
+            self.again()
+            elsewhere = report.with_name("elsewhere.yml")
+            elsewhere.write_text(raw)
+            report.unlink()
+            report.symlink_to(elsewhere)
+            failure = self.start()
+            self.assertIn("the host profile report cannot be opened", failure)
+            self.assertEqual(self.commands(), ["domstate"])
+            self.untouched()
+            report.unlink()
+        # One profile, in the file itself: the start goes through.
+        self.again()
+        report.write_text(raw)
+        self.assertEqual(self.start(), "", self.output)
+        self.assertEqual(self.committed["memory_mb"], 10240)
+
+    def test_duplicate_service_receipt(self) -> None:
+        """A registered service's reservation stated twice refuses the start, whichever comes last."""
+        receipts = self.root / "receipts"
+        receipts.mkdir()
+        path = receipts / "svc-fixture.yml"
+        for name, lines in TWO_RESERVATIONS.items():
+            with self.subTest(name):
+                self.again()
+                path.write_text(SERVICE.format(memory=lines))
+                failure = self.start()
+                self.assertIn("service reservations refused", failure)
+                self.assertIn("is ambiguous: duplicate mapping key: memory_reservation_mb", failure)
+                self.assertEqual(self.commands(), ["domstate", "domstats"])
+                self.untouched()
+        # Said once, the reservation is kept free and the start goes on.
+        self.again()
+        path.write_text(SERVICE.format(memory=SMALL))
+        self.assertEqual(self.start(), "", self.output)
+        self.assertEqual(self.evidence["sizing"]["dynamic_services_reserved_mb"], 4096)
 
     def test_pressure_during_commit(self) -> None:
         (self.root / "pressure").write_text("MemAvailable: 5120000 kB\n")
@@ -1086,11 +1284,11 @@ class Start(Bench):
         self.plan["memory_request"] = 16384
         self.assertIn("close programs on the host or choose a smaller size", self.start())
         self.assertEqual(self.committed["memory_mb"], 16384)
-        self.assertEqual(self.commands(), ["domstats"])
+        self.assertEqual(self.commands(), ["domstate", "domstats"])
 
     def test_fitting(self) -> None:
         self.assertEqual(self.start(size=8192), "", self.output)
-        self.assertEqual(self.commands(), ["domstats", "start", "domstate"])
+        self.assertEqual(self.commands(), ["domstate", "domstats", "start", "domstate"])
         self.assertEqual(self.committed["memory_mb"], 8192)
         self.assertIsNone(self.evidence["fit"])
 
@@ -1211,16 +1409,17 @@ class Locked(Bench):
         self.names = [task.get("name") for task in self.main]
 
     def lifecycle(self, operation: str = "start", *, receipt: str | None = None, replaced: str | None = None,
-                  **options: Any) -> str:
+                  meanwhile: list[dict[str, Any]] | None = None, **options: Any) -> str:
         """Run main.yml's own receipt load, then its lock tasks and locked block, in that order.
 
-        `replaced` is what another operation leaves in the receipt after this
-        one read it and before this one holds the lock.
+        `replaced` is what another operation leaves in the receipt, and
+        `meanwhile` what else it does, after this one read it and before this
+        one holds the lock.
         """
         load, first, last = (self.names.index(name) for name in (LOAD, LOCKED_FIRST, LOCKED_LAST))
-        meanwhile = [] if replaced is None else [{
+        meanwhile = list(meanwhile or []) + ([] if replaced is None else [{
             "name": "Another operation completes and leaves its receipt",
-            "ansible.builtin.copy": {"dest": str(self.root / "state.yml"), "content": replaced}, "check_mode": False}]
+            "ansible.builtin.copy": {"dest": str(self.root / "state.yml"), "content": replaced}, "check_mode": False}])
         self.variables["guest_operation"] = operation
         failure = self.start(receipt=receipt, entry=[self.main[load], *meanwhile, *self.main[first:last + 1]], **options)
         self.assertFalse((self.root / "machine.lock").exists())
@@ -1244,11 +1443,32 @@ class Locked(Bench):
             "name": RECHECK, "ansible.builtin.include_tasks": "receipt.yml", "vars": {"guest_receipt_recheck": True}})
         self.assertEqual(len(self.main), last + 1)
 
+    def receipt_reads(self) -> list[bool]:
+        """For each read of the receipt, in order: whether the Machine's lock was held."""
+        return [entry["locked"] for entry in self.held if entry["call"][0] == "python" and "--receipt" in entry["call"]]
+
     def test_start_through_the_lock(self) -> None:
         """The control: an unchanged automatic receipt is reduced, as its own bytes allow."""
         self.assertEqual(self.lifecycle(), "", self.output)
         self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (10240, "auto"))
-        self.assertEqual(self.commands(), ["domstats", "dumpxml", "define", "autostart", "domstats", "start", "domstate"])
+        self.assertEqual(self.commands(), ["domstate", "domstats", "dumpxml", "define", "autostart", "domstats", "start", "domstate"])
+        # The first read decides the gates before the lock; every later read, and
+        # everything libvirt is asked from then on, happens while this start holds it.
+        reads = self.receipt_reads()
+        self.assertEqual(len(reads), 3, self.held)
+        self.assertFalse(reads[0], "the first receipt read is expected before the Machine lock exists")
+        self.assertTrue(reads[1], "the second receipt read occurred without the Machine lock")
+        self.assertTrue(reads[2], "the read-back of the committed receipt occurred without the Machine lock")
+        domain = [entry for entry in self.held if entry["call"][0] == "domain"]
+        self.assertEqual([entry["call"][1] for entry in domain], self.commands())
+        for entry in domain:
+            self.assertTrue(entry["locked"], f"{entry['call'][1]} occurred without the Machine lock")
+        # A prediction takes no Machine lock and defines nothing.
+        self.again()
+        self.assertEqual(self.lifecycle(check=True), "", self.output)
+        self.assertEqual(self.receipt_reads(), [False, False])
+        self.assertFalse([entry for entry in self.held if entry["locked"]], self.held)
+        self.assertNotIn("define", self.commands())
         # The same bytes written again by someone else are not a change.
         self.again()
         self.assertEqual(self.lifecycle(replaced=self.written()), "", self.output)
@@ -1283,6 +1503,34 @@ class Locked(Bench):
         self.assertEqual(self.domain, [])
         self.assertIsNone(self.committed)
         self.assertFalse((self.root / "machine.lock").exists())
+
+    def test_started_meanwhile(self) -> None:
+        """Another start launched dev-01 between this one's inspection and its lock, and left the receipt as it was."""
+        launch = {"name": "Another start launches dev-01", "check_mode": False,
+                  "ansible.builtin.file": {"path": str(self.root / "launched"), "state": "touch"}}
+        counted = {"name": "Libvirt counts dev-01 among the active domains", "check_mode": False,
+                   "ansible.builtin.copy": {"dest": str(self.root / "domstats"),
+                                            "content": ACTIVE + "Domain: 'dev-01'\n  balloon.maximum=16777216\n"}}
+        running = "dev-01 is running now, not shut off as this start first found it"
+        for name, meanwhile, words, asked in (
+            ("running and counted", [launch, counted], running, ["domstate"]),
+            ("running", [launch], running, ["domstate"]),
+            # The two observations disagree: the one that sizes the Machine still refuses.
+            ("counted", [counted], "dev-01 is already active", ["domstate", "domstats"]),
+        ):
+            for check in (False, True):
+                with self.subTest(name, check=check):
+                    self.again()
+                    (self.root / "domstats").unlink(missing_ok=True)
+                    failure = self.lifecycle(meanwhile=meanwhile, check=check)
+                    self.assertIn(words, failure)
+                    self.assertEqual(self.commands(), asked)
+                    self.assertNotIn("would start", self.output)
+                    self.assertEqual((self.root / "state.yml").read_bytes(), self.receipt)
+                    for xml in ("inactive.xml", "managed.xml"):
+                        self.assertEqual((self.root / xml).read_text(), self.source, xml)
+                    self.assertEqual(list(self.root.glob("privatestack-reconfigure.*")), [])
+        (self.root / "domstats").unlink()
 
     def test_duplicate_receipt(self) -> None:
         """A receipt with two answers stops every operation before libvirt hears of it."""

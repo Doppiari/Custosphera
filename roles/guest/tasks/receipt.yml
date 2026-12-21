@@ -39,17 +39,23 @@
       changed; run {{ guest_operation }} again.
     quiet: true
 
-- name: Publish the managed receipt and the digest of its bytes
-  when:
-    - not (guest_receipt_recheck | default(false) | bool)
-    - (guest_receipt_read.stdout | from_json).exists
-  ansible.builtin.set_fact:
-    guest_existing_state: "{{ (guest_receipt_read.stdout | from_json).receipt }}"
-    guest_existing_state_sha256: "{{ (guest_receipt_read.stdout | from_json).sha256 }}"
+# Absence is an answer only where it establishes that no transaction exists
+# yet. A caller that has just committed one requires the receipt.
+- name: Refuse a missing receipt where one must exist
+  when: guest_receipt_required | default(false) | bool
+  ansible.builtin.assert:
+    that:
+      - (guest_receipt_read.stdout | from_json).exists
+    fail_msg: >-
+      {{ guest_plan.name }}'s receipt {{ guest_plan.state_path }} is missing
+      after this {{ guest_operation }} committed it.
+    quiet: true
 
-- name: Record that no receipt exists
-  when:
-    - not (guest_receipt_recheck | default(false) | bool)
-    - not (guest_receipt_read.stdout | from_json).exists
+# A missing receipt leaves no fact of an earlier read behind.
+- name: Publish the managed receipt and the digest of its bytes
+  when: not (guest_receipt_recheck | default(false) | bool)
   ansible.builtin.set_fact:
-    guest_existing_state_sha256: ""
+    guest_existing_state: >-
+      {{ (guest_receipt_read.stdout | from_json).receipt
+         if (guest_receipt_read.stdout | from_json).exists else {} }}
+    guest_existing_state_sha256: "{{ (guest_receipt_read.stdout | from_json).sha256 }}"

@@ -57,6 +57,30 @@
       check_mode: false
       changed_when: not ansible_check_mode and guest_capacity_lock_acquire.rc == 0
 
+    # The power state above was read before this start held the Machine's
+    # lock. Another start may have launched the domain since, leaving the
+    # receipt as it was: nothing may be sized, defined or launched from a
+    # state that is no longer true.
+    - name: Read the domain power state again under the locks
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_virsh_bin }}"
+          - domstate
+          - "{{ guest_plan.name }}"
+      register: guest_start_locked_state
+      changed_when: false
+      check_mode: false
+
+    - name: Refuse a domain that is no longer shut off
+      ansible.builtin.assert:
+        that:
+          - guest_start_locked_state.stdout | trim | lower == 'shut off'
+        fail_msg: >-
+          {{ guest_plan.name }} is {{ guest_start_locked_state.stdout | trim | lower }}
+          now, not shut off as this start first found it: another operation
+          changed it in between. Nothing was changed; run start again.
+        quiet: true
+
     - name: Recheck exclusive PCI and SPICE ownership under the GPU lock
       when: guest_plan.device_profile == 'vfio'
       ansible.builtin.include_tasks: vfio-registry.yml

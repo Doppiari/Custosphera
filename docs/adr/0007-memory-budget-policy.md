@@ -146,12 +146,29 @@ lifecycle operation, without following a link and refusing a repeated key
 or an alias, so a receipt cannot say a fixed size and `auto`. The resolver
 reads the memory policy from the reviewed host profile file itself, with
 the same loader, and refuses it when it differs from the policy the play
-holds: two `host_headroom_mb` lines are a refusal, whichever is last.
+holds: two `host_headroom_mb` lines are a refusal, whichever is last. The
+hardware report that selects the host profile, for standard and VFIO
+Machines alike, and the registered service receipts whose reservations
+are kept free are read the same way: a report that names two profiles,
+or a service that states its reservation twice, is refused. The
+reservations reach the resolver as JSON, where a repeated key is refused
+at any depth.
 
 The receipt is first read before the operation holds the Machine's lock.
 Under the lock it is read again, and an operation whose receipt changed in
 between stops without changing anything: another operation completed
 while it waited, and what it decided from is no longer what is recorded.
+A start reads the domain's power state again under its locks, and refuses
+one that is no longer shut off: another start may have launched it
+without changing the receipt. The resolver refuses a candidate that the
+live libvirt reading already counts among the active domains.
+
+A missing receipt is an answer only where it establishes that no
+transaction exists yet, and then no fact of an earlier read survives it.
+After a creation, a disk expansion or a reconfiguration has committed,
+the receipt is read back and must exist and record what was committed
+(for a reconfiguration, the whole new receipt); otherwise the transaction
+fails, and a reconfiguration is rolled back.
 
 Before the first definition change, the saved managed XML must describe
 the inactive domain on every managed field and on the whole disk

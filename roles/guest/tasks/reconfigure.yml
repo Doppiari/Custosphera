@@ -238,6 +238,21 @@
 
         - name: Read and publish the committed reconfigured state
           ansible.builtin.include_tasks: receipt.yml
+          vars:
+            guest_receipt_required: true
+
+        # A same-size change of request leaves everything else as it was:
+        # only the receipt read back says that this change is what is there.
+        - name: Require the receipt this reconfiguration committed
+          ansible.builtin.assert:
+            that:
+              - guest_existing_state == guest_reconfigure_target_state
+            fail_msg: >-
+              {{ guest_plan.name }}'s receipt does not record what this
+              {{ guest_operation }} committed (memory_mb
+              {{ guest_reconfigure_target_state.memory_mb }}, memory_request
+              {{ guest_reconfigure_target_state.memory_request }}).
+            quiet: true
 
         - name: Validate the complete reconfigured transaction
           ansible.builtin.include_tasks: validate.yml

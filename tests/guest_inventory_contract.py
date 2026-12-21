@@ -238,8 +238,12 @@ class Lab:
         scenario = {**guest_contract.boot_result(), "guestinfo": [{"stdout": "hostname: fixture"}],
                     "guest-info": [guest_contract.agent_info(False)], "guest-exec": [guest_contract.EXEC_DISABLED],
                     "start": [{}], "domstate": [{"stdout": "running"}], "destroy": [{}], **scenario}
-        if playbook == "vm-power-cycle.yml":
+        # A start reads the power state again under its locks before it launches:
+        # still shut off, then running once launched.
+        if state == "shut off":
             scenario["domstate"] = [{"stdout": "shut off"}, {"stdout": "running"}]
+        if playbook == "vm-power-cycle.yml":
+            scenario["domstate"] = [{"stdout": "shut off"}, {"stdout": "shut off"}, {"stdout": "running"}]
         stub = guest_contract.write_stub_virsh(stubs, scenario)
         if playbook == PUBLISHER.name:
             plays = [{"name": "Publish on its own", "ansible.builtin.import_playbook": str(PUBLISHER)}]

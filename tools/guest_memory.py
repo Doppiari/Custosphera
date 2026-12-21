@@ -31,41 +31,62 @@ class Once(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
-def unique_policy(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    policy = dict(pairs)
-    if len(policy) != len(pairs):
-        raise BudgetError("duplicate memory policy field")
-    return policy
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A JSON object that names a key twice is refused, at any depth."""
+    seen: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in seen:
+            raise BudgetError(f"duplicate JSON key: {key}")
+        seen[key] = value
+    return seen
 
 
-def reviewed_policy(path: str, name: str) -> dict[str, Any]:
-    """The memory policy of one host profile, from the reviewed file itself.
+def read_yaml_once(path: str, label: str) -> Any:
+    """One YAML file read without following a link, each key once.
 
     A caller that parsed the file first has already reduced a repeated key
     to its last value. Reading the bytes here, without following a link and
     with a loader that refuses a repeated key or an alias, is what makes two
-    margins in the file a refusal instead of whichever came last.
+    answers in the file a refusal instead of whichever came last.
     """
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as exc:
-        raise BudgetError(f"the reviewed host profile file cannot be opened ({exc.strerror})") from exc
+        raise BudgetError(f"{label} cannot be opened as a regular file that is not a link ({exc.strerror})") from exc
     try:
         # A directory opens read-only too: look at what was opened first.
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise BudgetError("the reviewed host profile file is not a regular file")
+            raise BudgetError(f"{label} is not a regular file")
         with os.fdopen(descriptor, "rb", closefd=False) as source:
             data = source.read()
     except OSError as exc:
-        raise BudgetError(f"the reviewed host profile file cannot be read ({exc.strerror})") from exc
+        raise BudgetError(f"{label} cannot be read ({exc.strerror})") from exc
     finally:
         os.close(descriptor)
     try:
-        reviewed = yaml.load(data.decode("utf-8"), Loader=UniqueLoader)  # noqa: S506 - a SafeLoader subclass
+        return yaml.load(data.decode("utf-8"), Loader=UniqueLoader)  # noqa: S506 - a SafeLoader subclass
     except PlanError as exc:
-        raise BudgetError(f"the reviewed host profile file is ambiguous: {exc}") from exc
+        raise BudgetError(f"{label} is ambiguous: {exc}") from exc
     except (UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise BudgetError("the reviewed host profile file cannot be read as YAML") from exc
+        raise BudgetError(f"{label} cannot be read as YAML") from exc
+
+
+def host_profile_report(path: str) -> dict[str, str]:
+    """The host profile the hardware report selects, and so the margin this host keeps.
+
+    Read here, not by the caller's YAML parser: a report that names two
+    profiles would otherwise select whichever came last.
+    """
+    report = read_yaml_once(path, "the host profile report")
+    name = report.get("host_profile") if isinstance(report, dict) else None
+    if not isinstance(name, str) or not name:
+        raise BudgetError("the host profile report names no host profile")
+    return {"host_profile": name}
+
+
+def reviewed_policy(path: str, name: str) -> dict[str, Any]:
+    """The memory policy of one host profile, from the reviewed file itself."""
+    reviewed = read_yaml_once(path, "the reviewed host profile file")
     profiles = reviewed.get("host_profiles") if isinstance(reviewed, dict) else None
     profile = profiles.get(name) if isinstance(profiles, dict) else None
     policy = profile.get("memory") if isinstance(profile, dict) else None
@@ -74,18 +95,22 @@ def reviewed_policy(path: str, name: str) -> dict[str, Any]:
     return policy
 
 
-def parse_domstats(text: str) -> tuple[int, int]:
+def parse_domstats(text: str) -> tuple[int, list[str]]:
+    """What the active domains hold, and their names."""
     active_mb = 0
-    count = 0
+    names: list[str] = []
     for block in re.split(r"(?=^Domain:)", text, flags=re.MULTILINE):
         if not block.startswith("Domain:"):
             continue
-        count += 1
+        name = re.match(r"Domain:\s+'?([^'\n]+?)'?\s*$", block, re.MULTILINE)
+        if name is None:
+            raise BudgetError("an active domain has no name in virsh domstats")
+        names.append(name.group(1))
         match = re.search(r"^\s*balloon\.maximum=(\d+)\s*$", block, re.MULTILINE)
         if match is None:
             raise BudgetError("an active domain lacks balloon.maximum in virsh domstats")
         active_mb += math.ceil(int(match.group(1)) / 1024)
-    return active_mb, count
+    return active_mb, names
 
 
 def positive_int(mapping: dict[str, Any], key: str) -> int:
@@ -97,7 +122,7 @@ def positive_int(mapping: dict[str, Any], key: str) -> int:
 
 def service_reservation(value: str) -> tuple[int, dict[str, int]]:
     try:
-        data = json.loads(value)
+        data = json.loads(value, object_pairs_hook=unique_object)
     except json.JSONDecodeError as exc:
         raise BudgetError(f"service reservations JSON is invalid: {exc}") from exc
     if not isinstance(data, dict):
@@ -139,7 +164,7 @@ def main() -> int:
             raise BudgetError("a reviewed host profile file and the profile name go together")
         if args.profile_json is None and args.profile_file is None:
             raise BudgetError("no host memory policy was given")
-        handed = None if args.profile_json is None else json.loads(args.profile_json, object_pairs_hook=unique_policy)
+        handed = None if args.profile_json is None else json.loads(args.profile_json, object_pairs_hook=unique_object)
         if args.profile_json is not None and not isinstance(handed, dict):
             raise BudgetError("profile JSON must be a mapping")
         # Both sources must say the same thing: a policy that was overridden
@@ -149,7 +174,16 @@ def main() -> int:
             raise BudgetError(
                 f"the memory policy handed over for {args.profile_name} differs from the reviewed host profile file"
             )
-        active_guest_mb, active_domain_count = parse_domstats(sys.stdin.read())
+        active_guest_mb, active_names = parse_domstats(sys.stdin.read())
+        active_domain_count = len(active_names)
+        # The reading counts every active domain as another virtual machine.
+        # The candidate among them is already running: sizing it as a start
+        # would count it twice and could shrink the definition it runs from.
+        if args.candidate_name and args.candidate_name in active_names:
+            raise BudgetError(
+                f"{args.candidate_name} is already active in libvirt, so it cannot be sized as a "
+                "Machine about to start. Nothing was changed."
+            )
         host_reserved_mb = positive_int(profile, "host_reserved_mb")
         host_headroom_mb = positive_int(profile, "host_headroom_mb")
         qemu_overhead_mb = positive_int(profile, "qemu_overhead_per_domain_mb")

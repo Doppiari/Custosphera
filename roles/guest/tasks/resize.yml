@@ -334,6 +334,18 @@
 
     - name: Read and publish the committed resized state
       ansible.builtin.include_tasks: receipt.yml
+      vars:
+        guest_receipt_required: true
+
+    - name: Require the receipt this expansion committed
+      ansible.builtin.assert:
+        that:
+          - guest_existing_state == guest_resize_committed_state
+        fail_msg: >-
+          {{ guest_plan.name }}'s receipt does not record what this resize
+          committed (disk_gib {{ guest_resize_target_gib }}, memory_mb
+          {{ guest_resize_committed_state.memory_mb }}).
+        quiet: true
 
     - name: Validate the complete resized transaction
       ansible.builtin.include_tasks: validate.yml

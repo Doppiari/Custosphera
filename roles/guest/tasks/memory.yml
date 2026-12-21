@@ -5,15 +5,45 @@
       - ansible_facts['memtotal_mb'] is defined
     fail_msg: guest memory allocation requires gathered host memory facts.
 
-- name: Read the validated host profile report
-  ansible.builtin.slurp:
-    src: "{{ guest_host_profile_report_path }}"
-  register: guest_host_profile_report_slurp
+# The report selects the host profile, and so the margin this host keeps.
+# Ansible's parser keeps the last of two equal keys, so the report is read
+# by the resolver's own reader: a regular file, not a link, each key once.
+- name: Read the host profile report one key at a time
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - -I
+      - -c
+      - |
+        import json
+        import sys
 
-- name: Parse the validated host profile report
+        sys.path.insert(0, sys.argv[1])
+        from guest_memory import BudgetError, host_profile_report
+
+        try:
+            print(json.dumps(host_profile_report(sys.argv[2])))
+        except BudgetError as exc:
+            print(f"guest memory refused: {exc}", file=sys.stderr)
+            sys.exit(2)
+      - "{{ guest_memory_tool | dirname }}"
+      - "{{ guest_host_profile_report_path }}"
+  register: guest_host_profile_report_read
+  changed_when: false
+  failed_when: guest_host_profile_report_read.rc not in [0, 2]
+  check_mode: false
+
+- name: Refuse a host profile report that is ambiguous or redirected
+  when: guest_host_profile_report_read.rc == 2
+  ansible.builtin.fail:
+    msg: >-
+      {{ guest_host_profile_report_read.stderr | trim }}. Run
+      playbooks/preflight.yml again; {{ guest_host_profile_report_path }}
+      must name one host profile.
+
+- name: Publish the host profile report
   ansible.builtin.set_fact:
-    guest_host_profile_report: >-
-      {{ guest_host_profile_report_slurp.content | b64decode | from_yaml }}
+    guest_host_profile_report: "{{ guest_host_profile_report_read.stdout | from_json }}"
 
 - name: Refuse a host profile not present in the reviewed contract
   ansible.builtin.assert:
@@ -60,7 +90,13 @@
       # hyperlab-domstats-eof
   register: guest_service_reservations_command
   changed_when: false
+  failed_when: guest_service_reservations_command.rc not in [0, 2]
   check_mode: false
+
+- name: Refuse service reservations that cannot be read as one answer each
+  when: guest_service_reservations_command.rc == 2
+  ansible.builtin.fail:
+    msg: "{{ guest_service_reservations_command.stderr | trim }}"
 
 - name: Publish inactive service reservation evidence
   ansible.builtin.set_fact:

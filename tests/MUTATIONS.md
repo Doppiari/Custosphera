@@ -8635,3 +8635,16 @@ size instead of refusing after the fact.
 | Leave the receipt's sentence out of the capacity refusal | The same two checks |
 | Keep every journal entry after the cursor whatever its age, accept a stamp in the future, or widen the window to two minutes | `Start.test_old_kill_inside_the_attempt` |
 | Ask the journal for plain lines | `Start.test_oom` finds no kill, because the read needs each entry's stamp |
+
+| Change to what a start and a commit observe | Red check |
+| --- | --- |
+| Do not refuse a domain whose power state, read again under the locks, is no longer shut off | `Locked.test_started_meanwhile` reduces the Machine another start has just launched |
+| Let the resolver size a candidate that the live reading counts as active | `Budget.test_candidate_active`, and `Locked.test_started_meanwhile` when only that reading shows it |
+| Accept a missing receipt where a commit requires it | `Start.test_absence_clears_the_last_read`; `Start.test_receipt_lost_after_commit` loses the reason |
+| Keep the facts of an earlier read when the receipt is gone | `Start.test_absence_clears_the_last_read` |
+| Read the reconfigured receipt back without requiring it, or without comparing it with the committed one | `Start.test_receipt_lost_after_commit` |
+| Read the host profile report keeping the last key, through a link, or with `from_yaml` in `memory.yml` | `Start.test_ambiguous_host_profile_report` |
+| Read a service receipt keeping the last key | `Reservations.test_one_answer` and `Start.test_duplicate_service_receipt` |
+| Read the reservation JSON keeping the last key | `Budget.test_duplicate_reservations` |
+| Lose the reason a reservation was refused | `Start.test_duplicate_service_receipt` |
+| Take and release no Machine lock for a start | `Locked.test_start_through_the_lock`: the second receipt read occurred without the Machine lock |

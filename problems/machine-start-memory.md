@@ -70,6 +70,23 @@ unambiguous. Each of these was found by review and corrected:
   refused. The prediction now runs the reduction up to its own prediction.
 - The rollback and the disk comparison are described in
   [`domain-xml-guard-missed-second-disk.md`](domain-xml-guard-missed-second-disk.md).
+- The read under the lock covered the receipt but not the power state.
+  Another start could launch the Machine, leave the receipt as it was,
+  and let a delayed start shrink the definition the running Machine
+  boots from next. A start now reads the power state again under its
+  locks, and the resolver refuses a candidate the live reading already
+  counts as active.
+- A receipt that disappeared after a commit was read as "no receipt"
+  and the facts of the earlier read stayed in place, so a same-size
+  change from a fixed size to `auto` could report success without its
+  receipt. Absence now clears those facts, and every commit requires its
+  receipt back, recording what it committed.
+- The hardware report that selects the host profile, and the registered
+  service receipts whose reservations are kept free, were still parsed
+  keeping the last of two equal keys. A report naming two profiles could
+  pick a smaller margin, and a reservation stated twice could decide a
+  lasting reduction. Both are now read one key at a time, and the report
+  must be a regular file that is not a link for standard Machines too.
 
 ## Regression proof
 
@@ -79,4 +96,10 @@ headroom, 512 MiB for QEMU and 256 MiB for VFIO leaves 11,160 MiB,
 which rounds down to 10 GiB. With 28,000 MiB available the same request
 reaches the 16 GiB ceiling. Fixture starts exercise both the committed
 definition and its rollback, and distinguish a matching kill from a
-different Machine's.
+different Machine's. `Locked.test_started_meanwhile` launches the Machine
+between a start's inspection and its lock; `Start.test_receipt_lost_after_commit`
+removes or rewinds the receipt between a commit and its read-back;
+`Start.test_ambiguous_host_profile_report` and
+`Start.test_duplicate_service_receipt` give the report and a service
+receipt two answers in both orders. The lock fixture records, for every
+call, whether the Machine's lock was held.
