@@ -173,7 +173,7 @@ if command == "python":
 elif command == "journal":
     print((here / "journal-data").read_text())
 elif args[0] == "domstats":
-    print({active!r})
+    print((here / "domstats").read_text() if (here / "domstats").exists() else {active!r})
 elif args[0] == "define":
     assert args[1] == "--validate"
     (here / "defined.xml").write_bytes(Path(args[2]).read_bytes())
@@ -357,8 +357,9 @@ class Start(unittest.TestCase):
             self.assertEqual((node.attrib["unit"], node.text), ("MiB", "10240"))
         commands = [argv[0] for argv in self.domain]
         self.assertLess(commands.index("define"), commands.index("start"))
-        self.assertRegex(self.output, r"dev-01 was reduced from 16384 MiB to 10240 MiB .* It keeps 10240 MiB at "
-                                      r"later starts until playbooks/vm-reconfigure\.yml")
+        self.assertRegex(self.output, r"dev-01 was reduced from 16384 MiB to 10240 MiB because the host has less "
+                                      r"memory available\. It keeps 10240 MiB at later starts until "
+                                      r"playbooks/vm-reconfigure\.yml")
         # A later start on an idle host keeps the reduced size: no second definition.
         (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
         self.assertEqual(self.start(size=10240), "", self.output)
@@ -368,6 +369,20 @@ class Start(unittest.TestCase):
         self.assertIn("--recorded-mb=10240", resolver)
         self.assertEqual([argv[0] for argv in self.domain].count("define"), 1)
         self.assertEqual([argv[0] for argv in self.domain].count("start"), 2)
+
+    def test_reduction_names_its_cause(self) -> None:
+        """Plenty is free: what other virtual machines hold, or a lower profile maximum, decides."""
+        (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
+        (self.root / "domstats").write_text(BIG.format(16384 * 1024))
+        self.assertEqual(self.start(), "", self.output)
+        self.assertIn("dev-01 was reduced from 16384 MiB to 11264 MiB because other virtual machines hold or "
+                      "reserve more memory.", self.output)
+        (self.root / "domstats").unlink()
+        profile = yaml.safe_load(Path(self.variables["guest_host_profile_report_path"]).read_text())["host_profile"]
+        self.variables["host_profiles"][profile]["memory"]["max_auto_memory_mb"] = 8192
+        self.assertEqual(self.start(size=11264), "", self.output)
+        self.assertIn("dev-01 was reduced from 11264 MiB to 8192 MiB because the host profile allows an automatic "
+                      "Machine less memory.", self.output)
 
     def test_rollback(self) -> None:
         (self.root / "rollback").touch()

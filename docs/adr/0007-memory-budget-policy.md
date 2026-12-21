@@ -122,7 +122,8 @@ memory_mb: auto -> min(selected_remaining_mb, max_auto_memory_mb, available_mb)
 
 On a shut-off start, the recorded automatic size is also a ceiling. If it
 no longer fits, commit the smaller definition and state together, say
-both sizes in the run, and check the new allocation again before launch.
+both sizes and the limit that decided in the run, and check the new
+allocation again before launch.
 A start never raises the size. Only the confirmed offline reconfiguration
 resolves `auto` again without that ceiling. An explicit size must fit
 unchanged. Both must meet `image.min_memory_mb`.

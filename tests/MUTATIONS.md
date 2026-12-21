@@ -8559,6 +8559,7 @@ They record command arguments and inspect the XML, state and lock files.
 | Accept any domain name in the scope | `Start.test_unrelated_kill` attributes a different Machine's kill to this one |
 | Reverse the release condition on the capacity lock | `Start.test_explicit` finds the lock after a refusal |
 | Remove the sentence that announces a reduction, or name the new size twice | `Start.test_shrink`. Removing it also fails `Start.test_pressure_during_commit` |
+| Blame available memory for every reduction | `Start.test_reduction_names_its_cause` |
 | Predict the smaller size without naming the recorded one | `Start.test_check_mode` |
 | Never pass the recorded size | `Start.test_shrink` grows back on the idle host and `Start.test_fitting` fails the allocation check |
 | Pass the recorded size to the confirmed reconfiguration | `Start.test_confirmed_reconfiguration_resolves_again` stays at 10 GiB |

@@ -240,11 +240,13 @@ ansible-playbook -K playbooks/vm-reconfigure.yml \
 
 One redefinition needs no confirmation
 ([ADR 0007](adr/0007-memory-budget-policy.md)): a managed start that finds
-less memory available than an automatic (`memory_mb: auto`) Machine has
-recorded reduces it through this same transaction, with the same profile and
-vCPUs, and says both sizes. The definition is rendered again from the current
-device contract. A start never raises the size, and a fixed size is refused
-instead of changed; the confirmed command above resolves `auto` again.
+less room than an automatic (`memory_mb: auto`) Machine has recorded reduces
+it through this same transaction, with the same profile and vCPUs, and says
+both sizes and which limit decided: the memory available now, what other
+virtual machines hold or reserve, or the profile's automatic maximum. The
+definition is rendered again from the current device contract. A start
+never raises the size, and a fixed size is refused instead of changed; the
+confirmed command above resolves `auto` again.
 `vm-power-cycle.yml` reaches the same check only after its forced stop: a
 fixed-size Machine that no longer fits then stays shut off with the refusal,
 and an automatic one can come back smaller.
