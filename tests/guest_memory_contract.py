@@ -2,6 +2,7 @@
 """Exercise the live guest budget and start tasks against a busy fixture host."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -24,18 +25,27 @@ ACTIVE = "Domain: 'lab'\n  balloon.maximum=4194304\n"
 
 
 BIG = "Domain: 'big'\n  balloon.maximum={}\n"
+# The first margin in the reviewed file is Nitro's. Each repetition is valid
+# YAML that a plain loader reads as its last line.
+HEADROOM = "      host_headroom_mb: 3072\n"
+REPEATED_HEADROOM = {
+    "nothing kept, then the reviewed margin": "      host_headroom_mb: 0\n" + HEADROOM,
+    "the reviewed margin, then nothing kept": HEADROOM + "      host_headroom_mb: 0\n",
+    "the reviewed margin twice": HEADROOM * 2,
+}
 CLOSE = "close programs on the host"
 STOP = "stop a virtual machine"
 REVIEW = "review the service registrations"
 SMALLER = "or choose a smaller size"
 
 
-def resolve(available: int, request: str = "auto", *, profile: dict[str, Any] | str = NITRO,
+def resolve(available: int, request: str = "auto", *, profile: dict[str, Any] | str | None = NITRO,
             active: str = ACTIVE, extra: tuple[str, ...] = (), device: str = "vfio",
             overcommit: bool = False, services: int = 0, floor: int = 4096) -> subprocess.CompletedProcess[str]:
     reserved = {"reserved_mb": services, "reservations": {"svc-fixture": services} if services else {}}
+    policy = () if profile is None else ("--profile-json", profile if isinstance(profile, str) else json.dumps(profile))
     return guest.run(
-        sys.executable, str(guest.MEMORY), "--profile-json", profile if isinstance(profile, str) else json.dumps(profile),
+        sys.executable, str(guest.MEMORY), *policy,
         "--memtotal-mb", "31918", "--memavailable-mb", str(available),
         "--floor-mb", str(floor), "--request", request, "--device-profile", device,
         "--overcommit", str(overcommit).lower(), "--service-reservations-json", json.dumps(reserved),
@@ -187,6 +197,58 @@ class Budget(unittest.TestCase):
         self.assertIn("duplicate", result.stderr)
 
 
+    def test_profile_file(self) -> None:
+        """The resolver reads the reviewed profile file itself: each key once, and the same as what it was handed."""
+        raw = HARDWARE.read_text()
+        self.assertLess(raw.index("  nitro-3060:\n"), raw.index(HEADROOM))
+        self.assertLess(raw.index(HEADROOM), raw.index("  no-gpu-passthrough:\n"))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "hardware.yml"
+            reviewed = ("--profile-file", str(path), "--profile-name", "nitro-3060")
+            path.write_text(raw)
+            for handed in (None, NITRO):
+                result = resolve(15000, profile=handed, extra=reviewed)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["resolved_memory_mb"], 10240)
+            # Neither source alone is missing by accident, and a name needs its file.
+            for arguments in ((), reviewed[:2], reviewed[2:]):
+                self.assertEqual(resolve(15000, profile=None, extra=arguments).returncode, 2, arguments)
+            # A caller that names the profile and forgot the file is not served from what it holds.
+            result = resolve(15000, extra=reviewed[2:])
+            self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+            self.assertIn("go together", result.stderr)
+            # What the caller holds is not what the reviewed file says.
+            result = resolve(15000, profile={**NITRO, "host_headroom_mb": 0}, extra=reviewed)
+            self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+            self.assertIn("differs from the reviewed host profile file", result.stderr)
+            for name, lines in REPEATED_HEADROOM.items():
+                for handed in (None, NITRO):
+                    with self.subTest(name, handed=handed is not None):
+                        path.write_text(raw.replace(HEADROOM, lines, 1))
+                        self.assertEqual(yaml.safe_load(path.read_text())["host_profiles"]["nitro-3060"]["memory"]
+                                         ["host_headroom_mb"], int(lines.split()[-1]))
+                        result = resolve(15000, profile=handed, extra=reviewed)
+                        self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                        self.assertIn("duplicate mapping key: host_headroom_mb", result.stderr)
+            path.write_text(raw)
+            for name, arguments in (("unknown profile", (*reviewed[:3], "nitro-3061")),
+                                    ("missing file", ("--profile-file", str(path) + ".absent", *reviewed[2:]))):
+                with self.subTest(name):
+                    result = resolve(15000, profile=None, extra=arguments)
+                    self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+            link = Path(temporary) / "link.yml"
+            link.symlink_to(path)
+            for name, other in (("link", link), ("directory", Path(temporary))):
+                with self.subTest(name):
+                    result = resolve(15000, profile=None, extra=("--profile-file", str(other), *reviewed[2:]))
+                    self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                    self.assertIn("guest memory refused: the reviewed host profile file", result.stderr)
+            path.write_text(raw.replace("    memory:\n", "    memory: &policy\n", 1) + "copy: *policy\n")
+            result = resolve(15000, profile=None, extra=reviewed)
+            self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+            self.assertIn("alias", result.stderr)
+
+
 class Spec(unittest.TestCase):
     """The selected spec says once what it asks for, or the planner builds nothing."""
 
@@ -264,6 +326,87 @@ class Receipt(unittest.TestCase):
                 self.assertEqual(state["memory_mb"], 4096)
                 self.assertEqual(state.get("memory_request"), expected)
                 self.assertEqual("memory_request" in state, expected is not None)
+
+
+RECEIPT_TOOL = ROOT / "tools/guest_receipt.py"
+RECEIPT = ("schema_version: 1\nname: dev-01\nmemory_mb: 16384\n{request}vcpus: 4\n"
+           'vfio: {{"gpu_pci": "01:00.0", "cpu_pinning": {{"enabled": false}}}}\n')
+FIXED, AUTO = "memory_request: 16384\n", 'memory_request: "auto"\n'
+# Valid YAML a plain loader reads as its last line: the two answers a receipt must never give.
+TWO_ANSWERS = {"fixed, then auto": FIXED + AUTO, "auto, then fixed": AUTO + FIXED}
+
+
+class Loader(unittest.TestCase):
+    """The receipt loader every lifecycle operation uses: one file, one answer."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "dev-01.yml"
+
+    def read(self, text: str | None = None) -> subprocess.CompletedProcess[str]:
+        if text is not None:
+            self.path.write_text(text)
+        return guest.run(sys.executable, str(RECEIPT_TOOL), "--receipt", str(self.path))
+
+    def refused(self, text: str | None, words: str) -> None:
+        result = self.read(text)
+        self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+        self.assertIn(words, result.stderr)
+
+    def test_one_answer(self) -> None:
+        for request, expected in ((AUTO, "auto"), (FIXED, 16384), ("", None)):
+            with self.subTest(request=request):
+                text = RECEIPT.format(request=request)
+                result = self.read(text)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                answer = json.loads(result.stdout)
+                self.assertEqual((answer["exists"], answer["sha256"]), (True, hashlib.sha256(text.encode()).hexdigest()))
+                self.assertEqual(answer["receipt"], yaml.safe_load(text))
+                self.assertEqual(answer["receipt"].get("memory_request"), expected)
+                # The keys keep the order of the file, so a rewrite moves no other line.
+                self.assertEqual(list(answer["receipt"]), list(yaml.safe_load(text)))
+
+    def test_two_answers(self) -> None:
+        for name, request in {**TWO_ANSWERS, "the same answer twice": AUTO * 2}.items():
+            with self.subTest(name):
+                text = RECEIPT.format(request=request)
+                self.assertIn(yaml.safe_load(text)["memory_request"], ("auto", 16384))
+                self.refused(text, "duplicate mapping key: memory_request")
+        self.refused(RECEIPT.format(request=AUTO) + "memory_mb: 8192\n", "duplicate mapping key: memory_mb")
+        nested = RECEIPT.format(request=AUTO).replace('"gpu_pci": "01:00.0"', '"gpu_pci": "01:00.0", "gpu_pci": "02:00.0"')
+        self.refused(nested, "duplicate mapping key: gpu_pci")
+        self.refused("base: &size\n  memory_mb: 16384\ncopy: *size\n", "aliases")
+
+    def test_not_a_receipt(self) -> None:
+        for name, request in (("another word", 'memory_request: "Auto"\n'), ("text digits", 'memory_request: "16384"\n'),
+                              ("nothing", "memory_request: 0\n"), ("negative", "memory_request: -1\n"),
+                              ("a flag", "memory_request: true\n"), ("a list", "memory_request: [auto]\n"),
+                              ("a fraction", "memory_request: 16384.5\n"), ("empty", "memory_request:\n")):
+            with self.subTest(name):
+                self.refused(RECEIPT.format(request=request), "neither auto nor a positive number")
+        self.refused("- name: dev-01\n", "must be a mapping")
+        self.refused("", "must be a mapping")
+        self.refused("name: [unclosed\n", "cannot be read as YAML")
+        self.refused(RECEIPT.format(request=AUTO) + "written: 2026-12-21\n", "a value a receipt cannot carry")
+        self.refused(RECEIPT.format(request=AUTO) + "ratio: .nan\n", "a value a receipt cannot carry")
+
+    def test_the_file_itself(self) -> None:
+        answer = self.read()
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertEqual(json.loads(answer.stdout), {"exists": False, "sha256": "", "receipt": None})
+        real = self.path.with_name("elsewhere.yml")
+        real.write_text(RECEIPT.format(request=AUTO))
+        self.path.symlink_to(real)
+        self.refused(None, "not a link")
+        self.path.unlink()
+        self.path.mkdir()
+        self.refused(None, "not a regular file")
+        self.path.rmdir()
+        self.path.write_bytes(b"name: dev-01\n" + b"#" * (1024 * 1024))
+        self.refused(None, "larger than any receipt")
+        self.path.write_bytes(b"name: \xff\n")
+        self.refused(None, "cannot be read as YAML")
 
 
 # The live input remains unreadable until both start locks exist; only the

@@ -32,11 +32,12 @@ class UniqueLoader(yaml.SafeLoader):
     The plain loader keeps the last of two equal keys without a word. A spec
     that asked for a fixed size and for auto would then plan whichever came
     last, and the resolver could never know that the request was ambiguous.
+    The receipt and the host memory policy are read with this loader too.
     """
 
     def compose_node(self, parent: Any, index: Any) -> Any:
         if self.check_event(yaml.AliasEvent):
-            raise PlanError("YAML aliases are not accepted in a plan input")
+            raise PlanError("YAML aliases are not accepted")
         return super().compose_node(parent, index)
 
     def construct_mapping(self, node: Any, deep: bool = False) -> dict[Any, Any]:

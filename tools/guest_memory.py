@@ -5,9 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+import stat
 import sys
 from typing import Any
+
+import yaml
+
+# One strict loader for every input that decides a size: the planner's.
+from guest_plan import PlanError, UniqueLoader
 
 
 class BudgetError(ValueError):
@@ -28,6 +35,42 @@ def unique_policy(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     policy = dict(pairs)
     if len(policy) != len(pairs):
         raise BudgetError("duplicate memory policy field")
+    return policy
+
+
+def reviewed_policy(path: str, name: str) -> dict[str, Any]:
+    """The memory policy of one host profile, from the reviewed file itself.
+
+    A caller that parsed the file first has already reduced a repeated key
+    to its last value. Reading the bytes here, without following a link and
+    with a loader that refuses a repeated key or an alias, is what makes two
+    margins in the file a refusal instead of whichever came last.
+    """
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise BudgetError(f"the reviewed host profile file cannot be opened ({exc.strerror})") from exc
+    try:
+        # A directory opens read-only too: look at what was opened first.
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise BudgetError("the reviewed host profile file is not a regular file")
+        with os.fdopen(descriptor, "rb", closefd=False) as source:
+            data = source.read()
+    except OSError as exc:
+        raise BudgetError(f"the reviewed host profile file cannot be read ({exc.strerror})") from exc
+    finally:
+        os.close(descriptor)
+    try:
+        reviewed = yaml.load(data.decode("utf-8"), Loader=UniqueLoader)  # noqa: S506 - a SafeLoader subclass
+    except PlanError as exc:
+        raise BudgetError(f"the reviewed host profile file is ambiguous: {exc}") from exc
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise BudgetError("the reviewed host profile file cannot be read as YAML") from exc
+    profiles = reviewed.get("host_profiles") if isinstance(reviewed, dict) else None
+    profile = profiles.get(name) if isinstance(profiles, dict) else None
+    policy = profile.get("memory") if isinstance(profile, dict) else None
+    if not isinstance(policy, dict):
+        raise BudgetError(f"the reviewed host profile file has no memory policy for {name}")
     return policy
 
 
@@ -75,7 +118,9 @@ def service_reservation(value: str) -> tuple[int, dict[str, int]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile-json", required=True, action=Once)
+    parser.add_argument("--profile-json", action=Once, help="the memory policy the caller holds")
+    parser.add_argument("--profile-file", action=Once, help="the reviewed host profile file, read here")
+    parser.add_argument("--profile-name", action=Once, help="the host profile to take from that file")
     parser.add_argument("--memtotal-mb", required=True, type=int, action=Once)
     parser.add_argument("--memavailable-mb", required=True, type=int, action=Once)
     parser.add_argument("--request", required=True, action=Once)
@@ -90,9 +135,20 @@ def main() -> int:
         if not 0 <= args.memavailable_mb <= args.memtotal_mb:
             raise BudgetError("expected a MemAvailable reading between zero and MemTotal")
         available_mb = args.memavailable_mb
-        profile = json.loads(args.profile_json, object_pairs_hook=unique_policy)
-        if not isinstance(profile, dict):
+        if (args.profile_file is None) != (args.profile_name is None):
+            raise BudgetError("a reviewed host profile file and the profile name go together")
+        if args.profile_json is None and args.profile_file is None:
+            raise BudgetError("no host memory policy was given")
+        handed = None if args.profile_json is None else json.loads(args.profile_json, object_pairs_hook=unique_policy)
+        if args.profile_json is not None and not isinstance(handed, dict):
             raise BudgetError("profile JSON must be a mapping")
+        # Both sources must say the same thing: a policy that was overridden
+        # or parsed from another copy is not the reviewed one.
+        profile = handed if args.profile_file is None else reviewed_policy(args.profile_file, args.profile_name)
+        if handed is not None and handed != profile:
+            raise BudgetError(
+                f"the memory policy handed over for {args.profile_name} differs from the reviewed host profile file"
+            )
         active_guest_mb, active_domain_count = parse_domstats(sys.stdin.read())
         host_reserved_mb = positive_int(profile, "host_reserved_mb")
         host_headroom_mb = positive_int(profile, "host_headroom_mb")
