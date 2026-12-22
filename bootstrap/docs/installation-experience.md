@@ -153,6 +153,14 @@ test runs this system's `lsblk` over a sysfs tree written that way.
 A failed check requires a fresh selection and confirmation. After erasure,
 the bootstrap review requires an empty disk with the same attachment,
 capacity and EFI allocation.
+
+A storage reading must say each thing once. A repeated key in what `lsblk`
+or the installer's own layout answers, or a device path listed twice, makes
+the reading unusable, in the planner and in the final listing. One repeat is
+accepted, because `lsblk --tree` prints it by itself: a mapping over several
+devices (RAID, LVM) appears, identical, under each of them. Those disks are
+in use, so none of them can be chosen.
+
 Right before the first write the worker also asks the bootstrap's own guard,
 `installer --check-idle`, whether a run could start: nothing mounted at or
 under `/mnt`, no open `cryptroot` or `cryptvm`, and a mount list that can be

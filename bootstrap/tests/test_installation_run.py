@@ -206,12 +206,25 @@ class Wipe(unittest.TestCase):
             "missing column": json.dumps({"blockdevices": [
                 {key: value for key, value in row.items() if key != "pkname"} for row in self.rows]}),
         }
+        # JSON keeps the last of two equal keys: neither order is a reading.
+        plain = self.listing()
+        for key, true, other in (("disk-seq", "7", "8"), ("mountpoints", "[]", '["/mnt"]')):
+            for first, second in ((true, other), (other, true)):
+                twice = plain.replace(f'"{key}": {true}', f'"{key}": {first}, "{key}": {second}', 1)
+                self.assertNotEqual(twice, plain)
+                changed[f"{key} given as {first} then {second}"] = twice
         for name, listing in changed.items():
             with self.subTest(name):
                 calls, fake = self.runner(listing)
                 with self.assertRaisesRegex(run.TargetChanged, "changed"):
                     run.wipe_disk("/dev/vda", "/dev/vda", expected=self.expected, runner=fake)
                 self.assertEqual([command[0] for command in calls], ["lsblk"])
+        # A partition repeated in the summary's reading and here alike.
+        calls, fake = self.runner(self.listing(extra=[self.rows[1]]))
+        with self.assertRaisesRegex(run.TargetChanged, "changed"):
+            run.wipe_disk("/dev/vda", "/dev/vda", runner=fake, expected={
+                **self.expected, "partitions": [*self.expected["partitions"], self.expected["partitions"][0]]})
+        self.assertEqual([command[0] for command in calls], ["lsblk"])
         # The first disk of a boot has number 1, which a boolean equals.
         calls, fake = self.runner(self.listing(*((row, "disk-seq", True) for row in range(3))))
         with self.assertRaisesRegex(run.TargetChanged, "changed"):
@@ -294,6 +307,40 @@ class RealListing(unittest.TestCase):
             self.assertEqual([call[-1] for call in calls if call[0] == "wipefs"],
                              ["/dev/vda2", "/dev/vda1", "/dev/vda"])
             self.assertIn(["sgdisk", "--zap-all", "/dev/vda"], calls)
+
+    def test_a_mapping_over_two_disks_is_read_and_leaves_both_in_use(self):
+        # lsblk shows such a device under each of its parents. That repeat is
+        # its own; the disks are readable, and neither is free.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.system(root, [(name, number, 390625000, [(2048, 2048)]) for number, name in enumerate(("vda", "vdb"), 7)])
+            mirror = root / "sys/devices/virtual/block/md0"
+            self.node(root, mirror, "9:0", size=2048, ro=0, removable=0)
+            (mirror / "slaves").mkdir()
+            (mirror / "md").mkdir()
+            (mirror / "md/level").write_text("raid1\n")
+            (root / "sys/block/md0").symlink_to("../devices/virtual/block/md0")
+            for name in ("vda", "vdb"):
+                partition = root / self.DEVICES / name / f"{name}1"
+                (partition / "holders").mkdir()
+                (partition / "holders/md0").symlink_to(mirror)
+                (mirror / "slaves" / partition.name).symlink_to(partition)
+            # A volume on the mirror repeats with it, below the same parent.
+            volume = root / "sys/devices/virtual/block/dm-0"
+            self.node(root, volume, "253:0", size=1024, ro=0, removable=0)
+            (volume / "slaves").mkdir()
+            (volume / "slaves/md0").symlink_to(mirror)
+            (volume / "dm").mkdir()
+            (volume / "dm/name").write_text("fixture-root\n")
+            (volume / "dm/uuid").write_text("LVM-fixture\n")
+            (root / "sys/block/dm-0").symlink_to("../devices/virtual/block/dm-0")
+            (mirror / "holders").mkdir()
+            (mirror / "holders/dm-0").symlink_to(volume)
+            tree = self.lsblk(root, "-J", "-b", "--tree", "-o", "PATH,TYPE,MOUNTPOINTS")
+            self.assertEqual(tree.count('"/dev/md0"'), 2)
+            self.assertEqual(tree.count('"/dev/mapper/fixture-root"'), 2)
+            for path in ("/dev/vda", "/dev/vdb"):
+                self.assertIs(self.confirmed(root, path)["in_use"], True)
 
     def test_the_real_listing_of_a_replaced_disk_stops_before_the_wipe(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -414,6 +461,16 @@ class BootNext(unittest.TestCase):
             self.assertEqual(self.variable(efivars, "BootOrder"), bytes([7, 0, 0, 0, 1, 0, 0, 0]))
             self.assertEqual(run.register_boot_entry("/dev/vda", efivars=efivars, runner=self.lsblk), 1)
             self.assertEqual(len(list(efivars.glob("Boot0*"))), 2)
+
+    def test_a_partition_listing_with_a_repeated_key_is_not_read(self):
+        def repeated(*args, **kwargs):
+            listed = self.lsblk(*args, **kwargs)
+            text = listed.stdout.replace('"partn"', '"partn": 9, "partn"', 1)
+            self.assertNotEqual(text, listed.stdout)
+            return subprocess.CompletedProcess(args, 0, stdout=text)
+
+        self.assertIsNotNone(run.esp_partition("/dev/vda", runner=self.lsblk))
+        self.assertIsNone(run.esp_partition("/dev/vda", runner=repeated))
 
     def test_no_system_partition_writes_nothing(self):
         with tempfile.TemporaryDirectory() as temp:

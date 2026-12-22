@@ -20,6 +20,8 @@ import threading
 import time
 import uuid
 
+from installation_plan import storage_reading
+
 SHARE = Path(__file__).resolve().parents[1]
 RUN_DIR = Path("/run/custosphera-install")
 MOUNT_ROOT = Path("/mnt")
@@ -415,7 +417,7 @@ def esp_partition(disk, runner=subprocess.run):
     listed = runner(["lsblk", "-J", "-b", "-o", "PARTUUID,PARTTYPE,PARTN,START,SIZE,LOG-SEC", disk],
                     capture_output=True, text=True, check=False)
     try:
-        devices = json.loads(listed.stdout)["blockdevices"]
+        devices = storage_reading(listed.stdout)["blockdevices"]
     except (ValueError, KeyError, TypeError):
         return None
     pending = list(devices)
@@ -544,9 +546,12 @@ def listed_devices(listing: str, sequence: int) -> list[tuple]:
     """The idle disk and its partitions from one typed listing, or a refusal."""
     try:
         rows = [(row["name"], row["type"], row["size"], row["start"], row["pkname"],
-                 row["disk-seq"], row["mountpoints"]) for row in json.loads(listing)["blockdevices"]]
+                 row["disk-seq"], row["mountpoints"]) for row in storage_reading(listing)["blockdevices"]]
     except (ValueError, KeyError, TypeError) as error:
         raise TargetChanged("disk_changed") from error
+    names = [row[0] for row in rows]
+    if not all(isinstance(name, str) for name in names) or len(set(names)) != len(names):
+        raise TargetChanged("disk_changed")
     devices = []
     for name, kind, size, start, parent, attachment, mounts in rows:
         if not isinstance(mounts, list):

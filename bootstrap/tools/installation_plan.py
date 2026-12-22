@@ -175,6 +175,19 @@ def unsupported_test(procroot):
     return options == [f"{TEST_FLAG}=test"] and ("--" not in args or args.index(options[0]) < args.index("--"))
 
 
+def unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate key in a storage reading")
+    return result
+
+
+def storage_reading(text):
+    """Decode one storage reading. JSON keeps the last of two equal keys
+    without a word: an object that repeats one is no reading here."""
+    return json.loads(text, object_pairs_hook=unique_keys)
+
+
 def block_children(node):
     children = node.get("children", [])
     if not isinstance(children, list) or not all(isinstance(item, dict) for item in children):
@@ -235,13 +248,32 @@ def holds_live_medium(node: dict) -> bool:
             or any(holds_live_medium(child) for child in block_children(node)))
 
 
+def require_unique_paths(nodes, parent=None, seen=None):
+    """One entry for each device in the whole tree. The only repeat lsblk
+    makes itself is a mapping over several devices (RAID, LVM), printed
+    alike under each of them, which are all in use."""
+    seen = {} if seen is None else seen
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise ValueError("Invalid lsblk device")
+        path = node.get("path")
+        if isinstance(path, str):
+            earlier = seen.setdefault(path, [])
+            if earlier and (parent is None or node.get("type") in ("disk", "part")
+                            or any(above in (None, parent) or other != node for above, other in earlier)):
+                raise ValueError("Duplicate device path")
+            earlier.append((parent, node))
+            if len(earlier) > 1:
+                continue  # the same entry again, with all that is below it
+        require_unique_paths(block_children(node), path, seen)
+
+
 def disk_facts(tree, sequence_for=disk_sequence):
     if not isinstance(tree, dict) or not isinstance(tree.get("blockdevices"), list):
         raise ValueError("Invalid lsblk result")
+    require_unique_paths(tree["blockdevices"])
     disks = []
     for node in tree["blockdevices"]:
-        if not isinstance(node, dict):
-            raise ValueError("Invalid lsblk device")
         path = node.get("path")
         if node.get("type") != "disk" or not isinstance(path, str) or not DISK_PATH.fullmatch(path):
             continue
@@ -271,8 +303,6 @@ def disk_facts(tree, sequence_for=disk_sequence):
             "encrypted_observed": any(str(kind).lower() in {"crypto_luks", "bitlocker"}
                                       for kind in [fstype, *(part["filesystem"] for part in partitions)]),
         })
-    if len({disk["path"] for disk in disks}) != len(disks):
-        raise ValueError("Duplicate whole-disk path")
     return sorted(disks, key=lambda disk: disk["path"])
 
 
@@ -285,7 +315,7 @@ def observe_storage():
             [command, "-J", "-b", "--tree", "-o", "PATH,TYPE,SIZE,FSTYPE,PTTYPE,PARTTYPE,START,MOUNTPOINTS,RO,RM,TRAN"],
             capture_output=True, check=True, text=True, timeout=8,
         )
-        return disk_facts(json.loads(result.stdout))
+        return disk_facts(storage_reading(result.stdout))
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
@@ -294,7 +324,7 @@ def observe_efi_partition_size():
     try:
         result = subprocess.run(["bash", str(INSTALLER), "--describe-storage"],
                                 check=True, capture_output=True, timeout=5)
-        layout = json.loads(result.stdout)
+        layout = storage_reading(result.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     if not isinstance(layout, dict) or type(layout.get("version")) is not int or layout["version"] != 1:

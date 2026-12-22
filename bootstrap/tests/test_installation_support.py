@@ -297,6 +297,50 @@ class Support(Computer):
         self.assertEqual(planning.review_bootstrap(result, observed)["target"], OTHER_DISK)
 
 
+class StorageReadings(Computer):
+    """A listing that says a thing twice is not evidence about a disk."""
+
+    def test_a_device_listed_twice_is_no_reading(self):
+        whole, other = disk(layout=True), disk(OTHER_DISK, layout=True)
+        part = whole["children"][0]
+        mapping = {"type": "crypt", "path": "/dev/mapper/fixture", "mountpoints": [None]}
+        cases = {
+            "partition": [{**whole, "children": [part, part]}],
+            "partition, changed": [{**whole, "children": [part, {**part, "size": 1}]}],
+            "partition of two disks": [whole, {**other, "children": [part]}],
+            "whole disk": [whole, whole],
+            "disk and partition": [{**whole, "children": [{**part, "path": DISK}]}],
+            "mapping twice on one partition": [{**whole, "children": [{**part, "children": [mapping, mapping]}]}],
+            "mapping at the top and below": [mapping, {**whole, "children": [{**part, "children": [mapping]}]}],
+            "mapping read two ways": [{**whole, "children": [{**part, "children": [mapping]}]},
+                                      {**other, "children": [{**other["children"][0], "children": [
+                                          {**mapping, "mountpoints": ["/"]}]}]}],
+        }
+        for name, nodes in cases.items():
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Duplicate device path"):
+                planning.disk_facts({"blockdevices": nodes}, sequence_for=lambda _path: 7)
+        self.assertEqual(len(planning.disk_facts({"blockdevices": [whole, other]}, sequence_for=lambda _path: 7)), 2)
+
+    def test_a_repeated_key_is_no_reading(self):
+        plain = json.dumps({"blockdevices": [disk()]})
+        with patch.object(planning.shutil, "which", return_value="/usr/bin/lsblk"), \
+                patch.object(planning.subprocess, "run") as command:
+            command.return_value.stdout = plain
+            self.assertEqual([item["path"] for item in planning.observe_storage()], [DISK])
+            for key, true, other in (("mountpoints", "[null]", '["/mnt"]'), ("ro", "false", "true"),
+                                     ("path", f'"{DISK}"', f'"{OTHER_DISK}"')):
+                for first, second in ((true, other), (other, true)):
+                    with self.subTest(key=key, first=first):
+                        twice = plain.replace(f'"{key}": {true}', f'"{key}": {first}, "{key}": {second}')
+                        self.assertNotEqual(twice, plain)
+                        command.return_value.stdout = twice
+                        self.assertIsNone(planning.observe_storage())
+            for layout, size in (('{"version": 1, "efi_partition_bytes": 5}', 5),
+                                 ('{"version": 1, "efi_partition_bytes": 9, "efi_partition_bytes": 5}', None)):
+                command.return_value.stdout = layout
+                self.assertEqual(planning.observe_efi_partition_size(), size)
+
+
 class TestFlag(Computer):
     def test_the_flag_lets_the_review_go_on_and_stays_visible_in_the_plan(self):
         observed = self.computer([disk(size=40 * GB)], pci=VIRTUAL_MACHINE, cmdline=f"quiet {FLAG}",
