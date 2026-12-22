@@ -219,7 +219,9 @@ unreadable Secure Boot state is the one failed reading it waives: test
 mode already accepts Secure Boot on. Every
 page keeps the red line "Modalità di prova: hardware non supportato".
 The plan records `test_override: true`, and so does the review of the
-target, with the reasons it waived. Every review mode of the planner, the
+target, with the reasons it waived: those of the computer, and the size of
+the reviewed disk when that one is below the minimum beside a larger disk.
+Every review mode of the planner, the
 one `bootstrap --reviewed-plan` reads its disk from included, then prints
 a `TEST MODE` line on stderr that names them; stdout keeps its answer. The profile policy must still be
 readable and valid, PCI discovery complete and the processor and 64-bit

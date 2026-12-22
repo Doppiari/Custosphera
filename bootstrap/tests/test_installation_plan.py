@@ -82,10 +82,22 @@ class TestInstallationPlan(unittest.TestCase):
                 self.assertFalse(result["execution_authorized"])
 
     def test_unavailable_bootstrap_layout_keeps_capacity_unknown(self):
-        source = discover(self.root, self.root, storage_probe=lambda: self.storage, efi_size_probe=lambda: None)
-        storage = plan(source, "standard-workstation", "iso", "/dev/vdb")["capabilities"]["storage"]
-        self.assertEqual(storage["status"], "UNKNOWN")
-        self.assertIsNone(storage["efi_partition_bytes"])
+        # Without the EFI size the room beside it is unknown. A disk below
+        # the minimum is too small whatever that size is.
+        for capacity, status, findings in ((GIB // 2, "UNSUPPORTED", ["below_minimum_capacity"]),
+                                           (512 * 10 ** 9, "UNKNOWN", [])):
+            with self.subTest(capacity=capacity):
+                self.storage[1]["size_bytes"] = capacity
+                source = discover(self.root, self.root, storage_probe=lambda: self.storage, efi_size_probe=lambda: None)
+                result = plan(source, "standard-workstation", "iso", "/dev/vdb")
+                storage = result["capabilities"]["storage"]
+                self.assertEqual((storage["status"], storage["findings"]), (status, findings))
+                self.assertIsNone(storage["efi_partition_bytes"])
+                self.assertFalse(result["execution_authorized"])
+                support = result["capabilities"]["supported-computer"]
+                self.assertIn("layout_unknown", [problem["id"] for problem in support["evidence"]["problems"]])
+                with self.assertRaisesRegex(ValueError, "layout unknown"):
+                    review_bootstrap(result, source)
 
     def test_missing_efi_variable_stays_unknown(self):
         path = self.root / "firmware/efi/efivars" / f"SecureBoot-{GLOBAL_VARIABLE}"

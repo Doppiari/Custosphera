@@ -389,6 +389,22 @@ class TestFlag(Computer):
                 for reason in waived:
                     self.assertIn(reason, warning)
 
+    def test_the_review_names_the_waiver_of_the_disk_it_reviews(self):
+        # The computer is judged on its largest disk. The disk to erase may
+        # be below the minimum beside it, and only the flag lets it through.
+        small, large = disk(size=40 * GB), disk(OTHER_DISK)
+        for name, disks in (("alone", [small]), ("beside a larger disk", [small, large])):
+            with self.subTest(name=name):
+                observed = self.computer(disks, cmdline=FLAG)
+                self.assertEqual(json.loads(self.reviewed(observed, "--review-bootstrap")[0])["waived"], ["disk small"])
+                output, errors = self.reviewed(observed, "--review-bootstrap-target")
+                self.assertEqual(output, f"{DISK}:7\n")
+                self.assertIn("Waived: disk small.", errors)
+                self.assertNotIn("nothing", errors)
+        observed = self.computer([small, large], cmdline=FLAG)
+        result = planning.plan(observed, "standard-workstation", "iso", OTHER_DISK)
+        self.assertEqual(planning.review_bootstrap(result, observed)["waived"], [])
+
     def test_only_the_exact_flag_counts(self):
         for cmdline in ("custosphera.unsupported", "custosphera.unsupported=", "custosphera.unsupported=1",
                         "custosphera.unsupported=tests", "xcustosphera.unsupported=test",

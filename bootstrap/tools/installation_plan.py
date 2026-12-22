@@ -657,7 +657,12 @@ def review_target(candidate: dict, observed: dict, *, erase_confirmed: bool) -> 
               "test_override": support["evidence"]["test_override"]}
     if review["test_override"]:
         # What the flag let through, for the person who confirms the erase.
-        review["waived"] = [problem_summary(problem) for problem in support["evidence"]["problems"]]
+        # The computer's own reasons are about its largest disk; the one to
+        # erase may be below the minimum beside it.
+        problems = support["evidence"]["problems"]
+        if target["size_bytes"] < MIN_DISK_BYTES and all(problem["id"] != "disk_small" for problem in problems):
+            problems = [*problems, {"id": "disk_small"}]
+        review["waived"] = [problem_summary(problem) for problem in problems]
     return review
 
 
