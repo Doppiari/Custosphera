@@ -8969,3 +8969,33 @@ copy was put back.
 | `embed-trusts-the-checkout` | export: derives the policy from the checkout, not the bundle | the same test, checkout and staged files changed together (green until that case was added) |
 | `repeat-of-any-laptop` | plan: repeats of every laptop count beside a complete match | support: a complete laptop is judged on its own devices |
 | `notes-retype-everywhere`, `notes-firmware-uefi-only` | `bootstrap/README.md` and the threat model: the old confirmation and firmware sentences | refusal: the notes tell each route how the erase is confirmed; the notes say where Secure Boot is required |
+
+### The guard before the wipe, whole bundles and unambiguous readings
+
+Made on 2026-12-22, each in a disposable copy of the tree; the named check
+passed there before the edit and after it was undone. `run`, `export` and
+`installer` are `bootstrap/tools/installation_run.py`,
+`bootstrap/iso/live-installer/platform-files.py` and `bootstrap/installer`.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `guard-not-asked` | wizard: the worker does not ask the bootstrap's guard | refusal: a target the bootstrap would refuse is never erased |
+| `guard-exit-ignored`, `guard-dry-answer` | run: the guard's exit status is ignored; installer: `--check-idle` always answers 0 | the same test |
+| `guard-commands-hidden` | wizard: the failure page leaves out the commands that release the target | the same test |
+| `guard-cannot-run-passes` | run: a guard that cannot be run counts as idle | refusal: a guard that cannot run is a refusal |
+| `failure-releases` | wizard: a failed bootstrap is followed by the release again | refusal: a failed bootstrap releases its own work |
+| `bundle-not-imported` | export: clones the builder's repository instead of the bundle | support: a bundle that cannot be cloned is refused twice |
+| `export-skips-bundle` | export: the bundle argument is ignored | the same test |
+| `plan-last-key-wins`, `layout-last-key-wins` | plan: storage readings, or the layout alone, keep the last of two equal keys | support: a repeated key is no reading |
+| `listing-last-key-wins`, `listing-names-repeat` | run: the last listing keeps the last of two equal keys, or may name a device twice | run: the last listing must still match every confirmed device |
+| `esp-last-key-wins` | run: the boot entry's partition listing keeps the last of two equal keys | run: a partition listing with a repeated key is not read |
+| `tree-paths-repeat`, `tree-partitions-repeat` | plan: any path, or a partition's, may appear twice in the tree | support: a device listed twice is no reading |
+| `tree-no-mapping-repeats` | plan: a mapping over two disks counts as a repeat too | run: a mapping over two disks is read and leaves both in use |
+| `waiver-of-computer-only`, `waiver-listed-twice` | plan: the review omits the reviewed disk's own waiver, or adds it beside the computer's | support: the review names the waiver of the disk it reviews |
+| `page-promises-it`, `page-promises-en`, `leave-promises` | wizard: the refusal page says again that the data is as it was, or offers the way back to the previous system | refusal: a refusal after a restart promises nothing about earlier writes |
+| `entry-hardcodes-nitro-gpu`, `worker-hardcodes-nitro-gpu` | wizard: the entry decision, or the worker before the wipe, asks for the original Nitro GPU when the profile is `nitro-3060` | contract: the installer answers "inconsistent" for the replaced profile (green before contract 4 drove the wizard) |
+| `minimum-needs-layout` | plan: the disk minimum is skipped when the EFI size is unknown | plan test: an unavailable bootstrap layout keeps capacity unknown, on the small disk |
+
+An extra `git fsck` after the clone stayed green when it was removed: the
+clone itself refuses a missing revision and a missing file. It was dropped,
+and the bundle that lacks one file joined the test.

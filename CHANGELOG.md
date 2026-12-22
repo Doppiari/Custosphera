@@ -68,6 +68,12 @@ none is a replay of frozen release commits.
   passwords after a refusal or a failed attempt. The terminal route says so
   when test mode accepted the computer, and an installer medium is no longer
   built when its laptop list differs from the repository copy it carries.
+- **Fixed** (2026-12-22) The graphical installer no longer erases the disk
+  when `/mnt` or an encrypted volume it needs is already in use: it stops
+  first and says how to release it, and after a failed installation it no
+  longer unmounts or closes what it did not open. It also stops when a disk
+  listing contradicts itself, and an installer medium is no longer built
+  with a repository copy that could not be cloned.
 - `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
   systemd-boot, the hardened kernel and zram instead of a swap partition. A
   second disk can be dedicated, encrypted, to virtual machine storage.

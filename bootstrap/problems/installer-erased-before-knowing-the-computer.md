@@ -193,3 +193,44 @@ link. At the first start Ansible loaded the matching rule itself as a
 filter plugin, following links; the rule now lives outside
 `filter_plugins/`, and the filter there opens it as the installer does.
 
+## The guard that ran after the erase
+
+The bootstrap refuses to start while something is mounted under `/mnt` or
+`cryptroot` or `cryptvm` is open, before it writes anything. The guided
+installer erases an occupied disk itself, before it starts the bootstrap.
+With an unrelated disk mounted at `/mnt` it erased the chosen one and was
+then refused. After any failed bootstrap it also ran `umount -R /mnt` and
+closed `cryptroot`, whoever had opened them.
+
+`installer --check-idle` now runs that same guard alone, and the worker asks
+it before the wipe. A failed bootstrap is released by its own exit cleanup,
+which knows what the run mounted and opened. The test runs the real guard
+over a stand-in for `findmnt` and a directory of mappers.
+
+## A bundle only the builder could read
+
+The image build took the revision's name from the bundle and the two policy
+files from the builder's own repository, where every object exists. A bundle
+cut right after its header passed both the export and the image writer, and
+would have failed to clone on the new system, after the erase. The bytes are
+now cloned into an empty repository, without the builder's settings or
+objects, and the policy is read from that clone.
+
+## The same thing said twice
+
+JSON keeps the last of two equal keys without a word, so a listing with two
+different `mountpoints` for one disk read as idle. Only whole-disk paths had
+to be unique: a partition listed twice was erased twice. Repeated keys and
+repeated paths are refused now. The first version of that rule refused a
+RAID pair too, because `lsblk --tree` prints a mapping once under each of
+its parents, with everything on top of it. A test builds that tree and asks
+the real `lsblk`.
+
+## Words wider than the check
+
+With the test flag, a 40 GB disk beside a 512 GB one was accepted and the
+terminal said nothing had been waived: the reasons spoke of the computer's
+largest disk. The review adds the reviewed disk's own. And the refusal page
+said that the data and the previous system were as before. The live session
+opens the installer again after it exits, so that page could follow an
+interrupted erase. It now says only that this check wrote nothing.
