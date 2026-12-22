@@ -8729,6 +8729,12 @@ diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
 `tracker-close-completed`, catalogued above for the same file, were run again
 and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
+
+On 2026-12-22 `hardware_probe` began to refuse profiles that are not those of
+its own checkout, so the clock contract gives each fake host a checkout of its
+own. The ten mutations from `not-enabled` to `identity-case-kept` were made
+again with those fixtures: all red, with the diagnostics above.
+
 ## The installer knows the computer before it erases the disk
 
 Each edit was made on its own in a disposable copy of the tree and the named
