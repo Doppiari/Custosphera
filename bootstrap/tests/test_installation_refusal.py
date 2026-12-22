@@ -30,6 +30,8 @@ import installation_run as run  # noqa: E402
 wizard = fake_gtk.load("wizard_without_a_display",
                        Path(__file__).resolve().parents[1] / "tools/installation_wizard.py")
 WRITES = {"wipefs", "sgdisk", "parted", "cryptsetup", "mkfs.fat", "mkfs.btrfs", "dd", "blockdev", "bash", "sh"}
+# The harness replaces both; the bootstrap's own guard still runs.
+REAL_RUN, REAL_POPEN = subprocess.run, subprocess.Popen
 ITALIAN = "Modalità di prova: hardware non supportato"
 ENGLISH = "Test mode: unsupported hardware"
 
@@ -95,6 +97,7 @@ class Installer(unittest.TestCase):
         self.temp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.temp)
         self.commands, self.installed, self.observations = [], [], []
+        self.released = []
         self.refusal_only = False
         self.last_sequence = 7
         language = patch.dict(os.environ, LANG="it_IT.UTF-8")
@@ -130,7 +133,11 @@ class Installer(unittest.TestCase):
         # The fixture's own discovery needs no command.
         return observe(write_computer(root, **facts), disks or [disk(layout=True)])
 
-    def open(self, observed, later=None, code=0, boot_disk=None, after_wipe=None):
+    def release(self):
+        self.released.append(True)
+        return True
+
+    def open(self, observed, later=None, code=0, boot_disk=None, after_wipe=None, idle=lambda: None):
         start = len(self.commands)
 
         def rediscover():
@@ -146,7 +153,7 @@ class Installer(unittest.TestCase):
             None, observed, wifi_factory=self.no_wifi, online=lambda _timeout: True,
             wipe=lambda *args, **kwargs: run.wipe_disk(*args, **kwargs, runner=self.command),
             installer=Installation(code, self.installed), rediscover=rediscover,
-            finalize=lambda _user, **_options: [], release=lambda: True, boot_disk=lambda: boot_disk,
+            idle=idle, finalize=lambda _user, **_options: [], release=self.release, boot_disk=lambda: boot_disk,
             describe=lambda _path: ("Disk", "nvme"), boot_next=lambda _disk: True, boot_entry=lambda _disk: 1)
 
     @staticmethod
@@ -579,6 +586,89 @@ class Refused(Installer):
         self.button(window, window.t["next"]).click()
         self.button(window, window.t["disk_rescan"]).click()
         self.assert_refused(window)
+
+
+class Busy(Installer):
+    """The bootstrap refuses to start over a mount below /mnt or an open
+    mapper. The guided wipe comes before it, so it asks the same guard first,
+    and what it finds in use is nobody's to release from here."""
+
+    def guard(self, name, *, mounts=(), mappers=(), broken=False):
+        """The installer's real guard, with only the two places it looks at
+        moved into a directory: the mount listing and /dev/mapper."""
+        share = self.temp / f"share {name}"
+        (share / "mapper").mkdir(parents=True)
+        (share / "bin").mkdir()
+        source = (Path(__file__).resolve().parents[1] / "installer").read_text()
+        self.assertEqual(source.count('="/dev/mapper/'), 2)
+        (share / "installer").write_text(source.replace('="/dev/mapper/', f'="{share}/mapper/'))
+        for mapper in mappers:
+            (share / "mapper" / mapper).touch()
+        findmnt = share / "bin/findmnt"
+        findmnt.write_text("#!/bin/sh\n" + ("exit 1\n" if broken else
+                                           "printf '%s\\n' / /run/archiso/bootmnt " + " ".join(mounts) + "\n"))
+        findmnt.chmod(0o755)
+
+        def runner(argv, **options):
+            environment = {**os.environ, "PATH": f"{share / 'bin'}:{os.environ['PATH']}"}
+            with patch.object(subprocess, "Popen", REAL_POPEN):
+                return REAL_RUN(argv, env=environment, **options)
+        return lambda: run.check_target_idle(share=share, runner=runner)
+
+    def test_a_target_the_bootstrap_would_refuse_is_never_erased(self):
+        cases = {
+            "mount": ({"mounts": ["/mnt/photos"]}, "umount -R /mnt/photos"),
+            "root mount": ({"mounts": ["/mnt", "/mnt/boot"]}, "umount -R /mnt"),
+            "cryptroot": ({"mappers": ["cryptroot"]}, "cryptsetup close cryptroot"),
+            "cryptvm": ({"mappers": ["cryptvm"]}, "cryptsetup close cryptvm"),
+            "unreadable": ({"broken": True}, None),
+        }
+        for layout in (True, False):
+            nitro = self.computer(f"nitro {layout}", [disk(layout=layout), disk(OTHER_DISK, 250 * GB)])
+            for name, (facts, command) in cases.items():
+                with self.subTest(name=name, layout=layout):
+                    window = self.open(nitro, idle=self.guard(f"{name} {layout}", **facts))
+                    self.install(window)
+                    self.assertEqual(window.stack.get_visible_child_name(), "failed")
+                    self.assertEqual((self.writes(), self.released), ([], []))
+                    self.assertFalse(window.wrote)
+                    text = " ".join(self.texts(window))
+                    self.assertIn("non ha scritto niente", text)
+                    if command:
+                        self.assertIn(command, text)
+                    # Trying again changes nothing while it stays in use.
+                    self.button(window, window.t["retry"]).click()
+                    self.assertEqual(window.stack.get_visible_child_name(), "disk")
+                    self.assertEqual((self.writes(), self.released), ([], []))
+
+    def test_an_idle_target_goes_on(self):
+        window = self.open(self.computer("nitro"), idle=self.guard("idle", mounts=["/mntelsewhere", "/home/mnt"]))
+        self.install(window)
+        self.assertEqual(window.stack.get_visible_child_name(), "done")
+        self.assertIn(["sgdisk", "--zap-all", DISK], self.writes())
+        self.assertEqual(self.installed, [DISK])
+        # A finished installation is this run's to release, once.
+        self.assertEqual(self.released, [True])
+
+    def test_a_guard_that_cannot_run_is_a_refusal(self):
+        def cannot(*_arguments, **_options):
+            raise subprocess.TimeoutExpired("bash", 30)
+
+        for runner in (cannot, lambda *_a, **_o: subprocess.CompletedProcess([], 127, "", "bash: no such file")):
+            with self.assertRaises(run.TargetBusy) as refusal:
+                run.check_target_idle(runner=runner)
+            self.assertEqual(refusal.exception.commands, ())
+
+    def test_a_failed_bootstrap_releases_its_own_work(self):
+        # Its exit cleanup undoes what it recorded as its own. The guided
+        # installer cannot tell that from what somebody else mounted.
+        window = self.open(self.computer("nitro"), code=1)
+        self.install(window)
+        self.assertEqual(window.stack.get_visible_child_name(), "failed")
+        self.assertEqual(self.installed, [DISK])
+        self.assertEqual(self.released, [])
+
+
 
 
 class Timing(Installer):

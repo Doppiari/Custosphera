@@ -195,6 +195,11 @@ TEXT = {
                           "Questo tentativo non ha scritto niente.",
         "failed_target": "Il disco o il piano di installazione è cambiato o non è più verificabile. "
                          "Questo tentativo non ha scritto niente. Scegli e conferma di nuovo il disco.",
+        "failed_busy": "L’installazione userebbe /mnt e i volumi «cryptroot» e «cryptvm», ma sono già in uso. "
+                       "Questo tentativo non ha scritto niente. Riavvia dalla chiavetta, oppure liberali da un "
+                       "terminale e riprova: {commands}",
+        "failed_mounts": "Non riesco a controllare se /mnt e i volumi cifrati sono liberi. "
+                         "Questo tentativo non ha scritto niente. Riavvia dalla chiavetta e riprova.",
         "failed_wipe": "Non sono riuscito a svuotare il disco: {reason}",
         "retry": "Riprova",
         "repository_failed": "Il repository della piattaforma non è stato copiato: lo potrai clonare dopo il primo avvio.",
@@ -351,6 +356,11 @@ TEXT = {
                           "This attempt wrote nothing.",
         "failed_target": "The disk or installation plan changed or could no longer be verified. "
                          "This attempt wrote nothing. Select and confirm the disk again.",
+        "failed_busy": "The installation needs /mnt and the volumes “cryptroot” and “cryptvm”, but they are already in use. "
+                       "This attempt wrote nothing. Restart from the USB stick, or release them from a "
+                       "terminal and try again: {commands}",
+        "failed_mounts": "It could not be checked whether /mnt and the encrypted volumes are free. "
+                         "This attempt wrote nothing. Restart from the USB stick and try again.",
         "failed_wipe": "The disk could not be erased: {reason}",
         "retry": "Try again",
         "repository_failed": "The platform repository was not copied: clone it after the first start.",
@@ -468,7 +478,7 @@ def label(text="", *classes, wrap=True, xalign=0.0, chars=None):
 
 class Wizard(Gtk.ApplicationWindow):
     def __init__(self, app, observed, *, wifi_factory=run.Wifi, online=run.online,
-                 installer=run.InstallRun, wipe=run.wipe_disk, rediscover=discover,
+                 installer=run.InstallRun, idle=run.check_target_idle, wipe=run.wipe_disk, rediscover=discover,
                  finalize=run.finalize_target, release=run.release_target,
                  boot_disk=run.boot_medium_disk, describe=disk_label, boot_next=run.set_boot_next,
                  boot_entry=run.register_boot_entry, fullscreen=True):
@@ -480,7 +490,7 @@ class Wizard(Gtk.ApplicationWindow):
             self.fullscreen()
         self.boot_disk = boot_disk
         self.observed = self.protect_medium(observed)
-        self.deps = {"online": online, "installer": installer, "wipe": wipe, "rediscover": rediscover,
+        self.deps = {"online": online, "installer": installer, "idle": idle, "wipe": wipe, "rediscover": rediscover,
                      "finalize": finalize, "release": release, "boot_next": boot_next,
                      "boot_entry": boot_entry}
         self.describe = describe
@@ -1669,6 +1679,13 @@ class Wizard(Gtk.ApplicationWindow):
         except (ValueError, OSError):
             GLib.idle_add(self.install_failed, self.t["failed_target"], observed)
             return
+        # The bootstrap asks this too, but only after the wipe.
+        try:
+            deps["idle"]()
+        except run.TargetBusy as busy:
+            message = self.t["failed_busy" if busy.commands else "failed_mounts"]
+            GLib.idle_add(self.install_failed, message.format(commands="; ".join(busy.commands)))
+            return
         path = target["target"]
         verified = confirmed
         if state["wipe"]:
@@ -1697,7 +1714,8 @@ class Wizard(Gtk.ApplicationWindow):
 
         def on_exit(code):
             if code != 0:
-                deps["release"]()
+                # The bootstrap has released what it recorded as its own.
+                # Anything else still mounted or open is not this run's.
                 GLib.idle_add(self.install_failed, None)
                 return
             GLib.idle_add(self.set_current, "finish")

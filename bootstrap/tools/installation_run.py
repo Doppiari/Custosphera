@@ -512,6 +512,27 @@ def boot_medium_disk():
     return f"/dev/{parent}" if parent else source
 
 
+class TargetBusy(ValueError):
+    """The bootstrap would refuse to start. `commands` release what is in
+    use, as its guard names them; none when it could not look."""
+
+    def __init__(self, commands=()):
+        super().__init__("target_busy")
+        self.commands = tuple(commands)
+
+
+def check_target_idle(*, share=SHARE, runner=subprocess.run) -> None:
+    """Ask the bootstrap's own guard, before the wipe, whether it would start.
+    Nothing is released here: what is in use may belong to someone else."""
+    try:
+        guard = runner(["bash", str(Path(share) / "installer"), "--check-idle"],
+                       capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise TargetBusy from error
+    if guard.returncode != 0:
+        raise TargetBusy(line.strip() for line in guard.stderr.splitlines() if line.startswith("  "))
+
+
 class TargetChanged(ValueError):
     """The last read-only checks failed before any wipe command."""
 

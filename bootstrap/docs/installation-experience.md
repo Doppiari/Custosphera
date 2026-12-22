@@ -153,6 +153,14 @@ test runs this system's `lsblk` over a sysfs tree written that way.
 A failed check requires a fresh selection and confirmation. After erasure,
 the bootstrap review requires an empty disk with the same attachment,
 capacity and EFI allocation.
+Right before the first write the worker also asks the bootstrap's own guard,
+`installer --check-idle`, whether a run could start: nothing mounted at or
+under `/mnt`, no open `cryptroot` or `cryptvm`, and a mount list that can be
+read. The bootstrap repeats that check, but in the guided installer it runs
+after the erase. A refusal writes nothing and shows the commands that
+release what is in use. The guided installer releases nothing it finds
+there, and nothing after a failed bootstrap either: the bootstrap's exit
+cleanup undoes what that run recorded as its own.
 
 A disk scan may still be running when the summary opens. When its answer
 arrives there, the summary is drawn again from the new reading with the

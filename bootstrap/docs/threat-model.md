@@ -81,7 +81,7 @@ the running, unlocked host.
 | The disk holding the live medium is refused | `confirm_wipe` (`/run/archiso/bootmnt`) | Source only | Works only when the medium is mounted at that Archiso path. |
 | The primary disk is removed from the optional VM-disk menu | `check_disk` (second argument), `main` | Source only; gate 4 asks the operator to observe it | — |
 | Real writes use a GPT partition UUID verified on the selected disk | `target_partition`, `partition_disk`, `encrypt_vm_disk` | Foreign-label refusal in Bats and a duplicate-label disk in `tests/vm-pipeline-test` | Leave all installation disks attached throughout the run. |
-| A run refuses to start while `/mnt`, `cryptroot` or `cryptvm` is in use, or when the mounts cannot be listed | `refuse_busy_target` | `tests/bootstrap-contract.bats`: "a run refuses to start over a mounted /mnt, and the dry run says so", "a run refuses to start over an open cryptroot or cryptvm", "a run refuses to start when the mounts cannot be listed" | It looks only at `/mnt` and those two mapper names. |
+| A run refuses to start while `/mnt`, `cryptroot` or `cryptvm` is in use, or when the mounts cannot be listed | `refuse_busy_target` | `tests/bootstrap-contract.bats`: "a run refuses to start over a mounted /mnt, and the dry run says so", "a run refuses to start over an open cryptroot or cryptvm", "a run refuses to start when the mounts cannot be listed", "the guard alone answers as a real run would, and starts nothing"; the guided installer asks it before its wipe (`check_target_idle`): `tests/test_installation_refusal.py`, `Busy` | It looks only at `/mnt` and those two mapper names. |
 
 ### Partition labels are global
 
