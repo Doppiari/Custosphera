@@ -4,8 +4,10 @@
   1. playbooks/guest-arch-browser.yml is one play of the reviewed role and
      passes Ansible's syntax check; the role's check-mode fixture, every
      task condition evaluated by Ansible itself, skips exactly what needs
-     the packages, the account or a directory a fresh guest does not have,
-     and runs everything on a real apply;
+     the packages or the account a fresh guest does not have, and runs
+     everything on a real apply; the role's file steps, run by Ansible in
+     an empty directory, preview every file in a check run, write them all
+     in an apply and change nothing in a second one;
   2. the greetd configuration, rendered by Ansible from the role defaults
      and parsed as TOML, starts cage with Firefox as the browser account;
      the account has a UID below 1000, no supplementary group and no
@@ -24,21 +26,25 @@
      renders, with the corrections the guide lists, is the reviewed image;
   6. Firefox keeps no password, no account, no history and no updater.
 
-No task runs and no host is contacted.
+No host is contacted: the only tasks that run are the role's file steps, on
+this machine, with every path moved into a temporary directory.
 """
 
 from __future__ import annotations
 
 import configparser
+import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import yaml
+from ansible.errors import AnsibleError
 from ansible.parsing.dataloader import DataLoader
 from ansible.template import Templar, trust_as_template
 
@@ -59,17 +65,17 @@ GUIDE = ROOT / "docs/disposable-browser-capture.md"
 ADR = ROOT / "docs/adr/0030-disposable-browser-image.md"
 
 # Tasks a check run on a guest that never had the session must skip: they
-# need the account, the greetd unit or a directory the run did not create.
+# need the account or the greetd unit, which the run did not install.
 CHECK_SKIPPED = {
-    "Start greetd only on the memory-only home",
-    "Configure greetd to run Firefox under cage as the browser account",
-    "Install the Firefox policies",
     "Enable greetd",
     "Read the browser session account",
     "Read the browser session account's groups",
     "Require a system account with no login and no administrator group",
 }
-CHECK_ONLY = {"Say what a check run before the directories exist did not preview"}
+RELOAD = "Reload systemd after a unit change"
+UNIT_FILES = ("guest_disposable_browser_home_mount", "guest_disposable_browser_greetd_dropin",
+              "guest_disposable_browser_slice")
+FILE_MODULES = ("ansible.builtin.file", "ansible.builtin.template", "ansible.builtin.copy")
 STAMP = "Record that the guest_disposable_browser brick landed"
 ACCOUNT_PROOF = "Require a system account with no login and no administrator group"
 
@@ -133,22 +139,19 @@ def runs(task: dict[str, Any], variables: dict[str, Any]) -> bool:
     guard = trusted.get("when", [])
     conditions = guard if isinstance(guard, list) else [guard]
     templar = Templar(loader=loader, variables=scope)
-    return all(templar.evaluate_conditional(item) for item in conditions)
+    try:
+        return all(templar.evaluate_conditional(item) for item in conditions)
+    except AnsibleError as exc:
+        raise AssertionError(f"{task['name']} depends on what the fixture does not know: {exc}") from exc
 
 
 def fixture(check_mode: bool, fresh: bool) -> dict[str, Any]:
     """A guest in check mode that never had the session, or a real apply."""
-    changed = {"changed": fresh and check_mode}
     variables = dict(defaults())
     variables.update({
         "ansible_check_mode": check_mode,
         "group_names": ["workstations"],
-        "guest_disposable_browser_dropin_dir": changed,
-        "guest_disposable_browser_greetd_dir": changed,
-        "guest_disposable_browser_policy_dir": changed,
-        "guest_disposable_browser_home_mount": {"changed": True},
-        "guest_disposable_browser_greetd_dropin": {"changed": not check_mode},
-        "guest_disposable_browser_slice": {"changed": True},
+        **{name: {"changed": True} for name in UNIT_FILES},
         "guest_disposable_browser_greetd_unit": {"stat": {"exists": not fresh}},
     })
     return variables
@@ -157,7 +160,7 @@ def fixture(check_mode: bool, fresh: bool) -> dict[str, Any]:
 def check_mode_fixture() -> None:
     names = [task["name"] for task in tasks()]
     require(len(names) == len(set(names)), "two role tasks share a name")
-    missing = (CHECK_SKIPPED | CHECK_ONLY) - set(names)
+    missing = CHECK_SKIPPED - set(names)
     require(not missing, f"the fixture names tasks the role does not have: {sorted(missing)}")
 
     fresh_check = fixture(check_mode=True, fresh=True)
@@ -167,13 +170,20 @@ def check_mode_fixture() -> None:
 
     applied = fixture(check_mode=False, fresh=False)
     skipped = {task["name"] for task in tasks() if not runs(task, applied)}
-    require(skipped == CHECK_ONLY, f"a real apply skips {sorted(skipped)}")
+    require(not skipped, f"a real apply skips {sorted(skipped)}")
 
     # A check run on a guest that already has the session previews it all.
     built_check = fixture(check_mode=True, fresh=False)
     skipped = {task["name"] for task in tasks() if not runs(task, built_check)}
-    expected = {name for name in CHECK_SKIPPED if name.startswith(("Read", "Require"))} | CHECK_ONLY
+    expected = {name for name in CHECK_SKIPPED if name.startswith(("Read", "Require"))}
     require(skipped == expected, f"a check run on a built guest skips {sorted(skipped)}")
+
+    # Any one changed unit file reloads systemd; none changed, none reloads.
+    reload_task = task_named(RELOAD)
+    idle = {**applied, **{name: {"changed": False} for name in UNIT_FILES}}
+    require(not runs(reload_task, idle), "systemd is reloaded when no unit file changed")
+    for name in UNIT_FILES:
+        require(runs(reload_task, {**idle, name: {"changed": True}}), f"a change of {name} does not reload systemd")
 
     for name in ("Create the browser session group", "Create the browser session account",
                  "Create the mount point of the memory-only home"):
@@ -181,6 +191,62 @@ def check_mode_fixture() -> None:
     mount_point = task_named("Create the mount point of the memory-only home")["ansible.builtin.command"]
     require(mount_point.get("creates") == "{{ guest_disposable_browser_home }}",
             "the mount point step is not previewed in check mode, or touches the mounted home")
+
+
+def moved_file_steps(root: Path) -> list[dict[str, Any]]:
+    """The file steps of the role and of its brick record, below root.
+
+    Only the target moves, the template source becomes absolute, and the
+    owner is dropped because the contract does not run as root
+    (check_installation holds the owner).
+    """
+    moved = []
+    for task in tasks() + load(ROOT / "roles/brick_guard/tasks/stamp.yml"):
+        module = next((name for name in FILE_MODULES if name in task), None)
+        if module is None:
+            continue
+        args = {key: value for key, value in task[module].items() if key not in ("owner", "group")}
+        target = "path" if "path" in args else "dest"
+        args[target] = f"{root}{args[target]}"
+        if module == "ansible.builtin.template":
+            args["src"] = str(ROLE_DIR / "templates" / args["src"])
+        moved.append({**task, module: args})
+    return moved
+
+
+def check_file_steps() -> None:
+    """Run the file steps: a check run on a fresh guest, an apply, a second one."""
+    with tempfile.TemporaryDirectory(prefix="disposable-browser-") as directory:
+        tmp = Path(directory)
+        root = tmp / "guest"
+        # The one directory the role writes to that every Arch guest has.
+        (root / "etc/systemd/system").mkdir(parents=True)
+        before = sorted(root.rglob("*"))
+        steps = moved_file_steps(root)
+        bricks = load(ROOT / "group_vars/all/bricks.yml")
+        play = tmp / "play.yml"
+        play.write_text(yaml.safe_dump([{
+            "hosts": "localhost", "connection": "local", "gather_facts": False,
+            "vars": {**defaults(), "brick_stamp_dir": bricks["brick_stamp_dir"], "brick_guard_brick": ROLE},
+            "tasks": steps,
+        }], sort_keys=False), encoding="utf-8")
+        environment = {**os.environ, "ANSIBLE_NOCOLOR": "1", "ANSIBLE_LOCAL_TEMP": str(tmp / "local"),
+                       "ANSIBLE_REMOTE_TEMP": str(tmp / "remote")}
+
+        def run(label: str, changed: int, *options: str) -> None:
+            result = subprocess.run(["ansible-playbook", "-i", "localhost,", *options, str(play)], cwd=ROOT,
+                                    env=environment, capture_output=True, text=True, timeout=120, check=False)
+            require(result.returncode == 0, f"{label} fails: {(result.stdout + result.stderr)[-1500:]}")
+            recap = re.search(r"^localhost\s*:(.*)$", result.stdout, re.MULTILINE)
+            require(recap is not None, f"{label} has no recap")
+            counts = dict(re.findall(r"(\w+)=(\d+)", recap.group(1)))
+            require((counts["ok"], counts["changed"], counts["skipped"]) == (str(len(steps)), str(changed), "0"),
+                    f"{label}: {recap.group(1).strip()}; expected {len(steps)} steps, {changed} changed, none skipped")
+
+        run("a check run on a fresh guest", len(steps), "--check", "--diff")
+        require(sorted(root.rglob("*")) == before, "a check run writes files")
+        run("an apply", len(steps))
+        run("a second apply", 0)
 
 
 # ---------------------------------------------------------------- contract 2
@@ -531,6 +597,7 @@ def check_adr() -> None:
 CHECKS = (
     ("1 playbook", check_playbook),
     ("1 check-mode fixture", check_mode_fixture),
+    ("1 file steps", check_file_steps),
     ("2 greetd session", check_greetd),
     ("2 account", check_account),
     ("2 installation", check_installation),

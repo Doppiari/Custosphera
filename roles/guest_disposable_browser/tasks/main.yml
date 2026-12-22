@@ -105,8 +105,8 @@
     mode: "0644"
   register: guest_disposable_browser_home_mount
 
-# A check run creates nothing: a file whose directory does not exist
-# yet is previewed by the directory step alone, and the run says so below.
+# In a check run Ansible previews a file even when the step before it only
+# previewed the directory, so no file step here needs a condition.
 - name: Create the greetd unit drop-in directory
   ansible.builtin.file:
     path: /etc/systemd/system/greetd.service.d
@@ -114,7 +114,6 @@
     owner: root
     group: root
     mode: "0755"
-  register: guest_disposable_browser_dropin_dir
 
 - name: Start greetd only on the memory-only home
   ansible.builtin.template:
@@ -124,7 +123,6 @@
     group: root
     mode: "0644"
   register: guest_disposable_browser_greetd_dropin
-  when: not ansible_check_mode or guest_disposable_browser_dropin_dir is not changed
 
 # Two ways the session's memory could reach the disk outside its home, and
 # the generalization cleans neither: the swap file of the arch base and the
@@ -170,7 +168,6 @@
     owner: root
     group: root
     mode: "0755"
-  register: guest_disposable_browser_greetd_dir
 
 - name: Configure greetd to run Firefox under cage as the browser account
   ansible.builtin.template:
@@ -179,7 +176,6 @@
     owner: root
     group: root
     mode: "0644"
-  when: not ansible_check_mode or guest_disposable_browser_greetd_dir is not changed
 
 - name: Create the Firefox policy directory
   ansible.builtin.file:
@@ -188,7 +184,6 @@
     owner: root
     group: root
     mode: "0755"
-  register: guest_disposable_browser_policy_dir
 
 - name: Install the Firefox policies
   ansible.builtin.copy:
@@ -197,26 +192,6 @@
     owner: root
     group: root
     mode: "0644"
-  when: not ansible_check_mode or guest_disposable_browser_policy_dir is not changed
-
-- name: Say what a check run before the directories exist did not preview
-  ansible.builtin.debug:
-    msg: >-
-      Check run: {{ guest_disposable_browser_unpreviewed | join(', ') }}
-      would be written once the directory above it exists; this run
-      previewed only the directory.
-  vars:
-    guest_disposable_browser_unpreviewed: >-
-      {{ [('/etc/systemd/system/greetd.service.d/browser-home.conf'
-           if guest_disposable_browser_dropin_dir is changed else ''),
-          ('/etc/greetd/config.toml'
-           if guest_disposable_browser_greetd_dir is changed else ''),
-          ('/etc/firefox/policies/policies.json'
-           if guest_disposable_browser_policy_dir is changed else '')]
-         | select | list }}
-  when:
-    - ansible_check_mode
-    - guest_disposable_browser_unpreviewed | length > 0
 
 - name: Reload systemd after a unit change
   ansible.builtin.systemd_service:

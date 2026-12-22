@@ -8845,7 +8845,6 @@ file was copied back. The template ready break also fails
 | `user = "greeter"` in the greetd configuration template | `2 greetd session` |
 | `groups: wheel` on the browser account | `2 account` |
 | Drop the check-mode guard of `Enable greetd` | `1 check-mode fixture` |
-| Drop the check-mode guard of the Firefox policies | `1 check-mode fixture` |
 | Drop the role's own proof of a UID below 1000 | `2 account` |
 | `What=/dev/vda3` in the home mount | `2 account` (the home is not memory only) |
 | `guest_disposable_browser_absent_packages: []` | `5 spec and capture guide` |
@@ -8874,3 +8873,21 @@ the contract passed again after the saved file was copied back.
 | Drop the brick stamp, or stamp another brick (two runs) | `2 installation` |
 | Drop `supports.vfio: false` from the guide's corrections | `5 sealed manifest` |
 | Drop `min_memory_mb: 2048` from the guide's corrections | `5 sealed manifest` |
+
+Later that day the role lost the check-mode guards of three files whose
+directory the same run creates. Ansible previews such a file in a check run,
+so the guards only hid it, and the break that dropped the guard of the
+Firefox policies left the first table: that is now the role. The new check
+`1 file steps` runs the role's file steps in a temporary directory: a check
+run, an apply and a second apply. Each change below, made in a copy of the
+tree, failed the named checks and no other, and the contract passed again
+after the saved file was put back.
+
+| Break | Red check |
+| --- | --- |
+| Guard the Firefox policies, the slice drop-in or the core dump configuration with `not ansible_check_mode` (three runs) | `1 check-mode fixture` and `1 file steps` |
+| Guard the brick stamp with `not ansible_check_mode` | `1 check-mode fixture` |
+| `state: file` on the greetd configuration directory | `1 file steps` (the check run stops) |
+| Drop the task that creates the core dump configuration directory | `1 file steps` (the apply fails; the check run passes) |
+| Drop the slice drop-in from the conditions that reload systemd | `1 check-mode fixture` |
+| Drop the check-mode guard of `Enable greetd`, again | `1 check-mode fixture` |
