@@ -27,6 +27,8 @@ the check that now prevents a regression.
   records why the verifier runs as a normal user and never calls sudo.
 - [`installer-erased-before-knowing-the-computer.md`](installer-erased-before-knowing-the-computer.md)
   records why the supported laptop is recognised before the disk is erased.
+- [`install-exit-overtook-its-last-events.md`](install-exit-overtook-its-last-events.md)
+  records why the end of an installation is reported after its last event.
 - [`iso-notice-file-classification.md`](iso-notice-file-classification.md)
   records why source/bytecode names are not counted as image notice texts.
 - [`iso-kernel-parameters-are-not-medium-identity.md`](iso-kernel-parameters-are-not-medium-identity.md)

@@ -101,7 +101,14 @@ def progress(completed: set) -> float:
 
 class InstallRun:
     """One bootstrap execution. Callbacks run on worker threads: the caller
-    moves them to its own main loop."""
+    moves them to its own main loop. The exit is reported last, after every
+    event and line the bootstrap wrote."""
+
+    # Events and output come through two pipes. When the output ends, what is
+    # left in the event pipe is read at once; only a process that outlived
+    # the bootstrap with that descriptor open keeps it from ending, and the
+    # exit does not wait for such a process longer than this.
+    EVENT_DRAIN_SECONDS = 5.0
 
     def __init__(self, plan, disk, user, passphrase, root_password, password,
                  on_event, on_line, on_exit, *, share=SHARE, run_dir=RUN_DIR,
@@ -115,6 +122,7 @@ class InstallRun:
         self.command = command or ["bash", str(self.share / "bootstrap")]
         self.extra_env = extra_env or {}
         self.process = None
+        self._events = None
         self.log_path = self.run_dir / "install.log"
 
     def start(self):
@@ -141,7 +149,8 @@ class InstallRun:
             )
         finally:
             os.close(write_events)
-        threading.Thread(target=self._read_events, args=(read_events,), daemon=True).start()
+        self._events = threading.Thread(target=self._read_events, args=(read_events,), daemon=True)
+        self._events.start()
         threading.Thread(target=self._read_output, daemon=True).start()
         try:
             self.process.stdin.write(self._answers)
@@ -165,7 +174,9 @@ class InstallRun:
                 log.flush()
                 self.on_line(line.decode("utf-8", "replace").rstrip())
         self.process.stdout.close()
-        self.on_exit(self.process.wait())
+        code = self.process.wait()
+        self._events.join(self.EVENT_DRAIN_SECONDS)
+        self.on_exit(code)
 
 
 GUIDE = """# Custosphera: primi passi

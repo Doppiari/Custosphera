@@ -5,11 +5,13 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -30,6 +32,8 @@ for stage in check-privileges partition-target install-packages; do
 	printf '{"version":1,"stage":"%s","state":"completed","exit_code":0}\n' "$stage" >&3
 done
 echo 'not json' >&3
+# Something the run started may outlive it with the event descriptor open.
+if [[ -n ${FAKE_HOLD:-} ]]; then sleep "$FAKE_HOLD" > /dev/null 2>&1 & fi
 exit "${FAKE_EXIT:-0}"
 '''
 
@@ -69,7 +73,9 @@ class Answers(unittest.TestCase):
 
 
 class Execution(unittest.TestCase):
-    def execute(self, exit_code=0):
+    def execute(self, exit_code=0, event_delay=0.0, hold=None, drain=None):
+        """Returns the events and lines the interface had when it was told
+        of the exit: what arrives later is too late for the page it draws."""
         temp = Path(tempfile.mkdtemp())
         self.addCleanup(subprocess.run, ["rm", "-rf", str(temp)])
         script = temp / "bootstrap"
@@ -78,17 +84,35 @@ class Execution(unittest.TestCase):
         events, lines, finished = [], [], threading.Event()
         result = {}
 
+        def on_event(event):
+            time.sleep(event_delay)
+            events.append(event)
+
         def on_exit(code):
-            result["code"] = code
+            result.update(code=code, events=list(events), lines=list(lines))
             finished.set()
 
+        extra = {"OUT": str(temp), "FAKE_EXIT": str(exit_code)}
+        if hold is not None:
+            extra["FAKE_HOLD"] = str(hold)
         installer = run.InstallRun(
             {"schema": "fixture"}, "/dev/vda", "sid", "luks secret", "root secret", "user secret",
-            events.append, lines.append, on_exit, share=temp, run_dir=temp / "run",
-            command=["bash", str(script)], extra_env={"OUT": str(temp), "FAKE_EXIT": str(exit_code)})
+            on_event, lines.append, on_exit, share=temp, run_dir=temp / "run",
+            command=["bash", str(script)], extra_env=extra)
+        if drain is not None:
+            installer.EVENT_DRAIN_SECONDS = drain
         installer.start()
+        self.addCleanup(self.end_session, installer.process.pid)
         self.assertTrue(finished.wait(20))
-        return temp, events, lines, result["code"], installer
+        return temp, result["events"], result["lines"], result["code"], installer
+
+    @staticmethod
+    def end_session(leader):
+        # The run is its own session and process group.
+        try:
+            os.killpg(leader, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
     def test_secrets_only_travel_on_stdin(self):
         temp, events, lines, code, installer = self.execute()
@@ -118,6 +142,29 @@ class Execution(unittest.TestCase):
         _, events, _, code, _ = self.execute(exit_code=7)
         self.assertEqual(code, 7)
         self.assertEqual(len(events), 6)
+
+    def test_the_exit_is_reported_after_everything_the_bootstrap_said(self):
+        # Events and output come through two pipes read by two threads. The
+        # failure page is drawn at the exit: a stage that failed must be
+        # known by then, however slowly its event is taken.
+        for exit_code in (0, 7):
+            with self.subTest(exit_code=exit_code):
+                _, events, lines, code, _ = self.execute(exit_code=exit_code, event_delay=0.05)
+                self.assertEqual(code, exit_code)
+                self.assertEqual([(event["stage"], event["state"]) for event in events],
+                                 [(stage, state)
+                                  for stage in ("check-privileges", "partition-target", "install-packages")
+                                  for state in ("started", "completed")])
+                self.assertEqual(lines[-1], "working on install-packages")
+
+    def test_a_descriptor_left_open_does_not_hold_the_exit_back(self):
+        # A process the bootstrap leaves behind keeps the event pipe open
+        # long after the run ended: the interface is told of the exit anyway.
+        started = time.monotonic()
+        _, events, _, code, _ = self.execute(exit_code=7, hold=60, drain=0.5)
+        self.assertEqual(code, 7)
+        self.assertEqual(len(events), 6)
+        self.assertLess(time.monotonic() - started, 15)
 
 
 class Wipe(unittest.TestCase):

@@ -74,6 +74,9 @@ none is a replay of frozen release commits.
   longer unmounts or closes what it did not open. It also stops when a disk
   listing contradicts itself, and an installer medium is no longer built
   with a repository copy that could not be cloned.
+- **Fixed** (2026-12-22) After a failed installation the graphical installer
+  names the step that failed. On a busy computer it could name the step
+  before it.
 - `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
   systemd-boot, the hardened kernel and zram instead of a swap partition. A
   second disk can be dedicated, encrypted, to virtual machine storage.

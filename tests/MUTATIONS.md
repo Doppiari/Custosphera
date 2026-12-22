@@ -8999,3 +8999,14 @@ passed there before the edit and after it was undone. `run`, `export` and
 An extra `git fsck` after the clone stayed green when it was removed: the
 clone itself refuses a missing revision and a missing file. It was dropped,
 and the bundle that lacks one file joined the test.
+
+### The exit after the last event
+
+Made on 2026-12-22 in a copy of `bootstrap/`; the execution tests of
+`test_installation_run` passed there before each edit and after it was
+undone.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `exit-overtakes-events` | run: the exit is reported without waiting for the event reader | run: the exit is reported after everything the bootstrap said, for both exit codes |
+| `exit-waits-for-open-descriptor` | run: the wait for the event reader has no limit | run: a descriptor left open does not hold the exit back |
