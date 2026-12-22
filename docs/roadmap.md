@@ -930,7 +930,11 @@ for owner-managed networks and explicit link permissions.
       ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md): a host
       ring on the overlay layer while a guest is fullscreen, software-verified)
 - [x] the host frame visible around a Looking Glass window at all times
-      (same ADR, software-verified)
+      (same ADR, software-verified). **Superseded** by the ADR's amendment
+      of 2026-12-18: the ring shows for a few seconds, with Super+N, and for
+      as long as the keyboard light cannot tell the network or the setting
+      says Always; the entry on the focused window's colour below has the
+      current rule
 - [ ] the fullscreen ring accepted on Nitro over Looking Glass and the SPICE
       console
 - [x] a host window whose processes the host reads and that reaches no
@@ -957,7 +961,10 @@ for owner-managed networks and explicit link permissions.
       and, in focus-trust, on the keyboard (grey on the plain terminal,
       never the colours it had before), and the fullscreen checks in
       group 12. Replay on Predator.
-- [x] under Hyprland every open window's border keeps the colour of its own
+- [x] **superseded** by the amendment of 2026-12-18 to ADR 0077: only the
+      focused window wears a colour and there is no halo, as the entry on
+      the focused window's colour below says. Was: under Hyprland every open
+      window's border keeps the colour of its own
       answer, focused or not: its network, Host grey on a proof less than one
       second old, or the neutral text tone for Unknown; a halo marks the
       focused window; a closed window, a restart or another theme leaves no
@@ -999,7 +1006,9 @@ for owner-managed networks and explicit link permissions.
       While the host is locked a working focus-trust keyboard shows no
       window's network, so a network's colour at a lock screen is a reason
       not to type a password (operator decision of 2026-12-17, ADR 0077 and
-      ADR 0039, amendments of 2026-12-18, proposed). Software-verified by the focus
+      ADR 0039, amendments of 2026-12-18, proposed). A lock and unlock over
+      the same guest leaves the ring on until its colour is confirmed again
+      (2026-12-22). Software-verified by the focus
       accent, key sheet, Quickshell runtime and bar contracts and the
       fixture that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and
