@@ -160,9 +160,10 @@ capacity and EFI allocation.
 A storage reading must say each thing once. A repeated key in what `lsblk`
 or the installer's own layout answers, or a device path listed twice, makes
 the reading unusable, in the planner and in the final listing. One repeat is
-accepted, because `lsblk --tree` prints it by itself: a mapping over several
-devices (RAID, LVM) appears, identical, under each of them. Those disks are
-in use, so none of them can be chosen.
+accepted, because `lsblk --tree` prints it by itself: a device over several
+others (RAID, LVM, bcache) appears, identical, under each of them. Those
+disks are in use, so none of them can be chosen; the other disks stay
+readable.
 
 Right before the first write the worker also asks the bootstrap's own guard,
 `installer --check-idle`, whether a run could start: nothing mounted at or

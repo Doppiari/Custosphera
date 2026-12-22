@@ -224,7 +224,10 @@ to be unique: a partition listed twice was erased twice. Repeated keys and
 repeated paths are refused now. The first version of that rule refused a
 RAID pair too, because `lsblk --tree` prints a mapping once under each of
 its parents, with everything on top of it. A test builds that tree and asks
-the real `lsblk`.
+the real `lsblk`. The second version still refused bcache, which `lsblk`
+calls a disk: with a cache over two disks, a third free disk could not be
+read either, and the page only suggested a restart. A device of any type but
+a partition may now repeat, identical, under different parents.
 
 ## Words wider than the check
 

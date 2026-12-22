@@ -250,8 +250,8 @@ def holds_live_medium(node: dict) -> bool:
 
 def require_unique_paths(nodes, parent=None, seen=None):
     """One entry for each device in the whole tree. The only repeat lsblk
-    makes itself is a mapping over several devices (RAID, LVM), printed
-    alike under each of them, which are all in use."""
+    makes itself is a device over several others (RAID, LVM, or bcache, whose
+    type is "disk"), printed alike under each of them, which are all in use."""
     seen = {} if seen is None else seen
     for node in nodes:
         if not isinstance(node, dict):
@@ -259,7 +259,7 @@ def require_unique_paths(nodes, parent=None, seen=None):
         path = node.get("path")
         if isinstance(path, str):
             earlier = seen.setdefault(path, [])
-            if earlier and (parent is None or node.get("type") in ("disk", "part")
+            if earlier and (parent is None or node.get("type") == "part"
                             or any(above in (None, parent) or other != node for above, other in earlier)):
                 raise ValueError("Duplicate device path")
             earlier.append((parent, node))

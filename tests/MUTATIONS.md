@@ -9002,6 +9002,15 @@ passed there before the edit and after it was undone. `run`, `export` and
 | `entry-hardcodes-nitro-gpu`, `worker-hardcodes-nitro-gpu` | wizard: the entry decision, or the worker before the wipe, asks for the original Nitro GPU when the profile is `nitro-3060` | contract: the installer answers "inconsistent" for the replaced profile (green before contract 4 drove the wizard) |
 | `minimum-needs-layout` | plan: the disk minimum is skipped when the EFI size is unknown | plan test: an unavailable bootstrap layout keeps capacity unknown, on the small disk |
 
+`tree-partitions-repeat` and `tree-no-mapping-repeats` were made again after
+the rule let a cache repeat, with the same results.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `cache-refused` | plan: a device of type "disk" may not repeat below two disks, as before | support: a cache over two disks leaves a third readable; run: the same over the real `lsblk` |
+| `cache-read-two-ways` | plan: the repeats of a device may differ | support: the same test |
+| `same-parent-repeats` | plan: a device may repeat below one parent | support: a device listed twice is no reading |
+
 An extra `git fsck` after the clone stayed green when it was removed: the
 clone itself refuses a missing revision and a missing file. It was dropped,
 and the bundle that lacks one file joined the test.

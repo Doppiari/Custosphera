@@ -304,6 +304,7 @@ class StorageReadings(Computer):
         whole, other = disk(layout=True), disk(OTHER_DISK, layout=True)
         part = whole["children"][0]
         mapping = {"type": "crypt", "path": "/dev/mapper/fixture", "mountpoints": [None]}
+        cache = {"type": "disk", "path": "/dev/bcache0", "mountpoints": [None]}
         cases = {
             "partition": [{**whole, "children": [part, part]}],
             "partition, changed": [{**whole, "children": [part, {**part, "size": 1}]}],
@@ -312,6 +313,8 @@ class StorageReadings(Computer):
             "disk and partition": [{**whole, "children": [{**part, "path": DISK}]}],
             "mapping twice on one partition": [{**whole, "children": [{**part, "children": [mapping, mapping]}]}],
             "mapping at the top and below": [mapping, {**whole, "children": [{**part, "children": [mapping]}]}],
+            "cache twice on one disk": [{**whole, "children": [part, cache, cache]}],
+            "cache at the top and below": [{**whole, "children": [cache]}, cache],
             "mapping read two ways": [{**whole, "children": [{**part, "children": [mapping]}]},
                                       {**other, "children": [{**other["children"][0], "children": [
                                           {**mapping, "mountpoints": ["/"]}]}]}],
@@ -320,6 +323,19 @@ class StorageReadings(Computer):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Duplicate device path"):
                 planning.disk_facts({"blockdevices": nodes}, sequence_for=lambda _path: 7)
         self.assertEqual(len(planning.disk_facts({"blockdevices": [whole, other]}, sequence_for=lambda _path: 7)), 2)
+
+    def test_a_cache_over_two_disks_leaves_a_third_readable(self):
+        # lsblk calls bcache a disk, and prints it below both disks it uses.
+        cache = {"type": "disk", "path": "/dev/bcache0", "size": 1, "mountpoints": [None]}
+        free = "/dev/nvme2n1"
+        listed = planning.disk_facts({"blockdevices": [
+            {**disk(), "children": [cache]}, {**disk(OTHER_DISK), "children": [cache]}, disk(free)]},
+            sequence_for=lambda _path: 7)
+        self.assertEqual({item["path"]: item["in_use"] for item in listed},
+                         {DISK: True, OTHER_DISK: True, free: False})
+        with self.assertRaisesRegex(ValueError, "Duplicate device path"):
+            planning.disk_facts({"blockdevices": [{**disk(), "children": [cache]}, {
+                **disk(OTHER_DISK), "children": [{**cache, "size": 2}]}]}, sequence_for=lambda _path: 7)
 
     def test_a_repeated_key_is_no_reading(self):
         plain = json.dumps({"blockdevices": [disk()]})

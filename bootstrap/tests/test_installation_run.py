@@ -389,6 +389,29 @@ class RealListing(unittest.TestCase):
             for path in ("/dev/vda", "/dev/vdb"):
                 self.assertIs(self.confirmed(root, path)["in_use"], True)
 
+    def test_a_cache_over_two_disks_leaves_a_third_free(self):
+        # bcache has no type of its own: lsblk calls it a disk, and still
+        # prints it under its backing disk and its cache disk.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.system(root, [(name, number, 390625000, []) for number, name in enumerate(("vda", "vdb", "vdc"), 7)])
+            cache = root / "sys/devices/virtual/block/bcache0"
+            self.node(root, cache, "252:0", size=2048, ro=0, removable=0)
+            (cache / "slaves").mkdir()
+            (root / "sys/block/bcache0").symlink_to("../devices/virtual/block/bcache0")
+            for name in ("vda", "vdb"):
+                device = root / self.DEVICES / name
+                (device / "holders").mkdir()
+                (device / "holders/bcache0").symlink_to(cache)
+                (cache / "slaves" / name).symlink_to(device)
+            tree = json.loads(self.lsblk(root, "-J", "-b", "--tree", "-o", "PATH,TYPE"))
+            self.assertEqual([(node["path"], [(child["path"], child["type"]) for child in node.get("children", [])])
+                              for node in tree["blockdevices"]],
+                             [("/dev/vda", [("/dev/bcache0", "disk")]), ("/dev/vdb", [("/dev/bcache0", "disk")]),
+                              ("/dev/vdc", [])])
+            self.assertEqual([self.confirmed(root, f"/dev/{name}")["in_use"] for name in ("vda", "vdb", "vdc")],
+                             [True, True, False])
+
     def test_the_real_listing_of_a_replaced_disk_stops_before_the_wipe(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
