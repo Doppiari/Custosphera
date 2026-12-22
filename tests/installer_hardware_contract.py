@@ -4,9 +4,9 @@
 The installer decides before it erases a disk; hardware_probe decides again
 at the first start. This contract copies the profiles, the probe and the
 planner into a disposable checkout, changes the profiles there, and asks both
-sides: the real select.yml under ansible-playbook, and the real planner over
-a fixture PCI bus, read from the checkout and from the files the live medium
-carries. A second copy of the PCI IDs, or a second rule, gives two answers.
+sides: the real select.yml under ansible-playbook, and the real planner and
+guided installer over a fixture PCI bus, read from the checkout and from the
+files the live medium carries. A second copy of the PCI IDs, or a second rule, gives two answers.
 """
 from __future__ import annotations
 
@@ -69,34 +69,90 @@ ASK = """- name: One bus
       ansible.builtin.set_fact:
         answers: "{{ answers | default({}) | combine({bus.key: none}) }}"
 """
-# The installer's last word before a wipe: the plan's verdict on the computer
-# and the review of the disk. Everything but the PCI bus is acceptable, so
-# only the profiles can refuse; a verdict and a review that disagree answer
+# The installer's last word before a wipe, on both routes: the plan's verdict
+# and the review of an empty disk, then the guided installer itself, from its
+# first page to the wipe of an occupied disk. Everything but the PCI bus is
+# acceptable, so only the profiles can refuse; answers that disagree are
 # "inconsistent", which no probe answer equals.
 ASK_INSTALLER = """
 import json, pathlib, sys
-sys.path.insert(0, sys.argv[1])
+sys.path[:0] = [sys.argv[1], sys.argv[3]]
+import fake_gtk
 import installation_plan as planning
+import installation_run as run
+wizard = fake_gtk.load("wizard_without_a_display", pathlib.Path(sys.argv[1]) / "installation_wizard.py")
 disk = {"type": "disk", "path": "/dev/contract0", "tran": "nvme", "size": 512 * 10**9, "ro": False,
         "rm": False, "mountpoints": [None]}
-facts = planning.disk_facts({"blockdevices": [disk]}, sequence_for=lambda path: 7)
+part = {"type": "part", "path": "/dev/contract0p1", "start": 2048, "size": 10**9, "fstype": "ntfs",
+        "mountpoints": [None]}
+
+class Now:
+    def __init__(self, target, args=(), daemon=None):
+        self.start = lambda: target(*args)
+
+wizard.Thread = Now
+
+def observe(root, node):
+    facts = planning.disk_facts({"blockdevices": [node]}, sequence_for=lambda path: 7)
+    return planning.discover(root, root, kvm_path=pathlib.Path("/dev/null"), storage_probe=lambda: facts,
+                             efi_size_probe=lambda: planning.GIB)
+
+def no_wifi():
+    raise OSError
+
+def forbidden(*_arguments, **_options):
+    raise AssertionError("the contract stops at the wipe")
+
+def guided(observed):
+    # The page the installer opens on, and whether its worker reaches the wipe.
+    erased = []
+    def wipe(path, confirmation, *, expected):
+        erased.append((path, confirmation, expected["path"]))
+        raise run.TargetChanged("contract")
+    window = wizard.Wizard(None, observed, wifi_factory=no_wifi, online=lambda _timeout: True, idle=lambda: None,
+                           wipe=wipe, rediscover=lambda: observed, installer=forbidden, finalize=forbidden,
+                           release=forbidden, boot_disk=lambda: None, describe=lambda _path: ("Disk", "nvme"),
+                           boot_next=forbidden, boot_entry=forbidden)
+    page = window.stack.get_visible_child_name()
+    if page == "unsupported":
+        # No page leads to the worker: ask it by itself.
+        window.install_state = {"wipe": True, "current": None}
+        window.install_worker(planning.plan(observed, wizard.PROFILE, "iso", disk["path"]), "user", "p", "r", "p")
+    else:
+        window.advance()
+        window.advance()
+        for row in window.disk_list.children:
+            if row.get_activatable() and row.disk_path == disk["path"]:
+                window.disk_list.select_row(row)
+        window.advance()
+        for key in ("password", "password2", "passphrase", "passphrase2"):
+            window.entries[key].set_text("long enough")
+        window.advance()
+        for item in list(window.walk()):
+            if isinstance(item, fake_gtk.CheckButton):
+                item.click()
+        window.advance()
+    return page, erased == [(disk["path"],) * 3]
+
 answers = {}
 for name, root in json.loads(sys.argv[2]).items():
     root = pathlib.Path(root)
-    observed = planning.discover(root, root, kvm_path=pathlib.Path("/dev/null"), storage_probe=lambda: facts,
-                                 efi_size_probe=lambda: planning.GIB)
+    observed = observe(root, disk)
     candidate = planning.plan(observed, "standard-workstation", "iso", disk["path"])
     support = candidate["capabilities"]["supported-computer"]
     try:
         review = planning.review_bootstrap(candidate, observed)
     except ValueError:
         review = None
-    if support["status"] == "SUPPORTED" and review is not None and review["target"] == disk["path"]:
+    reviewed = review is not None and review["target"] == disk["path"]
+    page, wiped = guided(observe(root, {**disk, "pttype": "gpt", "children": [part]}))
+    verdict = (support["status"], reviewed, page, wiped)
+    if verdict == ("SUPPORTED", True, "welcome", True):
         answers[name] = support["evidence"]["profile"]
-    elif support["status"] == "UNSUPPORTED" and review is None:
+    elif verdict == ("UNSUPPORTED", False, "unsupported", False) and review is None:
         answers[name] = None
     else:
-        answers[name] = "inconsistent"
+        answers[name] = f"inconsistent: plan {verdict[0]}, reviewed {reviewed}, page {page}, wipe reached {wiped}"
 print(json.dumps(answers))
 """
 EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
@@ -168,7 +224,8 @@ def buses(folder: Path) -> dict[str, str]:
 
 
 def installer_answers(tools: Path, roots: dict[str, str]) -> dict[str, str | None]:
-    result = subprocess.run([sys.executable, "-B", "-c", ASK_INSTALLER, str(tools), json.dumps(roots)],
+    result = subprocess.run([sys.executable, "-B", "-c", ASK_INSTALLER, str(tools), json.dumps(roots),
+                             str(ROOT / "bootstrap/tests")],
                             capture_output=True, text=True, check=False)
     require(result.returncode == 0, f"the installer did not answer:\n{result.stderr}")
     return json.loads(result.stdout)

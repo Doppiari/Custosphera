@@ -96,8 +96,8 @@ and the memory only: its own disk is in use, its Secure Boot may be on, and
 that path authorizes nothing.
 
 `tests/installer_hardware_contract.py` changes the profiles in a disposable
-checkout and asks the real probe, the planner in a checkout and the planner
-on the medium; `tests/installer_refusal_contract.py` runs the installer's
+checkout and asks the real probe, and the planner and the guided installer
+in a checkout and on the medium; `tests/installer_refusal_contract.py` runs the installer's
 own tests, in which any call that partitions, formats or encrypts from the
 refusal page fails. The mutations are catalogued in `tests/MUTATIONS.md`.
 This is software verification. No medium was built or started for it: the
