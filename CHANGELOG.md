@@ -36,11 +36,23 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** stopping a virtual machine in your own user session no longer asks for
   the host password. When a Machine of the system stops, the host first confirms
   that it is keeping the laptop awake for it, and only then lets go.
+- **Fixed:** setting the host's clock back no longer leaves an operation on a Machine
+  unfinished. Before, the Machine stayed busy and the next operations were refused until
+  the clock caught up. The desktop also no longer takes an old reading for a
+  confirmation, or shows an outdated one as current, because the clock moved.
+- **Fixed:** the grey border of a Host window no longer disappears for a moment when a
+  command starts in it just as another program ends. The same timing could leave the
+  border grey when a new background program connected to a Machine.
 
 ## 2026-12-19
 
 - **Added:** one command redraws the two pictures of the desktop on these pages. It
   replaces both or neither, also when you stop it halfway.
+- **Added:** the host now sets its clock from the network, at once and at every start,
+  so its logs agree with those of its Machines. It only asks for the time and answers
+  nobody. If another program already sets the clock, you can say so in the settings
+  for that computer. A computer that Custosphera does not recognise is refused before
+  its clock is touched, also when you install only the support for virtual machines.
 - **Fixed:** the front page now has separate update commands for each way of
   installing, because the wrong ones can set up another account. It also says that
   the graphical installer checks the graphics card only after erasing the disk, and
@@ -131,22 +143,6 @@ mean each one has been checked on a laptop. Hardware results are kept
   disk first, even with the installer stick still plugged in. This can fail, and
   the installer may then start again.
 
-- **Added** (2026-12-19): the host sets its clock from the network, now and
-  at every start, so its logs agree with those of its Machines. It only asks
-  for the time and answers nobody. A computer whose clock another program
-  already sets can say so in its hardware profile.
-  Because the profile decides, an unknown computer is refused before its
-  clock is touched, also by the playbook that only installs KVM.
-- **Fixed** (2026-12-20): correcting the host's clock backwards no longer
-  leaves a Machine operation unfinished, its Machine busy and the next
-  operations refused until the clock catches up. The desktop no longer takes
-  an old reading for a confirmation, or shows a stale one as current, because
-  the clock moved.
-- **Fixed** (2026-12-20) a brief loss of the grey Host border when a local
-  command started just as another process exited. The same timing could
-  leave the border grey when a new background program connected to a Machine.
-
-### Images, Templates and Machines
 ## 2026-12-07
 
 - **Added:** a graphical installer, in Italian and English. It joins a Wi-Fi
