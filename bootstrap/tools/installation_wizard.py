@@ -61,11 +61,12 @@ TEXT = {
         "test_line": "Modalità di prova: hardware non supportato",
         "unsupported_title": "Questo computer non è supportato",
         "unchecked_title": "Non riesco a controllare questo computer",
-        "unsupported_body": "L’installazione si ferma qui. Sul disco non è stato scritto niente: "
-                            "i tuoi dati e il sistema che c’è già sono rimasti com’erano.",
+        # Only what this check did: the live session may have opened the
+        # installer again after one that had begun to erase a disk.
+        "unsupported_body": "L’installazione si ferma qui. Durante questo controllo non è stato scritto niente sui dischi.",
         "unsupported_written": "L’installazione si ferma qui. Il tentativo precedente può aver già scritto sul disco scelto.",
         "unsupported_why": "Perché", "unsupported_do": "Cosa puoi fare",
-        "unsupported_leave": "Per tornare al sistema di prima premi «Riavvia» e togli la chiavetta.",
+        "unsupported_leave": "Per uscire senza installare premi «Riavvia» e togli la chiavetta.",
         "unsupported_list": "Custosphera si installa su: {labels}.",
         "check_again": "Controlla di nuovo",
         "device": {"gpu": "scheda grafica, {id}", "gpu_audio": "audio della scheda grafica, {id}",
@@ -223,11 +224,10 @@ TEXT = {
         "test_line": "Test mode: unsupported hardware",
         "unsupported_title": "This computer is not supported",
         "unchecked_title": "This computer could not be checked",
-        "unsupported_body": "The installation stops here. Nothing was written to the disk: "
-                            "your files and the system already there are as they were.",
+        "unsupported_body": "The installation stops here. This check wrote nothing to any disk.",
         "unsupported_written": "The installation stops here. The earlier attempt may already have written to the chosen disk.",
         "unsupported_why": "Why", "unsupported_do": "What you can do",
-        "unsupported_leave": "To go back to your previous system, press “Restart” and remove the USB stick.",
+        "unsupported_leave": "To leave without installing, press “Restart” and remove the USB stick.",
         "unsupported_list": "Custosphera installs on: {labels}.",
         "check_again": "Check again",
         "device": {"gpu": "graphics card, {id}", "gpu_audio": "graphics card audio, {id}",

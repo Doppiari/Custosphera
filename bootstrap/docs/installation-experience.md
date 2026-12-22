@@ -139,7 +139,10 @@ the profile list, its own partition layout, or a free internal disk whose
 attachment it can verify) the title is "Non riesco a controllare questo
 computer". A supported laptop with its disk still mounted after a failed
 attempt, or started from a damaged stick, sees that one. The reasons, the
-advice and the absence of any step are the same under both.
+advice and the absence of any step are the same under both. The page says
+that this check wrote nothing, and promises nothing about the data on the
+disk: the live session opens the installer again when it exits, and the new
+one cannot know whether an earlier one had begun to erase.
 
 The erase checkbox refers to the plan shown on the summary page. A fresh
 scan must match that plan before any signature is erased. Confirmation

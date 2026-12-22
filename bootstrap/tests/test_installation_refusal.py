@@ -669,6 +669,38 @@ class Busy(Installer):
         self.assertEqual(self.released, [])
 
 
+class Restarted(Installer):
+    def test_a_refusal_after_a_restart_promises_nothing_about_earlier_writes(self):
+        # The live session opens the installer again when it exits. The new
+        # one cannot know that the last one had begun to erase a disk.
+        nitro = self.computer("nitro")
+        window = self.open(nitro)
+        current = window.deps["rediscover"]
+
+        def interrupted():
+            if any(argv[0] == "wipefs" for argv in self.commands):
+                raise Stop
+            return current()
+
+        window.deps["rediscover"] = interrupted
+        with self.assertRaises(Stop):
+            self.install(window)
+        self.assertIn(["sgdisk", "--zap-all", DISK], self.writes())
+        busy = deepcopy(nitro)
+        busy["storage"][0]["in_use"] = True
+        fresh = self.open(busy)
+        promises = {"it": ("com’erano", "i tuoi dati", "sistema di prima", "sistema che c’è già"),
+                    "en": ("as they were", "your files", "previous system", "already there")}
+        for language, words in promises.items():
+            with self.subTest(language=language):
+                fresh.lang = language
+                fresh.relanguage()
+                self.assertEqual(fresh.stack.get_visible_child_name(), "unsupported")
+                self.assertFalse(fresh.wrote)
+                text = " ".join(self.texts(fresh))
+                self.assertIn(fresh.t["unsupported_body"], text)
+                for promise in words:
+                    self.assertNotIn(promise, text)
 
 
 class Timing(Installer):
