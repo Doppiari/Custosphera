@@ -110,8 +110,10 @@ ShellRoot {
         // Locking from inside the shell withdraws armed state at once; the
         // lock helper also notifies the shell for every other lock path.
         onActionStarted: action => {
-            if (action === "session-lock")
+            if (action === "session-lock") {
                 sharedSurfaces.sessionLocking();
+                sharedState.sessionLocking();
+            }
         }
 
         // A host action reports its own outcome. A failure is recorded as a

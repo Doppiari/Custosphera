@@ -366,12 +366,14 @@ Scope {
     }
 
     // Sent by the shared lock helper on every lock path. It only withdraws
-    // shell state; it cannot lock, unlock or run anything.
+    // shell state, what was read about the keyboard included; it cannot
+    // lock, unlock or run anything.
     IpcHandler {
         target: "session"
 
         function locking(): string {
             ipc.shellSurfaces.sessionLocking();
+            ipc.shellState.sessionLocking();
             return "dismissed";
         }
     }

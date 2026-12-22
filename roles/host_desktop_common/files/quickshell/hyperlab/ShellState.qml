@@ -115,6 +115,10 @@ Scope {
     readonly property var keyboardLight: {
         const record = state.keyboardRecord;
         const target = state.fullscreenCueTarget;
+        // Read before a lock, whatever has the focus since.
+        if (record.follows && record.written_at <= state.keyboardLockedUntil)
+            return { "follows": false, "reason": "session-locked" };
+
         if (record.follows && target
             && (record.key !== target.key || record.network !== target.identity
                 || record.machine !== target.machine || record.written_at <= state.keyboardSince))
@@ -988,6 +992,19 @@ Scope {
     // nothing new.
     property var fullscreenCueTarget: null
     property real keyboardSince: 0
+
+    // The lock takes the window's colour off the keyboard, and the ring has
+    // to be there when the unlock shows the same window again. The notice
+    // comes before the locker runs, so for a moment the service can still
+    // confirm the colour: what it wrote up to here does not count. A locker
+    // is up and seen well within these seconds, and then the service itself
+    // says that the keyboard does not follow until the colour is back.
+    readonly property int sessionLockNoticeSeconds: 5
+    property real keyboardLockedUntil: 0
+
+    function sessionLocking() {
+        state.keyboardLockedUntil = Date.now() / 1000 + state.sessionLockNoticeSeconds;
+    }
 
     onFullscreenSurfaceChanged: state.followFullscreenCue()
 

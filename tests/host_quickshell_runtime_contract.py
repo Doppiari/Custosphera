@@ -162,6 +162,8 @@ def adapt_state(source: str) -> str:
                               source, re.M | re.S)
     nitro_deadline = re.search(r"    Timer \{\n        id: nitroDeadline\n.*?^    \}\n",
                                source, re.M | re.S)
+    ring_file = re.search(r"    FileView \{\n        id: fullscreenRingStateFile\n.*?^    \}\n",
+                          source, re.M | re.S)
     evidence_clocks = re.findall(r"    Timer \{\n        id: (?:provenance(?:EvidenceClock[AB]"
                                  r"|ConnectingClock)|fullscreenCueClock|networksClock)"
                                  r"\n.*?^    \}\n",
@@ -211,7 +213,7 @@ def adapt_state(source: str) -> str:
         source,
     )
     if (network_process and features_file and network_deadline
-            and nitro_process and nitro_deadline):
+            and nitro_process and nitro_deadline and ring_file):
         process = process_stand_in(network_process[0], "networksProcess")
         nitro = process_stand_in(nitro_process[0], "nitroProcess")
         features = features_file[0].replace("FileView {", "QtObject {", 1)
@@ -227,12 +229,35 @@ def adapt_state(source: str) -> str:
         function reload() {}
         function text() { return contents; }
 """)
+        # The fullscreen ring's setting: a write is recorded, never performed,
+        # and what the file then holds comes in through the real handlers.
+        ring = ring_file[0].replace("FileView {", "QtObject {", 1)
+        ring = ring.replace('Quickshell.env("HOME")', '"/home/fixture"')
+        ring = ring.replace("FileViewError.FileNotFound", "2")
+        ring = ring.replace("        id: fullscreenRingStateFile\n", """        id: fullscreenRingStateFile
+        property string path
+        property bool printErrors
+        property bool atomicWrites
+        property string contents: ""
+        property var writes: []
+        signal textChanged()
+        signal loadFailed(int error)
+        function text() { return contents; }
+        function setText(text) { writes = writes.concat([text]); }
+""")
         sources = ""
         for identifier in ("ramProcess", "gpuProcess", "vmProcess",
                            "outsideDomainsProcess", "telemetryProcess"):
             sources += ("    QtObject { id: " + identifier
                         + "; property bool running: false; property real startedAt: 0 }\n")
-        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + features + """
+        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + features + ring + """
+    readonly property string fullscreenRingFixturePath: fullscreenRingStateFile.path
+    readonly property var fullscreenRingFixtureWrites: fullscreenRingStateFile.writes
+    function fullscreenRingFixtureLoad(raw) {
+        fullscreenRingStateFile.contents = raw;
+        fullscreenRingStateFile.textChanged();
+    }
+    function fullscreenRingFixtureFailed(error) { fullscreenRingStateFile.loadFailed(error); }
     QtObject { id: networksDeadline; function restart() {} function stop() {} }
     // The ambient-motion setting file: a write is recorded, never performed.
     QtObject { id: ambientMotionStateFile; property var writes: []
@@ -272,6 +297,32 @@ def adapt_state(source: str) -> str:
         raise SystemExit("HyperLab Quickshell runtime contract: ShellState "
                          "feature or bridge transport blocks are missing")
     return source
+
+
+def with_receivers(source: str, directory: Path) -> str:
+    """The scenario with the real ShellIpc.qml beside the state, handlers adapted.
+
+    The adaptation is the one the documentation renders use. A command reaches
+    the shell only through these receivers, so a scenario that calls the state
+    itself says nothing about the command.
+    """
+    sys.path.insert(0, str(ROOT / "tools/docs"))
+    import render_demo
+
+    (directory / "ShellIpc.qml").write_text(
+        render_demo.adapt_ipc((QML / "ShellIpc.qml").read_text(encoding="utf-8")),
+        encoding="utf-8")
+    anchor = "ShellState { id: sharedState }"
+    if source.count(anchor) != 1:
+        raise SystemExit("HyperLab Quickshell runtime contract: the harness lost its ShellState")
+    return source.replace(anchor, anchor + """
+    ShellIpc { id: sharedIpc; shellState: sharedState; shellSurfaces: sharedSurfaces; theme: sharedTheme }
+    function ipcTarget(name) {
+        for (const object of sharedIpc.resources)
+            if (object.target === name)
+                return object;
+        return null;
+    }""")
 
 
 def process_stand_in(block: str, identifier: str) -> str:
@@ -4477,6 +4528,15 @@ FULLSCREEN = """
             check(cueClock.interval === 3000 && !cueClock.repeat
                   && showClock.interval === 4000 && !showClock.repeat && !showClock.running,
                   "the ring and Show networks need one-shot clocks of three and four seconds");
+            // The receivers of ShellIpc.qml, as the key and the lock helper
+            // reach them, over the same state.
+            const networks = ipcTarget("networks");
+            const session = ipcTarget("session");
+            check(networks !== null && typeof networks.show === "function",
+                  "the Show networks key reaches no networks.show receiver");
+            check(session !== null && typeof session.locking === "function",
+                  "the lock helper reaches no session.locking receiver");
+            if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
             // Deliver the real timers' signals without waiting for wall time.
             function fire(clock) {
                 check(clock.running, "the expiry clock was never started");
@@ -4744,32 +4804,127 @@ FULLSCREEN = """
             }
             light(true, "focus-trust");
             check(!fullscreenFrame.visible, "a working keyboard light again did not let the ring go");
-            // The setting keeps the ring; unreadable content keeps it too.
-            for (const raw of ["always", "sometimes", ""]) {
-                sharedState.applyFullscreenRing(raw);
-                check(fullscreenFrame.visible && !label.visible && sharedState.fullscreenFrame.stays,
-                      "the setting " + JSON.stringify(raw) + " did not keep the ring");
+            // The setting, through its real control and its real file
+            // handlers: a press writes the other choice, and nothing changes
+            // until the file is read back.
+            sharedSurfaces.openWorkspacePage("controls", "appearance");
+            const setting = find(workspaceSurface, "controls-fullscreen-ring");
+            check(setting !== null && setting.visible && setting.interactive
+                  && setting.value === "A few seconds" && setting.hint === "a few seconds · always",
+                  "the fullscreen ring control is missing or does not say a few seconds");
+            check(sharedState.fullscreenRingFixturePath
+                  === "/home/fixture/.config/hyperlab/fullscreen-ring",
+                  "the fullscreen ring setting is another file");
+            function wrote(expected, what) {
+                check(JSON.stringify(sharedState.fullscreenRingFixtureWrites) === JSON.stringify(expected),
+                      what + " wrote " + JSON.stringify(sharedState.fullscreenRingFixtureWrites));
             }
-            for (const raw of ["brief", null]) {
-                sharedState.applyFullscreenRing(raw);
-                check(!fullscreenFrame.visible, "the setting " + raw + " kept the ring");
+            function kept(what) {
+                check(fullscreenFrame.visible && !label.visible && sharedState.fullscreenFrame.stays
+                      && setting.value === "Always",
+                      what + " did not keep the ring, or the control reads " + setting.value);
             }
+            wrote([], "opening the page");
+            setting.activated();
+            wrote(["always\\n"], "choosing Always");
+            check(!fullscreenFrame.visible && setting.value === "A few seconds",
+                  "the control showed a choice before the file was read back");
+            sharedState.fullscreenRingFixtureLoad("always\\n");
+            kept("the setting always");
+            setting.activated();
+            wrote(["always\\n", "brief\\n"], "choosing a few seconds");
+            kept("the setting always, until the file is read back,");
+            sharedState.fullscreenRingFixtureLoad("brief\\n");
+            check(!fullscreenFrame.visible && setting.value === "A few seconds",
+                  "the setting brief kept the ring, or the control reads " + setting.value);
+            // Content the shell cannot read keeps the ring, and so does a
+            // file it may not read. The control then offers a few seconds.
+            for (const raw of ["sometimes", "", "Always", "brief always"]) {
+                sharedState.fullscreenRingFixtureLoad(raw);
+                kept("the setting " + JSON.stringify(raw));
+                sharedState.fullscreenRingFixtureLoad("brief\\n");
+            }
+            sharedState.fullscreenRingFixtureFailed(3);
+            kept("a setting that cannot be read");
+            setting.activated();
+            wrote(["always\\n", "brief\\n", "brief\\n"], "a press over an unreadable setting");
+            sharedState.fullscreenRingFixtureFailed(2);
+            check(!fullscreenFrame.visible && setting.value === "A few seconds",
+                  "without the file the setting is not a few seconds");
+            // Brief while the keyboard does not follow: the control says so.
+            light(false, "rgb-mode-off");
+            check(fullscreenFrame.visible && setting.value === "Always, for now"
+                  && setting.hint === "Keyboard lighting is off",
+                  "the control does not say why the ring stays: " + setting.value + ", " + setting.hint);
+            light(true, "focus-trust");
+            sharedSurfaces.closeWorkspace();
+
+            // A lock and its unlock between two polls, over the same guest.
+            // The lock takes the colour off the keyboard, so nothing read or
+            // written before it lets the ring go when the guest is back.
+            const cueBefore = sharedState.fullscreenCueSerial;
+            const lockedAt = Date.now() / 1000;
+            function lightAt(seconds, changes) {
+                sharedState.applyKeyboardLight(
+                    JSON.stringify(record(Object.assign({ "written_at": lockedAt + seconds }, changes))),
+                    lockedAt + seconds);
+            }
+            function ringed(what) {
+                check(fullscreenFrame.visible && !label.visible && sharedState.fullscreenFrame.stays
+                      && !sharedState.keyboardLight.follows
+                      && sharedState.keyboardLightWords().length > 0,
+                      what + " let the ring go");
+            }
+            sharedState.keyboardSince = lockedAt - 10;  // Its cue is long over.
+            lightAt(-0.5);
+            check(!fullscreenFrame.visible, "the ring is there before the lock");
+            check(session.locking() === "dismissed", "the lock notice was not taken in");
+            ringed("the lock notice");
+            check(sharedState.keyboardLight.reason === "session-locked",
+                  "after the lock notice the keyboard reads " + sharedState.keyboardLight.reason);
+            lightAt(-0.2);
+            ringed("a reading from before the lock that came late");
+            lightAt(2);
+            ringed("a reading from between the notice and the locker");
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            ringed("the same guest reported again");
+            // Unlocked after seven seconds, the first write refused.
+            lightAt(7.1, { "follows": false, "reason": "keyboard-behind",
+                           "surface": null, "machine": "", "network": "" });
+            ringed("a refused colour after the unlock");
+            lightAt(7.2, { "machine": "other" });
+            ringed("another Machine's confirmation after the unlock");
+            lightAt(2);
+            ringed("the reading from before the locker, again,");
+            lightAt(7.5);
+            check(!fullscreenFrame.visible && sharedState.keyboardLight.follows
+                  && sharedState.fullscreenCueSerial === cueBefore,
+                  "a confirmation from after the unlock did not let the ring go");
+            // Tiled too: the page must not call a reading from before current.
+            focus(901, "looking-glass-client", "0x21", false);
+            answer(real.dev);
+            session.locking();
+            lightAt(0);
+            check(!sharedState.keyboardLight.follows,
+                  "behind a lock a tiled guest kept its keyboard reading");
+            sharedState.keyboardLockedUntil = 0;
 
             // "Show networks": brief, held until the next press, then off.
             // A proven Host window shows its grey with the label as well.
             focus(920, "foot", "0x20", true, true);
             answer(real.host);
             check(!fullscreenFrame.visible, "a proven Host window got the ring");
-            check(sharedState.showNetworks() === "brief" && fullscreenFrame.visible && label.visible
+            check(networks.show() === "brief" && fullscreenFrame.visible && label.visible
                   && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("host"))
                   && words.text === "Host",
                   "Show networks did not show the Host window's grey");
             fire(showClock);
             check(sharedState.networksShown === "off" && !fullscreenFrame.visible,
                   "Show networks did not go by itself");
-            sharedState.showNetworks();
+            networks.show();
             const briefSerial = sharedState.networksSerial;
-            check(showClock.running && sharedState.showNetworks() === "held" && !showClock.running,
+            check(showClock.running && networks.show() === "held" && !showClock.running,
                   "a second press did not keep the networks and stop the clock");
             sharedState.networksExpired(briefSerial);
             sharedState.networksExpired(sharedState.networksSerial);
@@ -4783,7 +4938,7 @@ FULLSCREEN = """
                   && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev")),
                   "held networks did not show the guest's ring");
             light(true, "focus-trust");
-            check(sharedState.showNetworks() === "off" && !showClock.running,
+            check(networks.show() === "off" && !showClock.running,
                   "a third press did not end the networks");
             check(!fullscreenFrame.visible, "the ring stayed after the networks were hidden");
             sharedState.applyKeyboardLight(null, now);
@@ -5046,7 +5201,11 @@ ROOT_WIRING = (
     "sharedState.applyCapabilityAnswer(",
     "onCapabilitiesCleared: sharedState.clearCapabilities()",
     "sharedSurfaces.settleActionOsd(action, ok, detail);",
-    'if (action === "session-lock")',
+    '''            if (action === "session-lock") {
+                sharedSurfaces.sessionLocking();
+                sharedState.sessionLocking();
+            }
+''',
     "sharedState.applyPanicStatus(raw, exitCode, detail);",
     "onPanicRestoreRequested: sharedState.beginPanicRestore()",
     "sharedState.applyPanicRestore(raw, exitCode, detail);",
@@ -5388,7 +5547,8 @@ def main() -> int:
             ("stream-health", 1920, 1080, populated, STREAM_HEALTH),
             ("fullscreen-frame", 1920, 1080, populated,
              FULLSCREEN.replace("@@PROVENANCE@@", json.dumps(resolver_answers()))
-             .replace("@@WINDOWS@@", json.dumps(UNREGISTERED_WINDOWS))),
+             .replace("@@WINDOWS@@", json.dumps(UNREGISTERED_WINDOWS))
+             .replace("@@BASE@@", str(FAILURE_BASE))),
         ]
 
         for name, width, height, inventory, body in cases:
@@ -5396,6 +5556,8 @@ def main() -> int:
             source, messages = scenario_source(
                 width, height, inventory, body, out=out
             )
+            if name == "fullscreen-frame":
+                source = with_receivers(source, directory)
             run(runner, directory, name, source, messages)
 
         # Capabilities the bridge could not read must disable operations and

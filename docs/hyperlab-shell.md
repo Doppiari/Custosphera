@@ -1234,8 +1234,10 @@ itself when nobody types, and nothing reports that, so the ring comes
 back after 20 seconds without any input, also while a viewer inhibits idling,
 and goes with the next input. Pointer movement counts as input, though it may
 not wake the light: with only the mouse in use, neither may show. While the
-host is locked the keyboard does not follow either, so after the unlock the
-ring can stay for up to about 15 seconds. Control Center, Appearance, "Fullscreen ring" sets a few seconds
+host is locked the keyboard does not follow either, and the lock notice ends
+the confirmation the shell holds, so the ring is there after the unlock, also
+of a short lock. It can stay for up to about 15 seconds, or half a minute
+after a lock of only a few seconds. Control Center, Appearance, "Fullscreen ring" sets a few seconds
 (the default) or Always (`~/.config/hyperlab/fullscreen-ring`), and says
 why the ring stays when the keyboard cannot let it go.
 

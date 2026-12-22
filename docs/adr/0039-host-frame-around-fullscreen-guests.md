@@ -1014,7 +1014,14 @@ broker answers, the real lock has the network's colour. The decision depends on 
 window. The service's record then says that the keyboard does not follow
 (`session-locked`), also when no answer about the window behind comes: the ring is on behind the lock, where nobody sees it,
 stays if a locker runs without covering the screen, and goes within about
-15 seconds of the unlock. Panels that are off without a lock keep the
+15 seconds of the unlock. The shell does not wait to read that. The lock
+helper's notice, or the shell's own lock button, ends every confirmation the
+shell holds, and one written up to five seconds after the notice does not
+count either: the locker is only starting then, and the service can still
+confirm a colour it is about to take away (2026-12-22). So a lock that begins
+and ends between two readings shows the ring too, until the service confirms
+the guest's colour again. After a lock of a few seconds that can take about
+half a minute. Panels that are off without a lock keep the
 network's colour.
 
 The rule that follows, for a keyboard in focus-trust that works: never type a
@@ -1048,8 +1055,10 @@ Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
 `fullscreen-frame`: the cue and its label, its end, its return with a new
 answer, the ring that stays around a window the host cannot place, every
 reason the keyboard light does not follow, the return without input, the
-setting, the expiry signals of both timers and Show networks). The file
-handlers and the 15-second poll are checked on the source. The service is
+setting, the expiry signals of both timers, Show networks and a short lock).
+The key and the lock notice go through the shell's real receivers there, and
+the setting through its real control and file handlers. The keyboard record's
+file handlers and the 15-second poll are checked on the source. The service is
 covered by `tests/focus_provenance_accent_contract.py` (the keyboard record
 and the keyboard while the host is locked). The check under a fullscreen
 Looking Glass window on the Nitro remains open.

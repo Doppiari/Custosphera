@@ -8563,6 +8563,52 @@ made separately, then restored and checked again.
 | `duplicate-accepted` | Drop the count of JSON member separators outside strings. | A duplicate field let the ring go. |
 | `stale-accepted` | Ignore the record's age. | The reading lost its stale status. |
 
+#### Lists read together, a short lock, and the real receivers (2026-12-22)
+
+Run on copies of the service or the shell, one break at a time. Every
+original passed. Before the change, the first three checks failed on the code
+as it was. The setting and the shortcut worked, but nothing tested their path.
+
+In the service, by the focus accent contract:
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `last-list-only` | The painter uses only the newest list of each read. | `check_lists_in_one_read` | `gone and back, both in one read, with an answer under way, 0x10 showed ['#b184ff']` |
+| `departure-in-older-list-ignored` | A list that a later one follows no longer counts as a departure. | `check_lists_in_one_read` | the same |
+| `tail-dropped` | The start of the next list is thrown away. | `check_lists_in_one_read` | `gone and back, cut in the second, ... 0x10 showed []` |
+| `replaced-list-asks` | A list already replaced opens and closes windows too. | `check_lists_in_one_read` | `a list already replaced cost 2 questions ...` |
+| `failed-status-keeps-colour` | A failed question leaves the colour written last in place. | `check_keyboard_status` | `the broker is back and over 0x20 it reads ...` |
+| `no-status-retry` | The broker is asked once and never again after a failure. | `check_keyboard_status` | `after one miss the broker was asked at [(..., 'status')]` |
+| `status-retry-without-wait` | The next question does not wait. | `check_keyboard_status` | `back over 0x20 after one miss it reads {... 'keyboard-behind' ...}` |
+
+`failed-status-keeps-colour` stays green in `check_covered`, where the keyboard
+still has the colour the service remembers and the next question finds it so.
+
+In the shell, by the `fullscreen-frame` scenario, unless the row says otherwise:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `lock-notice-ignored`, `lock-receiver-without-state` | The state, or the receiver, does nothing about the keyboard at a lock. | `the lock notice let the ring go` |
+| `lock-drops-cached-only` | The lock only drops the reading held, and a late one counts. | A reading from before the lock let the ring go. |
+| `lock-notice-without-margin` | A record written just after the notice counts. | A reading from between the notice and the locker let the ring go. |
+| `lock-never-forgotten` | The margin is a minute. | `a confirmation from after the unlock did not let the ring go` |
+| `lock-only-over-fullscreen` | The lock counts only while a fullscreen window has the focus. | `behind a lock a tiled guest kept its keyboard reading` |
+| `shell-lock-without-state` | The shell's own lock button does not tell the state. | The root wiring check named the missing block. |
+| `networks-target-renamed`, `networks-show-removed` | The receiver has another name, or no `show`. | `the Show networks key reaches no networks.show receiver` |
+| `networks-constant-reply`, `networks-reply-only` | The receiver answers and does not call the state. | `Show networks did not show the Host window's grey` |
+| `ring-setting-always-brief` | Both writes are `brief`. | `choosing Always wrote ["brief\n"]` |
+| `ring-setting-inverted` | The control asks for the choice it already has. | The same. |
+| `ring-setting-disconnected` | The control calls nothing. | `choosing Always wrote []` |
+| `ring-setting-not-read-back` | The file's new content is not taken in. | `the setting always did not keep the ring, ...` |
+| `ring-setting-unreadable-brief`, `ring-setting-denied-brief` | Unknown content, or a file that may not be read, counts as a few seconds. | The ring went. |
+| `ring-setting-other-file` | The setting is another file. | `the fullscreen ring setting is another file` |
+
+The harness prints the failed check's source, not the finished sentence, so
+rows with a composed message quote it as it reads with its values. Renaming
+the receiver, or leaving it out of the declared targets, also fails
+`tests/host_quickshell_shared_shell_contract.py`:
+`declared IPC targets [...] differ from the receivers [...]`.
+
 ## The border and keyboard service runs the code in the checkout
 
 The service replaces itself when its own file changes

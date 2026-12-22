@@ -38,6 +38,15 @@ the keyboard while the record still said that it followed the window, so the
 ring could go. The record now says `keyboard-behind` until the colour is
 written. Neither makes the colour a proof: it is a reason to stop.
 
+A third was in the shell, closed on 2026-12-22. It reads the record every 15
+seconds, so a lock and unlock between two readings left it with the
+confirmation from before the lock. If the first write after the unlock was
+refused, the guest came back fullscreen with the operator's colours on the
+keyboard and no ring. The lock notice, which the shell already got to
+close its dialogs, now ends that confirmation. The notice comes before the
+locker runs, so a record written in the five seconds after it does not count
+either.
+
 ## Regression proof
 
 `check_covered` in `tests/focus_provenance_accent_contract.py`: over a window

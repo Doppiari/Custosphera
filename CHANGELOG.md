@@ -156,6 +156,12 @@ none is a replay of frozen release commits.
 - **Fixed** (2026-12-19): the keyboard could stay Host grey after switching
   back to a guest, and a border could briefly show an old network when a
   window came back on screen during Show networks.
+- **Fixed** (2026-12-22): after a short lock and unlock the fullscreen ring
+  is there again until the keyboard is confirmed to show that guest's
+  network. A window that left the screen and came back very quickly during
+  Show networks no longer shows its old network for a moment. After the
+  keyboard could not be reached once, its colour and the explanation on the
+  Appearance page come back by themselves within about a minute.
 - **Changed** (2026-12-19): drawing the product wallpapers again from source
   is faster, and gives exactly the same pictures.
 
