@@ -1717,6 +1717,10 @@ def check_readme_route(readme: Path, heading: str, folder: str, settings: str, p
 def check_readme_routes(readme: Path) -> None:
     for route in README_ROUTES:
         check_readme_route(readme, *route)
+    # A block with another label, or outside the routes, would run unchecked.
+    fences = [line for line in readme.read_text(encoding="utf-8").splitlines() if TASK_FENCE.match(line)]
+    require(fences == ["```bash", "```"] * (2 * len(README_ROUTES)),
+            f"README has a code block that is not one of its routes' bash blocks: {fences!r}")
 
 
 def check_readme_route_mutations() -> None:
@@ -1746,6 +1750,20 @@ def check_readme_route_mutations() -> None:
                     continue
                 raise AssertionError(f"README commands with {name} ({count + 1}) were accepted")
             require(old in text, f"README commands no longer hold {old!r}")
+        apply = "ansible-playbook -K playbooks/v1-host.yml"
+        for name, opening, closing in (
+            ("sh", "```sh", "```"), ("console", "```console", "```"), ("unlabelled", "```", "```"),
+            ("tilde", "~~~bash", "~~~"), ("indented", "  ```bash", "  ```"),
+        ):
+            for heading in (GRAPHICAL_UPDATE, "## Find your way around"):
+                # At the end of the section before this heading.
+                extra = f"{opening}\n{apply}\n{closing}\n\n{heading}\n"
+                page.write_text(text.replace(f"{heading}\n", extra, 1), encoding="utf-8")
+                try:
+                    check_readme_routes(page)
+                except AssertionError:
+                    continue
+                raise AssertionError(f"README with an unchecked {name} block before {heading!r} was accepted")
 
 
 def check_first_machine_route() -> None:
@@ -1972,6 +1990,7 @@ def check_refresh_media() -> None:
         ("a redirected docs", 10, False),
         ("a redirected image", 10, False),
         ("a missing image", 10, False),
+        ("an image redirected during the render", 10, False),
         ("files of somebody else", 10, True),
         ("files of somebody else and a failed second mv", 10, False),
         ("a failed first cp into docs/media", 10, False),
@@ -1998,6 +2017,12 @@ def check_refresh_media() -> None:
                 link.symlink_to(outside / link.name)
             elif case == "a missing image":
                 (media / "tour.gif").unlink()
+            if case.endswith("during the render"):
+                # The first look at the destination has already passed.
+                (outside / "tour.gif").write_text("outside", encoding="utf-8")
+                renderer = checkout.root / "tools/docs/capture-shell"
+                checkout.program(renderer, renderer.read_text(encoding="utf-8").split("\n", 1)[1]
+                                 + f'ln -sfn "{outside}/tour.gif" "{media}/tour.gif"\n')
             if "somebody else" in case or "first cp" in case:
                 # What an older version, or another program, may have left.
                 (media / ".machines.png.new").write_text("not ours", encoding="utf-8")
@@ -2010,6 +2035,8 @@ def check_refresh_media() -> None:
             _, errors = process.communicate(timeout=60)
             require((process.returncode == 0) is replaced, f"refresh-media with {case}: {errors}")
             expected = dict(before)
+            if case.endswith("during the render"):
+                expected["checkout/docs/media/tour.gif"] = f"-> {outside}/tour.gif"
             if replaced:
                 expected |= {"checkout/docs/media/machines.png": b"machines",
                              "checkout/docs/media/tour.gif": b"a" * size}

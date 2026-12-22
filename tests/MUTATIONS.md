@@ -8750,7 +8750,9 @@ the check, restore the saved copy byte-for-byte and run it again. The rows of
 the images and of the commands (`route-*`) and those of the index link
 (`index-*`) were run on 2026-12-20 and the others on 2026-12-19, in copies of
 the tree and without the release runbook rehearsal, which reads none of these
-files; the whole check passed on the restored tree.
+files; the whole check passed on the restored tree. `route-sh-block`,
+`route-block-outside`, `route-fences-unchecked` and `refresh-no-second-look` were
+run in the same way on 2026-12-22.
 
 | Mutation | Break | Observed red diagnostic | After restoration |
 | --- | --- | --- | --- |
@@ -8785,6 +8787,9 @@ files; the whole check passed on the restored tree.
 | `route-component-playbook` | The second apply runs `lab.yml`. | The same message | Restored, OK. |
 | `route-one-block` | The preview and the apply are one block. | `README '#### Installed with the graphical installer' needs a preview and an apply, in two blocks` | Restored, OK. |
 | `route-no-review` | The text between them no longer tells the reader when to stop. | `README '#### Installed with the graphical installer' does not ask the reader to check the preview before the apply` | Restored, OK. |
+| `route-sh-block` | A block labelled `sh` with a bare apply follows the terminal update. | `README has a code block that is not one of its routes' bash blocks: [...]` | Restored, OK. |
+| `route-block-outside` | The same block stands above the graphical update, in no route. | The same message | Restored, OK. |
+| `route-fences-unchecked` | The check no longer looks at the other code blocks. | `README with an unchecked sh block before '#### Installed with the graphical installer' was accepted` | Restored, OK. |
 | `route-check-dropped` | `README.md` no longer links the network check of the setup guide. | `README leads to the first Machine through [...]` | Restored, OK. |
 | `route-private-image` | It links the top of the first-Machine page, which needs a private image. | The same message | Restored, OK. |
 | `route-step-renamed` | Rename step 4 of the setup guide. | `evidence/SETUP.md lost the step 4-prepare-and-seal-images` | Restored, OK. |
@@ -8823,4 +8828,5 @@ files; the whole check passed on the restored tree.
 | `refresh-pages-swapped` | The tour swaps its first two pages. | `refresh-media with good images: frame 1 is not sfere` | Restored, OK. |
 | `refresh-redirected-folder` | It does not compare `docs/media` with its real path. | `refresh-media with a redirected docs/media:` | Restored, OK. |
 | `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
+| `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
