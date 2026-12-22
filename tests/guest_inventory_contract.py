@@ -115,13 +115,13 @@ def entry_playbook(name: str, tmp: Path) -> list[dict[str, Any]]:
     main = yaml.safe_load((ROOT / "roles/guest/tasks/main.yml").read_text(encoding="utf-8"))
     names = [task.get("name") for task in main]
     guest_contract.write_yaml(task_dir / "locked.yml", main[names.index(LOCKED_FIRST):names.index(LOCKED_LAST) + 1])
-    for filename in ("start.yml", "power-cycle.yml"):
+    for filename in ("start.yml", "power-cycle.yml", "receipt.yml"):
         shutil.copy(ROOT / "roles/guest/tasks" / filename, task_dir / filename)
     guest_contract.write_yaml(task_dir / "validate.yml", [{
         "name": "Use the validated fixture domain", "ansible.builtin.assert": {
             "that": ["guest_plan.device_profile == 'standard'"]}}])
     guest_contract.write_yaml(task_dir / "memory.yml", [{
-        "name": "Use the fixture capacity", "ansible.builtin.debug": {"msg": "capacity available"}}])
+        "name": "Use the fixture capacity", "ansible.builtin.set_fact": {"guest_resolved_memory_mb": 2048}}])
     guest_contract.write_yaml(task_dir / "inspect.yml", [{
         "name": "Observe the stopped fixture", "ansible.builtin.set_fact": {"guest_domain_state": "shut off"}}])
     return [
@@ -193,7 +193,9 @@ class Lab:
         plan = {"name": machine, "os_family": "linux", "cloud_init": True, "qemu_guest_agent": True,
                 "lifecycle": "disposable", "network_profile": "lab", "owner": self.user, "mac": MAC,
                 "device_profile": "standard", "capacity_lock_path": str(tmp / "capacity.lock"),
-                "lock_path": str(tmp / f"{machine}.lock")}
+                "lock_path": str(tmp / f"{machine}.lock"),
+                # No receipt exists in this fixture: the read under the lock must find none either.
+                "state_path": str(tmp / f"{machine}.yml")}
         (tmp / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
         self.plan_tool = tmp / "plan_tool.py"
         self.plan_tool.write_text("import pathlib, sys\nsys.stdout.write((pathlib.Path(__file__).parent"
@@ -236,8 +238,12 @@ class Lab:
         scenario = {**guest_contract.boot_result(), "guestinfo": [{"stdout": "hostname: fixture"}],
                     "guest-info": [guest_contract.agent_info(False)], "guest-exec": [guest_contract.EXEC_DISABLED],
                     "start": [{}], "domstate": [{"stdout": "running"}], "destroy": [{}], **scenario}
-        if playbook == "vm-power-cycle.yml":
+        # A start reads the power state again under its locks before it launches:
+        # still shut off, then running once launched.
+        if state == "shut off":
             scenario["domstate"] = [{"stdout": "shut off"}, {"stdout": "running"}]
+        if playbook == "vm-power-cycle.yml":
+            scenario["domstate"] = [{"stdout": "shut off"}, {"stdout": "shut off"}, {"stdout": "running"}]
         stub = guest_contract.write_stub_virsh(stubs, scenario)
         if playbook == PUBLISHER.name:
             plays = [{"name": "Publish on its own", "ansible.builtin.import_playbook": str(PUBLISHER)}]

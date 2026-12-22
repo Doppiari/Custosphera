@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from qcow2_header import HeaderError, gate
+
 
 class InspectError(ValueError):
     """The candidate cannot be accepted as a sealed base."""
@@ -41,7 +43,14 @@ def inspect(path: Path, qemu_img: str, expected_format: str, expected_size_gib: 
     if real != path.absolute():
         raise InspectError(f"image path is redirected: {path} -> {real}")
 
-    info_result = run([qemu_img, "info", "--output=json", str(path)])
+    if expected_format != "qcow2":
+        raise InspectError("a sealed base must be qcow2")
+    try:
+        gate(path)
+    except HeaderError as exc:
+        raise InspectError(f"unsafe qcow2 header: {exc}") from exc
+
+    info_result = run([qemu_img, "info", "-f", expected_format, "--output=json", str(path)])
     if info_result.returncode != 0:
         raise InspectError(f"qemu-img info failed: {info_result.stderr.strip()}")
     try:
@@ -57,7 +66,7 @@ def inspect(path: Path, qemu_img: str, expected_format: str, expected_size_gib: 
         raise InspectError(
             f"virtual size {info.get('virtual-size')!r} != expected {expected_bytes} bytes"
         )
-    if info.get("backing-filename") is not None:
+    if "backing-filename" in info:
         raise InspectError("a sealed base must not have a backing file")
 
     check_result = run([qemu_img, "check", "-f", expected_format, str(path)])

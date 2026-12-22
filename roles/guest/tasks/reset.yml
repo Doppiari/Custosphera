@@ -33,9 +33,12 @@
 - name: Reset and recreate the disposable transaction under one operation lock
   when: not ansible_check_mode
   block:
+    # The replacement receipt keeps what the old one says about the request,
+    # not what the selected spec says today: a reset is not a reconfiguration.
     - name: Preserve the committed memory allocation across reset
       ansible.builtin.set_fact:
         guest_reset_memory_mb: "{{ guest_existing_state.memory_mb | int }}"
+        guest_reset_memory_request: "{{ guest_existing_state.memory_request | default('unrecorded') }}"
 
     - name: Undefine the disposable domain and delete runtime identity state
       ansible.builtin.command:

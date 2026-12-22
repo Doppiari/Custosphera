@@ -7,6 +7,19 @@ proof.
 - [`focus-colours-on-return.md`](focus-colours-on-return.md): a lost reply
   could leave Host grey on the keyboard when focus returned to a guest. A
   window returning with focus could also show an old answer on its border.
+- [`machine-start-memory.md`](machine-start-memory.md) explains why the
+  kernel killed a GPU Machine at first boot and how managed starts now
+  account for the RAM used by programs on the host.
+- [`domain-xml-guard-missed-second-disk.md`](domain-xml-guard-missed-second-disk.md):
+  the domain XML guard compared only the first disk, so a second one could
+  pass as managed and come back from a failed memory reduction.
+- [`qcow2-file-references.md`](qcow2-file-references.md) describes how
+  disk growth or capture could affect another host file and why the host
+  now checks the header before a disk tool follows any reference.
+- [`session-vm-asked-a-password-when-it-stopped.md`](session-vm-asked-a-password-when-it-stopped.md):
+  a VM of the user session that stopped made the desktop ask for a password,
+  because the sleep guard hook stopped its unit for every domain and for any
+  account; it now acts only as root, and only on a unit that runs.
 - [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the

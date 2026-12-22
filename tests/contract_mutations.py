@@ -162,6 +162,25 @@ class ContractMutationTests(unittest.TestCase):
             "nitro-3060 must declare the complete memory budget contract",
         )
 
+    def test_host_memory_policy_is_declared_once(self) -> None:
+        """Two margins are valid YAML that a plain loader reads as the last: both orders are refused."""
+        margin = "      host_headroom_mb: 3072\n"
+        for name, lines in (("nothing kept, then the reviewed margin", "      host_headroom_mb: 0\n" + margin),
+                            ("the reviewed margin, then nothing kept", margin + "      host_headroom_mb: 0\n"),
+                            ("the reviewed margin twice", margin * 2)):
+            with self.subTest(name):
+                def mutation(root: Path, lines: str = lines) -> None:
+                    path = root / "group_vars/all/hardware.yml"
+                    text = path.read_text()
+                    # The first margin in the file is Nitro's.
+                    self.assertLess(text.index("  nitro-3060:\n"), text.index(margin))
+                    self.assertLess(text.index(margin), text.index("  no-gpu-passthrough:\n"))
+                    path.write_text(text.replace(margin, lines, 1))
+                    reread = yaml.safe_load(path.read_text())["host_profiles"]["nitro-3060"]["memory"]
+                    self.assertEqual(reread["host_headroom_mb"], int(lines.split()[-1]))
+
+                self.assert_mutation_fails(mutation, "duplicate mapping key 'host_headroom_mb'")
+
     def test_reviewed_runtime_identity_cannot_fall_back_to_the_sentinel(self) -> None:
         self.assert_mutation_fails(
             lambda root: self.mutate_yaml(

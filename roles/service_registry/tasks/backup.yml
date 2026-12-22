@@ -138,6 +138,16 @@
             group: root
             mode: "0750"
 
+        - name: Require a standalone service disk before backup conversion
+          ansible.builtin.command:
+            argv:
+              - "{{ service_registry_python_bin }}"
+              - "{{ service_registry_qcow2_header_tool }}"
+              - --path
+              - "{{ service_registry_plan.disk_path }}"
+          changed_when: false
+          check_mode: false
+
         - name: Convert the offline service disk into an independent backup
           ansible.builtin.command:
             argv:
@@ -152,6 +162,16 @@
               - "{{ service_registry_plan.disk_path }}"
               - "{{ service_registry_recovery_plan.backup_staging_disk }}"
           changed_when: true
+
+        - name: Require a standalone staged backup before inspection
+          ansible.builtin.command:
+            argv:
+              - "{{ service_registry_python_bin }}"
+              - "{{ service_registry_qcow2_header_tool }}"
+              - --path
+              - "{{ service_registry_recovery_plan.backup_staging_disk }}"
+          changed_when: false
+          check_mode: false
 
         - name: Check the staged service backup disk
           ansible.builtin.command:
@@ -168,6 +188,8 @@
             argv:
               - "{{ service_registry_qemu_img_bin }}"
               - info
+              - -f
+              - qcow2
               - --output=json
               - "{{ service_registry_recovery_plan.backup_staging_disk }}"
           register: service_registry_backup_disk_info_command
@@ -182,7 +204,7 @@
           ansible.builtin.assert:
             that:
               - service_registry_backup_disk_info.format == 'qcow2'
-              - service_registry_backup_disk_info.get('backing-filename') is none
+              - "'backing-filename' not in service_registry_backup_disk_info"
               - service_registry_backup_disk_info['virtual-size'] | int > 0
             fail_msg: Service backup must be an independent qcow2 image.
 

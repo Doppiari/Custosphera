@@ -44,11 +44,26 @@
       Managed disks can only grow. Any existing resize_pending transaction
       must exactly match the committed and requested sizes.
 
+- name: Check the managed disk header before inspecting the original chain
+  ansible.builtin.command:
+    argv: &guest_resize_header_argv
+      - "{{ guest_python_bin }}"
+      - "{{ guest_qcow2_header_tool }}"
+      - --path
+      - "{{ guest_plan.disk_path }}"
+      - >-
+        {{ '--expected-backing=' ~ guest_plan.base_path
+           if guest_plan.lifecycle == 'disposable' else '--standalone' }}
+  changed_when: false
+  check_mode: false
+
 - name: Inspect the offline managed qcow2 chain before expansion
   ansible.builtin.command:
     argv:
       - "{{ guest_qemu_img_bin }}"
       - info
+      - -f
+      - qcow2
       - --output=json
       - --backing-chain
       - "{{ guest_plan.disk_path }}"
@@ -223,6 +238,14 @@
         group: root
         mode: "0640"
 
+    - name: Recheck the managed disk header immediately before growth
+      when:
+        - guest_resize_needs_qcow2_growth | bool
+      ansible.builtin.command:
+        argv: *guest_resize_header_argv
+      changed_when: false
+      check_mode: false
+
     - name: Expand the qcow2 only when it still has the committed old size
       when:
         - guest_resize_needs_qcow2_growth | bool
@@ -230,15 +253,25 @@
         argv:
           - "{{ guest_qemu_img_bin }}"
           - resize
+          - -f
+          - qcow2
           - "{{ guest_plan.disk_path }}"
           - "{{ guest_resize_target_gib }}G"
       changed_when: true
+
+    - name: Recheck the managed disk header before inspecting the expanded chain
+      ansible.builtin.command:
+        argv: *guest_resize_header_argv
+      changed_when: false
+      check_mode: false
 
     - name: Inspect the expanded managed qcow2 chain
       ansible.builtin.command:
         argv:
           - "{{ guest_qemu_img_bin }}"
           - info
+          - -f
+          - qcow2
           - --output=json
           - --backing-chain
           - "{{ guest_plan.disk_path }}"
@@ -299,17 +332,20 @@
     - name: Refresh observations after disk expansion
       ansible.builtin.include_tasks: inspect.yml
 
-    - name: Read the committed resized state
-      ansible.builtin.slurp:
-        src: "{{ guest_plan.state_path }}"
-      register: guest_resize_committed_state_slurp
+    - name: Read and publish the committed resized state
+      ansible.builtin.include_tasks: receipt.yml
+      vars:
+        guest_receipt_required: true
 
-    - name: Publish the committed resized state
-      ansible.builtin.set_fact:
-        guest_existing_state: >-
-          {{ guest_resize_committed_state_slurp.content |
-             b64decode |
-             from_yaml }}
+    - name: Require the receipt this expansion committed
+      ansible.builtin.assert:
+        that:
+          - guest_existing_state == guest_resize_committed_state
+        fail_msg: >-
+          {{ guest_plan.name }}'s receipt does not record what this resize
+          committed (disk_gib {{ guest_resize_target_gib }}, memory_mb
+          {{ guest_resize_committed_state.memory_mb }}).
+        quiet: true
 
     - name: Validate the complete resized transaction
       ansible.builtin.include_tasks: validate.yml

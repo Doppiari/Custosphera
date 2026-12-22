@@ -98,7 +98,10 @@ none is a replay of frozen release commits.
   running one holds it. Within one host boot the GPU may only move down the
   trust ladder clean → dev → dirty → lab; going back takes a host reboot.
 - `playbooks/host-sleep-guard.yml`, outside `lab.yml`, keeps the host from
-  suspending while a Machine holds the GPU.
+  suspending while a Machine holds a passed-through PCI device.
+- **Fixed** (2026-12-20): stopping a virtual machine in your user session
+  no longer asks for the host password. When a system Machine stops, the
+  host releases its sleep inhibitor only after confirming it is active.
 - The preferred Hyprland session and the HyperLab shell (Machines, Control
   Center, Diagnostics, the Create view) are installed by a separate
   playbook, `playbooks/host-desktop-hyprland.yml`, outside `lab.yml`. It
@@ -161,6 +164,22 @@ none is a replay of frozen release commits.
 Nothing is adopted implicitly: a disk does not become an image, and a
 virtual machine does not become a Machine, because it exists.
 
+- **Fixed** (2026-12-21) Automatic memory now accounts for the RAM available
+  when a Machine starts and budgets 3 GiB for the host on both laptops; a
+  Machine made smaller for that says so and keeps the size until it is
+  reconfigured. A refusal names what is in the way, programs on the host or
+  other virtual machines, and a start that dies reports if the host ran out
+  of memory.
+- **Fixed** (2026-12-21) A Machine whose virtual machine definition has
+  gained a disk outside Custosphera is now refused by every Machine
+  operation, and a failed memory reduction gives the virtual machine back
+  the definition it had before, or warns not to start the Machine when that
+  cannot be confirmed. Settings that state the same value twice are refused
+  instead of read as the last one, and a fixed-size Machine larger than the
+  automatic maximum starts unchanged while it fits.
+- **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
+  and restores, and Golden Image builds now refuse disks that point to an
+  external data file or an unexpected backing file.
 - Images are pinned by SHA-256 digest and checked again at every use.
   Official cloud images are downloaded and compared with the vendor's
   checksum file.

@@ -15,6 +15,8 @@ guest_supported_operations:
 # Safe empty defaults keep refusal paths deterministic when no committed guest
 # state or no VFIO plan exists yet.
 guest_existing_state: {}
+# The digest of the receipt's bytes as first read; empty while none exists.
+guest_existing_state_sha256: ""
 guest_vfio: {}
 guest_windows_workshop: {}
 guest_service_reservations: {reserved_mb: 0, reservations: {}}
@@ -38,12 +40,17 @@ guest_gpu_handoff_static_domains: /etc/gpu-handoff/domains
 guest_kvmfr_size_tool: "{{ guest_repository_root }}/tools/kvmfr_size.py"
 guest_vfio_registry_tool: "{{ guest_repository_root }}/tools/vfio_registry.py"
 guest_image_plan_tool: "{{ guest_repository_root }}/tools/image_plan.py"
+guest_qcow2_header_tool: "{{ guest_repository_root }}/tools/qcow2_header.py"
 guest_image_receipt_guard_tool: "{{ guest_repository_root }}/tools/image_receipt_guard.py"
 guest_windows_workshop_guard_tool: >-
   {{ guest_repository_root }}/tools/windows_workshop_guard.py
 guest_service_reservations_tool: >-
   {{ guest_repository_root }}/tools/service_reservations.py
 guest_memory_tool: "{{ guest_repository_root }}/tools/guest_memory.py"
+# The reviewed host profiles, read again by the resolver itself so that a
+# repeated key in the memory policy is refused, not reduced to its last value.
+guest_host_profiles_file: "{{ guest_repository_root }}/group_vars/all/hardware.yml"
+guest_receipt_tool: "{{ guest_repository_root }}/tools/guest_receipt.py"
 guest_state_guard_tool: "{{ guest_repository_root }}/tools/guest_state_guard.py"
 guest_xml_contract_tool: "{{ guest_repository_root }}/tools/guest_xml_contract.py"
 guest_store_guard_tool: "{{ guest_repository_root }}/tools/guest_store_guard.py"

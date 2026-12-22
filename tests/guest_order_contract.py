@@ -272,7 +272,7 @@ def main() -> int:
         "- name: Validate the complete reconfigured transaction"
     )
     rollback = reconfigure_text.index(
-        "- name: Restore the source libvirt definition after a failed commit"
+        "- name: Restore the captured libvirt definition after a failed commit"
     )
     assert source_validation < target_memory < target_define
     assert target_define < xml_commit < state_commit < final_validation < rollback

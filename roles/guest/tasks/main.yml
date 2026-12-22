@@ -188,15 +188,7 @@
       Reconcile playbooks/network-domains.yml before {{ guest_operation }}.
 
 - name: Load existing managed state when present
-  when: guest_state_stat.stat.exists
-  ansible.builtin.slurp:
-    src: "{{ guest_plan.state_path }}"
-  register: guest_existing_state_slurp
-
-- name: Publish existing managed state
-  when: guest_state_stat.stat.exists
-  ansible.builtin.set_fact:
-    guest_existing_state: "{{ guest_existing_state_slurp.content | b64decode | from_yaml }}"
+  ansible.builtin.include_tasks: receipt.yml
 
 - name: Refuse create or reset on an unsafe transaction shape before host writes
   when: guest_operation in ['create', 'reset']
@@ -388,6 +380,13 @@
          and guest_plan.qemu_guest_agent | bool
          and (guest_operation == 'power-cycle' or guest_domain_state == 'shut off') }}
   block:
+    # Every gate above read the receipt before this operation held the
+    # Machine's lock. Another operation may have completed in between.
+    - name: Require the receipt this operation first read, now under the lock
+      ansible.builtin.include_tasks: receipt.yml
+      vars:
+        guest_receipt_recheck: true
+
     - name: Resolve the Machine owner for its publication lock
       when: guest_identity_lock_wanted | bool
       ansible.builtin.getent:

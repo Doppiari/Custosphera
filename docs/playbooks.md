@@ -238,6 +238,33 @@ ansible-playbook -K playbooks/vm-reconfigure.yml \
   -e guest_confirm_reconfigure=arch-dev-vfio
 ```
 
+One redefinition needs no confirmation
+([ADR 0007](adr/0007-memory-budget-policy.md)): a managed start that finds
+less room than an automatic (`memory_mb: auto`) Machine has recorded reduces
+it through this same transaction, with the same profile and vCPUs, and says
+both sizes and which limit decided: the memory available now, what other
+virtual machines hold or reserve, or the profile's automatic maximum. The
+definition is rendered again from the current device contract. A start
+never raises the size, and a fixed size is refused instead of changed; the
+confirmed command above resolves `auto` again. A size the receipt does not
+record as automatic counts as fixed, whatever the spec says today. The
+`--check` prediction of a start that would reduce a Machine runs this
+transaction up to its own prediction, in a private directory under `/run`
+that it removes: a pending disk expansion, or a saved definition that is
+not the inactive domain's, refuses the prediction as it would the start.
+`vm-power-cycle.yml` reaches the same check only after its forced stop: a
+fixed-size Machine that no longer fits then stays shut off with the refusal,
+and an automatic one can come back smaller.
+
+A managed start, and its `--check` prediction, read the memory available
+while holding the capacity start lock and, for a GPU Machine, the GPU start
+lock: the empty directories `capacity.lock` and `gpu.lock` under
+`/var/lib/libvirt/images/hyperlab/state/locks/`, removed when the run ends.
+So a prediction writes that much host state. A run killed in between leaves
+a lock behind and every later start stops at it. While no start is running,
+remove it with `rmdir`, which refuses anything that is not an empty
+directory.
+
 Disk growth stays a separate irreversible transaction and must run before
 resource reconfiguration when both the checked-in disk size and profile change:
 

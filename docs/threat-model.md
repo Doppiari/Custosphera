@@ -39,7 +39,7 @@ not provide.
 | A program, or a guest's window, posing as the platform's own panel to read Host | only a window whose process runs the panel program can read Host as the panel, and only when the user manager names that very process (PID and pidfd identity) the main process of the installed unit, loaded from the reviewed file with no drop-in and no reload pending, in its own cgroup; the unit file, the program, the installed QML and every file the process runs code from belong to root and nobody else may write them; no loader variable or user Quickshell configuration chooses what it loads; all of it is read again for every answer under the one-second bound; a class or title grants nothing: another program showing the panel's class reads Unknown, and so does another Quickshell, and a console the panel opens keeps its own answer (residual: code running as the operator; fonts and themes from the operator's places) | `tests/shell_panel_identity_contract.py`, `tests/host_quickshell_runtime_contract.py`, `tests/focus_provenance_accent_contract.py` |
 | A window nobody registered claiming a Machine's network it does not reach, or a more trusted one than it reaches | a window takes a network only from passive host evidence: the real executable, a terminal drawing one surface and running the transport in its foreground with its streams on it, a destination matched against the Machine's runtime inventory, subnet and bridge neighbour (SSH), the live display connection whose accepted socket the domain's own QEMU holds (viewers) or the domain started with the shared-memory device (Looking Glass), both from libvirt records on a path no QEMU can rename entries in, so `Focus: Not verified` on libvirt's layout today; several Machines read the least trusted; unmatched, ambiguous, waiting, proxied, multiplexed or uninspectable sessions, and `virsh console`, read `Focus: Not verified`, never HOST | `tests/surface_provenance_contract.py`, `tests/host_quickshell_runtime_contract.py` (scenario `provenance`), `tests/focus_provenance_accent_contract.py` |
 | A dirtier workload running on the GPU before a cleaner one in the same boot | the qemu hook checks prepare XML and reviewed QEMU arguments before enforcing clean → dev → dirty → lab; services use a reviewed class | [ADR 0022](adr/0022-network-trust-and-gpu-policy.md), `tests/hook.bats` |
-| A changed or unsealed image becoming a Machine | sealed images are pinned by digest and receipt and verified at every use | `tests/sealed_base_use_contract.py` |
+| A changed or unsealed image becoming a Machine | sealed images are pinned by digest and receipt and verified at every use. A header check refuses an external data file or unplanned backing before any root disk tool opens the image. Only a disposable Machine may name its exact planned qcow2 base. | `tests/sealed_base_use_contract.py`, `tests/qcow2_header_contract.py` |
 | Trusting an SSH host key shown on the network | the first key is read through the QEMU Guest Agent and pinned | `tools/guest_host_key.py` |
 | A guest running commands through the guest agent | provisioning ends by restricting the agent and checking that `guest-exec` is specifically disabled | `tests/guest_access_close_contract.py` software-verifies the real Ansible conditions on fixtures; the live proof is still required |
 | Data leaving or entering a guest silently | no SPICE agent channel, no shared folders, no USB devices or redirection, no SPICE file transfer; host-to-guest clipboard is one explicit action to one Machine | `tests/media_input_contract.py`, [ADR 0020](adr/0020-host-to-guest-clipboard.md) |
@@ -62,6 +62,12 @@ Machine's later boots: restoring the restriction and re-pinning on managed
 start remain unbuilt ([ADR 0018](adr/0018-disposable-discards-on-stop.md)).
 
 ## What HyperLab does not protect against
+
+- **A concurrent writer changing a disk after its header check.** The
+  reader closes the file before the disk tool opens it again. Lifecycle
+  locks coordinate managed operations but cannot prevent another process
+  with write access from changing the bytes in between
+  ([qcow2 file references](../problems/qcow2-file-references.md)).
 
 - **A hostile host owner or host session with libvirt authority.** The GPU
   hook guards managed policy and accidental or unreviewed starts, including

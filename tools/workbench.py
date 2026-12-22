@@ -35,6 +35,8 @@ from typing import Any
 
 import yaml
 
+from qcow2_header import HeaderError, gate
+
 SCHEMA_VERSION = 1
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 SHA_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -120,6 +122,13 @@ class WorkbenchError(Exception):
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise WorkbenchError(message)
+
+
+def require_standalone(path: Path) -> None:
+    try:
+        gate(path)
+    except HeaderError as exc:
+        raise WorkbenchError(f"unsafe qcow2 header on {path}: {exc}") from exc
 
 
 # --------------------------------------------------------------------------
@@ -397,6 +406,10 @@ def scan_script() -> str:
     return "\n".join(lines) + "\n"
 
 
+def guestfish_read(image: Path, script: str) -> str:
+    return run(["guestfish", "--ro", "--format=qcow2", "-a", str(image), "-i"], input=script).stdout
+
+
 def evaluate_scan(output: str) -> list[str]:
     """Return every leftover the scan output proves; empty means clean."""
     sections: dict[str, list[str]] = {}
@@ -510,17 +523,18 @@ def cmd_seal(args: argparse.Namespace) -> dict[str, Any]:
         image = staging / f"{record['image_id']}.qcow2"
         try:
             partial = staging / f"{record['image_id']}.qcow2.new"
-            run(["qemu-img", "convert", "-O", "qcow2", str(source), str(partial)])
+            require_standalone(source)
+            run(["qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", str(source), str(partial)])
+            require_standalone(partial)
             # virt-sysprep applies --format only to the -a that follows it.
             run(["virt-sysprep", "--format", "qcow2", "-a", str(partial), *SYSPREP_ARGS])
-            scan = run(["guestfish", "--ro", "-a", str(partial), "-i"], input=scan_script())
-            problems = evaluate_scan(scan.stdout)
+            problems = evaluate_scan(guestfish_read(partial, scan_script()))
             require(not problems, "the generalized image still holds: " + "; ".join(problems))
             build = stage_build(staging, record["image_id"], partial, checkout,
                                 record["base_image"], base.get("sha256"))
-            run(["qemu-img", "check", str(partial)])
-            info = json.loads(run(["qemu-img", "info", "--output=json", str(partial)]).stdout)
-            require(info.get("format") == "qcow2" and not info.get("backing-filename"),
+            run(["qemu-img", "check", "-f", "qcow2", str(partial)])
+            info = json.loads(run(["qemu-img", "info", "-f", "qcow2", "--output=json", str(partial)]).stdout)
+            require(info.get("format") == "qcow2" and "backing-filename" not in info,
                     "the captured image must be a standalone qcow2")
             os.replace(partial, image)
             os.chmod(image, 0o600)
@@ -556,12 +570,11 @@ def agent_present(image: Path) -> list[str]:
         "image_guest_agent", Path(__file__).resolve().parent / "image_guest_agent.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    answer = module.evaluate(run(["guestfish", "--ro", "-a", str(image), "-i"], input=module.script()).stdout)
+    answer = module.evaluate(guestfish_read(image, module.script()))
     problems = []
     if not answer["qemu_guest_agent"]:
         problems.append("the QEMU Guest Agent binary or unit is missing")
-    activation = run(["guestfish", "--ro", "-a", str(image), "-i"],
-                     input="\n".join(AGENT_ACTIVATION_PROBES) + "\n").stdout
+    activation = guestfish_read(image, "\n".join(AGENT_ACTIVATION_PROBES) + "\n")
     if not [line for line in activation.splitlines() if line.strip()]:
         problems.append("nothing starts the QEMU Guest Agent (no wants link, no udev rule)")
     return problems
@@ -615,19 +628,20 @@ def cmd_derive(args: argparse.Namespace) -> dict[str, Any]:
         image = staging / f"{args.image_id}.qcow2"
         try:
             partial = staging / f"{args.image_id}.qcow2.new"
-            run(["qemu-img", "convert", "-O", "qcow2", str(base), str(partial)])
+            require_standalone(base)
+            run(["qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", str(base), str(partial)])
+            require_standalone(partial)
             # apt in the appliance verifies every package against the archive
             # keys already in the sealed base.
             run(["virt-customize", "--format", "qcow2", "-a", str(partial), "--network",
                  "--install", ",".join(packages)])
             run(["virt-sysprep", "--format", "qcow2", "-a", str(partial), *DERIVE_SYSPREP_ARGS])
-            scan = run(["guestfish", "--ro", "-a", str(partial), "-i"], input=scan_script())
-            problems = evaluate_scan(scan.stdout) + agent_present(partial)
+            problems = evaluate_scan(guestfish_read(partial, scan_script())) + agent_present(partial)
             require(not problems, "the derived image is refused: " + "; ".join(problems))
             build = stage_build(staging, args.image_id, partial, checkout,
                                 derive["base"], base_manifest["sha256"])
-            run(["qemu-img", "check", str(partial)])
-            info = json.loads(run(["qemu-img", "info", "--output=json", str(partial)]).stdout)
+            run(["qemu-img", "check", "-f", "qcow2", str(partial)])
+            info = json.loads(run(["qemu-img", "info", "-f", "qcow2", "--output=json", str(partial)]).stdout)
             require(info.get("format") == "qcow2" and "backing-filename" not in info,
                     "the derived image must be one flat qcow2")
             partial.rename(image)

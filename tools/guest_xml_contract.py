@@ -108,6 +108,29 @@ def hostdev_bdfs(root: ET.Element) -> list[str]:
     return sorted(result)
 
 
+def disk_inventory(root: ET.Element) -> list[tuple[str, ...]]:
+    """Every disk device of the domain: what it is, where it comes from, where it sits.
+
+    The fields below describe the first disk and the first CD-ROM. Without
+    this list a second disk in either definition would compare as equal.
+    """
+    found = []
+    for disk in root.findall("./devices/disk"):
+        source = disk.find("./source")
+        target = disk.find("./target")
+        origin = "" if source is None else next(
+            (f"{key}={source.get(key)}" for key in ("file", "dev", "dir", "name", "volume", "pool")
+             if source.get(key) is not None), "<other>")
+        found.append((
+            disk.get("device") or "disk",
+            disk.get("type") or "",
+            origin,
+            "" if target is None else target.get("dev") or "",
+            "" if target is None else target.get("bus") or "",
+        ))
+    return sorted(found)
+
+
 def input_devices(root: ET.Element) -> list[tuple[str | None, str | None]]:
     return sorted((node.get("type"), node.get("bus")) for node in root.findall("./devices/input"))
 
@@ -264,6 +287,7 @@ def signature(path: Path) -> dict[str, Any]:
         "disk_target": None if disk_target is None else disk_target.get("dev"),
         "disk_bus": None if disk_target is None else disk_target.get("bus"),
         "disk_transient": disk is not None and disk.find("./transient") is not None,
+        "disks": disk_inventory(root),
         "seed": None if seed_source is None else seed_source.get("file"),
         "seed_target": None if seed_target is None else seed_target.get("dev"),
         "seed_bus": None if seed_target is None else seed_target.get("bus"),

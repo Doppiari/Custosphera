@@ -1,12 +1,17 @@
 #!/usr/bin/python3
 """hyperlab-vfio-sleep-guard - libvirt qemu hook. Managed by hyperlab-ansible.
 
-A Machine that holds a passed-through PCI device (the GPU) does not survive
+A Machine that holds a passed-through PCI device such as the GPU does not survive
 the host suspending: the device loses its state and the guest hangs or
 crashes. While such a domain runs, this hook keeps a systemd block
 inhibitor through hyperlab-vfio-inhibit@<domain>.service, so logind refuses
 suspend, hibernate and the lid and sleep keys. It starts the unit when the
-domain has started and stops it when libvirt releases the domain.
+domain has started. On release it stops the unit only if systemd confirms
+it is active.
+
+libvirt also runs its hooks for the VMs of a user session, as that user. The
+inhibitor belongs to the system's Machines, so there the hook does nothing:
+a start or stop would ask the desktop for a password.
 
 libvirt passes the domain XML on stdin.
 """
@@ -28,8 +33,18 @@ def holds_pci_device(xml_text: str) -> bool:
     return any(node.get("type") == "pci" for node in root.findall("./devices/hostdev"))
 
 
+def inhibitor(domain: str) -> str:
+    return f"hyperlab-vfio-inhibit@{domain}.service"
+
+
+def inhibitor_is_active(domain: str) -> bool:
+    answer = subprocess.run(["/usr/bin/systemctl", "is-active", inhibitor(domain)],
+                            capture_output=True, text=True, check=False)
+    return answer.returncode == 0 and answer.stdout in ("active", "active\n")
+
+
 def systemctl(verb: str, domain: str) -> None:
-    argv = ["/usr/bin/systemctl", verb, "--no-block", f"hyperlab-vfio-inhibit@{domain}.service"]
+    argv = ["/usr/bin/systemctl", verb, "--no-block", inhibitor(domain)]
     if DRY_RUN:
         print("ACTION " + " ".join(argv))
         return
@@ -41,9 +56,12 @@ def main(argv: list[str]) -> int:
     phase = argv[2] if len(argv) > 2 else ""
     if phase not in ("started", "release") or not DOMAIN_RE.fullmatch(domain):
         return 0
+    if os.geteuid() != 0:
+        return 0
     try:
         if phase == "release":
-            systemctl("stop", domain)
+            if inhibitor_is_active(domain):
+                systemctl("stop", domain)
         elif holds_pci_device(sys.stdin.read()):
             systemctl("start", domain)
         return 0

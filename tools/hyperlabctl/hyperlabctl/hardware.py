@@ -282,6 +282,7 @@ def profile(facts, name):
             },
             "memory": {
                 "host_reserved_mb": 2048,
+                "host_headroom_mb": 3072,
                 "qemu_overhead_per_domain_mb": 512,
                 "services_reserved_mb": 0,
                 "vfio_fixed_overhead_mb": 256,

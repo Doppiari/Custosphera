@@ -8636,3 +8636,235 @@ that check could otherwise cause.
 These observations are software verification only. That an update on Nitro
 reaches the running service within seconds, and what the handover looks like
 on the panel and the keyboard, is the operator's check.
+
+## The sleep guard stops only a confirmed active unit as root
+
+On 2026-12-20 each change below was made separately to
+`roles/host_sleep_guard/files/hyperlab-vfio-sleep-guard.py`.
+`python tests/host_sleep_guard_contract.py` exited 1 for all 26 changes.
+After each one the saved file was copied back, compared byte for byte
+and checked again with the same command. Each time it exited 0 with
+`Host sleep guard contract: OK`.
+
+The contract runs the script entry point, records the arguments and supplies
+the exit status and output of `is-active` independently. For a rejected
+release the diagnostic starts with `release without confirmed activity`
+and names the pair shown below. The uncorrected hook failed on
+`(3, 'activating\n')`.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `unconditional-stop` | Stop without querying the unit. | `(3, 'inactive\n')`, no query, stop printed |
+| `answer-ignored` | Query but always return true. | `(3, 'inactive\n')`, stop printed |
+| `production-stop` | Always return true outside dry-run. | `(3, 'inactive\n')`, stop recorded |
+| `status-only` | Accept exit status 0 alone. | `(0, '')` |
+| `status-ignored` | Accept the word alone. | `(1, 'active\n')` |
+| `failed-query-stop` | Stop on a query failure. | `(1, '')` |
+| `failed-unit-stopped` | Accept a failed unit. | `(3, 'failed\n')` |
+| `unknown-unit-stopped` | Accept an unknown unit. | `(3, 'unknown\n')` |
+| `starting-unit-stopped` | Accept a unit still starting. | `(3, 'activating\n')` |
+| `malformed-accepted` | Accept the word `invalid`. | `(0, 'invalid\n')` |
+| `first-line-only` | Read only the first line. | `(0, 'active\nactive\n')` |
+| `trimmed-output` | Strip all surrounding whitespace. | `(0, 'active\n\n')` |
+| `active-substring` | Look for `active` anywhere in the output. | `(0, 'inactive\n')` |
+| `never-stops` | Always return false. | `active inhibitor was not released for (0, 'active\n')` |
+| `newline-required` | Require a final newline. | `active inhibitor was not released for (0, 'active')` |
+| `no-account-check` | Remove the root check. | `the hook acted for the user session (dry_run=True)`, both phases |
+| `account-check-on-release-only` | Check for root only on release. | Same, `started` |
+| `account-check-on-start-only` | Check for root only on start. | Same, `release` |
+| `dry-run-account-only` | Check for root only in dry-run. | `the hook acted for the user session (dry_run=False)`, start recorded on `started`, query and stop on `release` |
+| `entry-bypassed` | Exit 0 instead of calling `main`. | `a VFIO Machine did not take the inhibitor` |
+| `no-capture` | Omit `capture_output=True`. | `is-active did not capture text` |
+| `no-text` | Omit `text=True`. | `is-active did not capture text` |
+| `other-unit-asked` | Pass the bare domain to the query. | Query targeted `srv-01` instead of its unit |
+| `constant-domain` | Always build the unit for `dev-01`. | Query for `srv-01` targeted `hyperlab-vfio-inhibit@dev-01.service` |
+| `other-domain-stop` | Always stop the unit for `dev-01`. | `dev-02 release ran` a query for its own unit and a stop for `dev-01` |
+| `other-domain-start` | Always start the unit for `dev-01`. | `dev-02 started ran` a start for `dev-01` |
+
+This is software verification only. The desktop password check remains
+a hardware check.
+
+## Read qcow2 references before running disk tools
+
+On 2026-12-21 each edit below to `tools/qcow2_header.py` was made
+separately. Run `python tests/qcow2_header_contract.py HeaderContract`
+or just the named method. Each change failed its indicated check.
+Copying the saved file back and rerunning that check passed each time.
+The tests create empty images in a temporary directory. Each CLI refusal
+must return JSON and exit 2 within one second.
+
+| Break | Red check in HeaderContract |
+| --- | --- |
+| Accept only version 3, or treat dirty as corrupt | `test_allowed` on version 2 or dirty lazy refcounts |
+| Drop `O_NOFOLLOW` or `O_NONBLOCK`, or open the disk a second time | `test_one_regular_open` on the flags or call count |
+| Ignore the descriptor type | `test_non_regular_descriptor` |
+| Allow a redirected parent, accept a repeated path, or exit 0 on refusal | `test_refused_inputs` |
+| Ignore magic, version, corruption, an unknown incompatible bit or the raw external flag | `test_header_fields` on the corresponding field |
+| Remove only the incompatible bit 2 check | `test_header_fields` on a standalone header with bit 2 and no DATA extension |
+| Ignore the DATA extension | `test_header_fields` on DATA after a padded extension with bit 2 clear |
+| Allow duplicate extensions, a nonempty terminator, a truncated cluster or an extension overrun | `test_header_fields` |
+| Allow an overlay without a plan, or ignore the exact backing bytes | `test_backing` on an unexpected overlay or a substituted name including a FIFO |
+| Accept a standalone disk when a backing is required | `test_refused_inputs` |
+| Ignore the backing format or allow it to be absent | `test_backing` on a changed or missing format extension |
+
+### The callers check the input before opening it with a disk tool
+
+On 2026-12-21 the following changes each failed the indicated method in
+`python tests/qcow2_header_contract.py`. Each check passed again after
+copying back the saved file. The task checks parse the nested YAML blocks
+and render both lifecycle choices. The Workbench checks replace the disk
+commands with a recorder and supply a copy with an external data file.
+
+| Break | Red check |
+| --- | --- |
+| Move the disk header task below the chain inspection in guest validation | `RoleContract.test_disk_commands` on the task preceding info |
+| Remove the independent disposable base check or reverse the resize lifecycle choice | `RoleContract.test_disk_commands` on the base path or backing argument |
+| Remove the first resize gate, the gate just before growth or the gate before the final inspection | `RoleContract.test_disk_commands` on the corresponding input |
+| Drop `-f qcow2` from resize or sealed base info, or give overlay creation `-F raw` | `RoleContract.test_disk_commands` on the format |
+| Remove the source or staging check in service backup or restore, or the check on the committed restore | `RoleContract.test_disk_commands` on the unguarded conversion or check |
+| Point the guest header tool at the image inspector | `RoleContract.test_defaults` |
+| Skip the header check in image inspection, allow a raw format request or accept a null backing key | `CallerContract.test_image` on an early tool call or accepted metadata |
+| Skip the service backup guard's check or accept a null backing key | `CallerContract.test_service` on an early tool call or the wrong refusal |
+| Skip the source check in seal or derive | `CallerContract.test_workbench` records a conversion instead of zero calls |
+| Skip the copy check in seal or derive | `CallerContract.test_workbench` reaches libguestfs |
+| Remove the input format from Workbench conversion or guestfish | `CallerContract.test_python_formats` |
+
+## Machine memory at managed start
+
+On 2026-12-21 each of these changes failed its indicated check. Save the
+file first, make one change, run `python tests/guest_memory_contract.py`
+with the indicated method, then copy the saved file back and repeat the
+check. Each restored check passed. The profile check runs separately with
+`python tests/static_contract.py`. Removing `host_headroom_mb` from the
+profile proposal in `tools/hyperlabctl/hyperlabctl/hardware.py` also failed
+`hw_profile_memory` in the hardware suite run by `python tests/hyperlabctl_contract.py`.
+
+| Change to the host profile or `tools/guest_memory.py` | Red check |
+| --- | --- |
+| Remove Nitro's `host_headroom_mb` | Static contract for the complete memory policy and reviewed margin |
+| Use total RAM in the live limit | `Budget.test_incident` gets 16 GiB |
+| Omit headroom | `Budget.test_incident` gets 13 GiB and `Budget.test_floor` admits a Machine with too little available RAM |
+| Omit the VFIO cost or charge the active guest twice | `Budget.test_explicit` at 11,161 or 11,160 MiB respectively |
+| Omit the new QEMU process | `Budget.test_floor` admits the guest one MiB too early |
+| Replace the ceiling or the remaining commitment budget with total RAM | `Budget.test_limits` loses the corresponding limit. Removing the budget also fails `Budget.test_promised` |
+| Round up to GiB | `Budget.test_incident` |
+| Always report `budget` as the deciding limit | `Budget.test_incident` and `Budget.test_limits` |
+| Drop the suggested remedy | `Budget.test_explicit` and `Budget.test_floor` |
+| Clamp an explicit request to available capacity | `Budget.test_explicit` |
+| Discard the recorded ceiling or allow a different explicit size | `Budget.test_recorded` |
+| Accept a second availability argument or allow repeated profile keys | `Budget.test_invalid_inputs` or `Budget.test_duplicate_policy` respectively |
+| Use the sentence about programs on the host for every refusal | `Budget.test_promised` and `Budget.test_below_image_minimum` |
+| Drop the sentence for a fixed size under the image minimum | `Budget.test_below_image_minimum` is told to close programs |
+| Describe a recorded ceiling as a commitment | `Budget.test_below_image_minimum` |
+| Offer a smaller size when the image minimum no longer fits | `Budget.test_floor` and `Budget.test_promised` |
+| Print the negative remainder, or leave out what running virtual machines hold | `Budget.test_promised` |
+| Skip the live limit under standard overcommit | `Budget.test_standard` resolves the 16 GiB ceiling |
+| Charge the VFIO cost to a standard candidate | `Budget.test_standard` refuses 11,416 MiB and resolves 10 GiB |
+
+The start fixtures exercise the guest tasks in a temporary directory.
+They record command arguments and inspect the XML, state and lock files.
+
+| Change to the guest tasks | Red check |
+| --- | --- |
+| Pass the cached free-memory fact, acquire a different capacity lock, or pass saved MiB as the original request | `Start.test_check_mode` sees 28,000 MiB, a failed locked read or a fixed-size refusal |
+| Accept the first of two readings or follow a redirected input | `Start.test_invalid_read` or `Start.test_linked_read` |
+| Run the start command during prediction | `Start.test_check_mode` records a start |
+| Reverse the comparison that triggers offline redefinition | `Start.test_shrink` fails before the definition matches |
+| Omit the fit check after redefinition | `Start.test_pressure_during_commit` starts despite the drop in available RAM |
+| Suppress restoration of the committed state | `Start.test_rollback` retains 10 GiB after a failed transaction |
+| Allow manual reconfiguration without the exact confirmation | `Start.test_manual_confirmation` passes the wrong name through the gate |
+| Omit the libvirt reason, or decode escaped dashes as underscores | `Start.test_oom` loses the reason or the matching kill |
+| Accept any domain name in the scope | `Start.test_unrelated_kill` attributes a different Machine's kill to this one |
+| Reverse the release condition on the capacity lock | `Start.test_explicit` finds the lock after a refusal |
+| Remove the sentence that announces a reduction, or name the new size twice | `Start.test_shrink`. Removing it also fails `Start.test_pressure_during_commit` |
+| Blame available memory for every reduction | `Start.test_reduction_names_its_cause` |
+| Predict the smaller size without naming the recorded one | `Start.test_check_mode` |
+| Never pass the recorded size | `Start.test_shrink` grows back on the idle host and `Start.test_fitting` fails the allocation check |
+| Pass the recorded size to the confirmed reconfiguration | `Start.test_confirmed_reconfiguration_resolves_again` stays at 10 GiB |
+| Remove one condition of the unconfirmed reduction (automatic request, smaller size, capacity lock, same profile, same vCPUs) or admit another operation | The matching case of `Start.test_unconfirmed_reduction_only` reaches libvirt |
+| Run the start command outside the diagnosed block, or decide from the wait's result | `Start.test_killed_inside_the_start_command` |
+| Drop libvirt's own error from the report, or ignore a failed start command | `Start.test_start_command_refused` |
+| Read the journal whatever the domain state says | `Start.test_state_unreadable` blames memory for a start whose state could not be read |
+| Read the spec, manifest or profile with the plain YAML loader | `Spec.test_repeated_keys` plans a spec that asks for 16384 MiB and `auto` |
+| Ask for the spec's `auto` when the receipt records a fixed size or no request | `Start.test_receipt_must_record_auto` and `Start.test_fixed_receipt_above_the_automatic_ceiling` reach the refused reduction |
+| Drop the receipt's request from the unconfirmed gate | The two receipt cases of `Start.test_unconfirmed_reduction_only` reach libvirt |
+| Let a reset write today's spec request into the receipt | `Receipt.test_reset_keeps_what_the_old_receipt_says` |
+| Leave the request out of a confirmed reconfiguration's receipt | `Start.test_confirmed_reconfiguration_records_the_request` |
+| Skip the refusal of a rollback source that differs from the inactive domain | `Start.test_stale_rollback_source` defines the stale memory, UUID or name |
+| Claim a restoration without checking it | `Start.test_incomplete_rollback` reports the transaction as restored |
+| Publish the final fit check as the sizing evidence | `Start.test_reduction_names_its_cause` loses `ceiling` after the start |
+| Read the journal without the cursor taken before the start | `Start.test_earlier_kill` blames the previous attempt's kill |
+| Add `--since=-1min` to the cursor read | `Start.test_oom`: journalctl refuses the pair, so no kill is found |
+| Read the journal when no cursor was taken | `Start.test_no_journal_mark` |
+| Search the journal for another pattern | `Start.test_oom` |
+| Accept a state query that failed after printing shut off | `Start.test_state_query_failed` blames memory |
+
+| Change to `tools/guest_memory.py` (third group) | Red check |
+| --- | --- |
+| Advise stopping a virtual machine when none is running | `Budget.test_promised_to_services_only` |
+| Keep the last of two values for any option | `Budget.test_repeated_inputs` resolves 16 GiB with two recorded sizes |
+
+The second group of rows in each table was added later the same
+day, together with a replay of every earlier row whose target text had
+changed. The third group, from the guest tasks' table onwards, was added
+after that, when the receipt began to record the request; the journal
+row about the one-minute window was rewritten because the cursor replaced
+that window.
+
+The fourth group, below, was added the same day. Each change was made in a
+copy of `roles`, `tools`, `tests` and the variable files, and the indicated
+method of `python tests/guest_memory_contract.py` failed there; the
+unchanged tree passes all of them. The static contract's row was made in
+place, with the file saved first and copied back, and
+`python tests/contract_mutations.py` failed and passed again. The rows of
+the earlier groups that mention the rollback, the journal read, the
+recorded size, the cached fact, the announcement and the fit check were
+replayed on the new text and failed as before; the row about the start
+refusal was rewritten, because the resolver now asks for a fixed receipt's
+size instead of refusing after the fact.
+
+| Change to `tools/guest_receipt.py` or the receipt tasks | Red check |
+| --- | --- |
+| Read the receipt with the plain YAML loader | `Loader.test_two_answers` reads `auto` or 16384, and `Locked.test_duplicate_receipt` reaches libvirt |
+| Follow a link, or read a file of any size | `Loader.test_the_file_itself` |
+| Accept any `memory_request` | `Loader.test_not_a_receipt` |
+| Go on after the loader refused | `Locked.test_duplicate_receipt` loses the refusal that names the repeated key |
+| Parse the receipt with `from_yaml` again in `main.yml` or `create.yml` | `Loader.test_only_this_loader_publishes_the_receipt`; for `main.yml` also `Locked.test_order` |
+| Leave out the read under the Machine's lock, accept any receipt there, or adopt the new receipt instead of refusing | `Locked.test_receipt_replaced_before_the_lock` reduces a Machine whose receipt now records a fixed size |
+| Publish no digest at the first read | `Locked.test_start_through_the_lock` refuses an unchanged receipt |
+
+| Change to the host memory policy's path | Red check |
+| --- | --- |
+| Read the reviewed profile file with the plain YAML loader | `Budget.test_profile_file` and `Start.test_duplicate_host_policy` resolve with whichever margin is last |
+| Stop handing the reviewed file to the resolver | `Start.test_duplicate_host_policy` |
+| Accept a handed policy that differs from the file, or prefer it and never open the file | `Budget.test_profile_file` and `Start.test_duplicate_host_policy` |
+| Follow a linked profile file, or accept a profile name without its file | `Budget.test_profile_file` |
+| Load the static contract's files with the plain YAML loader | `ContractMutationTests.test_host_memory_policy_is_declared_once`: 0 then 3072 passes every static check |
+
+| Change to the reduction, its rollback or its prediction | Red check |
+| --- | --- |
+| Leave the disk inventory out of the XML contract | `Start.test_stale_rollback_source` defines a domain with a second disk |
+| Roll libvirt back to the managed file | `Start.test_rollback_restores_the_captured_definition` finds the managed XML as the definition |
+| Count a failed read-back as a look | `Start.test_rollback_readback_failed` reports a restoration |
+| Claim a restoration without the file comparison, or without the definition comparison | `Start.test_rollback_file_restoration_failed` or `Start.test_incomplete_rollback` |
+| Skip the reduction's prerequisites in check mode | `Start.test_check_mode`, `Start.test_pending_expansion` and `Start.test_stale_rollback_source` predict a start the real run refuses |
+| Commit the definition in check mode, recheck a size the prediction did not commit, or announce the prediction before the prerequisites | `Start.test_check_mode` |
+| Count a receipt without the request as automatic | `Start.test_receipt_must_record_auto` and `Start.test_fixed_receipt_above_the_automatic_ceiling` |
+| Leave the receipt's sentence out of the capacity refusal | The same two checks |
+| Keep every journal entry after the cursor whatever its age, accept a stamp in the future, or widen the window to two minutes | `Start.test_old_kill_inside_the_attempt` |
+| Ask the journal for plain lines | `Start.test_oom` finds no kill, because the read needs each entry's stamp |
+
+| Change to what a start and a commit observe | Red check |
+| --- | --- |
+| Do not refuse a domain whose power state, read again under the locks, is no longer shut off | `Locked.test_started_meanwhile` reduces the Machine another start has just launched |
+| Let the resolver size a candidate that the live reading counts as active | `Budget.test_candidate_active`, and `Locked.test_started_meanwhile` when only that reading shows it |
+| Accept a missing receipt where a commit requires it | `Start.test_absence_clears_the_last_read`; `Start.test_receipt_lost_after_commit` loses the reason |
+| Keep the facts of an earlier read when the receipt is gone | `Start.test_absence_clears_the_last_read` |
+| Read the reconfigured receipt back without requiring it, or without comparing it with the committed one | `Start.test_receipt_lost_after_commit` |
+| Read the host profile report keeping the last key, through a link, or with `from_yaml` in `memory.yml` | `Start.test_ambiguous_host_profile_report` |
+| Read a service receipt keeping the last key | `Reservations.test_one_answer` and `Start.test_duplicate_service_receipt` |
+| Read the reservation JSON keeping the last key | `Budget.test_duplicate_reservations` |
+| Lose the reason a reservation was refused | `Start.test_duplicate_service_receipt` |
+| Take and release no Machine lock for a start | `Locked.test_start_through_the_lock`: the second receipt read occurred without the Machine lock |
+| Read a created receipt back without requiring it, without comparing its size, or expecting the spec's request after a reset | `Receipt.test_creation_records_the_request`, or `Receipt.test_reset_keeps_what_the_old_receipt_says` |
+| Read an expanded receipt back without requiring it, or without comparing it with the committed one | `ReadBack.test_expansion_reads_back_its_receipt` |

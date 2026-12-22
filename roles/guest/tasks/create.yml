@@ -384,13 +384,28 @@
           ansible.builtin.include_tasks: inspect.yml
 
         - name: Read the new managed state
-          ansible.builtin.slurp:
-            src: "{{ guest_plan.state_path }}"
-          register: guest_new_state_slurp
+          ansible.builtin.include_tasks: receipt.yml
+          vars:
+            guest_receipt_required: true
 
-        - name: Publish the new managed state
-          ansible.builtin.set_fact:
-            guest_existing_state: "{{ guest_new_state_slurp.content | b64decode | from_yaml }}"
+        - name: Require the receipt this transaction committed
+          vars:
+            guest_new_state_request: >-
+              {{ guest_reset_memory_request
+                 if guest_reuse_resolved_memory | default(false) | bool
+                 else guest_plan.memory_request }}
+          ansible.builtin.assert:
+            that:
+              - guest_existing_state.memory_mb | int == guest_resolved_memory_mb | int
+              - >-
+                guest_existing_state.memory_request | default('unrecorded') | string
+                == guest_new_state_request | string
+            fail_msg: >-
+              {{ guest_plan.name }}'s receipt does not record what this
+              {{ guest_operation }} committed (memory_mb
+              {{ guest_resolved_memory_mb }}, memory_request
+              {{ guest_new_state_request }}).
+            quiet: true
 
         - name: Verify the complete transaction before returning success
           ansible.builtin.include_tasks: validate.yml

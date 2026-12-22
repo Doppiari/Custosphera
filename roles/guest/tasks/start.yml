@@ -16,6 +16,7 @@
 # and check mode are not proved, and their pin is not replaced.
 - name: Decide whether this start makes a new disposable boot
   ansible.builtin.set_fact:
+    guest_start_needed: "{{ guest_domain_state == 'shut off' }}"
     guest_start_new_disposable_boot: >-
       {{ guest_domain_state == 'shut off'
          and not ansible_check_mode
@@ -32,36 +33,10 @@
   vars:
     guest_gpu_handoff_policy_action: ensure
 
-- name: Check VFIO ownership in start check mode
-  when:
-    - guest_domain_state == 'shut off'
-    - guest_plan.device_profile == 'vfio'
-    - ansible_check_mode
-  ansible.builtin.include_tasks: vfio-registry.yml
-  vars:
-    guest_vfio_registry_mode: start
-
-- name: Resolve the live capacity prediction in check mode
-  when:
-    - guest_domain_state == 'shut off'
-    - ansible_check_mode
-  ansible.builtin.include_tasks: memory.yml
-
-- name: Predict domain start in check mode
-  when:
-    - guest_domain_state == 'shut off'
-    - ansible_check_mode
-  ansible.builtin.debug:
-    msg: >-
-      CHECK MODE: would start {{ guest_plan.name }} with its recorded
-      {{ guest_existing_state.memory_mb }} MiB allocation after live capacity
-      and {{ 'exclusive GPU ownership' if guest_plan.device_profile == 'vfio' else 'standard device' }} gates.
-  changed_when: true
-
+# Predictions take the same short-lived locks as a real start. Neither a
+# definition change nor a QEMU start is permitted in check mode.
 - name: Gate and start the shut-off domain atomically against other starts
-  when:
-    - guest_domain_state == 'shut off'
-    - not ansible_check_mode
+  when: guest_start_needed
   block:
     - name: Acquire the global GPU start lock
       when: guest_plan.device_profile == 'vfio'
@@ -70,7 +45,8 @@
           - "{{ guest_mkdir_bin }}"
           - "{{ guest_plan.gpu_lock_path }}"
       register: guest_gpu_lock_acquire
-      changed_when: guest_gpu_lock_acquire.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_gpu_lock_acquire.rc == 0
 
     - name: Acquire the global start-capacity lock
       ansible.builtin.command:
@@ -78,7 +54,32 @@
           - "{{ guest_mkdir_bin }}"
           - "{{ guest_plan.capacity_lock_path }}"
       register: guest_capacity_lock_acquire
-      changed_when: guest_capacity_lock_acquire.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_capacity_lock_acquire.rc == 0
+
+    # The power state above was read before this start held the Machine's
+    # lock. Another start may have launched the domain since, leaving the
+    # receipt as it was: nothing may be sized, defined or launched from a
+    # state that is no longer true.
+    - name: Read the domain power state again under the locks
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_virsh_bin }}"
+          - domstate
+          - "{{ guest_plan.name }}"
+      register: guest_start_locked_state
+      changed_when: false
+      check_mode: false
+
+    - name: Refuse a domain that is no longer shut off
+      ansible.builtin.assert:
+        that:
+          - guest_start_locked_state.stdout | trim | lower == 'shut off'
+        fail_msg: >-
+          {{ guest_plan.name }} is {{ guest_start_locked_state.stdout | trim | lower }}
+          now, not shut off as this start first found it: another operation
+          changed it in between. Nothing was changed; run start again.
+        quiet: true
 
     - name: Recheck exclusive PCI and SPICE ownership under the GPU lock
       when: guest_plan.device_profile == 'vfio'
@@ -89,25 +90,204 @@
     - name: Recheck live memory while holding the capacity lock
       ansible.builtin.include_tasks: memory.yml
 
-    - name: Start the managed domain
-      ansible.builtin.command:
-        argv:
-          - "{{ guest_virsh_bin }}"
-          - start
-          - "{{ guest_plan.name }}"
+    # Only a size the receipt records as automatic is ever resolved smaller
+    # than recorded (memory.yml), and the offline transaction refuses any
+    # other reduction again (ADR 0007). In check mode that transaction runs
+    # up to its own prediction, so whatever would refuse the real reduction
+    # (a pending disk expansion, a saved XML that is not the inactive
+    # domain's) refuses the prediction too. Nothing is defined or launched.
+    - name: Reduce an automatic allocation that no longer fits
+      when:
+        - guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int
+        - guest_plan.memory_request == 'auto'
+      ansible.builtin.include_tasks: reconfigure.yml
+      register: guest_start_reconfigure
+
+    - name: Predict domain start in check mode
+      when: ansible_check_mode
+      ansible.builtin.debug:
+        msg: >-
+          CHECK MODE: would start {{ guest_plan.name }} with
+          {{ guest_resolved_memory_mb }} MiB after the live capacity check
+          {{- (', reduced from ' ~ guest_existing_state.memory_mb ~ ' MiB and kept at later starts')
+              if guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int else '' }}.
       changed_when: true
 
-    - name: Wait for the domain to report running
-      ansible.builtin.command:
-        argv:
-          - "{{ guest_virsh_bin }}"
-          - domstate
-          - "{{ guest_plan.name }}"
-      register: guest_start_state
-      changed_when: false
-      retries: 20
-      delay: 1
-      until: guest_start_state.stdout | trim | lower == 'running'
+    # A start never grows the allocation back (ADR 0007): say so where the
+    # operator reads the run, before anything else can refuse this start,
+    # and name the limit that decided, not a cause it may not have had.
+    - name: Say that the automatic allocation was reduced and stays reduced
+      when:
+        - not ansible_check_mode
+        - guest_start_reconfigure is not skipped
+      vars:
+        guest_start_reduction_causes:
+          available: the host has less memory available
+          budget: other virtual machines hold or reserve more memory
+          ceiling: the host profile allows an automatic Machine less memory
+      ansible.builtin.debug:
+        msg: >-
+          {{ guest_plan.name }} was reduced from
+          {{ guest_reconfigure_original_state.memory_mb }} MiB to
+          {{ guest_existing_state.memory_mb }} MiB because
+          {{ guest_start_reduction_causes[guest_memory_evidence.limiting_factor] }}.
+          It keeps {{ guest_existing_state.memory_mb }} MiB
+          at later starts until playbooks/vm-reconfigure.yml resolves its
+          automatic size again.
+
+    # Rendering and verifying a new definition can take time. If pressure
+    # increased again, refuse this start and leave the new transaction intact.
+    - name: Recheck the committed allocation immediately before starting QEMU
+      when:
+        - not ansible_check_mode
+        - guest_start_reconfigure is not skipped
+      ansible.builtin.include_tasks: memory.yml
+      vars:
+        guest_memory_request_override: "{{ guest_existing_state.memory_mb }}"
+        guest_memory_fit_check: true
+
+    - name: Require the definition to match the approved allocation
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that:
+          - guest_domain_state == 'shut off'
+          - guest_existing_state.memory_mb | int == guest_resolved_memory_mb | int
+        fail_msg: The domain state or allocation changed during the start check.
+
+    # The kernel can kill QEMU while libvirt is still starting it, or a moment
+    # after. Either way the rescue reads the state itself: nothing registered
+    # by a task that may not have run decides the diagnosis.
+    - name: Start QEMU and verify that it stayed up
+      when: not ansible_check_mode
+      block:
+        # A kill from an earlier attempt of the same name is still in the
+        # journal. Only what the kernel logs after this point belongs to this
+        # start; without a cursor nothing is blamed on memory. The cursor
+        # orders entries but says nothing of their age, so the read below
+        # also keeps only the last minute.
+        - name: Mark the kernel journal immediately before this start
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/journalctl
+              - -k
+              - -n
+              - "0"
+              - --show-cursor
+              - --no-pager
+              - -o
+              - cat
+          register: guest_start_journal_mark
+          changed_when: false
+          failed_when: false
+
+        - name: Start the managed domain
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_virsh_bin }}"
+              - start
+              - "{{ guest_plan.name }}"
+          changed_when: true
+
+        - name: Wait for the domain to report running
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_virsh_bin }}"
+              - domstate
+              - "{{ guest_plan.name }}"
+          register: guest_start_state
+          changed_when: false
+          retries: 20
+          delay: 1
+          until: guest_start_state.stdout | trim | lower == 'running'
+
+      rescue:
+        - name: Keep what libvirt said when the start or the wait failed
+          ansible.builtin.set_fact:
+            guest_start_failure: >-
+              {{ ansible_failed_result.stderr | default('', true) | trim }}
+
+        - name: Read the state and last libvirt reason of the domain
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_virsh_bin }}"
+              - domstate
+              - --reason
+              - "{{ guest_plan.name }}"
+          register: guest_start_reason
+          changed_when: false
+          failed_when: false
+
+        # journalctl refuses --since together with --after-cursor, so the
+        # entries after the cursor come back with the stamp the journal gave
+        # them on its monotonic clock, and only those at most a minute old
+        # are kept. That clock is read here, on the same host; it never
+        # steps, unlike the wall clock. An entry that cannot be read this
+        # way fails the read, and a failed read blames nothing.
+        - name: Read kernel memory kills logged in the last minute of this start
+          vars:
+            guest_start_journal_cursor: >-
+              {{ guest_start_journal_mark.stdout_lines | default([])
+                 | select('match', '-- cursor: ') | map('replace', '-- cursor: ', '')
+                 | map('trim') | list | first | default('') }}
+          when:
+            - guest_start_reason.rc | default(1) == 0
+            - guest_start_reason.stdout | default('') | trim | lower is match('shut off')
+            - guest_start_journal_mark.rc | default(1) == 0
+            - guest_start_journal_cursor | length > 0
+          ansible.builtin.command:
+            argv:
+              - "{{ guest_python_bin }}"
+              - -c
+              - |
+                import json
+                import subprocess
+                import sys
+                import time
+
+                journal, cursor, pattern, seconds = sys.argv[1:]
+                read = subprocess.run(
+                    [journal, "-k", f"--after-cursor={cursor}", "--no-pager", "-o", "json",
+                     "--output-fields=MESSAGE", f"--grep={pattern}"],
+                    check=False, capture_output=True, encoding="utf-8", errors="replace",
+                )
+                now = time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1000
+                for line in read.stdout.splitlines():
+                    entry = json.loads(line)
+                    age = now - int(entry["__MONOTONIC_TIMESTAMP"])
+                    if isinstance(entry.get("MESSAGE"), str) and 0 <= age <= int(seconds) * 1000000:
+                        print(entry["MESSAGE"])
+                sys.exit(read.returncode)
+              - /usr/bin/journalctl
+              - "{{ guest_start_journal_cursor }}"
+              - 'oom-kill:|Out of memory: Killed process'
+              - "60"
+          register: guest_start_journal
+          changed_when: false
+          failed_when: false
+          no_log: true
+
+        - name: Explain an out-of-memory kill of this Machine
+          vars:
+            guest_escaped_dash: '\x2d'
+            guest_oom_event: 'oom-kill:|Out of memory: Killed process'
+            guest_oom_scope: >-
+              \btask_memcg=/machine\.slice/machine-qemu-[0-9]+-{{ guest_plan.name | regex_escape }}\.scope(?:[,/\s]|$)
+          when:
+            - guest_start_journal.rc | default(1) == 0
+            - >-
+              guest_start_journal.stdout_lines | select('search', guest_oom_event)
+              | map('replace', guest_escaped_dash, '-') | select('search', guest_oom_scope)
+              | list | length > 0
+          ansible.builtin.fail:
+            msg: "The host ran out of memory while starting {{ guest_plan.name }}"
+
+        - name: Report the last domain state when no matching kill was found
+          ansible.builtin.fail:
+            msg: >-
+              {{ guest_plan.name }} did not reach running. Libvirt reported
+              {{ [guest_start_reason.stdout | default('') | trim,
+                  guest_start_reason.stderr | default('') | trim, guest_start_failure]
+                 | select | join('; ') | default('nothing', true) }}.
 
   always:
     - name: Release the global start-capacity lock
@@ -119,7 +299,8 @@
           - "{{ guest_rmdir_bin }}"
           - "{{ guest_plan.capacity_lock_path }}"
       register: guest_capacity_lock_release
-      changed_when: guest_capacity_lock_release.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_capacity_lock_release.rc == 0
       failed_when: guest_capacity_lock_release.rc != 0
 
     - name: Release the global GPU start lock
@@ -132,7 +313,8 @@
           - "{{ guest_rmdir_bin }}"
           - "{{ guest_plan.gpu_lock_path }}"
       register: guest_gpu_lock_release
-      changed_when: guest_gpu_lock_release.rc == 0
+      check_mode: false
+      changed_when: not ansible_check_mode and guest_gpu_lock_release.rc == 0
       failed_when: guest_gpu_lock_release.rc != 0
 
 # A new disposable boot waits for its agent inside the proof below, with the

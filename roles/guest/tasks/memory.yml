@@ -5,15 +5,45 @@
       - ansible_facts['memtotal_mb'] is defined
     fail_msg: guest memory allocation requires gathered host memory facts.
 
-- name: Read the validated host profile report
-  ansible.builtin.slurp:
-    src: "{{ guest_host_profile_report_path }}"
-  register: guest_host_profile_report_slurp
+# The report selects the host profile, and so the margin this host keeps.
+# Ansible's parser keeps the last of two equal keys, so the report is read
+# by the resolver's own reader: a regular file, not a link, each key once.
+- name: Read the host profile report one key at a time
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - -I
+      - -c
+      - |
+        import json
+        import sys
 
-- name: Parse the validated host profile report
+        sys.path.insert(0, sys.argv[1])
+        from guest_memory import BudgetError, host_profile_report
+
+        try:
+            print(json.dumps(host_profile_report(sys.argv[2])))
+        except BudgetError as exc:
+            print(f"guest memory refused: {exc}", file=sys.stderr)
+            sys.exit(2)
+      - "{{ guest_memory_tool | dirname }}"
+      - "{{ guest_host_profile_report_path }}"
+  register: guest_host_profile_report_read
+  changed_when: false
+  failed_when: guest_host_profile_report_read.rc not in [0, 2]
+  check_mode: false
+
+- name: Refuse a host profile report that is ambiguous or redirected
+  when: guest_host_profile_report_read.rc == 2
+  ansible.builtin.fail:
+    msg: >-
+      {{ guest_host_profile_report_read.stderr | trim }}. Run
+      playbooks/preflight.yml again; {{ guest_host_profile_report_path }}
+      must name one host profile.
+
+- name: Publish the host profile report
   ansible.builtin.set_fact:
-    guest_host_profile_report: >-
-      {{ guest_host_profile_report_slurp.content | b64decode | from_yaml }}
+    guest_host_profile_report: "{{ guest_host_profile_report_read.stdout | from_json }}"
 
 - name: Refuse a host profile not present in the reviewed contract
   ansible.builtin.assert:
@@ -60,48 +90,114 @@
       # hyperlab-domstats-eof
   register: guest_service_reservations_command
   changed_when: false
+  failed_when: guest_service_reservations_command.rc not in [0, 2]
   check_mode: false
+
+- name: Refuse service reservations that cannot be read as one answer each
+  when: guest_service_reservations_command.rc == 2
+  ansible.builtin.fail:
+    msg: "{{ guest_service_reservations_command.stderr | trim }}"
 
 - name: Publish inactive service reservation evidence
   ansible.builtin.set_fact:
     guest_service_reservations: >-
       {{ guest_service_reservations_command.stdout | from_json }}
 
-- name: Resolve the candidate memory from the live budget
+- name: Read current MemAvailable in MiB on the hypervisor
   ansible.builtin.command:
     argv:
       - "{{ guest_python_bin }}"
-      - "{{ guest_memory_tool }}"
-      - --profile-json
-      - "{{ host_profiles[guest_selected_host_profile].memory | to_json }}"
-      - --memtotal-mb
-      - "{{ ansible_facts['memtotal_mb'] | int }}"
-      - --request
-      - >-
-        {{ guest_memory_request_override
-           if guest_memory_request_override is not none
-           else (guest_existing_state.memory_mb
-                 if guest_state_stat.stat.exists
-                 else guest_plan.memory_request) }}
-      - --floor-mb
-      - "{{ guest_plan.image_min_memory_mb | int }}"
-      - --overcommit
-      - "{{ guest_plan.memory_overcommit | bool | lower }}"
-      - --device-profile
-      - "{{ guest_plan.device_profile }}"
-      - --service-reservations-json
-      - "{{ guest_service_reservations | to_json }}"
-      - --candidate-name
-      - "{{ guest_plan.name }}"
+      - -c
+      - |
+        import os
+        import re
+        import sys
+
+        with os.fdopen(os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW)) as source:
+            readings = [line for line in source if line.startswith("MemAvailable:")]
+        match = re.fullmatch(r"MemAvailable:\s+([0-9]+)\s+kB\s*", readings[0]) if len(readings) == 1 else None
+        if not match:
+            sys.exit("Expected exactly one MemAvailable reading in kB")
+        print(int(match[1]) // 1024)
+      - /proc/meminfo
+  register: guest_live_memavailable
+  changed_when: false
+  check_mode: false
+
+# Only the receipt says what this Machine was given. A size it does not
+# record as automatic is asked for again exactly as recorded, even when
+# today's spec says auto: it starts unchanged while it fits, above the
+# automatic maximum too, and is refused, never made smaller, when it does not.
+- name: Decide whether the recorded size is asked for unchanged
+  ansible.builtin.set_fact:
+    guest_memory_keeps_recorded: >-
+      {{ guest_state_stat.stat.exists
+         and guest_memory_request_override is none
+         and guest_plan.memory_request == 'auto'
+         and guest_existing_state.memory_request | default('unrecorded') != 'auto' }}
+
+- name: Resolve the candidate memory from the live budget
+  ansible.builtin.command:
+    # The recorded size is one optional argument. It is appended, never left
+    # as a placeholder for the engine to drop from the list. The policy goes
+    # twice: as this play holds it, and as the reviewed file the resolver
+    # reads itself, each key once. The two must agree.
+    argv: >-
+      {{ [guest_python_bin, guest_memory_tool,
+          '--profile-json', host_profiles[guest_selected_host_profile].memory | to_json,
+          '--profile-file', guest_host_profiles_file,
+          '--profile-name', guest_selected_host_profile,
+          '--memtotal-mb', ansible_facts['memtotal_mb'] | int | string,
+          '--memavailable-mb', guest_live_memavailable.stdout | trim,
+          '--request', (guest_memory_request_override
+                        if guest_memory_request_override is not none
+                        else (guest_existing_state.memory_mb
+                              if guest_memory_keeps_recorded | bool
+                              else guest_plan.memory_request)) | string] +
+         (['--recorded-mb=' ~ guest_existing_state.memory_mb]
+          if guest_state_stat.stat.exists and guest_memory_request_override is none
+          else []) +
+         ['--floor-mb', guest_plan.image_min_memory_mb | int | string,
+          '--overcommit', guest_plan.memory_overcommit | bool | string | lower,
+          '--device-profile', guest_plan.device_profile,
+          '--service-reservations-json', guest_service_reservations | to_json,
+          '--candidate-name', guest_plan.name] }}
     stdin: |-
       {{ guest_live_domstats.stdout }}
       # hyperlab-domstats-eof
   register: guest_memory_command
   changed_when: false
+  failed_when: guest_memory_command.rc not in [0, 2]
   check_mode: false
 
+- name: Explain why the Machine does not fit
+  when: guest_memory_command.rc == 2
+  ansible.builtin.fail:
+    msg: >-
+      {{ guest_memory_command.stderr | trim }}
+      {{- (' (' ~ guest_plan.name ~ "'s receipt "
+           ~ ('records a fixed size'
+              if guest_existing_state.memory_request is defined
+              else 'does not record whether its size was automatic')
+           ~ ': a start asks for its ' ~ guest_existing_state.memory_mb
+           ~ ' MiB unchanged and never makes it smaller. To resolve and record'
+           ~ ' another size, run playbooks/vm-reconfigure.yml with'
+           ~ ' -e guest_confirm_reconfigure=' ~ guest_plan.name ~ '.)')
+          if guest_memory_keeps_recorded | bool else '' }}
+
 - name: Publish the resolved memory and evidence
+  when: not (guest_memory_fit_check | default(false) | bool)
   ansible.builtin.set_fact:
     guest_memory_evidence: "{{ guest_memory_command.stdout | from_json }}"
+    guest_resolved_memory_mb: >-
+      {{ (guest_memory_command.stdout | from_json).resolved_memory_mb | int }}
+
+# Checking that a committed allocation still fits asks for it as a fixed
+# size. Its answer says whether it fits, not which limit sized it, so it is
+# published beside the sizing evidence and never over it.
+- name: Publish the final fit check beside the sizing evidence
+  when: guest_memory_fit_check | default(false) | bool
+  ansible.builtin.set_fact:
+    guest_memory_fit_evidence: "{{ guest_memory_command.stdout | from_json }}"
     guest_resolved_memory_mb: >-
       {{ (guest_memory_command.stdout | from_json).resolved_memory_mb | int }}

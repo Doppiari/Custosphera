@@ -13,6 +13,8 @@ from typing import Any
 
 import yaml
 
+from qcow2_header import HeaderError, gate
+
 
 class BackupError(ValueError):
     pass
@@ -41,8 +43,12 @@ def sha256(path: Path) -> str:
 
 
 def qemu_info(path: Path, binary: str) -> dict[str, Any]:
+    try:
+        gate(path)
+    except HeaderError as exc:
+        raise BackupError(f"unsafe backup disk header: {exc}") from exc
     info = subprocess.run(
-        [binary, "info", "--output=json", str(path)],
+        [binary, "info", "-f", "qcow2", "--output=json", str(path)],
         text=True,
         capture_output=True,
         check=False,
@@ -73,7 +79,7 @@ def verify(context: dict[str, Any], receipt_path: Path, disk_path: Path, qemu_im
     require(isinstance(receipt, dict), "service backup receipt root must be a mapping")
     info = qemu_info(disk_path, qemu_img)
     require(info.get("format") == "qcow2", "service backup disk format must be qcow2")
-    require(info.get("backing-filename") is None, "service backup disk must not have a backing file")
+    require("backing-filename" not in info, "service backup disk must not have a backing file")
     virtual_size = info.get("virtual-size")
     require(isinstance(virtual_size, int) and virtual_size > 0, "service backup virtual size is invalid")
     disk_sha256 = sha256(disk_path)

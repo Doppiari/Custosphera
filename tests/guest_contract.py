@@ -169,6 +169,7 @@ def vfio_fixture(root: Path) -> tuple[Path, Path, Path, dict[str, Any], dict[str
             "vfio_ids": ["10de:2520", "10de:228e"],
             "memory": {
                 "host_reserved_mb": 2048,
+                "host_headroom_mb": 3072,
                 "qemu_overhead_per_domain_mb": 512,
                 "services_reserved_mb": 0,
                 "vfio_fixed_overhead_mb": 256,
@@ -1048,6 +1049,7 @@ def test_state_guard() -> None:
 def test_memory() -> None:
     profile = {
         "host_reserved_mb": 2048,
+        "host_headroom_mb": 3072,
         "qemu_overhead_per_domain_mb": 512,
         "services_reserved_mb": 0,
         "vfio_fixed_overhead_mb": 256,
@@ -1058,6 +1060,7 @@ def test_memory() -> None:
         sys.executable, str(MEMORY),
         "--profile-json", json.dumps(profile),
         "--memtotal-mb", "16384",
+        "--memavailable-mb", "14000",
         "--request", "auto",
         "--floor-mb", "2048",
         "--overcommit", "false",
@@ -1072,6 +1075,7 @@ def test_memory() -> None:
         sys.executable, str(MEMORY),
         "--profile-json", json.dumps(profile),
         "--memtotal-mb", "16384",
+        "--memavailable-mb", "14000",
         "--request", "auto",
         "--floor-mb", "6144",
         "--overcommit", "false",
@@ -1086,6 +1090,7 @@ def test_memory() -> None:
         sys.executable, str(MEMORY),
         "--profile-json", json.dumps(profile),
         "--memtotal-mb", "16384",
+        "--memavailable-mb", "14000",
         "--request", "6144",
         "--floor-mb", "6144",
         "--overcommit", "true",

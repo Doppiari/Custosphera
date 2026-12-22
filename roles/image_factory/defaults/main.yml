@@ -6,6 +6,7 @@ image_factory_supported_operations:
 
 image_factory_plan_tool: "{{ image_factory_repository_root }}/tools/image_plan.py"
 image_factory_inspect_tool: "{{ image_factory_repository_root }}/tools/image_inspect.py"
+image_factory_qcow2_header_tool: "{{ image_factory_repository_root }}/tools/qcow2_header.py"
 image_factory_receipt_guard_tool: "{{ image_factory_repository_root }}/tools/image_receipt_guard.py"
 image_factory_guest_agent_tool: "{{ image_factory_repository_root }}/tools/image_guest_agent.py"
 image_factory_official_checksum_tool: "{{ image_factory_repository_root }}/tools/official_checksum.py"

@@ -12,6 +12,10 @@ from typing import Any
 
 import yaml
 
+# A reservation decides how much memory a Machine may be given: it is read
+# with the planner's loader, which refuses a repeated key and an alias.
+from guest_plan import PlanError, UniqueLoader
+
 DOMAIN_RE = re.compile(r"^Domain:\s+'?([^'\n]+)'?\s*$", re.MULTILINE)
 SERVICE_RE = re.compile(r"^svc-[a-z0-9][a-z0-9-]*$")
 
@@ -34,7 +38,9 @@ def read_receipt(path: Path) -> dict[str, Any]:
     require(stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode),
             f"service reservation receipt must be regular and non-symlink: {path}")
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)  # noqa: S506 - a SafeLoader subclass
+    except PlanError as exc:
+        raise ReservationError(f"service receipt {path} is ambiguous: {exc}") from exc
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ReservationError(f"cannot parse service receipt {path}: {exc}") from exc
     require(isinstance(data, dict), f"service receipt root must be a mapping: {path}")

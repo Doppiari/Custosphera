@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            shellcheck bats nftables lua5.4 poppler-utils \
+            shellcheck bats nftables lua5.4 poppler-utils qemu-utils \
             pkg-config libpipewire-0.3-dev libglib2.0-dev pciutils \
             python3-gi gir1.2-gtk-4.0 libgtk-4-bin \
             cmake make g++ libcli11-dev libdrm-dev \
