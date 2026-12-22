@@ -90,6 +90,7 @@ The seal writes `images/arch-browser.yml` and
 Workbench writes for workstation images:
 
 - `display_name: HyperLab disposable browser`;
+- `supports.vfio: false` (the seal copies the `arch` base, which allows it);
 - `defaults.lifecycle: disposable`;
 - `min_memory_mb: 2048`;
 - `notes`: say that the session is Firefox under cage as the system account
@@ -125,6 +126,10 @@ Machine and never becomes one.
 
 ## Still open
 
+- Creating the Machine: the shell refuses a Template that is not a server
+  and has no profile playbook, and `browser-disposable` must not have one,
+  because its session is already in the image. Until provisioning has a path
+  for such a Template, it can be `ready` and still create no Machine.
 - Whether a download may ever leave the Machine (milestone 6).
 - A Machine from `browser-disposable` reset on its first stop, proven on
   Nitro: the roadmap item stays open until then.

@@ -17,7 +17,8 @@
      seal replaces;
   5. the candidate VM spec, the image and the capture guide agree: the
      standard device on dirty, no clipboard and no shared folder, and a
-     Workbench profile whose network is dirty;
+     Workbench profile whose network is dirty; the manifest the seal
+     renders, with the corrections the guide lists, is the reviewed image;
   6. Firefox keeps no password, no account, no history and no updater.
 
 No task runs and no host is contacted.
@@ -389,6 +390,45 @@ def check_spec_and_guide() -> None:
             require("-K" not in argv, "the profile asks for a become password the guest does not need")
 
 
+def guide_corrections() -> dict[str, Any]:
+    """The manifest fields section 4 of the guide tells the operator to set."""
+    text = GUIDE.read_text(encoding="utf-8")
+    section = re.search(r"^## 4\. .*?(?=^## 5\. )", text, re.MULTILINE | re.DOTALL)
+    require(section is not None, "the guide has no manifest review")
+    corrections: dict[str, Any] = {}
+    for key, value in re.findall(r"^- `([a-z_.]+): ([^`]+)`", section.group(0), re.MULTILINE):
+        require(key not in corrections, f"the guide corrects {key} twice")
+        corrections[key] = yaml.safe_load(value)
+    return corrections
+
+
+def check_sealed_manifest() -> None:
+    """The seal's manifest plus the guide's corrections is the reviewed image."""
+    adopt = next(argv for argv in guide_commands() if "playbooks/workbench-adopt.yml" in argv)
+    variables = extra_vars(adopt)
+    record = {"domain": variables["workbench_domain"], "image_id": variables["workbench_image_id"],
+              "profile": variables["workbench_profile"], "base_image": load(SPEC)["image"]}
+    image = load(IMAGE)
+    size = load(SPEC)["resources"]["disk_gib"] * 1024 ** 3
+    sealed = yaml.safe_load(workbench.render_manifest(ROOT, record, "0" * 64, size, {}))
+    corrections = guide_corrections()
+    require(bool(corrections), "the guide corrects nothing in the sealed manifest")
+    for path, value in corrections.items():
+        *parents, key = path.split(".")
+        target = sealed
+        for parent in parents:
+            target = target[parent]
+        require(key in target, f"the guide corrects {path}, which the seal does not write")
+        target[key] = value
+    # version, notes, build and the digests are the capture's own.
+    for key in ("id", "display_name", "os_family", "os_variant", "private", "contains_personal_data",
+                "generalized", "instance_policy", "source_type", "filename", "virtual_size_gib",
+                "minimum_size_gib", "min_memory_mb", "supports", "requires", "defaults",
+                "network_allowlist", "licensing"):
+        require(sealed[key] == image[key],
+                f"after the guide's corrections the sealed manifest has {key} {sealed[key]!r}, not {image[key]!r}")
+
+
 # ---------------------------------------------------------------- contract 6
 
 
@@ -419,6 +459,7 @@ CHECKS = (
     ("3 leftover scan", check_leftover_scan),
     ("4 template draft", check_template_draft),
     ("5 spec and capture guide", check_spec_and_guide),
+    ("5 sealed manifest", check_sealed_manifest),
     ("6 Firefox policies", check_policies),
     ("ADR 0030", check_adr),
 )

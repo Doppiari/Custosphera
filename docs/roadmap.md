@@ -417,6 +417,9 @@ optional lease does not make the Template runnable with the GPU.
         (software-verified)
   - [ ] the capture: built, tried, sealed, imported and validated, then
         the Template ready on the sealed digest
+  - [ ] provisioning for a Template whose session is already in the image:
+        today the shell refuses `browser-disposable`, ready or not, because
+        it has no profile playbook
 - [ ] Debian, Fedora and Parrot images prepared and sealed; `debian-dev`,
       `fedora-dev` and `parrot-disposable` proven from them
 - [ ] Windows masters sealed through the workshop; `win11clean` and

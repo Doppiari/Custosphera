@@ -8852,3 +8852,12 @@ file was copied back. The template ready break also fails
 | `clipboard: true` in `vm-specs/arch-browser.yml` | `5 spec and capture guide` |
 | `workbench_profile=gaming-clean` in the capture guide | `5 spec and capture guide` |
 | Drop `SanitizeOnShutdown` from the Firefox policies | `6 Firefox policies` |
+
+On 2026-12-22 the contract gained the check `5 sealed manifest`. Each
+change below failed it, alone, and the contract passed again after the saved
+file was copied back.
+
+| Break | Red check |
+| --- | --- |
+| Drop `supports.vfio: false` from the guide's corrections | `5 sealed manifest` |
+| Drop `min_memory_mb: 2048` from the guide's corrections | `5 sealed manifest` |
