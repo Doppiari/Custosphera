@@ -2392,6 +2392,40 @@ class Desk:
     def listed(self) -> None:
         self.borders.on_windows(self.compositor.listing(self.surfaces, self.hidden))
 
+    def lists(self, *hidden: tuple[str, ...]) -> list[bytes]:
+        """What the adapter's watcher writes: one line for each set of hidden windows."""
+        return [self.compositor.listing(self.surfaces, now).encode() + b"\n" for now in hidden]
+
+    def read(self, *pieces: bytes) -> None:
+        """The painter's own loop over a real pipe, one piece for each read."""
+        left, step = list(pieces), self.borders.step
+        read, write = os.pipe()
+
+        class Source:
+            stdout = os.fdopen(read, "rb", buffering=0)
+
+            def poll(self) -> None:
+                return None
+
+            def terminate(self) -> None:
+                self.stdout.close()
+
+        def one_pass() -> None:
+            step()
+            if left:
+                os.write(write, left.pop(0))
+            else:
+                self.borders.stopping = True
+                self.borders.wake()
+
+        with patch.object(self.accent, "spawn", lambda _argv: Source()), \
+                patch.object(self.borders, "step", one_pass), \
+                patch.object(self.worker, "stop", lambda: None):
+            self.borders.run()
+        os.close(write)
+        self.borders.stopping = False
+        require(not left and not self.borders.failed, "the painter's loop did not read every piece")
+
     def focus(self, window: str) -> None:
         """The compositor moves the focus; the adapter reports it."""
         self.compositor.focused = window
@@ -2733,6 +2767,60 @@ def check_show_networks(accent, colours) -> None:
             require(seen == [UNKNOWN_BORDER, "#" + colours["lab"]],
                     f"after focus left a hidden window it showed {seen}")
     check_answer_under_way(accent, colours)
+    check_lists_in_one_read(accent, colours)
+
+
+def check_lists_in_one_read(accent, colours) -> None:
+    """A window that left and came back between two reads was gone all the same."""
+    def cuts(left: bytes, back: bytes) -> dict[str, list[bytes]]:
+        both = left + back
+        return {"each in its own read": [left, back],
+                "both in one read": [both],
+                "cut in the first": [both[:20], both[20:]],
+                "cut between line and line end": [both[:len(left) - 1], both[len(left) - 1:]],
+                "cut in the second": [both[:len(left) + 20], both[len(left) + 20:]],
+                "with an unreadable one between": [left + b"{}\n" + back]}
+
+    for before, after in ((detected("lab"), "services"), (HOST_WINDOW, "lab")):
+        for what in cuts(b"", b""):
+            with tempfile.TemporaryDirectory() as name:
+                answers: dict = {}
+                with four_windows(accent, Path(name), answers, rgb_mode="focus-trust",
+                                  held=True) as desk:
+                    desk.listed()
+                    desk.focus("0x20")
+                    desk.run(2.0)
+                    answers["0x10"] = before
+                    desk.worker.seconds = {"0x10": 0.8}
+                    for _ in range(400):
+                        desk.run(0.01)
+                        if desk.worker.pending is not None and desk.worker.asked[-1][1] == "0x10":
+                            break
+                    require(desk.worker.pending is not None
+                            and desk.worker.asked[-1][1] == "0x10",
+                            "no question about 0x10 was under way")
+                    ready = desk.worker.pending[0]
+                    answers["0x10"] = detected(after)
+                    gone = desk.clock[0]
+                    desk.read(*cuts(*desk.lists(("0x10",), ()))[what])
+                    require(desk.clock[0] < ready, "the old answer was not under way any more")
+                    desk.run(3.0)
+                    seen = [colour for at, who, colour in desk.compositor.history
+                            # Out of sight it wears the theme's own border.
+                            if who == "0x10" and at >= gone and colour != "theme"]
+                    require(seen == [UNKNOWN_BORDER, "#" + colours[after]],
+                            f"gone and back, {what}, with an answer under way, 0x10 showed {seen}")
+                    # A list that a later one follows opens and closes nothing,
+                    # so the compositor is not asked who is right.
+                    shown, reads = desk.colours(), desk.compositor.reads
+                    full, short = json.loads(desk.lists(())[0]), desk.lists(())[0]
+                    full["windows"] = [{**full["windows"][0], "window_id": "0x99",
+                                        "stable_id": "99"}]
+                    desk.read(json.dumps(full).encode() + b"\n" + short)
+                    require(desk.compositor.reads == reads and desk.colours() == shown
+                            and "0x99" not in desk.borders.rows,
+                            f"a list already replaced cost {desk.compositor.reads - reads} "
+                            f"questions and left {desk.colours()}")
 
 
 def check_answer_under_way(accent, colours) -> None:
@@ -2938,6 +3026,44 @@ def check_keyboard_status(accent, colours) -> None:
                         f"a broker that went away reads {told()}")
             desk.run(accent.RGB_UNAVAILABLE_BACKOFF_SECONDS + 3.0)
             require(told()["follows"] is True, f"the broker is back and it reads {told()}")
+            # The broker misses one question while the focus goes to another
+            # network and comes back before the next attempt. It is asked
+            # again after the wait, without another change of focus: with the
+            # colour to write again, and with nothing to write at all.
+            answers["0x10"], answers["0x20"] = detected("services"), detected("dev")
+            desk.run(renewal)
+            for back, shows in (("0x20", colours["dev"]), ("0x50", "123456")):
+                desk.focus(back)
+                desk.run(1.0)
+                require(desk.keyboard[0] == shows and told()["follows"] is True,
+                        f"before the miss, over {back}, it shows {desk.keyboard}: {told()}")
+                calls: list[tuple[float, str]] = []
+
+                def miss_once(argv, calls=calls):
+                    calls.append((desk.clock[0], argv[0]))
+                    return None if len(calls) == 1 else working(argv)
+
+                with patch.object(accent, "nitro", miss_once):
+                    desk.focus("0x10")
+                    desk.run(0.1)
+                    missed = desk.clock[0]
+                    desk.focus(back)
+                    desk.run(1.0)
+                    require(len(calls) == 1 and told()["follows"] is False
+                            and told()["reason"] == "keyboard-unavailable",
+                            f"back over {back} after one miss it reads {told()}, asked {calls}")
+                    if back == "0x20":
+                        # It comes back without the colours it had.
+                        desk.keyboard[:4] = ["00ff00"] * 4
+                    desk.run(accent.RGB_UNAVAILABLE_BACKOFF_SECONDS + 3.0)
+                again = [at for at, verb in calls[1:] if verb == "status"]
+                require(again and again[0] - missed
+                        >= accent.RGB_UNAVAILABLE_BACKOFF_SECONDS - 0.2,
+                        f"after one miss the broker was asked at {calls}")
+                require(told()["follows"] is True and desk.keyboard[0] == shows,
+                        f"the broker is back and over {back} it reads {told()}, {desk.keyboard}")
+            desk.focus("0x20")
+            desk.run(1.0)
             # The colour can no longer be written.
             with patch.object(accent, "nitro", lambda argv: (
                     working(argv) if argv == ["status"] else {"ok": False, "error": "busy"})):
@@ -3790,6 +3916,18 @@ def check_covered(accent, colours) -> None:
             data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
             require(desk.keyboard[0] == colours["dev"] and data["follows"] is True,
                     f"unlocked and written, the keyboard shows {desk.keyboard} and reads {data}")
+        # The broker misses the question asked at the lock, and the host is
+        # unlocked over the same guest before the next attempt.
+        misses = [None]
+        with patch.object(accent, "nitro", lambda argv: (
+                misses.pop() if misses else desk.nitro(argv))):
+            desk.actuator.covered.locker_runs = True
+            desk.actuator.apply()
+            desk.actuator.covered.locker_runs = False
+            desk.run(3.0)
+            data = json.loads((desk.root / "runtime" / accent.KEYBOARD_STATUS).read_text())
+            require(not misses and desk.keyboard[0] == colours["dev"] and data["follows"] is True,
+                    f"after a miss at the lock dev got {desk.keyboard} and the record says {data}")
         # The operator's colours landed but the reply never came. Unlock
         # before the next attempt and leave the same guest focused.
         def lost_restore(argv):

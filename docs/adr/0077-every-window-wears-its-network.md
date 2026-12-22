@@ -207,7 +207,9 @@ every Host window on screen twice a second.
    show, until the next press. An answer is never an old one: every window
    but the focused one is asked again, and wears the Unknown tone until its
    answer comes; so does one that comes back on screen while they show. An
-   answer asked for before that and still under way is dropped when it comes.
+   answer asked for before that and still under way is dropped when it comes,
+   also when the window left and came back so fast that the painter reads both
+   lists of windows at once: it takes in every list, in order, before it paints.
    Hyprland takes the key also while a guest viewer holds the
    keyboard or inhibits shortcuts (`dont_inhibit`), so a fullscreen guest
    cannot keep it away; it is the only key that does. A fullscreen window
@@ -234,7 +236,9 @@ every Host window on screen twice a second.
    answer changes. A confirmation names the surface, Machine and network.
    The service checks a new fullscreen guest's colour again after two
    seconds and renews the record every ten seconds by reading the colours
-   and brightness. It removes the record on exit. The shell requires a
+   and brightness. A keyboard that could not be reached is asked again after
+   a minute, also when no colour is waiting to be written. It removes the
+   record on exit. The shell requires a
    fresh match before hiding the fullscreen ring. Missing, unreadable or
    earlier versions of the record keep the ring visible.
 

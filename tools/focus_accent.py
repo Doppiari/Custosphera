@@ -1489,8 +1489,14 @@ class Borders:
         self.rows[window] = BorderRow(stable, surface, visible,
                                       UNKNOWN_BORDER if touched else None)
 
-    def on_windows(self, raw: str) -> None:
-        """The compositor's list of mapped windows, whole each time."""
+    def on_windows(self, raw: str, newest: bool = True) -> None:
+        """The compositor's list of mapped windows, whole each time.
+
+        One that a later list already follows says which windows opened and
+        closed no better than that one, and asks the compositor nothing. That
+        a window left the screen in it still counts: the later list may have
+        it back, and an answer asked for before is then an old one.
+        """
         try:
             document = json.loads(raw)
             require(isinstance(document, dict) and isinstance(document.get("windows"), list),
@@ -1509,9 +1515,9 @@ class Borders:
         except (ValueError, TypeError):
             emit("windows-ignored", {"reason": "invalid-window-list"})
             return
-        if any(window not in seen or seen[window][0] != row.stable
-               for window, row in self.rows.items()) or any(
-                window not in seen for window in self.state.receipts):
+        if newest and (any(window not in seen or seen[window][0] != row.stable
+                           for window, row in self.rows.items()) or any(
+                window not in seen for window in self.state.receipts)):
             # This list may be older than a window the focus loop named since.
             # A receipt goes only when the compositor says so now.
             live = self.live_windows()
@@ -1521,7 +1527,8 @@ class Borders:
         for window, (stable, surface, visible) in seen.items():
             row = self.rows.get(window)
             if row is None or row.stable != stable:
-                self.add(window, stable, surface, visible)
+                if newest:
+                    self.add(window, stable, surface, visible)
                 continue
             if row.visible and not visible:
                 # Forget on departure. Focus, even a fresh answer about it,
@@ -2004,9 +2011,13 @@ class Borders:
                     continue
                 buffer += chunk
                 if b"\n" in buffer:
-                    # Each line is the whole list: only the newest counts.
-                    lines, buffer = buffer.rsplit(b"\n", 1)
-                    self.on_windows(lines.rsplit(b"\n", 1)[-1].decode("utf-8", errors="replace"))
+                    # Each line is the whole list. All of them in order,
+                    # before anything is painted; what follows the last line
+                    # end is the start of the next one.
+                    *lines, buffer = buffer.split(b"\n")
+                    for count, line in enumerate(lines, 1):
+                        self.on_windows(line.decode("utf-8", errors="replace"),
+                                        newest=count == len(lines))
         except Exception:  # noqa: BLE001 - a dead painter must not leave borders behind
             emit("border-painter-failed", {})
             self.failed = True
@@ -2342,10 +2353,16 @@ class Actuator:
         return True, "focus-trust"
 
     def check_keyboard(self) -> None:
-        """Ask the broker once whether there is a keyboard to colour at all."""
-        if (self.keyboard_ok is not None or self.rgb_mode != "focus-trust"
+        """Ask the broker whether there is a keyboard to colour at all.
+
+        Once, and again after each wait while it could not be reached: with no
+        colour left to write, nothing else would find out that it is back.
+        """
+        if (self.keyboard_ok is True or self.rgb_mode != "focus-trust"
                 or self.theme != RGB_THEME or self.state.rgb.degraded
-                or time.monotonic() < self.rgb_unavailable_until):
+                or time.monotonic() < self.rgb_unavailable_until
+                # A slow broker must not hold up the end of a Host grey.
+                or (self.keyboard_ok is False and self.host_grey_left() is not None)):
             return
         self.see_keyboard(keyboard_zones(nitro(["status"])))
 
@@ -2503,7 +2520,9 @@ class Actuator:
 
         parts = keyboard_zones(nitro(["status"]))
         if parts is None:
-            self.keyboard_broken("keyboard-unavailable")
+            # Forgets the colour written last too: going back to its window
+            # must reach the broker again, not pass for a colour in place.
+            self.see_keyboard(None)
             emit("rgb-unavailable", {})
             return
 
