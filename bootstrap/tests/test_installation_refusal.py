@@ -641,6 +641,13 @@ class Busy(Installer):
                     self.assertEqual(window.stack.get_visible_child_name(), "disk")
                     self.assertEqual((self.writes(), self.released), ([], []))
 
+    def test_the_installer_on_the_stick_asks_that_guard(self):
+        # Every other test here injects its own. Nothing is injected on the stick.
+        window = wizard.Wizard(None, self.computer("nitro"), wifi_factory=self.no_wifi,
+                               online=lambda _timeout: True, boot_disk=lambda: None)
+        self.assertIs(window.deps["idle"], run.check_target_idle)
+        self.assertIs(window.deps["wipe"], run.wipe_disk)
+
     def test_an_idle_target_goes_on(self):
         window = self.open(self.computer("nitro"), idle=self.guard("idle", mounts=["/mntelsewhere", "/home/mnt"]))
         self.install(window)

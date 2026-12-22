@@ -9010,6 +9010,7 @@ the rule let a cache repeat, with the same results.
 | `cache-refused` | plan: a device of type "disk" may not repeat below two disks, as before | support: a cache over two disks leaves a third readable; run: the same over the real `lsblk` |
 | `cache-read-two-ways` | plan: the repeats of a device may differ | support: the same test |
 | `same-parent-repeats` | plan: a device may repeat below one parent | support: a device listed twice is no reading |
+| `default-guard-idle`, `default-wipe-nothing` | wizard: without an injected guard, or wipe, it uses one that does nothing | refusal: the installer on the stick asks that guard (green before that test) |
 
 An extra `git fsck` after the clone stayed green when it was removed: the
 clone itself refuses a missing revision and a missing file. It was dropped,
