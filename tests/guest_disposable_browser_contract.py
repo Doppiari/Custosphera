@@ -9,7 +9,10 @@
   2. the greetd configuration, rendered by Ansible from the role defaults
      and parsed as TOML, starts cage with Firefox as the browser account;
      the account has a UID below 1000, no supplementary group and no
-     sudo rule, and the role proves that on the guest;
+     sudo rule, and the role proves that on the guest; the role installs
+     and enables that session, keeps its memory out of the swap file and
+     core dumps, lets systemd restart it without a limit, and records its
+     brick last;
   3. the Workbench leftover scan, given the image's passwd with that
      account, reports nothing: the account survives generalization;
   4. browser-disposable is still a draft whose reason names only the
@@ -26,6 +29,7 @@ No task runs and no host is contacted.
 
 from __future__ import annotations
 
+import configparser
 import re
 import shlex
 import subprocess
@@ -66,6 +70,7 @@ CHECK_SKIPPED = {
     "Require a system account with no login and no administrator group",
 }
 CHECK_ONLY = {"Say what a check run before the directories exist did not preview"}
+STAMP = "Record that the guest_disposable_browser brick landed"
 ACCOUNT_PROOF = "Require a system account with no login and no administrator group"
 
 
@@ -143,6 +148,7 @@ def fixture(check_mode: bool, fresh: bool) -> dict[str, Any]:
         "guest_disposable_browser_policy_dir": changed,
         "guest_disposable_browser_home_mount": {"changed": True},
         "guest_disposable_browser_greetd_dropin": {"changed": not check_mode},
+        "guest_disposable_browser_slice": {"changed": True},
         "guest_disposable_browser_greetd_unit": {"stat": {"exists": not fresh}},
     })
     return variables
@@ -246,6 +252,77 @@ def check_account() -> None:
     dropin = render((ROLE_DIR / "templates/greetd-home.conf.j2").read_text(encoding="utf-8"), values)
     require(f"RequiresMountsFor={values['guest_disposable_browser_home']}" in dropin.splitlines(),
             "greetd can start without the memory-only home")
+
+
+def installed_template(name: str, src: str, dest: str) -> str:
+    """The rendered template of a task that installs it, root-owned, at dest."""
+    values = defaults()
+    args = task_named(name)["ansible.builtin.template"]
+    require(args["src"] == src, f"{name} installs {args['src']}")
+    require(render(args["dest"], values) == dest, f"{name} writes {args['dest']}, not {dest}")
+    require((args["owner"], args["group"], args["mode"]) == ("root", "root", "0644"),
+            f"{name}: the file is not root's alone to write")
+    return render((ROLE_DIR / "templates" / src).read_text(encoding="utf-8"), values)
+
+
+def unit_sections(text: str) -> dict[str, dict[str, str]]:
+    parser = configparser.ConfigParser(interpolation=None, delimiters=("=",), comment_prefixes=("#",))
+    parser.optionxform = str  # type: ignore[assignment, method-assign]
+    parser.read_string(text)
+    return {section: dict(parser[section]) for section in parser.sections()}
+
+
+def check_installation() -> None:
+    """What the role does with the session, not only what it is made of."""
+    values = defaults()
+    home = values["guest_disposable_browser_home"]
+    uid = values["guest_disposable_browser_uid"]
+
+    wanted = task_named("Install the browser session packages")["community.general.pacman"]
+    require(wanted == {"name": "{{ guest_disposable_browser_packages }}", "state": "present"},
+            f"the session packages are not installed: {wanted}")
+    missing = {"greetd", "cage", "firefox"} - set(values["guest_disposable_browser_packages"])
+    require(not missing, f"the session packages lack {sorted(missing)}")
+    unwanted = task_named("Keep the host clipboard agent out of the image")["community.general.pacman"]
+    require(unwanted == {"name": "{{ guest_disposable_browser_absent_packages }}", "state": "absent"},
+            f"the clipboard agent is not kept absent: {unwanted}")
+
+    enable = task_named("Enable greetd")["ansible.builtin.systemd_service"]
+    require(enable == {"name": "greetd.service", "enabled": True}, f"greetd is not enabled: {enable}")
+    target = task_named("Boot into the graphical target")["ansible.builtin.file"]
+    require(target == {"src": "/usr/lib/systemd/system/graphical.target",
+                       "dest": "/etc/systemd/system/default.target", "state": "link", "force": True},
+            f"the guest does not boot into the graphical target: {target}")
+
+    installed_template("Configure greetd to run Firefox under cage as the browser account",
+                       "greetd-config.toml.j2", "/etc/greetd/config.toml")
+    installed_template("Install the memory-only home mount", "home.mount.j2",
+                       "/etc/systemd/system/var-lib-browser.mount")
+    dropin = unit_sections(installed_template(
+        "Start greetd only on the memory-only home", "greetd-home.conf.j2",
+        "/etc/systemd/system/greetd.service.d/browser-home.conf"))
+    require(dropin == {"Unit": {"RequiresMountsFor": home, "StartLimitIntervalSec": "0"},
+                       "Service": {"Restart": "always", "RestartSec": "1"}},
+            f"systemd does not restart the session without a limit, on its home: {dropin}")
+
+    # The home may not be swapped, nor the session's memory, nor dumped: the
+    # generalization removes neither the swap file nor a core dump.
+    mount = unit_sections(render((ROLE_DIR / "templates/home.mount.j2").read_text(encoding="utf-8"), values))
+    require("noswap" in mount["Mount"]["Options"].split(","), "the memory-only home can be swapped to the disk")
+    swap = unit_sections(installed_template(
+        "Keep the browser session out of the swap file", "user-slice.conf.j2",
+        f"/etc/systemd/system/user-{uid}.slice.d/60-no-swap.conf"))
+    require(swap == {"Slice": {"MemorySwapMax": "0"}}, f"the session can reach the swap file: {swap}")
+    dumps = unit_sections(installed_template(
+        "Keep no core dump", "coredump.conf.j2", "/etc/systemd/coredump.conf.d/60-disposable-browser.conf"))
+    require(dumps == {"Coredump": {"Storage": "none", "ProcessSizeMax": "0"}},
+            f"a browser crash can leave its memory on the disk: {dumps}")
+
+    last = tasks()[-1]
+    require(last["name"] == STAMP
+            and last.get("ansible.builtin.include_role") == {"name": "brick_guard", "tasks_from": "stamp"}
+            and last.get("vars") == {"brick_guard_brick": ROLE},
+            "the role does not end by recording its brick")
 
 
 # ---------------------------------------------------------------- contract 3
@@ -456,6 +533,7 @@ CHECKS = (
     ("1 check-mode fixture", check_mode_fixture),
     ("2 greetd session", check_greetd),
     ("2 account", check_account),
+    ("2 installation", check_installation),
     ("3 leftover scan", check_leftover_scan),
     ("4 template draft", check_template_draft),
     ("5 spec and capture guide", check_spec_and_guide),
@@ -471,7 +549,8 @@ def main() -> int:
     for label, check in CHECKS:
         try:
             check()
-        except (AssertionError, KeyError, OSError, StopIteration, TypeError, ValueError, yaml.YAMLError) as exc:
+        except (AssertionError, KeyError, OSError, StopIteration, TypeError, ValueError,
+                configparser.Error, yaml.YAMLError) as exc:
             failed.append(label)
             print(f"FAIL {label}: {exc}", file=sys.stderr)
     if failed:

@@ -136,7 +136,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   automatic maximum starts unchanged while it fits.
 - **Added** (2026-12-21) The disposable browser image has a recipe and a
   capture procedure: Firefox alone, full screen, as an account that cannot
-  log in or administer the Machine, with a home that lives only in memory.
+  log in or administer the Machine, with a home that lives only in memory
+  and is kept out of swap and crash dumps. Closing Firefox opens it again.
   The image is not built yet, so the disposable browser is still not
   offered.
 - **Fixed** (2026-12-21) Machine inspections, disk growth, service backups

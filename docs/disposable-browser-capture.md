@@ -25,11 +25,17 @@ release   the candidate leaves the Workbench
 - a system account `browser` (UID 900, below the 1000 to 59999 range the
   Workbench removes), with no password, no login shell and no group but its
   own: it cannot log in, use sudo or act as a polkit administrator;
-- its home `/var/lib/browser` is a tmpfs mounted before greetd starts.
-  Nothing the browser writes reaches the disk, so trying the session before
-  the seal leaves no history, cookie or download in the image;
+- its home `/var/lib/browser` is a tmpfs, never swapped, mounted before
+  greetd starts. The Firefox profile, cache and downloads stay off the disk,
+  so trying the session before the seal leaves no history, cookie or
+  download in the image;
+- the session may not use the swap file of the `arch` base, and no core dump
+  is stored: the seal cleans neither. What the account writes elsewhere,
+  in `/var/tmp` or the journal, does reach the candidate's disk; the seal
+  deletes those files;
 - greetd runs one session and no greeter: `cage` with Firefox as `browser`
-  on the second virtual console, started again when Firefox closes;
+  on the second virtual console. When Firefox closes greetd exits, and
+  systemd starts it again about a second later, however often that happens;
 - Firefox policies in `/etc/firefox/policies/policies.json`: no saved
   passwords or form data, no Firefox account and so no sync, everything
   cleared when Firefox closes, no self-update;
@@ -63,9 +69,11 @@ ansible-playbook -K playbooks/vm-reboot.yml -e guest_spec=vm-specs/arch-browser.
 hyperlabctl open console arch-browser
 ```
 
-Firefox fills the screen with no login and no other window. Open a page,
-close Firefox (`Ctrl+Q`): it starts again, with no history. The page
-`about:policies` lists the policies above as active. Close the console.
+Firefox fills the screen with no login and no other window. Open a public
+page and sign in nowhere: the candidate's disk becomes the image. Close
+Firefox (`Ctrl+Q`): it starts again, with no history, also after closing it
+six times in a row. The page `about:policies` lists the policies above as
+active. Close the console.
 
 ## 3. Seal
 

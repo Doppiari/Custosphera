@@ -10,6 +10,10 @@ proof.
 - [`domain-xml-guard-missed-second-disk.md`](domain-xml-guard-missed-second-disk.md):
   the domain XML guard compared only the first disk, so a second one could
   pass as managed and come back from a failed memory reduction.
+- [`browser-image-memory-home-could-swap.md`](browser-image-memory-home-could-swap.md):
+  the memory-only home of the disposable browser could still reach the image
+  through the base's swap file, and a crash through a core dump; the session
+  is now kept out of both.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.

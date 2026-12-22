@@ -1,5 +1,13 @@
 # Written by the guest_disposable_browser role; local edits are replaced.
 # The session starts only on its memory-only home: if the mount fails,
-# greetd does not start and nothing is written to the disk.
+# greetd does not start.
+# greetd exits when its one session ends, so systemd starts it again. The
+# packaged unit gives up after five starts in 30 seconds, which would leave
+# a black screen after closing Firefox quickly; this image never gives up.
 [Unit]
 RequiresMountsFor={{ guest_disposable_browser_home }}
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=1

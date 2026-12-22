@@ -126,6 +126,42 @@
   register: guest_disposable_browser_greetd_dropin
   when: not ansible_check_mode or guest_disposable_browser_dropin_dir is not changed
 
+# Two ways the session's memory could reach the disk outside its home, and
+# the generalization cleans neither: the swap file of the arch base and the
+# core dump of a crashed browser.
+- name: Create the drop-in directory of the browser account's slice
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user-{{ guest_disposable_browser_uid }}.slice.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep the browser session out of the swap file
+  ansible.builtin.template:
+    src: user-slice.conf.j2
+    dest: "/etc/systemd/system/user-{{ guest_disposable_browser_uid }}.slice.d/60-no-swap.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: guest_disposable_browser_slice
+
+- name: Create the core dump configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/coredump.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep no core dump
+  ansible.builtin.template:
+    src: coredump.conf.j2
+    dest: /etc/systemd/coredump.conf.d/60-disposable-browser.conf
+    owner: root
+    group: root
+    mode: "0644"
+
 # The greetd package creates it too.
 - name: Create the greetd configuration directory
   ansible.builtin.file:
@@ -187,6 +223,7 @@
     daemon_reload: true
   when: >-
     guest_disposable_browser_home_mount is changed or
+    guest_disposable_browser_slice is changed or
     guest_disposable_browser_greetd_dropin is changed
 
 - name: Boot into the graphical target
@@ -254,3 +291,10 @@
       The browser account is not the reviewed system account, or it belongs
       to a group besides its own.
   when: not ansible_check_mode
+
+- name: Record that the guest_disposable_browser brick landed
+  ansible.builtin.include_role:
+    name: brick_guard
+    tasks_from: stamp
+  vars:
+    brick_guard_brick: guest_disposable_browser

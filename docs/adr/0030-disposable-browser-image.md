@@ -58,12 +58,18 @@ Option A, with Firefox. The recipe:
   `dirty` network, no clipboard, no shared folder, no USB);
 - a system account `browser`, UID 900, with no password, no login shell
   and no group but its own, so no sudo and no polkit administrator; its
-  home `/var/lib/browser` is a memory-only tmpfs mounted before greetd
-  starts, so nothing the session writes reaches the disk, not even while
-  the candidate is tried before the seal;
+  home `/var/lib/browser` is a memory-only tmpfs, never swapped, mounted
+  before greetd starts: the Firefox profile, cache and downloads stay off
+  the disk, also while the candidate is tried before the seal;
+- the session's memory is kept off the disk too: its slice may not use the
+  swap file of the `arch` base, and the image stores no core dump. The
+  generalization cleans neither. What the account writes elsewhere
+  (`/var/tmp`, the journal) does reach the disk, and the generalization
+  removes it;
 - greetd runs one session and no greeter: cage with Firefox, full screen,
-  as `browser`, started again when it ends; the SPICE agent, the guest end
-  of the host clipboard, is never installed;
+  as `browser`. greetd exits when the session ends and systemd starts it
+  again, with no start limit; the SPICE agent, the guest end of the host
+  clipboard, is never installed;
 - Firefox policies: no saved passwords or form data, no Firefox account and
   so no sync, everything cleared when Firefox closes, no self-update (the
   browser's version is the image's).

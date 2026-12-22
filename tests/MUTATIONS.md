@@ -8853,11 +8853,24 @@ file was copied back. The template ready break also fails
 | `workbench_profile=gaming-clean` in the capture guide | `5 spec and capture guide` |
 | Drop `SanitizeOnShutdown` from the Firefox policies | `6 Firefox policies` |
 
-On 2026-12-22 the contract gained the check `5 sealed manifest`. Each
-change below failed it, alone, and the contract passed again after the saved
-file was copied back.
+On 2026-12-22 the contract gained the checks `2 installation` and
+`5 sealed manifest`. Each change below failed the named check, alone, and
+the contract passed again after the saved file was copied back.
 
 | Break | Red check |
 | --- | --- |
+| Drop `greetd`, `cage` or `firefox` from the session packages (three runs) | `2 installation` |
+| `enabled: false` on `Enable greetd` | `2 installation` |
+| `state: present` on `Keep the host clipboard agent out of the image` | `2 installation` |
+| Another `dest` for the greetd configuration | `2 installation` |
+| Another `dest` for the greetd drop-in, without `.conf` | `2 installation` |
+| Link `default.target` to `multi-user.target` | `2 installation` |
+| Drop `StartLimitIntervalSec=0` from the greetd drop-in | `2 installation` |
+| Drop `Restart=always` from the greetd drop-in | `2 installation` |
+| Drop `noswap` from the home mount options | `2 installation` |
+| `MemorySwapMax=infinity` for the browser account's slice | `2 installation` |
+| `Storage=external` for core dumps | `2 installation` |
+| Drop `ProcessSizeMax=0` for core dumps | `2 installation` |
+| Drop the brick stamp, or stamp another brick (two runs) | `2 installation` |
 | Drop `supports.vfio: false` from the guide's corrections | `5 sealed manifest` |
 | Drop `min_memory_mb: 2048` from the guide's corrections | `5 sealed manifest` |

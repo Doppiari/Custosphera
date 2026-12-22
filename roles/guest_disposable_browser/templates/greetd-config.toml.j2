@@ -1,6 +1,7 @@
 # Written by the guest_disposable_browser role; local edits are replaced.
 # greetd runs one session only: Firefox under cage, as the browser account.
-# When it ends, greetd starts it again. There is no greeter and no login.
+# When it ends greetd exits and systemd starts it again (browser-home.conf).
+# There is no greeter and no login.
 
 [terminal]
 vt = {{ guest_disposable_browser_vt | int }}
