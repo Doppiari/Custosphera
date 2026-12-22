@@ -586,6 +586,55 @@ class Medium(Computer):
                     self.write_image(command, environment)
                 self.assertFalse((new / "embedded.pseudo").exists())
 
+    def test_a_bundle_that_cannot_be_cloned_is_refused_twice(self) -> None:
+        # The new system clones the bundle after the disk is erased. The
+        # builder has every object at hand, so its own repository would hide
+        # what the medium lacks.
+        source = self.policy_source()
+        (source / "later").write_text("one more revision, same policy")
+        self.git(source, "add", "later")
+        self.git(source, "commit", "-q", "-m", "later")
+        new, firmware, command, environment = self.image_inputs(source)
+        self.firmware_packages(firmware, compressed=False)
+        bundle = new / "custosphera.bundle"
+        self.git(source, "bundle", "create", bundle, "HEAD", "refs/heads/main")
+        self.export(source, new)
+        whole = bundle.read_bytes()
+        header = whole.index(b"\n\n") + 2
+        self.git(source, "bundle", "create", new / "partial", "HEAD", "refs/heads/main", "^HEAD~1")
+        partial = (new / "partial").read_bytes()
+        declared = [line for line in partial.split(b"\n\n", 1)[0].splitlines(keepends=True) if line.startswith(b"-")]
+        self.assertEqual(len(declared), 1)
+        # Every object but one file, which is neither of the two it reads.
+        def listed(*arguments: str, **options) -> bytes:
+            return subprocess.run(["git", "-C", source, *arguments], check=True, capture_output=True, **options).stdout
+
+        absent = listed("rev-parse", "HEAD:later").strip()
+        objects = [line.split()[0] for line in listed("rev-list", "--objects", "HEAD").splitlines()]
+        self.assertIn(absent, objects)
+        incomplete = whole[:header] + listed("pack-objects", "-q", "--stdout",
+                                             input=b"".join(item + b"\n" for item in objects if item != absent))
+        damaged = bytearray(whole)
+        damaged[-30] ^= 1
+        broken = {"header only": whole[:header], "cut short": whole[:-100], "damaged": bytes(damaged),
+                  "lacks one file": incomplete,
+                  "needs an absent revision": partial,
+                  "needs one it does not name": partial.replace(declared[0], b"", 1)}
+        for name, content in broken.items():
+            with self.subTest(name=name):
+                bundle.write_bytes(content)
+                exported = subprocess.run([sys.executable, "-I", MEDIUM / "platform-files.py", source,
+                                           self.temp / "again", bundle], capture_output=True, text=True, check=False)
+                self.assertNotEqual(exported.returncode, 0)
+                self.assertIn("cannot be cloned", exported.stderr)
+                self.assertFalse((self.temp / "again").exists())
+                with self.assertRaisesRegex(ValueError, "cannot be cloned"):
+                    self.write_image(command, environment)
+                self.assertFalse((new / "embedded.pseudo").exists())
+        bundle.write_bytes(whole)
+        self.write_image(command, environment)
+        self.assertTrue((new / "embedded.pseudo").exists())
+
     def test_the_image_embeds_the_exported_policy(self) -> None:
         source = self.policy_source()
         new, firmware, command, environment = self.image_inputs(source)

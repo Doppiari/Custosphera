@@ -5,40 +5,63 @@
 embed-payload.py derives the same two files again from the bundle it
 embeds (`bundled_policy`) and refuses staged files that differ."""
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from functools import partial
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from installation_plan import PROFILES_FILE, RULE, load_rule, policy_bytes  # noqa: E402
 
 
-def git(repository: Path, *args: str) -> bytes:
-    return subprocess.check_output(["git", "-C", str(repository), *args])
+@contextmanager
+def imported(bundle: bytes) -> Iterator[tuple[Callable[..., bytes], str]]:
+    """Git in a repository of its own that holds what these bytes carry and
+    nothing else, and the one revision they name. The new system clones the
+    bundle after the disk is erased: one that is cut short, or that needs an
+    object only the builder has, is refused here."""
+    with tempfile.TemporaryDirectory() as private:
+        # No setting, repository or object store of the builder reaches Git.
+        environment = {"PATH": os.environ["PATH"], "HOME": private, "LC_ALL": "C",
+                       "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+        def git(*arguments: str) -> bytes:
+            return subprocess.run(["git", *arguments], cwd=private, env=environment, check=True,
+                                  capture_output=True).stdout
+
+        (Path(private) / "copy.bundle").write_bytes(bundle)
+        try:
+            # Cloning checks every object it unpacks and that none is missing.
+            git("clone", "--quiet", "--bare", "--template=", "copy.bundle", "clone")
+            refs = git("bundle", "list-heads", "copy.bundle").decode().splitlines()
+            cloned = git("-C", "clone", "rev-parse", "HEAD").decode().strip()
+        except subprocess.CalledProcessError as error:
+            detail = error.stderr.decode("utf-8", "replace").strip()
+            raise ValueError(f"The bundle cannot be cloned by itself: {detail}") from error
+        heads = [line.split()[0] for line in refs if line.endswith(" HEAD")]
+        if len(heads) != 1 or any(line.split()[0] != heads[0] for line in refs) or cloned != heads[0]:
+            raise ValueError("Expected one bundled revision")
+        yield partial(git, "-C", "clone"), cloned
 
 
-def bundled_head(repository: Path, bundle: Path) -> str:
-    refs = git(repository, "bundle", "list-heads", str(bundle.absolute())).decode().splitlines()
-    heads = [line.split()[0] for line in refs if line.endswith(" HEAD")]
-    if len(heads) != 1 or any(line.split()[0] != heads[0] for line in refs):
-        raise ValueError("Expected one bundled revision")
-    return heads[0]
-
-
-def bundled_blob(repository: Path, head: str, path: Path) -> bytes:
-    entry = git(repository, "ls-tree", head, "--", str(path)).split()
+def bundled_blob(git: Callable[..., bytes], head: str, path: Path) -> bytes:
+    entry = git("ls-tree", head, "--", str(path)).split()
     if len(entry) != 4 or entry[0] not in {b"100644", b"100755"}:
         raise ValueError(f"{path} is not a file of the bundle")
-    return git(repository, "cat-file", "blob", entry[2].decode())
+    return git("cat-file", "blob", entry[2].decode())
 
 
-def verify_bundle(repository: Path, bundle: Path, inputs: dict[Path, bytes]) -> None:
-    head = bundled_head(repository, bundle)
-    for path, content in inputs.items():
-        if bundled_blob(repository, head, path) != content:
-            raise ValueError(f"{path} differs from the bundle")
+def verify_bundle(bundle: bytes, inputs: dict[Path, bytes]) -> None:
+    with imported(bundle) as (git, head):
+        for path, content in inputs.items():
+            if bundled_blob(git, head, path) != content:
+                raise ValueError(f"{path} differs from the bundle")
 
 
 def exported(rule_source: bytes, profiles: bytes) -> dict[str, bytes]:
@@ -49,10 +72,10 @@ def exported(rule_source: bytes, profiles: bytes) -> dict[str, bytes]:
             "hardware.json": (json.dumps({"host_profiles": parsed}, indent=2) + "\n").encode()}
 
 
-def bundled_policy(repository: Path, bundle: Path) -> dict[str, bytes]:
-    """The export of the revision the bundle carries, whatever the checkout holds now."""
-    head = bundled_head(repository, bundle)
-    return exported(bundled_blob(repository, head, RULE), bundled_blob(repository, head, PROFILES_FILE))
+def bundled_policy(bundle: bytes) -> dict[str, bytes]:
+    """The export of the revision these bytes carry, whatever the checkout holds now."""
+    with imported(bundle) as (git, head):
+        return exported(bundled_blob(git, head, RULE), bundled_blob(git, head, PROFILES_FILE))
 
 
 def main() -> None:
@@ -61,7 +84,7 @@ def main() -> None:
     repository, out = map(Path, sys.argv[1:3])
     inputs = {path: policy_bytes(repository / path) for path in (RULE, PROFILES_FILE)}
     if len(sys.argv) == 4:
-        verify_bundle(repository, Path(sys.argv[3]), inputs)
+        verify_bundle(policy_bytes(Path(sys.argv[3])), inputs)
     files = exported(inputs[RULE], inputs[PROFILES_FILE])
     out.mkdir(parents=True, exist_ok=True)
     if out.resolve(strict=True) != out.absolute():

@@ -182,7 +182,9 @@ checked; it is not in `filter_plugins/`, which Ansible loads by name.
 The live system has neither Ansible nor a YAML parser, so the image build
 copies the rule and exports the profiles as JSON
 (`iso/live-installer/platform-files.py`); the image writer derives both
-again from the bundle it embeds and refuses staged files that differ. The
+again from the bundle it embeds and refuses staged files that differ. Both
+first clone the bundle's bytes into an empty repository of their own, as
+the new system does after the erase, and read the policy there. The
 rule and data must be regular files under real directories, from one source. Duplicate keys invalidate
 the entire policy, including at the first start where the probe checks the
 original YAML before accepting the values Ansible loaded. Profiles given
@@ -194,8 +196,7 @@ profile must disable passthrough with a boolean and name no IDs.
 profiles and checks that the probe, the planner in a checkout and the planner
 on the medium all follow. `tests/installer_refusal_contract.py` beside it
 runs the installer's own tests with the platform's checks, apart from the
-three that need the repository's history or the artwork an export leaves
-out.
+two that need the artwork an export leaves out.
 
 ### The test flag
 

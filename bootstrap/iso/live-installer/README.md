@@ -16,8 +16,11 @@ starts only with Secure Boot off.
   The build compares both sources with the regular files in the commit
   named by the bundle's HEAD and branch. Missing files, conflicting
   revisions or uncommitted changes to either input stop the build
-  before the matching rule runs. The image writer (`embed-payload.py`)
-  then reads the bundle once, derives both files again from the revision
+  before the matching rule runs. So does a bundle that cannot be cloned by
+  itself, because it is cut short or needs an object it does not carry: it
+  is cloned into an empty repository, and the two files are read there. The
+  image writer (`embed-payload.py`)
+  then reads the bundle once, clones it again, derives both files from the revision
   it holds, and stops when a staged file differs, is reached through a
   link or has a second name: the image carries the bytes it derived and
   the bundle bytes it read;

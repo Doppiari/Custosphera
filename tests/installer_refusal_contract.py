@@ -24,8 +24,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "bootstrap"
 PATTERN = "test_installation_*.py"
 LEFT_TO_THE_INSTALLER = {
-    # The build policy test bundles HEAD: an export has no history.
-    "test_installation_policy.Policy.test_the_build_refuses_policy_different_from_the_bundle",
     # Both copy the installer's artwork, which bootstrap/.gitattributes keeps
     # out of every export.
     "test_installation_run.FirstBoot.test_the_first_start_is_left_enabled_with_its_settings",
@@ -37,6 +35,7 @@ REQUIRED = {
     "test_installation_support.Support.test_a_supported_laptop_is_named_and_its_disk_can_be_reviewed",
     "test_installation_support.Support.test_a_missing_device_is_named_and_the_review_refuses",
     "test_installation_support.Medium.test_the_image_embeds_the_exported_policy",
+    "test_installation_support.Medium.test_a_bundle_that_cannot_be_cloned_is_refused_twice",
     "test_installation_refusal.Refused.test_no_button_and_no_step_reaches_a_disk",
     "test_installation_refusal.Busy.test_a_target_the_bootstrap_would_refuse_is_never_erased",
     "test_installation_refusal.Allowed.test_the_flag_goes_on_with_the_warning_on_every_page",

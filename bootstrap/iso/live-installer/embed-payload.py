@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 
 sys.dont_write_bytecode = True
 here = Path(__file__).resolve().parent
@@ -47,16 +46,13 @@ for name in ('installer', 'bootstrap', 'tools/installation_plan.py', 'tools/inst
 for name in ('platform/host_profiles.py', 'platform/hardware.json'):
     if not (new / name).is_file():
         raise ValueError(f'Missing {name}: run platform-files.py first')
-# The bundle is read once, and the image carries those bytes. The policy is
-# derived again from the revision they hold, and each staged file, opened
+# The bundle is read once, and the image carries those bytes. They must clone
+# by themselves, as the new system will clone them. The policy is derived
+# again from the revision they hold, and each staged file, opened
 # without links and with one name, must be the same bytes; the image carries
 # the derived ones. Nothing changed since the export reaches the stick.
 bundle = policy_bytes(new / 'custosphera.bundle')
-with tempfile.TemporaryDirectory() as private:
-    copy = Path(private) / 'custosphera.bundle'
-    copy.write_bytes(bundle)
-    policy = platform_files.bundled_policy(repo, copy)
-for name, contents in policy.items():
+for name, contents in platform_files.bundled_policy(bundle).items():
     if policy_bytes(new / 'platform' / name) != contents:
         raise ValueError(f'platform/{name} differs from the bundled policy')
     inputs[f'{share}/platform/{name}'] = contents

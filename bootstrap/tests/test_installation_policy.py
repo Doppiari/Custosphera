@@ -35,9 +35,9 @@ class Policy(unittest.TestCase):
             shutil.copyfile(ROOT / path, root / path)
         return root
 
-    def export(self, checkout: Path, destination: Path, *args: Path, env=None) -> subprocess.CompletedProcess:
+    def export(self, checkout: Path, destination: Path, *args: Path) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, "-I", EXPORT, checkout, destination, *args],
-                              env=env, capture_output=True, text=True, check=False)
+                              capture_output=True, text=True, check=False)
 
     def refuse(self, checkout: Path, medium: Path) -> None:
         with patch.object(planning, "CHECKOUT", checkout), patch.object(planning, "MEDIUM_PLATFORM", medium):
@@ -108,28 +108,18 @@ class Policy(unittest.TestCase):
         self.refuse(self.root / "absent", platform)
 
     def test_the_build_refuses_policy_different_from_the_bundle(self) -> None:
-        # HEAD and the disposable copy share objects only. No refs or index are changed.
+        # The real build, in a repository of its own with one small commit.
         checkout = self.checkout("checkout")
-        bundle = self.root / "custosphera.bundle"
-        subprocess.run(["git", "-C", ROOT, "bundle", "create", bundle, "-1", "HEAD"], check=True)
-        git_dir = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "--absolute-git-dir"], text=True).strip()
-        env = {**os.environ, "GIT_DIR": git_dir, "GIT_WORK_TREE": str(checkout)}
-        # Give the real build a small bundle, without packing the entire history.
+        for folder in ("bootstrap/tools", "bootstrap/iso/live-installer"):
+            shutil.copytree(ROOT / folder, checkout / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        for arguments in (("init", "-q"), ("add", "."), ("commit", "-q", "-m", "policy")):
+            subprocess.run(["git", "-C", checkout, "-c", "user.name=fixture", "-c", "user.email=fixture@invalid",
+                            "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *arguments],
+                           check=True, capture_output=True)
         packages = self.root / "packages"
         packages.mkdir()
-        git = self.root / "git"
-        git.write_text("""#!/bin/sh
-if [ "$3 $4" = "bundle create" ]; then
-    cp "$FIXTURE_BUNDLE" "$5"
-else
-    exec "$REAL_GIT" "$@"
-fi
-""")
-        git.chmod(0o755)
-        env.update(PATH=f"{self.root}:{env['PATH']}", REAL_GIT=shutil.which("git"), FIXTURE_BUNDLE=str(bundle))
-        build = ["bash", EXPORT.with_name("build"), self.root, self.root, packages, self.root / "out", self.root]
-        for path in (RULE, PROFILES):
-            (checkout / path).write_bytes(subprocess.check_output(["git", "-C", ROOT, "show", f"HEAD:{path}"]))
+        build = ["bash", checkout / "bootstrap/iso/live-installer/build", self.root, self.root, packages,
+                 self.root / "built", self.root]
         for path in (PROFILES, RULE):
             original = (checkout / path).read_bytes()
             if path == RULE:
@@ -137,12 +127,12 @@ fi
             else:
                 (checkout / path).write_bytes(original.replace(b"10de:228e", b"10de:8888"))
             with self.subTest(path=path):
-                result = subprocess.run(build, env=env, capture_output=True, text=True, check=False)
+                result = subprocess.run(build, capture_output=True, text=True, check=False)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("differs from the bundle", result.stderr)
                 self.assertFalse(self.marker.exists())
             (checkout / path).write_bytes(original)
-        self.assertEqual(self.export(checkout, self.root / "out", bundle, env=env).returncode, 0)
+        self.assertEqual(self.export(checkout, self.root / "out", self.root / "built/custosphera.bundle").returncode, 0)
         # The output directory is the build's own: however it is spelled, the
         # build resolves it before the export looks for a redirection. The
         # fixture has no packages, so the step after the export stops it.
@@ -152,7 +142,7 @@ fi
                               (self.root / "link/linked", self.root / "sub/linked")):
             with self.subTest(out=spelled):
                 build[5] = spelled
-                result = subprocess.run(build, env=env, capture_output=True, text=True, check=False)
+                result = subprocess.run(build, capture_output=True, text=True, check=False)
                 self.assertNotIn("Redirected", result.stderr)
                 self.assertIn("132 reviewed packages", result.stderr)
                 self.assertEqual(json.loads((real / "platform/hardware.json").read_text()),
