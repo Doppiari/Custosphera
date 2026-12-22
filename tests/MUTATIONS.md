@@ -8729,6 +8729,7 @@ diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
 `tracker-close-completed`, catalogued above for the same file, were run again
 and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
+
 ## The front page, the changelog days and the desktop images
 
 `python tests/docs_contract.py` is the check. It keeps the changelog's days in
