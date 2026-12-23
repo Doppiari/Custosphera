@@ -12,7 +12,9 @@
 # The git module fetches on every run, also when the pinned commit is already
 # checked out: without this reading an apply that changes nothing fails while
 # github.com cannot be reached. Any difference, or a reading that fails, goes
-# to the clone task, which repairs or refuses it.
+# to the clone task, which repairs or refuses it. Local changes are read as
+# that module reads them: every status line except an untracked file beside
+# the tracked ones, so a file added inside a submodule is a difference.
 - name: Read the Looking Glass checkout already on disk
   ansible.builtin.command:
     argv: "{{ ['git', '--no-optional-locks', '-C', looking_glass_src] + item }}"
@@ -20,7 +22,7 @@
     - [rev-parse, HEAD]
     - [describe, --always, --long, --abbrev=10]
     - [config, --get, remote.origin.url]
-    - [status, --porcelain, --untracked-files=no]
+    - [status, --porcelain]
     - [submodule, status, --recursive]
   register: looking_glass_checkout
   changed_when: false
@@ -36,7 +38,7 @@
          and looking_glass_checkout_answers[0] == looking_glass_commit
          and looking_glass_checkout_answers[1] == looking_glass_build
          and looking_glass_checkout_answers[2] == looking_glass_repo
-         and looking_glass_checkout_answers[3] | length == 0
+         and looking_glass_checkout_answers[3] is not search('(?m)^(?![?][?]).')
          and looking_glass_checkout_answers[4] is not search('(?m)^[^ ]') }}
 
 - name: Clone Looking Glass at the pinned commit

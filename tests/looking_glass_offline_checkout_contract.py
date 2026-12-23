@@ -161,6 +161,15 @@ def edit(checkout: Path) -> None:
     (checkout / "source.c").write_text("edited\n", encoding="utf-8")
 
 
+def stray(directory: Path) -> None:
+    (directory / "stray.c").write_text("stray\n", encoding="utf-8")
+
+
+# Differences the clone task refuses in the words of the git module.
+LOCAL_MODIFICATIONS = ("an edited source", "a file added inside a submodule",
+                       "a file added inside a nested submodule")
+
+
 # What differs, how, and whether an apply that reaches the upstream repairs it.
 DIFFERENCES: tuple[tuple[str, Callable[[Bench, Path], object], bool], ...] = (
     ("no checkout", lambda bench, checkout: shutil.rmtree(checkout), True),
@@ -179,6 +188,12 @@ DIFFERENCES: tuple[tuple[str, Callable[[Bench, Path], object], bool], ...] = (
     ("a submodule without its repository",
      lambda bench, checkout: shutil.rmtree(checkout / ".git/modules/module"), False),
     ("an edited source", lambda bench, checkout: edit(checkout), False),
+    # Beside the tracked files an untracked one is a build product, as built.o
+    # above. Inside a submodule it makes the submodule differ, and the git
+    # module has always refused that.
+    ("a file added inside a submodule", lambda bench, checkout: stray(checkout / "module"), False),
+    ("a file added inside a nested submodule",
+     lambda bench, checkout: stray(checkout / "module/nested"), False),
 )
 
 
@@ -189,7 +204,7 @@ def check_difference(bench: Bench, label: str, differ: Callable[[Bench, Path], o
     failed, message, cloned, _ = bench.run()
     require(cloned and failed == CLONE, f"{label}: an apply without the upstream stopped at {failed!r}, "
                                         f"not at the clone task: {message}")
-    if label == "an edited source":
+    if label in LOCAL_MODIFICATIONS:
         require("Local modifications exist" in message, f"{label} is not named as the reason: {message}")
     if not repaired:
         return

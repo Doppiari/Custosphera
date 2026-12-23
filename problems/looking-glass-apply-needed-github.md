@@ -30,12 +30,20 @@ could not bring anything the role would use.
 ## Correction
 
 The role first reads the checkout on disk with local git commands: the
-commit, the build name, the address of the origin, changes to tracked files,
-and every submodule, nested ones included. The clone task is skipped only when
-all of them are what the pin says and every command succeeded. Any difference
-goes to the clone task as before, which repairs it or refuses it, and needs
-the network to do so. The refusal of a checkout whose identity differs from
-the pin runs every time, unchanged.
+commit, the build name, the address of the origin, local changes, and every
+submodule, nested ones included. The clone task is skipped only when all of
+them are what the pin says and every command succeeded. Any difference goes
+to the clone task as before, which repairs it or refuses it, and needs the
+network to do so. The refusal of a checkout whose identity differs from the
+pin runs every time, unchanged.
+
+Local changes are counted as the git module counts them. A file that is not
+tracked and lies beside the tracked ones is a build product and no
+difference. The same file inside a submodule makes that submodule differ,
+and the module has always refused it. The first form of this correction read
+the status without untracked files, which hid that case and would have
+skipped the clone task for it; the status is now read whole and only the
+lines of untracked files are left out.
 
 A first installation, a new pin and a damaged checkout still need github.com.
 Retrying the fetch was not the answer: the outage outlasted the play. The

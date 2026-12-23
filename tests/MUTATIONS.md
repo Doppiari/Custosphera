@@ -8925,7 +8925,8 @@ contract; the unmodified copy was green in the same run. In the diagnostics,
 | `commit-unread` | The decision does not compare the commit. | `a pin that differs after the tenth digit: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
 | `build-unread` | It does not compare the build name. | `a missing tag: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
 | `origin-unread` | It does not compare the address of the origin. | `another origin: an apply without the upstream stopped at None, not at the clone task` |
-| `changes-unread` | It ignores changes to tracked files. | `an edited source: an apply without the upstream stopped at None, not at the clone task` |
+| `changes-unread` | It ignores local changes. | `an edited source: an apply without the upstream stopped at None, not at the clone task` |
+| `untracked-hidden` | `git status` gets `--untracked-files=no`. | `a file added inside a submodule: an apply without the upstream stopped at None, not at the clone task` |
 | `submodules-unread` | It ignores the submodules. | `a missing submodule: an apply without the upstream stopped at None, not at the clone task` |
 | `nested-unread` | `git submodule status` loses `--recursive`. | `a missing nested submodule: an apply without the upstream stopped at None, not at the clone task` |
 | `failed-reading-ignored` | The decision does not look at the exit status of the commands. | `a submodule without its repository: an apply without the upstream stopped at None, not at the clone task` |
