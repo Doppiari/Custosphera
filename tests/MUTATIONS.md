@@ -8830,6 +8830,7 @@ run in the same way on 2026-12-22.
 | `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
 | `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
+
 ## A workstation Template on clean, and the written class table
 
 The workstation row of `TEMPLATE_CLASSES` in
@@ -8851,6 +8852,9 @@ exit 0 on the unbroken tree.
 | `written-row-names-an-unknown-network` | The ADR's workstation row says `dev, clean, vault`. | `ADR 0029 names unknown networks for the workstation class: 'dev, clean, vault'` |
 | `written-class-missing` | The ADR's workstation row is removed. | `ADR 0029 writes the classes ['disposable', 'gaming', 'server', 'services']` |
 | `server-written-with-clean` | The ADR's server row gains `clean`. | `ADR 0029 allows a server Template on ['clean', 'dev', 'lab', 'services']` |
+| `written-gaming-loses-one-network` | The ADR's gaming row says `clean, dirty, lab`, without "exactly one of". | `ADR 0029 and the code disagree on whether a gaming Template has exactly one network` |
+| `written-workstation-claims-one-network` | The ADR's workstation row says `exactly one of dev, clean`. | `ADR 0029 and the code disagree on whether a workstation Template has exactly one network` |
+| `gaming-takes-several-networks` | The code's gaming row loses `single_network`. | `expected a refusal mentioning 'exactly one network'`, and the written table differs |
 
-All nine were red, and the restored tree is green. These observations are
+All twelve were red, and the restored tree is green. These observations are
 software verification only.

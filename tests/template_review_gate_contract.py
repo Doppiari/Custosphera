@@ -14,7 +14,8 @@ and the repository's schema validator both apply it. This contract proves:
      share one with modded or offline games;
   5. the factory's catalogue fails closed on a Template outside its class;
   6. the class table written in ADR 0029 names the networks the code allows,
-     so neither can be widened without the other.
+     and says "exactly one of" where the code takes one, so neither can be
+     widened without the other.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ PREFIXES = {"server-": "server", "workstation-": "workstation", "gaming-": "gami
             "svc-": "services", "browser-": "disposable"}
 WRITTEN_TABLE = ROOT / "docs/adr/0029-template-review-gate.md"
 NETWORK = r"(?:clean|dev|dirty|lab|services)"
-NETWORKS_CELL = re.compile(rf"(?:exactly one of )?{NETWORK}(?:, {NETWORK})*")
+NETWORKS_CELL = re.compile(rf"(?P<single>exactly one of )?{NETWORK}(?:, {NETWORK})*")
 
 
 def require(condition: bool, message: str) -> None:
@@ -135,20 +136,22 @@ def check_classes() -> None:
         refused(document, "is not one of")
 
 
-def written_networks(text: str) -> dict[str, set[str]]:
-    """Class -> networks of the one class table; anything unclear is refused."""
+def written_networks(text: str) -> dict[str, tuple[set[str], bool]]:
+    """Class -> its networks and whether it takes exactly one, from the one
+    class table; anything unclear is refused."""
     lines = text.splitlines()
     headers = [index for index, line in enumerate(lines) if line.startswith("| Class | Networks |")]
     require(len(headers) == 1, f"ADR 0029 has {len(headers)} class tables, not one")
-    written: dict[str, set[str]] = {}
+    written: dict[str, tuple[set[str], bool]] = {}
     for line in lines[headers[0] + 2:]:
         if not line.startswith("|"):
             break
         kind, networks = [cell.strip() for cell in line.strip("|").split("|")][:2]
         require(kind not in written, f"ADR 0029 writes the {kind} class twice")
-        require(NETWORKS_CELL.fullmatch(networks) is not None,
-                f"ADR 0029 names unknown networks for the {kind} class: {networks!r}")
-        written[kind] = set(re.findall(NETWORK, networks))
+        cell = NETWORKS_CELL.fullmatch(networks)
+        if cell is None:
+            raise AssertionError(f"ADR 0029 names unknown networks for the {kind} class: {networks!r}")
+        written[kind] = set(re.findall(NETWORK, networks)), cell["single"] is not None
     return written
 
 
@@ -157,9 +160,12 @@ def check_written_table() -> None:
     require(set(written) == set(TEMPLATE_CLASSES),
             f"ADR 0029 writes the classes {sorted(written)}, the code has {sorted(TEMPLATE_CLASSES)}")
     for kind, rules in TEMPLATE_CLASSES.items():
-        require(written[kind] == rules["networks"],
-                f"ADR 0029 allows a {kind} Template on {sorted(written[kind])}, "
+        networks, single = written[kind]
+        require(networks == rules["networks"],
+                f"ADR 0029 allows a {kind} Template on {sorted(networks)}, "
                 f"the code on {sorted(rules['networks'])}")
+        require(single == rules.get("single_network", False),
+                f"ADR 0029 and the code disagree on whether a {kind} Template has exactly one network")
 
 
 def check_catalogue() -> None:

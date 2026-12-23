@@ -67,6 +67,9 @@ other work.
   credentials lives where nothing untrusted runs. `dirty`, `services` and
   `lab` stay closed to workstations until a written network policy opens
   them.
+- **A Template that offers both.** The network of a Machine is chosen when it
+  is made, so a Template on `dev, clean` does not by itself keep an account
+  on `clean`. A Template meant for accounts offers `clean` alone.
 - **What does not change.** The ceiling rule still bounds the GPU profiles
   by the networks a Template offers, and each Machine is still checked
   against its Template and its network when it is made. No other class
@@ -75,5 +78,6 @@ other work.
   network" as a forbidden combination no longer applies. The other examples
   stand.
 - **The written table.** `tests/template_review_gate_contract.py` compares
-  the networks in the table above with `TEMPLATE_CLASSES`, class by class,
-  so neither can be widened without the other.
+  the networks in the table above, and where it says "exactly one of", with
+  `TEMPLATE_CLASSES`, class by class, so neither can be widened without the
+  other.
