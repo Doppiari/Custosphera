@@ -1055,7 +1055,8 @@ Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
 `fullscreen-frame`: the cue and its label, its end, its return with a new
 answer, the ring that stays around a window the host cannot place, every
 reason the keyboard light does not follow, the return without input, the
-setting, the expiry signals of both timers, Show networks and a short lock).
+setting, the expiry signals of both timers, Show networks, a short lock and
+a step back of the host's clock).
 The key and the lock notice go through the shell's real receivers there, and
 the setting through its real control and file handlers. The keyboard record's
 file handlers and the 15-second poll are checked on the source. The service is
