@@ -8831,6 +8831,83 @@ run in the same way on 2026-12-22.
 | `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
 
+## A workstation Template on clean, and the written class table
+
+The workstation row of `TEMPLATE_CLASSES` in
+`tools/hyperlabctl/hyperlabctl/machine_factory.py`, and the class table of
+[ADR 0029](../docs/adr/0029-template-review-gate.md). Run on 2026-12-23. The
+check is `python tests/template_review_gate_contract.py`, with each of its
+check functions run on its own, so that one red does not hide another; for
+`workstation-takes-dirty`, `python tests/schema_mutations.py` as well. Both
+exit 0 on the unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `workstation-loses-clean` | The code's workstation row is `{"dev"}` again. | `a workstation Template on clean was refused`, and `ADR 0029 allows a workstation Template on ['clean', 'dev'], the code on ['dev']` |
+| `workstation-takes-dirty` | The code's workstation row gains `dirty`. | `expected a refusal mentioning 'a workstation Template cannot use the dirty network'`, the written table differs, and `test_a_workstation_template_never_takes_dirty` fails |
+| `workstation-takes-services` | The code's workstation row gains `services`. | `expected a refusal mentioning 'a workstation Template cannot use the services network'`, and the written table differs |
+| `workstation-takes-lab` | The code's workstation row gains `lab`. | `expected a refusal mentioning 'a workstation Template cannot use the lab network'`, and the written table differs |
+| `written-row-back-to-dev` | The ADR's workstation row says `dev`. | `ADR 0029 allows a workstation Template on ['dev'], the code on ['clean', 'dev']` |
+| `written-row-takes-lab` | The ADR's workstation row says `dev, clean, lab`. | `ADR 0029 allows a workstation Template on ['clean', 'dev', 'lab'], the code on ['clean', 'dev']` |
+| `written-row-names-an-unknown-network` | The ADR's workstation row says `dev, clean, vault`. | `ADR 0029 names unknown networks for the workstation class: 'dev, clean, vault'` |
+| `written-class-missing` | The ADR's workstation row is removed. | `ADR 0029 writes the classes ['disposable', 'gaming', 'server', 'services']` |
+| `server-written-with-clean` | The ADR's server row gains `clean`. | `ADR 0029 allows a server Template on ['clean', 'dev', 'lab', 'services']` |
+| `written-gaming-loses-one-network` | The ADR's gaming row says `clean, dirty, lab`, without "exactly one of". | `ADR 0029 and the code disagree on whether a gaming Template has exactly one network` |
+| `written-workstation-claims-one-network` | The ADR's workstation row says `exactly one of dev, clean`. | `ADR 0029 and the code disagree on whether a workstation Template has exactly one network` |
+| `gaming-takes-several-networks` | The code's gaming row loses `single_network`. | `expected a refusal mentioning 'exactly one network'`, and the written table differs |
+
+All twelve were red, and the restored tree is green. These observations are
+software verification only.
+## A live provisioning is not a stopped one, and a removed domain is not provisioned
+
+`check_card` and `check_without_domain` in
+`tests/host_machine_provision_contract.py` hold the card and the inventory of
+a scratch registry; the `machine-provisioning` and `machine-not-created`
+scenarios of `tests/host_quickshell_runtime_contract.py` hold the pane, with
+a stub that answers for a Machine without a domain as the real bridge does.
+See [the problem note](../problems/running-provisioning-read-as-stopped.md).
+
+Run on 2026-12-20, each break one edit in its own copy of the tree: the named
+function or scenario alone, then the original file back and the same check
+again. On 2026-12-23 the last five were added, and all were run again. Before
+the change `check_card`, `check_without_domain` and
+`machine-not-created` failed with the diagnostics of
+`running-reads-incomplete`, `missing-still-unverified` and
+`absent-machine-probed`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `suffix-stripped-without-flag` | `MachineTile.qml` strips `, running now` whatever the `running` flag says. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-flag-truthy` | `MachineTile.qml` takes any truthy `running` as a live run. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-reads-incomplete` | `MachineTile.qml` keeps `Provisioning incomplete:` for a live run. | `provisioning card: "a running provisioning does not read as running on the card"` | Restored, OK. |
+| `running-in-warning-colour` | `MachineTile.qml` gives a live run the warning colour. | `provisioning card: "a running provisioning is not in the working colour"` | Restored, OK. |
+| `colour-without-text` | `MachineTile.qml` colours by the flag alone, whatever the text became. | `provisioning card: "a malformed running reading is shown as work in progress"` | Restored, OK. |
+| `receipt-before-state` | `commands/machine.py` reads the receipt without looking at the row's state. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `gone-domain-verified-only` | `without_domain` leaves a `finished` receipt as it reads. | `a finished receipt without its domain reads {... 'text': 'Provisioned' ...}` | Restored, OK. |
+| `gone-domain-finished-only` | `without_domain` leaves a `verified` receipt as it reads. | `a verified receipt without its domain reads {... 'text': 'Provisioning verified 2026-12-20' ...}` | Restored, OK. |
+| `missing-still-unverified` | `without_domain` leaves a missing receipt as it reads. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `unlisted-is-gone` | The row counts as gone whenever no runtime was read, a failed listing included. | `an unreadable runtime called the domain gone: {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `live-run-called-not-created` | `without_domain` rewrites every other reading as `Not created`. | `a failed creation no longer says where it stopped` | Restored, OK. |
+| `pane-command-while-running` | `MachineContextPane.qml` computes a command during a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-running-incomplete` | Details keep `Provisioning incomplete:` for a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-window-dropped` | The **Open operation window** row of Details is never visible. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `pane-window-of-any-operation` | That row accepts any operation of the Machine as the provisioning. | `machine-provisioning: "a run started outside the shell offers a window it does not have"` | Restored, OK. |
+| `pane-window-twice` | Activity offers the same window again. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `resume-without-start` | Details drop `Start NAME, then resume:`. | `machine-provisioning: "the resume command of a Machine that is shut off does not say to start it"` | Restored, OK. |
+| `start-asked-of-running` | Details say it whatever the Machine's state. | `machine-provisioning: "a running Machine is told to start before it resumes"` | Restored, OK. |
+| `start-asked-at-any-step` | Details say it above any command. | `machine-provisioning: "a run that starts again at step 1 asks for a started Machine"` | Restored, OK. |
+| `absent-machine-probed` | `MachineStage.qml` asks the bridge about a Machine without a domain. | `machine-not-created: "the bridge was asked what a Machine without a domain supports"` | Restored, OK. |
+| `absent-reason-unread` | `capabilityFor` in `ShellState.qml` does not look at the row's state. | `machine-not-created: "a row of a Machine without a domain does not say Not created"` | Restored, OK. |
+| `connect-still-checking` | The Connect header keeps `Checking what this machine supports`. | `machine-not-created: "Connect does not say Not created"` | Restored, OK. |
+| `shut-off-is-gone` | `commands/machine.py` calls the domain gone when it is listed but shut off. | `a finished receipt with a domain that is shut off reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `drift-is-gone` | It does so for a listed domain that is not the recorded one. | `a finished receipt with a domain that is configuration-drift reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `failed-check-keeps-command` | `without_domain` leaves a `verification-failed` receipt as it reads. | `a failed verification without its domain reads {... 'text': 'Provisioning incomplete: step 4 of 5 (Guest execution disabled)' ...}` | Restored, OK. |
+| `failed-check-keeps-next` | `without_domain` drops the command and keeps `next`. | `a failed verification without its domain reads {... 'next': 'close-access'}` | Restored, OK. |
+| `connect-ignores-old-inventory` | The Connect header says `Not created` from the row alone. | `machine-not-created: "Connect calls a Machine not created from an inventory that is not current"` | Restored, OK. |
+
+These observations are software verification only. The colour and the words on
+a real card during step 1 are the operator's check on Nitro.
+
 ## The Template review gate opens the networks, not the GPU ceiling
 
 On 2026-12-23 each change below was made separately in a copy of the
@@ -8840,6 +8917,12 @@ repository. The first nine are in
 `tests/schema_validate.py` and turns
 `python tests/schema_mutations.py -k widen_past` red. Each time the saved
 text was put back and the same command exited 0.
+
+The section "A workstation Template on clean, and the written class table"
+was run before this change. Two of its breaks, `workstation-takes-dirty` and
+`workstation-takes-services`, are now what the gate allows, and
+`test_a_template_cannot_widen_past_its_image` has replaced the schema test it
+names.
 
 | Mutation | Break | Observed failure |
 | --- | --- | --- |

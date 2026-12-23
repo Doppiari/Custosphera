@@ -91,6 +91,11 @@ proof.
   Machines finished by hand then read "Not verified yet" with one Verify
   action that records the earlier steps as set up by hand, and open access
   offers the reviewed close-access step next.
+- [`running-provisioning-read-as-stopped.md`](running-provisioning-read-as-stopped.md):
+  the card dropped the only words that told a live provisioning from a failed
+  one, and a receipt was read without asking whether its domain still exists;
+  a live run now reads as work in progress and a Machine without a domain as
+  not created.
 - [`hyprland-watch-heartbeat-postponed-by-ignored-events.md`](hyprland-watch-heartbeat-postponed-by-ignored-events.md):
   title changes and other ignored Hyprland events restarted the watchers'
   heartbeat, so a busy session read "Workspaces unavailable"; the heartbeat

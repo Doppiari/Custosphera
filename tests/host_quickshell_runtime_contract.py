@@ -612,10 +612,18 @@ Window {
             });
         }
 
+        property var probes: []
+
         function probe(machine, generation) {
             serial += 1;
+            probes = probes.concat([String(machine)]);
             sharedState.beginCapabilityRequest(serial, String(machine), generation);
-            if (capabilityState === "ok")
+            const row = sharedState.machineById(String(machine));
+            // What the bridge answers when libvirt does not list the domain.
+            if (row !== null && row.state === "not-created")
+                sharedState.applyCapabilityAnswer(serial, String(machine), "", 1,
+                    "machine is not uniquely present in live inventory");
+            else if (capabilityState === "ok")
                 sharedState.applyCapabilityAnswer(
                     serial, String(machine), reply(machine), 0, "");
             else
@@ -4665,7 +4673,7 @@ MACHINE_VERIFICATION = r"""
             const resumed = find(workspaceSurface, "machine-provisioning-details");
             check(resumed && resumed.visible && resumed.text
                   === "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)\n"
-                  + "cd <checkout> && privatestack-machine-provision fixture-001 --from 3",
+                  + "Start fixture-001, then resume:\ncd <checkout> && privatestack-machine-provision fixture-001 --from 3",
                   "the resume command is missing from Details or names the checkout");
             const offered = find(workspaceSurface, "machine-verify-provisioning");
             check(offered && !offered.visible, "a stopped provisioning run offered verification");
@@ -4675,6 +4683,168 @@ MACHINE_VERIFICATION = r"""
                   === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
                   + "cd <checkout> && privatestack-machine-provision fixture-002 --from 2",
                   "Details exposed the legacy checkout path");
+"""
+
+
+# A live run and a stopped one, in the selected Machine's pane.
+MACHINE_PROVISIONING = r"""
+            const command = "privatestack-machine-provision";
+            function details(name) {
+                sharedSurfaces.selectMachine(name);
+                return find(workspaceSurface, "machine-provisioning-details");
+            }
+            function windowRow() { return find(workspaceSurface, "machine-provisioning-operation"); }
+            function openRows(item) {
+                if (!item || item.visible === false) return [];
+                let rows = item.title === "Open operation window" ? [item] : [];
+                for (const child of item.children || []) rows = rows.concat(openRows(child));
+                return rows;
+            }
+            sharedMachineActions.activeOperations = {
+                "live-01": {id: "a".repeat(32), machine: "live-01", verb: "provision", phase: "running"},
+                "hand-01": {id: "b".repeat(32), machine: "hand-01", verb: "start", phase: "running"}};
+            sharedSurfaces.openWorkspace("machines");
+            const live = details("live-01");
+            check(live && live.visible && live.text
+                  === "Provisioning: step 1 of 3 (Create and start the domain), running now",
+                  "Details do not read a running provisioning as running, or offer a command");
+            check(windowRow() !== null, "Details have no Open operation window row");
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
+            let rows = openRows(workspaceSurface);
+            check(rows.length === 1 && rows[0] === windowRow() && rows[0].enabled,
+                  "a running provisioning does not offer its operation window once");
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
+            rows[0].activate();
+            check(sharedMachineActions.viewed.join(",") === "a".repeat(32),
+                  "Open operation window did not attach to the provisioning");
+            // A domain defined by step 1 is listed while the run goes on.
+            check(details("hand-01").text === "Provisioning: step 3 of 6 (Apply the profile), running now",
+                  "a running provisioning of a listed Machine offers a command");
+            check(windowRow().visible && !windowRow().enabled
+                  && windowRow().disabledReason === "The shell tracks no operation window for this run",
+                  "a run started outside the shell offers a window it does not have");
+            rows = openRows(workspaceSurface);
+            check(rows.length === 2 && rows.some(row => row !== windowRow() && row.enabled),
+                  "another operation of the Machine lost its window");
+            // Stopped: the warning text and the command, no operation window.
+            check(details("dead-01").text === "Provisioning incomplete: step 1 of 3 (Create and start the domain)\n"
+                  + "cd <checkout> && " + command + " dead-01" && openRows(workspaceSurface).length === 0,
+                  "a failed provisioning lost its command or offers a window");
+            // Step 2 on reads the guest through its agent: a Machine that is
+            // shut off must be started first, a running one must not.
+            check(details("off-01").text === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
+                  + "Start off-01, then resume:\ncd <checkout> && " + command + " off-01 --from 2",
+                  "the resume command of a Machine that is shut off does not say to start it");
+            check(details("on-01").text === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
+                  + "cd <checkout> && " + command + " on-01 --from 2",
+                  "a running Machine is told to start before it resumes");
+            check(details("first-01").text === "Provisioning incomplete: step 1 of 3 (Create and start the domain)\n"
+                  + "cd <checkout> && " + command + " first-01",
+                  "a run that starts again at step 1 asks for a started Machine");
+            check(details("check-01").text === "Provisioning incomplete: step 3 of 3 (Guest execution disabled)\n"
+                  + "hyperlabctl machine verify-existing check-01 --asserted-earlier-steps",
+                  "a failed verification is announced as a run to resume");
+"""
+
+
+def provisioning_rows() -> list[dict]:
+    create = "Create and start the domain"
+
+    def row(name: str, state: str, step: int, steps: int, label: str, *, receipt: str = "failed",
+            resume: str | None = None, **extra: object) -> dict:
+        running = receipt == "running"
+        return dict(MACHINE_TEMPLATE, name=name, state=state, product_managed=True, provisioning={
+            "status": "incomplete", "receipt": receipt, "running": running, "step": step, "steps": steps,
+            "label": label, "resume": resume,
+            "text": f"Provisioning incomplete: step {step} of {steps} ({label})"
+                    + (", running now" if running else "")}, **extra)
+
+    provisioner = "privatestack-machine-provision"
+    # The live rows carry a command hyperlabctl never sends with them: the
+    # pane refuses it on its own.
+    return [
+        row("live-01", "not-created", 1, 3, create, receipt="running", projection="matching",
+            create_command=f"{provisioner} live-01"),
+        row("hand-01", "running", 3, 6, "Apply the profile", receipt="running",
+            resume=f"{provisioner} hand-01 --from 3"),
+        row("dead-01", "not-created", 1, 3, create, projection="matching",
+            create_command=f"{provisioner} dead-01"),
+        row("off-01", "shut off", 2, 3, "Inventory", receipt="interrupted",
+            resume=f"{provisioner} off-01 --from 2"),
+        row("on-01", "running", 2, 3, "Inventory", resume=f"{provisioner} on-01 --from 2"),
+        row("first-01", "shut off", 1, 3, create, resume=f"{provisioner} first-01"),
+        row("check-01", "shut off", 3, 3, "Guest execution disabled", receipt="verification-failed",
+            resume="hyperlabctl machine verify-existing check-01 --asserted-earlier-steps"),
+    ]
+
+
+# A Machine without a domain: the bridge has nothing to answer about it.
+MACHINE_NOT_CREATED = r"""
+            function reasons(item) {
+                if (!item) return [];
+                let found = typeof item.disabledReason === "string" && item.interactive === true
+                    && item.visible ? [item] : [];
+                for (const child of item.children || []) found = found.concat(reasons(child));
+                return found;
+            }
+            function says(item, text) {
+                return item && item.visible !== false && (String(item.text || "").indexOf(text) >= 0
+                    || String(item.description || "").indexOf(text) >= 0
+                    || String(item.disabledReason || "").indexOf(text) >= 0
+                    || (item.children || []).some(child => says(child, text)));
+            }
+            sharedSurfaces.openWorkspace("machines");
+            sharedSurfaces.selectMachine("absent-01");
+            const pane = find(workspaceSurface, "machine-power-start").parent.parent;
+            check(sharedMachineActions.probes.length === 0,
+                  "the bridge was asked what a Machine without a domain supports");
+            check(!says(workspaceSurface, "live inventory"), "the pane shows the bridge's refusal");
+            const rows = reasons(pane).filter(row => row.objectName.startsWith("machine-") || row.title === "Force stop");
+            for (const name of ["machine-connect-console", "machine-connect-ssh", "machine-connect-looking-glass",
+                                "machine-power-start", "machine-power-shutdown", "machine-power-reboot",
+                                "machine-collect-diagnostics"])
+                check(rows.some(row => row.objectName === name), "a row of the pane is missing: the check is empty");
+            check(rows.some(row => row.title === "Force stop"), "Force stop is missing: the check is empty");
+            check(rows.every(row => !row.enabled && row.disabledReason === "Not created"),
+                  "a row of a Machine without a domain does not say Not created");
+            check(find(workspaceSurface, "machine-connect-header").description === "Not created",
+                  "Connect does not say Not created");
+            check(find(workspaceSurface, "machine-provisioning-details").text
+                  === "Not created: its domain is gone\ncd <checkout> && privatestack-machine-provision absent-01",
+                  "Details of a Machine whose domain is gone do not say so");
+            find(workspaceSurface, "machine-power-start").activate();
+            check(sharedMachineActions.operations.length === 0, "a row of a Machine without a domain acted");
+            // Another inventory that still has no domain asks nothing either.
+            function update(state) {
+                const changed = sharedState.machines.map(row => row.name === "absent-01"
+                    ? Object.assign({}, row, {state: state, memory_mb: row.memory_mb + 1}) : row);
+                sharedState.applyMachinePayload(JSON.stringify({machines_available: true, machines: changed}));
+            }
+            update("not-created");
+            check(sharedMachineActions.probes.length === 0, "a refreshed inventory asked the bridge again");
+            // Once its domain exists the bridge answers again, and stops
+            // counting the moment the domain is gone.
+            update("running");
+            check(sharedMachineActions.probes.join(",") === "absent-01"
+                  && find(workspaceSurface, "machine-power-shutdown").enabled,
+                  "a created Machine was not asked for its capabilities");
+            update("not-created");
+            check(sharedMachineActions.probes.length === 1
+                  && find(workspaceSurface, "machine-power-shutdown").disabledReason === "Not created",
+                  "a removed domain kept the previous answer or asked the bridge again");
+            // An old inventory proves neither: header and rows give one reason.
+            sharedState.machinesSourceState = "unavailable";
+            check(find(workspaceSurface, "machine-power-start").disabledReason === "The machine inventory is not current"
+                  && find(workspaceSurface, "machine-connect-header").description
+                     === "The machine inventory is not current",
+                  "Connect calls a Machine not created from an inventory that is not current");
+            sharedState.machinesSourceState = "ok";
+            check(find(workspaceSurface, "machine-connect-header").description === "Not created",
+                  "Connect does not follow the inventory once it is current again");
+            sharedSurfaces.selectMachine("fixture-000");
+            check(sharedMachineActions.probes.join(",") === "absent-01,fixture-000"
+                  && find(workspaceSurface, "machine-power-shutdown").enabled,
+                  "another Machine lost its capabilities");
 """
 
 
@@ -4917,6 +5087,12 @@ def main() -> int:
              provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
                            "resume": "hyperlabctl machine verify-existing fixture-005 --asserted-earlier-steps"})],
              MACHINE_VERIFICATION),
+            ("machine-provisioning", 1920, 1080, provisioning_rows(), MACHINE_PROVISIONING),
+            ("machine-not-created", 1920, 1080, [*populated, dict(
+                MACHINE_TEMPLATE, name="absent-01", state="not-created", product_managed=True,
+                projection="matching", create_command="privatestack-machine-provision absent-01",
+                provisioning={"status": "finished", "receipt": "finished", "running": False, "resume": None,
+                              "text": "Not created: its domain is gone"})], MACHINE_NOT_CREATED),
             ("machine-diagnostics", 1920, 1080, populated, MACHINE_DIAGNOSTICS),
             ("confirmation", 1920, 1080, populated, CONFIRMATION),
             ("launcher", 1920, 1080, populated, LAUNCHER),

@@ -13,12 +13,16 @@ and the repository's schema validator both apply it. This contract proves:
      Template that offers only services are its own review;
   4. a gaming Template has exactly one network, so store accounts never
      share one with modded or offline games;
-  5. the factory's catalogue fails closed on a Template outside its class.
+  5. the factory's catalogue fails closed on a Template outside its class;
+  6. the class table written in ADR 0029 names the networks the code allows,
+     and says "exactly one of" where the code takes one, so neither can be
+     widened without the other.
 """
 
 from __future__ import annotations
 
 import copy
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -37,6 +41,9 @@ from hyperlabctl.machine_factory import (  # noqa: E402
 
 PREFIXES = {"server-": "server", "workstation-": "workstation", "gaming-": "gaming",
             "svc-": "services", "browser-": "disposable"}
+WRITTEN_TABLE = ROOT / "docs/adr/0029-template-review-gate.md"
+NETWORK = r"(?:clean|dev|dirty|lab|services)"
+NETWORKS_CELL = re.compile(rf"(?P<single>exactly one of )?{NETWORK}(?:, {NETWORK})*")
 
 
 def require(condition: bool, message: str) -> None:
@@ -87,6 +94,11 @@ def check_classes() -> None:
     require(template_class_problems(standard) == [], "a valid standard workstation Template was refused")
     refused(template("workstation", ["dev", "lab"], {}, {}, {"permanent": True}),
             "a workstation Template cannot use the lab network")
+    for networks in (["clean"], ["dev", "clean"]):
+        personal = template("workstation", networks, {}, {}, {"permanent": True})
+        require(template_class_problems(personal) == [],
+                f"a workstation Template on {', '.join(networks)} was refused: "
+                f"{template_class_problems(personal)}")
     refused(template("workstation", ["dev"], {"vfio": True}, {"clean": True}, {"permanent": True}),
             "GPU profile clean is above the class of every network")
     # A services network next to a ranked one does not lift the ceiling.
@@ -124,6 +136,38 @@ def check_classes() -> None:
         refused(document, "is not one of")
 
 
+def written_networks(text: str) -> dict[str, tuple[set[str], bool]]:
+    """Class -> its networks and whether it takes exactly one, from the one
+    class table; anything unclear is refused."""
+    lines = text.splitlines()
+    headers = [index for index, line in enumerate(lines) if line.startswith("| Class | Networks |")]
+    require(len(headers) == 1, f"ADR 0029 has {len(headers)} class tables, not one")
+    written: dict[str, tuple[set[str], bool]] = {}
+    for line in lines[headers[0] + 2:]:
+        if not line.startswith("|"):
+            break
+        kind, networks = [cell.strip() for cell in line.strip("|").split("|")][:2]
+        require(kind not in written, f"ADR 0029 writes the {kind} class twice")
+        cell = NETWORKS_CELL.fullmatch(networks)
+        if cell is None:
+            raise AssertionError(f"ADR 0029 names unknown networks for the {kind} class: {networks!r}")
+        written[kind] = set(re.findall(NETWORK, networks)), cell["single"] is not None
+    return written
+
+
+def check_written_table() -> None:
+    written = written_networks(WRITTEN_TABLE.read_text(encoding="utf-8"))
+    require(set(written) == set(TEMPLATE_CLASSES),
+            f"ADR 0029 writes the classes {sorted(written)}, the code has {sorted(TEMPLATE_CLASSES)}")
+    for kind, rules in TEMPLATE_CLASSES.items():
+        networks, single = written[kind]
+        require(networks == rules["networks"],
+                f"ADR 0029 allows a {kind} Template on {sorted(networks)}, "
+                f"the code on {sorted(rules['networks'])}")
+        require(single == rules.get("single_network", False),
+                f"ADR 0029 and the code disagree on whether a {kind} Template has exactly one network")
+
+
 def check_catalogue() -> None:
     with tempfile.TemporaryDirectory(prefix="hyperlab-template-gate-") as temporary:
         root = Path(temporary)
@@ -156,6 +200,7 @@ def check_catalogue() -> None:
 def main() -> int:
     check_repository()
     check_classes()
+    check_written_table()
     check_catalogue()
     print("Template review gate contract: OK")
     return 0

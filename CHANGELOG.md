@@ -10,10 +10,13 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-23
 
+- **Changed:** a workstation Template may now offer the clean network as well as dev,
+  so a workstation for personal accounts can live where nothing untrusted runs. The
+  Templates that come with Custosphera keep the networks they had.
 - **Changed:** the rules for Templates now let server, workstation and disposable
-  Templates offer the clean, dev, dirty and services networks. Each Template still
-  offers only what its image allows, so the choices when you create a Machine are the
-  same as before.
+  Templates offer the clean, dev, dirty and services networks. The lab network stays
+  closed to workstations. Each Template still offers only what its image allows, so the
+  choices when you create a Machine are the same as before.
 
 ## 2026-12-21
 
@@ -33,6 +36,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   image nobody planned, is now refused before the host works on it. This covers
   inspecting a Machine's disk, growing it, backing up or restoring a service, and
   building a Golden Image.
+- **Fixed:** the Machines view shows a provisioning that is still running as work in
+  progress; only one that stopped shows a warning. When you started it from the
+  desktop, its operation window is one click away. A Machine whose virtual machine is
+  gone reads "Not created" instead of "Provisioned", and its disabled operations say so
+  too. The command that resumes a provisioning says when to start the Machine first.
 
 ## 2026-12-20
 
