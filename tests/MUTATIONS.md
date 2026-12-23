@@ -8907,3 +8907,28 @@ the change `check_card`, `check_without_domain` and
 
 These observations are software verification only. The colour and the words on
 a real card during step 1 are the operator's check on Nitro.
+
+## A Looking Glass checkout that is already right needs no network
+
+`python tests/looking_glass_offline_checkout_contract.py` runs the role's own
+checkout tasks against a scratch upstream that is then moved away. See
+[the problem note](../problems/looking-glass-apply-needed-github.md).
+
+Run on 2026-12-23, each break one edit of
+`roles/looking_glass/tasks/main.yml` in its own copy of the role and the
+contract; the unmodified copy was green in the same run. In the diagnostics,
+"stopped at None" is an apply that went on with a wrong checkout.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `always-cloned` | The clone task loses its `when` (the role before the correction). | `an apply needs the upstream for a checkout that is already right: Clone Looking Glass at the pinned commit: Failed to download remote objects and refs` |
+| `commit-unread` | The decision does not compare the commit. | `a pin that differs after the tenth digit: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
+| `build-unread` | It does not compare the build name. | `a missing tag: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
+| `origin-unread` | It does not compare the address of the origin. | `another origin: an apply without the upstream stopped at None, not at the clone task` |
+| `changes-unread` | It ignores changes to tracked files. | `an edited source: an apply without the upstream stopped at None, not at the clone task` |
+| `submodules-unread` | It ignores the submodules. | `a missing submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `nested-unread` | `git submodule status` loses `--recursive`. | `a missing nested submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `failed-reading-ignored` | The decision does not look at the exit status of the commands. | `a submodule without its repository: an apply without the upstream stopped at None, not at the clone task` |
+| `skipped-in-check-mode` | The reading loses `check_mode: false`. | `a check mode run needs the upstream for a checkout that is already right` |
+
+These observations are software verification only.

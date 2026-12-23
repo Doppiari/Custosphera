@@ -14,6 +14,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   so a workstation for personal accounts can live where nothing untrusted runs. The
   dirty, services and lab networks stay closed to workstations. The Templates that come
   with Custosphera keep the networks they had.
+- **Fixed:** updating a laptop that already has the right Looking Glass source no longer
+  needs GitHub for it. Before, losing the network at that moment stopped the update
+  halfway. A first installation still needs it.
 
 ## 2026-12-21
 

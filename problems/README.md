@@ -40,6 +40,10 @@ proof.
   the Machines band read "Host name unknown" on every host because the words
   were a literal and no read carried the name; the telemetry bridge now
   reports the kernel's host name and the band shows it, or "Host" alone.
+- [`looking-glass-apply-needed-github.md`](looking-glass-apply-needed-github.md):
+  an apply with nothing to change failed because the network was away: the
+  Looking Glass checkout was fetched on every run; the role now asks the
+  origin only when the checkout on disk differs from the pin.
 - [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
   a CI release download was answered with status 618, which
   `curl --retry` does not count as transient, and the toolchain step stopped;
