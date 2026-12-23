@@ -1227,7 +1227,10 @@ later than the cue's end leaves the ring on for up to fifteen seconds more.
 The accent service checks a new fullscreen colour again after two seconds,
 then every ten seconds. The ring stays if the record is missing, unreadable or older
 than 30 seconds. If the service dies without removing its record, the
-ring returns within about 45 seconds.
+ring returns within about 45 seconds. A correction of the host's clock
+backwards does not make a record that nobody renews young again: the shell
+measures its age on its own clock. After such a correction the ring may stay
+longer, by at most the size of the correction.
 
 Before each renewal the service reads the keyboard again. The ring stays
 at brightness 0, when another program has changed the colours or while

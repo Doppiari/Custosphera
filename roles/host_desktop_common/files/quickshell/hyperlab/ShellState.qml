@@ -1023,7 +1023,7 @@ Scope {
     property real keyboardLockedUntil: 0
 
     function sessionLocking() {
-        state.keyboardLockedUntil = Date.now() / 1000 + state.sessionLockNoticeSeconds;
+        state.keyboardLockedUntil = state.wallNow() / 1000 + state.sessionLockNoticeSeconds;
     }
 
     onFullscreenSurfaceChanged: state.followFullscreenCue()
@@ -1045,7 +1045,7 @@ Scope {
         }
 
         state.fullscreenCueTarget = next;
-        state.keyboardSince = Date.now() / 1000;
+        state.keyboardSince = state.wallNow() / 1000;
         state.startFullscreenCue();
     }
 
@@ -3550,6 +3550,10 @@ Scope {
         fullscreenRingStateFile.setText(always === true ? "always\n" : "brief\n");
     }
 
+    // The date of the last record read, and when it was written on the
+    // shell's own clock.
+    property var keyboardDated: ({ "written_at": 0, "born": 0 })
+
     // null is an absent file. nowSeconds is the wall clock the record's
     // written_at is compared with.
     function applyKeyboardLight(raw, nowSeconds) {
@@ -3582,8 +3586,17 @@ Scope {
             return;
         }
 
-        // A record the service stopped renewing says nothing of now.
-        if (value.written_at > nowSeconds || nowSeconds - value.written_at > state.keyboardLightStaleSeconds) {
+        // A record the service stopped renewing says nothing of now. The
+        // clock it is dated on may be corrected backwards, and would make it
+        // young again: from its first reading on it ages on the shell's own
+        // clock, which never runs behind the other.
+        const age = nowSeconds - value.written_at;
+        const own = state.clockNow() / 1000;
+
+        if (value.written_at !== state.keyboardDated.written_at)
+            state.keyboardDated = { "written_at": value.written_at, "born": own - Math.max(0, age) };
+
+        if (age < 0 || own - state.keyboardDated.born > state.keyboardLightStaleSeconds) {
             state.keyboardRecord = off("keyboard-status-stale");
             return;
         }
@@ -3954,10 +3967,10 @@ Scope {
 
         onLoadFailed: error => {
             state.applyKeyboardLight(
-                error === FileViewError.FileNotFound ? null : "", Date.now() / 1000);
+                error === FileViewError.FileNotFound ? null : "", state.wallNow() / 1000);
         }
 
-        onLoaded: state.applyKeyboardLight(this.text(), Date.now() / 1000)
+        onLoaded: state.applyKeyboardLight(this.text(), state.wallNow() / 1000)
     }
 
     Timer {

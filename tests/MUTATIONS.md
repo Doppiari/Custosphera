@@ -8994,6 +8994,30 @@ diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
 and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
 
+### The keyboard record on the shell's own clock (2026-12-23)
+
+`ShellState.qml` reads the accent service's keyboard record, which is dated on
+the host's clock. Each break in its own copy of the tree; the check is
+`tests/host_quickshell_runtime_contract.py`, scenario `fullscreen-frame`, and
+for the last two its check of the record's wiring. The unbroken tree passes.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `record-aged-on-the-host-clock` | The record's age is `nowSeconds - written_at` alone. | `a clock step back over a record nobody renews let the ring go` |
+| `record-born-at-every-reading` | Every reading starts the age again from the date. | `a clock step back over a record nobody renews let the ring go` |
+| `record-never-born-again` | Only the first record ever read starts an age. | `the keyboard reading lost its refusal or age` |
+| `record-born-when-first-read` | A record is new when it is first read, however old its date. | `the keyboard reading lost its refusal or age` |
+| `born-forgotten-when-missing` | A reading without the file forgets when the record was written. | `the same record, missing for one reading, let the ring go` |
+| `future-record-believed` | A record dated later than now is taken. | `the keyboard reading lost its refusal or age` |
+| `cue-marked-on-the-shell-clock` | The start of a cue is taken from `clockNow()`. | `the first record of a cue after a clock step back did not let the ring go` |
+| `lock-marked-on-the-shell-clock` | The lock notice is taken from `clockNow()`. | `the first record after a lock and a clock step back did not let the ring go` |
+| `record-read-on-the-shell-clock` | The file's handler compares the date with `clockNow()`. | `the shell does not take in the keyboard record [...] whatever reading it gives` |
+| `record-date-read-directly` | The file's handler calls `Date.now()`. | `the shell does not take in the keyboard record [...] whatever reading it gives` |
+
+The harness prints the failed check's source; the rows quote it with its
+values. The scenario hands each reading its time by hand, so the last two
+breaks leave it green, and only the wiring check turns red.
+
 ## The front page, the changelog days and the desktop images
 
 `python tests/docs_contract.py` is the check. It keeps the changelog's days in

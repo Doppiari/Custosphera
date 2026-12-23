@@ -4982,6 +4982,69 @@ FULLSCREEN = """
                   "behind a lock a tiled guest kept its keyboard reading");
             sharedState.keyboardLockedUntil = 0;
 
+            // The host's clock corrected backwards. The service dates the
+            // record on that clock: one it stopped renewing must not become
+            // young again, and one it renews still counts.
+            const clockShift = sharedState.wallFixtureShift;
+            const stepAt = Date.now() / 1000;
+            function clockAt(seconds) {
+                sharedState.wallFixtureShift = clockShift + seconds * 1000;
+            }
+            function dated(seconds) {
+                sharedState.applyKeyboardLight(JSON.stringify(record({ "written_at": stepAt + seconds })),
+                                               sharedState.wallNow() / 1000);
+            }
+            function old(what) {
+                check(sharedState.keyboardLight.reason === "keyboard-status-stale" && fullscreenFrame.visible,
+                      what + " let the ring go: " + sharedState.keyboardLight.reason);
+            }
+            function current(what) {
+                check(sharedState.keyboardLight.follows && !fullscreenFrame.visible,
+                      what + " did not let the ring go: " + sharedState.keyboardLight.reason);
+            }
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            expire();
+            sharedState.keyboardSince = stepAt - 1000;  // Its cue is long over.
+            dated(-1);
+            current("a fresh record");
+            clockAt(40);
+            dated(-1);
+            old("a record 41 s old");
+            clockAt(5);
+            dated(-1);
+            old("a clock step back over a record nobody renews");
+            sharedState.applyKeyboardLight(null, sharedState.wallNow() / 1000);
+            dated(-1);
+            old("the same record, missing for one reading,");
+            dated(4);
+            current("a record renewed after the step back");
+            // First read when it was 20 s old: those seconds count too.
+            clockAt(24);
+            dated(3.5);
+            current("a record 20 s old");
+            clockAt(36);
+            sharedState.clockNow();
+            clockAt(26);
+            dated(3.5);
+            old("a clock step back over a record already 20 s old when first read");
+            // The marks a record is compared with are on the clock it is
+            // dated on: a cue and a lock after a step back wait for the next
+            // record, not for the clock to catch up.
+            clockAt(-60);
+            focus(923, "looking-glass-client", "0x23", true);
+            answer(Object.assign({}, real.dev, { "pid": 923 }));
+            expire();
+            clockAt(-58);
+            dated(-58.5);
+            current("the first record of a cue after a clock step back");
+            session.locking();
+            clockAt(-50);
+            dated(-50.5);
+            current("the first record after a lock and a clock step back");
+            clockAt(0);
+            sharedState.keyboardLockedUntil = 0;
+
             // "Show networks": brief, held until the next press, then off.
             // A proven Host window shows its grey with the label as well.
             focus(920, "foot", "0x20", true, true);
@@ -5581,7 +5644,8 @@ def check_keyboard_record_wiring(state: str, service: str) -> None:
     files = object_properties(state, "FileView", "keyboardLightFile")
     polls = object_properties(state, "Timer", "keyboardLightPoll")
     interval = polls[0].pop("interval", "") if len(polls) == 1 else ""
-    now = "Date.now() / 1000)"
+    # The record is dated on the host's clock, not on the shell's own.
+    now = "state.wallNow() / 1000)"
     if (len(names) != 1 or files != [{
             "id": "keyboardLightFile",
             "path": f'Quickshell.env("XDG_RUNTIME_DIR") + "/hyperlab/{names[0]}"',
