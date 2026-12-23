@@ -116,6 +116,14 @@ remain explicit transactions.
   off; `v1-host.yml` is the target that stages it.
 - `host-sleep-guard.yml` — reconcile only the VFIO sleep inhibitor unit and
   its libvirt hook.
+- `host-restart.yml` — write one block into `/etc/libvirt/qemu.conf`, so that
+  libvirt asks the running system Machines to shut down when the host powers
+  off or reboots, and forces off what still runs after
+  `host_restart_shutdown_wait` seconds (120; from 10 to 600). It refuses a
+  libvirt older than 12.5.0, a `libvirt-guests.service` that is enabled or
+  active, and the same settings elsewhere in that file. It restarts nothing:
+  libvirt reads the block when it next starts, in practice at the next boot.
+  No broad target includes it yet.
 - `nitro-sense.yml` — reconcile native Acer Nitro platform profiles or the
   explicitly enabled Linuwu-Sense replacement; it is never part of a broad
   target.

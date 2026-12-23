@@ -9242,3 +9242,33 @@ on `3: both off, spec true` and on every row of case 4.
 | `command-for-the-user-session` | The message about a difference loses `-c qemu:///system`. | `1: autostart on, spec false: refused with the wrong words: ...` | Restored, OK. |
 
 These observations are software verification only: no domain was marked.
+## libvirt shuts the Machines down with the host
+
+`tests/host_restart_contract.py` applies `roles/host_restart` unchanged in a
+fixture: a `qemu.conf` in the shape of the packaged one, and a `libvirtd` and
+a `systemctl` that only answer and log their arguments. Run on 2026-12-23,
+each break in its own copy of the files, with the named function of the
+contract alone. The seven functions exit 0 on the unbroken copy.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `saved-to-disk` | `auto_shutdown_try_save = "persistent"`. | `check_block` | `the block sets {'auto_shutdown_try_save': '"persistent"', ...}` |
+| `marked-for-a-start` | `auto_shutdown_restore = 1`. | `check_block` | `the block sets {... 'auto_shutdown_restore': '1'}` |
+| `never-forced-off` | The `auto_shutdown_poweroff` line is dropped. | `check_block` | `the block sets {...}` without that key |
+| `floor-11.6.0` | The oldest accepted libvirt is 11.6.0. | `check_refused` | `older-minor was not refused with its reason` (12.4.9) |
+| `enabled-guests-service` | An enabled `libvirt-guests.service` is accepted. | `check_refused` | `guests-enabled was not refused with its reason` |
+| `active-guests-service` | An active one that is disabled is accepted. | `check_refused` | `guests-active was not refused with its reason` |
+| `stray-setting-accepted` | The same settings outside the block are accepted. | `check_refused` | `stray-restore was not refused with its reason` |
+| `stray-after-return-missed` | They are looked for only after a line feed. | `check_refused` | `stray-after-return was not refused with its reason` |
+| `damaged-block-accepted` | Any set of marker lines is accepted. | `check_refused` | `two-blocks was not refused with its reason` |
+| `written-before-the-checks` | The block is written before the version is read. | `check_refused` | `older-minor was not refused with its reason` (one task had changed) |
+| `wait-unbounded` | The upper bound of the wait is dropped. | `check_refused` | `wait-too-long was not refused with its reason` |
+| `redirected-file-followed` | The look at `qemu.conf` follows a link. | `check_redirected` | `a redirected qemu.conf was accepted` |
+| `never-only-described` | Describe-only is always false. | `check_without_libvirt` | `a check mode run without libvirt does not say what an apply writes` |
+| `described-when-applied` | Describe-only no longer needs check mode. | `check_without_libvirt` | `an apply passed over a missing libvirt` |
+| `reads-skipped-in-check-mode` | The two commands lose `check_mode: false`. | `check_preview` | `a check mode run does not show the block` |
+| `libvirt-restarted` | The role restarts `libvirtd.service`. | `check_apply` | `the role did more than look: [... 'restart libvirtd.service' ...]` |
+| `guard-not-mounted` | The playbook runs the role without `brick_guard`. | `check_brick` | `the playbook does not run the role behind its guard` |
+
+All seventeen were red. These observations are software verification only: that
+libvirt asks a running Machine when a host really shuts down is not shown here.
