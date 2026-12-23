@@ -9,8 +9,10 @@ and the repository's schema validator both apply it. This contract proves:
   1. every checked-in Template passes and its class matches its id;
   2. each class accepts and refuses what the table of ADR 0029 says;
   3. a Template cannot offer a GPU profile above every ranked network it
-     offers, also when it offers services too, while the GPU profiles of a
-     Template that offers only services are its own review;
+     offers, also when it offers services too; a profile under the highest
+     of them passes, and so does the clean profile on clean next to
+     services, while the GPU profiles of a Template that offers only
+     services are its own review;
   4. a gaming Template has exactly one network, so store accounts never
      share one with modded or offline games;
   5. the factory's catalogue fails closed on a Template outside its class;
@@ -104,6 +106,18 @@ def check_classes() -> None:
     # A services network next to a ranked one does not lift the ceiling.
     refused(template("workstation", ["dev", "services"], {"vfio": True}, {"clean": True}, {"permanent": True}),
             "GPU profile clean is above the class of every network this Template offers")
+    # The ceiling is the highest ranked network a Template offers, not the lowest.
+    ranked = template("workstation", ["clean", "dev"], {"vfio": True}, {"clean": True, "dev": True},
+                      {"permanent": True})
+    require(template_class_problems(ranked) == [],
+            "a VFIO workstation on clean and dev was refused a profile under its ceiling")
+    # Accepted on purpose: services has no rung, so next to clean it leaves
+    # the clean profile, also for a Machine on services, to the Template's
+    # review (ADR 0022, and the 2026-12-19 amendment of ADR 0029).
+    reviewed = template("workstation", ["clean", "services"], {"vfio": True}, {"clean": True},
+                        {"permanent": True})
+    require(template_class_problems(reviewed) == [],
+            "a VFIO workstation on clean and services was refused the clean profile")
 
     clean = template("gaming", ["clean"], {"vfio": True}, {"clean": True}, {"permanent": True}, mode="windows")
     require(template_class_problems(clean) == [], "a valid gaming-clean Template was refused")

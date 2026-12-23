@@ -9225,7 +9225,7 @@ These observations are software verification only.
 ## The Template review gate opens the networks, not the GPU ceiling
 
 On 2026-12-23 each change below was made separately in a copy of the
-repository. The first nine are in
+repository. The first eleven are in
 `tools/hyperlabctl/hyperlabctl/machine_factory.py` and turn
 `python tests/template_review_gate_contract.py` red. The last one is in
 `tests/schema_validate.py` and turns
@@ -9243,6 +9243,8 @@ names.
 | `services-lifts-ceiling` | Put back `and "services" not in networks` in the ceiling rule. | `expected a refusal mentioning 'GPU profile clean is above the class of every network this Template offers', got []` |
 | `ceiling-dropped` | Never apply the ceiling rule. | The same refusal is missing for a workstation on `dev` alone. |
 | `services-ranked-lowest` | Treat a Template that offers only `services` as rank 0. | `a services Template's GPU profiles are its own review, not a rung` |
+| `ceiling-takes-lowest` | Compare a profile with the lowest ranked network offered, not the highest. | `a VFIO workstation on clean and dev was refused a profile under its ceiling` |
+| `services-closes-the-gpu` | Next to a ranked network, `services` allows no GPU profile. | `a VFIO workstation on clean and services was refused the clean profile` |
 | `workstation-dev-only` | Set the workstation row back to `{"dev"}`. | `a valid standard workstation Template was refused` |
 | `workstation-lab` | Give the workstation row `lab`. | `expected a refusal mentioning 'a workstation Template cannot use the lab network', got []` |
 | `server-old-networks` | Set the server row back to `{"dev", "services", "lab"}`. | `a valid server Template was refused` |

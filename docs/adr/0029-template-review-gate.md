@@ -1,8 +1,8 @@
 # ADR 0029 - The Template review gate
 
 Status: accepted. Implements the milestone 4 item "Template review gate". The
-class table is read from the roadmap's Template tables; the operator may
-change it, and a change is a reviewed edit of one table.
+class table is read from the roadmap's Template tables, as amended below; the
+operator may change it, and a change is a reviewed edit of one table.
 
 ## Context
 
@@ -96,7 +96,10 @@ The gaming and services classes keep their limits.
 
 For the workstation class this goes further than the amendment of
 2026-12-21 above, which kept `dirty` and `services` closed: they are open
-now, and only `lab` stays closed. The rest of that amendment stands. A
+now, and only `lab` stays closed. That amendment kept them closed "until a
+written network policy opens them". The operator's general decision of
+2026-12-19 is that policy, and it supersedes the limit although this
+amendment was written after that one. The rest of that amendment stands. A
 Template meant for the operator's accounts still offers `clean` alone.
 
 The GPU ceiling used to be skipped for a Template that offers `services`,
@@ -104,6 +107,15 @@ which was harmless while only the services class could. It now also holds for
 a Template that offers `services` next to a ranked network: a VFIO
 workstation on `dev` and `services` may not offer the `clean` profile, which
 a Machine on `services` would otherwise carry to the GPU.
+
+The gate does not close every such pair. The ceiling is the highest ranked
+network a Template offers, and `services` has no rung. A Template that
+offers `clean` next to `services` may therefore offer the `clean` profile,
+and a Machine of it on `services` may carry that profile: the check made
+when a Machine is created compares only ranked networks. That pair is for the
+review of the Template, as ADR 0022 records for services. No checked-in
+Template offers it, and the contract accepts it on purpose, so a later
+ranking of `services` has to change that case knowingly.
 
 The class is the outer bound. Each Template still offers only the networks it
 lists, and its image narrows that list: a network the image does not allow is
