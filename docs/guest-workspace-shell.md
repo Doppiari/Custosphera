@@ -21,11 +21,13 @@ the same rice without being riced again by hand.
 | `dev` | `guest-arch-dev-vfio.yml` | dev | `hyperlab-workstation`, `dev/02` | IDE stack | Programming, 3D Design, Research, Systems |
 | `gaming-clean` | `guest-arch-gaming-clean.yml` | clean | `hyperlab-gaming-clean`, `clean/02` | Steam, Heroic (Epic, GOG), GameMode, MangoHud | Play, Stores, Capture, System |
 | `gaming-dirty` | `guest-arch-gaming-dirty.yml` | dirty | `hyperlab-gaming-dirty`, `dirty/02` | Lutris, Wine, winetricks, GameMode, MangoHud | Play, Modding, Launchers, System |
+| `personal` | `guest-arch-personal.yml` | clean | `hyperlab-gaming-clean`, `clean/02` | Firefox, KeePassXC | Accounts, Mail, Documents, System |
 
 Store accounts that own purchases live only in `gaming-clean`; `gaming-dirty`
 never installs a store client. The VM specs `arch-gaming-clean` and
 `arch-gaming-dirty` place them on their networks, take the GPU at their own
-class of the handoff ladder and do not share the clipboard.
+class of the handoff ladder and do not share the clipboard. `personal` wears
+the clean identity because it lives on `clean`.
 
 Wallpapers are the wordless `02` images of the reviewed `trust-pool-v3`
 identity set in this repository. The role checks each one against the
@@ -42,8 +44,11 @@ root-owned. A guest starts on its profile's theme; a choice you made among
 the allowed themes is kept, and a choice another kind of Machine owns is
 dropped.
 
-The playbooks run the full Arch sync and the Zen kernel on every run and keep
-the stock kernel as the recovery boot entry, so no extra flags are needed.
+Every playbook runs the full Arch sync on every run, so no extra flags are
+needed. The accelerated ones (`guest-arch-dev-vfio.yml`,
+`guest-arch-gaming-clean.yml` and `guest-arch-gaming-dirty.yml`) also run the
+Zen kernel and keep the stock kernel as the recovery boot entry;
+`guest-arch-dev.yml` and `guest-arch-personal.yml` stay on the stock kernel.
 
 ## Machine, Desk, Project
 

@@ -9272,3 +9272,31 @@ contract alone. The seven functions exit 0 on the unbroken copy.
 
 All seventeen were red. These observations are software verification only: that
 libvirt asks a running Machine when a host really shuts down is not shown here.
+## The personal profile and its playbook
+
+The `personal` profile in `roles/guest_desktop_hyprland/defaults/main.yml` and
+`playbooks/guest-arch-personal.yml`. Run on 2026-12-23, each break in its own
+copy of the tree. The checks are `python tests/workstation_guest_contract.py`
+for the playbook and `python tests/guest_workspace_shell_contract.py` for the
+profile. Both exit 0 on the unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `personal-gains-ide` | The playbook also applies `dev_ide`. | `guest-arch-personal is not the base workstation` |
+| `personal-gains-zen` | The playbook sets `workstation_kernel_profile: arch-zen`. | `guest-arch-personal sets more than its profile` |
+| `personal-wrong-profile` | The playbook selects `gaming-clean`. | `guest-arch-personal sets more than its profile` |
+| `personal-pre-tasks` | The playbook installs `gcc` in `pre_tasks`. | `guest-arch-personal carries more than roles` |
+| `personal-dev-tool` | The profile installs `git`. | `personal brings ['git'] to a personal guest` |
+| `base-dev-tool` | The base list installs `git`. | `the base list brings ['git'] to a personal guest` |
+| `personal-store-client` | The profile installs `steam`. | `personal brings ['steam'] to a personal guest` |
+| `base-store-client` | The base list installs `flatpak`. | `the base list brings ['flatpak'] to a personal guest` |
+| `personal-loses-keepassxc` | The profile installs only `firefox`. | `the personal packages changed without review: ['firefox']` |
+| `personal-gains-containers` | The profile installs `podman`. | `the personal packages changed without review` |
+| `personal-flatpaks` | The profile names the Heroic flatpak. | `personal must not install store apps` |
+| `personal-multilib` | The profile sets `multilib: true`. | `personal must not enable multilib` |
+| `personal-dev-wallpaper` | The wallpaper is `images/dev/02.png`. | `personal does not wear the clean identity: its wallpaper is images/dev/02.png` |
+| `personal-dev-theme` | The theme is `hyperlab-workstation`. | `personal does not wear the clean identity: its theme is hyperlab-workstation` |
+| `personal-eleven-desks` | The profile has eleven Desks. | `personal must define one to nine Desks` |
+
+All fifteen were red, and the restored copies are green. These observations are
+software verification only.

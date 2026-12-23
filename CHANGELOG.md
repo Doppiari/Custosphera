@@ -44,6 +44,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** a Machine that libvirt would start by itself, always or only the next
   time, is now refused by every operation on it when its settings do not ask for that.
   Before, this was never noticed. The message gives the command that puts it right.
+- **Added:** a personal desktop for a workstation on the clean network, for your bank,
+  SPID, public administration and mail. It installs Firefox and KeePassXC, has the look
+  of the clean network, and leaves out the development tools and the game stores. No
+  Template offers it yet: for now you apply its playbook by hand.
 
 ## 2026-12-21
 

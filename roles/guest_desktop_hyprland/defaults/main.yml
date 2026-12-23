@@ -145,6 +145,28 @@ guest_desktop_hyprland_profiles:
       - name: System
         blurb: Drivers, telemetry and settings.
         projects: []
+  # Money and identity accounts: bank, SPID, public administration, mail.
+  # Never the IDE, containers, compilers or Fabrisphera. It lives on clean and
+  # wears the identity of clean, the one gaming-clean has.
+  personal:
+    theme: hyperlab-gaming-clean
+    wallpaper: images/clean/02.png
+    packages:
+      - firefox
+      - keepassxc
+    desks:
+      - name: Accounts
+        blurb: Bank, SPID and public administration.
+        projects: []
+      - name: Mail
+        blurb: Mail, alone on its Desk.
+        projects: []
+      - name: Documents
+        blurb: Statements, forms and receipts.
+        projects: []
+      - name: System
+        blurb: Updates and settings.
+        projects: []
 
 # The image's default Desks: the profile's, unless overridden. A user's own
 # ~/.config/hyperlab-workspace/desks.json takes precedence. Desk n owns
