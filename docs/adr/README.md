@@ -125,7 +125,11 @@ entered the pipeline.
     carries them (2026-12-06, 2026-12-08 and the portal helper of
     2026-12-15) and the freshness and pace design of 2026-12-15
     are proposed, pending acceptance on the Nitro, as is the 2026-12-18
-    identity that makes the platform's own panel Host.
+    identity that makes the platform's own panel Host. The other 2026-12-18
+    one, proposed, shows the ring by itself for a few seconds with a label,
+    in the Unknown tone for a window the host cannot place, and keeps it
+    around such a window and while the keyboard light does not follow the
+    focused window or may have gone out because nobody types.
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an
@@ -278,7 +282,12 @@ entered the pipeline.
     repositories are archived with a pointer.
 77. [`0077-every-window-wears-its-network.md`](0077-every-window-wears-its-network.md)
     — proposed: under Hyprland every window's border keeps the colour of its
-    own network, Host grey or Unknown, and a halo marks the focused one.
+    own network, Host grey or Unknown, and a halo marks the focused one; the
+    2026-12-18 amendment, from the operator's decision of 2026-12-17, gives
+    the colour to the focused window only, the others one neutral border,
+    and shows every visible window's network with Super+N (on the ring for a
+    fullscreen one, if it has the focus), also under a guest's
+    keyboard grab.
 80. [`0080-border-service-follows-its-own-file.md`](0080-border-service-follows-its-own-file.md)
     — proposed: the border and keyboard service replaces itself with its
     checked file from the checkout the host names, and the apply has no
@@ -910,17 +919,19 @@ remain.
 - [ADR 0077](0077-every-window-wears-its-network.md)
   - Decision: proposed.
   - Built: built — the list of windows, a painter for every border with its
-    cleanup receipts, the resolver process for windows without focus, and the
-    focus halo.
+    cleanup receipts that colours the focused window alone, the Super+N key
+    that shows every visible window's network, and the resolver process that
+    answers for the windows without focus while it does.
   - Activation: default — under Hyprland with the trust-model theme; Sway
     keeps its neutral borders.
   - Source: [`focus_accent.py`](../../tools/focus_accent.py),
     [`privatestack-compositor-adapter.sh`](../../roles/host_desktop_common/files/privatestack-compositor-adapter.sh),
     [`hyprland.lua.j2`](../../roles/host_desktop_hyprland/templates/hyprland.lua.j2),
     [`focus_provenance_accent_contract.py`](../../tests/focus_provenance_accent_contract.py)
-  - Prerequisites: on Nitro, four tiled windows on two networks keep their
-    colours in every focus order, the halo shows which one has focus, and the
-    processor cost with several Host windows on screen is recorded.
+  - Prerequisites: on Nitro, of four tiled windows on two networks only the
+    focused one is coloured in every focus order, Super+N shows all four, also
+    while a fullscreen guest viewer holds the keyboard, and the processor
+    cost with several Host windows shown is recorded.
 
 - [ADR 0080](0080-border-service-follows-its-own-file.md)
   - Decision: proposed.
@@ -934,5 +945,5 @@ remain.
     [`privatestack-focus-accent.sh`](../../roles/host_desktop_common/files/privatestack-focus-accent.sh),
     [`focus_accent_self_update_contract.py`](../../tests/focus_accent_self_update_contract.py)
   - Prerequisites: the operator's decision; on Nitro, a line added to the
-    deployed file is taken by the same PID and every border returns to its
-    colour within seconds, and a broken file is refused once.
+    deployed file is taken by the same PID and the focused window's border
+    returns to its colour within seconds, and a broken file is refused once.

@@ -59,25 +59,30 @@ Window {
                 const d = Math.sqrt(dx*dx + dy*dy);
                 const light = clamp(1 - (x / width + y / height) * 0.5);
                 const fine = noise(x, y, 173) * 2.2;
-                const ground = [9 + light * 5 + fine,
+                const result = [9 + light * 5 + fine,
                                 11 + light * 6 + fine,
                                 16 + light * 7 + fine];
-                const stone = noise(x, y, 941) * 9
-                            + noise(x / 3, y / 3, 1672) * 7
-                            + noise(x / 11, y / 11, 3181) * 4;
-                const lit = clamp(0.65 - (dx + dy) / radius * 0.16);
                 const arc = clamp(radius - d + 0.5)
                           * clamp(d - radius * arcInnerRatio + 0.5)
                           * clamp(Math.abs(dx) - radius * cutRatio + 0.5);
                 const ring = clamp(radius * ringStrokeRatio / 2
                            - Math.abs(d - radius * ringRadiusRatio) + 0.5);
-                const grey = (100 + lit * 91 + stone);
-                const ringGrey = (77 + lit * 70 + stone * 0.5);
-                const result = ground.map(channel =>
-                    channel * (1 - arc * quiet) + grey * arc * quiet);
-                for (let channel = 0; channel < 3; channel++)
-                    result[channel] = result[channel] * (1 - ring * quiet)
-                                    + ringGrey * ring * quiet;
+                // Most of the picture is ground. A layer of weight zero changes
+                // no value, so its grain is only worked out where it is drawn.
+                if (arc > 0 || ring > 0) {
+                    const stone = noise(x, y, 941) * 9
+                                + noise(x / 3, y / 3, 1672) * 7
+                                + noise(x / 11, y / 11, 3181) * 4;
+                    const lit = clamp(0.65 - (dx + dy) / radius * 0.16);
+                    const grey = (100 + lit * 91 + stone);
+                    const ringGrey = (77 + lit * 70 + stone * 0.5);
+                    for (let channel = 0; channel < 3; channel++) {
+                        result[channel] = result[channel] * (1 - arc * quiet)
+                                        + grey * arc * quiet;
+                        result[channel] = result[channel] * (1 - ring * quiet)
+                                        + ringGrey * ring * quiet;
+                    }
+                }
 
                 // The entire sphere material is clipped to its own edge. A soft
                 // coloured rim and upper-left surface light surround a dark centre.

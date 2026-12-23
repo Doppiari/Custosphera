@@ -304,6 +304,7 @@ PanelWindow {
                 provenance: bar.shellState.focusedProvenance
                 machine: bar.focusedMachine
                 maximumWidth: barChrome.workspaceAndFocusWidth - workspaceStrip.minimumWidth
+                oneLine: bar.wideRail
 
                 onDetailsRequested: {
                     bar.shellSurfaces.openWorkspacePage(
@@ -427,9 +428,10 @@ PanelWindow {
             clock: bar.shellState.clock
             dateVisible: bar.mediumRail
 
+            // Half the clock sits on each side of the centre.
             centeredClock:
                 parent.width / 2 - contextCluster.widestSide
-                > bar.tokens.railClockGuard
+                > contextCluster.clockWidth / 2 + bar.tokens.railClockGuard
 
             centerX:
                 contextCluster.centeredClock

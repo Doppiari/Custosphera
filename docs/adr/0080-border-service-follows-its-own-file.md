@@ -4,7 +4,7 @@ Status: Proposed
 
 ## Context
 
-`hyperlab-focus-accent.service` colours every window's border and the
+`hyperlab-focus-accent.service` colours the window borders and the
 keyboard from the provenance resolver. Its launcher runs
 `tools/focus_accent.py` from the checkout named in
 `/etc/hyperlabctl/checkout`; the apply installs the unit and the launcher,
@@ -87,7 +87,9 @@ borders carry no trust colour until a file that runs is in the checkout. In
 focus-trust the keyboard has the operator's colours, unless the RGB broker
 did not accept that write within a second or the file failed after it had
 coloured the keyboard itself: then the last colour stays. In system-trust
-the colour of the host's claim stays as it was. Rule 6 is enforced by no check.
+the colour of the host's claim stays as it was. Rule 6 is enforced by no
+check; the one verb that gained an argument since, `focus-accent-set`
+([ADR 0077](0077-every-window-wears-its-network.md)), has a check of its own.
 
 `tests/focus_accent_self_update_contract.py` runs the real service process
 over a fake compositor adapter, trust watch and RGB broker, replaces its file

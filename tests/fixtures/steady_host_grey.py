@@ -14,8 +14,13 @@ about any window changes, so after the first colours nothing may be written:
 neither a border nor the keyboard. Then an SSH session starts in the focused
 Host terminal, and both must show its network within a second.
 
-    python tests/fixtures/steady_host_grey.py SECONDS        both focused windows
-    python tests/fixtures/steady_host_grey.py SECONDS host   one of them
+With the networks shown (the key pressed twice), every window wears its
+answer; otherwise the focused one alone does, and the resolver process is
+never asked about another window.
+
+    python tests/fixtures/steady_host_grey.py SECONDS              every pass
+    python tests/fixtures/steady_host_grey.py SECONDS host         one of them
+    python tests/fixtures/steady_host_grey.py SECONDS host shown   networks shown
 
 Each pass also prints how often each resolver was asked and what the service
 used, so that two versions can be compared on the same host: with
@@ -144,7 +149,7 @@ def processor_seconds(pid: int) -> float:
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def service(seconds: float, focused: str) -> dict:
+def service(seconds: float, focused: str, shown: bool = False) -> dict:
     """Run the service with one window focused; what it wrote and what it cost."""
     module = accent_contract.load(accent_path(), "steady_accent")
     colours = module.load_trust_map(accent_contract.MAP)
@@ -153,6 +158,8 @@ def service(seconds: float, focused: str) -> dict:
     writes: list[tuple[float, str, str]] = []
     events: list[tuple[float, str, dict]] = []
     asked = {"focus loop": 0, "resolver process": 0, "shell": 0}
+    # The windows the resolver process was asked about.
+    proven: set[str] = set()
     used = {"resolver process": 0.0, "shell": 0.0}
     started: list[float] = []
     over: list[float] = []
@@ -212,9 +219,20 @@ def service(seconds: float, focused: str) -> dict:
                     self.report("0")
                     Thread(target=self.titles, daemon=True).start()
                 if argv[1] == "windows-watch":
+                    if shown:
+                        # The service listens for the key by now: pressed twice,
+                        # the networks stay shown.
+                        Thread(target=self.press_twice, daemon=True).start()
                     self.writer.write(json.dumps({"windows": [
                         {**surface, "window_id": w, "stable_id": w[2:], "visible": True}
                         for w, surface in surfaces.items()]}).encode() + b"\n")
+
+            @staticmethod
+            def press_twice() -> None:
+                # Two signals at once would be taken as one.
+                os.kill(os.getpid(), signal.SIGUSR1)
+                time.sleep(0.3)
+                os.kill(os.getpid(), signal.SIGUSR1)
 
             def report(self, title: str) -> None:
                 line = json.dumps({**surfaces[window], "window_id": window, "title": title})
@@ -247,6 +265,7 @@ def service(seconds: float, focused: str) -> dict:
 
                 def ask(self, surface):
                     asked["resolver process"] += 1
+                    proven.add(surface.get("window_id"))
                     if self.process is not None:
                         used["resolver process"] = processor_seconds(self.process.pid)
                     return super().ask(surface)
@@ -306,7 +325,7 @@ def service(seconds: float, focused: str) -> dict:
             after = resource.getrusage(resource.RUSAGE_SELF)
             others.join()
     used["service"] = (after.ru_utime + after.ru_stime) - (before.ru_utime + before.ru_stime)
-    return {"focused": focused, "code": code, "seconds": round(over[0], 1), "asked": asked,
+    return {"focused": focused, "shown": shown, "proven": sorted(proven), "code": code, "seconds": round(over[0], 1), "asked": asked,
             "started": started, "short programs": len(ended), "writes": [row for row in writes if row[0] <= over[0]],
             "events": [row for row in events if row[0] <= over[0]],
             "window": window, "colours": colours,
@@ -322,6 +341,12 @@ def require_steady(result: dict) -> None:
     expected = {WINDOWS["host"]: "#" + colours["host"], WINDOWS["other host"]: "#" + colours["host"],
                 WINDOWS["network"]: "#" + colours["services"],
                 WINDOWS["unknown"]: accent_contract.UNKNOWN_BORDER}
+    if not result["shown"]:
+        # The focused window alone, and no proof is asked for another.
+        expected = {window: expected[window]}
+        require(set(result["proven"]) <= {window},
+                f"{focused}: with nothing shown, the resolver process was asked about "
+                f"{result['proven']}")
     until = result["started"][0] if result["started"] else result["seconds"]
     worn: dict[str, str] = {}
     late = []
@@ -357,8 +382,8 @@ def require_steady(result: dict) -> None:
 def main(argv: list[str]) -> int:
     if argv[0] == "answers":
         return answers(Path(argv[1]))
-    if len(argv) == 2:
-        result = service(float(argv[0]), argv[1])
+    if len(argv) in (2, 3):
+        result = service(float(argv[0]), argv[1], argv[2:] == ["shown"])
         if os.environ.get("HYPERLAB_STEADY_REPORT"):
             later = [row for row in result["writes"] if SETTLE_SECONDS < row[0] <= (
                 result["started"] or [result["seconds"]])[0]]
@@ -367,16 +392,16 @@ def main(argv: list[str]) -> int:
                 | {"writes_while_unchanged": len(later)}))
             return 0
         require_steady(result)
-        print(f"{argv[1]} window focused: no colour moved in {argv[0]} s; asked "
+        print(f"{' '.join(argv[1:])} window focused: no colour moved in {argv[0]} s; asked "
               f"{result['asked']}; seconds of processor time {result['used']}")
         return 0
-    # Each pass is a service of its own, on a host of its own: both at once, or
-    # one after the other where the six processes would share few processors.
-    together = len(os.sched_getaffinity(0)) >= 4
+    # Each pass is a service of its own, on a host of its own: all at once, or
+    # one after the other where the nine processes would share few processors.
+    together = len(os.sched_getaffinity(0)) >= 6
     running, codes = [], []
-    for focused in ("host", "network"):
+    for case in (["host", "shown"], ["network", "shown"], ["host"]):
         running.append(subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()),
-                                         argv[0], focused]))
+                                         argv[0], *case]))
         if not together:
             codes.append(running[-1].wait(float(argv[0]) + 60))
     return max(codes or [process.wait(float(argv[0]) + 60) for process in running])

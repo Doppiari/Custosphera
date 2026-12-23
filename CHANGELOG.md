@@ -17,6 +17,26 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Added:** a faster way to run every check before a change is accepted: several
   run at the same time, and simple mistakes show up in the first seconds. It runs the
   same checks as the complete verification and gives the same answer.
+- **Fixed:** updating a laptop that already has the right Looking Glass source no longer
+  needs GitHub for it. Before, losing the network at that moment stopped the update
+  halfway. A first installation still needs it.
+- **Changed:** on Hyprland only the window you are using now shows the colour of its
+  network on its border; the others share one quiet border. Super+N shows the network
+  of every window for a few seconds, or until you press it again, also while a
+  fullscreen Machine has the keyboard.
+- **Changed:** the coloured ring around a fullscreen window now appears for a few
+  seconds with the name of the Machine and its network, then leaves the picture free.
+  It stays when the host cannot place the window, or when the keyboard light is not
+  confirmed to show that Machine's network. You can also choose to always keep it.
+- **Changed:** while the host is locked, a keyboard that follows the focused window
+  shows your own colours. If you see the colour of a network there, or a ring around
+  the lock screen, do not type the host's password: a Machine may have drawn it.
+- **Changed:** the bar says "Not verified" for a window that cannot be checked, and
+  keeps to one line.
+- **Fixed:** the keyboard no longer stays Host grey after you go back to a Machine, and
+  its colour returns by itself after the keyboard could not be reached for a moment.
+- **Changed:** drawing the product wallpapers again from source is faster, and gives
+  exactly the same pictures.
 
 ## 2026-12-21
 

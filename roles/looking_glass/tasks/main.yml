@@ -9,7 +9,40 @@
     database: passwd
     key: "{{ looking_glass_qemu_user }}"
 
+# The git module fetches on every run, also when the pinned commit is already
+# checked out: without this reading an apply that changes nothing fails while
+# github.com cannot be reached. Any difference, or a reading that fails, goes
+# to the clone task, which repairs or refuses it. Local changes are read as
+# that module reads them: every status line except an untracked file beside
+# the tracked ones, so a file added inside a submodule is a difference.
+- name: Read the Looking Glass checkout already on disk
+  ansible.builtin.command:
+    argv: "{{ ['git', '--no-optional-locks', '-C', looking_glass_src] + item }}"
+  loop:
+    - [rev-parse, HEAD]
+    - [describe, --always, --long, --abbrev=10]
+    - [config, --get, remote.origin.url]
+    - [status, --porcelain]
+    - [submodule, status, --recursive]
+  register: looking_glass_checkout
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Decide whether the checkout already is the pinned source
+  vars:
+    looking_glass_checkout_answers: "{{ looking_glass_checkout.results | map(attribute='stdout', default='') | list }}"
+  ansible.builtin.set_fact:
+    looking_glass_checkout_current: >-
+      {{ looking_glass_checkout.results | rejectattr('rc', 'equalto', 0) | list | length == 0
+         and looking_glass_checkout_answers[0] == looking_glass_commit
+         and looking_glass_checkout_answers[1] == looking_glass_build
+         and looking_glass_checkout_answers[2] == looking_glass_repo
+         and looking_glass_checkout_answers[3] is not search('(?m)^(?![?][?]).')
+         and looking_glass_checkout_answers[4] is not search('(?m)^[^ ]') }}
+
 - name: Clone Looking Glass at the pinned commit
+  when: not looking_glass_checkout_current | bool
   ansible.builtin.git:
     repo: "{{ looking_glass_repo }}"
     dest: "{{ looking_glass_src }}"

@@ -16,6 +16,9 @@ it:
     focus behind; only the host's own claim stays on the keyboard;
   * a stop that arrives during the handover is carried out: the cleanup is
     finished and the new file is not started;
+  * the Show networks key, pressed at any moment of a handover, ends nothing;
+  * a pulled service colours the focused window through the adapter that is
+    installed until the next apply, and uses the new one once it is there;
   * a source that does not load, or that loads without reaching its entry
     point, keeps the running version and is named once in the journal;
   * the same bytes written again restart nothing, and the role installs the
@@ -151,8 +154,9 @@ def load(path: Path, name: str):
 def bench_source(root: Path, marker: str = "") -> str:
     """The real source, reaching the bench's host instead of the installed one.
 
-    Only the three executables it runs, and how long it waits for a changed
-    file, differ from the file under test; `marker` makes one more version.
+    Only the three executables it runs, how long it waits for a changed file
+    and how long one press shows the networks differ from the file under
+    test; `marker` makes one more version.
     """
     text = TOOL.read_text(encoding="utf-8")
     executables = {name: repr(str(root / "bin" / role)) for name, role in (
@@ -162,7 +166,8 @@ def bench_source(root: Path, marker: str = "") -> str:
     session = {"LOCKERS": repr((str(root / "bin/locker"),)),
                "CONNECTORS": f"Path({str(root / 'drm')!r})",
                "CHECKOUT_POINTER": f"Path({str(root / 'checkout')!r})"}
-    pace = {"CODE_SETTLE_SECONDS": "0.5", "CODE_RETRY_SECONDS": "1.0"}
+    pace = {"CODE_SETTLE_SECONDS": "0.5", "CODE_RETRY_SECONDS": "1.0",
+            "SHOW_NETWORKS_SECONDS": "3600.0"}
     replaced = {**executables, **session, **pace}
     lines = text.splitlines(keepends=True)
     found = set()
@@ -193,8 +198,11 @@ class Bench:
     """One session: the real service process over the fake host."""
 
     def __init__(self, root: Path, *, windows: tuple[str, ...], focus: str,
-                 rgb_mode: str = "focus-trust") -> None:
+                 rgb_mode: str = "focus-trust", shown: bool = True) -> None:
         self.root = root
+        # Whether the session shows every window's network: only then does more
+        # than the focused window wear a colour that a handover has to give back.
+        self.shown = shown
         for name in ("bin", "config/hyperlab", "state/hyperlab", "run", "home",
                      "repo/tools", "repo/themes/trust-model/rendered", "palette"):
             (root / name).mkdir(parents=True)
@@ -258,12 +266,16 @@ class Bench:
         }
         with open(self.root / "journal.log", "ab") as journal, \
                 open(self.root / "stderr.log", "ab") as errors:
-            # As the installed launcher starts it, in a session of its own so
-            # that nothing of the bench outlives the check.
+            # As the installed launcher starts it, the key ignored until the
+            # service listens, in a session of its own so that nothing of the
+            # bench outlives the check.
             self.process = subprocess.Popen(
-                [sys.executable, "-I", "-B", str(self.source), "--repo", str(self.repo), "run"],
+                ["/usr/bin/bash", "-c", 'trap "" USR1; exec "$@"', "launcher",
+                 sys.executable, "-I", "-B", str(self.source), "--repo", str(self.repo), "run"],
                 stdin=subprocess.DEVNULL, stdout=journal, stderr=errors,
                 env=environment, start_new_session=True)
+        if self.shown:
+            self.show_networks("start")
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -273,6 +285,28 @@ class Bench:
         except ProcessLookupError:
             pass
         self.process.wait()
+
+    def press(self) -> None:
+        """The Show networks key, as the installed command tells the service."""
+        assert self.process is not None
+        self.process.send_signal(signal.SIGUSR1)
+
+    def listening(self, by: str) -> bool:
+        """This version of the service has its own handler for the key."""
+        assert self.process is not None
+        try:
+            status = Path(f"/proc/{self.process.pid}/status").read_text(encoding="utf-8")
+        except OSError:
+            return False
+        caught = next(line.split()[1] for line in status.splitlines()
+                      if line.startswith("SigCgt:"))
+        # An exec clears what is caught: read first, it is this version's.
+        return bool(int(caught, 16) >> (signal.SIGUSR1 - 1) & 1) and self.generation() == by
+
+    def show_networks(self, by: str) -> None:
+        """One press, which shows the networks for the rest of the check."""
+        self.wait(lambda: self.listening(by), "the service never listened to the key")
+        self.press()
 
     # ------------------------------------------------------------- readings
 
@@ -300,6 +334,8 @@ class Bench:
         """Per window, what it was last given and by which service."""
         last: dict[str, tuple[str, str]] = {}
         for entry in self.lines("adapter.log"):
+            if "argv" not in entry:
+                continue  # Refused: the border is as it was.
             verb, window, colour = entry["argv"][:3]
             last[window] = (colour if verb == "focus-accent-set" else "theme", entry["by"])
         return last
@@ -434,6 +470,7 @@ def check_handover(colours: dict[str, str]) -> None:
 
         # No colour stays behind: the old process gave every border back
         # before it was gone, and the new one painted them again.
+        bench.show_networks(digest)
         bench.wait(lambda: painted(bench, colours, digest),
                    "the new code did not paint the windows again")
         returned = {}
@@ -550,6 +587,7 @@ def check_checkout_moved(colours: dict[str, str]) -> None:
         require(bench.journal("code-update") == [
             {"event": "code-update", "source": digest[:12]}],
             f"the journal does not name the handover: {bench.journal('code-update')}")
+        bench.show_networks(digest)
         bench.wait(lambda: painted(bench, colours, digest),
                    "the file taken after the pointer came back did not paint the windows")
         require(bench.stop() == 0, "the service did not stop cleanly")
@@ -662,6 +700,67 @@ def check_stop_during_handover(colours: dict[str, str]) -> None:
                     f"a stop {moment} left borders: {bench.borders()}")
             require(bench.keyboard() == OPERATOR,
                     f"a stop {moment} left the keyboard on {bench.keyboard()}")
+
+
+def check_key_during_handover(colours: dict[str, str]) -> None:
+    """The Show networks key ends nothing, at whatever moment of a handover."""
+    with tempfile.TemporaryDirectory() as name, \
+            Bench(Path(name).resolve(), windows=("0xa", "0xb"), focus="0xa",
+                  shown=False) as bench:
+        bench.wait(lambda: bench.borders().get("0xa") == ("#" + colours["dev"], "start")
+                   and bench.keyboard() == zones(colours, "dev"),
+                   "the service did not colour the focused window")
+        digest = bench.write_source(bench_source(bench.root, "second"))
+
+        def taken() -> bool:
+            # From before the handover until the new code has its own handler.
+            bench.press()
+            return bench.listening(digest)
+
+        bench.wait(taken, "the key pressed during a handover")
+        bench.wait(lambda: bench.borders().get("0xa") == ("#" + colours["dev"], digest)
+                   and bench.keyboard() == zones(colours, "dev"),
+                   "after a handover with the key pressed the focused window has no colour")
+        require(bench.journal("code-update") == [
+            {"event": "code-update", "source": digest[:12]}],
+            f"the journal does not name one handover: {bench.journal('code-update')}")
+        require(bench.stop() == 0, "the service did not stop cleanly")
+
+
+def check_installed_adapter(colours: dict[str, str]) -> None:
+    """Between a pull and its apply the adapter is the one from before."""
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name).resolve()
+        bench = Bench(root, windows=("0xa", "0xb"), focus="0xa", shown=False)
+        (root / "one-tone").touch()
+        with bench:
+            for focused, network, other in (("0xa", "dev", None), ("0xb", "services", "0xa"),
+                                            ("0xa", "dev", "0xb")):
+                bench.focus(focused)
+                bench.wait(lambda focused=focused, network=network, other=other: (
+                               bench.borders().get(focused) == ("#" + colours[network], "start")
+                               and (other is None or bench.borders()[other][0] == "theme")),
+                           f"through the adapter from before, {focused} is focused and the "
+                           "windows do not wear its colour alone")
+            refused = [entry for entry in bench.lines("adapter.log") if "refused" in entry]
+            require(len(refused) == 1, f"the adapter from before was asked again: {refused}")
+
+            # The apply installs the new adapter under the same name.
+            (root / "one-tone").unlink()
+            replacement = root / "bin/adapter.new"
+            shutil.copy(HOST, replacement)
+            replacement.chmod(0o755)
+            os.replace(replacement, root / "bin/adapter")
+
+            def two_tones() -> bool:
+                last = [entry["argv"] for entry in bench.lines("adapter.log")
+                        if entry.get("argv", [""] * 2)[1] == "0xa"][-1]
+                return last[0] == "focus-accent-set" and len(last) == 5
+
+            bench.wait(two_tones, "the new adapter is not used after the apply")
+            require(bench.stop() == 0, "the service did not stop cleanly")
+            require(all(colour == "theme" for colour, _ in bench.borders().values()),
+                    f"a stopped service left borders: {bench.borders()}")
 
 
 def stand_in(path: Path, note: str, seconds: float = 0.0) -> str:
@@ -857,7 +956,10 @@ def check_release(accent, colours: dict[str, str]) -> None:
                         {"window_id": "0xd", "stable_id": "d"}]}))
                 return subprocess.CompletedProcess(argv, 0, "")
 
-            with patch.object(accent, "nitro", broker), \
+            # Whether this host is locked or dark while the checks run is none
+            # of their business.
+            with patch.object(accent.Covered, "now", lambda _self: False), \
+                    patch.object(accent, "nitro", broker), \
                     patch.object(accent, "run_command", command), \
                     patch.object(accent, "emit", lambda _event, _payload: None), \
                     patch.object(accent, "resolve_focus", return_value=dict(HOST_WINDOW)):
@@ -970,6 +1072,8 @@ def main() -> int:
     check_host_grey_released(colours)
     check_failing_source(colours)
     check_stop_during_handover(colours)
+    check_key_during_handover(colours)
+    check_installed_adapter(colours)
     accent = load(TOOL, "focus_accent_self_update_contract_tool")
     check_follower(accent)
     with tempfile.TemporaryDirectory() as name:
