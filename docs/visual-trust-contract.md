@@ -32,25 +32,49 @@ must not infer the GPU ladder from the visual domain list.
 
 ## Window focus
 
-Under Hyprland with the trust-model theme, every open window's border keeps
-the colour of its own window at all times, focused or not (operator rule of
-2026-11-25, [ADR 0077](adr/0077-every-window-wears-its-network.md)): its
-network, Host grey for a Host window, or the neutral text tone when the host
-cannot place it. The halo around the border says which window has focus, in
-the theme's own two focus tones: `active_border` for the focused window,
-`inactive_border` for the others. The compositor draws and moves the halo, so
-focus and trust never share one signal, and changing focus changes no border
-and no window size.
+Under Hyprland with the trust-model theme, the focused window's border wears
+its own answer (operator decision of 2026-12-17,
+[ADR 0077](adr/0077-every-window-wears-its-network.md), amendment of
+2026-12-18): its network, Host grey for a Host window, or the neutral text
+tone when the host cannot place it. Every other window has the theme's
+`inactive_border`, one quiet neutral that is the same for all of them and is
+neither Host grey nor the Unknown tone. The colour is written for the focused
+state only, so the compositor takes it off the moment the focus moves, and
+no window changes size. No proof is asked for a window whose answer nothing
+shows.
+
+"Show networks", Super+N, puts every visible window's own answer on its
+border for four seconds. A second press keeps them visible until the next
+press. The focused window keeps the answer the focus loop maintains.
+Every other visible window reads Unknown until a fresh answer arrives.
+The compositor takes the key even while a guest viewer holds the
+keyboard or inhibits shortcuts. A fullscreen window shows
+the ring instead, and only when it has the focus: one without the focus, on a
+second output, has neither border nor ring.
+
+A fullscreen window has no border and covers the bar. The host ring of
+[ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md) shows by itself
+for three seconds, with the Machine and its network or `Not verified` in
+words, when a window not proven Host becomes fullscreen, gets the focus or
+changes its answer, and with Super+N; the focus-trust keyboard tells a
+verified guest's network in between. The host keeps the ring visible until
+it reads a keyboard confirmation for the current surface, Machine and
+network issued after the cue began. Around a window the host cannot place,
+while the keyboard light does not follow the focused window, or when the
+Appearance setting says Always, the ring stays. It also comes back after 20
+seconds without any input, when the keyboard light may have gone out.
 
 Host grey on a border is bound like Host everywhere else: it goes before the
-proof behind it is one second old. When there are more Host windows on
-screen than the host can keep proving, those past the limit read Unknown,
-never an old grey. A window on a hidden workspace is not asked about; its
-Host grey goes, and comes back with a new answer when it is shown.
+proof behind it is one second old. When the networks show and there are
+more Host windows on screen than the host can keep proving, those past the
+limit read Unknown, never an old grey. A window on a hidden workspace is not
+asked about; its Host grey goes, and comes back with a new answer when it is
+shown.
 
 Every other theme, and Sway under any theme, keeps its own neutral borders:
 no window border there says anything about a network. The bar, the fullscreen
-ring and the keyboard follow the focused window only, everywhere.
+ring and the keyboard follow the focused window only, everywhere; Super+N is
+not bound under Sway.
 
 Compositor limits are part of the contract. Hyprland can apply per-window
 active/inactive border overrides; Sway's standard client color classes are
@@ -121,8 +145,8 @@ the product's own windows included (operator rule of 2026-11-25,
 its name (a plain terminal can hold an ssh session to any Machine), so the
 host proves it from every process of the window, as below. A window it
 cannot read through is an unverified window: no trust identity, no domain
-colour, `Focus: unrecognised` with `unresolved` in the bar, and the warning
-ring when fullscreen (same ADR, amendment of 2026-11-25). `HOST` is not a
+colour, `Focus: Not verified` in the bar, and the ring in the Unknown tone
+when fullscreen (same ADR, amendments of 2026-11-25 and 2026-12-18). `HOST` is not a
 sixth network domain and must not be represented as `clean`.
 
 A window nobody registered that gives access to a Machine takes that
@@ -136,12 +160,12 @@ SSH client's established peer against the Machine's runtime inventory
 address, subnet and bridge neighbour; the display endpoint libvirt gave
 the running domain, for a viewer that is connected to it; the domain
 started with the shared-memory device, for Looking Glass). A viewer that
-is waiting or detached, and `virsh console`, read `Focus: unrecognised`. A shared QEMU
+is waiting or detached, and `virsh console`, read `Focus: Not verified`. A shared QEMU
 user, a socket path or a port cannot establish a domain: display proof
 needs the accepted socket in that domain's QEMU descriptor table and a
 libvirt PID record on a path only root may rename entries in. Where libvirt
 keeps its records in a directory the QEMU user owns, as it does today, an
-unregistered viewer or Looking Glass client therefore reads `Focus: unrecognised`;
+unregistered viewer or Looking Glass client therefore reads `Focus: Not verified`;
 registered transports are unchanged. A background query with all its
 streams redirected does not hide a proven foreground SSH session.
 Two sessions to Machines on different networks read the least trusted of
@@ -160,7 +184,7 @@ descendant viewer or terminal can own its own channels when the
 compositor confirms its separate Wayland surface and it cannot draw on
 this window's terminal. An unreadable or gone process, a window without a
 PID, and an XWayland surface with a client-declared PID read
-`Focus: unrecognised`.
+`Focus: Not verified`.
 
 A Host window reads `Focus: Host` in grey, with no ring when fullscreen,
 on evidence at most one second old (operator decision of 2026-12-07,
@@ -168,13 +192,13 @@ ADR 0039 amendment of 2026-12-08). The resolver's whole proof, its final
 revalidation included, must finish within one second of the request, and
 the shell shows the answer only until one second after it asked. A Host
 window is re-asked every 500 ms, so an SSH started in it takes its
-network, or reads `Focus: unrecognised` with the warning ring, within one
+network, or reads `Focus: Not verified` with the Unknown ring, within one
 second. In focus-trust the keyboard turns the Host grey too, as it does for
 the empty desktop, under the same one-second bound (operator rule of
 2026-12-15). A Host window never moves wallpaper.
 
 Every window has an explained result: Host, a network, or
-`Focus: unrecognised` with its reason in plain words (the bar's accessible
+`Focus: Not verified` with its reason in plain words (the bar's accessible
 description and Diagnostics). The browser case observed on 2026-12-06,
 an unconnected UDP socket, reads "A datagram socket can send to any
 address, so its destinations cannot be proven" and stays Unknown until
@@ -190,7 +214,8 @@ The canonical visual identities remain:
 - the empty host desktop and a Host window: neutral grey HOST identity
   with no ring;
 - unverified window, or a Host window whose evidence is older than one
-  second: neutral outline in the bar and warning ring when fullscreen;
+  second: neutral outline and `Not verified` in the bar, and the ring in
+  the same Unknown tone when fullscreen;
 - unclassified machines: neutral outline and transparent fill; `external` for
   a domain outside a readable registry, `unclassified` for a registry Machine
   without a resolved identity, `membership unknown` when the registry is
@@ -230,28 +255,28 @@ cannot be proven to belong to the host or to one Machine (still resolving,
 unresolved, unavailable, a stale focus source, or a Machine inventory that
 names that Machine in another domain) the core is drawn hollow, an outline
 in the neutral text tone, and the focus item beside the bar's readouts says
-`Focus: unrecognised`. A verified viewer reads `Focus: dev-01 · Dev`, for
+`Focus: Not verified`. A verified viewer reads `Focus: dev-01 · Dev`, for
 example, and the empty host desktop reads `Focus: Host`. The segment draws
 the corresponding Machine sphere, host sphere or neutral outline. The
 border and wash follow the proven palette identity, with the neutral text
 tone for unrecognised focus. The words stay in the primary text tone. Only
-the Machine name may elide. Its accessible name keeps the full sentence.
-
-An unresolved surface adds a visible `unresolved` marker. It distinguishes
-a refused viewer registration or a window nobody registered from a pending
-request or stale focus source.
+the Machine name may elide. Its accessible name keeps the full sentence, and
+its accessible description the reason a surface is not verified (a refused
+viewer registration, a window nobody registered, a pending request or a
+stale focus source). The item takes one line in every state.
 The resolver answers for the focused process, independently of its window
 title, clipboard and guest-agent data. The matching inventory row confirms
 the Machine state. An unsupported state such as `crashed`, or an unconfirmed
-state (`state not confirmed`), appears on a second line beside the neutral
-sphere. The core and the network word retain the verified identity.
+state (`state not confirmed`), follows the network on the same line, beside
+the neutral sphere (under it on a rail narrower than 1280 pixels). The core and the network word retain the verified identity.
 An incomplete domain palette makes both signals unrecognised until the
 palette is complete again. On every snapshot, including the unchanged-window
 heartbeat, the bar waits for the fresh answer before naming a Machine.
 A new colour fades in over the expansion motion token (180 ms),
 instantly with reduced motion, and never blends through another hue. The
 idle desktop, the wallpapers and the lock surface keep the grey core. A
-fullscreen guest covers the bar; only the ADR 0039 ring remains, see
+fullscreen guest covers the bar; the ADR 0039 ring and the focus-trust
+keyboard remain, see
 [the open record](../problems/bar-core-hidden-under-fullscreen-guest.md).
 `tests/bar_core_focus_contract.py` runs the chain from Sway and Hyprland
 focus fixtures through the real adapter, shell state and resolver to the
@@ -274,7 +299,7 @@ identity. The empty host desktop and a Host window select the neutral host
 indication. A Host window is asked about again within half a second of the
 last request, so when it gains VM access the keyboard takes the network
 colour at the next resolution, within one second. While an SSH client is
-still connecting the window reads `Focus: unrecognised` and keeps that pace
+still connecting the window reads `Focus: Not verified` and keeps that pace
 for ten seconds after it last read Host; a connection answered later, or one
 in a window that had not read Host, shows its network within about three
 seconds. An unregistered,

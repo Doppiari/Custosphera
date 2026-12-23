@@ -247,6 +247,8 @@ host_desktop_common_shell_stage:
     - workspace
     - navigate
     - bar
+    - networks
+    - session
   summoned_surfaces:
     - launcher
     - system-panel

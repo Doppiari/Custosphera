@@ -42,6 +42,7 @@ QtObject {
             { "keys": "SUPER+F", "does": "Fullscreen" },
             { "keys": "SUPER+SHIFT+SPACE", "does": "Float or tile" },
             { "keys": "SUPER+O", "does": "Window opacity" },
+            { "keys": "SUPER+N", "does": "Show networks: window borders, focused fullscreen ring; again keeps them" },
             { "keys": "SUPER+R", "does": "Resize with H J K L; Return or Escape ends" },
             { "keys": "SUPER+drag", "does": "Move (left button) or resize (right button)" },
             { "keys": "SUPER+SHIFT+Q", "does": "Close the window" }

@@ -12,6 +12,8 @@ State and logs are plain files in `<bench>`:
   adapter.log    one line per border write
   broker.log     one line per keyboard write
   hold-clear     while it exists, giving a border back does not finish
+  one-tone       while it exists, the adapter is the one from before borders
+                 had a colour of their own without focus: it refuses that call
 
 Every logged write names the service that made it: `start` for the process
 as it was started, or the digest it was handed over with. That is read from
@@ -79,6 +81,9 @@ def adapter(argv: list[str]) -> int:
             for window in windows]}))
         return 0
     if argv and argv[0] in ("focus-accent-set", "focus-accent-clear"):
+        if argv[0] == "focus-accent-set" and len(argv) > 4 and (BENCH / "one-tone").exists():
+            record("adapter.log", {"refused": argv, "by": caller()})
+            return 2
         record("adapter.log", {"argv": argv, "by": caller()})
         # A border taken back while this file exists takes until it is gone.
         end = time.monotonic() + HOLD_LIMIT_SECONDS

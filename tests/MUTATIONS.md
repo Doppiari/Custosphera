@@ -3483,6 +3483,19 @@ untouched. SHA pinning remains a separate earlier gate in the full identity
 contract; the native pixel stages do not depend on a stale hash to detect
 artwork changes.
 
+### Layers of weight zero in the wallpaper drawing
+
+The shared drawing skips the arcs' and the ring's grain where both weigh
+nothing, which is most of the picture. The committed images and the 120 s
+limit per image did not change. Each row changes that one condition,
+`arc > 0 || ring > 0`, and was restored from a copy and seen green.
+
+| Mutation | Check | Observed result |
+| --- | --- | --- |
+| P-20: `arc > 0` | product material probe; identity `capture_contract()` at 1920×1080 | red: `grey ring/stone arc missing at (0.55, 0)`; red: `native generated pixel drift` |
+| P-21: `ring > 0` | the same two | red: `grey ring/stone arc missing at (0.72, 0)`; red: `native generated pixel drift` |
+| P-22: `arc > 0.5 \|\| ring > 0.5` | the same two | the probe stays green, it samples no soft edge; red: `native generated pixel drift` |
+
 ### Lossless native PNG file budget
 
 The two original 4K material captures were 6,930,410 and 6,929,379 bytes.
@@ -8265,7 +8278,7 @@ without its grey, and `host` in the journal for a border that showed Unknown.
 | `focus-always-admitted` | A focused Host window is grey however long its proof takes. | `a focused proof of 0.6 s, with writes of 0.02 s, wrote 58 borders in 20 s` |
 | `focused-listed-hidden` | `on_screen()` believes only the list of windows. | `a focused window listed as hidden lost its grey` |
 | `journal-host-for-unknown` | `write()` names the answer, not what it painted. | `the journal says [{'identity': 'host', ...}] for [... '#f0f6fc' ...]` |
-| `journal-without-capacity` | A window past the capacity has no state of its own. | `no line says that the proofs do not fit: [...]` |
+| `journal-without-capacity` | A withheld Host proof replacing a network records `pending`. | `no capacity record when a network gave way to a withheld proof` |
 
 All the breaks of the section above, and the thirty-two older ones it names,
 were replayed on the changed service: all red. `host-capacity-ignored` is now
@@ -8316,7 +8329,7 @@ look.
 | `slow-proof-waits` | `host-evidence-stale` after Host is asked again after 3 s (the behaviour before). | Accent | `a slow proof is asked for again in 3.0 s` |
 | `covered-focus-asked` | The focus loop does not look whether the windows can be seen. | Accent | `out of sight a Host grey outlived its proof: {'0x7': '#8b949e', ...}` |
 | `covered-windows-asked` | The painter does not. | Accent | `out of sight a Host grey outlived its proof: {... '0x8': '#8b949e', ...}` |
-| `covered-network-dropped` | A focused window on a network is not asked about either. | Accent | `out of sight, with 0x9 focused, the loop asked about [] ...` |
+| `covered-network-dropped` | A focused window on a network is not asked about either. | Accent | `with the panels off, with 0x9 focused, the loop asked about [] ...` |
 | `one-dark-panel-covers` | One display that is off is enough. | Accent | `with the panel ('connected', 'On') and another display ('disconnected', 'Off') the windows are covered` |
 | `swaylock-unknown` | `LOCKERS` names only `hyprlock`. | Accent | `the lockers are not the ones the lock command runs` |
 | `locker-by-old-pid` | The PID found last counts as the locker without another look. | Accent | `the session stayed locked without /usr/bin/hyprlock` |
@@ -8354,6 +8367,247 @@ mutation.
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
 | `drained-answer-unadmitted` | `drain()` takes in answers and focus changes without deciding again which Host proofs fit. | `a Host answer that came in during a write showed ['#f0f6fc', '#8b949e']` |
+
+### The colour follows the focus, and Show networks (2026-12-18)
+
+[ADR 0077](../docs/adr/0077-every-window-wears-its-network.md) and
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendments of 2026-12-18. Same procedure: save a copy, break, run the check,
+copy the file back, compare byte for byte. Accent runs the named check of
+`python tests/focus_provenance_accent_contract.py`; Keys is
+`python tests/host_key_sheet_contract.py`; Ring is the `fullscreen-frame`
+scenario of `python tests/host_quickshell_runtime_contract.py`; Bar is
+`python tests/bar_core_focus_contract.py` at the width named. Breaks are in
+`tools/focus_accent.py` unless the row names another file.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `focused-colour-both-states` | `wanted_border()` writes the focused window's colour for both border states, so it would stay on the window that loses the focus. | Accent (`check_focus_only`) | `0x10 would keep its colour when it loses the focus` |
+| `every-window-shown` | `shown()` counts every visible window, networks shown or not. | Accent (`check_focus_only`) | `without focus the windows wear {... 'theme' ...}, and [(1000.0, '0x10'), ...] were asked about` |
+| `left-window-answer-kept` | `move_focus()` keeps the answer of the window that lost the focus. | Accent (`check_focus_only`) | `0x10 took the focus back with its old answer: #35e4dd` |
+| `press-keeps-old-answers` | A press shows the networks without asking every window again. | Accent (`check_show_networks`) | `held, the windows wear {'0x10': '#f0f6fc', '0x20': '#f0f6fc', '0x40': '#8b949e', '0x50': '#f0f6fc'}` |
+| `brief-never-ends` | `step()` never ends a brief show. | Accent (`check_show_networks`) | `after the show the windows wear {'0x10': '#b184ff', ...}` |
+| `keyboard-status-never-renewed` | `tell_keyboard()` writes the record only when it changes. | Accent (`check_keyboard_status`) | `the keyboard status is never renewed` |
+| `focus-marks-shadow-on` | `hyprland.lua.j2`: the window shadow is on again. | Accent (`check_every_window`) | `a halo is still drawn around every window: {... 'decoration.shadow.enabled': 'true' ...}` |
+| `focus-answer-waits-for-painter` | The test desk lets a border write that runs past the focus loop's answer hold that answer back. | Accent (`check_host_borders`) | `a focused proof of 0.36 s, with writes of 0.05 s, wrote 54 borders in 20 s` |
+| `adapter-inactive-ignored` | `privatestack-compositor-adapter.sh`: the fifth argument, the unfocused colour, is ignored. | Accent (`check_border_fallback`) | `focus-accent-clear does not write both border states of that one window` |
+| `usr1-live-during-shutdown` | `run()` leaves the key's `SIGUSR1` handler in place while the service shuts down and closes the painter's wake pipe. | Accent (`check_service_shutdown`) | `the Show networks key was still handled during shutdown: [<function run.<locals>.<lambda> ...>]` |
+| `returning-window-keeps-answer` | `on_windows()` no longer forgets the answer of a window that comes back on screen. | Accent (`check_show_networks`) | `a window back on screen while the networks are held showed ['#b184ff', '#35e4dd']` |
+| `dark-keyboard-follows` | `see_keyboard()` does not look at the brightness. | Accent (`check_keyboard_status`) | `a keyboard at brightness 0 reads {... 'follows': True ...}` |
+| `foreign-colours-follow` | `see_keyboard()` does not compare the live colours with the written ones. | Accent (`check_keyboard_status`) | `a keyboard with other colours reads {... 'follows': True ...}` |
+| `keyboard-not-read-again` | `tell_keyboard()` renews the record without reading the broker. | Accent (`check_keyboard_status`) | `a keyboard at brightness 0 reads {... 'follows': True ...}` |
+| `silent-broker-follows` | A broker that gives no status changes nothing. | Accent (`check_keyboard_status`) | `a broker that went away reads {... 'follows': True ...}` |
+| `ring-ignores-idle-input` | `ShellState.qml`: the ring does not come back when nobody gives any input. | Ring | `nobody typed for a while and the ring stayed away from a keyboard that may be dark` |
+| `idle-waits-for-inhibitors` | `shell.qml`: the idle monitor respects inhibitors, which a guest viewer holds. | `python tests/host_quickshell_runtime_contract.py` | `the shell root does not report input idleness past inhibitors: ...` |
+| `cue-ignores-machine` | `ShellState.qml`: the cue's key has no Machine name. | Ring | `another Machine on the same network did not bring the ring back: ...` |
+| `group-12-idle-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question about the ring without input is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
+| `bridge-signals-every-process` | `privatestack-focus-accent.sh`: the signal goes to every process of the service, its resolver too. | Accent (`check_static`) | `show-networks with nothing failing: 0 ['/usr/bin/systemctl --user kill --signal=SIGUSR1 ...']` |
+| `bridge-stops-at-first-failure` | The same: a service that cannot be told keeps the shell from being told. | Accent (`check_static`) | `show-networks with SYSTEMCTL failing: 1 ['/usr/bin/systemctl --user kill --kill-whom=main ...']` |
+| `bridge-dies-on-early-key` | The same: the actuator starts without ignoring the key. | Accent (`check_static`) | `the actuator starts without ignoring the key: 0 0000000000000000` |
+| `show-networks-blocked-by-grab` | `hyprland.lua.j2`: Super+N loses `dont_inhibit`. | Keys | `production Lua lost SUPER + N -> ... (dont_inhibit): [('exec', ..., '')]` |
+| `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O']` |
+| `ring-goes-without-keyboard-light` | `ShellState.qml`: the ring goes after its cue whatever the keyboard light says. | Ring | `the ring went although the keyboard light (...) does not follow the focused window` |
+| `keyboard-record-never-old` | `applyKeyboardLight()` accepts a record of any age. | Ring | the same |
+| `unplaced-ring-goes-with-cue` | `ShellState.qml`: `fullscreenFrame` lets the ring go after its cue around any window not proven Host, a window the host cannot place included. | Ring | `the ring around a window the host cannot place went with its cue` |
+| `guest-asked-again-unplaced` | `ShellState.qml`: a guest asked again no longer keeps its last answer for the ring while the new one is pending. | Ring | `a guest asked again showed the ring before its answer` |
+| `ring-cue-on-every-report` | `followFullscreenCue()` starts the cue again for the same window asked again. | Ring | `a repeated report brought the ring back` |
+| `ring-cue-never-ends` | `fullscreenCueExpired()` never ends the cue. | Ring | `the ring stayed although the keyboard light follows the focused window` |
+| `setting-always-ignored` | The ring setting is never Always. | Ring | `the setting ... did not keep the ring` |
+| `networks-host-ring-missing` | Show networks draws no ring around a proven Host window. | Ring | `Show networks did not show the Host window's grey` |
+| `unknown-ring-amber` | `FullscreenFrame.qml`: Unknown takes the warning colour again. | Ring | `... did not get the Unknown ring` |
+| `pill-warning-below-on-wide-rail` | `ProvenanceBadge.qml`: an inventory warning always takes its own line. | Bar, 1440 | `the focus item takes more than one line` |
+| `pill-answer-stacked-on-wide-rail` | The answer goes under its key on any rail. | Bar, 1280 | `the focus item takes more than one line` |
+| `clock-centre-ignores-its-width` | `HyperLabBar.qml`: the clock stays in the centre while only the guard fits beside it. | Bar, 1440 | `sway/long-crashed: provenance-badge overlaps rail-clock on the 1440-pixel rail` |
+| `group-12-default-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question whether the ring goes by itself under the default setting is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
+| `group-12-ring-not-held` | `tools/acceptance/12-fullscreen-ring.sh`: the step that sets the ring to Always before the colour questions is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks about the ring's colour without holding the ring: ...` |
+
+`left-window-answer-kept` stayed green at first: no check gave the focus back
+to a window whose answer had changed meanwhile. `check_focus_only()` does now.
+`focus-answer-waits-for-painter` breaks the test desk, not the service: the
+focus loop and the painter are two threads, and a border write does not hold
+the focus loop's answer back. With that delay the desk measured a focused
+proof of 0.36 s as 0.40 s or more once Unknown borders were written at the
+start, the plan for four Host windows changed at such answers, and the
+borders alternated. The `focus-halo-*` rows above describe the
+halo, which is gone; `focus-marks-shadow-on` replaces them.
+`focused-listed-hidden` now breaks `shown()`, which took over `on_screen()`.
+
+#### The host's lock screen, and how the shell reads the keyboard record (2026-12-19)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), host
+password prompts. Same procedure, on a scratch copy of the tree; Wiring is
+`check_keyboard_record_wiring` of
+`python tests/host_quickshell_runtime_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `lock-ignored` | `locked_keyboard()` does not look for the locker. | Accent (`check_covered`) | `locked, over 0x9, the keyboard shows ['5b8cff', ...]` |
+| `locked-colour-written-again` | `present()` writes the focused window's colour also while locked. | Accent (`check_covered`) | the same |
+| `lock-waits-for-an-answer` | `apply()` gives the colours back only after an answer about the focused window. | Accent (`check_covered`) | `locked over a window that keeps its answers away the keyboard shows ['5b8cff', ...]` |
+| `locked-keyboard-follows` | The record does not say that a locked host's keyboard follows no window. | Accent (`check_covered`) | `locked the keyboard record says (True, 'focus-trust')` |
+| `lock-covers-system-trust` | The lock also takes the host's own claim off the keyboard in system-trust. | Accent (`check_covered`) | `locked, system-trust changed ['5b8cff', ...] to ['123456', ...]` |
+| `lock-hidden-by-dark-panels` | Panels that went off hide the locker. | Accent (`check_covered_facts`) | `with the panels off /usr/bin/hyprlock no longer counts as a lock` |
+| `dark-panels-count-as-lock` | `session_locked()` is true for panels that are only off. | Accent (`check_covered_facts`) | `panels that are off count as a lock` |
+| `keyboard-poll-deleted` | `ShellState.qml`: the timer `keyboardLightPoll` is removed. | Wiring | `the shell does not read the keyboard record again before it is ['30'] s old: [], every no ms` |
+| `keyboard-poll-once` | The same timer has `repeat: false`. | Wiring | `... does not read the keyboard record again ... 'repeat': 'false' ...` |
+| `keyboard-poll-stopped` | It has `running: false`. | Wiring | `... 'running': 'false' ...` |
+| `keyboard-poll-slower-than-stale` | Its interval is 30000 ms, the age at which a record is stale. | Wiring | `..., every 30000 ms` |
+| `keyboard-poll-does-nothing` | It no longer reloads the file. | Wiring | `... 'onTriggered': '{}' ...` |
+| `keyboard-record-failure-ignored` | `onLoadFailed` of `keyboardLightFile` is empty. | Wiring | `the shell does not take in the keyboard record ['keyboard-light.json'] whatever reading it gives: ...` |
+| `keyboard-record-load-ignored` | Its `onLoaded` is empty. | Wiring | the same |
+| `keyboard-record-renamed` | `focus_accent.py`: the service writes the record under another name. | Wiring | `the shell does not take in the keyboard record ['keyboard.json'] ...` |
+| `group-12-lock-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question about the host's lock screen is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
+
+The four breaks of `Covered` and of who is asked out of sight
+(`covered-focus-asked`, `covered-windows-asked`, `covered-network-dropped`,
+`one-dark-panel-covers`) were replayed on this code and are red.
+
+#### Refused writes, answers under way and a record that contradicts itself (2026-12-19)
+
+The same amendment and [ADR 0077](../docs/adr/0077-every-window-wears-its-network.md),
+point 3. Same procedure, on a scratch copy of the tree.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `answer-under-way-kept` | `ask()` takes an answer without looking at the row's revision. | Accent (`check_answer_under_way`) | `hidden and back on screen with an answer under way, 0x10 showed ['#f0f6fc', '#b184ff']` |
+| `forget-leaves-question` | `forget()` does not start a new revision. | Accent (`check_answer_under_way`) | the same |
+| `unwritten-network-follows` | `keyboard_follows()` does not ask whether the wanted colour is on the keyboard. | Accent (`check_keyboard_status`) | `refused the colour of services, the keyboard shows ['b184ff', ...] and reads {... 'follows': True ...}` |
+| `refused-colour-follows` | `apply_rgb()` does not note that a write is owed. | Accent (`check_keyboard_status`) | `refused the operator's colours, the keyboard shows ['35e4dd', ...] and reads {... 'follows': True ...}` |
+| `failed-answer-follows` | Nor does a window about which nothing is known. | Accent (`check_keyboard_status`) | `over a window nothing is known about, the keyboard shows ['35e4dd', ...] and reads {... 'follows': True ...}` |
+| `lock-waits-out-backoff` | A lock does not end a wait that began before it. | Accent (`check_covered`) | `with the broker away before, 3 s after the lock the keyboard shows ['5b8cff', ...]` |
+| `lock-refusal-waits-a-minute` | A refusal while locked waits as long as any other. | Accent (`check_covered`) | `with the broker away, 3 s after the lock the keyboard shows ['5b8cff', ...]` |
+| `lock-retry-never-slows` | It is asked again every half second for as long as the lock lasts. | Accent (`check_covered`) | `a broker that stays away was asked after [0.5, ...]` |
+| `lock-told-after-the-answer` | The locked record waits for an answer about the focused window. | Accent (`check_covered`) | `locked over such a window the keyboard record says {... 'follows': True ...}` |
+| `cancelled-pass-tells-nothing` | A pass cut short by a new report does not renew a record that is due. | Accent (`check_covered`) | `... the loop did not sleep 13005 times in 21 s` |
+| `record-duplicates-accepted` | `ShellState.qml`: the members of the record are not counted before it is parsed. | Ring | `the keyboard record ... let the ring go` |
+| `record-contradiction-accepted` | The same: `follows` is not compared with its reason. | Ring | the same |
+| `wiring-reads-comments` | `check_keyboard_record_wiring()` takes comments for code. | Wiring (`check_commented_wiring`) | `the wiring check takes keyboardLightPoll for real when it is commented out` |
+| `idle-wiring-reads-comments` | So does `check_idle_wiring()`. | Wiring (`check_commented_wiring`) | `the wiring check takes inputRest for real when it is commented out` |
+| `group-12-stop-rule-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the stop rule before the lock is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks for the host's password before it says when not to type it: ...` |
+| `group-12-unlock-unconditional` | The same: it says to unlock whatever the signs are. | `python tests/acceptance_scripts_contract.py` | the same |
+| `key-row-too-long` | `HostKeys.qml`: the Super+N row says again what it said before, in a sentence of 97 characters. | Keys | `the sheet has no room for what it says about ['SUPER+N']` |
+
+`refused-colour-follows` stayed green at first: a refused network was caught by
+`unwritten-network-follows` alone, and no check refused the operator's own
+colours over a window the host cannot place. `check_keyboard_status()` does
+now. A guard against escaped field names in the record also stayed green when
+it was removed, because the count of members finds them already; it is gone.
+
+Replayed on this code and red: `lock-ignored`, `locked-colour-written-again`,
+`lock-waits-for-an-answer`, `locked-keyboard-follows`,
+`lock-covers-system-trust`, `covered-network-dropped`,
+`keyboard-status-never-renewed`, `dark-keyboard-follows`,
+`foreign-colours-follow`, `keyboard-not-read-again`, `silent-broker-follows`,
+`press-keeps-old-answers`, `returning-window-keeps-answer`,
+`left-window-answer-kept`, `keyboard-record-never-old` and
+`ring-goes-without-keyboard-light`.
+
+The breaks of the write path above were replayed again after the confirmation
+began to name the window, and were red. `unwritten-network-follows` stands
+for the whole condition. Leaving out only its comparison with the colour last
+written stays green: a write that is still owed says the same, and the
+comparison is kept as a second guard.
+
+These observations are software verification only.
+
+#### Returning to a guest or a hidden workspace (2026-12-19)
+
+The focus accent contract rejected each change below and passed again
+with the original code. The capacity case above was replayed as well.
+
+| Mutation | Break | Check | Observed failure |
+| --- | --- | --- | --- |
+| `old-rgb-cache` | Keep the previous colour until the broker confirms a write. | `check_host_window_keyboard`, `check_covered` | The unconfirmed grey lost its expiry and the lock colours stayed on dev. |
+| `late-grey-retry` | Wait two seconds for a possible grey even before expiry. | `check_host_window_keyboard` | dev got its colour after 2.10 s. |
+| `forget-after-return` | Forget only on return without focus. | `check_answer_under_way` | Focus before the listing showed services, lab, services. |
+| `discard-focused-answer` | Forget on return as well as on departure. | `check_answer_under_way` | The listing discarded a fresh focus answer. |
+| `hidden-focus-kept` | Keep the answer of a hidden window that loses focus during a show. | `check_show_networks` | The returning window showed services before a fresh answer. |
+
+#### Fullscreen expiry and refusal labels (2026-12-19)
+
+The fullscreen scenario delivers the two retained timers' signals. Each
+break below failed separately and passed after restoration.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `cue-disconnected` | Empty the cue timer handler. | The clock did not end its cue. |
+| `networks-disconnected` | Empty the Show networks handler. | Show networks did not go by itself. |
+| `cue-not-started`, `networks-not-started` | Remove the respective restart. | The expiry clock was never started. |
+| `cue-not-stopped` | Leave the cue clock running over Host. | The cue clock kept running. |
+| `networks-not-stopped` | Leave the brief clock running when held. | A second press did not stop the clock. |
+| `cue-duration`, `networks-duration` | Set each interval to 90 seconds in turn. | The clocks must run once for three and four seconds. |
+| `service-duration` | Set the service's duration to five seconds. | The focus accent contract requires four seconds. |
+| `generic-refusal` | Give SSH and X11 the same fallback explanation. | The fullscreen label omitted the reviewed refusal. |
+
+#### Keyboard confirmation for a fullscreen guest (2026-12-19)
+
+The service checks below run in `check_keyboard_status`. The shell checks
+use the fullscreen scenario and the file wiring contract. Each change was
+made separately, then restored and checked again.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `service-without-surface` | Leave out the key of the confirmed surface. | The positive record failed to name its guest. |
+| `service-ignores-new-target` | Compare only the boolean between writes. | The record still named the previous Machine. |
+| `no-cue-renewal` | Wait ten seconds after first confirming a fullscreen colour. | The service missed the second check during the cue. |
+| `no-fullscreen-renewal` | Ignore a tiled window entering fullscreen. | The service kept the tiled reading. |
+| `same-colour-old-readback` | Reuse the readback on moving between fullscreen guests of one colour. | A replacement inherited the previous brightness. |
+| `cue-address-only` | Compare only the window address for repeats. | The replacement missed its pending cue. |
+| `cue-network-ignored`, `cue-machine-ignored` | Leave each part of the answer out of the cue comparison in turn. | Changing the network or Machine missed its new cue. |
+| `keyboard-wrong-surface`, `keyboard-wrong-network`, `keyboard-wrong-machine` | Omit one comparison with the service's record. | The ring trusted a different visit or answer. |
+| `keyboard-previous-visit` | Accept a record from before the cue. | The ring trusted a previous visit. |
+| `old-light-pending` | Keep a positive reading for a replacement while waiting for its answer. | The pending window inherited confirmation. |
+| `cue-keeps-poll` | Keep the cached reading until the file loads. | The ring went before the read came back. |
+| `cue-misses-read` | Remove the reload at expiry. | The cue ended without reloading. |
+| `record-watched` | Give the reader `watchChanges: true`. | The file wiring check rejected the reader, and so did `host_quickshell_workspace_theme_contract.py`: `session FileView watcher policy changed`. |
+| `duplicate-accepted` | Drop the count of JSON member separators outside strings. | A duplicate field let the ring go. |
+| `stale-accepted` | Ignore the record's age. | The reading lost its stale status. |
+
+#### Lists read together, a short lock, and the real receivers (2026-12-22)
+
+Run on copies of the service or the shell, one break at a time. Every
+original passed. Before the change, the first three checks failed on the code
+as it was. The setting and the shortcut worked, but nothing tested their path.
+
+In the service, by the focus accent contract:
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `last-list-only` | The painter uses only the newest list of each read. | `check_lists_in_one_read` | `gone and back, both in one read, with an answer under way, 0x10 showed ['#b184ff']` |
+| `departure-in-older-list-ignored` | A list that a later one follows no longer counts as a departure. | `check_lists_in_one_read` | the same |
+| `tail-dropped` | The start of the next list is thrown away. | `check_lists_in_one_read` | `gone and back, cut in the second, ... 0x10 showed []` |
+| `replaced-list-asks` | A list already replaced opens and closes windows too. | `check_lists_in_one_read` | `a list already replaced cost 2 questions ...` |
+| `failed-status-keeps-colour` | A failed question leaves the colour written last in place. | `check_keyboard_status` | `the broker is back and over 0x20 it reads ...` |
+| `no-status-retry` | The broker is asked once and never again after a failure. | `check_keyboard_status` | `after one miss the broker was asked at [(..., 'status')]` |
+| `status-retry-without-wait` | The next question does not wait. | `check_keyboard_status` | `back over 0x20 after one miss it reads {... 'keyboard-behind' ...}` |
+
+`failed-status-keeps-colour` stays green in `check_covered`, where the keyboard
+still has the colour the service remembers and the next question finds it so.
+
+In the shell, by the `fullscreen-frame` scenario, unless the row says otherwise:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `lock-notice-ignored`, `lock-receiver-without-state` | The state, or the receiver, does nothing about the keyboard at a lock. | `the lock notice let the ring go` |
+| `lock-drops-cached-only` | The lock only drops the reading held, and a late one counts. | A reading from before the lock let the ring go. |
+| `lock-notice-without-margin` | A record written just after the notice counts. | A reading from between the notice and the locker let the ring go. |
+| `lock-never-forgotten` | The margin is a minute. | `a confirmation from after the unlock did not let the ring go` |
+| `lock-only-over-fullscreen` | The lock counts only while a fullscreen window has the focus. | `behind a lock a tiled guest kept its keyboard reading` |
+| `shell-lock-without-state` | The shell's own lock button does not tell the state. | The root wiring check named the missing block. |
+| `networks-target-renamed`, `networks-show-removed` | The receiver has another name, or no `show`. | `the Show networks key reaches no networks.show receiver` |
+| `networks-constant-reply`, `networks-reply-only` | The receiver answers and does not call the state. | `Show networks did not show the Host window's grey` |
+| `ring-setting-always-brief` | Both writes are `brief`. | `choosing Always wrote ["brief\n"]` |
+| `ring-setting-inverted` | The control asks for the choice it already has. | The same. |
+| `ring-setting-disconnected` | The control calls nothing. | `choosing Always wrote []` |
+| `ring-setting-not-read-back` | The file's new content is not taken in. | `the setting always did not keep the ring, ...` |
+| `ring-setting-unreadable-brief`, `ring-setting-denied-brief` | Unknown content, or a file that may not be read, counts as a few seconds. | The ring went. |
+| `ring-setting-other-file` | The setting is another file. | `the fullscreen ring setting is another file` |
+
+The harness prints the failed check's source, not the finished sentence, so
+rows with a composed message quote it as it reads with its values. Renaming
+the receiver, or leaving it out of the declared targets, also fails
+`tests/host_quickshell_shared_shell_contract.py`:
+`declared IPC targets [...] differ from the receivers [...]`.
 
 ### The window's processes during a rescan (2026-12-20)
 
@@ -8418,8 +8672,18 @@ service as it was before the change the same check fails with
 | `missing-pointer-accepted` | An unreadable pointer counts as naming this checkout. | `a file was run while the checkout pointer is missing` |
 | `pointer-any-line` | Any line of the pointer may name the checkout. | `a file was run while the checkout pointer names it only after a first line` |
 | `refusal-reason-dropped` | A refusal is said once per digest, whatever its reason. | `a refused file was not refused for its new reason past its retry period` |
+| `key-default-before-exec` | `run()` gives `SIGUSR1` its default action back before a handover's exec too. | `the key pressed during a handover: the service ended with -10` |
+| `old-adapter-refusal-forgotten` | `one_tone_adapter()` returns `False`: the form an adapter from before refuses is tried again and again. | `through the adapter from before, 0xa is focused and the windows do not wear its colour alone` |
+| `new-adapter-not-noticed` | It does not compare the refusing adapter with the installed one. | `the new adapter is not used after the apply` |
 
-All twenty-five were red. The last five came with the checkout pointer test
+All twenty-eight were red. The last three came on 2026-12-19, when this
+service met the colour that follows the focus and the Show networks key. The
+bench holds the networks shown since then, so that a handover still has more
+than one painted border to give back; `own-code-ignored`,
+`borders-left-to-successor`, `focus-grey-kept`, `network-colour-kept`,
+`stop-cuts-handover`, `stopped-still-replaced`, `children-unwaited` and
+`host-claim-released` were run again that day and stayed red. The five rows
+before them came with the checkout pointer test
 and were run the same day; `refusal-repeated` was run again after
 `refuse()` gained its reason, and stayed red. `network-colour-kept`,
 `stop-cuts-handover` and `stopped-still-replaced` came with the release of
@@ -8730,6 +8994,30 @@ diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
 and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
 
+### The keyboard record on the shell's own clock (2026-12-23)
+
+`ShellState.qml` reads the accent service's keyboard record, which is dated on
+the host's clock. Each break in its own copy of the tree; the check is
+`tests/host_quickshell_runtime_contract.py`, scenario `fullscreen-frame`, and
+for the last two its check of the record's wiring. The unbroken tree passes.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `record-aged-on-the-host-clock` | The record's age is `nowSeconds - written_at` alone. | `a clock step back over a record nobody renews let the ring go` |
+| `record-born-at-every-reading` | Every reading starts the age again from the date. | `a clock step back over a record nobody renews let the ring go` |
+| `record-never-born-again` | Only the first record ever read starts an age. | `the keyboard reading lost its refusal or age` |
+| `record-born-when-first-read` | A record is new when it is first read, however old its date. | `the keyboard reading lost its refusal or age` |
+| `born-forgotten-when-missing` | A reading without the file forgets when the record was written. | `the same record, missing for one reading, let the ring go` |
+| `future-record-believed` | A record dated later than now is taken. | `the keyboard reading lost its refusal or age` |
+| `cue-marked-on-the-shell-clock` | The start of a cue is taken from `clockNow()`. | `the first record of a cue after a clock step back did not let the ring go` |
+| `lock-marked-on-the-shell-clock` | The lock notice is taken from `clockNow()`. | `the first record after a lock and a clock step back did not let the ring go` |
+| `record-read-on-the-shell-clock` | The file's handler compares the date with `clockNow()`. | `the shell does not take in the keyboard record [...] whatever reading it gives` |
+| `record-date-read-directly` | The file's handler calls `Date.now()`. | `the shell does not take in the keyboard record [...] whatever reading it gives` |
+
+The harness prints the failed check's source; the rows quote it with its
+values. The scenario hands each reading its time by hand, so the last two
+breaks leave it green, and only the wiring check turns red.
+
 ## The front page, the changelog days and the desktop images
 
 `python tests/docs_contract.py` is the check. It keeps the changelog's days in
@@ -8907,6 +9195,32 @@ the change `check_card`, `check_without_domain` and
 
 These observations are software verification only. The colour and the words on
 a real card during step 1 are the operator's check on Nitro.
+
+## A Looking Glass checkout that is already right needs no network
+
+`python tests/looking_glass_offline_checkout_contract.py` runs the role's own
+checkout tasks against a scratch upstream that is then moved away. See
+[the problem note](../problems/looking-glass-apply-needed-github.md).
+
+Run on 2026-12-23, each break one edit of
+`roles/looking_glass/tasks/main.yml` in its own copy of the role and the
+contract; the unmodified copy was green in the same run. In the diagnostics,
+"stopped at None" is an apply that went on with a wrong checkout.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `always-cloned` | The clone task loses its `when` (the role before the correction). | `an apply needs the upstream for a checkout that is already right: Clone Looking Glass at the pinned commit: Failed to download remote objects and refs` |
+| `commit-unread` | The decision does not compare the commit. | `a pin that differs after the tenth digit: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
+| `build-unread` | It does not compare the build name. | `a missing tag: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
+| `origin-unread` | It does not compare the address of the origin. | `another origin: an apply without the upstream stopped at None, not at the clone task` |
+| `changes-unread` | It ignores local changes. | `an edited source: an apply without the upstream stopped at None, not at the clone task` |
+| `untracked-hidden` | `git status` gets `--untracked-files=no`. | `a file added inside a submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `submodules-unread` | It ignores the submodules. | `a missing submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `nested-unread` | `git submodule status` loses `--recursive`. | `a missing nested submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `failed-reading-ignored` | The decision does not look at the exit status of the commands. | `a submodule without its repository: an apply without the upstream stopped at None, not at the clone task` |
+| `skipped-in-check-mode` | The reading loses `check_mode: false`. | `a check mode run needs the upstream for a checkout that is already right` |
+
+These observations are software verification only.
 
 ## The Template review gate opens the networks, not the GPU ceiling
 
