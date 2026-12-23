@@ -179,7 +179,11 @@ def write(root, record):
 
 
 def transition(root, record, phase, reason, rc=None):
-    record = dict(record, phase=phase, reason=reason, rc=rc, updated_at=time.time())
+    # The time client may step the clock back while an operation runs. Each
+    # transition stays later than the one before: the record would otherwise
+    # be refused, and the shell would take the transition for an old one.
+    updated = max(time.time(), record["updated_at"] + 0.001)
+    record = dict(record, phase=phase, reason=reason, rc=rc, updated_at=updated)
     write(root, record)
     return record
 

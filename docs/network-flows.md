@@ -47,6 +47,26 @@ from any guest bridge to another
 ([`../problems/guest-isolation-skipped-unknown-bridges.md`](../problems/guest-isolation-skipped-unknown-bridges.md)). The host itself reaches guests as it decides
 (SSH over the pinned channel, the guest agent over its virtio port).
 
+## The host to the internet
+
+`lab_isolation` adds no restriction to what the host itself sends. One flow is
+opened by the platform without anybody asking for it each time:
+
+| From | To | Port | Why |
+|---|---|---|---|
+| the host's `systemd-timesyncd` | the time servers of the host's network, or the distribution's pool | UDP 123 | the host's clock |
+
+`roles/base` enables it unless the host profile says `time_client: other`
+(`group_vars/all/hardware.yml`). It is a client only: nothing on the host
+listens for time requests, no rule of `lab_isolation` changes, and a guest
+cannot ask the host for the time. Each guest's own client goes out through
+that guest's network, so a Machine on `lab` sets its clock from nowhere. The
+platform configures no server: a server that the host's DHCP lease names is
+used where `systemd-networkd` runs that connection (the wired one), and the
+distribution's pool otherwise. The answers are not authenticated, so whoever
+controls the host's network can move its clock
+([`../problems/host-clock-was-never-set.md`](../problems/host-clock-was-never-set.md)).
+
 ## Not yet
 
 - Per-network VPN egress with a kill switch is not built.

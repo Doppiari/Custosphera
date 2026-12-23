@@ -193,13 +193,19 @@ read the receipt:
 | `verification-failed` at check N | `Provisioning incomplete: step N of M (label)` |
 | `failed` at step N | `Provisioning incomplete: step N of M (label)` |
 | `interrupted` (Ctrl-C, a stopped operation, a closed terminal) | the same, at the step that was cut short |
-| `running`, while its lock is held | the same, `running now`, with no resume command |
+| `running`, while its lock is held | `Provisioning: step N of M (label)` on the card, in the neutral colour of work in progress; Details add `running now` and **Open operation window**, with no resume command. A run started in a terminal has no such window: the row is disabled and says so. `hyperlabctl` writes `Provisioning incomplete: step N of M (label), running now` |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
 | missing | `Not verified yet` |
+| `finished`, `verified` or `verification-failed`, but libvirt lists no domain | `Not created: its domain is gone` (Details and `machine inventory`) |
+| missing, and libvirt lists no domain | `Not created` |
 | unreadable, linked, of another record or other steps | `Provisioning unknown` |
 
+`machine show` reads the registry and the receipt, never libvirt, so it
+cannot tell that a domain is gone.
+
 The card shows one status line and never a command: `Not verified yet`,
-`Provisioning unknown`, `Provisioning incomplete: step N of M (label)`,
+`Provisioning unknown`, `Provisioning: step N of M (label)` while a run goes
+on, `Provisioning incomplete: step N of M (label)` when it stopped,
 `Verified · set up by hand`, `Not created`, or nothing for a finished or
 verified Machine. The command that goes on lives
 in the pane's Details and in `machine show`. A stopped run is resumed in the
@@ -209,6 +215,10 @@ path:
 ```bash
 cd <checkout> && privatestack-machine-provision dev-01 --from 6
 ```
+
+From step 2 on the steps reach the guest, and none of them starts a domain
+that is shut off. Start the Machine first; Details then read `Start NAME,
+then resume:` above the command.
 
 The terminal prints the bare retry command for use inside the checkout.
 `--from N` continues only a failed or interrupted receipt of the same

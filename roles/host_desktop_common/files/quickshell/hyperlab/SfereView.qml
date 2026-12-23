@@ -528,7 +528,7 @@ Item {
     onReducedChanged: view.aim()
 
     function tick() {
-        const now = Date.now();
+        const now = view.shellState.clockNow();
         const step = view.lastTick > 0 ? (now - view.lastTick) : 0;
 
         if (step > 0 && step < 1000) {

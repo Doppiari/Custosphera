@@ -8,6 +8,11 @@ host_profile: auto
 # file: facts do not survive between playbook runs, a file does.
 host_profile_report_path: /etc/privatestack/hardware-profile.yml
 
+# A profile may name who owns the host's clock. Without `time_client`, or with
+# `time_client: systemd-timesyncd`, roles/base enables and starts
+# systemd-timesyncd. `time_client: other` says that the owner runs another
+# client there, and the role leaves systemd-timesyncd as it is. Any other value
+# is refused.
 host_profiles:
   nitro-3060:
     label: Acer Nitro 5 / RTX 3060 Mobile

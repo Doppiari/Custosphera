@@ -20,6 +20,13 @@ proof.
   a VM of the user session that stopped made the desktop ask for a password,
   because the sleep guard hook stopped its unit for every domain and for any
   account; it now acts only as root, and only on a unit that runs.
+- [`host-window-changed-during-a-rescan.md`](host-window-changed-during-a-rescan.md)
+  explains why checking a fresh process table against an old window tree
+  could also miss a background connection to a Machine.
+- [`host-clock-was-never-set.md`](host-clock-was-never-set.md): the host ran
+  about a minute late because nothing set its clock; the base role now runs
+  one time client, and operation records, their verification and the age of
+  what the shell shows survive a clock stepped back.
 - [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the
@@ -87,6 +94,11 @@ proof.
   Machines finished by hand then read "Not verified yet" with one Verify
   action that records the earlier steps as set up by hand, and open access
   offers the reviewed close-access step next.
+- [`running-provisioning-read-as-stopped.md`](running-provisioning-read-as-stopped.md):
+  the card dropped the only words that told a live provisioning from a failed
+  one, and a receipt was read without asking whether its domain still exists;
+  a live run now reads as work in progress and a Machine without a domain as
+  not created.
 - [`hyprland-watch-heartbeat-postponed-by-ignored-events.md`](hyprland-watch-heartbeat-postponed-by-ignored-events.md):
   title changes and other ignored Hyprland events restarted the watchers'
   heartbeat, so a busy session read "Workspaces unavailable"; the heartbeat

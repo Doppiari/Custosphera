@@ -759,6 +759,17 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       fresh-archive refusal and five-second failed-start settlement; the installed
       Nitro observation is still pending)
 
+- [x] the host keeps its clock right: the base role enables and starts
+      `systemd-timesyncd`, a client only, unless the host profile says that
+      another client owns the clock, and refuses a computer it cannot
+      identify; a clock stepped back neither blocks operations, nor confirms
+      one from an old reading, nor makes a stale reading current
+      ([problem](../problems/host-clock-was-never-set.md);
+      `tests/host_clock_sync_contract.py`,
+      `tests/host_operation_lifecycle_contract.py`,
+      `tests/host_operation_qml_contract.py`,
+      `tests/host_quickshell_runtime_contract.py`, software-verified)
+
 ### 9. Network security topology
 
 See the [dynamic Spheres requirements](#dynamic-spheres-and-network-policy)

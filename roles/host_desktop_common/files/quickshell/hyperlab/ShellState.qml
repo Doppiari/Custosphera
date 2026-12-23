@@ -77,6 +77,25 @@ Scope {
     readonly property int slowPollSeconds: 30
     readonly property int staleSeconds: 90
 
+    // The shell's own clock for ages and deadlines, in milliseconds. The host
+    // may correct its clock backwards while the shell runs: this one then goes
+    // on from the last time it gave, so an old reading never becomes fresh
+    // again. clockLead is how far it runs ahead of the corrected clock.
+    property real clockLast: 0
+    property real clockLead: 0
+
+    function wallNow() {
+        return Date.now();
+    }
+
+    function clockNow() {
+        const wall = state.wallNow();
+        if (wall + state.clockLead < state.clockLast)
+            state.clockLead = state.clockLast - wall;
+        state.clockLast = wall + state.clockLead;
+        return state.clockLast;
+    }
+
     // Ticks once a minute so every freshness readout re-evaluates without
     // each view owning a timer.
     property real observationNow: Date.now()
@@ -201,7 +220,8 @@ Scope {
         if (observedAt <= 0)
             return "never";
 
-        return Qt.formatDateTime(new Date(observedAt), "HH:mm");
+        // On the clock as it is corrected now, like the one the bar shows.
+        return Qt.formatDateTime(new Date(observedAt - state.clockLead), "HH:mm");
     }
 
     function observedAge(observedAt) {
@@ -450,7 +470,7 @@ Scope {
             if (JSON.stringify(observed) !== JSON.stringify(state.networksObserved))
                 state.networksObserved = observed;
             state.networksSourceState = rows === null ? "unavailable" : "ok";
-            state.networksObservedAt = rows === null ? 0 : Date.now();
+            state.networksObservedAt = rows === null ? 0 : state.clockNow();
             accepted = rows !== null;
         }
         if (state.networksRefreshQueued && state.networksReadable) {
@@ -622,7 +642,7 @@ Scope {
                 ? state.validNitroStatus(state.parseJson(text)) : null;
             state.nitroObserved = observed;
             state.nitroSourceState = observed === null ? "unavailable" : "ok";
-            state.nitroObservedAt = observed === null ? 0 : Date.now();
+            state.nitroObservedAt = observed === null ? 0 : state.clockNow();
             accepted = observed !== null;
         }
         if (state.nitroRefreshQueued && state.nitroReadable) {
@@ -1263,7 +1283,7 @@ Scope {
             ? provenanceEvidenceClockB : provenanceEvidenceClockA;
         clock.request = request;
         clock.restart();
-        state.provenanceAskedAt = Date.now();
+        state.provenanceAskedAt = state.clockNow();
     }
 
     // A request's clock ran out. A Host answer it produced is now too old.
@@ -1524,7 +1544,7 @@ Scope {
             return;
 
         state.provenanceAnswerMs = Math.max(0, Math.min(
-            Date.now() - state.provenanceAskedAt, state.provenanceTimeoutMs));
+            state.clockNow() - state.provenanceAskedAt, state.provenanceTimeoutMs));
         state.provenancePending = false;
         state.provenanceHostRequest = 0;
 
@@ -1709,7 +1729,7 @@ Scope {
         state.trustPayload = state.parsePayload(raw, "");
         state.trustClaim = claim;
         state.trustSourceState = "ok";
-        state.trustObservedAt = Date.now();
+        state.trustObservedAt = state.clockNow();
     }
 
     // ----------------------------------------------------------------- GPU
@@ -1774,7 +1794,7 @@ Scope {
               };
 
         state.gpuSourceState = "ok";
-        state.gpuObservedAt = Date.now();
+        state.gpuObservedAt = state.clockNow();
     }
 
     // ------------------------------------------------------------ machines
@@ -1897,7 +1917,7 @@ Scope {
                 : row.managed === false ? false : null
         }));
         state.outsideDomainsAvailable = true;
-        state.outsideDomainsObservedAt = Date.now();
+        state.outsideDomainsObservedAt = state.clockNow();
     }
 
     readonly property var provenanceOrder: [
@@ -1994,7 +2014,7 @@ Scope {
         state.machinesSignature = signature;
         state.machinesAvailable = true;
         state.machinesSourceState = "ok";
-        state.machinesObservedAt = Date.now();
+        state.machinesObservedAt = state.clockNow();
         state.applyCounters(parsed.counters);
 
         if (changed)
@@ -2309,7 +2329,7 @@ Scope {
             "verbs": answer.verbs,
             "facts": answer.facts,
             "detail": "",
-            "observedAt": Date.now()
+            "observedAt": state.clockNow()
         };
         return true;
     }
@@ -2540,7 +2560,7 @@ Scope {
             "stream": answer.stream,
             "noFrameSeconds": answer.noFrameSeconds,
             "detail": "",
-            "observedAt": Date.now()
+            "observedAt": state.clockNow()
         };
         return true;
     }
@@ -2759,7 +2779,7 @@ Scope {
             "pattern": plan.pattern,
             "hostVcpus": plan.hostVcpus,
             "detail": "",
-            "observedAt": Date.now()
+            "observedAt": state.clockNow()
         };
         return true;
     }
@@ -2856,8 +2876,9 @@ Scope {
     // generation. The bridge re-checks at execution regardless.
     function capabilityFor(machine, verb) {
         const name = String(machine);
+        const row = state.machineById(name);
 
-        if (state.machineById(name) === null) {
+        if (row === null) {
             return {
                 "available": false,
                 "reason": "This machine is no longer in the inventory",
@@ -2874,6 +2895,16 @@ Scope {
             return {
                 "available": false,
                 "reason": "The machine inventory is not current",
+                "known": true
+            };
+        }
+
+        // Every operation acts on a domain. Without one the bridge has
+        // nothing to answer for, and is not asked (MachineStage).
+        if (row.state === "not-created") {
+            return {
+                "available": false,
+                "reason": "Not created",
                 "known": true
             };
         }
@@ -3294,7 +3325,7 @@ Scope {
             "urgent": parsed.urgent
         };
         state.workspaceSourceState = "ok";
-        state.workspaceObservedAt = Date.now();
+        state.workspaceObservedAt = state.clockNow();
     }
 
     function applyFocusPayload(raw) {
@@ -3325,7 +3356,7 @@ Scope {
         };
 
         state.focusSourceState = "ok";
-        state.focusObservedAt = Date.now();
+        state.focusObservedAt = state.clockNow();
         state.requestProvenance();
     }
 
@@ -3373,7 +3404,7 @@ Scope {
             : { "present": false, "known": false };
 
         state.telemetrySourceState = "ok";
-        state.telemetryObservedAt = Date.now();
+        state.telemetryObservedAt = state.clockNow();
     }
 
     function applyRamPayload(raw) {
@@ -3391,7 +3422,7 @@ Scope {
 
         state.ramPayload = state.parsePayload(raw, "");
         state.ramSourceState = "ok";
-        state.ramObservedAt = Date.now();
+        state.ramObservedAt = state.clockNow();
     }
 
     function applyKeyboardLayout(raw) {
@@ -3600,13 +3631,13 @@ Scope {
 
     function startPoll(process) {
         if (process.running) {
-            if (Date.now() - process.startedAt > state.pollTimeoutMs)
+            if (state.clockNow() - process.startedAt > state.pollTimeoutMs)
                 process.running = false;
 
             return;
         }
 
-        process.startedAt = Date.now();
+        process.startedAt = state.clockNow();
         process.running = true;
     }
 
@@ -4272,6 +4303,6 @@ Scope {
         repeat: true
         running: true
 
-        onTriggered: state.observationNow = Date.now()
+        onTriggered: state.observationNow = state.clockNow()
     }
 }

@@ -52,11 +52,12 @@ Use this target for a blind host, storage validation or early recovery.
 Builds the v1 host and is the target release convergence measures. It imports
 `lab.yml`, then `host-desktop-hyprland.yml` with
 `host_desktop_hyprland_session_lifecycle_enabled: true` scoped to that import,
-then `host-sleep-guard.yml`. The Hyprland step stages the managed Hyprland
-and Sway sessions, their user session targets and the
-Quickshell shell bound to the Hyprland session; it starts no compositor or
-display manager, and Ly starts on Hyprland until the user saves another
-choice. Sway stays the second-choice session.
+then `host-sleep-guard.yml`. The Hyprland step stages
+the Custosphera Hyprland and Custosphera Sway sessions in Ly's private catalog,
+their user session targets and the Quickshell shell bound to the Hyprland
+session; it starts no compositor or display manager, and Ly starts on
+Hyprland until the user saves another choice. Sway stays the second-choice
+session.
 
 ```bash
 # Preview the laboratory, the managed Hyprland sessions and the sleep guard.
@@ -77,9 +78,11 @@ not part of this target.
 
 ### `playbooks/lab.yml`
 
-Builds the laptop laboratory that `v1-host.yml` starts from. It imports
-`foundation.yml`, then adds the local host Sway cockpit and Looking Glass host
-transport.
+Builds the laptop laboratory that `v1-host.yml` starts from.
+`playbooks/lab.yml` imports the complete foundation, then adds the local host
+Sway cockpit and Looking Glass host transport. The
+`host-desktop-sway.yml` and `looking-glass.yml` playbooks remain available for focused
+maintenance.
 
 ```bash
 # Preview foundation, Sway and Looking Glass host transport.
@@ -98,7 +101,8 @@ remain explicit transactions.
 
 ## Narrow host reconciliation
 
-- `kvm-host.yml` — base plus headless KVM only.
+- `kvm-host.yml` — base plus headless KVM only. Like the foundation, it
+  refuses a computer whose host profile it cannot select.
 - `image-store.yml` — validate stage-1 storage and reconcile the empty layout.
 - `bootstrap-storage-adopt.yml` — take over a VM store that was already
   validated by hand, without touching the storage itself. It exists so that

@@ -165,8 +165,10 @@ Item {
 
     // Capabilities belong to the selected machine and the generation it was
     // resolved against; a new selection or a new snapshot re-asks the bridge.
+    // A Machine without a domain has none to ask for (ShellState says so).
     function refreshCapabilities() {
-        if (!stage.hasSelection) {
+        if (!stage.hasSelection
+            || stage.shellState.machineById(stage.selectedId)?.state === "not-created") {
             stage.machineActions.clearCapabilities();
             return;
         }

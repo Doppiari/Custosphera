@@ -1872,14 +1872,22 @@ class HostLook:
         self.accounted.add(pid)
         return False
 
-    def again(self) -> None:
+    def again(self, relevant: set[int]) -> None:
         """Start this look again: a process ended before it was read.
 
         It may have passed on what it held, to one it started or to one that
         was read already, and nothing the kernel says of a process shows the
         second. So everything is read again, a bounded number of times.
         """
-        self.table = process_table(self.proc_root)
+        table = process_table(self.proc_root)
+        # The pipe and terminal scans still use the original set of window
+        # processes. If one changed or gained a child, start the whole proof
+        # again so the new tree and its transports are inspected together.
+        if (any(table.get(pid) != self.table[pid] for pid in relevant)
+                or any(row.parent in relevant and self.table.get(pid) != row
+                       for pid, row in table.items())):
+            raise TransportRefused("process-tree-changed")
+        self.table = table
         self.listings, self.refused, self.accounted = {}, {}, set()
 
 
@@ -2343,7 +2351,7 @@ def verify_pipes(
     inside.update((f"socket:[{inode}]", "unix-peer-unproven") for inode in paired)
     for attempt in range(PIPE_SCAN_ATTEMPTS):
         if attempt:
-            look.again()
+            look.again(relevant)
         vanished = False
         for other in look.table.keys() - relevant:
             try:
@@ -2411,7 +2419,7 @@ def verify_terminal_holders(look: HostLook, relevant: set[int]) -> None:
     terminals = {f"/dev/pts/{index}" for index in indexes}
     for attempt in range(PIPE_SCAN_ATTEMPTS):
         if attempt:
-            look.again()
+            look.again(relevant)
         vanished = False
         for other in look.table.keys() - relevant:
             if pts_index(look.table[other].tty) in indexes:

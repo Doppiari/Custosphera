@@ -111,6 +111,9 @@
     line: "ParallelDownloads = {{ base_parallel_downloads }}"
     insertafter: '^\[options\]'
 
+- name: Keep the host clock right
+  ansible.builtin.import_tasks: clock.yml
+
 - name: Record that the base brick landed
   ansible.builtin.include_role:
     name: brick_guard

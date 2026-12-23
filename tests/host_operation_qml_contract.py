@@ -247,6 +247,95 @@ BODY = r'''
             check(recovery.records[0].phase === "completed",
                   "a fresh Workbench reading did not verify the candidate's Start");
 
+            // The host's clock may be corrected backwards at any moment. What
+            // is on screen is verified by a reading that came after the end
+            // was seen, within a minute of real time, whatever the dates say.
+            const back = epoch - 3600;
+            const stepped = "4".repeat(32), second = "5".repeat(32);
+            function clockCase(verb, name) {
+                recovery.records = [];
+                recovery.inventory = [];
+                recovery.workbench = [];
+                recovery.usb = [];
+                recovery.now = epoch * 1000;
+                recovery.snapshot({schema: 1, operations: [
+                    payload(stepped, name, "running", 1, null, verb)]});
+            }
+            const steppedPhase = () => recovery.records.find(r => r.id === stepped).phase;
+            const shows = {
+                "vm.managed-start": ["one", at => {
+                    recovery.inventory = [{name: "one", state: "running"}]; recovery.inventoryObservedAt = at; }],
+                "machine.verify-existing": ["made-01", at => {
+                    recovery.inventory = [{name: "made-01", state: "running", provisioning: {status: "verified"}}];
+                    recovery.inventoryObservedAt = at; }],
+                "workbench.seal": ["arch-dev", at => {
+                    recovery.workbench = [{domain: "arch-dev", state: "captured"}];
+                    recovery.workbenchObservedAt = at; }],
+                "usb.allow": ["usb:1-2:once:0781:5581", at => {
+                    recovery.usb = [{port: "1-2", vendor_id: "0781", product_id: "5581", authorized: 1}];
+                    recovery.usbObservedAt = at; }]
+            };
+            for (const verb of Object.keys(shows)) {
+                const name = shows[verb][0], show = shows[verb][1];
+                // A reading from before the step is dated after the end.
+                clockCase(verb, name);
+                show((epoch + 30) * 1000);
+                recovery.now = back * 1000;
+                recovery.apply(payload(stepped, name, "succeeded", 1.001, 0, verb), stepped);
+                recovery.now = (back + 2) * 1000;
+                check(steppedPhase() === "verifying",
+                      verb + ": a reading older than the end verified it after a clock step back");
+                show((back + 3) * 1000);
+                check(steppedPhase() === "completed" && !recovery.busyFor(name),
+                      verb + ": a fresh reading after a clock step back did not verify the operation");
+                // Nothing confirms it: busy for a minute, not for an hour.
+                clockCase(verb, name);
+                recovery.now = (epoch + 20) * 1000;
+                recovery.apply(payload(stepped, name, "succeeded", 19, 0, verb), stepped);
+                recovery.now = (epoch + 50) * 1000;
+                recovery.now = back * 1000;
+                recovery.now = (back + 29) * 1000;
+                check(steppedPhase() === "verifying",
+                      verb + ": a clock step back ended the verification early");
+                recovery.now = (back + 31) * 1000;
+                check(steppedPhase() === "unverified" && !recovery.busyFor(name),
+                      verb + ": a clock step back kept the target busy past its minute");
+                show((back + 32) * 1000);
+                check(steppedPhase() === "unverified", verb + ": a reading after the deadline revived it");
+            }
+            // The bridge is silent past the deadline while a reading arrives:
+            // once it answers again, the reading comes too late to count.
+            clockCase("vm.managed-start", "one");
+            const finished = payload(stepped, "one", "succeeded", 2, 0);
+            recovery.apply(finished, stepped);
+            recovery.snapshot(null);
+            shows["vm.managed-start"][1]((epoch + 10) * 1000);
+            recovery.now = back * 1000;
+            recovery.now = (back + 61) * 1000;
+            check(steppedPhase() === "verifying" && recovery.busyFor("one"),
+                  "an unknown status settled an operation");
+            recovery.snapshot({schema: 1, operations: [finished]});
+            check(steppedPhase() === "unverified", "a reading was taken as proof after the deadline");
+            // A shell that starts after the step cannot tell how old a finish
+            // dated in the future is, so it never takes credit for it.
+            recovery.records = [];
+            recovery.now = back * 1000;
+            recovery.snapshot({schema: 1, operations: [payload(stepped, "one", "succeeded", 2, 0)]});
+            check(steppedPhase() === "unverified" && !recovery.busyFor("one"),
+                  "a finish dated in the future was taken as a recent one");
+            // The operation launched after the step is dated earlier, and is
+            // still the newer one: the older must not borrow its result.
+            clockCase("vm.managed-start", "one");
+            recovery.apply(payload(stepped, "one", "succeeded", 2, 0), stepped);
+            recovery.now = back * 1000;
+            const after = payload(second, "one", "running", 0, null);
+            after.created_at = back;
+            after.updated_at = back + 1;
+            recovery.snapshot({schema: 1, operations: [payload(stepped, "one", "succeeded", 2, 0), after]});
+            shows["vm.managed-start"][1]((back + 2) * 1000);
+            check(steppedPhase() === "unverified" && recovery.busyFor("one"),
+                  "an operation took the result of one launched after a clock step back");
+
             // The Workbench answer is validated by the real transport: a
             // well-formed reading reaches the view and the tracker, anything
             // else is unavailable and never a list of candidates.

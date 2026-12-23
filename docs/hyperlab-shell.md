@@ -680,7 +680,10 @@ Operations are grouped by the decision being made — **Connect**, **Power**,
 from the live libvirt inventory, the checked Sfere spec, the strict
 runtime SSH inventory and the reviewed action registry. A disabled control
 shows the bridge's own reason: *"Looking Glass is disabled by the machine
-spec"*, *"runtime SSH inventory has the wrong mode"*.
+spec"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
+inventory reads as not created the shell asks nothing, because the bridge
+answers only for a live domain: every operation is disabled with *"Not
+created"*.
 
 The Machine pane's Connect header and every disabled action show that cause,
 never a generic sentence in its place. Capability failures preserve a
@@ -1274,6 +1277,11 @@ Managed start, shutdown, reboot, force stop, power cycle and reset run through
   presentation after execution succeeds because both start and finish in
   Running; a future typed backend transition receipt may strengthen that
   status without making QML a lifecycle authority.
+- A state is fresh when its reading came after the shell saw the operation
+  end, and it counts for a minute of elapsed time. The order is the one the
+  shell saw, not the dates, because the host's clock may be corrected
+  backwards meanwhile. An end first seen with a date in the future is
+  `unverified`.
 - The shell polls `operations` every 2 s. A shell restart rehydrates from the
   records, and a record-less active unit refuses new lifecycle requests.
 

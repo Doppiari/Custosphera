@@ -3236,6 +3236,61 @@ def check_host_proof_cost(resolver) -> None:
             tree.joined(802, 803, 5)
 
 
+def check_window_during_rescan() -> None:
+    """A fresh table can include a new child of the window being checked."""
+    resolver = load_module()
+    read_table = resolver.process_table
+
+    def run(look: int, program: str) -> dict:
+        with tempfile.TemporaryDirectory(prefix="hyperlab-provenance-rescan-") as name:
+            tree = ProcTree(Path(name), resolver)
+            if program in ("local", "background"):
+                tree.busy_foot(800)  # Restart the pipe scan.
+            else:
+                tree.terminal(800, 801)  # Only the terminal scan can restart.
+            if program == "reparented":
+                tree.process(804, 801, "python3", session=801)
+            tree.process(900, 1, "python3")
+            reads = 0
+
+            def changing(proc_root: Path) -> dict:
+                nonlocal reads
+                table = read_table(proc_root)
+                reads += 1
+                if reads == look:
+                    # The missing descriptors of 900 force a new table in
+                    # this look. Only that table sees the changed window.
+                    tree.remove(900)
+                    if program == "ssh":
+                        tree.ssh(804, 801, 801, "sid")
+                    elif program == "background":
+                        tree.process(804, 801, "python3", tcp=(("10.10.3.153", "01"),))
+                    elif program == "outside":
+                        tree.process(804, 1, "python3", tty=PTS_A)
+                    elif program == "reparented":
+                        tree.remove(804)
+                        tree.process(804, 1, "python3", session=801)
+                    else:
+                        tree.process(804, 801, "python3", session=801, tty=PTS_A)
+                return table
+
+            with patch.object(resolver, "process_table", changing):
+                answer = tree.resolve(800)
+            require(reads > look, f"look {look} never read the new process table")
+            return answer
+
+    for look in (1, 2):
+        require_host(run(look, "local"), 800, f"a foot that started a local job in look {look}")
+        require_detected(run(look, "ssh"), "dev", "sid", "ssh",
+                         f"a foot that started SSH in look {look}")
+        require_refused(run(look, "background"), "machine-network-peer",
+                        f"a new child with a Machine connection in look {look}")
+        require_refused(run(look, "outside"), "session-outside-window",
+                        f"an outside holder of the terminal in look {look}")
+        require_refused(run(look, "reparented"), "session-outside-window",
+                        f"a job reparented outside its terminal in look {look}")
+
+
 def check_compositor_socket() -> None:
     resolver = load_module()
     with tempfile.TemporaryDirectory(prefix="hyperlab-surface-ipc-") as name:
@@ -3750,6 +3805,7 @@ def main() -> int:
     check_inhibitor_lock(load_module())
     check_host_evidence_freshness(load_module())
     check_host_proof_cost(load_module())
+    check_window_during_rescan()
     check_hypervisor_windows(load_module())
     check_host_windows(load_module())
     check_kernel_socket_table()

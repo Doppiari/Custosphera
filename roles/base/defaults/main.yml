@@ -1,2 +1,7 @@
 ---
 base_parallel_downloads: 5
+
+# Where the clock tasks look: the time client's unit, and the kernel's list
+# of PCI devices that tells which host profile this computer has.
+base_timesyncd_unit_path: /usr/lib/systemd/system/systemd-timesyncd.service
+base_pci_devices_path: /proc/bus/pci/devices

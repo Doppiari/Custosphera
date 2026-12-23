@@ -8609,6 +8609,31 @@ the receiver, or leaving it out of the declared targets, also fails
 `tests/host_quickshell_shared_shell_contract.py`:
 `declared IPC targets [...] differ from the receivers [...]`.
 
+### The window's processes during a rescan (2026-12-20)
+
+[Write-up](../problems/host-window-changed-during-a-rescan.md). Save a copy
+of `tools/surface_provenance.py`, make one break, run
+`PYTHONPATH=tests python -B -c 'import surface_provenance_contract as s; s.check_window_during_rescan()'`,
+restore the copy and repeat. Each break below exited 1 and each restored run
+exited 0. Before the fix a local command and SSH both read Unknown in either
+look. In the second look the new background connection and the reparented
+job both left the window Host.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `rescan-child-ignored` | Check only the original members in `again()`. | `a foot that started a local job in look 1 is not a host window` |
+| `rescan-only-tty` | Check only new children with a controlling terminal. | `a new child with a Machine connection in look 2 gained a trusted identity or presentation` |
+| `rescan-member-ignored` | Check for new children alone. | `a job reparented outside its terminal in look 2 gained a trusted identity or presentation` |
+| `pipe-keeps-old-tree` | Pass an empty set from `verify_pipes()`. | `a foot that started a local job in look 1 is not a host window` |
+| `terminal-keeps-old-tree` | Pass an empty set from `verify_terminal_holders()`. | `a foot that started SSH in look 1 did not read dev (sid, ssh)` |
+| `changed-tree-is-outside` | Report `session-outside-window` for a changed tree. | `a foot that started a local job in look 1 is not a host window` |
+
+Replayed with `check_host_proof_cost()`, `ended-process-table-kept` and
+`look-again-keeps-listings` still fail. `ended-member-indexed` alone now
+passes because `again()` catches the missing member before the descriptor
+lookup. Combined with `rescan-member-ignored` it still fails in look 2 with
+`detection-failed`. All restored runs passed.
+
 ## The border and keyboard service runs the code in the checkout
 
 The service replaces itself when its own file changes
@@ -8914,3 +8939,235 @@ size instead of refusing after the fact.
 | Take and release no Machine lock for a start | `Locked.test_start_through_the_lock`: the second receipt read occurred without the Machine lock |
 | Read a created receipt back without requiring it, without comparing its size, or expecting the spec's request after a reset | `Receipt.test_creation_records_the_request`, or `Receipt.test_reset_keeps_what_the_old_receipt_says` |
 | Read an expanded receipt back without requiring it, or without comparing it with the committed one | `ReadBack.test_expansion_reads_back_its_receipt` |
+## The host's clock is set by one time client
+
+`roles/base/tasks/clock.yml`, and what a corrected clock could break
+([problem](../problems/host-clock-was-never-set.md)): the operation record,
+`OperationTracker.qml` and `ShellState.qml`. Run on 2026-12-20, each in its own
+copy of the tree. The check is `python tests/host_clock_sync_contract.py` down
+to `flow-undocumented`, `python tests/host_operation_lifecycle_contract.py` for
+the three transitions, `python tests/host_operation_qml_contract.py` down to
+`deadline-does-not-stop-proof`, and the `clock-step` scenario of
+`tests/host_quickshell_runtime_contract.py` for the rest. All exit 0 on the
+unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `not-enabled` | `enabled: true` is dropped. | `systemd-timesyncd is not enabled: the next boot has no time client` |
+| `not-started` | `state: started` is dropped. | `systemd-timesyncd is not started: the clock waits for a reboot` |
+| `described-when-applied` | Describe-only no longer needs check mode. | `a run that changes the host passed over a missing time client` |
+| `check-run-asks-a-missing-unit` | Describe-only is always false. | `a check mode run without the unit did not only describe` |
+| `other-client-ignored` | The unit is enabled whoever owns the clock. | `the profile here names another client: systemd-timesyncd started` |
+| `any-client-accepted` | Any `time_client` value passes. | `a misspelt client was accepted` |
+| `unknown-computer-gets-the-default` | A failed selection is only reported, and the default client is used. | `a named profile whose devices are absent was accepted` |
+| `several-profiles-accepted` | `hardware_probe/tasks/select.yml` takes the first of several matches. | `two matching profiles that agree was accepted` |
+| `absent-devices-accepted` | `select.yml` does not look for the devices of the selected profile. | `a named profile whose devices are absent was accepted` |
+| `identity-case-kept` | PCI IDs are compared as the kernel prints them. | `a check mode run did not only preview` |
+| `clock-tasks-not-run` | `roles/base/tasks/main.yml` does not import the clock tasks. | `the base role does not always run its clock tasks` |
+| `import-tagged-never` | The import carries `tags: [never]`. | `the base role does not always run its clock tasks` |
+| `task-tagged-never` | The task that enables the unit carries `tags: [never]`. | `a normal run of playbooks/foundation.yml skips the clock` |
+| `role-tagged-never` | `foundation.yml` gives the base role `tags: [never]`. | `a normal run of playbooks/foundation.yml skips the clock` |
+| `time-server-installed` | `lab_isolation` also installs `chrony`. | `roles/lab_isolation/tasks/main.yml names a time server: ['chrony']` |
+| `guests-may-ask-the-host` | The isolation template accepts UDP 123 from each guest bridge. | `the isolation ruleset has a rule for NTP` |
+| `flow-undocumented` | `docs/network-flows.md` loses the port of the flow. | `docs/network-flows.md does not name the host's time client flow` |
+| `transition-on-the-wall-clock` | An operation transition takes `time.time()` alone. | `Refused: invalid-operation-record` |
+| `success-on-the-wall-clock` | Only the transition to `succeeded` does. | `Refused: invalid-operation-record` |
+| `transition-not-later` | A transition may carry the time of the one before. | `a transition is not later than the one before` |
+| `reading-at-hand-verifies` | `fresh()` takes the reading that was at hand when the operation ended. | `a reading older than the end verified it after a clock step back` |
+| `no-deadline-in-elapsed-time` | `late()` compares dates only. | `a clock step back kept the target busy past its minute` |
+| `no-deadline-on-the-date` | `late()` counts only the time since the end was seen. | `late restart borrowed Running after the verification deadline` |
+| `step-back-counts-as-time` | A step back is added to the elapsed time. | `a clock step back ended the verification early` |
+| `future-finish-trusted` | A finish first seen with a date in the future counts as recent. | `a finish dated in the future was taken as a recent one` |
+| `order-by-date` | The newer operation is the one created later, by its date. | `an operation took the result of one launched after a clock step back` |
+| `deadline-does-not-stop-proof` | A fresh reading completes an operation past its deadline. | `a reading was taken as proof after the deadline` |
+| `ages-on-the-wall-clock` | `clockNow()` returns the host's clock. | `a clock step back made a stale reading current again` |
+| `tick-on-the-wall-clock` | The freshness timer takes `Date.now()`. | `ShellState reads the host's clock outside clockNow()` |
+| `time-shown-uncorrected` | `observedText()` shows the shell's own clock. | `a reading after a clock step back shows the time before the correction` |
+| `poll-bound-on-the-wall-clock` | `startPoll()` measures on the host's clock. | `a hung poll outlived its bound after a clock step back` |
+
+All 31 were red. `deadline-does-not-stop-proof` was green at first: a
+deadline that passes normally settles the operation before a reading can come.
+It is red since the scenario in which the status bridge is silent while both
+happen. The tracker as it was before the change is red with the same
+diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
+`tracker-close-completed`, catalogued above for the same file, were run again
+and stayed red. These observations are software verification only; that the
+Nitro's clock is synchronized after a restart is the operator's check.
+
+## The front page, the changelog days and the desktop images
+
+`python tests/docs_contract.py` is the check. It keeps the changelog's days in
+order and real, the documentation index and the development guide reachable
+from the project page, the local links and `<img>` sources of `README.md` and
+`CHANGELOG.md` real, and `docs/media/` down to the two small images that the
+pages show, whole and with four different pages in the tour. Links and images
+count only where a reader sees them, not in a comment, in code or in
+preformatted HTML. It also runs `tools/docs/refresh-media` with a stand-in
+renderer and encoder, and with an `install` or `mv` that fails, beside files
+that are not its own, and twice at once. The commands of `README.md` are run in
+bash, in a home with both checkouts and both settings files, with stand-ins
+that record the folder, the arguments and the settings they were really given.
+Each thing they need is then taken away in turn: no apply may follow. The
+first-Machine rows (`route-check-dropped`, `route-private-image`,
+`route-step-renamed`) read the links only. Save the file, apply one break, run
+the check, restore the saved copy byte-for-byte and run it again. The rows of
+the images and of the commands (`route-*`) and those of the index link
+(`index-*`) were run on 2026-12-20 and the others on 2026-12-19, in copies of
+the tree and without the release runbook rehearsal, which reads none of these
+files; the whole check passed on the restored tree. `route-sh-block`,
+`route-block-outside`, `route-fences-unchecked` and `refresh-no-second-look` were
+run in the same way on 2026-12-22.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `day-out-of-order` | Swap two days of `CHANGELOG.md`. | `changelog days are missing, repeated or not newest first` | Restored, OK. |
+| `day-repeated` | Give one day a second heading. | The same message | Restored, OK. |
+| `day-short` | Write a day as `2026-12-9`. | `changelog heading is not a day: ' 2026-12-9'` | Restored, OK. |
+| `day-repeated-space` | Repeat a day with a space after it. | `changelog heading is not a day: ' 2026-12-15 '` | Restored, OK. |
+| `day-impossible` | Write a day as `2026-13-45`. | `changelog heading is not a day: ' 2026-13-45'` | Restored, OK. |
+| `earlier-work-moved` | Add a day below "Before 2026-12-07". | `the changelog does not end with '## Before 2026-12-07'` | Restored, OK. |
+| `entry-without-kind` | Paste a line of the list this page replaced under a day, as the union merge does. | `changelog entry does not say what kind of change it is: '- Every pair of networks is blocked at the host.'` | Restored, OK. |
+| `earlier-work-grows` | Paste twelve more lines under "Before 2026-12-07". | `the changelog's earlier work is over 60 lines` | Restored, OK. |
+| `day-underlined-repeat` | Repeat an earlier day as an underlined heading. | `changelog line 73 underlines a heading; write it with ##` | Restored, OK. |
+| `day-underlined-newer` | Underline a newer day below an older one. | The same message | Restored, OK. |
+| `day-empty` | Give a day no entry. | `changelog day 2026-12-14 has no entry` | Restored, OK. |
+| `day-in-comment` | Open a comment above a day. | `changelog line 72 hides text in a comment or a code block` | Restored, OK. |
+| `day-in-code` | Open a code block above a day. | The same message | Restored, OK. |
+| `entry-asterisk` | Add an entry without a kind as a `*` item. | `changelog line under 2026-12-14 is not part of an entry: '* Every pair of networks is blocked.'` | Restored, OK. |
+| `entry-nested` | Nest a `*` item in an entry. | `changelog line under 2026-12-14 is not part of an entry: '  * two'` | Restored, OK. |
+| `intro-heading` | Add a level-one heading above the first day. | `the changelog's introduction holds more than paragraphs: '# 2026-12-30'` | Restored, OK. |
+| `account-step-unnamed` | The first commands of `README.md` no longer link the setup guide's account step. | `README commands do not name the account step they need` | Restored, OK. |
+| `account-step-renamed` | Rename that step's heading in `evidence/SETUP.md`. | `evidence/SETUP.md lost the step 2b-...` | Restored, OK. |
+| `route-literal-settings` | A command writes `'@$LAB_VARS'` in single quotes. | `README '## Start here': the preview runs [...]`, with `@$LAB_VARS` as the file name | Restored, OK. |
+| `route-other-checkout` | The graphical update enters `~/hyperlab-ansible`. | `README '#### Installed with the graphical installer': the preview runs [...]` | Restored, OK. |
+| `route-second-settings` | A second `export` names another settings file. | `README '#### Installed from the terminal': the preview runs [...]` | Restored, OK. |
+| `route-no-settings-file` | A block no longer sets `LAB_VARS`. | `README '## Start here': the apply runs [...]`, with the file of the surrounding shell | Restored, OK. |
+| `route-preflight-without-settings`, `route-check-without-settings`, `route-second-apply-without-settings` | One command of the terminal update drops the settings file. | `README '#### Installed from the terminal': the preview runs [...]`, or `the apply runs [...]` | Restored, OK. |
+| `route-graphical-with-settings` | The preflight of the graphical route names a settings file it does not have. | `README '#### Installed with the graphical installer': the preview runs [...]` | Restored, OK. |
+| `route-folder-not-required` | `cd` loses its `&&`. | `README '## Start here' without hyperlab-ansible: runs [...]` | Restored, OK. |
+| `route-account-not-required` | The look at the installer's account file loses its `&&`. | `README '#### Installed with the graphical installer' without Custosphera: runs [...]` | Restored, OK. |
+| `route-pull-not-required`, `route-preflight-not-required`, `route-first-apply-not-required` | `git pull`, the preflight or the first apply loses its `&&`. | The same message | Restored, OK. |
+| `route-apply-without-preflight` | The apply block drops its own preflight. | `README '#### Installed with the graphical installer': the apply runs [...]` | Restored, OK. |
+| `route-component-playbook` | The second apply runs `lab.yml`. | The same message | Restored, OK. |
+| `route-one-block` | The preview and the apply are one block. | `README '#### Installed with the graphical installer' needs a preview and an apply, in two blocks` | Restored, OK. |
+| `route-no-review` | The text between them no longer tells the reader when to stop. | `README '#### Installed with the graphical installer' does not ask the reader to check the preview before the apply` | Restored, OK. |
+| `route-sh-block` | A block labelled `sh` with a bare apply follows the terminal update. | `README has a code block that is not one of its routes' bash blocks: [...]` | Restored, OK. |
+| `route-block-outside` | The same block stands above the graphical update, in no route. | The same message | Restored, OK. |
+| `route-fences-unchecked` | The check no longer looks at the other code blocks. | `README with an unchecked sh block before '#### Installed with the graphical installer' was accepted` | Restored, OK. |
+| `route-check-dropped` | `README.md` no longer links the network check of the setup guide. | `README leads to the first Machine through [...]` | Restored, OK. |
+| `route-private-image` | It links the top of the first-Machine page, which needs a private image. | The same message | Restored, OK. |
+| `route-step-renamed` | Rename step 4 of the setup guide. | `evidence/SETUP.md lost the step 4-prepare-and-seal-images` | Restored, OK. |
+| `development-unlinked` | `docs/README.md` no longer links `DEVELOPMENT.md`. | `development guide is not linked from the documentation index` | Restored, OK. |
+| `index-unlinked` | `README.md` links the playbook map instead of `docs/README.md`. | `documentation index is not linked from README` | Restored, OK. |
+| `index-in-comment` | The only link to the index is in a comment. | The same message; `performance_security_contract.py` says `the documentation index must stay reachable from README.md` | Restored, OK. |
+| `index-in-code`, `index-in-inline-code` | The only link to the index is in a code block, or in inline code. | The same messages | Restored, OK. |
+| `index-in-pre` | The only link to the index is in `<pre>...</pre>`. | The same messages | Restored, OK. |
+| `index-in-split-by-code` | Inline code stands between `[Documentation]` and `(docs/README.md)`. | The same messages | Restored, OK. |
+| `index-table-only` | Only the link of the table is left. | None: green, as it must be. A reader can still follow it. | Restored, OK. |
+| `index-code-spans-dropped` | `visible_targets()` removes inline code without a mark. | ``visible links and images of '[`a/`](b.md) ...`` | Restored, OK. |
+| `index-pre-shown` | `visible_targets()` reads `<pre>`. | `visible links and images of '<pre>...` | Restored, OK. |
+| `index-html-block-shown` | `visible_targets()` reads Markdown in a block of HTML. | `visible links and images of '<div>...` | Restored, OK. |
+| `links-in-comments` | `visible_targets()` reads comments. | `visible links and images of '<!-- [a](b.md)...` | Restored, OK. |
+| `changelog-broken-link` | `CHANGELOG.md` links a page that does not exist. | `broken local link in CHANGELOG.md: docs/release-notes.md` | Restored, OK. |
+| `logo-missing` | The `<img>` of `README.md` names a missing file. | `broken local link in README.md: tools/brand/logo.svg` | Restored, OK. |
+| `media-at-limit` | Fill `tour.gif` up to exactly 600,000 bytes. | `docs/media/tour.gif is empty or not under 600 KB` | Restored, OK. |
+| `media-empty` | Empty `tour.gif`. | The same message | Restored, OK. |
+| `media-tour-cut` | Cut 200 bytes off the end of `tour.gif`. | `docs/media/tour.gif ends before its last block` | Restored, OK. |
+| `media-page-cut` | Cut 200 bytes off the end of `machines.png`. | `docs/media/machines.png has a damaged chunk` | Restored, OK. |
+| `media-same-page` | Encode `tour.gif` from four copies of one page. | `docs/media/tour.gif shows the same page twice` | Restored, OK. |
+| `media-unshown` | `docs/README.md` no longer shows `machines.png`. | `docs/media/machines.png is on neither index page` | Restored, OK. |
+| `media-as-link` | `machines.png` is linked, not shown. | The same message | Restored, OK. |
+| `tour-as-link` | `tour.gif` is linked, not shown. | `docs/media/tour.gif is on neither index page` | Restored, OK. |
+| `media-extra` | Add a third file to `docs/media/`. | `docs/media holds other files than tools/docs/refresh-media writes` | Restored, OK. |
+| `refresh-limit-off-by-one` | `refresh-media` accepts exactly 600,000 bytes. | `refresh-media with 600000 bytes` | Restored, OK. |
+| `refresh-no-limit` | It drops its upper size limit. | The same message | Restored, OK. |
+| `refresh-empty-accepted` | It accepts an empty image. | `refresh-media with empty images` | Restored, OK. |
+| `refresh-replaces-early` | It goes on after an image of the wrong size. | The same message | Restored, OK. |
+| `refresh-no-rollback` | It does not note that a replacement began. | `refresh-media with a failed second mv left the wrong files` | Restored, OK. |
+| `refresh-leaves-staging` | It does not remove its own folder. | `refresh-media with good images left the wrong files` | Restored, OK. |
+| `refresh-shared-staging` | It stages in a folder with a fixed name, which somebody else has. | `refresh-media with files of somebody else left the wrong files` | Restored, OK. |
+| `refresh-old-staging-names` | It stages as `.machines.png.new` and `.tour.gif.new`, as it did before. | `refresh-media with a failed second install left the wrong files` | Restored, OK. |
+| `refresh-no-lock` | It does not wait for another run. | `a second refresh replaced images in the middle of the first` | Restored, OK. |
+| `refresh-repeated-page` | The tour shows Machines twice. | `refresh-media with good images: frame 3 is not create` | Restored, OK. |
+| `refresh-pages-swapped` | The tour swaps its first two pages. | `refresh-media with good images: frame 1 is not sfere` | Restored, OK. |
+| `refresh-redirected-folder` | It does not compare `docs/media` with its real path. | `refresh-media with a redirected docs/media:` | Restored, OK. |
+| `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
+| `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
+| `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
+
+## A workstation Template on clean, and the written class table
+
+The workstation row of `TEMPLATE_CLASSES` in
+`tools/hyperlabctl/hyperlabctl/machine_factory.py`, and the class table of
+[ADR 0029](../docs/adr/0029-template-review-gate.md). Run on 2026-12-23. The
+check is `python tests/template_review_gate_contract.py`, with each of its
+check functions run on its own, so that one red does not hide another; for
+`workstation-takes-dirty`, `python tests/schema_mutations.py` as well. Both
+exit 0 on the unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `workstation-loses-clean` | The code's workstation row is `{"dev"}` again. | `a workstation Template on clean was refused`, and `ADR 0029 allows a workstation Template on ['clean', 'dev'], the code on ['dev']` |
+| `workstation-takes-dirty` | The code's workstation row gains `dirty`. | `expected a refusal mentioning 'a workstation Template cannot use the dirty network'`, the written table differs, and `test_a_workstation_template_never_takes_dirty` fails |
+| `workstation-takes-services` | The code's workstation row gains `services`. | `expected a refusal mentioning 'a workstation Template cannot use the services network'`, and the written table differs |
+| `workstation-takes-lab` | The code's workstation row gains `lab`. | `expected a refusal mentioning 'a workstation Template cannot use the lab network'`, and the written table differs |
+| `written-row-back-to-dev` | The ADR's workstation row says `dev`. | `ADR 0029 allows a workstation Template on ['dev'], the code on ['clean', 'dev']` |
+| `written-row-takes-lab` | The ADR's workstation row says `dev, clean, lab`. | `ADR 0029 allows a workstation Template on ['clean', 'dev', 'lab'], the code on ['clean', 'dev']` |
+| `written-row-names-an-unknown-network` | The ADR's workstation row says `dev, clean, vault`. | `ADR 0029 names unknown networks for the workstation class: 'dev, clean, vault'` |
+| `written-class-missing` | The ADR's workstation row is removed. | `ADR 0029 writes the classes ['disposable', 'gaming', 'server', 'services']` |
+| `server-written-with-clean` | The ADR's server row gains `clean`. | `ADR 0029 allows a server Template on ['clean', 'dev', 'lab', 'services']` |
+| `written-gaming-loses-one-network` | The ADR's gaming row says `clean, dirty, lab`, without "exactly one of". | `ADR 0029 and the code disagree on whether a gaming Template has exactly one network` |
+| `written-workstation-claims-one-network` | The ADR's workstation row says `exactly one of dev, clean`. | `ADR 0029 and the code disagree on whether a workstation Template has exactly one network` |
+| `gaming-takes-several-networks` | The code's gaming row loses `single_network`. | `expected a refusal mentioning 'exactly one network'`, and the written table differs |
+
+All twelve were red, and the restored tree is green. These observations are
+software verification only.
+## A live provisioning is not a stopped one, and a removed domain is not provisioned
+
+`check_card` and `check_without_domain` in
+`tests/host_machine_provision_contract.py` hold the card and the inventory of
+a scratch registry; the `machine-provisioning` and `machine-not-created`
+scenarios of `tests/host_quickshell_runtime_contract.py` hold the pane, with
+a stub that answers for a Machine without a domain as the real bridge does.
+See [the problem note](../problems/running-provisioning-read-as-stopped.md).
+
+Run on 2026-12-20, each break one edit in its own copy of the tree: the named
+function or scenario alone, then the original file back and the same check
+again. On 2026-12-23 the last five were added, and all were run again. Before
+the change `check_card`, `check_without_domain` and
+`machine-not-created` failed with the diagnostics of
+`running-reads-incomplete`, `missing-still-unverified` and
+`absent-machine-probed`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `suffix-stripped-without-flag` | `MachineTile.qml` strips `, running now` whatever the `running` flag says. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-flag-truthy` | `MachineTile.qml` takes any truthy `running` as a live run. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-reads-incomplete` | `MachineTile.qml` keeps `Provisioning incomplete:` for a live run. | `provisioning card: "a running provisioning does not read as running on the card"` | Restored, OK. |
+| `running-in-warning-colour` | `MachineTile.qml` gives a live run the warning colour. | `provisioning card: "a running provisioning is not in the working colour"` | Restored, OK. |
+| `colour-without-text` | `MachineTile.qml` colours by the flag alone, whatever the text became. | `provisioning card: "a malformed running reading is shown as work in progress"` | Restored, OK. |
+| `receipt-before-state` | `commands/machine.py` reads the receipt without looking at the row's state. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `gone-domain-verified-only` | `without_domain` leaves a `finished` receipt as it reads. | `a finished receipt without its domain reads {... 'text': 'Provisioned' ...}` | Restored, OK. |
+| `gone-domain-finished-only` | `without_domain` leaves a `verified` receipt as it reads. | `a verified receipt without its domain reads {... 'text': 'Provisioning verified 2026-12-20' ...}` | Restored, OK. |
+| `missing-still-unverified` | `without_domain` leaves a missing receipt as it reads. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `unlisted-is-gone` | The row counts as gone whenever no runtime was read, a failed listing included. | `an unreadable runtime called the domain gone: {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `live-run-called-not-created` | `without_domain` rewrites every other reading as `Not created`. | `a failed creation no longer says where it stopped` | Restored, OK. |
+| `pane-command-while-running` | `MachineContextPane.qml` computes a command during a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-running-incomplete` | Details keep `Provisioning incomplete:` for a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-window-dropped` | The **Open operation window** row of Details is never visible. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `pane-window-of-any-operation` | That row accepts any operation of the Machine as the provisioning. | `machine-provisioning: "a run started outside the shell offers a window it does not have"` | Restored, OK. |
+| `pane-window-twice` | Activity offers the same window again. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `resume-without-start` | Details drop `Start NAME, then resume:`. | `machine-provisioning: "the resume command of a Machine that is shut off does not say to start it"` | Restored, OK. |
+| `start-asked-of-running` | Details say it whatever the Machine's state. | `machine-provisioning: "a running Machine is told to start before it resumes"` | Restored, OK. |
+| `start-asked-at-any-step` | Details say it above any command. | `machine-provisioning: "a run that starts again at step 1 asks for a started Machine"` | Restored, OK. |
+| `absent-machine-probed` | `MachineStage.qml` asks the bridge about a Machine without a domain. | `machine-not-created: "the bridge was asked what a Machine without a domain supports"` | Restored, OK. |
+| `absent-reason-unread` | `capabilityFor` in `ShellState.qml` does not look at the row's state. | `machine-not-created: "a row of a Machine without a domain does not say Not created"` | Restored, OK. |
+| `connect-still-checking` | The Connect header keeps `Checking what this machine supports`. | `machine-not-created: "Connect does not say Not created"` | Restored, OK. |
+| `shut-off-is-gone` | `commands/machine.py` calls the domain gone when it is listed but shut off. | `a finished receipt with a domain that is shut off reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `drift-is-gone` | It does so for a listed domain that is not the recorded one. | `a finished receipt with a domain that is configuration-drift reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `failed-check-keeps-command` | `without_domain` leaves a `verification-failed` receipt as it reads. | `a failed verification without its domain reads {... 'text': 'Provisioning incomplete: step 4 of 5 (Guest execution disabled)' ...}` | Restored, OK. |
+| `failed-check-keeps-next` | `without_domain` drops the command and keeps `next`. | `a failed verification without its domain reads {... 'next': 'close-access'}` | Restored, OK. |
+| `connect-ignores-old-inventory` | The Connect header says `Not created` from the row alone. | `machine-not-created: "Connect calls a Machine not created from an inventory that is not current"` | Restored, OK. |
+
+These observations are software verification only. The colour and the words on
+a real card during step 1 are the operator's check on Nitro.
