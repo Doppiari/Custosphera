@@ -8,6 +8,13 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-23
+
+- **Changed:** the rules for Templates now let server, workstation and disposable
+  Templates offer the clean, dev, dirty and services networks. Each Template still
+  offers only what its image allows, so the choices when you create a Machine are the
+  same as before.
+
 ## 2026-12-21
 
 - **Fixed:** a Machine with automatic memory now takes into account how much memory

@@ -8830,3 +8830,26 @@ run in the same way on 2026-12-22.
 | `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
 | `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
+
+## The Template review gate opens the networks, not the GPU ceiling
+
+On 2026-12-23 each change below was made separately in a copy of the
+repository. The first nine are in
+`tools/hyperlabctl/hyperlabctl/machine_factory.py` and turn
+`python tests/template_review_gate_contract.py` red. The last one is in
+`tests/schema_validate.py` and turns
+`python tests/schema_mutations.py -k widen_past` red. Each time the saved
+text was put back and the same command exited 0.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `services-lifts-ceiling` | Put back `and "services" not in networks` in the ceiling rule. | `expected a refusal mentioning 'GPU profile clean is above the class of every network this Template offers', got []` |
+| `ceiling-dropped` | Never apply the ceiling rule. | The same refusal is missing for a workstation on `dev` alone. |
+| `services-ranked-lowest` | Treat a Template that offers only `services` as rank 0. | `a services Template's GPU profiles are its own review, not a rung` |
+| `workstation-dev-only` | Set the workstation row back to `{"dev"}`. | `a valid standard workstation Template was refused` |
+| `workstation-lab` | Give the workstation row `lab`. | `expected a refusal mentioning 'a workstation Template cannot use the lab network', got []` |
+| `server-old-networks` | Set the server row back to `{"dev", "services", "lab"}`. | `a valid server Template was refused` |
+| `disposable-old-networks` | Set the disposable row back to `{"dirty", "lab"}`. | `a valid disposable Template was refused` |
+| `server-vfio` | Give the server row the `vfio` device. | `expected a refusal mentioning 'a server Template cannot offer the vfio device'` |
+| `catalogue-ignores-class` | The catalogue ignores the problems the gate reports. | `the catalogue accepted a Template outside its class: 'VFIO Template enables no GPU handoff profile'`. A later check still refuses this Template, but not for its class. |
+| `image-bound-dropped` | The validator no longer compares a Template's networks with its image's. | `mutation unexpectedly passed` |
