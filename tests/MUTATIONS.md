@@ -9221,3 +9221,24 @@ contract; the unmodified copy was green in the same run. In the diagnostics,
 | `skipped-in-check-mode` | The reading loses `check_mode: false`. | `a check mode run needs the upstream for a checkout that is already right` |
 
 These observations are software verification only.
+## A domain's autostart is read in the words virsh uses
+
+`tests/guest_autostart_contract.py` finds the two tasks of the guest role by
+name and evaluates their expressions, conditions and message with Ansible's
+`Templar`. See [the problem note](../problems/guest-autostart-was-never-read.md).
+
+Run on 2026-12-23 with `python tests/guest_autostart_contract.py`: each break
+is one edit in the working tree, then the saved file back and the same check
+again. Before the change the contract failed on every row of cases 1 and 2,
+on `3: both off, spec true` and on every row of case 4.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `enable-back-to-yes` | `inspect.yml` looks for `yes` again in `guest_domain_autostart`. | `1: autostart on, spec false: expected refusal, got success` | Restored, OK. |
+| `once-condition-dropped` | `validate.yml` loses the condition on `guest_domain_autostart_once`. | `2: once on, spec false: expected refusal, got success` | Restored, OK. |
+| `readable-condition-dropped` | `validate.yml` loses the condition on `guest_domain_autostart_read`. | `4: Italian answer, spec false: expected refusal, got success` | Restored, OK. |
+| `once-read-from-the-first-label` | `guest_domain_autostart_once` reads the `Autostart:` line. | `2: once on, spec false: expected refusal, got success` | Restored, OK. |
+| `undefined-domain-read` | `guest_domain_autostart_once` ignores the return code of virsh. | `not defined: expected only false facts, got {... 'guest_domain_autostart_once': True ...}` | Restored, OK. |
+| `command-for-the-user-session` | The message about a difference loses `-c qemu:///system`. | `1: autostart on, spec false: refused with the wrong words: ...` | Restored, OK. |
+
+These observations are software verification only: no domain was marked.

@@ -34,6 +34,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   its colour returns by itself after the keyboard could not be reached for a moment.
 - **Changed:** drawing the product wallpapers again from source is faster, and gives
   exactly the same pictures.
+- **Fixed:** a Machine that libvirt would start by itself, always or only the next
+  time, is now refused by every operation on it when its settings do not ask for that.
+  Before, this was never noticed. The message gives the command that puts it right.
 
 ## 2026-12-21
 
