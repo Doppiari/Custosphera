@@ -8831,6 +8831,7 @@ run in the same way on 2026-12-22.
 | `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
 ### The disposable browser image recipe
+## The disposable browser image recipe
 
 On 2026-12-21 each change below failed the named check of
 `python tests/guest_disposable_browser_contract.py`, which runs every check
