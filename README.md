@@ -67,6 +67,10 @@ On a Linux host that permits user and network namespaces,
 `CUSTOSPHERA_RENDER_ISOLATED=1 bash verify.sh` runs the same kernel judge
 inside a disposable namespace. Its failure still fails verification.
 
+`python3 tools/verify_parallel.py` runs the same checks side by side and ends
+with the same verdict and exit status, in about half the time. Use it while
+you work; `./verify.sh` stays the reference, for when a result is in doubt.
+
 The required CI validation job also runs the shell structure suite and all five
 palette/choices checks from `verify.sh` levels 0f and 0g. Run
 `python tests/ci_verify_parity_contract.py` to check their execution parity:

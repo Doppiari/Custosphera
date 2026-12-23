@@ -267,6 +267,10 @@ fixed in source, with a test that fails on the old behaviour.
   private vulnerability reporting.
 - [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the checks and
   what evidence a change needs.
+- **Added** a faster way to run every check before a change is accepted:
+  several run at the same time, and simple mistakes show up in the first
+  seconds. It runs the same checks as the complete verification and gives
+  the same answer.
 - [Third-party licences](docs/third-party-licences.md) records the origin of
   every tracked file and the licences of what the playbooks install, and
   lists the items whose provenance or permission is still unresolved.
