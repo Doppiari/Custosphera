@@ -8830,3 +8830,27 @@ run in the same way on 2026-12-22.
 | `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
 | `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
 | `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
+## A workstation Template on clean, and the written class table
+
+The workstation row of `TEMPLATE_CLASSES` in
+`tools/hyperlabctl/hyperlabctl/machine_factory.py`, and the class table of
+[ADR 0029](../docs/adr/0029-template-review-gate.md). Run on 2026-12-23. The
+check is `python tests/template_review_gate_contract.py`, with each of its
+check functions run on its own, so that one red does not hide another; for
+`workstation-takes-dirty`, `python tests/schema_mutations.py` as well. Both
+exit 0 on the unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `workstation-loses-clean` | The code's workstation row is `{"dev"}` again. | `a workstation Template on clean was refused`, and `ADR 0029 allows a workstation Template on ['clean', 'dev'], the code on ['dev']` |
+| `workstation-takes-dirty` | The code's workstation row gains `dirty`. | `expected a refusal mentioning 'a workstation Template cannot use the dirty network'`, the written table differs, and `test_a_workstation_template_never_takes_dirty` fails |
+| `workstation-takes-services` | The code's workstation row gains `services`. | `expected a refusal mentioning 'a workstation Template cannot use the services network'`, and the written table differs |
+| `workstation-takes-lab` | The code's workstation row gains `lab`. | `expected a refusal mentioning 'a workstation Template cannot use the lab network'`, and the written table differs |
+| `written-row-back-to-dev` | The ADR's workstation row says `dev`. | `ADR 0029 allows a workstation Template on ['dev'], the code on ['clean', 'dev']` |
+| `written-row-takes-lab` | The ADR's workstation row says `dev, clean, lab`. | `ADR 0029 allows a workstation Template on ['clean', 'dev', 'lab'], the code on ['clean', 'dev']` |
+| `written-row-names-an-unknown-network` | The ADR's workstation row says `dev, clean, vault`. | `ADR 0029 names unknown networks for the workstation class: 'dev, clean, vault'` |
+| `written-class-missing` | The ADR's workstation row is removed. | `ADR 0029 writes the classes ['disposable', 'gaming', 'server', 'services']` |
+| `server-written-with-clean` | The ADR's server row gains `clean`. | `ADR 0029 allows a server Template on ['clean', 'dev', 'lab', 'services']` |
+
+All nine were red, and the restored tree is green. These observations are
+software verification only.
