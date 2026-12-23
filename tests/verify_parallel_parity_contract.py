@@ -19,7 +19,9 @@ does.
    the others.
 4. Nothing shared. Every check has an ANSIBLE_LOCAL_TEMP of its own, outside
    the checkout and removed afterwards, and the DISPLAY the runner was given.
-   A typed password is in a file only until the render suite ends.
+   Every check starts in the checkout and none is given a terminal. A typed
+   password is in a file only until the render suite, then the first check to
+   start, ends.
 5. The run-alone list. Every name on it, and on the list of durations, is a
    check of this tree, and has a reason. These checks overlap no other, while
    the ordinary ones do overlap, Qt scenes up to a limit. The cheap checks
@@ -78,8 +80,9 @@ PROMPT = b"BECOME password (attempt "
 FIELD = "\x1f"
 RECORD = "\x1e"
 # Records one invocation in a file of its own: the environment the check was
-# given, whether a typed password is on disk, and the arguments. Then it
-# fails if it is the command the fixture names. An exec keeps the process
+# given, whether a typed password is on disk, the directory, whether standard
+# input is a terminal, and the arguments. Then it fails if it is the command
+# the fixture names. An exec keeps the process
 # number, so what unshare starts is recorded in the same file.
 STUB = """#!/bin/sh
 name=${0##*/}
@@ -94,8 +97,12 @@ typed=no
 for file in "$XDG_RUNTIME_DIR"/@PASSWORD_FILES@*; do
   if [ -e "$file" ]; then typed=yes; fi
 done
+terminal=no
+if [ -t 0 ]; then terminal=yes; fi
+directory=$(pwd -P) || exit 125
+seen=$own$sep${ANSIBLE_LOCAL_TEMP-}$sep${DISPLAY-}$sep$typed$sep$directory$sep$terminal
 printf 'start %s\\n' "$$" >> "$PARITY_EVENTS" || exit 125
-printf '%s\\036' "$own$sep${ANSIBLE_LOCAL_TEMP-}$sep${DISPLAY-}$sep$typed$sep$joined" \\
+printf '%s\\036' "$seen$sep$joined" \\
   >> "$PARITY_RECORDS/$$" || exit 125
 if [ "$name" = sudo ]; then
   case "$1" in
@@ -129,6 +136,8 @@ echo "passed: $name $*"
 printf 'end %s\\n' "$$" >> "$PARITY_EVENTS"
 """.replace("@PASSWORD_FILES@", PASSWORD_FILES).replace("@PASSWORD@", PASSWORD)
 TIMEOUT = 120
+# Much less than the minute that an interrupted check would still sleep.
+GONE_SECONDS = 10
 
 Command = tuple[str, ...]
 
@@ -140,6 +149,8 @@ class Call:
     temporary: str
     display: str
     typed_password: bool
+    directory: str
+    terminal: bool
     command: Command
 
 
@@ -273,9 +284,10 @@ class Fixture:
             if not text.endswith(RECORD):
                 raise ValueError(f"unterminated stub record in {record}")
             for entry in text.split(RECORD)[:-1]:
-                own, temporary, shown, typed, *command = entry.split(FIELD)
+                own, temporary, shown, typed, directory, terminal, *command = entry.split(FIELD)
                 calls.append(Call(record.name, own == "present", temporary, shown,
-                                  typed == "yes", tuple(command)))
+                                  typed == "yes", directory, terminal == "yes",
+                                  tuple(command)))
         events = Path(environment["PARITY_EVENTS"])
         lines = events.read_text(encoding="utf-8").splitlines() if events.exists() else []
         return Result(code, output.read_text(encoding="utf-8"), calls,
@@ -379,6 +391,11 @@ def check_isolation(where: str, fixture: Fixture, result: Result, display: str,
         # Asked before the checks, not checks themselves.
         if call.command[0] in ("ansible-galaxy", "sudo"):
             continue
+        if call.directory != str(fixture.checkout):
+            errors.append(f"{where}: {show(call.command)} starts in {call.directory}, "
+                          "not in the checkout")
+        if call.terminal:
+            errors.append(f"{where}: {show(call.command)} was given the terminal")
         if not call.own_temporary or call.temporary == str(fixture.base / "inherited"):
             errors.append(f"{where}: {show(call.command)} has no ANSIBLE_LOCAL_TEMP of its own")
         elif Path(call.temporary).is_relative_to(fixture.checkout):
@@ -568,6 +585,7 @@ def check_scene_limit(runner: ModuleType, errors: list[str]) -> None:
 
 def check_run_alone(fixture: Fixture, runner: ModuleType, errors: list[str]) -> None:
     result = fixture.run(RUNNER, TYPED, sleep="0.2")
+    check_isolation("a typed password", fixture, result, "", errors)
     # sudo and ansible-galaxy answer before the first check starts.
     names = {call.process: call.command[-1] for call in result.calls
              if call.command[0] not in ("ansible-galaxy", "sudo")}
@@ -598,6 +616,21 @@ def check_run_alone(fixture: Fixture, runner: ModuleType, errors: list[str]) -> 
             if call.typed_password and call.process in alone]
     if kept:
         errors.append(f"the typed password was still on disk after the render suite: {kept}")
+    # The checks' directories are numbered in starting order; the order in which
+    # the stubs report is not exact for checks that start together.
+    first = min((call for call in result.calls if call.process in names),
+                key=lambda call: call.temporary)
+    if first.command[-1] != RENDER:
+        errors.append(f"{show(first.command)} started before the render suite, with the typed "
+                      "password on disk")
+
+
+def exists(process: int) -> bool:
+    try:
+        os.kill(process, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def check_interruption(fixture: Fixture, errors: list[str]) -> None:
@@ -626,12 +659,14 @@ def check_interruption(fixture: Fixture, errors: list[str]) -> None:
         errors.append(f"an interrupted run exited {result.code} and ended {result.verdict()}")
     if any((fixture.base / "runtime").iterdir()):
         errors.append("an interrupted run left the password file behind")
+    # A killed process answers until its new parent has collected it.
+    deadline = time.monotonic() + GONE_SECONDS
     for call in result.calls:
-        try:
-            os.kill(int(call.process), 0)
-        except ProcessLookupError:
-            continue
-        errors.append(f"an interrupted run left {show(call.command)} running")
+        while exists(int(call.process)):
+            if time.monotonic() > deadline:
+                errors.append(f"an interrupted run left {show(call.command)} running")
+                break
+            time.sleep(0.02)
 
 
 def collect_errors() -> list[str]:

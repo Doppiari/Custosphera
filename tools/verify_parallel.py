@@ -10,8 +10,9 @@ tests/verify_parallel_parity_contract.py runs both with recording stubs and
 compares them.
 
 The cheap checks start first, so a lint or syntax error shows within seconds;
-then the render suite and the rest, the slowest first. The checks in
-RUN_ALONE run after all the others, one at a time.
+then the render suite and the rest, the slowest first. After a typed password
+the render suite starts before everything, because the password is in a file
+until it ends. The checks in RUN_ALONE run after all the others, one at a time.
 
 Each check gets its own ANSIBLE_LOCAL_TEMP outside the checkout, and an empty
 standard input, because two checks cannot share a terminal. The environment
@@ -57,6 +58,13 @@ RUN_ALONE: dict[str, str] = {
     "tests/network_sphere_contract.py":
         "starts its own Xvfb servers and expects the display numbers it picks to "
         "stay free; levels 0e and 0j both run it",
+    "tests/host_identity_asset_contract.py":
+        "draws each wallpaper on the CPU within a fixed time limit",
+    "tests/hyperlabctl_contract.py":
+        "gives a query of the compositor half a second; a busy machine uses it up "
+        "and a fullscreen change reads as failed",
+    "tests/qcow2_header_contract.py":
+        "expects the header reader to answer within one second",
 }
 
 # Seconds measured on an 8-core laptop, only to start the slowest first. A
@@ -210,7 +218,9 @@ def select_render() -> Iterator[Render]:
     """The branches of run_render in verify.sh, in the same order.
 
     The only sudo calls are the ones verify.sh makes. A password is asked
-    before any check starts, not between the lines of the others.
+    before any check starts, not between the lines of the others. Its file
+    exists only until the render suite ends, as in verify.sh, but here other
+    checks run beside that suite.
     """
     supplied = os.environ.get("PRIVATESTACK_BECOME_PASSWORD_FILE", "")
     if supplied:
@@ -277,7 +287,7 @@ def slowest_first(check: Check) -> tuple[int, int]:
     return -SECONDS.get(check.name, 0), -size
 
 
-def list_checks(render: tuple[str, ...]) -> list[Check]:
+def list_checks(render: tuple[str, ...], render_first: bool = False) -> list[Check]:
     """Every check of verify.sh for the tree in the current directory, in starting order."""
     def python(level: str, script: str, *arguments: str, program: str = "python") -> Check:
         return Check(level, script, (program, script, *arguments))
@@ -319,9 +329,8 @@ def list_checks(render: tuple[str, ...]) -> list[Check]:
     if protocols:
         rest.append(Check("3", "bats", ("bats", *protocols)))
     rest.sort(key=slowest_first)
-    # The render suite goes before them, so that a password file is short-lived.
     suite = [Check("2b", RENDER, render)] if render else []
-    return cheap + suite + rest
+    return suite + cheap + rest if render_first else cheap + suite + rest
 
 
 def next_check(waiting: list[Check], running: list[Running], slots: int,
@@ -480,7 +489,7 @@ def main() -> int:
     slots = max(2, (os.cpu_count() or 2) - 2)
     scene_slots = slots // 2
     with select_render() as render:
-        checks = list_checks(render.command)
+        checks = list_checks(render.command, render_first=render.password_file is not None)
         last = sum(check.alone for check in checks)
         say(f"{len(checks)} checks, up to {slots} at once; the last {last} run alone.")
         if render.refusal:

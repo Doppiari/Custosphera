@@ -8931,6 +8931,9 @@ unbroken tree. Run on 2026-12-23, each in its own copy of the tree.
 | `one-more-sudo-call` | The runner calls `sudo -v` first. | `only the runner runs sudo -v` |
 | `password-file-left` | The typed password's file is not removed when it was refused. | `three wrong passwords: a password file was left behind` |
 | `password-kept-too-long` | The file is removed only at the end of the run. | `the typed password was still on disk after the render suite` |
+| `render-suite-late` | After a typed password the cheap checks still start first. | `ruff check . started before the render suite, with the typed password on disk` |
+| `terminal-passed-on` | A check without input of its own inherits the terminal. | `was given the terminal` |
+| `wrong-directory` | The checks start in `/`. | `ruff check . starts in /, not in the checkout` |
 | `one-temporary-directory` | Every check gets the same `ANSIBLE_LOCAL_TEMP`. | `two checks share one ANSIBLE_LOCAL_TEMP` |
 | `fixed-display` | Every check gets `DISPLAY=:99`. | `was given display ':99', not ':7'` |
 | `run-alone-ignored` | No check is treated as run-alone. | `a run-alone check ran beside another` |
@@ -8939,4 +8942,10 @@ unbroken tree. Run on 2026-12-23, each in its own copy of the tree.
 | `interrupted-checks-left` | An interrupted run does not stop its checks. | `an interrupted run left ruff check . running` |
 | `hangup-not-ignored` | The runner handles a hangup that the caller ignores. | `an ignored hangup ended the run: exit 129` |
 
-All 22 were red. This is software verification only.
+All 25 were red. This is software verification only.
+
+One break stays green: a real name removed from the run-alone list. The
+contract knows that every name on the list is a check, not which checks have a
+time limit that a busy machine uses up. Such a check shows itself by failing
+beside the others and passing by itself; its name then goes on the list, with
+the reason.
