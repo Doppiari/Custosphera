@@ -21,6 +21,7 @@
 // layer. Nothing downstream infers a result from a process ending.
 
 import Quickshell
+import Quickshell.Wayland
 import QtQuick
 
 ShellRoot {
@@ -54,6 +55,17 @@ ShellRoot {
         nitroPageVisible: sharedSurfaces.workspaceOpen
             && sharedSurfaces.workspaceView === "controls"
             && sharedSurfaces.subpage === "nitro"
+        inputIdle: inputRest.isIdle
+    }
+
+    // A keyboard can go dark by itself when nobody types, so the fullscreen
+    // ring comes back then (ADR 0039). A guest viewer may inhibit idling, for
+    // as long as its window shows: that must not count.
+    IdleMonitor {
+        id: inputRest
+
+        timeout: sharedState.inputIdleSeconds
+        respectInhibitors: false
     }
 
     ShellSurfaces {
@@ -98,8 +110,10 @@ ShellRoot {
         // Locking from inside the shell withdraws armed state at once; the
         // lock helper also notifies the shell for every other lock path.
         onActionStarted: action => {
-            if (action === "session-lock")
+            if (action === "session-lock") {
                 sharedSurfaces.sessionLocking();
+                sharedState.sessionLocking();
+            }
         }
 
         // A host action reports its own outcome. A failure is recorded as a

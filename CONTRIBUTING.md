@@ -1,20 +1,22 @@
-# Contributing to hyperlab-ansible
+# Contributing to Custosphera
 
-This guide is for a change to this repository: the stage-2 Ansible roles,
-playbooks, tools, the HyperLab shell and their tests. It explains how to
-prepare a machine that can run the real checks, how to keep a change small
-and refusal-first, and what evidence to hand to the maintainer.
+This guide is for a change to the platform at the root of this repository: the
+Ansible roles, playbooks, tools, the desktop shell and their tests. The
+[installer](bootstrap/CONTRIBUTING.md) and the
+[hardware evidence](evidence/CONTRIBUTING.md) have their own guides. This one
+explains how to prepare a machine that can run the real checks, how to keep a
+change small and refusal-first, and what evidence to hand to the maintainer.
 
 Two kinds of report do not start here:
 
 - **A security vulnerability** goes through the private route in
   [`SECURITY.md`](SECURITY.md), never a public issue or pull request. What
-  HyperLab protects against, and what it does not, is in
+  Custosphera protects against, and what it does not, is in
   [`docs/threat-model.md`](docs/threat-model.md).
 - **A hardware compatibility claim** ("it works on my laptop") is not made
-  by a change here. Compatibility is recorded in `arch-hypervisor-lab`
-  against an exact pair of `arch-bootstrap` and `hyperlab-ansible` commits;
-  see [Hardware and compatibility](#hardware-and-compatibility).
+  by a change to the platform. Compatibility is recorded in
+  [`evidence/`](evidence/hardware/README.md) against an exact commit; see
+  [Hardware and compatibility](#hardware-and-compatibility).
 
 ## Repository map
 
@@ -66,7 +68,7 @@ the only step that asks for a sudo credential, and only for one judge; see
 `playbooks/lab.yml` and the other entrypoints under `playbooks/` reconfigure
 the machine they run on: boot entries, VFIO, libvirt networks, the desktop.
 None of them is needed to test a change, and none of them belongs on a
-workstation that is not meant to become a HyperLab host. The tests run
+workstation that is not meant to become a Custosphera host. The tests run
 against `localhost` with temporary directories and stubs.
 
 ## Setting up
@@ -81,7 +83,7 @@ against `localhost` with temporary directories and stubs.
   is bash. A shell script that only passes under one of them is a defect.
 - Other distributions are not tested. They may work with equivalent
   packages; a failure there is still worth reporting with its output.
-- You do not need a HyperLab host, a GPU, libvirt or a VM to run the
+- You do not need a Custosphera host, a GPU, libvirt or a VM to run the
   battery.
 
 ### Packages
@@ -240,6 +242,11 @@ With none of them it runs every other render invariant with
 `NOT RUN - the privileged nft -c judge of tests/render.yml (no sudo credentials)`
 and ends `VERIFICATION INCOMPLETE`.
 
+On a Linux host that permits user and network namespaces,
+`CUSTOSPHERA_RENDER_ISOLATED=1 bash verify.sh` runs the same judge inside a
+disposable namespace, without a credential. A password file still comes
+first, and a failure there still fails the verification.
+
 Run from a terminal without a password file, the verifier always takes the
 second path. If you have no sudo credential there, three answers that sudo
 does not accept (an empty answer counts as one), end of input or a missing
@@ -291,8 +298,8 @@ A few checks do skip honestly when an optional input is absent, and say so
 on their own output line while the level still prints `OK`:
 
 - `tests/cross_repo_contract.py` prints `SKIPPED` and "nothing was checked"
-  without an `arch-hypervisor-lab` checkout (see
-  [Sibling repositories](#sibling-repositories));
+  when it finds no compatibility record. In this repository it reads
+  `evidence/` (see [Installer and evidence](#installer-and-evidence));
 - the offscreen QML contracts print `SKIPPED` without Qt 6 `qmlscene`. Set
   `HYPERLAB_REQUIRE_QML_RUNTIME=1` to turn its absence into a failure;
 - some contracts check less without `luac`, `modprobe` or
@@ -317,9 +324,8 @@ stubs and compares the commands. The two runs are still not identical:
   `nft -c` judge runs there;
 - CI's `/bin/sh` is dash;
 - CI does not set `HYPERLAB_REQUIRE_QML_RUNTIME`; it installs Qt 6 instead;
-- a separate `cross-repo` job checks out `arch-hypervisor-lab` and runs the
-  hardware-profile comparison with `CROSS_REPO_REQUIRED=1`, so it may not
-  skip there.
+- a separate `cross-repo` job runs the hardware-profile comparison against
+  `evidence/` with `CROSS_REPO_REQUIRED=1`, so it may not skip there.
 
 A green CI run is a software result for one commit. It does not replace a
 local `ALL GREEN`, and neither of them is a hardware result. A level that a
@@ -354,7 +360,7 @@ In practice:
 - fail closed: a missing, unreadable, duplicated or redirected input is a
   refusal, never a default;
 - nothing is adopted implicitly: an existing disk, image, Template or
-  libvirt domain does not become HyperLab's because it is there;
+  libvirt domain does not become Custosphera's because it is there;
 - a guest's own claims never raise its trust.
 
 ### Tests that prove behaviour
@@ -403,6 +409,25 @@ regression proof, as the existing notes do. List it once in
 that stays open is also listed in the threat model, which
 `tests/threat_model_contract.py` checks.
 
+### Add a line to the changelog
+
+Every change adds one line to [`CHANGELOG.md`](CHANGELOG.md) in the same
+commit, under the day's date (`## 2026-12-17`), newest day first. Start it with
+**Added**, **Changed**, **Fixed** or **Removed** and say what is different for
+the reader: someone who uses or builds Custosphera. Leave out file names and
+test names. When the day is already there, add to it. Write each entry as a `- `
+item with its further lines indented by two spaces: `tests/docs_contract.py`
+refuses any other form, a day that is repeated, empty or out of order, and an
+entry without one of those words. A change only under `tests/` needs no line. Git keeps both sides when two
+branches change this file, so read the whole page after a merge.
+
+### Refresh the images
+
+When you change how the Custosphera, Machines, New Machine or Workbench page
+looks, run `tools/docs/refresh-media` and commit `docs/media/` with the change.
+It draws the pages from made-up demo data and needs `ffmpeg` and the Qt 6
+packages above.
+
 ### Keep the documentation true
 
 Change the documentation of the behaviour you change in the same commit.
@@ -410,45 +435,44 @@ Words about evidence have levels: "software-verified" means the tests
 prove it; hardware claims ("on Nitro", "Predator-verified") belong to the
 maintainer's evidence process, and roadmap boxes that report hardware stay
 as they are. `tests/docs_contract.py` checks the local links of `README.md`,
-`docs/` and the `hyperlabctl` README, the problem index and the evidence
-form of checked hardware boxes.
+`CHANGELOG.md`, `docs/` and the `hyperlabctl` README, the problem index and
+the evidence form of checked hardware boxes.
 
-## Sibling repositories
+## Installer and evidence
 
-HyperLab is three repositories. `arch-bootstrap` installs the encrypted
-base, this repository configures the host, and `arch-hypervisor-lab`
-records sanitized hardware evidence. Keep separate clones; the checks here
-read a sibling checkout, never write to it and never fetch one.
+Custosphera is one repository with three parts
+([ADR 0076](docs/adr/0076-one-custosphera-repository.md)). `bootstrap/` installs
+the encrypted base, the root configures the host, and `evidence/` records
+sanitized hardware results. Each part has its own verifier, and two checks
+compare them:
 
 - **Hardware profiles.** When you change `host_profiles` in
-  `group_vars/all/hardware.yml`, compare them with the compatibility record
-  and pass the checkout explicitly:
+  `group_vars/all/hardware.yml`, compare them with the compatibility record:
 
   ```bash
-  python tests/cross_repo_contract.py ../arch-hypervisor-lab
+  python tests/cross_repo_contract.py evidence
   ```
 
   It ends `cross-repo contract: OK` with the number of profiles compared.
-  Without a path it falls back to `ARCH_HYPERVISOR_LAB` or a
-  `../arch-hypervisor-lab` that holds `hardware/compatibility.yml`, and
-  otherwise prints `SKIPPED`: nothing was compared.
-- **Storage hand-off.** The VM-store contract that `arch-bootstrap` writes is
-  validated here by `tools/bootstrap_storage_guard.py` and listed in
-  `allowed_storage_topologies` of `release/acceptance.v2.yml`. When you
-  change either, run the comparison from an `arch-bootstrap` checkout
-  against yours:
+- **Storage hand-off.** The installer writes a small file that says where the
+  virtual machines are stored. The platform validates it with
+  `tools/bootstrap_storage_guard.py`. The comparison runs the installer's writer
+  and that guard, and checks the result against `allowed_storage_topologies` of
+  `release/acceptance.v2.yml`. When you change the writer, the guard or that list,
+  run the installer's verifier with the comparison on, from the repository root:
 
   ```bash
-  cd ../arch-bootstrap
-  HYPERLAB_ANSIBLE_REPO=/path/to/hyperlab-ansible \
-    CROSS_REPO_STORAGE_REQUIRED=1 bash verify.sh
+  HYPERLAB_ANSIBLE_REPO="$PWD" CROSS_REPO_STORAGE_REQUIRED=1 bash bootstrap/verify.sh
   ```
 
-  Without those variables that verifier reports the comparison as skipped.
-  Its own guide, `docs/release-gates.md` in `arch-bootstrap`, describes what
-  the comparison does and does not prove.
+  Without those variables it reports the comparison as skipped. It does not read
+  the current manifest, `release/acceptance.v4.yml`. A change there is checked by
+  `python tests/release_acceptance_contract.py`, which compares its layouts with
+  those of the previous version. The
+  [release guide](bootstrap/docs/release-gates.md) describes what the first comparison
+  does and does not prove.
 
-A sibling change is a separate contribution to that repository.
+For a change in `evidence/`, run `python evidence/scripts/verify_repo.py`.
 
 ## Material you add or keep
 
@@ -486,7 +510,7 @@ Give the maintainer the evidence with the change:
   with its `NOT RUN` line when you had no sudo credential;
 - for a new or changed invariant: the mutation, the check you predicted,
   the red message you saw and the green rerun;
-- every `SKIPPED` line that touches your change, and every sibling check
+- every `SKIPPED` line that touches your change, and every component check
   you ran or could not run;
 - what you could not verify, and why.
 
@@ -499,10 +523,9 @@ home paths, addresses, serial numbers, keys, passwords and tokens.
 ## Hardware and compatibility
 
 Software checks cannot certify a laptop. Hardware evidence binds a result to
-the exact `arch-bootstrap` and `hyperlab-ansible` commits of an acceptance
-campaign, run on the named machine in the order of
+the exact Custosphera commit of an acceptance campaign, run on the named machine in the order of
 [`docs/release-evidence.md`](docs/release-evidence.md), and is published as
-sanitized evidence in `arch-hypervisor-lab`. A change here does not add or
+sanitized evidence in `evidence/`. A change to the platform does not add or
 raise a compatibility status, and a report from another laptop is an
 observation, not a campaign. Hardware gates, compatibility claims and
 releases remain with the maintainer.

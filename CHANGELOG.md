@@ -1,346 +1,276 @@
-# Changelog
+# What's new in Custosphera
 
-This changelog covers Custosphera, which until 2026-12-07 lived in three
-repositories. They are now one ([ADR 0076](docs/adr/0076-one-custosphera-repository.md)):
-`bootstrap/` (formerly
-[`arch-bootstrap`](https://github.com/Doppiari/arch-bootstrap)) installs the
-encrypted Arch Linux host, the root (formerly `hyperlab-ansible`) turns it
-into the virtualization workstation and owns image and Machine operations,
-and `evidence/` (formerly
-[`arch-hypervisor-lab`](https://github.com/Doppiari/arch-hypervisor-lab))
-holds the setup guide and the sanitized hardware evidence. The product was
-called HyperLab before 2026-11.
+Newest first. Every change that a user or contributor would notice is listed
+here, in the same commit that makes it, under the day it was finished.
 
-No version of Custosphera has been released. None of the three former
-repositories carries a tag, so everything below is unreleased work on their `main`
-branches, and there is no earlier version to compare against. The planned
-first release, v1, is described, with what still stands in its way, in the
-[draft v1 release notes](docs/release-notes-v1.md).
+There is no release yet. These changes pass the automated tests; that does not
+mean each one has been checked on a laptop. Hardware results are kept
+[separately](evidence/hardware/compatibility.yml), and the
+[draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
-Unless an entry says otherwise, it describes behaviour that is in the
-source and checked by the repositories' own tests (software-verified). That
-is not a hardware result: it does not mean the behaviour has been seen
-working on a laptop. Where an entry mentions a laptop, the
-observation keeps the date and scope the [roadmap](docs/roadmap.md) gives
-it; most of them are the maintainer's own, unpublished observations, and
-none is a replay of frozen release commits.
+## 2026-12-23
 
-## Unreleased
+- **Changed:** a workstation Template may now offer the clean network as well as dev,
+  so a workstation for personal accounts can live where nothing untrusted runs. The
+  dirty, services and lab networks stay closed to workstations. The Templates that come
+  with Custosphera keep the networks they had.
+- **Fixed:** updating a laptop that already has the right Looking Glass source no longer
+  needs GitHub for it. Before, losing the network at that moment stopped the update
+  halfway. A first installation still needs it.
+- **Changed:** on Hyprland only the window you are using now shows the colour of its
+  network on its border; the others share one quiet border. Super+N shows the network
+  of every window for a few seconds, or until you press it again, also while a
+  fullscreen Machine has the keyboard.
+- **Changed:** the coloured ring around a fullscreen window now appears for a few
+  seconds with the name of the Machine and its network, then leaves the picture free.
+  It stays when the host cannot place the window, or when the keyboard light is not
+  confirmed to show that Machine's network. You can also choose to always keep it.
+- **Changed:** while the host is locked, a keyboard that follows the focused window
+  shows your own colours. If you see the colour of a network there, or a ring around
+  the lock screen, do not type the host's password: a Machine may have drawn it.
+- **Changed:** the bar says "Not verified" for a window that cannot be checked, and
+  keeps to one line.
+- **Fixed:** the keyboard no longer stays Host grey after you go back to a Machine, and
+  its colour returns by itself after the keyboard could not be reached for a moment.
+- **Changed:** drawing the product wallpapers again from source is faster, and gives
+  exactly the same pictures.
 
-### One repository
+## 2026-12-22
 
-- The platform, the bootstrap and the hardware evidence are one repository
-  with their histories kept: `git log -- bootstrap/` and `git log --
-  evidence/` reach the original commits. One commit now identifies a
-  release ([v4 manifest](release/acceptance.v4.yml)).
+- **Fixed:** the graphical installer no longer erases the disk when `/mnt` or an
+  encrypted volume it needs is already in use: it stops first and says how to release
+  it, and after a failed installation it no longer unmounts or closes what it did not
+  open. It also stops when a disk listing contradicts itself, and an installer medium
+  is no longer built with a repository copy that could not be cloned.
+- **Fixed:** after a failed installation the graphical installer names the step that
+  failed. On a busy computer it could name the step before it.
 
-### Installing the encrypted host
+## 2026-12-21
 
-- A graphical installer on the development medium installs the host from
-  the planner: Wi-Fi, disk erase after a confirmation on its summary, disk passphrase,
-  user and passwords, progress, then the repository and a first-steps guide
-  in the new home. The secrets travel on standard input only, and the live
-  console no longer receives what is typed into the installer. A complete
-  installation, unlock and login passed in disposable UEFI booted as a USB
-  stick (2026-12-07); the Predator run is the next hardware step.
-- **Fixed** (2026-12-20) The graphical installer now refuses any computer
-  that is not one of the supported laptops, before it offers a disk: it
-  shows one page with the reasons and erases nothing. It also asks for
-  64-bit UEFI with Secure Boot off, 8 GiB of memory and a 120 GB internal
-  disk. Only internal disks are offered, so a USB disk that presents
-  itself as fixed can no longer be chosen as the target, and the terminal
-  route that works from a reviewed plan refuses the same computers. The
-  installer stops before erasing anything if the confirmed disk or its
-  partitions change, and a disk scan that ends on the summary page asks
-  for the confirmation again.
-- **Added** (2026-12-20) A virtual machine can use the installer with
-  `custosphera.unsupported=test` on the kernel command line. Every page
-  shows a red warning and disk confirmation is still required.
-- **Fixed** (2026-12-21) A disk check that ends late can no longer replace
-  the installation page with the refusal page, and Retry offers a disk only
-  after the computer has been checked again. A disk needs 3 GiB beyond the
-  boot partition, even in test mode. A device of the supported laptop found
-  twice is refused, even when another one is missing; once one laptop is
-  complete, devices of other laptops are not looked at. An ordinary medium
-  can no longer be built with the test flag in its boot entry.
-- **Fixed** (2026-12-21) The graphical installer asks for the disk again
-  when a check finds it changed or cannot read the disks, and forgets the
-  passwords after a refusal or a failed attempt. The terminal route says so
-  when test mode accepted the computer, and an installer medium is no longer
-  built when its laptop list differs from the repository copy it carries.
-- **Fixed** (2026-12-22) The graphical installer no longer erases the disk
-  when `/mnt` or an encrypted volume it needs is already in use: it stops
-  first and says how to release it, and after a failed installation it no
-  longer unmounts or closes what it did not open. It also stops when a disk
-  listing contradicts itself, and an installer medium is no longer built
-  with a repository copy that could not be cloned.
-- **Fixed** (2026-12-22) After a failed installation the graphical installer
-  names the step that failed. On a busy computer it could name the step
-  before it.
-- `arch-bootstrap` installs Arch Linux on a LUKS2-encrypted Btrfs root with
-  systemd-boot, the hardened kernel and zram instead of a swap partition. A
-  second disk can be dedicated, encrypted, to virtual machine storage.
-- A dry run is the default. A real run erases each disk you confirm by
-  typing its full path again; the live medium cannot be selected.
-  Confirming the right disk does not protect the others: the installer
-  reaches its new partitions by their GPT labels (`ARCH_ESP`, `ARCH_ROOT`,
-  `ARCH_VM`), and another attached disk that already carries one of those
-  labels can be destroyed instead. Before a real run, disconnect disks you
-  are not installing to, check the labels on every remaining disk and stop
-  on any conflict; the
-  [bootstrap threat model](https://github.com/importriri/arch-bootstrap/blob/main/docs/threat-model.md#partition-labels-are-global)
-  gives the exact stop conditions. The dry run does not detect this hazard,
-  and duplicate labels are not covered by tests.
-- The installer finishes by writing a small storage hand-off file,
-  `/etc/privatestack/bootstrap-storage.yml`, that says where virtual machine
-  disks live. If that file cannot be written, the installation stops and
-  reports failure instead of claiming success.
-- Secure Boot keys are generated and files signed, but enrolling the keys in
-  the firmware stays a manual step, and the initramfs is not signed.
-- The path from `arch-bootstrap` to stage 2 has been exercised on the
-  Nitro. A clean installation from frozen commits is still pending on both
-  laptops.
+- **Fixed:** a Machine with automatic memory now takes into account how much memory
+  is free when it starts, and leaves 3 GiB for the host on both laptops. If it has to
+  start smaller, it says so, and keeps that size until you reconfigure it. If it cannot
+  start, the message says whether programs on the host or other virtual machines are in
+  the way. If a start dies because the host ran out of memory, it says that too.
+- **Fixed:** a Machine that was given an extra disk outside Custosphera is now refused
+  by every operation on it. If making its memory smaller fails, the Machine gets its
+  earlier definition back, or you are warned not to start it.
+- **Fixed:** settings that give the same value twice are now refused. Before, the last
+  one won.
+- **Fixed:** a Machine with a fixed size above the automatic maximum now starts
+  unchanged, as long as it fits.
+- **Fixed:** a virtual disk that points to a separate data file, or to a parent
+  image nobody planned, is now refused before the host works on it. This covers
+  inspecting a Machine's disk, growing it, backing up or restoring a service, and
+  building a Golden Image.
+- **Fixed:** the Machines view shows a provisioning that is still running as work in
+  progress; only one that stopped shows a warning. When you started it from the
+  desktop, its operation window is one click away. A Machine whose virtual machine is
+  gone reads "Not created" instead of "Provisioned", and its disabled operations say so
+  too. The command that resumes a provisioning says when to start the Machine first.
+- **Fixed:** a disk check that ends late can no longer replace the installation page
+  with the refusal page, and Retry offers a disk only after the computer has been
+  checked again. A disk needs 3 GiB beyond the boot partition, even in test mode. A
+  device of the supported laptop found twice is refused, even when another one is
+  missing; once one laptop is complete, devices of other laptops are not looked at. An
+  ordinary medium can no longer be built with the test flag in its boot entry.
+- **Fixed:** the graphical installer asks for the disk again when a check finds it
+  changed or cannot read the disks, and forgets the passwords after a refusal or a
+  failed attempt. The terminal route says so when test mode accepted the computer, and
+  an installer medium is no longer built when its laptop list differs from the
+  repository copy it carries.
 
-### Handing the host over to stage 2
+## 2026-12-20
 
-- Stage 2 accepts a virtual machine store only on an encrypted (dm-crypt)
-  volume, in one of the two layouts the installer writes, with copy-on-write
-  disabled. A store on a plain partition is refused.
-- Host swap that is neither zram nor encrypted is refused, because guest
-  memory swapped out by the host would land on it.
-- The installer's storage file and stage 2's reader are compared by a test
-  that runs the real writer, so a change on one side cannot pass silently.
-- `playbooks/preflight.yml` identifies the laptop from its PCI IDs and
-  refuses a computer it does not know. Two laptop profiles are reviewed,
-  the Acer Nitro 5 with an RTX 3060 and the Acer Predator Helios 300 with an
-  RTX 3070. A third profile, `no-gpu-passthrough`, is used only when you
-  name it, and gives a host without GPU passthrough.
-- **Changed** (2026-12-20) The first start takes the laptop profiles only
-  from the reviewed list in the repository. A list supplied through Ansible
-  variables is refused, because the installer could not have checked the
-  computer against it.
-- `hyperlabctl doctor --hardware` checks a computer read-only before
-  installation and proposes a profile to review.
+- **Changed:** on the front page, looking at an update and applying it are now two
+  separate steps. Each step stops at the first thing that fails: a missing folder, a
+  missing settings file, a graphics card it does not recognise. Applying an update
+  checks these again.
+- **Fixed:** stopping a virtual machine in your own user session no longer asks for
+  the host password. When a Machine of the system stops, the host first confirms
+  that it is keeping the laptop awake for it, and only then lets go.
+- **Fixed:** setting the host's clock back no longer leaves an operation on a Machine
+  unfinished. Before, the Machine stayed busy and the next operations were refused until
+  the clock caught up. The desktop also no longer takes an old reading for a
+  confirmation, or shows an outdated one as current, because the clock moved.
+- **Fixed:** the grey border of a Host window no longer disappears for a moment when a
+  command starts in it just as another program ends. The same timing could leave the
+  border grey when a new background program connected to a Machine.
+- **Fixed:** the graphical installer now refuses any computer that is not one of the
+  supported laptops, before it offers a disk: it shows one page with the reasons and
+  erases nothing. It also asks for 64-bit UEFI with Secure Boot off, 8 GiB of memory
+  and a 120 GB internal disk. Only internal disks are offered, so a USB disk that
+  presents itself as fixed can no longer be chosen as the target, and the terminal
+  route that works from a reviewed plan refuses the same computers. The installer
+  stops before erasing anything if the confirmed disk or its partitions change, and a
+  disk scan that ends on the summary page asks for the confirmation again.
+- **Added:** a virtual machine can use the installer with
+  `custosphera.unsupported=test` on the kernel command line. Every page shows a red
+  warning and disk confirmation is still required.
+- **Changed:** the first start takes the laptop profiles only from the reviewed list
+  in the repository. A list supplied through Ansible variables is refused, because the
+  installer could not have checked the computer against it.
 
-### The host
+## 2026-12-19
 
-- `playbooks/lab.yml` builds the host in one ordered run: KVM and libvirt,
-  VFIO boot entries that reserve the NVIDIA GPU for virtual machines, five
-  isolated networks (clean, dirty, dev, lab, services), the GPU hand-off
-  policy, the image store, the Sway desktop on the integrated GPU and the
-  host side of Looking Glass. A second run must report `changed=0`.
-- Every pair of networks is blocked at the host, `lab` has no internet
-  access, a guest can reach nothing on the host but DHCP and DNS on its own
-  gateway, and each network has its own resolver.
-- One GPU, one owner: several Machines may name the GPU, but only the
-  running one holds it. Within one host boot the GPU may only move down the
-  trust ladder clean → dev → dirty → lab; going back takes a host reboot.
-- `playbooks/host-sleep-guard.yml`, outside `lab.yml`, keeps the host from
-  suspending while a Machine holds a passed-through PCI device.
-- **Fixed** (2026-12-20): stopping a virtual machine in your user session
-  no longer asks for the host password. When a system Machine stops, the
-  host releases its sleep inhibitor only after confirming it is active.
-- The preferred Hyprland session and the HyperLab shell (Machines, Control
-  Center, Diagnostics, the Create view) are installed by a separate
-  playbook, `playbooks/host-desktop-hyprland.yml`, outside `lab.yml`. It
-  stages them without making Hyprland the default session; Sway stays the
-  recovery session.
-- **Changed** (2026-12-17): a helper program that a window leaves running
-  behind it, such as a browser's crash handler, is inspected instead of making
-  the window read Unknown, as long as nothing it holds leads to a Machine.
-  Nor does a window read Unknown any more for asking the system to wait for
-  it before a shutdown.
-  Chrome and Firefox still read Unknown for other channels that cannot be
-  proven, and so does a terminal either was opened from.
-- **Fixed** (2026-12-17): a focused window of the host itself keeps its grey
-  border and grey keyboard without flashing, also when it changes its title
-  all the time, as a terminal does. Checking a window takes about a quarter of
-  the processor time it took, and the desktop stops checking host windows
-  while it is locked or its panels are off.
-- **Fixed** (2026-12-18): a window that has just turned into a host window,
-  for example when its SSH session ends, now shows its grey border at once,
-  instead of the neutral Unknown border first.
-- **Fixed** (2026-12-18): the platform's own panel reads Host, with its grey
-  border and grey keyboard, also while it is busy with Machines. It is
-  recognised by how the host installed and started it, so another program
-  with the same name, or the panel changed by a user setting, reads Unknown.
-- **Fixed** (2026-12-18): after an update, the service that colours the
-  window borders and the keyboard starts using its new code within a few
-  seconds, without logging out. Until now it kept the code it had started
-  with until the next login. An update whose code does not load is left
-  aside and the running one goes on. One that loads and then fails leaves
-  the borders without trust colours until a working update arrives; the
-  keyboard is given its own colours back before the new code starts, except
-  for a colour that shows the host's own claim, which stays.
+- **Added:** one command redraws the two pictures of the desktop on these pages. It
+  replaces both or neither, also when you stop it halfway.
+- **Added:** the host now sets its clock from the network, at once and at every start,
+  so its logs agree with those of its Machines. It only asks for the time and answers
+  nobody. If another program already sets the clock, you can say so in the settings
+  for that computer. A computer that Custosphera does not recognise is refused before
+  its clock is touched, also when you install only the support for virtual machines.
+- **Fixed:** the front page now has separate update commands for each way of
+  installing, because the wrong ones can set up another account. It also says that
+  the graphical installer checks the graphics card only after erasing the disk, and
+  what a new computer needs before its first Machine.
 
-- **Added** (2026-12-19): the host sets its clock from the network, now and
-  at every start, so its logs agree with those of its Machines. It only asks
-  for the time and answers nobody. A computer whose clock another program
-  already sets can say so in its hardware profile.
-  Because the profile decides, an unknown computer is refused before its
-  clock is touched, also by the playbook that only installs KVM.
-- **Fixed** (2026-12-20): correcting the host's clock backwards no longer
-  leaves a Machine operation unfinished, its Machine busy and the next
-  operations refused until the clock catches up. The desktop no longer takes
-  an old reading for a confirmation, or shows a stale one as current, because
-  the clock moved.
-- **Fixed** (2026-12-20) a brief loss of the grey Host border when a local
-  command started just as another process exited. The same timing could
-  leave the border grey when a new background program connected to a Machine.
+## 2026-12-18
 
-### Images, Templates and Machines
+- **Fixed:** Custosphera's own panel now reads as Host, also while it is busy with
+  Machines. On Hyprland its border is grey. The keyboard lights turn grey too, but
+  only if you have set them to follow the window you are using, which is off by
+  default. The panel is recognised by how it was installed and started, not by its
+  name. Another program that uses the same name, or a panel changed by a personal
+  setting, reads as not recognised.
+- **Fixed:** on Hyprland, the border of a window that has just become a Host window,
+  for example when its SSH session ends, turns grey at once. Before, it could first
+  show the tone of a window that cannot be placed.
+- **Fixed:** after an update, the service that colours the window borders on Hyprland,
+  and the keyboard lights if you let them follow the window, uses the new code
+  within a few seconds, without logging out. This works from your next login on. An
+  update that cannot be loaded is ignored, and the version that is running goes on.
+  One that loads and then fails leaves the borders without network colours until a
+  working update arrives.
 
-Nothing is adopted implicitly: a disk does not become an image, and a
-virtual machine does not become a Machine, because it exists.
+## 2026-12-17
 
-- **Fixed** (2026-12-21) Automatic memory now accounts for the RAM available
-  when a Machine starts and budgets 3 GiB for the host on both laptops; a
-  Machine made smaller for that says so and keeps the size until it is
-  reconfigured. A refusal names what is in the way, programs on the host or
-  other virtual machines, and a start that dies reports if the host ran out
-  of memory.
-- **Fixed** (2026-12-21) A Machine whose virtual machine definition has
-  gained a disk outside Custosphera is now refused by every Machine
-  operation, and a failed memory reduction gives the virtual machine back
-  the definition it had before, or warns not to start the Machine when that
-  cannot be confirmed. Settings that state the same value twice are refused
-  instead of read as the last one, and a fixed-size Machine larger than the
-  automatic maximum starts unchanged while it fits.
-- **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
-  and restores, and Golden Image builds now refuse disks that point to an
-  external data file or an unexpected backing file.
-- Images are pinned by SHA-256 digest and checked again at every use.
-  Official cloud images are downloaded and compared with the vendor's
-  checksum file.
-- The Workbench captures a shut-off virtual machine, removes every user
-  account and home with `virt-sysprep`, scans for leftovers and seals the
-  result as a read-only Golden Image.
-- A Template pins one sealed image and limits the network, GPU use and
-  resources a Machine may have. A Template that asks for more than its
-  class allows is refused.
-- `hyperlabctl machine create` records a Machine's intent, and `machine
-  project` writes the virtual machine definition derived from it. The
-  shell's Create view performs the same steps and runs the provisioning
-  playbooks in one operation window, where the password prompts appear.
-- Staged creation writes the Machine definition first and publishes the
-  record last. If this intent stage is refused, its new files are removed
-  when cleanup succeeds. Otherwise, the refusal says "cleanup incomplete"
-  and names what stays. A process killed between the two writes can leave
-  a definition that keeps the name taken. Failed provisioning retains the
-  record, the definition and any libvirt domain already defined; see
-  [ADR 0053](docs/adr/0053-withdraw-machine-intent.md) (proposed) for the
-  cleanup and recovery limits.
-- In the manual `create` and `project` path, `hyperlabctl machine withdraw`
-  removes a record only when its bytes match the supplied SHA-256 digest,
-  no generated definition matches the record's projection and no libvirt
-  domain has that name. A stale, well-formed definition is kept; unreadable
-  or unsafe inputs are refused.
-- Server Machines (`server-arch`, `server-fedora`) are reached over SSH
-  only. Their SSH host key is read through the QEMU guest agent and pinned,
-  so the first connection never trusts a key offered on the network.
-- After provisioning, the guest agent answers only the calls HyperLab uses;
-  running commands through it is refused, and this is checked from the
-  host.
-- Disposable Machines lose everything they wrote when they stop. No
-  disposable Machine has been tried on hardware yet.
-- Every new Linux Machine starts in the host's time zone.
+- **Changed:** the front page is shorter and shows the desktop. The longer lists
+  moved to a [documentation index](docs/README.md), and this page now lists
+  changes by day.
+- **Changed:** the top bar now says Host, in grey, for a window of the laptop
+  itself once it is shown to reach no Machine. If you open an SSH session to a
+  Machine in it, the bar changes within about a second. A window that cannot be
+  checked still reads as not recognised. The keyboard lights follow the same rule
+  when they show the network in use.
+- **Changed:** on Hyprland, the borders of windows you are not using now show the
+  colour of their network too. Grey is a window of the laptop itself, and a light
+  neutral tone is a window that cannot be placed. A soft halo marks the window you
+  are using. At most 32 windows are coloured at a time. Sway keeps its neutral
+  borders.
+- **Changed:** a helper program that a window leaves running, such as a browser's
+  crash handler, is now checked too, instead of making the window read as not
+  recognised. Asking the system to wait before a shutdown no longer does so
+  either. Chrome and Firefox still read as not recognised for other reasons, and so
+  does a terminal that either was opened from.
+- **Fixed:** the installation commands on the front page now come after the step
+  that creates your account, and use your settings. Run earlier, or from another
+  folder, they stopped halfway.
+- **Fixed:** on Hyprland, the grey border of a Host window no longer flashes when the
+  window keeps changing its title, as a terminal does. Nor do the keyboard lights, if
+  you have set them to follow the window you are using. Checking a
+  window also takes about a quarter of the processor time it took, and Host windows
+  are not checked while the screen is locked or off.
 
-### The workstation inside a Machine
+## 2026-12-15
 
-- The `arch-dev-vfio` workstation runs with the NVIDIA GPU passed through
-  and is shown on the host through Looking Glass. The maintainer saw it,
-  with its shell, on the Nitro on 2026-10-03 (unpublished); pre-login
-  display recovery, input isolation and physical audio are still open. The
-  Linux Looking Glass sender is built from a pinned source and stays
-  experimental.
-- The Guest Workspace Shell gives each workstation Desks, projects that
-  reopen their applications, a launcher, an overview, a key sheet
-  (`ALT+H`), per-Desk quiet mode and optional local time tracking. If the
-  shell fails, Waybar takes over and every key keeps working.
-- The host, never the guest, decides which Machine and network a window
-  belongs to, and shows it with a frame colour, also around fullscreen
-  guests.
-- Under Hyprland every open window's border shows the colour of its own
-  network, not only the focused one: Host grey for a window that reaches no
-  Machine, a neutral tone for one the host cannot place. A soft halo marks
-  the focused window. The bar and the keyboard still follow the focused
-  window alone. Other themes and Sway keep their neutral borders.
-- Copying from the host to one chosen Machine is an explicit action,
-  `SUPER + SHIFT + V`; there is no shared clipboard. `SUPER + F1` shows
-  every host key.
-- No guest gets the SPICE agent channel, USB redirection, file transfer or a
-  microphone. Display servers listen only on a local socket or loopback.
+- **Added:** the Machines page shows the real name of the host computer.
+- **Added:** a Machine set up by hand can be checked with **Verify** and then reads
+  "Verified · set up by hand". If the check finds that setup access is still
+  open, the page offers **Close access**. You can start an unverified Machine as
+  before.
 
-### Refusals that were corrected
+## 2026-12-14
 
-These defects let something through that should have been refused. Each is
-fixed in source, with a test that fails on the old behaviour.
+- **Changed:** Trust Model is now the only desktop theme. A computer that used
+  one of the removed colour themes switches to it.
+- **Changed:** the login screen shows Custosphera, with two sessions. A new
+  installation lists Custosphera Hyprland first and Custosphera Sway second.
+- **Fixed:** running the tests could stop new X11 applications from opening until
+  the next login.
 
-- The Debian cloud image was declared to carry the QEMU guest agent and did
-  not. Image validation now looks inside the image, read-only, and refuses
-  a false claim; see
-  [the write-up](problems/sealed-image-claimed-guest-agent.md).
-- A failed write of the GPU ladder state let a dirtier workload leave the
-  ladder at a cleaner level. The state is now written under a lock, and a
-  failed write refuses the start.
-- A release gate could be recorded as passed with its yes/no evidence
-  false. A pass now needs every such value true.
-- The emergency-stop Restore forgot a paused Machine whose state it could
-  not read, and a failed key-vault dialog could count as consent. Both now
-  fail closed.
-- A Machine definition edited by hand, replaced by a link or unreadable,
-  and a provisioning plan naming a playbook that is not the reviewed file,
-  are refused before the first step runs.
-- The diagnostics archive could keep fragments of secrets; complete values
-  are now redacted before anything is cut short.
-- A FAT boot partition mounted so that other users could write its
-  directories is refused before boot entries are changed.
-- The showcase demo script printed the host name, user name and addresses
-  on the recorded terminal; it now prints only a generic checklist.
+## 2026-12-09
 
-### Documentation and project files
+- **Changed:** new Guardian wallpapers for the host and the Machines, and a new
+  lock screen image.
 
-- A [threat model](docs/threat-model.md) says what HyperLab protects
-  against and what it does not, and [SECURITY.md](SECURITY.md) explains
-  private vulnerability reporting.
-- [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the checks and
-  what evidence a change needs.
-- [Third-party licences](docs/third-party-licences.md) records the origin of
-  every tracked file and the licences of what the playbooks install, and
-  lists the items whose provenance or permission is still unresolved.
-- `arch-hypervisor-lab` has a
-  [setup guide](https://github.com/importriri/arch-hypervisor-lab/blob/main/SETUP.md)
-  from the Arch Linux live prompt to the lab, with the points where the
-  current route stops.
+## 2026-12-08
 
-### Compatibility
+- **Added:** the graphical installer now sets up the whole platform. After the
+  first restart it finishes by itself and opens the Hyprland login. If a step
+  fails, it shows the reason and can be retried.
+- **Added:** new Custosphera logo and tagline, "Guardian of Spheres".
+- **Changed:** a new installation starts Hyprland by default. An existing choice
+  is kept.
+- **Changed:** the graphical installer asks you to tick a box before it erases
+  the disk, instead of typing the disk's name.
+- **Changed:** the project page and the installer's pages now state the current
+  licence, GPL-3.0-or-later.
+- **Fixed:** after installation, the installer asks the computer to start the new
+  disk first, even with the installer stick still plugged in. This can fail, and
+  the installer may then start again.
 
-- Installed state still uses `/etc/privatestack`, `/var/lib/privatestack`
-  and `privatestack-*` helper names. They are kept on purpose; no migration
-  to new names exists.
-- `server-debian` is a draft again and is not offered when creating a
-  Machine. It waits for a Debian image that carries the QEMU guest agent.
-  A Debian base sealed before this correction fails validation until its
-  receipt is re-issued with `playbooks/image-rereceipt.yml`.
-- Once a workstation Machine's first provisioning has finished, later
-  profile runs ask for that Machine account's password.
-- A disposable Machine boots as new each time, with new SSH host keys: run
-  the inventory step again after each start to pin the new key.
-- Release evidence uses acceptance schema v2. Plans made with the earlier
-  schema are rehearsal data and must be recreated.
+## 2026-12-07
 
-### Known limitations
+- **Added:** a graphical installer, in Italian and English. It joins a Wi-Fi
+  network, installs the encrypted system and shows its progress. It has been
+  tried in a virtual machine; no laptop result is published.
+- **Added:** the installer medium includes Wi-Fi and AMD graphics firmware.
+- **Changed:** the installer, the platform and the hardware results now live in one
+  repository, with their history.
 
-v1 is not ready. The [draft release notes](docs/release-notes-v1.md) list
-what is missing and what must happen before a release; the main points:
+## Before 2026-12-07
 
-- neither laptop has passed the complete pipeline on frozen commits;
-- no project installer ISO exists;
-- the Hyprland session and Create view are not part of `lab.yml`, and no
-  Machine has been created from the Create view on hardware;
-- `server-debian` is a draft, and neither the Debian nor the Fedora server
-  has been reached over SSH on hardware;
-- the per-run GPU lease is a proposal and is not built;
-- disposable Machines do not restore their closed guest agent or re-pin
-  their host key after a restart;
-- QEMU processes are not yet confined by AppArmor or separated per Machine.
+Earlier work, grouped by area.
+
+**Installer**
+
+- Installs Arch Linux on an encrypted disk. A second disk can be encrypted and
+  kept for virtual machines. Swap stays in memory.
+- A normal run only shows what would happen. A real run erases each disk you
+  confirm. Another disk with the same partition labels is left alone.
+- Creates Secure Boot keys and signs the boot files. Turning Secure Boot on in
+  the firmware is still done by hand.
+
+**Host**
+
+- Recognises the graphics cards of the two reference laptops and stops on any other,
+  unless you choose the profile that does not lend the graphics card. It does not
+  check the laptop model.
+- Sets up five networks that cannot reach each other. A virtual machine can ask
+  the host only for an address and for names.
+- Lends the NVIDIA GPU to one Machine at a time. Each Machine that can use it
+  has a GPU trust level, which is set separately from its network. Until the next restart
+  of the laptop, the GPU can pass only to a Machine with an equal or lower level.
+- Refuses to keep virtual machines, or swap, on storage that is not encrypted.
+- Keeps the laptop awake while a Machine uses the GPU, or another device of the
+  laptop that was handed to it.
+- Offers Hyprland as the main desktop and Sway as the second choice.
+
+**Images and Machines**
+
+- Checks every image against its recorded checksum before using it.
+- The Workbench turns a prepared virtual machine into a reusable image. It removes
+  the ordinary accounts, their home folders and known sensitive files from the copy.
+  It does not find private files kept in other places.
+- Machines can be created from the desktop or the command line. If the setup
+  stops, it can continue from the failed step.
+- Arch and Fedora servers are reached over SSH. The host learns their key without
+  trusting the network.
+- A disposable Machine discards the changes to its virtual disk when it stops.
+
+**Workstation inside a Machine**
+
+- Groups work into Desks and projects, with a launcher, a list of keys and quiet
+  mode. If this desktop fails, a simple bar replaces it.
+- Text goes from the host to a Machine only when you send it. There is no shared
+  clipboard, shared folder or microphone.
+
+**Fixes to checks that let too much through**
+
+- The Debian image was said to include a tool that it lacks. Debian servers are a
+  draft until a complete image exists.
+- The GPU rule could be lost when its record was not written. The start is now
+  refused.
+- A diagnostics archive could keep parts of a password. Secrets are now removed
+  before any text is shortened.

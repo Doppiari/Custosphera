@@ -87,9 +87,17 @@ hl = {
             drag = dispatcher("drag"), resize = dispatcher("resize"),
         },
     },
-    bind = function(chord, action)
+    bind = function(chord, action, options)
         assert(type(chord) == "string" and type(action) == "table")
-        table.insert(bindings, {submap, chord, action.kind, action.command})
+        assert(options == nil or type(options) == "table")
+        local flags = {}
+        for name, value in pairs(options or {}) do
+            assert(type(name) == "string" and value == true)
+            table.insert(flags, name)
+        end
+        table.sort(flags)
+        table.insert(bindings, {submap, chord, action.kind, action.command,
+                                table.concat(flags, ",")})
     end,
     define_submap = function(name, callback)
         local previous = submap
@@ -107,7 +115,7 @@ local function hex(value)
 end
 for _, binding in ipairs(bindings) do
     io.write(hex(binding[1]), "\t", hex(binding[2]), "\t",
-             hex(binding[3]), "\t", hex(binding[4]), "\n")
+             hex(binding[3]), "\t", hex(binding[4]), "\t", hex(binding[5]), "\n")
 end
 """
 
@@ -209,21 +217,30 @@ def check_executed_bindings() -> None:
     bindings: list[tuple[str, ...]] = []
     for line in result.stdout.splitlines():
         fields = line.split("\t")
-        if len(fields) != 4:
+        if len(fields) != 5:
             fail(f"invalid Lua binding record: {line!r}")
         bindings.append(tuple(bytes.fromhex(field).decode("utf-8") for field in fields))
-    for submap, chord, kind, command in bindings:
+    for submap, chord, kind, command, _ in bindings:
         if kind == "exec" and runs_panic_engage(command):
             fail(f"production Lua binds panic engage in {submap}: {chord}")
-    for chord, command in (
-        ("SUPER + Escape", "/usr/local/bin/privatestack-lock"),
-        ("SUPER + F1", "/usr/bin/qs -c hyperlab ipc call launcher keys"),
-        ("SUPER + SHIFT + V", "/usr/bin/qs -c hyperlab ipc call launcher clipboard"),
+    for chord, command, flags in (
+        ("SUPER + Escape", "/usr/local/bin/privatestack-lock", ""),
+        ("SUPER + F1", "/usr/bin/qs -c hyperlab ipc call launcher keys", ""),
+        ("SUPER + SHIFT + V", "/usr/bin/qs -c hyperlab ipc call launcher clipboard", ""),
+        # Show networks reaches the host also while a guest viewer holds the
+        # keyboard or inhibits shortcuts.
+        ("SUPER + N", "/usr/local/bin/privatestack-focus-accent show-networks", "dont_inhibit"),
     ):
-        actions = [(kind, value) for submap, key, kind, value in bindings
+        actions = [(kind, value, options) for submap, key, kind, value, options in bindings
                    if submap == "global" and key == chord]
-        if actions != [("exec", command)]:
-            fail(f"production Lua lost {chord} -> {command}: {actions}")
+        if actions != [("exec", command, flags)]:
+            fail(f"production Lua lost {chord} -> {command} ({flags}): {actions}")
+    # A key that passes a guest's grab is one more key the host takes from the
+    # guest: only the one that shows where the keyboard goes.
+    passing = sorted(key for _, key, _, _, options in bindings
+                     if "dont_inhibit" in options.split(","))
+    if passing != ["SUPER + N"]:
+        fail(f"production Lua lets these keys pass a guest's grab: {passing}")
 
 
 def sheet_chords() -> list[dict]:
@@ -236,6 +253,11 @@ def sheet_chords() -> list[dict]:
     rows = [entry for group in groups for entry in group["keys"]]
     if any(set(entry) != {"keys", "does"} or not entry["does"] for entry in rows):
         fail("every row needs exactly a key and what it does")
+    # A row is one line on a card of fixed width, neither wrapped nor cut: more
+    # than this runs out of the card, over the desktop.
+    wide = [entry["keys"] for entry in rows if len(entry["keys"] + entry["does"]) > 80]
+    if wide:
+        fail(f"the sheet has no room for what it says about {wide}")
     return rows
 
 

@@ -28,7 +28,7 @@ Every fixture window carries a title that names another Machine, so a
 mapping that read titles would be caught. It also proves the resolver's
 answer does not depend on the title and that the shell's mapping reads
 nothing but host provenance and the inventory.
-Removing each domain palette key makes the core hollow and focus unrecognised
+Removing each domain palette key makes the core hollow and focus Not verified
 under host and Machine focus; restoring it recovers the current answer.
 Inventory states crashed and unknown keep the proven domain core, draw a
 neutral sphere and display the state word beside the Machine name and domain.
@@ -73,7 +73,8 @@ FIXTURE = ROOT / "tests/fixtures/bar-core-focus.json"
 PALETTE = ROOT / "themes/trust-model/rendered/hyperlab-palette-quickshell.json"
 COMPOSITORS = ("sway", "hyprland")
 DOMAINS = ("host", "clean", "dev", "services", "dirty", "lab")
-WIDTHS, HEIGHT = (1440, 800), 900
+# The pill keeps one line on the common screens as on the narrowest.
+WIDTHS, HEIGHT = (1440, 800, 1280, 1920), 900
 # Least per-channel distance between the Unknown core outline and the HOST
 # grey or any domain colour (the neutral distance of ADR 0064).
 NEUTRAL_DISTANCE = 48
@@ -103,7 +104,6 @@ SCENARIO = r"""
             const prefix = window.find(rail, "focus-prefix");
             const machineName = window.find(rail, "focus-name");
             const stateLabel = window.find(rail, "focus-state");
-            const unresolved = window.find(rail, "focus-unresolved");
             // The geometry is measured in the fonts the shell names. A
             // fallback family has other advances, so its verdict says
             // nothing about the product rail.
@@ -136,6 +136,20 @@ SCENARIO = r"""
                 return (prefix && prefix.visible ? prefix.text + " " : "")
                     + (machineName && machineName.visible ? machineName.text : "") + words.text
                     + (stateLabel && stateLabel.visible ? " · " + stateLabel.text : "");
+            }
+
+            // Every state on one line from 1280 pixels up: one row of
+            // single-line labels. A narrower rail may put the answer under
+            // its key, or an inventory warning under the answer. No rail has
+            // a line for an unresolved marker.
+            function oneLine() {
+                const middle = item => item.mapToItem(badge, 0, item.height / 2).y;
+                const labels = [prefix, words].concat(machineName.visible ? [machineName] : []);
+                const wide = rail.width >= 1280;
+                return labels.every(item => item.lineCount === 1
+                                    && (!wide || Math.abs(middle(item) - middle(prefix)) <= 1))
+                    && (!wide || stateLabel === null || !stateLabel.visible)
+                    && window.find(rail, "focus-unresolved") === null;
             }
 
             function fits(label, container) {
@@ -174,10 +188,8 @@ SCENARIO = r"""
                       && Object.keys(asked).length === 4,
                       "the resolver was asked about something other than the focused process");
                 check(sharedState.focusedMachine.kind === "unknown" && glyph.coreHollow
-                      && visibleWords() === "Focus: unrecognised",
+                      && visibleWords() === "Focus: Not verified",
                       "a surface still being resolved kept the previous answer");
-                check(!unresolved || !unresolved.visible,
-                      "a pending request shows the unresolved warning");
             }
 
             function answer(event) {
@@ -244,10 +256,6 @@ SCENARIO = r"""
                           "a focus-only refresh revived another observation");
                 if (!event.focusOnly && event.inventoryMode === "stale")
                     sharedState.machinesObservedAt = Date.now() - 600000;
-                check(unresolved !== null
-                      && unresolved.visible === event.name.endsWith("unmapped")
-                      && unresolved.text === "unresolved",
-                      "Unknown has no distinct unresolved warning, or shows it for another state");
                 if (sharedState.focusedMachine.kind === "machine")
                     check(sharedState.focusedMachine.words === event.answer.domain + " · " + event.expect,
                           "the shell answer lost the resolved Machine name or domain");
@@ -272,10 +280,9 @@ SCENARIO = r"""
                     check(prefix && fits(prefix, badge), "the focus prefix is missing or clipped");
                     check(fits(words, badge),
                           "the painted domain/state words are truncated or escape the focus badge");
+                    check(oneLine(), "the focus item takes more than one line");
                     if (stateLabel && stateLabel.visible)
                         check(fits(stateLabel, badge), "the inventory state is truncated or clipped");
-                    if (unresolved && unresolved.visible)
-                        check(fits(unresolved, badge), "the unresolved warning is truncated or clipped");
                     if (event.longName)
                         check(machineName && machineName.visible && machineName.truncated
                               && machineName.elide === Text.ElideRight,
@@ -335,8 +342,8 @@ SCENARIO = r"""
                     check(sharedState.focusedMachine.kind ===
                           (event.expect === "host" ? "host" : "machine")
                           && rail.focusedMachine.kind === "unknown" && glyph.coreHollow
-                          && visibleWords() === "Focus: unrecognised" && !sphere.classified
-                          && badge.Accessible.name === "Focus: unrecognised",
+                          && visibleWords() === "Focus: Not verified" && !sphere.classified
+                          && badge.Accessible.name === "Focus: Not verified",
                           "an incomplete palette left the core and the focus item disagreeing");
                 }
 
@@ -373,7 +380,7 @@ SCENARIO = r"""
                 focus(dev);
                 answer(dev);
                 check(sharedState.focusedMachine.kind === "unknown" && glyph.coreHollow
-                      && visibleWords() === "Focus: unrecognised",
+                      && visibleWords() === "Focus: Not verified",
                       "the inventory named another domain and the bar still chose one");
 
                 // A Machine the inventory has not confirmed keeps its proven
@@ -826,7 +833,7 @@ def check_render(compositor: str, state: dict, record: dict, image: bytes, palet
             require(distance(brightest, colour) >= NEUTRAL_DISTANCE,
                     f"{where}: Unknown is drawn in the {domain} colour: {brightest}")
         require(not record["classified"], f"{where}: the Unknown sphere is coloured")
-        require(record["accessible"] == "Focus: unrecognised" and record["description"],
+        require(record["accessible"] == "Focus: Not verified" and record["description"],
                 f"{where}: accessible name {record['accessible']!r}")
         return
 
@@ -916,9 +923,10 @@ def main() -> int:
 
     print("Bar core focus contract: OK (Sway and Hyprland: empty desktop, dev, dirty, unmapped, "
           "terminal and stale focus; focus-only recovery on stale rails; painted Machine names; "
-          "title-independent focus sentences and palette tints; hollow unrecognised core; "
-          "unelided domain/state words for 31-character names; unresolved marker; "
-          "1440/800-pixel geometry with five occupied workspaces; fade and reduced motion)")
+          "title-independent focus sentences and palette tints; hollow Unknown core; "
+          "unelided domain/state words for 31-character names; one line in every state; "
+          "1440/800/1280/1920-pixel geometry with five occupied workspaces; fade and "
+          "reduced motion)")
     return 0
 
 

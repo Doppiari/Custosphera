@@ -122,7 +122,7 @@ usage:
   privatestack-compositor-adapter opacity-set VALUE
   privatestack-compositor-adapter window-identities-json
   privatestack-compositor-adapter windows-watch
-  privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID
+  privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter focus-accent-clear WINDOW_ID #ACTIVE STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter dpms enable|disable
   privatestack-compositor-adapter native-bar show|hide|toggle
@@ -1174,20 +1174,17 @@ print(json.dumps({"windows": windows}, separators=(",", ":")))
 
     focus-accent-set|focus-accent-clear)
         # Caller supplies presentation values; this bridge only translates IPC.
-        # A trust colour is the window's own, focused or not: both border
-        # states take it. Clearing gives back the theme's two.
+        # The colour for the focused state, then, when it differs, the one
+        # for the unfocused state: the focused window's trust colour leaves
+        # with the focus, while "Show networks" gives both states one colour.
+        # Clearing gives back the theme's two.
         window=${2:-}
         active=${3:-}
         stable=${4:-}
         # An accent service from before this adapter runs until the session
-        # ends and clears with one tone: refusing it would leave its colour.
-        inactive=${active}
-        most=4
-        if [[ ${operation} == focus-accent-clear ]]; then
-            inactive=${5-${active}}
-            most=5
-        fi
-        [[ $# -ge 4 && $# -le ${most} && ${window} =~ ^0x[0-9a-f]{1,16}$ &&
+        # ends and writes one tone: refusing it would leave its colour.
+        inactive=${5-${active}}
+        [[ $# -ge 4 && $# -le 5 && ${window} =~ ^0x[0-9a-f]{1,16}$ &&
            ${stable} =~ ^[0-9a-f]{1,16}$ ]] || {
             printf 'window address and stable id required\n' >&2
             exit 2

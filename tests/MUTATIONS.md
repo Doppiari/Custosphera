@@ -3483,6 +3483,19 @@ untouched. SHA pinning remains a separate earlier gate in the full identity
 contract; the native pixel stages do not depend on a stale hash to detect
 artwork changes.
 
+### Layers of weight zero in the wallpaper drawing
+
+The shared drawing skips the arcs' and the ring's grain where both weigh
+nothing, which is most of the picture. The committed images and the 120 s
+limit per image did not change. Each row changes that one condition,
+`arc > 0 || ring > 0`, and was restored from a copy and seen green.
+
+| Mutation | Check | Observed result |
+| --- | --- | --- |
+| P-20: `arc > 0` | product material probe; identity `capture_contract()` at 1920×1080 | red: `grey ring/stone arc missing at (0.55, 0)`; red: `native generated pixel drift` |
+| P-21: `ring > 0` | the same two | red: `grey ring/stone arc missing at (0.72, 0)`; red: `native generated pixel drift` |
+| P-22: `arc > 0.5 \|\| ring > 0.5` | the same two | the probe stays green, it samples no soft edge; red: `native generated pixel drift` |
+
 ### Lossless native PNG file budget
 
 The two original 4K material captures were 6,930,410 and 6,929,379 bytes.
@@ -8265,7 +8278,7 @@ without its grey, and `host` in the journal for a border that showed Unknown.
 | `focus-always-admitted` | A focused Host window is grey however long its proof takes. | `a focused proof of 0.6 s, with writes of 0.02 s, wrote 58 borders in 20 s` |
 | `focused-listed-hidden` | `on_screen()` believes only the list of windows. | `a focused window listed as hidden lost its grey` |
 | `journal-host-for-unknown` | `write()` names the answer, not what it painted. | `the journal says [{'identity': 'host', ...}] for [... '#f0f6fc' ...]` |
-| `journal-without-capacity` | A window past the capacity has no state of its own. | `no line says that the proofs do not fit: [...]` |
+| `journal-without-capacity` | A withheld Host proof replacing a network records `pending`. | `no capacity record when a network gave way to a withheld proof` |
 
 All the breaks of the section above, and the thirty-two older ones it names,
 were replayed on the changed service: all red. `host-capacity-ignored` is now
@@ -8316,7 +8329,7 @@ look.
 | `slow-proof-waits` | `host-evidence-stale` after Host is asked again after 3 s (the behaviour before). | Accent | `a slow proof is asked for again in 3.0 s` |
 | `covered-focus-asked` | The focus loop does not look whether the windows can be seen. | Accent | `out of sight a Host grey outlived its proof: {'0x7': '#8b949e', ...}` |
 | `covered-windows-asked` | The painter does not. | Accent | `out of sight a Host grey outlived its proof: {... '0x8': '#8b949e', ...}` |
-| `covered-network-dropped` | A focused window on a network is not asked about either. | Accent | `out of sight, with 0x9 focused, the loop asked about [] ...` |
+| `covered-network-dropped` | A focused window on a network is not asked about either. | Accent | `with the panels off, with 0x9 focused, the loop asked about [] ...` |
 | `one-dark-panel-covers` | One display that is off is enough. | Accent | `with the panel ('connected', 'On') and another display ('disconnected', 'Off') the windows are covered` |
 | `swaylock-unknown` | `LOCKERS` names only `hyprlock`. | Accent | `the lockers are not the ones the lock command runs` |
 | `locker-by-old-pid` | The PID found last counts as the locker without another look. | Accent | `the session stayed locked without /usr/bin/hyprlock` |
@@ -8354,6 +8367,247 @@ mutation.
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
 | `drained-answer-unadmitted` | `drain()` takes in answers and focus changes without deciding again which Host proofs fit. | `a Host answer that came in during a write showed ['#f0f6fc', '#8b949e']` |
+
+### The colour follows the focus, and Show networks (2026-12-18)
+
+[ADR 0077](../docs/adr/0077-every-window-wears-its-network.md) and
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md),
+amendments of 2026-12-18. Same procedure: save a copy, break, run the check,
+copy the file back, compare byte for byte. Accent runs the named check of
+`python tests/focus_provenance_accent_contract.py`; Keys is
+`python tests/host_key_sheet_contract.py`; Ring is the `fullscreen-frame`
+scenario of `python tests/host_quickshell_runtime_contract.py`; Bar is
+`python tests/bar_core_focus_contract.py` at the width named. Breaks are in
+`tools/focus_accent.py` unless the row names another file.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `focused-colour-both-states` | `wanted_border()` writes the focused window's colour for both border states, so it would stay on the window that loses the focus. | Accent (`check_focus_only`) | `0x10 would keep its colour when it loses the focus` |
+| `every-window-shown` | `shown()` counts every visible window, networks shown or not. | Accent (`check_focus_only`) | `without focus the windows wear {... 'theme' ...}, and [(1000.0, '0x10'), ...] were asked about` |
+| `left-window-answer-kept` | `move_focus()` keeps the answer of the window that lost the focus. | Accent (`check_focus_only`) | `0x10 took the focus back with its old answer: #35e4dd` |
+| `press-keeps-old-answers` | A press shows the networks without asking every window again. | Accent (`check_show_networks`) | `held, the windows wear {'0x10': '#f0f6fc', '0x20': '#f0f6fc', '0x40': '#8b949e', '0x50': '#f0f6fc'}` |
+| `brief-never-ends` | `step()` never ends a brief show. | Accent (`check_show_networks`) | `after the show the windows wear {'0x10': '#b184ff', ...}` |
+| `keyboard-status-never-renewed` | `tell_keyboard()` writes the record only when it changes. | Accent (`check_keyboard_status`) | `the keyboard status is never renewed` |
+| `focus-marks-shadow-on` | `hyprland.lua.j2`: the window shadow is on again. | Accent (`check_every_window`) | `a halo is still drawn around every window: {... 'decoration.shadow.enabled': 'true' ...}` |
+| `focus-answer-waits-for-painter` | The test desk lets a border write that runs past the focus loop's answer hold that answer back. | Accent (`check_host_borders`) | `a focused proof of 0.36 s, with writes of 0.05 s, wrote 54 borders in 20 s` |
+| `adapter-inactive-ignored` | `privatestack-compositor-adapter.sh`: the fifth argument, the unfocused colour, is ignored. | Accent (`check_border_fallback`) | `focus-accent-clear does not write both border states of that one window` |
+| `usr1-live-during-shutdown` | `run()` leaves the key's `SIGUSR1` handler in place while the service shuts down and closes the painter's wake pipe. | Accent (`check_service_shutdown`) | `the Show networks key was still handled during shutdown: [<function run.<locals>.<lambda> ...>]` |
+| `returning-window-keeps-answer` | `on_windows()` no longer forgets the answer of a window that comes back on screen. | Accent (`check_show_networks`) | `a window back on screen while the networks are held showed ['#b184ff', '#35e4dd']` |
+| `dark-keyboard-follows` | `see_keyboard()` does not look at the brightness. | Accent (`check_keyboard_status`) | `a keyboard at brightness 0 reads {... 'follows': True ...}` |
+| `foreign-colours-follow` | `see_keyboard()` does not compare the live colours with the written ones. | Accent (`check_keyboard_status`) | `a keyboard with other colours reads {... 'follows': True ...}` |
+| `keyboard-not-read-again` | `tell_keyboard()` renews the record without reading the broker. | Accent (`check_keyboard_status`) | `a keyboard at brightness 0 reads {... 'follows': True ...}` |
+| `silent-broker-follows` | A broker that gives no status changes nothing. | Accent (`check_keyboard_status`) | `a broker that went away reads {... 'follows': True ...}` |
+| `ring-ignores-idle-input` | `ShellState.qml`: the ring does not come back when nobody gives any input. | Ring | `nobody typed for a while and the ring stayed away from a keyboard that may be dark` |
+| `idle-waits-for-inhibitors` | `shell.qml`: the idle monitor respects inhibitors, which a guest viewer holds. | `python tests/host_quickshell_runtime_contract.py` | `the shell root does not report input idleness past inhibitors: ...` |
+| `cue-ignores-machine` | `ShellState.qml`: the cue's key has no Machine name. | Ring | `another Machine on the same network did not bring the ring back: ...` |
+| `group-12-idle-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question about the ring without input is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
+| `bridge-signals-every-process` | `privatestack-focus-accent.sh`: the signal goes to every process of the service, its resolver too. | Accent (`check_static`) | `show-networks with nothing failing: 0 ['/usr/bin/systemctl --user kill --signal=SIGUSR1 ...']` |
+| `bridge-stops-at-first-failure` | The same: a service that cannot be told keeps the shell from being told. | Accent (`check_static`) | `show-networks with SYSTEMCTL failing: 1 ['/usr/bin/systemctl --user kill --kill-whom=main ...']` |
+| `bridge-dies-on-early-key` | The same: the actuator starts without ignoring the key. | Accent (`check_static`) | `the actuator starts without ignoring the key: 0 0000000000000000` |
+| `show-networks-blocked-by-grab` | `hyprland.lua.j2`: Super+N loses `dont_inhibit`. | Keys | `production Lua lost SUPER + N -> ... (dont_inhibit): [('exec', ..., '')]` |
+| `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O']` |
+| `ring-goes-without-keyboard-light` | `ShellState.qml`: the ring goes after its cue whatever the keyboard light says. | Ring | `the ring went although the keyboard light (...) does not follow the focused window` |
+| `keyboard-record-never-old` | `applyKeyboardLight()` accepts a record of any age. | Ring | the same |
+| `unplaced-ring-goes-with-cue` | `ShellState.qml`: `fullscreenFrame` lets the ring go after its cue around any window not proven Host, a window the host cannot place included. | Ring | `the ring around a window the host cannot place went with its cue` |
+| `guest-asked-again-unplaced` | `ShellState.qml`: a guest asked again no longer keeps its last answer for the ring while the new one is pending. | Ring | `a guest asked again showed the ring before its answer` |
+| `ring-cue-on-every-report` | `followFullscreenCue()` starts the cue again for the same window asked again. | Ring | `a repeated report brought the ring back` |
+| `ring-cue-never-ends` | `fullscreenCueExpired()` never ends the cue. | Ring | `the ring stayed although the keyboard light follows the focused window` |
+| `setting-always-ignored` | The ring setting is never Always. | Ring | `the setting ... did not keep the ring` |
+| `networks-host-ring-missing` | Show networks draws no ring around a proven Host window. | Ring | `Show networks did not show the Host window's grey` |
+| `unknown-ring-amber` | `FullscreenFrame.qml`: Unknown takes the warning colour again. | Ring | `... did not get the Unknown ring` |
+| `pill-warning-below-on-wide-rail` | `ProvenanceBadge.qml`: an inventory warning always takes its own line. | Bar, 1440 | `the focus item takes more than one line` |
+| `pill-answer-stacked-on-wide-rail` | The answer goes under its key on any rail. | Bar, 1280 | `the focus item takes more than one line` |
+| `clock-centre-ignores-its-width` | `HyperLabBar.qml`: the clock stays in the centre while only the guard fits beside it. | Bar, 1440 | `sway/long-crashed: provenance-badge overlaps rail-clock on the 1440-pixel rail` |
+| `group-12-default-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question whether the ring goes by itself under the default setting is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
+| `group-12-ring-not-held` | `tools/acceptance/12-fullscreen-ring.sh`: the step that sets the ring to Always before the colour questions is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks about the ring's colour without holding the ring: ...` |
+
+`left-window-answer-kept` stayed green at first: no check gave the focus back
+to a window whose answer had changed meanwhile. `check_focus_only()` does now.
+`focus-answer-waits-for-painter` breaks the test desk, not the service: the
+focus loop and the painter are two threads, and a border write does not hold
+the focus loop's answer back. With that delay the desk measured a focused
+proof of 0.36 s as 0.40 s or more once Unknown borders were written at the
+start, the plan for four Host windows changed at such answers, and the
+borders alternated. The `focus-halo-*` rows above describe the
+halo, which is gone; `focus-marks-shadow-on` replaces them.
+`focused-listed-hidden` now breaks `shown()`, which took over `on_screen()`.
+
+#### The host's lock screen, and how the shell reads the keyboard record (2026-12-19)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), host
+password prompts. Same procedure, on a scratch copy of the tree; Wiring is
+`check_keyboard_record_wiring` of
+`python tests/host_quickshell_runtime_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `lock-ignored` | `locked_keyboard()` does not look for the locker. | Accent (`check_covered`) | `locked, over 0x9, the keyboard shows ['5b8cff', ...]` |
+| `locked-colour-written-again` | `present()` writes the focused window's colour also while locked. | Accent (`check_covered`) | the same |
+| `lock-waits-for-an-answer` | `apply()` gives the colours back only after an answer about the focused window. | Accent (`check_covered`) | `locked over a window that keeps its answers away the keyboard shows ['5b8cff', ...]` |
+| `locked-keyboard-follows` | The record does not say that a locked host's keyboard follows no window. | Accent (`check_covered`) | `locked the keyboard record says (True, 'focus-trust')` |
+| `lock-covers-system-trust` | The lock also takes the host's own claim off the keyboard in system-trust. | Accent (`check_covered`) | `locked, system-trust changed ['5b8cff', ...] to ['123456', ...]` |
+| `lock-hidden-by-dark-panels` | Panels that went off hide the locker. | Accent (`check_covered_facts`) | `with the panels off /usr/bin/hyprlock no longer counts as a lock` |
+| `dark-panels-count-as-lock` | `session_locked()` is true for panels that are only off. | Accent (`check_covered_facts`) | `panels that are off count as a lock` |
+| `keyboard-poll-deleted` | `ShellState.qml`: the timer `keyboardLightPoll` is removed. | Wiring | `the shell does not read the keyboard record again before it is ['30'] s old: [], every no ms` |
+| `keyboard-poll-once` | The same timer has `repeat: false`. | Wiring | `... does not read the keyboard record again ... 'repeat': 'false' ...` |
+| `keyboard-poll-stopped` | It has `running: false`. | Wiring | `... 'running': 'false' ...` |
+| `keyboard-poll-slower-than-stale` | Its interval is 30000 ms, the age at which a record is stale. | Wiring | `..., every 30000 ms` |
+| `keyboard-poll-does-nothing` | It no longer reloads the file. | Wiring | `... 'onTriggered': '{}' ...` |
+| `keyboard-record-failure-ignored` | `onLoadFailed` of `keyboardLightFile` is empty. | Wiring | `the shell does not take in the keyboard record ['keyboard-light.json'] whatever reading it gives: ...` |
+| `keyboard-record-load-ignored` | Its `onLoaded` is empty. | Wiring | the same |
+| `keyboard-record-renamed` | `focus_accent.py`: the service writes the record under another name. | Wiring | `the shell does not take in the keyboard record ['keyboard.json'] ...` |
+| `group-12-lock-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the question about the host's lock screen is removed. | `python tests/acceptance_scripts_contract.py` | `12 does not check the default ring before holding it: ...` |
+
+The four breaks of `Covered` and of who is asked out of sight
+(`covered-focus-asked`, `covered-windows-asked`, `covered-network-dropped`,
+`one-dark-panel-covers`) were replayed on this code and are red.
+
+#### Refused writes, answers under way and a record that contradicts itself (2026-12-19)
+
+The same amendment and [ADR 0077](../docs/adr/0077-every-window-wears-its-network.md),
+point 3. Same procedure, on a scratch copy of the tree.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `answer-under-way-kept` | `ask()` takes an answer without looking at the row's revision. | Accent (`check_answer_under_way`) | `hidden and back on screen with an answer under way, 0x10 showed ['#f0f6fc', '#b184ff']` |
+| `forget-leaves-question` | `forget()` does not start a new revision. | Accent (`check_answer_under_way`) | the same |
+| `unwritten-network-follows` | `keyboard_follows()` does not ask whether the wanted colour is on the keyboard. | Accent (`check_keyboard_status`) | `refused the colour of services, the keyboard shows ['b184ff', ...] and reads {... 'follows': True ...}` |
+| `refused-colour-follows` | `apply_rgb()` does not note that a write is owed. | Accent (`check_keyboard_status`) | `refused the operator's colours, the keyboard shows ['35e4dd', ...] and reads {... 'follows': True ...}` |
+| `failed-answer-follows` | Nor does a window about which nothing is known. | Accent (`check_keyboard_status`) | `over a window nothing is known about, the keyboard shows ['35e4dd', ...] and reads {... 'follows': True ...}` |
+| `lock-waits-out-backoff` | A lock does not end a wait that began before it. | Accent (`check_covered`) | `with the broker away before, 3 s after the lock the keyboard shows ['5b8cff', ...]` |
+| `lock-refusal-waits-a-minute` | A refusal while locked waits as long as any other. | Accent (`check_covered`) | `with the broker away, 3 s after the lock the keyboard shows ['5b8cff', ...]` |
+| `lock-retry-never-slows` | It is asked again every half second for as long as the lock lasts. | Accent (`check_covered`) | `a broker that stays away was asked after [0.5, ...]` |
+| `lock-told-after-the-answer` | The locked record waits for an answer about the focused window. | Accent (`check_covered`) | `locked over such a window the keyboard record says {... 'follows': True ...}` |
+| `cancelled-pass-tells-nothing` | A pass cut short by a new report does not renew a record that is due. | Accent (`check_covered`) | `... the loop did not sleep 13005 times in 21 s` |
+| `record-duplicates-accepted` | `ShellState.qml`: the members of the record are not counted before it is parsed. | Ring | `the keyboard record ... let the ring go` |
+| `record-contradiction-accepted` | The same: `follows` is not compared with its reason. | Ring | the same |
+| `wiring-reads-comments` | `check_keyboard_record_wiring()` takes comments for code. | Wiring (`check_commented_wiring`) | `the wiring check takes keyboardLightPoll for real when it is commented out` |
+| `idle-wiring-reads-comments` | So does `check_idle_wiring()`. | Wiring (`check_commented_wiring`) | `the wiring check takes inputRest for real when it is commented out` |
+| `group-12-stop-rule-skipped` | `tools/acceptance/12-fullscreen-ring.sh`: the stop rule before the lock is removed. | `python tests/acceptance_scripts_contract.py` | `12 asks for the host's password before it says when not to type it: ...` |
+| `group-12-unlock-unconditional` | The same: it says to unlock whatever the signs are. | `python tests/acceptance_scripts_contract.py` | the same |
+| `key-row-too-long` | `HostKeys.qml`: the Super+N row says again what it said before, in a sentence of 97 characters. | Keys | `the sheet has no room for what it says about ['SUPER+N']` |
+
+`refused-colour-follows` stayed green at first: a refused network was caught by
+`unwritten-network-follows` alone, and no check refused the operator's own
+colours over a window the host cannot place. `check_keyboard_status()` does
+now. A guard against escaped field names in the record also stayed green when
+it was removed, because the count of members finds them already; it is gone.
+
+Replayed on this code and red: `lock-ignored`, `locked-colour-written-again`,
+`lock-waits-for-an-answer`, `locked-keyboard-follows`,
+`lock-covers-system-trust`, `covered-network-dropped`,
+`keyboard-status-never-renewed`, `dark-keyboard-follows`,
+`foreign-colours-follow`, `keyboard-not-read-again`, `silent-broker-follows`,
+`press-keeps-old-answers`, `returning-window-keeps-answer`,
+`left-window-answer-kept`, `keyboard-record-never-old` and
+`ring-goes-without-keyboard-light`.
+
+The breaks of the write path above were replayed again after the confirmation
+began to name the window, and were red. `unwritten-network-follows` stands
+for the whole condition. Leaving out only its comparison with the colour last
+written stays green: a write that is still owed says the same, and the
+comparison is kept as a second guard.
+
+These observations are software verification only.
+
+#### Returning to a guest or a hidden workspace (2026-12-19)
+
+The focus accent contract rejected each change below and passed again
+with the original code. The capacity case above was replayed as well.
+
+| Mutation | Break | Check | Observed failure |
+| --- | --- | --- | --- |
+| `old-rgb-cache` | Keep the previous colour until the broker confirms a write. | `check_host_window_keyboard`, `check_covered` | The unconfirmed grey lost its expiry and the lock colours stayed on dev. |
+| `late-grey-retry` | Wait two seconds for a possible grey even before expiry. | `check_host_window_keyboard` | dev got its colour after 2.10 s. |
+| `forget-after-return` | Forget only on return without focus. | `check_answer_under_way` | Focus before the listing showed services, lab, services. |
+| `discard-focused-answer` | Forget on return as well as on departure. | `check_answer_under_way` | The listing discarded a fresh focus answer. |
+| `hidden-focus-kept` | Keep the answer of a hidden window that loses focus during a show. | `check_show_networks` | The returning window showed services before a fresh answer. |
+
+#### Fullscreen expiry and refusal labels (2026-12-19)
+
+The fullscreen scenario delivers the two retained timers' signals. Each
+break below failed separately and passed after restoration.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `cue-disconnected` | Empty the cue timer handler. | The clock did not end its cue. |
+| `networks-disconnected` | Empty the Show networks handler. | Show networks did not go by itself. |
+| `cue-not-started`, `networks-not-started` | Remove the respective restart. | The expiry clock was never started. |
+| `cue-not-stopped` | Leave the cue clock running over Host. | The cue clock kept running. |
+| `networks-not-stopped` | Leave the brief clock running when held. | A second press did not stop the clock. |
+| `cue-duration`, `networks-duration` | Set each interval to 90 seconds in turn. | The clocks must run once for three and four seconds. |
+| `service-duration` | Set the service's duration to five seconds. | The focus accent contract requires four seconds. |
+| `generic-refusal` | Give SSH and X11 the same fallback explanation. | The fullscreen label omitted the reviewed refusal. |
+
+#### Keyboard confirmation for a fullscreen guest (2026-12-19)
+
+The service checks below run in `check_keyboard_status`. The shell checks
+use the fullscreen scenario and the file wiring contract. Each change was
+made separately, then restored and checked again.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `service-without-surface` | Leave out the key of the confirmed surface. | The positive record failed to name its guest. |
+| `service-ignores-new-target` | Compare only the boolean between writes. | The record still named the previous Machine. |
+| `no-cue-renewal` | Wait ten seconds after first confirming a fullscreen colour. | The service missed the second check during the cue. |
+| `no-fullscreen-renewal` | Ignore a tiled window entering fullscreen. | The service kept the tiled reading. |
+| `same-colour-old-readback` | Reuse the readback on moving between fullscreen guests of one colour. | A replacement inherited the previous brightness. |
+| `cue-address-only` | Compare only the window address for repeats. | The replacement missed its pending cue. |
+| `cue-network-ignored`, `cue-machine-ignored` | Leave each part of the answer out of the cue comparison in turn. | Changing the network or Machine missed its new cue. |
+| `keyboard-wrong-surface`, `keyboard-wrong-network`, `keyboard-wrong-machine` | Omit one comparison with the service's record. | The ring trusted a different visit or answer. |
+| `keyboard-previous-visit` | Accept a record from before the cue. | The ring trusted a previous visit. |
+| `old-light-pending` | Keep a positive reading for a replacement while waiting for its answer. | The pending window inherited confirmation. |
+| `cue-keeps-poll` | Keep the cached reading until the file loads. | The ring went before the read came back. |
+| `cue-misses-read` | Remove the reload at expiry. | The cue ended without reloading. |
+| `record-watched` | Give the reader `watchChanges: true`. | The file wiring check rejected the reader, and so did `host_quickshell_workspace_theme_contract.py`: `session FileView watcher policy changed`. |
+| `duplicate-accepted` | Drop the count of JSON member separators outside strings. | A duplicate field let the ring go. |
+| `stale-accepted` | Ignore the record's age. | The reading lost its stale status. |
+
+#### Lists read together, a short lock, and the real receivers (2026-12-22)
+
+Run on copies of the service or the shell, one break at a time. Every
+original passed. Before the change, the first three checks failed on the code
+as it was. The setting and the shortcut worked, but nothing tested their path.
+
+In the service, by the focus accent contract:
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `last-list-only` | The painter uses only the newest list of each read. | `check_lists_in_one_read` | `gone and back, both in one read, with an answer under way, 0x10 showed ['#b184ff']` |
+| `departure-in-older-list-ignored` | A list that a later one follows no longer counts as a departure. | `check_lists_in_one_read` | the same |
+| `tail-dropped` | The start of the next list is thrown away. | `check_lists_in_one_read` | `gone and back, cut in the second, ... 0x10 showed []` |
+| `replaced-list-asks` | A list already replaced opens and closes windows too. | `check_lists_in_one_read` | `a list already replaced cost 2 questions ...` |
+| `failed-status-keeps-colour` | A failed question leaves the colour written last in place. | `check_keyboard_status` | `the broker is back and over 0x20 it reads ...` |
+| `no-status-retry` | The broker is asked once and never again after a failure. | `check_keyboard_status` | `after one miss the broker was asked at [(..., 'status')]` |
+| `status-retry-without-wait` | The next question does not wait. | `check_keyboard_status` | `back over 0x20 after one miss it reads {... 'keyboard-behind' ...}` |
+
+`failed-status-keeps-colour` stays green in `check_covered`, where the keyboard
+still has the colour the service remembers and the next question finds it so.
+
+In the shell, by the `fullscreen-frame` scenario, unless the row says otherwise:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `lock-notice-ignored`, `lock-receiver-without-state` | The state, or the receiver, does nothing about the keyboard at a lock. | `the lock notice let the ring go` |
+| `lock-drops-cached-only` | The lock only drops the reading held, and a late one counts. | A reading from before the lock let the ring go. |
+| `lock-notice-without-margin` | A record written just after the notice counts. | A reading from between the notice and the locker let the ring go. |
+| `lock-never-forgotten` | The margin is a minute. | `a confirmation from after the unlock did not let the ring go` |
+| `lock-only-over-fullscreen` | The lock counts only while a fullscreen window has the focus. | `behind a lock a tiled guest kept its keyboard reading` |
+| `shell-lock-without-state` | The shell's own lock button does not tell the state. | The root wiring check named the missing block. |
+| `networks-target-renamed`, `networks-show-removed` | The receiver has another name, or no `show`. | `the Show networks key reaches no networks.show receiver` |
+| `networks-constant-reply`, `networks-reply-only` | The receiver answers and does not call the state. | `Show networks did not show the Host window's grey` |
+| `ring-setting-always-brief` | Both writes are `brief`. | `choosing Always wrote ["brief\n"]` |
+| `ring-setting-inverted` | The control asks for the choice it already has. | The same. |
+| `ring-setting-disconnected` | The control calls nothing. | `choosing Always wrote []` |
+| `ring-setting-not-read-back` | The file's new content is not taken in. | `the setting always did not keep the ring, ...` |
+| `ring-setting-unreadable-brief`, `ring-setting-denied-brief` | Unknown content, or a file that may not be read, counts as a few seconds. | The ring went. |
+| `ring-setting-other-file` | The setting is another file. | `the fullscreen ring setting is another file` |
+
+The harness prints the failed check's source, not the finished sentence, so
+rows with a composed message quote it as it reads with its values. Renaming
+the receiver, or leaving it out of the declared targets, also fails
+`tests/host_quickshell_shared_shell_contract.py`:
+`declared IPC targets [...] differ from the receivers [...]`.
 
 ### The window's processes during a rescan (2026-12-20)
 
@@ -8418,8 +8672,18 @@ service as it was before the change the same check fails with
 | `missing-pointer-accepted` | An unreadable pointer counts as naming this checkout. | `a file was run while the checkout pointer is missing` |
 | `pointer-any-line` | Any line of the pointer may name the checkout. | `a file was run while the checkout pointer names it only after a first line` |
 | `refusal-reason-dropped` | A refusal is said once per digest, whatever its reason. | `a refused file was not refused for its new reason past its retry period` |
+| `key-default-before-exec` | `run()` gives `SIGUSR1` its default action back before a handover's exec too. | `the key pressed during a handover: the service ended with -10` |
+| `old-adapter-refusal-forgotten` | `one_tone_adapter()` returns `False`: the form an adapter from before refuses is tried again and again. | `through the adapter from before, 0xa is focused and the windows do not wear its colour alone` |
+| `new-adapter-not-noticed` | It does not compare the refusing adapter with the installed one. | `the new adapter is not used after the apply` |
 
-All twenty-five were red. The last five came with the checkout pointer test
+All twenty-eight were red. The last three came on 2026-12-19, when this
+service met the colour that follows the focus and the Show networks key. The
+bench holds the networks shown since then, so that a handover still has more
+than one painted border to give back; `own-code-ignored`,
+`borders-left-to-successor`, `focus-grey-kept`, `network-colour-kept`,
+`stop-cuts-handover`, `stopped-still-replaced`, `children-unwaited` and
+`host-claim-released` were run again that day and stayed red. The five rows
+before them came with the checkout pointer test
 and were run the same day; `refusal-repeated` was run again after
 `refuse()` gained its reason, and stayed red. `network-colour-kept`,
 `stop-cuts-handover` and `stopped-still-replaced` came with the release of
@@ -8734,6 +8998,234 @@ On 2026-12-22 `hardware_probe` began to refuse profiles that are not those of
 its own checkout, so the clock contract gives each fake host a checkout of its
 own. The ten mutations from `not-enabled` to `identity-case-kept` were made
 again with those fixtures: all red, with the diagnostics above.
+
+### The keyboard record on the shell's own clock (2026-12-23)
+
+`ShellState.qml` reads the accent service's keyboard record, which is dated on
+the host's clock. Each break in its own copy of the tree; the check is
+`tests/host_quickshell_runtime_contract.py`, scenario `fullscreen-frame`, and
+for the last two its check of the record's wiring. The unbroken tree passes.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `record-aged-on-the-host-clock` | The record's age is `nowSeconds - written_at` alone. | `a clock step back over a record nobody renews let the ring go` |
+| `record-born-at-every-reading` | Every reading starts the age again from the date. | `a clock step back over a record nobody renews let the ring go` |
+| `record-never-born-again` | Only the first record ever read starts an age. | `the keyboard reading lost its refusal or age` |
+| `record-born-when-first-read` | A record is new when it is first read, however old its date. | `the keyboard reading lost its refusal or age` |
+| `born-forgotten-when-missing` | A reading without the file forgets when the record was written. | `the same record, missing for one reading, let the ring go` |
+| `future-record-believed` | A record dated later than now is taken. | `the keyboard reading lost its refusal or age` |
+| `cue-marked-on-the-shell-clock` | The start of a cue is taken from `clockNow()`. | `the first record of a cue after a clock step back did not let the ring go` |
+| `lock-marked-on-the-shell-clock` | The lock notice is taken from `clockNow()`. | `the first record after a lock and a clock step back did not let the ring go` |
+| `record-read-on-the-shell-clock` | The file's handler compares the date with `clockNow()`. | `the shell does not take in the keyboard record [...] whatever reading it gives` |
+| `record-date-read-directly` | The file's handler calls `Date.now()`. | `the shell does not take in the keyboard record [...] whatever reading it gives` |
+
+The harness prints the failed check's source; the rows quote it with its
+values. The scenario hands each reading its time by hand, so the last two
+breaks leave it green, and only the wiring check turns red.
+
+## The front page, the changelog days and the desktop images
+
+`python tests/docs_contract.py` is the check. It keeps the changelog's days in
+order and real, the documentation index and the development guide reachable
+from the project page, the local links and `<img>` sources of `README.md` and
+`CHANGELOG.md` real, and `docs/media/` down to the two small images that the
+pages show, whole and with four different pages in the tour. Links and images
+count only where a reader sees them, not in a comment, in code or in
+preformatted HTML. It also runs `tools/docs/refresh-media` with a stand-in
+renderer and encoder, and with an `install` or `mv` that fails, beside files
+that are not its own, and twice at once. The commands of `README.md` are run in
+bash, in a home with both checkouts and both settings files, with stand-ins
+that record the folder, the arguments and the settings they were really given.
+Each thing they need is then taken away in turn: no apply may follow. The
+first-Machine rows (`route-check-dropped`, `route-private-image`,
+`route-step-renamed`) read the links only. Save the file, apply one break, run
+the check, restore the saved copy byte-for-byte and run it again. The rows of
+the images and of the commands (`route-*`) and those of the index link
+(`index-*`) were run on 2026-12-20 and the others on 2026-12-19, in copies of
+the tree and without the release runbook rehearsal, which reads none of these
+files; the whole check passed on the restored tree. `route-sh-block`,
+`route-block-outside`, `route-fences-unchecked` and `refresh-no-second-look` were
+run in the same way on 2026-12-22.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `day-out-of-order` | Swap two days of `CHANGELOG.md`. | `changelog days are missing, repeated or not newest first` | Restored, OK. |
+| `day-repeated` | Give one day a second heading. | The same message | Restored, OK. |
+| `day-short` | Write a day as `2026-12-9`. | `changelog heading is not a day: ' 2026-12-9'` | Restored, OK. |
+| `day-repeated-space` | Repeat a day with a space after it. | `changelog heading is not a day: ' 2026-12-15 '` | Restored, OK. |
+| `day-impossible` | Write a day as `2026-13-45`. | `changelog heading is not a day: ' 2026-13-45'` | Restored, OK. |
+| `earlier-work-moved` | Add a day below "Before 2026-12-07". | `the changelog does not end with '## Before 2026-12-07'` | Restored, OK. |
+| `entry-without-kind` | Paste a line of the list this page replaced under a day, as the union merge does. | `changelog entry does not say what kind of change it is: '- Every pair of networks is blocked at the host.'` | Restored, OK. |
+| `earlier-work-grows` | Paste twelve more lines under "Before 2026-12-07". | `the changelog's earlier work is over 60 lines` | Restored, OK. |
+| `day-underlined-repeat` | Repeat an earlier day as an underlined heading. | `changelog line 73 underlines a heading; write it with ##` | Restored, OK. |
+| `day-underlined-newer` | Underline a newer day below an older one. | The same message | Restored, OK. |
+| `day-empty` | Give a day no entry. | `changelog day 2026-12-14 has no entry` | Restored, OK. |
+| `day-in-comment` | Open a comment above a day. | `changelog line 72 hides text in a comment or a code block` | Restored, OK. |
+| `day-in-code` | Open a code block above a day. | The same message | Restored, OK. |
+| `entry-asterisk` | Add an entry without a kind as a `*` item. | `changelog line under 2026-12-14 is not part of an entry: '* Every pair of networks is blocked.'` | Restored, OK. |
+| `entry-nested` | Nest a `*` item in an entry. | `changelog line under 2026-12-14 is not part of an entry: '  * two'` | Restored, OK. |
+| `intro-heading` | Add a level-one heading above the first day. | `the changelog's introduction holds more than paragraphs: '# 2026-12-30'` | Restored, OK. |
+| `account-step-unnamed` | The first commands of `README.md` no longer link the setup guide's account step. | `README commands do not name the account step they need` | Restored, OK. |
+| `account-step-renamed` | Rename that step's heading in `evidence/SETUP.md`. | `evidence/SETUP.md lost the step 2b-...` | Restored, OK. |
+| `route-literal-settings` | A command writes `'@$LAB_VARS'` in single quotes. | `README '## Start here': the preview runs [...]`, with `@$LAB_VARS` as the file name | Restored, OK. |
+| `route-other-checkout` | The graphical update enters `~/hyperlab-ansible`. | `README '#### Installed with the graphical installer': the preview runs [...]` | Restored, OK. |
+| `route-second-settings` | A second `export` names another settings file. | `README '#### Installed from the terminal': the preview runs [...]` | Restored, OK. |
+| `route-no-settings-file` | A block no longer sets `LAB_VARS`. | `README '## Start here': the apply runs [...]`, with the file of the surrounding shell | Restored, OK. |
+| `route-preflight-without-settings`, `route-check-without-settings`, `route-second-apply-without-settings` | One command of the terminal update drops the settings file. | `README '#### Installed from the terminal': the preview runs [...]`, or `the apply runs [...]` | Restored, OK. |
+| `route-graphical-with-settings` | The preflight of the graphical route names a settings file it does not have. | `README '#### Installed with the graphical installer': the preview runs [...]` | Restored, OK. |
+| `route-folder-not-required` | `cd` loses its `&&`. | `README '## Start here' without hyperlab-ansible: runs [...]` | Restored, OK. |
+| `route-account-not-required` | The look at the installer's account file loses its `&&`. | `README '#### Installed with the graphical installer' without Custosphera: runs [...]` | Restored, OK. |
+| `route-pull-not-required`, `route-preflight-not-required`, `route-first-apply-not-required` | `git pull`, the preflight or the first apply loses its `&&`. | The same message | Restored, OK. |
+| `route-apply-without-preflight` | The apply block drops its own preflight. | `README '#### Installed with the graphical installer': the apply runs [...]` | Restored, OK. |
+| `route-component-playbook` | The second apply runs `lab.yml`. | The same message | Restored, OK. |
+| `route-one-block` | The preview and the apply are one block. | `README '#### Installed with the graphical installer' needs a preview and an apply, in two blocks` | Restored, OK. |
+| `route-no-review` | The text between them no longer tells the reader when to stop. | `README '#### Installed with the graphical installer' does not ask the reader to check the preview before the apply` | Restored, OK. |
+| `route-sh-block` | A block labelled `sh` with a bare apply follows the terminal update. | `README has a code block that is not one of its routes' bash blocks: [...]` | Restored, OK. |
+| `route-block-outside` | The same block stands above the graphical update, in no route. | The same message | Restored, OK. |
+| `route-fences-unchecked` | The check no longer looks at the other code blocks. | `README with an unchecked sh block before '#### Installed with the graphical installer' was accepted` | Restored, OK. |
+| `route-check-dropped` | `README.md` no longer links the network check of the setup guide. | `README leads to the first Machine through [...]` | Restored, OK. |
+| `route-private-image` | It links the top of the first-Machine page, which needs a private image. | The same message | Restored, OK. |
+| `route-step-renamed` | Rename step 4 of the setup guide. | `evidence/SETUP.md lost the step 4-prepare-and-seal-images` | Restored, OK. |
+| `development-unlinked` | `docs/README.md` no longer links `DEVELOPMENT.md`. | `development guide is not linked from the documentation index` | Restored, OK. |
+| `index-unlinked` | `README.md` links the playbook map instead of `docs/README.md`. | `documentation index is not linked from README` | Restored, OK. |
+| `index-in-comment` | The only link to the index is in a comment. | The same message; `performance_security_contract.py` says `the documentation index must stay reachable from README.md` | Restored, OK. |
+| `index-in-code`, `index-in-inline-code` | The only link to the index is in a code block, or in inline code. | The same messages | Restored, OK. |
+| `index-in-pre` | The only link to the index is in `<pre>...</pre>`. | The same messages | Restored, OK. |
+| `index-in-split-by-code` | Inline code stands between `[Documentation]` and `(docs/README.md)`. | The same messages | Restored, OK. |
+| `index-table-only` | Only the link of the table is left. | None: green, as it must be. A reader can still follow it. | Restored, OK. |
+| `index-code-spans-dropped` | `visible_targets()` removes inline code without a mark. | ``visible links and images of '[`a/`](b.md) ...`` | Restored, OK. |
+| `index-pre-shown` | `visible_targets()` reads `<pre>`. | `visible links and images of '<pre>...` | Restored, OK. |
+| `index-html-block-shown` | `visible_targets()` reads Markdown in a block of HTML. | `visible links and images of '<div>...` | Restored, OK. |
+| `links-in-comments` | `visible_targets()` reads comments. | `visible links and images of '<!-- [a](b.md)...` | Restored, OK. |
+| `changelog-broken-link` | `CHANGELOG.md` links a page that does not exist. | `broken local link in CHANGELOG.md: docs/release-notes.md` | Restored, OK. |
+| `logo-missing` | The `<img>` of `README.md` names a missing file. | `broken local link in README.md: tools/brand/logo.svg` | Restored, OK. |
+| `media-at-limit` | Fill `tour.gif` up to exactly 600,000 bytes. | `docs/media/tour.gif is empty or not under 600 KB` | Restored, OK. |
+| `media-empty` | Empty `tour.gif`. | The same message | Restored, OK. |
+| `media-tour-cut` | Cut 200 bytes off the end of `tour.gif`. | `docs/media/tour.gif ends before its last block` | Restored, OK. |
+| `media-page-cut` | Cut 200 bytes off the end of `machines.png`. | `docs/media/machines.png has a damaged chunk` | Restored, OK. |
+| `media-same-page` | Encode `tour.gif` from four copies of one page. | `docs/media/tour.gif shows the same page twice` | Restored, OK. |
+| `media-unshown` | `docs/README.md` no longer shows `machines.png`. | `docs/media/machines.png is on neither index page` | Restored, OK. |
+| `media-as-link` | `machines.png` is linked, not shown. | The same message | Restored, OK. |
+| `tour-as-link` | `tour.gif` is linked, not shown. | `docs/media/tour.gif is on neither index page` | Restored, OK. |
+| `media-extra` | Add a third file to `docs/media/`. | `docs/media holds other files than tools/docs/refresh-media writes` | Restored, OK. |
+| `refresh-limit-off-by-one` | `refresh-media` accepts exactly 600,000 bytes. | `refresh-media with 600000 bytes` | Restored, OK. |
+| `refresh-no-limit` | It drops its upper size limit. | The same message | Restored, OK. |
+| `refresh-empty-accepted` | It accepts an empty image. | `refresh-media with empty images` | Restored, OK. |
+| `refresh-replaces-early` | It goes on after an image of the wrong size. | The same message | Restored, OK. |
+| `refresh-no-rollback` | It does not note that a replacement began. | `refresh-media with a failed second mv left the wrong files` | Restored, OK. |
+| `refresh-leaves-staging` | It does not remove its own folder. | `refresh-media with good images left the wrong files` | Restored, OK. |
+| `refresh-shared-staging` | It stages in a folder with a fixed name, which somebody else has. | `refresh-media with files of somebody else left the wrong files` | Restored, OK. |
+| `refresh-old-staging-names` | It stages as `.machines.png.new` and `.tour.gif.new`, as it did before. | `refresh-media with a failed second install left the wrong files` | Restored, OK. |
+| `refresh-no-lock` | It does not wait for another run. | `a second refresh replaced images in the middle of the first` | Restored, OK. |
+| `refresh-repeated-page` | The tour shows Machines twice. | `refresh-media with good images: frame 3 is not create` | Restored, OK. |
+| `refresh-pages-swapped` | The tour swaps its first two pages. | `refresh-media with good images: frame 1 is not sfere` | Restored, OK. |
+| `refresh-redirected-folder` | It does not compare `docs/media` with its real path. | `refresh-media with a redirected docs/media:` | Restored, OK. |
+| `refresh-redirected-image` | It accepts a symlink in place of an image. | `refresh-media with a redirected image:` | Restored, OK. |
+| `refresh-no-second-look` | It does not look at the destination again after the render. | `refresh-media with an image redirected during the render:` | Restored, OK. |
+| `refresh-missing-image` | It does not test that both old images exist. | None: green. Setting the old image aside fails next, before anything is replaced. | Restored, OK. |
+
+## A workstation Template on clean, and the written class table
+
+The workstation row of `TEMPLATE_CLASSES` in
+`tools/hyperlabctl/hyperlabctl/machine_factory.py`, and the class table of
+[ADR 0029](../docs/adr/0029-template-review-gate.md). Run on 2026-12-23. The
+check is `python tests/template_review_gate_contract.py`, with each of its
+check functions run on its own, so that one red does not hide another; for
+`workstation-takes-dirty`, `python tests/schema_mutations.py` as well. Both
+exit 0 on the unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `workstation-loses-clean` | The code's workstation row is `{"dev"}` again. | `a workstation Template on clean was refused`, and `ADR 0029 allows a workstation Template on ['clean', 'dev'], the code on ['dev']` |
+| `workstation-takes-dirty` | The code's workstation row gains `dirty`. | `expected a refusal mentioning 'a workstation Template cannot use the dirty network'`, the written table differs, and `test_a_workstation_template_never_takes_dirty` fails |
+| `workstation-takes-services` | The code's workstation row gains `services`. | `expected a refusal mentioning 'a workstation Template cannot use the services network'`, and the written table differs |
+| `workstation-takes-lab` | The code's workstation row gains `lab`. | `expected a refusal mentioning 'a workstation Template cannot use the lab network'`, and the written table differs |
+| `written-row-back-to-dev` | The ADR's workstation row says `dev`. | `ADR 0029 allows a workstation Template on ['dev'], the code on ['clean', 'dev']` |
+| `written-row-takes-lab` | The ADR's workstation row says `dev, clean, lab`. | `ADR 0029 allows a workstation Template on ['clean', 'dev', 'lab'], the code on ['clean', 'dev']` |
+| `written-row-names-an-unknown-network` | The ADR's workstation row says `dev, clean, vault`. | `ADR 0029 names unknown networks for the workstation class: 'dev, clean, vault'` |
+| `written-class-missing` | The ADR's workstation row is removed. | `ADR 0029 writes the classes ['disposable', 'gaming', 'server', 'services']` |
+| `server-written-with-clean` | The ADR's server row gains `clean`. | `ADR 0029 allows a server Template on ['clean', 'dev', 'lab', 'services']` |
+| `written-gaming-loses-one-network` | The ADR's gaming row says `clean, dirty, lab`, without "exactly one of". | `ADR 0029 and the code disagree on whether a gaming Template has exactly one network` |
+| `written-workstation-claims-one-network` | The ADR's workstation row says `exactly one of dev, clean`. | `ADR 0029 and the code disagree on whether a workstation Template has exactly one network` |
+| `gaming-takes-several-networks` | The code's gaming row loses `single_network`. | `expected a refusal mentioning 'exactly one network'`, and the written table differs |
+
+All twelve were red, and the restored tree is green. These observations are
+software verification only.
+## A live provisioning is not a stopped one, and a removed domain is not provisioned
+
+`check_card` and `check_without_domain` in
+`tests/host_machine_provision_contract.py` hold the card and the inventory of
+a scratch registry; the `machine-provisioning` and `machine-not-created`
+scenarios of `tests/host_quickshell_runtime_contract.py` hold the pane, with
+a stub that answers for a Machine without a domain as the real bridge does.
+See [the problem note](../problems/running-provisioning-read-as-stopped.md).
+
+Run on 2026-12-20, each break one edit in its own copy of the tree: the named
+function or scenario alone, then the original file back and the same check
+again. On 2026-12-23 the last five were added, and all were run again. Before
+the change `check_card`, `check_without_domain` and
+`machine-not-created` failed with the diagnostics of
+`running-reads-incomplete`, `missing-still-unverified` and
+`absent-machine-probed`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `suffix-stripped-without-flag` | `MachineTile.qml` strips `, running now` whatever the `running` flag says. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-flag-truthy` | `MachineTile.qml` takes any truthy `running` as a live run. | `provisioning card: "a malformed running flag is shown as a running provisioning, or its claim was hidden"` | Restored, OK. |
+| `running-reads-incomplete` | `MachineTile.qml` keeps `Provisioning incomplete:` for a live run. | `provisioning card: "a running provisioning does not read as running on the card"` | Restored, OK. |
+| `running-in-warning-colour` | `MachineTile.qml` gives a live run the warning colour. | `provisioning card: "a running provisioning is not in the working colour"` | Restored, OK. |
+| `colour-without-text` | `MachineTile.qml` colours by the flag alone, whatever the text became. | `provisioning card: "a malformed running reading is shown as work in progress"` | Restored, OK. |
+| `receipt-before-state` | `commands/machine.py` reads the receipt without looking at the row's state. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `gone-domain-verified-only` | `without_domain` leaves a `finished` receipt as it reads. | `a finished receipt without its domain reads {... 'text': 'Provisioned' ...}` | Restored, OK. |
+| `gone-domain-finished-only` | `without_domain` leaves a `verified` receipt as it reads. | `a verified receipt without its domain reads {... 'text': 'Provisioning verified 2026-12-20' ...}` | Restored, OK. |
+| `missing-still-unverified` | `without_domain` leaves a missing receipt as it reads. | `a Machine without a domain or a receipt reads {... 'text': 'Not verified yet' ...}` | Restored, OK. |
+| `unlisted-is-gone` | The row counts as gone whenever no runtime was read, a failed listing included. | `an unreadable runtime called the domain gone: {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `live-run-called-not-created` | `without_domain` rewrites every other reading as `Not created`. | `a failed creation no longer says where it stopped` | Restored, OK. |
+| `pane-command-while-running` | `MachineContextPane.qml` computes a command during a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-running-incomplete` | Details keep `Provisioning incomplete:` for a live run. | `machine-provisioning: "Details do not read a running provisioning as running, or offer a command"` | Restored, OK. |
+| `pane-window-dropped` | The **Open operation window** row of Details is never visible. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `pane-window-of-any-operation` | That row accepts any operation of the Machine as the provisioning. | `machine-provisioning: "a run started outside the shell offers a window it does not have"` | Restored, OK. |
+| `pane-window-twice` | Activity offers the same window again. | `machine-provisioning: "a running provisioning does not offer its operation window once"` | Restored, OK. |
+| `resume-without-start` | Details drop `Start NAME, then resume:`. | `machine-provisioning: "the resume command of a Machine that is shut off does not say to start it"` | Restored, OK. |
+| `start-asked-of-running` | Details say it whatever the Machine's state. | `machine-provisioning: "a running Machine is told to start before it resumes"` | Restored, OK. |
+| `start-asked-at-any-step` | Details say it above any command. | `machine-provisioning: "a run that starts again at step 1 asks for a started Machine"` | Restored, OK. |
+| `absent-machine-probed` | `MachineStage.qml` asks the bridge about a Machine without a domain. | `machine-not-created: "the bridge was asked what a Machine without a domain supports"` | Restored, OK. |
+| `absent-reason-unread` | `capabilityFor` in `ShellState.qml` does not look at the row's state. | `machine-not-created: "a row of a Machine without a domain does not say Not created"` | Restored, OK. |
+| `connect-still-checking` | The Connect header keeps `Checking what this machine supports`. | `machine-not-created: "Connect does not say Not created"` | Restored, OK. |
+| `shut-off-is-gone` | `commands/machine.py` calls the domain gone when it is listed but shut off. | `a finished receipt with a domain that is shut off reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `drift-is-gone` | It does so for a listed domain that is not the recorded one. | `a finished receipt with a domain that is configuration-drift reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `failed-check-keeps-command` | `without_domain` leaves a `verification-failed` receipt as it reads. | `a failed verification without its domain reads {... 'text': 'Provisioning incomplete: step 4 of 5 (Guest execution disabled)' ...}` | Restored, OK. |
+| `failed-check-keeps-next` | `without_domain` drops the command and keeps `next`. | `a failed verification without its domain reads {... 'next': 'close-access'}` | Restored, OK. |
+| `connect-ignores-old-inventory` | The Connect header says `Not created` from the row alone. | `machine-not-created: "Connect calls a Machine not created from an inventory that is not current"` | Restored, OK. |
+
+These observations are software verification only. The colour and the words on
+a real card during step 1 are the operator's check on Nitro.
+
+## A Looking Glass checkout that is already right needs no network
+
+`python tests/looking_glass_offline_checkout_contract.py` runs the role's own
+checkout tasks against a scratch upstream that is then moved away. See
+[the problem note](../problems/looking-glass-apply-needed-github.md).
+
+Run on 2026-12-23, each break one edit of
+`roles/looking_glass/tasks/main.yml` in its own copy of the role and the
+contract; the unmodified copy was green in the same run. In the diagnostics,
+"stopped at None" is an apply that went on with a wrong checkout.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `always-cloned` | The clone task loses its `when` (the role before the correction). | `an apply needs the upstream for a checkout that is already right: Clone Looking Glass at the pinned commit: Failed to download remote objects and refs` |
+| `commit-unread` | The decision does not compare the commit. | `a pin that differs after the tenth digit: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
+| `build-unread` | It does not compare the build name. | `a missing tag: an apply without the upstream stopped at 'Refuse a checkout whose identity differs from the contract', not at the clone task` |
+| `origin-unread` | It does not compare the address of the origin. | `another origin: an apply without the upstream stopped at None, not at the clone task` |
+| `changes-unread` | It ignores local changes. | `an edited source: an apply without the upstream stopped at None, not at the clone task` |
+| `untracked-hidden` | `git status` gets `--untracked-files=no`. | `a file added inside a submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `submodules-unread` | It ignores the submodules. | `a missing submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `nested-unread` | `git submodule status` loses `--recursive`. | `a missing nested submodule: an apply without the upstream stopped at None, not at the clone task` |
+| `failed-reading-ignored` | The decision does not look at the exit status of the commands. | `a submodule without its repository: an apply without the upstream stopped at None, not at the clone task` |
+| `skipped-in-check-mode` | The reading loses `check_mode: false`. | `a check mode run needs the upstream for a checkout that is already right` |
+
+These observations are software verification only.
 
 ## The installer knows the computer before it erases the disk
 

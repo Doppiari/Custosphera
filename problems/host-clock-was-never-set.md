@@ -49,6 +49,7 @@ place that keeps or compares a time was read for this change:
 | **Machine operation records** | a transition may not be older than the operation | **broke, fixed here** |
 | **the shell's verification of an operation** | compared the record's date with the date of a reading | **broke, fixed here** |
 | **age of what the shell shows** | wall clock | **broke, fixed here** |
+| the accent service's keyboard record | dated on the wall clock and refused by the shell after 30 seconds | aged on the shell's own clock since 2026-12-23, before that reading reached `main` |
 
 **Operation records.** A step back while an operation ran made its next
 transition older than its creation. The record was refused, so the operation
@@ -74,6 +75,16 @@ short by that much. The time shown next to a reading is the corrected one.
 After a step forward the shell may call its readings stale until the next
 poll, at most 30 seconds.
 
+**The keyboard record.** The accent service dates what it says about the
+keyboard light, and the shell keeps the ring around a fullscreen guest once
+that record is 30 seconds old. If the service had stopped, a step back would
+have made its last record young again, and the ring would have gone on the
+word of nobody. The shell now measures the age on its own clock, from the
+first reading of each date. The start of a cue and the lock notice are
+compared with the record's date, so they stay on the host's clock; after a
+step back the ring may stay longer, by at most the step, until the service
+writes a later date.
+
 ## Regression proof
 
 `tests/host_clock_sync_contract.py` runs the role's own tasks with Ansible
@@ -85,4 +96,5 @@ profiles of the checkout it belongs to. It also asks Ansible which tasks a norma
 the base role reaches. `tests/host_operation_lifecycle_contract.py` steps the
 clock back an hour before an operation ends, however it ends.
 `tests/host_operation_qml_contract.py` and the `clock-step` scenario of
-`tests/host_quickshell_runtime_contract.py` do the same to the shell.
+`tests/host_quickshell_runtime_contract.py` do the same to the shell, and its
+`fullscreen-frame` scenario to the keyboard record.

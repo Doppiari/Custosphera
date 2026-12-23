@@ -46,6 +46,7 @@ from ..machine_provision import (
     validate_pinned_ssh,
     verification_lock,
     verify_provisioning,
+    without_domain,
     write_verification,
 )
 from ..machine_registry import (
@@ -500,6 +501,8 @@ def build_product_inventory(
             state_home=state_home,
             repo_root=repo_root,
         )
+        if row["state"] == "not-created":
+            row["provisioning"] = without_domain(row["provisioning"])
 
         if (row.get("projection") == "matching" and row["provisioning"]["step_ids"]
                 and not row["provisioning"]["running"]

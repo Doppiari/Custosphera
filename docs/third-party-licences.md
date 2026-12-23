@@ -177,6 +177,24 @@ Terms continue to rest on the root MIT declaration for the generators and
 inputs. [ADR 0058](adr/0058-product-wallpaper-pool-materials.md) records the
 proposed art-direction change. Physical acceptance remains open.
 
+### Images of the desktop (2026-12-17)
+
+`docs/media/machines.png` and `docs/media/tour.gif`, shown by the project page
+and the documentation index, are produced by `tools/docs/refresh-media`. It
+draws the repository's own QML with the made-up data of
+`tests/fixtures/documentation-demo.json`; `ffmpeg` joins four pages into the
+GIF. Two runs with Qt 6.11.2 `qmlscene` (software rasteriser) and ffmpeg 9.0.1
+were byte-identical. The images show text and icon glyphs drawn in Adwaita Sans
+and JetBrainsMono Nerd Font; no font file is included, and the terms of the
+merged icon glyphs stay as [section 5](#5-fonts-icons-and-themes) records them.
+Behind the pages is the repository's own Isolation Ring wallpaper
+(`isolation-ring-1920x1080.png`), produced by
+`tools/wallpaper/render_isolation_ring.py`. No photograph or capture of a real
+session is used. The terms rest on the root GPL-3.0-or-later declaration for the
+generator and its inputs. The
+four files this change adds have inventory rows dated 2026-12-17; the summary
+counts remain the original audit snapshot.
+
 ### Patches of upstream source
 
 Four tracked files are patches of third-party source. Their terms are those

@@ -1,0 +1,130 @@
+#!/bin/bash
+# Refresh the images README.md and docs/README.md show.
+#
+#   tools/docs/refresh-media
+#
+# Renders the desktop from the demo data with `capture-shell --demo`, without
+# a session, then writes docs/media/machines.png and docs/media/tour.gif.
+# When either is not under 600 KB, or a step fails, both stay as they were.
+# docs, docs/media and the two images must be real, not symlinks.
+#
+# The new images wait in a folder of this run's own inside docs/media, so
+# nothing else there is touched. A second run waits for the first one's
+# replacement to end.
+#
+# The pages are ones that look the same at every render, so an unchanged
+# desktop gives unchanged images. Diagnostics and the pane of one Machine
+# print the time of the render: keep them out.
+
+set -u
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+root="$(cd "${script_dir}/../.." && pwd -P)" || exit 1
+readonly script_dir root
+readonly media="${root}/docs/media"
+readonly limit=600000
+readonly -a images=(machines.png tour.gif)
+readonly -a pages=(sfere machines create workbench)
+work=""
+# This run's own folder, beside the images: a rename inside it is one step.
+staging=""
+# 1 from just before the first image is replaced until both are.
+replacing=0
+
+# Also runs when a signal ends the script between the two replacements.
+cleanup() {
+    local name
+
+    if [[ -n ${work} ]]; then
+        rm -rf -- "${work}"
+    fi
+    if (( replacing )); then
+        for name in "${images[@]}"; do
+            if ! mv -fT -- "${staging}/old/${name}" "${name}"; then
+                printf 'refresh-media: could not put %s back; it is in %s\n' \
+                    "${name}" "${media}/${staging}/old" >&2
+                return
+            fi
+        done
+    fi
+    if [[ -n ${staging} ]]; then
+        rm -rf -- "${staging}"
+    fi
+}
+trap cleanup EXIT
+
+# Refuse a destination that leads out of this checkout, or is not there.
+# Run in docs/media, or before anything is drawn.
+check_destination() {
+    local name
+
+    if [[ ! -d ${media} || "$(cd "${media}" && pwd -P)" != "${media}" ]]; then
+        printf 'refresh-media: docs/media is missing or redirected\n' >&2
+        return 1
+    fi
+    for name in "${images[@]}"; do
+        if [[ ! -f ${media}/${name} || -L ${media}/${name} ]]; then
+            printf 'refresh-media: docs/media/%s is missing or not a regular file\n' "${name}" >&2
+            return 1
+        fi
+    done
+}
+
+# Put both new images in place. From here on every path is relative to the
+# folder that was entered, whatever happens to its name.
+replace_images() {
+    local name lock
+
+    cd -- "${media}" || return 1
+    exec {lock}<. || return 1
+    if ! flock -w 120 "${lock}"; then
+        printf 'refresh-media: another refresh is still replacing the images\n' >&2
+        return 1
+    fi
+    # Rendering and waiting take a while: look at the destination again.
+    check_destination || return 1
+    [[ ${media} -ef . ]] || return 1
+    staging="$(mktemp -d .refresh.XXXXXXXXXX)" || return 1
+    mkdir -- "${staging}/old" "${staging}/new" || return 1
+    for name in "${images[@]}"; do
+        cp -pT -- "${name}" "${staging}/old/${name}" || return 1
+        install -m 0644 -T -- "${work}/media/${name}" "${staging}/new/${name}" || return 1
+    done
+    replacing=1
+    for name in "${images[@]}"; do
+        mv -fT -- "${staging}/new/${name}" "${name}" || return 1
+    done
+    replacing=0
+}
+
+main() {
+    local page name size index=0
+
+    check_destination || return 1
+    work="$(mktemp -d)" || return 1
+    mkdir -- "${work}/demo" "${work}/frames" "${work}/media" || return 1
+    "${script_dir}/capture-shell" --demo "${work}/demo" || return 1
+
+    for page in "${pages[@]}"; do
+        index=$((index + 1))
+        cp -- "${work}/demo/demo-${page}-1920x1080.png" "${work}/frames/${index}.png" || return 1
+    done
+    cp -- "${work}/demo/demo-machines-1920x1080.png" "${work}/media/machines.png" || return 1
+    # One palette for the whole tour, and three seconds for each page.
+    ffmpeg -nostdin -hide_banner -loglevel error -framerate 1/3 -i "${work}/frames/%d.png" \
+        -filter_complex "scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none" \
+        -final_delay 300 -fflags +bitexact "${work}/media/tour.gif" || return 1
+
+    for name in "${images[@]}"; do
+        size="$(stat -c %s -- "${work}/media/${name}")" || return 1
+        if (( size == 0 || size >= limit )); then
+            printf 'refresh-media: %s is %s bytes; it must stay under %s\n' "${name}" "${size}" "${limit}" >&2
+            return 1
+        fi
+    done
+
+    replace_images || return 1
+    printf 'refreshed docs/media/%s\n' "${images[@]}"
+}
+
+main "$@"

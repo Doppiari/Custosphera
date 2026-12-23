@@ -37,7 +37,8 @@ _BOTH_LIFECYCLES = frozenset({"permanent", "disposable"})
 TEMPLATE_CLASSES = {
     "server": {"networks": {"dev", "services", "lab"}, "devices": {"standard"},
                "gpu": frozenset(), "lifecycles": _BOTH_LIFECYCLES, "looking_glass": False},
-    "workstation": {"networks": {"dev"}, "devices": {"standard", "vfio"},
+    # clean: the operator's own accounts (decisions of 2026-12-19 and 2026-12-21, ADR 0029 amendment).
+    "workstation": {"networks": {"dev", "clean"}, "devices": {"standard", "vfio"},
                     "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": True},
     "gaming": {"networks": {"clean", "dirty", "lab"}, "devices": {"standard", "vfio"},
                "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": True,
