@@ -241,7 +241,8 @@ def check_role() -> None:
     personal = profiles["personal"]
     toolbox = yaml.safe_load((ROOT / "roles/dev_ide/defaults/main.yml").read_text())["dev_ide_packages"]
     for origin, installed in (("the base list", packages), ("personal", personal["packages"])):
-        unwanted = sorted(set(installed) & {*toolbox, "steam", "flatpak"})
+        unwanted = sorted(set(installed) & {
+            *toolbox, "steam", "flatpak", "podman", "docker", "gcc", "clang", "base-devel"})
         require(not unwanted, f"{origin} brings {unwanted} to a personal guest")
     require(sorted(personal["packages"]) == ["firefox", "keepassxc"],
             f"the personal packages changed without review: {personal['packages']}")

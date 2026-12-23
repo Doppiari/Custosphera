@@ -115,6 +115,11 @@ def main() -> int:
     assert set(personal) == {"name", "hosts", "become", "vars", "roles"}, (
         f"guest-arch-personal carries more than roles: {sorted(personal)}")
     assert personal["hosts"] == "workstations" and personal["become"] is True
+    # It names no kernel, so the role's default is what keeps it on the stock one.
+    kernel = yaml.safe_load(text("roles/workstation_kernel/defaults/main.yml"))
+    assert kernel["workstation_kernel_profile"] == "none", (
+        "a playbook that names no kernel leaves the stock one: "
+        f"{kernel['workstation_kernel_profile']}")
 
     access = text("roles/workstation_access/tasks/main.yml")
     assert "passwd" in access
