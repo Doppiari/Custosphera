@@ -403,7 +403,7 @@ Item {
                     pane.shellState.shellOutdated
                     ? pane.shellState.shellOutdatedNotice
                     : pane.present && pane.machine.state === "not-created"
-                    ? "Not created"
+                    ? pane.capability("console").reason
                     : pane.capabilitiesReady
                     ? "Transports this machine currently supports"
                     : (

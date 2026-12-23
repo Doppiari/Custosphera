@@ -8869,7 +8869,8 @@ See [the problem note](../problems/running-provisioning-read-as-stopped.md).
 
 Run on 2026-12-20, each break one edit in its own copy of the tree: the named
 function or scenario alone, then the original file back and the same check
-again. Before the change `check_card`, `check_without_domain` and
+again. On 2026-12-23 the last five were added, and all were run again. Before
+the change `check_card`, `check_without_domain` and
 `machine-not-created` failed with the diagnostics of
 `running-reads-incomplete`, `missing-still-unverified` and
 `absent-machine-probed`.
@@ -8898,6 +8899,11 @@ again. Before the change `check_card`, `check_without_domain` and
 | `absent-machine-probed` | `MachineStage.qml` asks the bridge about a Machine without a domain. | `machine-not-created: "the bridge was asked what a Machine without a domain supports"` | Restored, OK. |
 | `absent-reason-unread` | `capabilityFor` in `ShellState.qml` does not look at the row's state. | `machine-not-created: "a row of a Machine without a domain does not say Not created"` | Restored, OK. |
 | `connect-still-checking` | The Connect header keeps `Checking what this machine supports`. | `machine-not-created: "Connect does not say Not created"` | Restored, OK. |
+| `shut-off-is-gone` | `commands/machine.py` calls the domain gone when it is listed but shut off. | `a finished receipt with a domain that is shut off reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `drift-is-gone` | It does so for a listed domain that is not the recorded one. | `a finished receipt with a domain that is configuration-drift reads {... 'text': 'Not created: its domain is gone' ...}` | Restored, OK. |
+| `failed-check-keeps-command` | `without_domain` leaves a `verification-failed` receipt as it reads. | `a failed verification without its domain reads {... 'text': 'Provisioning incomplete: step 4 of 5 (Guest execution disabled)' ...}` | Restored, OK. |
+| `failed-check-keeps-next` | `without_domain` drops the command and keeps `next`. | `a failed verification without its domain reads {... 'next': 'close-access'}` | Restored, OK. |
+| `connect-ignores-old-inventory` | The Connect header says `Not created` from the row alone. | `machine-not-created: "Connect calls a Machine not created from an inventory that is not current"` | Restored, OK. |
 
 These observations are software verification only. The colour and the words on
 a real card during step 1 are the operator's check on Nitro.

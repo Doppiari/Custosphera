@@ -1418,7 +1418,13 @@ def check_without_domain() -> None:
     from hyperlabctl import cli
     from hyperlabctl.commands import machine
     from hyperlabctl.config import Config, Context
-    from hyperlabctl.machine_provision import ASSERTED, earlier_step_ids, step_ids, verification_checks
+    from hyperlabctl.machine_provision import (
+        ACCESS_OPEN,
+        ASSERTED,
+        earlier_step_ids,
+        step_ids,
+        verification_checks,
+    )
     from hyperlabctl.machine_registry import record_sha256
     from hyperlabctl.runner import RecordedRunner
 
@@ -1432,17 +1438,20 @@ def check_without_domain() -> None:
         listed = runtime_domain("srv-g", state="running", device_profile=value["device_capability"],
                                 provenance=value["network_profile"], product_managed=True,
                                 image=value["image"]["id"], image_sha256=value["image"]["sha256"])
+        # Any domain libvirt lists is there: shut off, or not the recorded one.
+        present = {"running": listed, "shut off": dict(listed, state="shut off"),
+                   "configuration-drift": dict(listed, image_sha256="0" * 64)}
         stack.enter_context(patch.dict(os.environ, XDG_STATE_HOME=str(state)))
         receipts = receipt_directory(state)
         receipts.mkdir(mode=0o700)
         path = receipts / "srv-g.json"
 
-        def write(status: str, results: list[str], ids: list[str] | None = None) -> bytes:
+        def write(status: str, results: list[str], ids: list[str] | None = None, reason: str = "") -> bytes:
             exits = {"ok": 0, "failed": 1}
             path.write_text(json.dumps({
                 "schema": 1, "machine": "srv-g", "record_sha256": record_sha256("srv-g", state_home=state),
                 "state": status, "started_at": "2026-12-20T10:00:00Z",
-                "ended_at": None if status == "running" else "2026-12-20T10:01:00Z", "from_step": 1, "reason": "",
+                "ended_at": None if status == "running" else "2026-12-20T10:01:00Z", "from_step": 1, "reason": reason,
                 "steps": [{"id": step, "label": step, "result": result, "exit": exits.get(result)}
                           for step, result in zip(ids or step_ids(value), results, strict=True)]}))
             path.chmod(0o600)
@@ -1485,12 +1494,28 @@ def check_without_domain() -> None:
             require(inventory([]).rstrip().endswith("Not created: its domain is gone"),
                     "the inventory table does not say that the domain is gone")
             require(path.read_bytes() == before, "reading the inventory changed the receipt")
-            kept = row([listed])["provisioning"]
-            require(kept["text"] == text, f"a {status} receipt with its domain reads {kept}")
+            for reads, domain in present.items():
+                kept = row([domain])
+                require(kept["state"] == reads and kept["provisioning"]["text"] == text,
+                        f"a {status} receipt with a domain that is {reads} reads {kept['provisioning']}")
             # A listing that failed proves nothing about the domain.
             unknown = row(None)
             require(unknown["state"] == "runtime-unavailable" and unknown["provisioning"]["text"] == text,
                     f"an unreadable runtime called the domain gone: {unknown['provisioning']}")
+
+        # A failed check described the domain as well: its next command, close
+        # the access or verify again, has nothing left to act on.
+        passed = checks.index("agent")
+        for reason, following in ((ACCESS_OPEN, "close-access"), ("", None)):
+            write("verification-failed", ["ok"] * passed + ["failed"] + ["pending"] * (len(checks) - passed - 1),
+                  checks, reason)
+            kept = row([present["shut off"]])["provisioning"]
+            require(kept["text"].startswith("Provisioning incomplete: step ") and kept["next"] == following
+                    and kept["resume"] is not None, f"a failed verification with its domain reads {kept}")
+            gone = row([])["provisioning"]
+            require(gone["text"] == "Not created: its domain is gone" and gone["receipt"] == "verification-failed"
+                    and gone["resume"] is None and gone["next"] is None,
+                    f"a failed verification without its domain reads {gone}")
 
         total = len(step_ids(value))
         write("failed", ["failed"] + ["pending"] * (total - 1))
@@ -2128,6 +2153,9 @@ def check_card() -> None:
             "status": "finished", "receipt": "finished", "text": "Not created: its domain is gone", "resume": None}),
         dict(base, name="odd-02", provisioning={"status": "incomplete", "receipt": "running", "running": True,
              "text": "Almost ready", "resume": None}),
+        dict(base, name="gone-02", state="not-created", provisioning={
+            "status": "incomplete", "receipt": "verification-failed", "running": False, "step": 4, "steps": 5,
+            "text": "Not created: its domain is gone", "resume": None, "next": None}),
     ]
     checks = """
             const done = tiles.itemAt(0), sid = tiles.itemAt(1), old = tiles.itemAt(2);
@@ -2194,6 +2222,8 @@ def check_card() -> None:
                   "a malformed running flag is shown as a running provisioning, or its claim was hidden");
             check(!line("gone-01").visible && window.visibleText(tiles.itemAt(16), "Not created"),
                   "a Machine whose domain is gone does not read Not created alone");
+            check(!line("gone-02").visible && window.visibleText(tiles.itemAt(18), "Not created"),
+                  "a failed verification still warns on the card of a Machine whose domain is gone");
             check(line("odd-02").text === "Provisioning unknown" && Qt.colorEqual(line("odd-02").color, warning),
                   "a malformed running reading is shown as work in progress");
     """

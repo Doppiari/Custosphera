@@ -171,7 +171,8 @@ step N of M (label)"; a run in progress reads "Provisioning: step N of M
 (label)" on the card and in the pane, not as a warning; a missing receipt
 reads "Not verified yet" and unreadable evidence "Provisioning unknown". In
 the inventory, a Machine without a domain reads "Not created", or "Not
-created: its domain is gone" when its receipt is `finished` or `verified`.
+created: its domain is gone" when its receipt is `finished`, `verified` or
+`verification-failed`.
 The card carries that one line
 and no command: the resume or verify command is
 in the pane's Details, with the checkout written as `<checkout>`, and in

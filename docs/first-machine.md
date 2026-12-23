@@ -193,10 +193,10 @@ read the receipt:
 | `verification-failed` at check N | `Provisioning incomplete: step N of M (label)` |
 | `failed` at step N | `Provisioning incomplete: step N of M (label)` |
 | `interrupted` (Ctrl-C, a stopped operation, a closed terminal) | the same, at the step that was cut short |
-| `running`, while its lock is held | `Provisioning: step N of M (label)` on the card, in the neutral colour of work in progress; Details add `running now` and **Open operation window**, with no resume command. `hyperlabctl` writes `Provisioning incomplete: step N of M (label), running now` |
+| `running`, while its lock is held | `Provisioning: step N of M (label)` on the card, in the neutral colour of work in progress; Details add `running now` and **Open operation window**, with no resume command. A run started in a terminal has no such window: the row is disabled and says so. `hyperlabctl` writes `Provisioning incomplete: step N of M (label), running now` |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
 | missing | `Not verified yet` |
-| `finished` or `verified`, but libvirt lists no domain | `Not created: its domain is gone` (Details and `machine inventory`) |
+| `finished`, `verified` or `verification-failed`, but libvirt lists no domain | `Not created: its domain is gone` (Details and `machine inventory`) |
 | missing, and libvirt lists no domain | `Not created` |
 | unreadable, linked, of another record or other steps | `Provisioning unknown` |
 

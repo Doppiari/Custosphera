@@ -46,11 +46,13 @@ Reproduced offscreen and in a scratch registry on 2026-12-18:
   shows the text as it came, in the warning colour.
 - `without_domain` in `machine_provision.py` changes the words of a
   `not-created` inventory row only: "Not created: its domain is gone" for a
-  `finished` or `verified` receipt, "Not created" without one. The receipt
+  `finished`, `verified` or `verification-failed` receipt, "Not created"
+  without one. A failed check offers no next command there. The receipt
   and the reading's `receipt` field stay as they were. When the list of
   domains could not be read, nothing is called gone.
 - The shell does not ask the bridge about a Machine the inventory reads as
-  not created, and every operation says "Not created". The bridge refuses
+  not created, and every operation says "Not created", or that the inventory
+  is not current; the Connect header gives the same reason. The bridge refuses
   the same request as before.
 - For a Machine that is shut off, Details read "Start NAME, then resume:"
   above a command that resumes at step 2 or later.

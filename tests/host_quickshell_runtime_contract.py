@@ -4832,6 +4832,15 @@ MACHINE_NOT_CREATED = r"""
             check(sharedMachineActions.probes.length === 1
                   && find(workspaceSurface, "machine-power-shutdown").disabledReason === "Not created",
                   "a removed domain kept the previous answer or asked the bridge again");
+            // An old inventory proves neither: header and rows give one reason.
+            sharedState.machinesSourceState = "unavailable";
+            check(find(workspaceSurface, "machine-power-start").disabledReason === "The machine inventory is not current"
+                  && find(workspaceSurface, "machine-connect-header").description
+                     === "The machine inventory is not current",
+                  "Connect calls a Machine not created from an inventory that is not current");
+            sharedState.machinesSourceState = "ok";
+            check(find(workspaceSurface, "machine-connect-header").description === "Not created",
+                  "Connect does not follow the inventory once it is current again");
             sharedSurfaces.selectMachine("fixture-000");
             check(sharedMachineActions.probes.join(",") === "absent-01,fixture-000"
                   && find(workspaceSurface, "machine-power-shutdown").enabled,
