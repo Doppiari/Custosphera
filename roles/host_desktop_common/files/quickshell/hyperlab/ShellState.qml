@@ -2669,8 +2669,9 @@ Scope {
     // generation. The bridge re-checks at execution regardless.
     function capabilityFor(machine, verb) {
         const name = String(machine);
+        const row = state.machineById(name);
 
-        if (state.machineById(name) === null) {
+        if (row === null) {
             return {
                 "available": false,
                 "reason": "This machine is no longer in the inventory",
@@ -2687,6 +2688,16 @@ Scope {
             return {
                 "available": false,
                 "reason": "The machine inventory is not current",
+                "known": true
+            };
+        }
+
+        // Every operation acts on a domain. Without one the bridge has
+        // nothing to answer for, and is not asked (MachineStage).
+        if (row.state === "not-created") {
+            return {
+                "available": false,
+                "reason": "Not created",
                 "known": true
             };
         }

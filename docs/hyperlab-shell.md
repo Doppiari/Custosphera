@@ -668,7 +668,10 @@ Operations are grouped by the decision being made — **Connect**, **Power**,
 from the live libvirt inventory, the checked Sfere spec, the strict
 runtime SSH inventory and the reviewed action registry. A disabled control
 shows the bridge's own reason: *"Looking Glass is disabled by the machine
-spec"*, *"runtime SSH inventory has the wrong mode"*.
+spec"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
+inventory reads as not created the shell asks nothing, because the bridge
+answers only for a live domain: every operation is disabled with *"Not
+created"*.
 
 The Machine pane's Connect header and every disabled action show that cause,
 never a generic sentence in its place. Capability failures preserve a
