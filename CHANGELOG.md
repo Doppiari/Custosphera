@@ -10,6 +10,13 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-23
 
+- **Added:** a poweroff or reboot of the host can now ask the running system Machines
+  to shut down, and force off what still runs after 120 seconds. It is a separate step
+  for now, not part of the ordinary update, and it counts from the next start of
+  libvirt, in practice the next restart of the host. The Machines are asked one at a
+  time, and none after the first request that fails. A Machine started after the
+  shutdown began is not asked. Nothing is asked when the shutdown does not go through
+  the system's login manager.
 - **Changed:** a workstation Template may now offer the clean network as well as dev,
   so a workstation for personal accounts can live where nothing untrusted runs. The
   dirty, services and lab networks stay closed to workstations. The Templates that come
@@ -37,6 +44,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   its colour returns by itself after the keyboard could not be reached for a moment.
 - **Changed:** drawing the product wallpapers again from source is faster, and gives
   exactly the same pictures.
+- **Fixed:** a Machine that libvirt would start by itself, always or only the next
+  time, is now refused by every operation on it when its settings do not ask for that.
+  Before, this was never noticed. The message gives the command that puts it right.
 
 ## 2026-12-21
 
