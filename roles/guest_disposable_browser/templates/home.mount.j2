@@ -1,0 +1,9 @@
+# Written by the guest_disposable_browser role; local edits are replaced.
+[Unit]
+Description=Memory-only home of the disposable browser session
+
+[Mount]
+What=tmpfs
+Where={{ guest_disposable_browser_home }}
+Type=tmpfs
+Options=mode=0700,uid={{ guest_disposable_browser_uid | int }},gid={{ guest_disposable_browser_uid | int }},{{ guest_disposable_browser_home_options }}

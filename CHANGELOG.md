@@ -8,6 +8,13 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-24
+
+- **Added:** the disposable browser has a recipe and a capture procedure: Firefox alone,
+  full screen, under an account that cannot log in or administer the Machine, with a
+  home kept in memory. The image is not built or tried yet, so the disposable browser
+  is still not offered.
+
 ## 2026-12-23
 
 - **Added:** a poweroff or reboot of the host can now ask the running system Machines
