@@ -218,7 +218,7 @@ def check_role() -> None:
     require(defaults["guest_desktop_hyprland_theme_default"] == "hyperlab-workstation",
             "the workstation theme is not the default")
     profiles = defaults["guest_desktop_hyprland_profiles"]
-    require(set(profiles) == {"dev", "gaming-clean", "gaming-dirty"},
+    require(set(profiles) == {"dev", "gaming-clean", "gaming-dirty", "personal"},
             "the guest rice profiles changed without review")
     require(defaults["guest_desktop_hyprland_profile"] == "dev", "dev is not the default profile")
     themes = defaults["guest_desktop_hyprland_theme_order"]
@@ -235,6 +235,23 @@ def check_role() -> None:
         require(store not in profiles["gaming-dirty"]["packages"],
                 f"gaming-dirty must not install the store client {store}")
     require(not profiles["gaming-dirty"].get("flatpaks"), "gaming-dirty must not install store apps")
+    # Money and identity accounts: a browser, a password manager and nothing
+    # that builds or fetches other software. The base list counts as well,
+    # because every profile installs it.
+    personal = profiles["personal"]
+    toolbox = yaml.safe_load((ROOT / "roles/dev_ide/defaults/main.yml").read_text())["dev_ide_packages"]
+    for origin, installed in (("the base list", packages), ("personal", personal["packages"])):
+        unwanted = sorted(set(installed) & {
+            *toolbox, "steam", "flatpak", "podman", "docker", "gcc", "clang", "base-devel"})
+        require(not unwanted, f"{origin} brings {unwanted} to a personal guest")
+    require(sorted(personal["packages"]) == ["firefox", "keepassxc"],
+            f"the personal packages changed without review: {personal['packages']}")
+    require(not personal.get("flatpaks"), "personal must not install store apps")
+    require(not personal.get("multilib"), "personal must not enable multilib")
+    # It lives on clean, so it wears the identity of clean.
+    for part in ("theme", "wallpaper"):
+        require(personal[part] == profiles["gaming-clean"][part],
+                f"personal does not wear the clean identity: its {part} is {personal[part]}")
     for kind, network in (("dev-vfio", "dev"), ("gaming-clean", "clean"), ("gaming-dirty", "dirty")):
         play = yaml.safe_load((ROOT / f"playbooks/guest-arch-{kind}.yml").read_text())[0]["vars"]
         require(play["workstation_kernel_profile"] == "arch-zen"

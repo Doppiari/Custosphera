@@ -1,0 +1,13 @@
+---
+# Personal accounts on the clean network: bank, SPID, public administration, mail.
+# The base workstation with the personal profile (Firefox and KeePassXC). It keeps
+# the stock kernel and takes no GPU, no Looking Glass and no development tools.
+- name: Assemble an Arch Hyprland personal workstation
+  hosts: workstations
+  become: true
+  vars:
+    guest_desktop_hyprland_profile: personal
+  roles:
+    - workstation_kernel
+    - workstation_access
+    - guest_desktop_hyprland
