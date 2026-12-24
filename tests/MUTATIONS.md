@@ -9641,3 +9641,59 @@ profile. Both exit 0 on the unbroken tree.
 
 All seventeen were red, and the restored copies are green. These observations are
 software verification only.
+
+## The Personal Workstation Template
+
+`templates/workstation-personal.yml` and its entry in the two tables of
+reviewed profile playbooks. Run on 2026-12-24: each break was made on a
+backup of the file, the checks were run, the file was put back and compared
+with its backup. The checks are `python tests/c10_published_template_contract.py`
+(published), `python tests/c10_machine_creation_plan_contract.py` (plan),
+`python tests/workstation_guest_contract.py` (guest),
+`python tests/host_machine_provision_contract.py` (provisioner),
+`python tests/schema_validate.py` (schema) and
+`python tests/graphics_exposure_contract.py` (exposure). All exit 0 on the
+unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `personal-takes-dev` | The network list is `[clean, dev]`. | published: `workstation-personal network_allowlist: ['clean', 'dev']`, and alone the refusal check says `workstation-personal accepted {'network_profile': 'dev'}`; plan: `the personal workstation leaves the clean network: ['clean', 'dev']` |
+| `personal-moves-to-dev` | The network list and the default network are `dev`. | published: `workstation-personal defaults:` with `'network_profile': 'dev'`; plan: `the personal workstation leaves the clean network: ['dev']` |
+| `personal-takes-vfio` | `vfio: true`, no GPU profile. | schema: `VFIO Template enables no GPU handoff profile`; published fails on the same catalogue error |
+| `personal-takes-the-gpu` | `vfio: true` and the `clean` GPU profile. | published: `workstation-personal device_capabilities: {'standard': True, 'vfio': True}`, and alone the refusal check says `workstation-personal accepted {'device_capability': 'vfio', 'gpu_handoff_profile': 'clean'}` |
+| `personal-takes-minimum` | `minimum: true`. | published: `workstation-personal resource_profiles:` with `'minimum': True`, and alone `workstation-personal accepted {'resource_profile': 'minimum'}`; plan: `personal resource profiles: ['minimum', 'balanced', 'custom']` |
+| `personal-takes-performance` | `performance: true`. | published: `workstation-personal resource_profiles:` with `'performance': True`; plan: `personal resource profiles: ['balanced', 'performance', 'custom']` |
+| `personal-takes-disposable` | `disposable: true`. | published: `workstation-personal lifecycles: {'permanent': True, 'disposable': True}`, and alone `workstation-personal accepted {'lifecycle': 'disposable'}`; plan: `personal lifecycles: ['permanent', 'disposable']` |
+| `personal-looking-glass` | The Looking Glass mode is `linux-experimental`. | schema: `Looking Glass presentation requires VFIO capability`; published and plan fail on `Looking Glass capability requires VFIO` |
+| `personal-on-the-dev-capture` | The image is `arch-dev-20261003`. | published and plan: `Template network clean is not permitted by its image` |
+| `personal-draft` | The status is `draft`. | published: the catalogue entry with `'blocked_reason': 'Template is not ready'`; plan: `KeyError: 'workstation-personal'` |
+| `personal-server-workspace` | The workspace profile is `server`. | published: `workstation-personal presentation:` with `'workspace_profile': 'server'`; plan: `the personal workstation is not provisioned by its own profile: {'profile_playbook': None, 'password': False}` |
+| `personal-default-custom` | The default resource profile is `custom`. | published: `workstation-personal defaults:` with `'resource_profile': 'custom'`; plan: `personal resource profiles: ['balanced', 'custom']` |
+| `shell-table-loses-personal` | The shell provisioner's table has no entry. | provisioner: `the provisioner's reviewed profiles differ from hyperlabctl's table` |
+| `cli-table-loses-personal` | hyperlabctl's table has no entry. | published: `workstation-personal is provisioned by None`; plan: `the personal workstation is not offered`; guest: `workstation-personal has no reviewed profile playbook`; provisioner: the two tables differ |
+| `both-tables-lose-personal` | Neither table has the entry. | published, plan and guest as in the row above |
+| `personal-runs-the-dev-profile` | Both tables name `playbooks/guest-arch-dev.yml`. | published: `workstation-personal is provisioned by playbooks/guest-arch-dev.yml`; plan: `the personal workstation is not provisioned by its own profile` |
+| `clean-projection-clipboard` | The factory projects `clipboard` on for a Machine on clean. | published: the assertion on the projected spec of `personal-01`; exposure: `workstation-personal on clean/standard projects the SPICE clipboard on` |
+| `clean-projection-shared-folders` | The factory projects `shared_folders` on for a Machine on clean. | published: the assertion on the projected spec of `personal-01`; `python tests/c10_machine_vm_spec_projection_contract.py`: `guest lifecycle does not implement shared folders` |
+| `personal-second-pass-hash` | The second profile pass of the personal playbook also gets the hash file. | plan: `the second personal pass differs from the first` |
+| `personal-held-to-looking-glass` | The last step of a `personal` workspace is labelled with the Looking Glass proof. | plan: `the personal workstation's last step:` with that label |
+
+All twenty were red in at least one check, and the restored files are green.
+Checks that stayed green, and why:
+
+- `python tests/template_review_gate_contract.py` is green for
+  `personal-takes-vfio`, `personal-takes-the-gpu` and
+  `personal-looking-glass`: the workstation class may offer VFIO, a GPU
+  profile under its ceiling and Looking Glass. The schema check is green for
+  `personal-takes-the-gpu` for the same reason. Only the published contract
+  holds this Template to the standard device.
+- `shell-table-loses-personal` leaves published and plan green: they read
+  hyperlabctl's table. The provisioner contract compares the two tables.
+- `both-tables-lose-personal` and `personal-runs-the-dev-profile` leave the
+  provisioner contract green: the two tables are still equal.
+- `clean-projection-shared-folders` leaves the exposure contract green: it
+  reads the clipboard only.
+- `personal-second-pass-hash` and `personal-held-to-looking-glass` leave the
+  published contract green: it does not read the steps.
+
+These observations are software verification only.
