@@ -374,6 +374,10 @@ class RealListing(unittest.TestCase):
         return run_listing
 
     def test_a_program_confined_where_it_is_installed_still_reads_the_tree(self):
+        # What every test of this class runs is the copy, never the file it
+        # was copied from.
+        self.assertFalse(os.path.samefile(self.program, shutil.which("lsblk")),
+                         f"{self.program} is the installed lsblk")
         with tempfile.TemporaryDirectory() as temp:
             root, installed, elsewhere = (Path(temp) / name for name in ("root", "installed", "elsewhere"))
             for folder in (installed, elsewhere):

@@ -74,11 +74,13 @@ link, and is the real program when the same file runs from anywhere else.
   `StopIteration` twice, `Lists differ: [] != [...]` and `0 != 2`. With the
   correction the same four pass under the same stand-in.
 - `test_a_program_confined_where_it_is_installed_still_reads_the_tree`
-  keeps that in the suite: it installs the stand-in, checks that `lsblk` by
-  name now lists nothing, and requires the class's own listing to find the
-  disk and its partition. The mutations are in `tests/MUTATIONS.md`.
+  keeps that in the suite: it requires that the program the class runs is
+  not the installed file, installs the stand-in, checks that `lsblk` by name
+  now lists nothing, and requires the class's own listing to find the disk
+  and its partition. The mutations are in `tests/MUTATIONS.md`.
 
 Not proved here: that the copy is unconfined on the hosted runner. That
 follows from how the published profile is attached, and the next hosted run
 is the observation. If something other than the installed path holds the
-program there, the tests fail again, now naming the program and its listing.
+program there, the tests fail again; the two that ended in `StopIteration`
+then name the program and its listing.
