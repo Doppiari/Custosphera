@@ -8,6 +8,13 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-24
+
+- **Added:** the disposable browser has a recipe and a capture procedure: Firefox alone,
+  full screen, under an account that cannot log in or administer the Machine, with a
+  home kept in memory. The image is not built or tried yet, so the disposable browser
+  is still not offered.
+
 ## 2026-12-23
 
 - **Added:** a poweroff or reboot of the host can now ask the running system Machines
@@ -163,63 +170,6 @@ mean each one has been checked on a laptop. Hardware results are kept
   installation lists Custosphera Hyprland first and Custosphera Sway second.
 - **Fixed:** running the tests could stop new X11 applications from opening until
   the next login.
-- **Fixed** (2026-12-21) Automatic memory now accounts for the RAM available
-  when a Machine starts and budgets 3 GiB for the host on both laptops; a
-  Machine made smaller for that says so and keeps the size until it is
-  reconfigured. A refusal names what is in the way, programs on the host or
-  other virtual machines, and a start that dies reports if the host ran out
-  of memory.
-- **Fixed** (2026-12-21) A Machine whose virtual machine definition has
-  gained a disk outside Custosphera is now refused by every Machine
-  operation, and a failed memory reduction gives the virtual machine back
-  the definition it had before, or warns not to start the Machine when that
-  cannot be confirmed. Settings that state the same value twice are refused
-  instead of read as the last one, and a fixed-size Machine larger than the
-  automatic maximum starts unchanged while it fits.
-- **Added** (2026-12-21) The disposable browser image has a recipe and a
-  capture procedure: Firefox alone, full screen, as an account that cannot
-  log in or administer the Machine, with a home that lives only in memory
-  and is kept out of swap and crash dumps. Closing Firefox opens it again.
-  The image is not built yet, so the disposable browser is still not
-  offered.
-- **Fixed** (2026-12-21) Machine inspections, disk growth, service backups
-  and restores, and Golden Image builds now refuse disks that point to an
-  external data file or an unexpected backing file.
-- Images are pinned by SHA-256 digest and checked again at every use.
-  Official cloud images are downloaded and compared with the vendor's
-  checksum file.
-- The Workbench captures a shut-off virtual machine, removes every user
-  account and home with `virt-sysprep`, scans for leftovers and seals the
-  result as a read-only Golden Image.
-- A Template pins one sealed image and limits the network, GPU use and
-  resources a Machine may have. A Template that asks for more than its
-  class allows is refused.
-- `hyperlabctl machine create` records a Machine's intent, and `machine
-  project` writes the virtual machine definition derived from it. The
-  shell's Create view performs the same steps and runs the provisioning
-  playbooks in one operation window, where the password prompts appear.
-- Staged creation writes the Machine definition first and publishes the
-  record last. If this intent stage is refused, its new files are removed
-  when cleanup succeeds. Otherwise, the refusal says "cleanup incomplete"
-  and names what stays. A process killed between the two writes can leave
-  a definition that keeps the name taken. Failed provisioning retains the
-  record, the definition and any libvirt domain already defined; see
-  [ADR 0053](docs/adr/0053-withdraw-machine-intent.md) (proposed) for the
-  cleanup and recovery limits.
-- In the manual `create` and `project` path, `hyperlabctl machine withdraw`
-  removes a record only when its bytes match the supplied SHA-256 digest,
-  no generated definition matches the record's projection and no libvirt
-  domain has that name. A stale, well-formed definition is kept; unreadable
-  or unsafe inputs are refused.
-- Server Machines (`server-arch`, `server-fedora`) are reached over SSH
-  only. Their SSH host key is read through the QEMU guest agent and pinned,
-  so the first connection never trusts a key offered on the network.
-- After provisioning, the guest agent answers only the calls HyperLab uses;
-  running commands through it is refused, and this is checked from the
-  host.
-- Disposable Machines lose everything they wrote when they stop. No
-  disposable Machine has been tried on hardware yet.
-- Every new Linux Machine starts in the host's time zone.
 
 ## 2026-12-09
 

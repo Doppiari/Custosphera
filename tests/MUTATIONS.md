@@ -9272,7 +9272,7 @@ contract alone. The seven functions exit 0 on the unbroken copy.
 
 All seventeen were red. These observations are software verification only: that
 libvirt asks a running Machine when a host really shuts down is not shown here.
-### The disposable browser image recipe
+
 ## The disposable browser image recipe
 
 On 2026-12-21 each change below failed the named check of
