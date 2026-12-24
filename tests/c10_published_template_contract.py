@@ -163,6 +163,95 @@ def check_server_arch() -> None:
         assert plan["lifecycle"] == "disposable" and "/disposable/" in plan["disk_path"]
 
 
+def check_workstation_personal() -> None:
+    """The operator's own accounts: a workstation on clean only, without the GPU."""
+    from hyperlabctl.machine_provision import PROFILE_PLAYBOOKS
+    template = yaml.safe_load((ROOT / "templates/workstation-personal.yml").read_text())
+    image = yaml.safe_load((ROOT / "images/arch.yml").read_text())
+    entry = {entry["id"]: entry for entry in template_catalog(ROOT)}["workstation-personal"]
+    assert entry["ready"] is True and entry["blocked_reason"] is None, entry
+    assert image["status"] == "sealed" and image["source_type"] == "official-cloud"
+    assert entry["image"] == {"id": "arch", "sha256": image["sha256"]}, entry["image"]
+
+    described = template.pop("description")
+    assert "clean network" in described and "without the dedicated GPU" in described, described
+    expected = {
+        "schema_version": 1,
+        "id": "workstation-personal",
+        "display_name": "Personal Workstation",
+        "version": "1.0",
+        "status": "ready",
+        "class": "workstation",
+        # The upstream image: the Workbench capture of the dev workstation
+        # carries the NVIDIA-only session and lists only dev in its receipt.
+        "image": "arch",
+        # The desktop is installed after the first boot; a disposable
+        # Machine would lose it at every stop (ADR 0018).
+        "lifecycles": {"permanent": True, "disposable": False},
+        "device_capabilities": {"standard": True, "vfio": False},
+        "gpu_handoff_profiles": {"clean": False, "dev": False, "dirty": False, "lab": False},
+        "network_allowlist": ["clean"],
+        # `minimum` on this image is a 2 GiB disk: no desktop fits in it.
+        "resource_profiles": {"minimum": False, "balanced": True, "performance": False, "custom": True},
+        "presentation": {"looking_glass_mode": "disabled", "recovery_console": True,
+                         "workspace_profile": "personal"},
+        "defaults": {"lifecycle": "permanent", "device_capability": "standard",
+                     "gpu_handoff_profile": None, "network_profile": "clean",
+                     "resource_profile": "balanced"},
+    }
+    for field in sorted(set(expected) | set(template)):
+        assert field in expected and template.get(field) == expected[field], \
+            f"workstation-personal {field}: {template.get(field)!r}"
+    playbook = PROFILE_PLAYBOOKS.get("workstation-personal")
+    assert playbook == "playbooks/guest-arch-personal.yml", f"workstation-personal is provisioned by {playbook}"
+    assert (ROOT / playbook).is_file(), playbook
+
+    personal = "workstation-personal"
+    refused("does not permit network dev", template=personal, network_profile="dev")
+    for network in ("dirty", "lab", "services"):
+        refused(f"does not permit network {network}", template=personal, network_profile=network)
+    refused("does not permit device capability vfio", template=personal,
+            device_capability="vfio", gpu_handoff_profile="clean")
+    refused("does not permit device capability vfio", template=personal, device_capability="vfio")
+    refused("standard Machine cannot carry gpu_handoff_profile", template=personal,
+            gpu_handoff_profile="clean")
+    refused("does not permit lifecycle disposable", template=personal, lifecycle="disposable")
+    refused("does not permit resource profile minimum", template=personal, resource_profile="minimum")
+    refused("does not permit resource profile performance", template=personal,
+            resource_profile="performance")
+    refused("Looking Glass requires VFIO", template=personal, looking_glass_mode="linux-experimental")
+    refused("Looking Glass requires VFIO", template=personal, looking_glass_mode="windows")
+
+    record = materialize_machine(ROOT, template_id=personal, machine_id="personal-01",
+                                 owner="sid", created_at=CREATED_AT)
+    assert record["image"] == {"id": "arch", "sha256": image["sha256"]}
+    assert record["template"] == {"id": personal, "version": "1.0"}
+    assert (record["lifecycle"], record["device_capability"], record["gpu_handoff_profile"],
+            record["network_profile"]) == ("permanent", "standard", None, "clean"), record
+    assert record["resources"] == {"memory_mb": "auto", "vcpus": 4, "disk_gib": 20}, record["resources"]
+    assert record["presentation"] == {"looking_glass_mode": "disabled", "recovery_console": True,
+                                      "workspace_profile": "personal"}, record["presentation"]
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        for name in ("images", "templates", "vm-specs", "group_vars", "schemas"):
+            shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns(".generated"))
+        path = write_projected_vm_spec(root, record)
+        assert path == "vm-specs/.generated/personal-01.yml", path
+        spec = yaml.safe_load((root / path).read_text())
+        assert spec["clipboard"] is False and spec["shared_folders"] is False, spec
+        assert spec["network_profile"] == "clean" and spec["device_profile"] == "standard", spec
+        assert spec["image"] == "arch" and spec["image_sha256"] == image["sha256"], spec
+        assert spec["lifecycle"] == "permanent" and "managed-machine" in spec["tags"], spec
+
+        plan = guest_plan.build_plan(root, path, root / "store")
+        assert plan["base_path"].endswith("/bases/linux/arch.qcow2"), plan["base_path"]
+        assert plan["image_sha256"] == image["sha256"]
+        assert plan["device_profile"] == "standard" and plan["network_profile"] == "clean", plan
+        assert plan["looking_glass"] is False and plan["cloud_init"] is True, plan
+        assert plan["disk_gib"] == 20 and plan["lifecycle"] == "permanent", plan
+
+
 def check_workstation_standard() -> None:
     """The no-GPU workstation waits, as a draft, for its Workbench capture."""
     template = yaml.safe_load((ROOT / "templates/workstation-dev-standard.yml").read_text())
@@ -231,6 +320,7 @@ def main() -> int:
     check_refusals()
     check_machine_to_plan()
     check_server_arch()
+    check_workstation_personal()
     check_workstation_standard()
     check_gaming_drafts()
     check_browser_draft()

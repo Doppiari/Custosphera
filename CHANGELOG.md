@@ -15,6 +15,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   the keyboard colour service, all from the moment you pressed it. Reports stay on the
   laptop, in a private folder, and are never copied or sent. Escape keeps nothing. At
   200 reports the key asks you to remove some: it never deletes one by itself.
+- **Added:** New Machine now offers a Personal Workstation: a desktop for your own
+  accounts (bank, public administration, mail, password manager) on the clean network.
+  It does not use the dedicated GPU, so it can run while another Machine has it. Its
+  desktop, Firefox and KeePassXC are downloaded the first time it is set up, which
+  needs a working internet connection and takes a while.
 - **Added:** the disposable browser has a recipe and a capture procedure: Firefox alone,
   full screen, under an account that cannot log in or administer the Machine, with a
   home kept in memory. The image is not built or tried yet, so the disposable browser

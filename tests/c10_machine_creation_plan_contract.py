@@ -117,6 +117,28 @@ def check_plan(repo: Path, home: Path) -> None:
     require(work["custom"]["disk_gib_min"] == 100, "a workstation disk could be smaller than its image")
     require(work["device_capability"] == "vfio", "workstation device lost")
 
+    # The personal workstation: the upstream Arch image on clean only, without
+    # the GPU, with its own profile playbook and the password step.
+    personal = by_id["workstation-personal"]
+    require(personal["creatable"] and personal["blocked_reason"] == "",
+            f"the personal workstation is not offered: {personal}")
+    require(personal["image"] == "arch" and personal["os"] == "Arch Linux"
+            and personal["device_capability"] == "standard"
+            and personal["looking_glass_mode"] == "disabled",
+            f"the personal workstation is not a standard Machine on the upstream image: {personal}")
+    require(personal["network_profiles"] == ["clean"] and personal["default_network"] == "clean",
+            f"the personal workstation leaves the clean network: {personal['network_profiles']}")
+    require(personal["lifecycles"] == ["permanent"] and personal["default_lifecycle"] == "permanent",
+            f"personal lifecycles: {personal['lifecycles']}")
+    require(personal["resource_profiles"] == ["balanced", "custom"]
+            and personal["default_resource_profile"] == "balanced"
+            and personal["profiles"] == {"balanced": {"memory_mb": "auto", "vcpus": 4, "disk_gib": 20}},
+            f"personal resource profiles: {personal['resource_profiles']} {personal['profiles']}")
+    require(personal["custom"]["disk_gib_min"] == 2, "the personal custom floor is not the image's size")
+    require(personal["provision"] == {"profile_playbook": "playbooks/guest-arch-personal.yml",
+                                      "password": True},
+            f"the personal workstation is not provisioned by its own profile: {personal['provision']}")
+
     blocked = by_id["workstation-unreviewed"]
     require(not blocked["creatable"] and "no reviewed profile playbook" in blocked["blocked_reason"],
             f"an unreviewed workstation Template was offered: {blocked}")
@@ -202,6 +224,32 @@ def check_steps(repo: Path, home: Path, state: Path) -> None:
             and "-K" not in second["argv"], f"profile pass: {second['argv']}")
     require(all("password" not in " ".join(step["argv"]).lower() for step in work["steps"]),
             "a password reached an argument vector")
+
+    # The personal workstation gets the same six steps with its own profile;
+    # it has no GPU, so its last step proves the password alone.
+    create_from_template(repo, state_home=state, template_id="workstation-personal",
+                         machine_id="personal-test", owner="sid", created_at="2026-10-04T00:00:00Z")
+    write_projected_vm_spec(repo, read_machine("personal-test", state_home=state))
+    personal = provision_steps(repo, "personal-test", home=home, runtime_dir=runtime,
+                               state_home=state)["steps"]
+    require([step["id"] for step in personal]
+            == ["create-domain", "inventory", "profile-first", "profile-second", "close-access", "verify"],
+            f"personal steps: {[step['id'] for step in personal]}")
+    profile = ["ansible-playbook", "-i", "inventory.ini", "-i", "/run/user/1000/personal-test.ini",
+               "playbooks/guest-arch-personal.yml"]
+    require(personal[2]["argv"] == [*profile, "-e", "@{access_file}"] and personal[2]["password"] is True,
+            f"the first personal pass does not set the password: {personal[2]}")
+    require(personal[3]["argv"] == profile and personal[3]["password"] is False,
+            f"the second personal pass differs from the first: {personal[3]}")
+    require([step["argv"].count("@{access_file}") for step in personal] == [0, 0, 1, 0, 0, 0]
+            and [step["password"] for step in personal] == [False, False, True, False, False, False],
+            f"the hash file is not the first personal pass's alone: {personal}")
+    require("guest_spec=vm-specs/.generated/personal-test.yml" in personal[0]["argv"],
+            f"personal create step: {personal[0]}")
+    require(personal[5] == {"id": "verify", "password": False,
+                            "label": "Prove sudo asks for the password",
+                            "argv": ["hyperlabctl", "machine", "verify-provisioning", "personal-test"]},
+            f"the personal workstation's last step: {personal[5]}")
 
     refuses(lambda: provision_steps(repo, "../etc", home=home, runtime_dir=runtime, state_home=state),
             ContractError, "invalid Machine id")

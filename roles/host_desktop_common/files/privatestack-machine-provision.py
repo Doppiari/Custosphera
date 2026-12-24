@@ -57,6 +57,7 @@ CLOSE_PLAYBOOK = "playbooks/guest-close-access.yml"
 PROFILE_PLAYBOOKS = {
     "workstation-dev": "playbooks/guest-arch-dev-vfio.yml",
     "workstation-dev-standard": "playbooks/guest-arch-dev.yml",
+    "workstation-personal": "playbooks/guest-arch-personal.yml",
     "gaming-clean": "playbooks/guest-arch-gaming-clean.yml",
     "gaming-dirty": "playbooks/guest-arch-gaming-dirty.yml",
 }
