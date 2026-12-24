@@ -167,8 +167,13 @@ every check passes, the receipt also records the earlier steps as
 `operator-asserted`, read "Verified · set up by hand". A check that finds the
 access open names `machine close-access ID` (the pane's **Close access**)
 as the next action. A failed run or check reads "Provisioning incomplete:
-step N of M (label)"; a missing receipt reads "Not verified yet" and
-unreadable evidence "Provisioning unknown". The card carries that one line
+step N of M (label)"; a run in progress reads "Provisioning: step N of M
+(label)" on the card and in the pane, not as a warning; a missing receipt
+reads "Not verified yet" and unreadable evidence "Provisioning unknown". In
+the inventory, a Machine without a domain reads "Not created", or "Not
+created: its domain is gone" when its receipt is `finished`, `verified` or
+`verification-failed`.
+The card carries that one line
 and no command: the resume or verify command is
 in the pane's Details, with the checkout written as `<checkout>`, and in
 `machine show`. A receipt is an observation of a run, not Machine intent: it

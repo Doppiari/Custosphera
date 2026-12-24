@@ -905,7 +905,7 @@ for owner-managed networks and explicit link permissions.
       reference renders
 - [x] the host bar's core follows focus: the domain colour of the Machine
       that owns the focused window, grey for the empty host desktop, hollow with
-      `Focus: unrecognised` when focus cannot be placed; the labelled segment
+      `Focus: Not verified` when focus cannot be placed; the labelled segment
       shows `Focus: Host` or the Machine name and network (`Focus: dev-01 · Dev`),
       with a matching sphere, border and wash; mapping from
       host provenance only, never a title; an incomplete domain palette
@@ -919,7 +919,7 @@ for owner-managed networks and explicit link permissions.
       Sway and Hyprland fixtures)
 - [ ] the bar core accepted on Nitro under both compositors: focus host →
       Machine A → Machine B → host with two domains, and an unplaceable
-      window reads `Focus: unrecognised`
+      window reads `Focus: Not verified`
 - [ ] the bar core while a guest is fullscreen
       ([open record](../problems/bar-core-hidden-under-fullscreen-guest.md))
 
@@ -954,7 +954,11 @@ for owner-managed networks and explicit link permissions.
       ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md): a host
       ring on the overlay layer while a guest is fullscreen, software-verified)
 - [x] the host frame visible around a Looking Glass window at all times
-      (same ADR, software-verified)
+      (same ADR, software-verified). **Superseded** by the ADR's amendment
+      of 2026-12-18: the ring shows for a few seconds, with Super+N, and for
+      as long as the keyboard light cannot tell the network or the setting
+      says Always; the entry on the focused window's colour below has the
+      current rule
 - [ ] the fullscreen ring accepted on Nitro over Looking Glass and the SPICE
       console
 - [x] a host window whose processes the host reads and that reaches no
@@ -964,7 +968,7 @@ for owner-managed networks and explicit link permissions.
       fixtures cover Machines, the become-password prompt, a plain
       terminal and a browser with accounted channels; evidence aged past
       the bound reads Unknown with its reason. An SSH started in a Host
-      window takes its network, or Unknown with the warning ring, within
+      window takes its network, or Not verified with the ring, within
       one second; in focus-trust the keyboard shows the same Host grey and
       follows within the same second (operator rule of 2026-12-15). Every
       Unknown names its reason; an indeterminate datagram, the observed
@@ -981,7 +985,10 @@ for owner-managed networks and explicit link permissions.
       and, in focus-trust, on the keyboard (grey on the plain terminal,
       never the colours it had before), and the fullscreen checks in
       group 12. Replay on Predator.
-- [x] under Hyprland every open window's border keeps the colour of its own
+- [x] **superseded** by the amendment of 2026-12-18 to ADR 0077: only the
+      focused window wears a colour and there is no halo, as the entry on
+      the focused window's colour below says. Was: under Hyprland every open
+      window's border keeps the colour of its own
       answer, focused or not: its network, Host grey on a proof less than one
       second old, or the neutral text tone for Unknown; a halo marks the
       focused window; a closed window, a restart or another theme leaves no
@@ -1008,11 +1015,35 @@ for owner-managed networks and explicit link permissions.
       its own network (operator rule of 2026-11-25, ADR 0039 amendment of
       2026-12-18, proposed). Software-verified by the panel identity, Quickshell
       runtime and focus accent contracts.
+- [x] only the focused window wears its answer's colour, every other window
+      one neutral border, and no window without focus is proven while nothing
+      shows its answer; Super+N shows every visible window's own answer for
+      four seconds, or until pressed again, also while a guest viewer holds
+      the keyboard (on the border, or on the ring of a fullscreen window that
+      has the focus; a fullscreen one without it, on a second output, shows
+      neither); the fullscreen ring shows by itself for three seconds with
+      the Machine and its network or Not verified and a reason, in the
+      Unknown tone for Unknown, and stays around a window the host cannot
+      place, while a fresh keyboard confirmation for that surface, Machine
+      and network is missing or when the setting says Always. It comes back
+      after 20 seconds without input. The bar's focus item keeps one line.
+      While the host is locked a working focus-trust keyboard shows no
+      window's network, so a network's colour at a lock screen is a reason
+      not to type a password (operator decision of 2026-12-17, ADR 0077 and
+      ADR 0039, amendments of 2026-12-18, proposed). A lock and unlock over
+      the same guest leaves the ring on until its colour is confirmed again
+      (2026-12-22). Software-verified by the focus
+      accent, key sheet, Quickshell runtime and bar contracts and the
+      fixture that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and
-      an SSH session on another and a plain terminal tiled, every border keeps
-      its colour in every focus order, the halo tells the focused window, and
-      an SSH started in the plain terminal turns its border within one second,
-      also without focus. Record the processor cost. Replay on Predator.
+      an SSH session on another and a plain terminal tiled, only the focused
+      border is coloured in every focus order and the others share one
+      neutral; Super+N shows all of them, also with Looking Glass fullscreen
+      and holding the keyboard, and an SSH started in the plain terminal turns
+      its border within one second while they show. The ring over a
+      fullscreen Looking Glass window comes for three seconds with its label
+      and stays with keyboard lighting off. Record the processor cost. Replay
+      on Predator.
 - [x] the border and keyboard service runs the code that is in the checkout:
       when its own file changes it checks the new one and replaces itself with
       it within seconds, in the same process and without a new login; every
@@ -1028,7 +1059,7 @@ for owner-managed networks and explicit link permissions.
       the real service process over a fake host.
 - [ ] on Nitro, after one restart of the border service, a line added to
       `tools/focus_accent.py` in the deployed checkout: the same PID, one
-      `code-update` line, every border back in its colour within seconds and
+      `code-update` line, the focused border back in its colour within seconds and
       the keyboard as before; a file that does not parse is refused once and
       the focus still moves the keyboard colour. Replay on Predator.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without

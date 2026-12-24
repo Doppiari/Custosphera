@@ -1,11 +1,14 @@
 // HyperLab focus item (ADR 0064).
 //
-// The bar supplies the same reviewed answer as the product core.
-// Only the Machine name can elide. The prefix, network and any inventory
-// warning stay legible, and the button speaks the full focus sentence.
-// Host is the empty desktop or a host window the resolver proved reaches
-// no Machine; a window it cannot place reads unrecognised with the
-// unresolved marker.
+// The bar supplies the same reviewed answer as the product core, on one
+// line in every state; only a rail narrower than 1280 pixels may put the
+// answer under its key, or an inventory warning under the answer. Only the
+// Machine name can elide. The prefix, network
+// and any inventory warning stay legible, and the button speaks the full
+// focus sentence. Host is the empty desktop, a host window the resolver
+// proved reaches no Machine, or the platform's own panel; anything else it
+// cannot place reads Not verified, and the reason is in the accessible
+// description.
 
 import QtQuick
 
@@ -15,6 +18,9 @@ ShellControl {
     required property var icons
     required property var provenance
     required property real maximumWidth
+    // Set by a rail of 1280 pixels or more: everything on one line, the name
+    // eliding first.
+    property bool oneLine: true
     required property var machine
 
     signal detailsRequested()
@@ -24,13 +30,6 @@ ShellControl {
 
     readonly property string identity:
         badge.resolved ? String(badge.provenance.identity) : ""
-
-    // A refused viewer registration, or a window nobody registered that the
-    // resolver could not read through, has a visible marker. A window it
-    // proved Host has none. Diagnostics and the accessible description give
-    // the reason.
-    readonly property bool unresolved:
-        badge.provenance && badge.provenance.state === "unresolved"
 
     readonly property string kind:
         badge.machine ? String(badge.machine.kind) : "unknown"
@@ -46,23 +45,33 @@ ShellControl {
     readonly property string networkLabel:
         badge.kind === "machine" ? badge.theme.provenanceLabel(badge.machine.identity) : ""
 
-    readonly property string surfaceLabel: badge.kind === "host" ? "Host" : "unrecognised"
+    readonly property string surfaceLabel: badge.kind === "host" ? "Host" : "Not verified"
 
     readonly property real paddingWidth: 2 * badge.tokens.controlPadding
     readonly property real keyWidth: focusKey.implicitWidth + badge.tokens.spaceXs
+    // The name's share of the navigation width, beside its network. An
+    // inventory warning after the network adds to the line, not to the name.
     readonly property real nameLimit: Math.max(badge.tokens.spaceXl,
-        badge.tokens.navigationWidth - focusWords.implicitWidth - focusPrefix.implicitWidth)
-    readonly property bool hasWarning: badge.unresolved || badge.stateWords.length > 0
+        badge.tokens.navigationWidth - networkWords.advanceWidth - focusPrefix.implicitWidth)
 
-    // A warning already occupies the second line. Without one the surface
-    // and its key may stack. Keep enough name to identify an elided run.
-    readonly property real minimumAnswerWidth: focusWords.implicitWidth
+    // One line in every state where it fits, as it does from 1280 pixels
+    // up. On a narrower rail the answer goes under its key, or an inventory
+    // warning under the answer. Keep enough name to identify an elided run.
+    readonly property bool hasState: badge.stateWords.length > 0
+    readonly property real minimumAnswerWidth: networkWords.advanceWidth
         + (badge.kind === "machine" ? Math.min(focusName.implicitWidth, badge.tokens.spaceXxl) : 0)
-    readonly property real minimumWidth: badge.paddingWidth + (badge.hasWarning
-        ? Math.max(badge.keyWidth + badge.minimumAnswerWidth, stateLabel.implicitWidth,
-                   badge.unresolved ? unresolvedLabel.implicitWidth : 0)
+    // On a narrower rail the warning joins the line only when the whole name
+    // fits beside it.
+    readonly property bool stateBelow: badge.hasState && !badge.oneLine
+        && badge.maximumWidth < badge.paddingWidth + badge.keyWidth + focusName.implicitWidth
+            + networkWords.advanceWidth + stateMetrics.advanceWidth
+    readonly property real minimumWidth: badge.paddingWidth + (badge.oneLine
+        ? badge.keyWidth + badge.minimumAnswerWidth
+            + (badge.hasState ? stateMetrics.advanceWidth : 0)
+        : badge.hasState
+        ? Math.max(badge.keyWidth + badge.minimumAnswerWidth, stateLabel.implicitWidth)
         : Math.max(focusKey.implicitWidth, badge.minimumAnswerWidth))
-    readonly property bool stackAnswer: !badge.hasWarning
+    readonly property bool stackAnswer: !badge.hasState && !badge.oneLine
         && badge.maximumWidth < badge.paddingWidth + badge.keyWidth + badge.minimumAnswerWidth
 
     accessibleName: "Focus: " + (badge.kind === "machine"
@@ -85,10 +94,24 @@ ShellControl {
     component FocusLabel: ShellLabel {
         tokens: badge.tokens
         role: "bar"
-        // Two lines of bar text fit the rail at the normal font size.
+            // Two lines of bar text fit the rail when a narrow one stacks them.
         lineHeight: 1
         elide: Text.ElideNone
         color: badge.theme.textPrimary
+    }
+
+    TextMetrics {
+        id: networkWords
+
+        font: focusWords.font
+        text: badge.kind === "machine" ? " · " + badge.networkLabel : badge.surfaceLabel
+    }
+
+    TextMetrics {
+        id: stateMetrics
+
+        font: focusWords.font
+        text: " · " + badge.stateWords
     }
 
     implicitHeight: Math.max(badge.tokens.controlHeight, layout.implicitHeight)
@@ -152,6 +175,7 @@ ShellControl {
                         text: badge.kind === "machine" ? String(badge.machine.name) : ""
                     }
 
+                    // The network, then any inventory warning, on the same line.
                     FocusLabel {
                         id: focusWords
 
@@ -161,25 +185,19 @@ ShellControl {
                         text:
                             badge.kind === "machine"
                             ? " · " + badge.networkLabel
+                              + (badge.hasState && !badge.stateBelow ? " · " + badge.stateWords : "")
                             : badge.surfaceLabel
                     }
                 }
             }
 
+            // Only where the line would not fit.
             FocusLabel {
                 id: stateLabel
 
                 objectName: "focus-state"
-                visible: badge.stateWords.length > 0
+                visible: badge.stateBelow
                 text: badge.stateWords
-            }
-
-            FocusLabel {
-                id: unresolvedLabel
-
-                objectName: "focus-unresolved"
-                visible: badge.unresolved
-                text: "unresolved"
             }
         }
     ]

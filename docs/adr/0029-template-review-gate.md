@@ -25,7 +25,7 @@ what each class may offer:
 | Class | Networks | Devices | GPU profiles | Lifecycles | Looking Glass |
 |---|---|---|---|---|---|
 | server | dev, services, lab | standard | none | both | no |
-| workstation | dev | standard, VFIO | any, under the ceiling | both | yes |
+| workstation | dev, clean | standard, VFIO | any, under the ceiling | both | yes |
 | gaming | exactly one of clean, dirty, lab | standard, VFIO | any, under the ceiling | both | yes |
 | services | services | standard, VFIO | its own review | both | no |
 | disposable | dirty, lab | standard | none | disposable only | no |
@@ -51,3 +51,33 @@ class must match its id (`server-`, `workstation-`, `gaming-`, `svc-`,
   the reason; the contract `tests/template_review_gate_contract.py` and the
   schema mutations fix what each class refuses today.
 - The per-Machine checks stay: they are the second line behind the gate.
+
+## Amendment (2026-12-21): a workstation on clean
+
+Status of this amendment: accepted (operator decisions of 2026-12-19 and
+2026-12-21).
+
+A workstation Template may now offer the `clean` network as well as `dev`.
+On 2026-12-19 the operator decided that Templates may go on every network
+except written exceptions; on 2026-12-21, that a Machine for their own
+accounts belongs on `clean`, so that those accounts are kept apart from the
+other work.
+
+- **Why `clean`, and nothing more.** The Machine that holds the operator's
+  credentials lives where nothing untrusted runs. `dirty`, `services` and
+  `lab` stay closed to workstations until a written network policy opens
+  them.
+- **A Template that offers both.** The network of a Machine is chosen when it
+  is made, so a Template on `dev, clean` does not by itself keep an account
+  on `clean`. A Template meant for accounts offers `clean` alone.
+- **What does not change.** The ceiling rule still bounds the GPU profiles
+  by the networks a Template offers, and each Machine is still checked
+  against its Template and its network when it is made. No other class
+  changes, and no checked-in Template gains a network by this amendment.
+- **The Context above.** Its example of "a workstation on the `clean`
+  network" as a forbidden combination no longer applies. The other examples
+  stand.
+- **The written table.** `tests/template_review_gate_contract.py` compares
+  the networks in the table above, and where it says "exactly one of", with
+  `TEMPLATE_CLASSES`, class by class, so neither can be widened without the
+  other.

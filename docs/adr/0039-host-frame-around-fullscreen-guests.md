@@ -527,8 +527,11 @@ proposed pending acceptance on the Nitro with the rest of the proof:
 - Grey shown for a Host window is never held. Where another colour would be
   held (no answer, a registered process that fails verification), the
   operator's colours return.
-- A write that fails while the grey is shown is tried again after 2 s, not
-  after the usual 60 s.
+- The broker writes before checking the result. A missing reply therefore
+  voids the last confirmed colour. The service keeps the expiry of a
+  possible Host grey and can try again after 0.3 s while the proof lasts.
+  Once it expires, further failures wait 2 s between attempts. Other
+  colours normally wait 60 s.
 
 `rgb_allowed` stays false in the resolver's answer: it grants a lasting
 presentation to consumers that do not keep asking, such as the trust
@@ -912,3 +915,161 @@ is a probe of the resolver, not acceptance.
 Software-verified by `tests/shell_panel_identity_contract.py`, with the shell
 and the focus accent in `tests/host_quickshell_runtime_contract.py` and
 `tests/focus_provenance_accent_contract.py`.
+
+## Amendment: the ring comes by itself, and stays without the keyboard light (2026-12-18)
+
+This amendment is proposed. The operator's decision of 2026-12-17 asks for the ring in
+the same Unknown tone as the bar and the border, for a label, for the ring
+to stay while the keyboard light cannot tell the network, and for a setting
+that keeps it on. That it shows by itself for a few seconds and then goes is
+an addition proposed with it, open until the operator accepts it on the
+Nitro, together with the key of
+[ADR 0077](0077-every-window-wears-its-network.md).
+
+A ring drawn all the time, in amber for every window the host cannot place,
+read as a warning that never ended. Now:
+
+- **By itself, then gone, around a verified guest.** When a window not
+  proven Host becomes fullscreen, gets the focus while fullscreen, or changes
+  its answer, the ring shows for three seconds with a short label at the top
+  of the output: the Machine and its network ("dev-01 · Dev"), or "Not
+  verified" with a plain reason. The same window asked again with the same
+  answer shows nothing new. The label takes no input either. Only the ring
+  of a verified guest goes after those seconds: around a window the host
+  cannot place, or one still being checked, it stays without its label,
+  because the keyboard then shows the operator's own colours, which name no
+  network.
+- **The Unknown tone.** A window the host cannot place gets the ring in the
+  theme's `text` tone, the colour of Unknown on the bar and on a window
+  border, never the warning amber.
+- **The keyboard light in between.** In focus-trust the keyboard is set to
+  the focused window's network all the time. A guest's ring goes only while
+  the accent service confirms that exact surface, Machine and network
+  after the cue starts. A surface is the PID, application ID, window ID
+  and X11 flag together. Only a repeat of that surface keeps the previous
+  answer while the resolver checks again. A new process at the same
+  address gets the Unknown ring at once and its own cue on resolution.
+  At cue expiry the shell drops any earlier confirmation and reads the
+  record again. The ring stays without its label until the read succeeds
+  and matches. Either watcher may see the focus first, so the service
+  checks a new fullscreen colour again after two seconds, then every ten.
+  Before each renewal the service reads the broker again. Brightness 0
+  or colours set by another program keep the ring on. The service leaves
+  those colours alone until the focused window's answer changes. Without that record, with an
+  old or unreadable one, with no keyboard, a broker that cannot be reached
+  or does not take the colour, another keyboard mode or another theme, the
+  ring stays; so it does while the focused window's colour is wanted and not
+  known to be there (`keyboard-behind`: a broker that refuses a write for
+  coming too soon, or no answer about the window). In all these cases the ring
+  stays as long as the window is fullscreen, and the Appearance page
+  says why. There is no way to hide it then.
+- **A light that goes out by itself.** Being set to a colour is not being
+  lit: the Nitro's keyboard goes dark after a while without a key and keeps
+  reporting its colours
+  ([record](../../problems/nitro-keyboard-idle-timeout.md)). So
+  the ring also comes back, without its label, after 20 seconds without any
+  input, and goes with the next one. A viewer that inhibits idling does not
+  stop that clock. The Nitro's own timeout is not documented; the one its
+  driver documents, for Predator keyboards, is 30 seconds. The compositor
+  counts the pointer as input too and does not tell the two apart, so
+  somebody who uses only the mouse for longer than the keyboard's timeout has
+  neither ring nor light until a key is pressed. That is a known limit, and
+  the Always setting closes it.
+- **Always, if the operator wants it.** The Appearance page sets the ring to
+  stay ("Always") or to show for a few seconds (the default), in
+  `~/.config/hyperlab/fullscreen-ring`; unreadable content reads Always.
+- **Show networks.** Super+N shows the ring with its label for four seconds,
+  then until the next press, for every focused fullscreen window, a proven
+  Host window included, in Host grey.
+
+The threat this ring answers is unchanged: a fullscreen guest can draw a
+fake host desktop. Around a verified guest, between two appearances of the
+ring nothing host-drawn is on that output. The fake is contradicted by the keyboard colour, which does
+not follow anything the guest draws, as long as the keyboard is lit; by the
+ring coming back the moment the focus or the answer changes, and when nobody
+gives any input; and by the key, which the compositor takes even
+while the guest viewer holds the keyboard. Where the keyboard cannot say it,
+or the host cannot place the window, the ring does not go.
+
+The host never asks for its password inside a guest's window. It asks in
+four places, and none of them shows a Machine's network:
+
+| Where the host asks | Keyboard in focus-trust | Ring when fullscreen |
+| --- | --- | --- |
+| the operation window, a host terminal (`hyperlab-operation`) | Host grey while it reads Host, else the operator's own colours | none while it reads Host, else the Unknown tone |
+| `sudo` in a host terminal, as the Gaming Mode command runs it | the operator's own colours: a window with a `sudo` below it reads Not verified | the Unknown tone |
+| the polkit agent's window | Host grey while it reads Host, else the operator's own colours | none while it reads Host, else the Unknown tone |
+| the lock screen (`hyprlock`, `swaylock`) | the operator's own colours, whatever is behind it | none: the lock covers it |
+
+The lock screen is the easiest to imitate: it fills the output, and the
+product's own guests run a themed `hyprlock` too. Until 2026-12-19 the keyboard
+kept the network of the window behind the host's lock, so a real lock and one
+a fullscreen guest drew looked the same. Now, in focus-trust, the service
+gives the operator's own colours back within about three seconds of the
+locker starting, also when the panels are off, and the network's colour
+returns with the unlock. If the keyboard's broker does not take them, the
+service asks again after half a second and then less often, at least every five
+seconds, also when it was waiting longer for an earlier refusal. Until the
+broker answers, the real lock has the network's colour. The decision depends on no report about the focused
+window. The service's record then says that the keyboard does not follow
+(`session-locked`), also when no answer about the window behind comes: the ring is on behind the lock, where nobody sees it,
+stays if a locker runs without covering the screen, and goes within about
+15 seconds of the unlock. The shell does not wait to read that. The lock
+helper's notice, or the shell's own lock button, ends every confirmation the
+shell holds, and one written up to five seconds after the notice does not
+count either: the locker is only starting then, and the service can still
+confirm a colour it is about to take away (2026-12-22). So a lock that begins
+and ends between two readings shows the ring too, until the service confirms
+the guest's colour again. After a lock of a few seconds that can take about
+half a minute. Panels that are off without a lock keep the
+network's colour.
+
+The rule that follows, for a keyboard in focus-trust that works: never type a
+host password while the keyboard or the ring shows a Machine's network, nor
+at a lock screen with any ring around it. Such a colour is a reason to stop,
+not a proof of who drew the screen: a real lock shows it too while the
+broker refuses, or while the accent service does not run. Get back in another
+way, such as a text console. Press a key first and look, because a keyboard
+that went dark lights up with it. At a lock screen Super+N is a second test: it brings the ring back over a
+guest's drawing. That a real lock covers the ring and does not answer the key
+(the bind has no `locked` option) was not observed; group 12 asks. In the other
+keyboard modes, `off` by default, the keyboard says nothing about a prompt
+(in system-trust it keeps the network that holds the GPU, locked or not),
+and the ring stays around every fullscreen guest. What remains: a guest can
+still draw the lock screen, and only these signs tell; they are weaker if the
+operator's own keyboard colours are a network's; while the service replaces
+itself after an update the keyboard shows the operator's colours for some
+seconds over a guest as well.
+
+The operation window opens floating and asks for the focus
+(`focus_on_activate`). Whether that window is drawn above a fullscreen guest, makes the guest
+leave fullscreen, or opens behind it without the focus is the compositor's
+choice (Hyprland's `misc.on_focus_under_fullscreen`). Nothing sets it here,
+and what its default does was not verified; the Nitro check observes it.
+When the focus moves to the host window, the keyboard and the ring change to
+its own answer. When it does not, they keep the guest's answer while the
+host waits behind it, the keys still go to the guest, and a prompt seen then
+is the guest's own drawing, under the guest's colour.
+
+Software-verified by `tests/host_quickshell_runtime_contract.py` (scenario
+`fullscreen-frame`: the cue and its label, its end, its return with a new
+answer, the ring that stays around a window the host cannot place, every
+reason the keyboard light does not follow, the return without input, the
+setting, the expiry signals of both timers, Show networks, a short lock and
+a step back of the host's clock).
+The key and the lock notice go through the shell's real receivers there, and
+the setting through its real control and file handlers. The keyboard record's
+file handlers and the 15-second poll are checked on the source. The service is
+covered by `tests/focus_provenance_accent_contract.py` (the keyboard record
+and the keyboard while the host is locked). The check under a fullscreen
+Looking Glass window on the Nitro remains open.
+Acceptance group 12 first asks, under the default setting, whether the ring
+comes by itself with its label and goes, whether it comes back when nobody
+touches keyboard or mouse, whether the keyboard stays lit while only the
+mouse is used, whether Super+N brings it back while
+Looking Glass holds the keyboard, whether the host's lock screen over the
+guest shows neither its colour nor a ring, and whether the ring stays, with the reason on
+the Appearance page, once keyboard lighting is off. Then it sets the ring to
+Always before its colour questions, so the ring it asks about and
+photographs stays, and asks for the Unknown ring in the plain text tone with
+its "Not verified" label, no longer in amber.

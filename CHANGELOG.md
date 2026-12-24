@@ -8,6 +8,43 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-23
+
+- **Added:** a poweroff or reboot of the host can now ask the running system Machines
+  to shut down, and force off what still runs after 120 seconds. It is a separate step
+  for now, not part of the ordinary update, and it counts from the next start of
+  libvirt, in practice the next restart of the host. The Machines are asked one at a
+  time, and none after the first request that fails. A Machine started after the
+  shutdown began is not asked. Nothing is asked when the shutdown does not go through
+  the system's login manager.
+- **Changed:** a workstation Template may now offer the clean network as well as dev,
+  so a workstation for personal accounts can live where nothing untrusted runs. The
+  dirty, services and lab networks stay closed to workstations. The Templates that come
+  with Custosphera keep the networks they had.
+- **Fixed:** updating a laptop that already has the right Looking Glass source no longer
+  needs GitHub for it. Before, losing the network at that moment stopped the update
+  halfway. A first installation still needs it.
+- **Changed:** on Hyprland only the window you are using now shows the colour of its
+  network on its border; the others share one quiet border. Super+N shows the network
+  of every window for a few seconds, or until you press it again, also while a
+  fullscreen Machine has the keyboard.
+- **Changed:** the coloured ring around a fullscreen window now appears for a few
+  seconds with the name of the Machine and its network, then leaves the picture free.
+  It stays when the host cannot place the window, or when the keyboard light is not
+  confirmed to show that Machine's network. You can also choose to always keep it.
+- **Changed:** while the host is locked, a keyboard that follows the focused window
+  shows your own colours. If you see the colour of a network there, or a ring around
+  the lock screen, do not type the host's password: a Machine may have drawn it.
+- **Changed:** the bar says "Not verified" for a window that cannot be checked, and
+  keeps to one line.
+- **Fixed:** the keyboard no longer stays Host grey after you go back to a Machine, and
+  its colour returns by itself after the keyboard could not be reached for a moment.
+- **Changed:** drawing the product wallpapers again from source is faster, and gives
+  exactly the same pictures.
+- **Fixed:** a Machine that libvirt would start by itself, always or only the next
+  time, is now refused by every operation on it when its settings do not ask for that.
+  Before, this was never noticed. The message gives the command that puts it right.
+
 ## 2026-12-21
 
 - **Fixed:** a Machine with automatic memory now takes into account how much memory
@@ -26,6 +63,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   image nobody planned, is now refused before the host works on it. This covers
   inspecting a Machine's disk, growing it, backing up or restoring a service, and
   building a Golden Image.
+- **Fixed:** the Machines view shows a provisioning that is still running as work in
+  progress; only one that stopped shows a warning. When you started it from the
+  desktop, its operation window is one click away. A Machine whose virtual machine is
+  gone reads "Not created" instead of "Provisioned", and its disabled operations say so
+  too. The command that resumes a provisioning says when to start the Machine first.
 
 ## 2026-12-20
 
