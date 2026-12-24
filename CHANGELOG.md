@@ -8,6 +8,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-24
+
+- **Added:** New Machine now offers a Personal Workstation: a desktop for your own
+  accounts (bank, public administration, mail, password manager) on the clean network.
+  It does not use the dedicated GPU, so it can run while another Machine has it. Its
+  desktop, Firefox and KeePassXC are downloaded the first time it is set up, which
+  needs a working internet connection and takes a while.
+
 ## 2026-12-23
 
 - **Added:** a poweroff or reboot of the host can now ask the running system Machines

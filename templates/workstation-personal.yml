@@ -1,0 +1,55 @@
+---
+schema_version: 1
+id: workstation-personal
+display_name: Personal Workstation
+version: "1.0"
+status: ready
+class: workstation
+# The upstream Arch image, not arch-dev-20261003: that capture carries the
+# NVIDIA-only session and the dev toolbox, and its network list is bound to
+# its receipt.
+image: arch
+description: >-
+  The operator's own accounts (bank, SPID, public administration, mail,
+  password manager) on the clean network, without the dedicated GPU, so it
+  always opens. The account comes from cloud-init; the desktop, Firefox and
+  KeePassXC come from the personal profile playbook at the first profile
+  pass.
+
+# Permanent only: the desktop is installed after the first boot and a
+# disposable Machine would lose it at every stop.
+lifecycles:
+  permanent: true
+  disposable: false
+
+# VFIO comes with the GPU lease (ADR 0019) and is not offered before it.
+device_capabilities:
+  standard: true
+  vfio: false
+
+gpu_handoff_profiles:
+  clean: false
+  dev: false
+  dirty: false
+  lab: false
+
+network_allowlist: [clean]
+
+# No minimum: on this image it is a 2 GiB disk, too small for a desktop.
+resource_profiles:
+  minimum: false
+  balanced: true
+  performance: false
+  custom: true
+
+presentation:
+  looking_glass_mode: disabled
+  recovery_console: true
+  workspace_profile: personal
+
+defaults:
+  lifecycle: permanent
+  device_capability: standard
+  gpu_handoff_profile: null
+  network_profile: clean
+  resource_profile: balanced
