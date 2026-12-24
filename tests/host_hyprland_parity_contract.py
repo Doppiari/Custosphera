@@ -806,6 +806,7 @@ def main() -> int:
         "brightnessctl set +5%",
         "privatestack-screenshot full",
         "privatestack-screenshot region",
+        "privatestack-screenshot report",
         "/usr/local/bin/privatestack-lock",
         "HYPERLAB_QUICKSHELL_PHASE=2",
     ):

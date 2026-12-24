@@ -58,7 +58,8 @@ QtObject {
             { "keys": "SUPER+CTRL+Space", "does": "Next keyboard layout" },
             { "keys": "Print", "does": "Screenshot of the whole screen" },
             { "keys": "SHIFT+Print", "does": "Screenshot of a region" },
-            { "keys": "CTRL+Print", "does": "Screenshot of a region, choosing where to save it" }
+            { "keys": "CTRL+Print", "does": "Screenshot of a region, choosing where to save it" },
+            { "keys": "SUPER+Print", "does": "Report what looks wrong: kept on this host, 200 at most" }
         ] }
     ]
     // HOST-KEYS-END

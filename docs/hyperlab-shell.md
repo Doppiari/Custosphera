@@ -1672,6 +1672,52 @@ Machine; Escape sends nothing. The shell only names the Machine:
 clipboard and pipes it over the pinned SSH channel. The OSD shows *Sending…*
 and then *Sent to* the Machine, or the reason it failed, never the text.
 
+`SUPER + Print` keeps a **report of what looks wrong**, for a fault that is
+gone by the time it is described: a colour that keeps changing, a rail that
+says Host, then Unknown, then Host. `privatestack-screenshot report`:
+
+1. photographs the screen, before anything of its own is on it;
+2. reads the state of that moment: the open page
+   (`qs -c hyperlab ipc call navigate current`), whose the focused window is
+   as the rail says it (`qs -c hyperlab ipc call networks focus`), the last
+   20 journal lines of `hyperlab-focus-accent.service`, and the commit of the
+   checkout that `/etc/hyperlabctl/checkout` names;
+3. only then asks one line, **What looks wrong?**, in the Rofi prompt that
+   `CTRL + Print` uses. The prompt takes the focus, so read any later the
+   focused window would be the prompt. An empty line is a report. Escape
+   drops it, and so does a prompt that could not open: nothing is left
+   behind, not even an empty directory.
+
+Each report is one directory, named after its time, under
+`${XDG_STATE_HOME:-~/.local/state}/hyperlab/reports/`, mode 0700, with two
+files of mode 0600:
+
+- `screen.png`, the photograph;
+- `report.json`: `time`, `line`, `page` (`workspace`, `form`, `transient`,
+  as `navigate current` names them), `revision`, `focus` (`kind`,
+  `identity`, `machine`, `state`, `reason`, `refusal`) and
+  `colour_service`, the journal lines without the host's name.
+
+Whatever could not be read is the word `unknown` in its place: a session
+without the shell, or with one that does not answer within two seconds,
+still saves the photograph, the line and the rest. `revision` is the commit
+the checkout is at, which is what the tools that run from it execute; files
+that an apply copies, the shell's among them, are as new as the last apply.
+
+`networks focus` answers with the six fields above and nothing else: the
+kind is `host`, `machine` or `unknown`, the state and the reason are the
+resolver's reviewed words. The window's title, application, id and process
+are not in it, and the helper keeps only fields it knows, each in its fixed
+shape, so a title cannot reach `report.json` through an answer that grew.
+The photograph shows what the screen showed, titles included: that is what
+it is for, and it is why a report is never copied to the clipboard and
+never sent anywhere. It stays in that directory until the operator removes
+it.
+
+At most 200 reports are kept. With 200 there, the key says so, photographs
+nothing and deletes nothing: which ones to remove is the operator's choice.
+Once a report is in place the OSD says *Report saved*.
+
 Host applications come from a **reviewed catalogue**: `APPLICATIONS` in
 `privatestack-shell-actions` lists desktop entry ids (today `foot` and
 `nemo`, both already bound to host keys). The bridge's `applications`

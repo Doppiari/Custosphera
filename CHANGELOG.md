@@ -8,6 +8,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-24
+
+- **Added:** Super+Print keeps a report of what looks wrong on the screen: a picture,
+  one line you type, the open page, whose the focused window is and the last lines of
+  the keyboard colour service, all from the moment you pressed it. Reports stay on the
+  laptop, in a private folder, and are never copied or sent. Escape keeps nothing. At
+  200 reports the key asks you to remove some: it never deletes one by itself.
+
 ## 2026-12-23
 
 - **Added:** a poweroff or reboot of the host can now ask the running system Machines

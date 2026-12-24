@@ -24,6 +24,23 @@ fullscreen window without the focus, on a second output, gets neither: it
 has no border, and the ring is drawn for the focused window only. Give it
 the focus to see whose it is.
 
+## The report key
+
+`SUPER + Print` keeps what the operator sees when something looks wrong
+([the shell's description](hyperlab-shell.md)): a photograph of the screen,
+one typed line, and what the shell and the colour service said at that
+moment. It is a host key like the other three `Print` keys and does not pass
+a guest's grab. It reads; it changes nothing on the host and starts nothing
+in a Machine.
+
+What it writes stays on the host: one private directory per report under
+`~/.local/state/hyperlab/reports/`, never the clipboard, never the network.
+The written state names whose the focused window is, in the shell's fixed
+words, and never its title. The photograph does show the screen as it was,
+so a report is as private as the screen. Escape at the prompt keeps
+nothing. Old reports are never deleted for the operator; at 200 the key
+refuses and says why.
+
 ## Fullscreen history
 
 On 2026-09-04 several transport-oriented fullscreen bindings were explored,

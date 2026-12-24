@@ -17,6 +17,7 @@
 //   qs -c hyperlab ipc call navigate machine dev-desk
 //   qs -c hyperlab ipc call navigate openOn panel HDMI-A-1
 //   qs -c hyperlab ipc call networks show
+//   qs -c hyperlab ipc call networks focus
 //
 // Compositor keybindings use these so the host shortcuts and the pointer
 // reach exactly the same surfaces, on Hyprland and on Sway alike.
@@ -173,6 +174,8 @@ Scope {
         target: "osd"
 
         // The OSD shows the host's state for the kind, never a caller value.
+        // "report" has no state to show: the report key asks for it after
+        // its directory is in place, and the card says only that.
         function show(kind: string): string {
             if (!ipc.shellSurfaces.showOsd(kind, ""))
                 return "refused";
@@ -343,6 +346,29 @@ Scope {
 
         function show(): string {
             return ipc.shellState.showNetworks();
+        }
+
+        // Whose the focused window is, as the rail says it, for the report
+        // the operator keeps with SUPER + Print: host, one Machine with its
+        // network, or unknown, and the resolver's state and reviewed reason
+        // behind that. Six fixed fields. The window's title, application,
+        // id and process are not among them, and reading changes nothing.
+        function focus(): string {
+            const answer = ipc.shellState.focusedMachine;
+            const provenance = ipc.shellState.focusedProvenance;
+            // The rail shows an identity only in a colour the palette has.
+            const placed = (answer.kind === "host" || answer.kind === "machine")
+                && ipc.theme.provenanceAvailable
+                && ipc.theme.knownProvenance(String(answer.identity));
+
+            return JSON.stringify({
+                "kind": placed ? String(answer.kind) : "unknown",
+                "identity": placed ? String(answer.identity) : "",
+                "machine": placed ? String(answer.name) : "",
+                "state": String(provenance.state),
+                "reason": String(provenance.reasonCode),
+                "refusal": String(provenance.refusal)
+            });
         }
     }
 

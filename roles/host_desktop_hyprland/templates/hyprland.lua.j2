@@ -434,6 +434,15 @@ hl.bind(
     )
 )
 
+-- What looks wrong: the picture, one line and the state of that moment,
+-- kept on the host and never copied.
+hl.bind(
+    main_mod .. " + Print",
+    hl.dsp.exec_cmd(
+        "/usr/local/bin/privatestack-screenshot report"
+    )
+)
+
 -- The public helper command names are compositor-neutral. Their policy/state
 -- remains outside Lua and the shared adapter translates only compositor IPC.
 hl.bind(

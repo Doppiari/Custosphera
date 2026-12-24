@@ -206,6 +206,13 @@ def main() -> int:
             "Shift+Print does not capture a selected region")
     require("bindsym Ctrl+Print exec /usr/local/bin/privatestack-screenshot region choose" in sway,
             "Ctrl+Print does not offer Save as")
+    # SUPER+Print keeps a report and no longer repeats Print: exactly one
+    # line binds it. tests/desktop_report_contract.py runs the helper.
+    report_keys = [line.split() for line in sway.splitlines()
+                   if line.split()[:2] == ["bindsym", "$mod+Print"]]
+    require(report_keys == [["bindsym", "$mod+Print", "exec",
+                             "/usr/local/bin/privatestack-screenshot", "report"]],
+            f"SUPER+Print does not keep a report: {report_keys}")
     for marker in (
         "grim", "slurp", "wl-copy --type image/png", "/Screenshots",
         "rofi -dmenu -p 'Save screenshot as'",

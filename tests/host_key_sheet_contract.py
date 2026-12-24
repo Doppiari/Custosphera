@@ -198,7 +198,9 @@ def check_panic_matcher() -> None:
             fail(f"the panic matcher flagged {command!r}")
 
 
-def check_executed_bindings() -> None:
+def executed_bindings() -> list[tuple[str, ...]]:
+    """Every binding the rendered production Lua makes, as the recorder saw it:
+    submap, chord, kind of action, command of an exec, flags."""
     lua = shutil.which("lua")
     if not lua:
         fail("real Lua is required to execute the production configuration")
@@ -220,6 +222,11 @@ def check_executed_bindings() -> None:
         if len(fields) != 5:
             fail(f"invalid Lua binding record: {line!r}")
         bindings.append(tuple(bytes.fromhex(field).decode("utf-8") for field in fields))
+    return bindings
+
+
+def check_executed_bindings() -> None:
+    bindings = executed_bindings()
     for submap, chord, kind, command, _ in bindings:
         if kind == "exec" and runs_panic_engage(command):
             fail(f"production Lua binds panic engage in {submap}: {chord}")
@@ -227,6 +234,7 @@ def check_executed_bindings() -> None:
         ("SUPER + Escape", "/usr/local/bin/privatestack-lock", ""),
         ("SUPER + F1", "/usr/bin/qs -c hyperlab ipc call launcher keys", ""),
         ("SUPER + SHIFT + V", "/usr/bin/qs -c hyperlab ipc call launcher clipboard", ""),
+        ("SUPER + Print", "/usr/local/bin/privatestack-screenshot report", ""),
         # Show networks reaches the host also while a guest viewer holds the
         # keyboard or inhibits shortcuts.
         ("SUPER + N", "/usr/local/bin/privatestack-focus-accent show-networks", "dont_inhibit"),
@@ -301,7 +309,7 @@ def check_parity() -> None:
     unlisted = bound - covered
     if unlisted:
         fail(f"host bindings missing from the sheet: {sorted(unlisted)}")
-    for chord in ("SUPER+Escape", "SUPER+SHIFT+V", "SUPER+F1", "Right CTRL"):
+    for chord in ("SUPER+Escape", "SUPER+SHIFT+V", "SUPER+F1", "SUPER+Print", "Right CTRL"):
         if chord not in listed:
             fail(f"the sheet lost {chord}")
     if any(chord.startswith("ALT+") for chord in listed):

@@ -3,7 +3,7 @@
 // One OSD geometry for the whole shell, 320x72, bottom-centred above the
 // screen edge: one icon, one labelled value, one neutral track. Audio after
 // a volume or mute action, the keyboard layout, theme or wallpaper mode
-// after a cycle.
+// after a cycle, "Report saved" after the report key.
 //
 // The card reads the host's own structured state — the audio level as a
 // number, never a percentage parsed back out of display text — so it cannot
@@ -64,6 +64,8 @@ PanelWindow {
             return osd.icons.keyboard;
         case "clipboard":
             return osd.icons.connect;
+        case "report":
+            return osd.icons.check;
         default:
             return osd.icons.theme;
         }
@@ -81,6 +83,8 @@ PanelWindow {
             return "Keyboard lighting";
         case "clipboard":
             return osd.pending || osd.failure.length > 0 ? "Clipboard" : "Sent to";
+        case "report":
+            return "Report";
         default:
             return "Theme";
         }
@@ -110,6 +114,9 @@ PanelWindow {
         case "clipboard":
             // The target the card was opened for; never the text.
             return String(osd.shellSurfaces.osdAction).replace(/^clipboard:/, "");
+        case "report":
+            // The report key asks for this once its directory is in place.
+            return "Saved";
         default:
             return osd.shellState.themeLabel();
         }

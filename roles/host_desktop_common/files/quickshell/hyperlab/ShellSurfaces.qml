@@ -398,7 +398,8 @@ QtObject {
             || candidate === "theme"
             || candidate === "wallpaper"
             || candidate === "lighting"
-            || candidate === "clipboard";
+            || candidate === "clipboard"
+            || candidate === "report";
     }
 
     // Report the send on the OSD as pending, and ask for it once.

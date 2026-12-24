@@ -9272,3 +9272,60 @@ contract alone. The seven functions exit 0 on the unbroken copy.
 
 All seventeen were red. These observations are software verification only: that
 libvirt asks a running Machine when a host really shuts down is not shown here.
+
+## One key keeps a report of what looks wrong
+
+`tests/desktop_report_contract.py` runs the real `privatestack-screenshot`
+against programs that only answer and log, and reads the shell's part in the
+real QML, offscreen. Run on 2026-12-24, one break at a time in the file
+named, with the named check of the contract alone (or the whole of another
+contract); every check was green again on the restored file.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `prompt-before-the-photograph` | The prompt opens before `grim` runs. | `check_saved` | `the report's time is from after the prompt opened` (the moment is read with the photograph) |
+| `state-read-after-the-prompt` | The four reads follow the prompt. | `check_saved` | `the state was not read, all of it, before the prompt opened` |
+| `mask-dropped` | `umask 077` is removed. | `check_saved` | `a report under ~/.local/state can be read by others` |
+| `report-json-0644` | `report.json` is left at 0644. | `check_saved` | `the report is not private to the user: {... 'report.json': '0o644' ...}` |
+| `screen-png-0644` | `screen.png` is installed at 0644. | `check_saved` | `the report is not private to the user: {... 'screen.png': '0o644'}` |
+| `existing-directory-left-open` | An existing reports directory keeps its mode. | `check_limit` | `a reports directory that others could read was not made private` |
+| `clipboard-used` | The report copies the picture with `wl-copy`. | `check_clipboard` | `a report used the clipboard or asked for a region: [... 'wl-copy']` |
+| `title-kept` | The shell's answers are written whole. | `check_no_title` | `an extra field changed what the report says` |
+| `shape-not-checked` | A field is kept whatever its value. | `check_no_title` | `a title in the focus field kind reached report.json` |
+| `directory-made-before-the-prompt` | The reports directory is made before the prompt. | `check_escape` | `Escape left a directory behind` |
+| `escape-saves` | Escape is taken for an empty line. | `check_escape` | `Escape did not end the report at the prompt` |
+| `failed-prompt-is-escape` | A prompt that could not open ends with success. | `check_escape` | `a prompt that could not ask was taken for an answer or for Escape` |
+| `shell-failure-fatal` | The first question to the shell may fail the helper. | `check_without_shell` | `a report with the shell down: the helper failed (1)` |
+| `second-question-to-a-silent-shell` | The focus is asked after the page was not answered. | `check_without_shell` | `a shell that is down was asked 2 times before the prompt` |
+| `shell-wait-unbounded` | The questions lose their two seconds. | `check_without_shell` | `the helper did not end within 45 seconds (shell hung)` |
+| `limit-dropped` | The limit is 100000. | `check_limit` | `a report beyond 200 was accepted` |
+| `oldest-deleted` | At the limit the oldest report is removed and the new one kept. | `check_limit` | `a report beyond 200 was accepted` |
+| `link-followed` | A reports directory that is a link is used. | `check_limit` | `a reports directory that is a link was used` |
+| `unusable-directory-used` | Kind, owner and access of the directory are not looked at. | `check_limit` | `a reports directory that is a file was used` |
+| `staging-counted` | Hidden leftovers count as reports. | `check_limit` | `a leftover staging directory was counted as a report` |
+| `host-named` | `journalctl` loses `--no-hostname`. | `check_saved` | `the report names the host in the colour service's lines` |
+| `all-journal-lines` | Every line read is kept. | `check_saved` | `the report does not hold the last 20 lines of the colour service` |
+| `revision-not-checked` | Any answer of `git` is a revision. | `check_without_shell` | `when the checkout answers something else, unknown is written for [], not only for revision` |
+| `relative-checkout-asked` | A checkout that is not an absolute path is asked. | `check_without_shell` | `a checkout that is not an absolute path was asked for its revision` |
+| `shell-not-told` | The shell is not asked to say *Report saved*. | `check_saved` | `the shell was not told, once and last, that the report is saved` |
+| `line-kept-whole` | The typed line is not cut at 500 characters. | `check_no_title` | `a very long line was kept whole or lost: 4096 characters` |
+| `second-report-overwrites` | A second report in the same second takes the same name. | `check_saved` | `a report with an empty line failed: ... is already there` |
+| `time-of-the-save` | The report's time is read after the prompt. | `check_saved` | `the report's time is from after the prompt opened` |
+| `photograph-optional` | A failed `grim` does not stop the report. | `check_escape` | `a report without a photograph went on: ['grim', 'qs', ...]` |
+| `report-accepts-a-second-word` | `report choose` is run as `report`. | `check_clipboard` | `['report', 'choose'] is not refused as a usage error before anything is done` |
+| `sway-repeats-print` | Sway binds `$mod+Print` to `full` again. | `check_keys`; `desktop_runtime_actions_contract.py` | `Sway binds the Print keys to {...}`; `SUPER+Print does not keep a report` |
+| `hyprland-unbound` | The Lua binds another key to the report. | `host_key_sheet_contract.py` | `production Lua lost SUPER + Print -> /usr/local/bin/privatestack-screenshot report` |
+| `hyprland-binds-full` | The Lua binds `SUPER + Print` to `full`. | `check_keys`; `host_key_sheet_contract.py`; `host_hyprland_parity_contract.py` | `Hyprland binds the Print keys to {...}`; `production Lua lost SUPER + Print`; `Hyprland parity marker missing: privatestack-screenshot report` |
+| `sheet-row-dropped` | The key sheet loses its row. | `host_key_sheet_contract.py` | `host bindings missing from the sheet: ['SUPER+Print']` |
+| `sheet-row-without-the-limit` | The row no longer says 200. | `check_keys` | `the key sheet does not say what SUPER+Print keeps, and how many` |
+| `kind-not-reviewed` | `validOsdKind()` refuses `report`. | `check_shell` | `report is not a kind of short message` |
+| `card-without-words` | `OsdSurface.qml` has no label for the kind. | `check_shell` | `the short message does not say Report saved` |
+| `card-with-another-icon` | The kind falls back to the theme's icon. | `check_shell` | `the saved report's message draws a level or another kind's icon` |
+| `read-names-the-application` | `networks focus` adds the window's application. | `check_shell` | `the read has other fields than the six reviewed ones` |
+| `read-ignores-the-palette` | `networks focus` names an identity the rail cannot draw. | `check_shell` | `the read names an identity the rail does not show` |
+| `read-shows-the-ring` | `networks focus` also acts as Show networks. | `check_shell` | `reading the focus changed the shell` |
+
+All forty-one were red. These observations are software verification only:
+the programs are stand-ins, so that the picture is of the real screen, that
+the Rofi prompt ends with 1 on Escape on the installed version and that the
+user journal holds the colour service's lines are for the hardware check.
