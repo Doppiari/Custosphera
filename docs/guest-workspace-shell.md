@@ -307,7 +307,8 @@ Nothing depends on the shell being up:
   and a guest behind Looking Glass must keep its output on;
 - `guest_desktop_hyprland_shell: waybar` keeps the plain bar for a single
   run; no playbook or inventory file sets it, so every workstation Template
-  (`workstation-dev`, `workstation-dev-standard`) gets the same shell
+  (`workstation-dev`, `workstation-dev-standard`, `workstation-personal`) gets
+  the same shell
   (`tests/workstation_guest_contract.py`).
 
 The role installs the shell only for the reviewed Quickshell API series

@@ -398,6 +398,53 @@ Fedora acceptance must prove strict SSH with each refreshed pin, disabled
 exec, marker loss and transient-overlay cleanup after both normal shutdown
 and forced stop. Those physical checks remain open.
 
+## Machines for your accounts
+
+Your own accounts do not belong in `dev-01`, where code from everywhere runs.
+Make two Machines for them from the Template `workstation-personal`, both on
+the `clean` network:
+
+- one for money and identity: the bank, SPID (the Italian digital identity),
+  public administration, the main mailbox and the password manager;
+- one for everything else that is yours: social networks, GitHub, YouTube,
+  purchases.
+
+Games with store accounts belong in a third place, the Template
+`gaming-clean`. It is still a draft: no Machine can be made from it until its
+image is captured and sealed.
+
+The first Machine never takes the GPU. It must open whatever had the GPU
+earlier in this boot, and a `clean` Machine that needs the GPU cannot start
+once a `dev`, `dirty` or `lab` Machine has used it: the ladder only goes down
+([Before](#before)). Its guest carries no NVIDIA driver and no Looking Glass,
+so there is also less in it to trust. The second runs without the GPU too,
+today. It may get one after the GPU lease ([ADR 0019](adr/0019-gpu-lease.md)),
+which starts with another Template; that is a separate, later decision.
+
+In the shell: **Machines → New Machine**, Personal Workstation, network
+`clean`, Balanced (a 20 GiB disk and 4 vCPUs). By hand:
+
+```bash
+hyperlabctl machine create workstation-personal conti --display-name "Conti"
+hyperlabctl machine project conti
+```
+
+Then follow [2. The domain](#2-the-domain) and [3. The rice](#3-the-rice) with
+`conti` in place of `dev-01` and `playbooks/guest-arch-personal.yml` in place
+of `playbooks/guest-arch-dev-vfio.yml`. From "Before" you need only the SSH
+key; the notes about the GPU do not apply. Do the same again, with another
+name, for the second Machine.
+
+Custom resources accept a disk as small as the image, 2 GiB, which cannot hold
+the desktop: give it at least the 20 GiB of Balanced.
+
+The first profile pass updates the whole system and downloads the desktop,
+Firefox and KeePassXC. It needs a working internet connection and takes longer
+than for `dev-01`, whose image already holds everything.
+
+Open it with `hyperlabctl open console conti`. The shared clipboard and shared
+folders are off, as for every Machine: what you copy inside it stays inside it.
+
 ## 4. Looking at it
 
 ```bash

@@ -502,6 +502,47 @@ def check_docs(repo: Path, home: Path, state: Path) -> None:
             f"close-access step: {work[4]}")
     require(work[5]["argv"] == [*VERIFY, "dev-01"], f"verify step: {work[5]}")
 
+    # The Machines for the operator's accounts: the section names what it uses
+    # and sends to steps 2 and 3 instead of repeating their commands.
+    title, playbook = "Machines for your accounts", "playbooks/guest-arch-personal.yml"
+    sections = [body for body in re.split(r"^## ", DOC.read_text(encoding="utf-8"), flags=re.MULTILINE)
+                if body.split("\n", 1)[0].strip() == title]
+    require(len(sections) == 1, f"docs/first-machine.md has no single section {title!r}")
+    section = sections[0]
+    require("ansible-playbook" not in section, f"the section {title!r} repeats an ansible-playbook command")
+    fence = r"^```bash\n(.*?)^```"
+    lines = [shlex.split(line)
+             for block in re.findall(fence, section, flags=re.MULTILINE | re.DOTALL)
+             for line in block.replace("\\\n", " ").splitlines()]
+    prose = re.sub(fence, "", section, flags=re.MULTILINE | re.DOTALL)
+    named = {" ".join(span.split()) for span in re.findall(r"`([^`]+)`", prose)}
+    for name in ("workstation-personal", "clean", playbook):
+        require(name in named, f"the section {title!r} does not name {name}")
+
+    # The Template it tells the reader to create is offered, and its own
+    # commands make a Machine. Other Templates may be named as drafts.
+    creates = [argv for argv in lines if argv[:3] == ["hyperlabctl", "machine", "create"]]
+    require([argv[3] for argv in creates] == ["workstation-personal"],
+            f"the section {title!r} creates something else: {creates}")
+    offered = {entry["id"]: entry for entry in creation_plan(repo, home=home, cpu_count=8)["templates"]}
+    require(offered.get("workstation-personal", {}).get("creatable") is True,
+            f"the section {title!r} creates a Template the plan does not offer: workstation-personal")
+    machine = creates[0][4]
+    require(lines == [creates[0], ["hyperlabctl", "machine", "project", machine]],
+            f"the section {title!r} is not one create and its projection: {lines}")
+    for argv in lines:
+        result = subprocess.run([str(CLI), "--repo", str(repo), *argv[1:]],
+                                text=True, capture_output=True, check=False, env=env)
+        require(result.returncode == 0, f"the documented {argv} fails: {result.stderr}{result.stdout}")
+    require(f"hyperlabctl open console {machine}" in named, f"the section {title!r} does not open {machine}")
+
+    # "The same steps with these two names changed" is what the CLI prints.
+    swapped = [[part.replace("dev-01", machine).replace(PROFILE_PLAYBOOKS["workstation-dev"], playbook)
+                for part in argv] for argv in docs]
+    require([step_shape(step["argv"]) for step in steps(machine)]
+            == [documented(argv, machine, runtime, key) for argv in swapped],
+            f"the steps of {machine} are not steps 2 and 3 with its names:\n{steps(machine)}\n{swapped}")
+
 
 def check_cli(repo: Path, home: Path, state: Path) -> None:
     env = {**os.environ, "HOME": str(home), "XDG_STATE_HOME": str(state),

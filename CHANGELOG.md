@@ -21,6 +21,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   the keyboard colour service, all from the moment you pressed it. Reports stay on the
   laptop, in a private folder, and are never copied or sent. Escape keeps nothing. At
   200 reports the key asks you to remove some: it never deletes one by itself.
+- **Added:** the guide to the first Machine now says where your own accounts go: one
+  Machine for money and identity, one for everything else of yours, both on the clean
+  network. It explains why the first never uses the dedicated GPU, and how to make and
+  open them.
 - **Added:** New Machine now offers a Personal Workstation: a desktop for your own
   accounts (bank, public administration, mail, password manager) on the clean network.
   It does not use the dedicated GPU, so it can run while another Machine has it. Its

@@ -318,6 +318,7 @@ profiles it allows; the ceiling rule applies.
 | Template | Network | GPU | Purpose |
 |---|---|---|---|
 | `workstation-dev` | dev | dev | everyday development, the Workspace Shell |
+| `workstation-personal` | clean | none | the operator's own accounts (bank, SPID, mail, password manager) |
 | `gaming-clean` | clean | clean | official stores with real accounts: Steam, Epic, GOG; nothing else installed |
 | `gaming-dirty` | dirty | dirty | modded games and third-party launchers; never the store accounts |
 | `gaming-offline` | lab (no internet) | lab | untrusted or cracked software, offline |
@@ -330,7 +331,7 @@ Machine. Every Template still pins one sealed image:
 | Kind | Arch | Debian | Fedora | GPU | Desktop |
 |---|---|---|---|---|---|
 | server (SSH only) | `server-arch` | `server-debian` | `server-fedora` | no | no |
-| workstation | `workstation-dev`, `workstation-dev-standard` | later | later | yes / no | Workspace Shell |
+| workstation | `workstation-dev`, `workstation-dev-standard`, `workstation-personal` | later | later | yes / no | Workspace Shell |
 | gaming | `gaming-clean`, `gaming-dirty` | | | yes | Workspace Shell |
 | services | `svc-*` | `svc-*` | | per Template | no |
 | disposable | `browser-disposable` | | | no | minimal |
@@ -396,6 +397,11 @@ The initial lease choice in [ADR 0019](adr/0019-gpu-lease.md) keeps
 Its capture, sealing and readiness remain open; acceptance of a future
 optional lease does not make the Template runnable with the GPU.
 
+- [x] `workstation-personal`, the Template for the operator's own accounts:
+      clean network, standard device, no GPU, on the upstream `arch` image,
+      with its `personal` profile and `playbooks/guest-arch-personal.yml`
+      (software-verified)
+- [ ] a Machine from `workstation-personal` created and used on Nitro
 - [x] Linux `gaming-clean` and `gaming-dirty` draft Templates, with the
       placeholder manifests that reserve their Workbench captures and their
       reviewed profile playbooks (software-verified)
