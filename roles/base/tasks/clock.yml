@@ -75,6 +75,78 @@
       Check mode: systemd-timesyncd is not installed, so it cannot be asked
       whether it runs. When applied, the role enables it at boot and starts it.
 
+# systemd-timesyncd asks for the time only while systemd-networkd calls the
+# computer online. networkd looks at the links it manages: here the wired
+# ports, not the Wi-Fi, which belongs to iwd. So an empty port meant offline.
+- name: Look for the installer's wired network file
+  ansible.builtin.stat:
+    path: "{{ base_wired_network_path }}"
+    follow: true
+  register: base_wired_network
+
+- name: Let the clock be set without a network cable
+  when:
+    - base_clock_client == 'systemd-timesyncd'
+    - base_wired_network.stat.isreg | default(false)
+  vars:
+    base_wired_dropin_path: "{{ base_wired_network_path }}.d/50-custosphera-online.conf"
+  block:
+    - name: Create the wired file's drop-in directory
+      ansible.builtin.file:
+        path: "{{ base_wired_dropin_path | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # Not a plain `no`: systemd-networkd-wait-online ignores a link that is not
+    # required, and with no other link it waits until its timeout, also with
+    # the cable in. This range leaves its answer as it was.
+    - name: Call an empty wired port online
+      ansible.builtin.copy:
+        content: |
+          [Link]
+          RequiredForOnline=no-carrier:routable
+        dest: "{{ base_wired_dropin_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: base_wired_dropin
+
+    - name: Read which files systemd-networkd uses
+      ansible.builtin.command:
+        argv: [networkctl, list, --json=short]
+      register: base_networkd_files
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Say that systemd-networkd does not answer
+      when: base_networkd_files.rc != 0
+      ansible.builtin.debug:
+        msg: >-
+          systemd-networkd does not answer
+          ({{ base_networkd_files.stderr | default(base_networkd_files.msg, true) | default('', true) | trim }}):
+          it reads the wired drop-in when it next starts.
+
+    # A reload reconfigures only the links whose files changed and keeps their
+    # leases; `networkctl reconfigure` drops the wired address and asks again.
+    # The second condition finds a wired link that still runs without the
+    # drop-in: an apply that stopped before the reload is made good by the next.
+    - name: Have systemd-networkd read the wired drop-in
+      when:
+        - base_networkd_files.rc == 0
+        - base_wired_dropin is changed or base_wired_links_behind | length > 0
+      vars:
+        base_wired_links_behind: >-
+          {{ (base_networkd_files.stdout | from_json).Interfaces
+             | selectattr('NetworkFile', 'defined')
+             | selectattr('NetworkFile', 'equalto', base_wired_network_path)
+             | rejectattr('NetworkFileDropins', 'contains', base_wired_dropin_path) | list }}
+      ansible.builtin.command:
+        argv: [networkctl, reload]
+      changed_when: true
+
 # No timesyncd.conf: the distribution's server pool stays. The client only
 # asks; it never listens (docs/network-flows.md).
 - name: Keep the host clock synchronized
@@ -85,3 +157,38 @@
     name: systemd-timesyncd.service
     enabled: true
     state: started
+
+# Seen, not assumed: networkd's own rule is that one online link makes the
+# computer online, and without one an offline link makes it offline.
+- name: Read what systemd-networkd says of the links
+  when:
+    - base_clock_client == 'systemd-timesyncd'
+    - not base_clock_describe_only | bool
+  ansible.builtin.command:
+    argv: [networkctl, list, --json=short]
+  register: base_networkd_links
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Say that systemd-networkd still calls this computer offline
+  when:
+    - base_networkd_links.rc | default(1) == 0
+    - base_links | selectattr('OnlineState', 'equalto', 'online') | length == 0
+    - base_links_offline | length > 0
+    - base_links_routable | length > 0
+  vars:
+    base_links: >-
+      {{ (base_networkd_links.stdout | from_json).Interfaces
+         | selectattr('OnlineState', 'defined') | list }}
+    base_links_offline: >-
+      {{ base_links | selectattr('OnlineState', 'equalto', 'offline') | map(attribute='Name') | list }}
+    base_links_routable: >-
+      {{ base_links | selectattr('OperationalState', 'equalto', 'routable') | map(attribute='Name') | list }}
+  ansible.builtin.debug:
+    msg: >-
+      systemd-networkd still calls this computer offline, because of
+      {{ base_links_offline | join(', ') }}, although {{ base_links_routable | join(', ') }}
+      has a routable address: systemd-timesyncd does not ask for the time.
+      {{ 'Check mode: nothing was applied, so this is the state before the change.' if ansible_check_mode else
+         'Look for RequiredForOnline= in the files that networkctl status names for it.' }}

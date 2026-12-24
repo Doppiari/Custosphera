@@ -871,6 +871,10 @@ configure_system() {
 	#network at first boot + a root password, or the installed system is a brick.
 	#TTY stack: iwd owns wifi (iwctl) and does its own DHCP on wlan; networkd
 	#covers wired DHCP; resolved owns DNS via the stub resolv.conf symlink.
+	#RequiredForOnline: networkd does not count iwd's wifi, so an empty wired port
+	#made the computer "offline" and timesyncd never asked for the time. a plain
+	#"no" would make systemd-networkd-wait-online run into its timeout, also with
+	#the cable in (problems/host-clock-was-never-set.md at the repository root).
 	mkdir -p "$MOUNT_ROOT/etc/iwd" "$MOUNT_ROOT/etc/systemd/network" \
 		|| { echo "mkdir network config dirs failed" >&2; return 1; }
 	cat > "$MOUNT_ROOT/etc/iwd/main.conf" <<-IWD \
@@ -885,6 +889,9 @@ configure_system() {
 
 	[Network]
 	DHCP=yes
+
+	[Link]
+	RequiredForOnline=no-carrier:routable
 	NET
 	arch-chroot "$MOUNT_ROOT" systemctl enable iwd systemd-networkd systemd-resolved \
 		|| { echo "enabling network services failed" >&2; return 1; }

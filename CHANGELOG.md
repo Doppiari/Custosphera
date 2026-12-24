@@ -13,6 +13,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the check of the Super+Print report no longer waits for a program left
   behind by a `timeout` command that, when it has to kill, kills only what it started,
   as the one of Ubuntu 26.04 does by its source. The key itself works as before.
+- **Fixed:** a laptop used on Wi-Fi without a network cable now sets its clock.
+  Before, the empty wired port made it count as offline, so it never asked for the time.
 
 ## 2026-12-24
 

@@ -9013,6 +9013,43 @@ its own checkout, so the clock contract gives each fake host a checkout of its
 own. The ten mutations from `not-enabled` to `identity-case-kept` were made
 again with those fixtures: all red, with the diagnostics above.
 
+### An empty wired port does not stop the clock (2026-12-25)
+
+The wired drop-in of `roles/base/tasks/clock.yml` and the wired file of
+`bootstrap/installer`. The check is `check_wired` of
+`tests/host_clock_sync_contract.py`, and for `drop-in-not-roots`
+`check_wired_ownership`. The two installer breaks also turn
+`bootstrap/tests/unit.bats` red (`configure_system sets HOOKS ...`, which reads
+the file the installer writes). Each break in its own copy; the unbroken tree
+passes.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `installer-setting-dropped` | The installer's wired file loses its `[Link]` section. | `a new computer without a cable is offline: the installer does not say otherwise` |
+| `installer-plain-no` | The installer writes `RequiredForOnline=no`. | `the installer and the role write different settings` |
+| `drop-in-without-section` | The drop-in is written without `[Link]`. | `after the apply an empty wired port still makes this computer offline` |
+| `drop-in-plain-no` | The drop-in says `RequiredForOnline=no`. | `a computer with a cable would wait for the network until the timeout` |
+| `written-without-the-wired-file` | The drop-in no longer needs the wired file. | `no wired file: the role wrote ['20-wired.network.d/50-custosphera-online.conf']` |
+| `masked-file-extended` | A wired file that is a link to `/dev/null` counts. | `a masked wired file: the role wrote [...]` |
+| `other-client-extended` | The drop-in is written whoever owns the clock. | `another client owns the clock: the role wrote [...]` |
+| `networkd-restarted` | `systemctl restart systemd-networkd.service` instead of the reload. | `the clock tasks asked systemd for more than the clock` |
+| `wired-link-reconfigured` | `networkctl reconfigure enp7s0` instead of the reload. | `the clock tasks asked systemd for more than the clock` |
+| `reload-dropped` | networkd is never told to read its files. | `networkd was not told once to read its files` |
+| `reload-only-on-a-changed-file` | Links that run without the drop-in are not looked at. | `after a refused reload the next apply does not ask again` |
+| `reload-every-time` | The reload has no condition but an answering networkd. | `the second apply is not changed=0` |
+| `reload-in-check-mode` | The reload runs in check mode too. | `a check mode run did not only describe the drop-in` |
+| `silent-networkd-asked` | A networkd that does not answer is asked to reload. | `a stopped networkd was asked to reload, or got no drop-in` |
+| `still-offline-not-said` | The last message is never shown. | `a later file requires the port: the role names [] as offline and routable` |
+| `said-without-a-network` | The message does not need a routable link. | `no network at all: the role names [('usb0', '')] as offline and routable` |
+| `partial-called-offline` | One online link no longer makes the computer online. | `one of two required ports is online: the role names [('usb0', 'wlan0')] as offline and routable` |
+| `drop-in-not-roots` | The drop-in names no owner. | `the network configuration is not root's alone` |
+
+All eighteen were red. `said-without-a-network` was green at first: the message
+then names no routable link, and the check looked only for one that names it.
+The fake `networkctl` follows networkd's rule as its
+source and a run of the real program show it (the problem page has the
+measurements); that the Nitro's clock is set is the check on that computer.
+
 ### The keyboard record on the shell's own clock (2026-12-23)
 
 `ShellState.qml` reads the accent service's keyboard record, which is dated on

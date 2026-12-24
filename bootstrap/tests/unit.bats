@@ -587,6 +587,12 @@ PY
 	# the TTY network stack, exactly as enabled
 	grep -q "EnableNetworkConfiguration=true" "$sb/mnt/etc/iwd/main.conf"
 	grep -q "DHCP=yes" "$sb/mnt/etc/systemd/network/20-wired.network"
+	# an empty wired port must not make a computer on wifi "offline" to networkd,
+	# or timesyncd never asks for the time; a plain "no" would make
+	# systemd-networkd-wait-online wait until its timeout with the cable in
+	run awk '/^\[/ { section = $0 } /^RequiredForOnline=/ { print section $0 }' \
+		"$sb/mnt/etc/systemd/network/20-wired.network"
+	[ "$output" = "[Link]RequiredForOnline=no-carrier:routable" ]
 	grep -q "systemctl enable iwd systemd-networkd systemd-resolved" "$STUB_LOG"
 	# resolv.conf is repointed at the systemd-resolved stub. the link is now made
 	# host-side (not through arch-chroot) to dodge EBUSY on the chroot's bind-mounted

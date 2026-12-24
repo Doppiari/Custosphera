@@ -5,3 +5,6 @@ base_parallel_downloads: 5
 # of PCI devices that tells which host profile this computer has.
 base_timesyncd_unit_path: /usr/lib/systemd/system/systemd-timesyncd.service
 base_pci_devices_path: /proc/bus/pci/devices
+
+# The installer's configuration of the wired ports (bootstrap/installer).
+base_wired_network_path: /etc/systemd/network/20-wired.network
