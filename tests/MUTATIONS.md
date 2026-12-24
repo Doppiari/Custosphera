@@ -9196,6 +9196,48 @@ the change `check_card`, `check_without_domain` and
 These observations are software verification only. The colour and the words on
 a real card during step 1 are the operator's check on Nitro.
 
+## The parallel runner runs what verify.sh runs
+
+`tools/verify_parallel.py`, checked by
+`python tests/verify_parallel_parity_contract.py`, which exits 0 on the
+unbroken tree. Run on 2026-12-23, each in its own copy of the tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `command-dropped` | One of the choices checks is not in the runner's list. | `only verify.sh runs python3 tools/choices/test_consistency.py` |
+| `contracts-not-discovered` | Contracts are taken from a narrower pattern. | `the added tests/zz_added_contract.py was not run` |
+| `stale-run-alone-name` | A name on the run-alone list is misspelt. | `the run-alone list names no check of this tree` |
+| `cheap-checks-late` | The cheap checks go after the others. | `cheap checks wait for slower ones` |
+| `slowest-last` | The order of the slow checks is reversed. | `the slowest contracts do not start first` |
+| `green-after-a-failure` | The verdict ignores a failed check. | `ansible-lint failing: exited 0 and ended ['ALL GREEN` |
+| `stops-at-the-first-failure` | The waiting checks are dropped after a failure. | `ansible-lint failing: the other checks did not all run` |
+| `fewer-last-lines` | A failing check shows 24 lines. | `0i ansible-lint is not followed by its last 25 lines` |
+| `level-0j-silent` | Level 0j reports only its result. | `a passing run shows [], not only what level 0j reports` |
+| `program-not-found-passes` | A check whose program is not installed passes. | `python3 not installed: the runner exited 0` |
+| `missing-judge-is-green` | The verdict ignores the missing judge. | `isolation switched off: the runner exited 0, verify.sh 1, expected 1` |
+| `refused-password-skips-the-judge` | A refused password falls back to the partial run. | `three wrong passwords: only the runner runs ansible-playbook` |
+| `one-more-sudo-call` | The runner calls `sudo -v` first. | `only the runner runs sudo -v` |
+| `password-file-left` | The typed password's file is not removed when it was refused. | `three wrong passwords: a password file was left behind` |
+| `password-kept-too-long` | The file is removed only at the end of the run. | `the typed password was still on disk after the render suite` |
+| `render-suite-late` | After a typed password the cheap checks still start first. | `ruff check . started before the render suite, with the typed password on disk` |
+| `terminal-passed-on` | A check without input of its own inherits the terminal. | `was given the terminal` |
+| `wrong-directory` | The checks start in `/`. | `ruff check . starts in /, not in the checkout` |
+| `one-temporary-directory` | Every check gets the same `ANSIBLE_LOCAL_TEMP`. | `two checks share one ANSIBLE_LOCAL_TEMP` |
+| `fixed-display` | Every check gets `DISPLAY=:99`. | `was given display ':99', not ':7'` |
+| `run-alone-ignored` | No check is treated as run-alone. | `a run-alone check ran beside another` |
+| `one-at-a-time` | Only one check may run at a time. | `no two ordinary checks ran side by side` |
+| `scene-limit-ignored` | Qt scenes may fill every slot. | `a scene past the limit starts` |
+| `interrupted-checks-left` | An interrupted run does not stop its checks. | `an interrupted run left ruff check . running` |
+| `hangup-not-ignored` | The runner handles a hangup that the caller ignores. | `an ignored hangup ended the run: exit 129` |
+
+All 25 were red. This is software verification only.
+
+One break stays green: a real name removed from the run-alone list. The
+contract knows that every name on the list is a check, not which checks have a
+time limit that a busy machine uses up. Such a check shows itself by failing
+beside the others and passing by itself; its name then goes on the list, with
+the reason.
+
 ## A Looking Glass checkout that is already right needs no network
 
 `python tests/looking_glass_offline_checkout_contract.py` runs the role's own
@@ -9272,6 +9314,36 @@ contract alone. The seven functions exit 0 on the unbroken copy.
 
 All seventeen were red. These observations are software verification only: that
 libvirt asks a running Machine when a host really shuts down is not shown here.
+## The personal profile and its playbook
+
+The `personal` profile in `roles/guest_desktop_hyprland/defaults/main.yml` and
+`playbooks/guest-arch-personal.yml`. Run on 2026-12-23, each break in its own
+copy of the tree. The checks are `python tests/workstation_guest_contract.py`
+for the playbook and `python tests/guest_workspace_shell_contract.py` for the
+profile. Both exit 0 on the unbroken tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `personal-gains-ide` | The playbook also applies `dev_ide`. | `guest-arch-personal is not the base workstation` |
+| `personal-gains-zen` | The playbook sets `workstation_kernel_profile: arch-zen`. | `guest-arch-personal sets more than its profile` |
+| `personal-wrong-profile` | The playbook selects `gaming-clean`. | `guest-arch-personal sets more than its profile` |
+| `personal-pre-tasks` | The playbook installs `gcc` in `pre_tasks`. | `guest-arch-personal carries more than roles` |
+| `kernel-default-zen` | The kernel role's default profile is `arch-zen`. | `a playbook that names no kernel leaves the stock one: arch-zen` |
+| `personal-dev-tool` | The profile installs `git`. | `personal brings ['git'] to a personal guest` |
+| `base-dev-tool` | The base list installs `git`. | `the base list brings ['git'] to a personal guest` |
+| `base-containers` | The base list installs `podman`. | `the base list brings ['podman'] to a personal guest` |
+| `personal-store-client` | The profile installs `steam`. | `personal brings ['steam'] to a personal guest` |
+| `base-store-client` | The base list installs `flatpak`. | `the base list brings ['flatpak'] to a personal guest` |
+| `personal-loses-keepassxc` | The profile installs only `firefox`. | `the personal packages changed without review: ['firefox']` |
+| `personal-gains-containers` | The profile installs `podman`. | `personal brings ['podman'] to a personal guest` |
+| `personal-flatpaks` | The profile names the Heroic flatpak. | `personal must not install store apps` |
+| `personal-multilib` | The profile sets `multilib: true`. | `personal must not enable multilib` |
+| `personal-dev-wallpaper` | The wallpaper is `images/dev/02.png`. | `personal does not wear the clean identity: its wallpaper is images/dev/02.png` |
+| `personal-dev-theme` | The theme is `hyperlab-workstation`. | `personal does not wear the clean identity: its theme is hyperlab-workstation` |
+| `personal-eleven-desks` | The profile has eleven Desks. | `personal must define one to nine Desks` |
+
+All seventeen were red, and the restored copies are green. These observations are
+software verification only.
 
 ## The disposable browser image recipe
 

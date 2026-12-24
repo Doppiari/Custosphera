@@ -223,6 +223,10 @@ The run ends with one of three lines:
   failure is always reported as a failure, even when the judge was missing
   as well.
 
+`python3 tools/verify_parallel.py` runs the same checks side by side and ends
+with the same verdict and exit status, in about half the time. Use it while
+you work; `./verify.sh` stays the reference, for when a result is in doubt.
+
 ### Level 2b and sudo
 
 `tests/render.yml` renders every brick's files into a temporary directory
