@@ -8,8 +8,9 @@ version: "pinned-at-build"
 format: qcow2
 
 # Placeholder: it reserves the id for the browser image of the
-# browser-disposable Template. How the image is built is ADR 0030, proposed;
-# until it is decided and sealed, the Template stays a draft.
+# browser-disposable Template, captured through the Workbench from the
+# arch-browser candidate VM (ADR 0030, docs/disposable-browser-capture.md).
+# The seal replaces this file; until then the Template stays a draft.
 status: not-built
 sha256: null
 

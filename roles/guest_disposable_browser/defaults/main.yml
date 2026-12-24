@@ -1,0 +1,65 @@
+---
+# The browser session of the disposable browser image (ADR 0030, option A).
+# It is built into a candidate VM and captured through the Workbench: a
+# Machine from the sealed image starts this session by itself, because a
+# disposable Machine would lose anything a profile playbook applied after
+# its first boot.
+
+# The account the session runs as. It is part of the image, so it must
+# survive the Workbench generalization, which removes every ordinary account
+# (UID 1000 to 59999): a system account, with a fixed UID so that every
+# build of the image gives it the same one. useradd refuses a UID that
+# another account already holds.
+guest_disposable_browser_account: browser
+guest_disposable_browser_uid: 900
+guest_disposable_browser_home: /var/lib/browser
+guest_disposable_browser_shell: /usr/bin/nologin
+
+# The home is memory only: a tmpfs mounted on the home path before greetd
+# starts, owned by the account and never swapped (the arch base has a swap
+# file). The profile, the cache and the downloads stay off the disk, so
+# trying the session before the seal leaves none of them in the image. What
+# the account writes elsewhere (/var/tmp, the journal) does reach the disk;
+# the generalization removes those files at the seal.
+guest_disposable_browser_home_unit: var-lib-browser.mount
+guest_disposable_browser_home_options: nosuid,nodev,noswap
+
+# Official Arch packages: the login daemon, the kiosk compositor that runs
+# one maximized application, the browser and one font family for it.
+guest_disposable_browser_packages:
+  - greetd
+  - cage
+  - firefox
+  - noto-fonts
+
+# The SPICE agent is the guest end of the host clipboard. The image never
+# carries it; the VM spec also keeps the clipboard off.
+guest_disposable_browser_absent_packages:
+  - spice-vdagent
+
+# The virtual console greetd takes and switches to, the one the workstation
+# guests give to Ly. The packaged greetd unit conflicts with the getty of the
+# first console, so no login prompt runs there beside the session.
+guest_disposable_browser_vt: 2
+
+# The standard device is an emulated VGA without 3D acceleration: wlroots
+# composites on the CPU instead of refusing a software OpenGL renderer.
+guest_disposable_browser_session_command: >-
+  /usr/bin/env WLR_RENDERER=pixman /usr/bin/cage -- /usr/bin/firefox
+
+# Firefox enterprise policies, read from /etc/firefox/policies. No saved
+# passwords or form data, no Firefox account and so no sync, everything
+# cleared when Firefox closes (the disk is discarded at every stop anyway),
+# and no self-update: the browser's version is the image's.
+guest_disposable_browser_policies:
+  policies:
+    PasswordManagerEnabled: false
+    OfferToSaveLogins: false
+    DisableFirefoxAccounts: true
+    SanitizeOnShutdown: true
+    DisableFormHistory: true
+    AutofillAddressEnabled: false
+    AutofillCreditCardEnabled: false
+    DisableAppUpdate: true
+    DisableTelemetry: true
+    DisableFirefoxStudies: true

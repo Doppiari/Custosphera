@@ -15,6 +15,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   the keyboard colour service, all from the moment you pressed it. Reports stay on the
   laptop, in a private folder, and are never copied or sent. Escape keeps nothing. At
   200 reports the key asks you to remove some: it never deletes one by itself.
+- **Added:** the disposable browser has a recipe and a capture procedure: Firefox alone,
+  full screen, under an account that cannot log in or administer the Machine, with a
+  home kept in memory. The image is not built or tried yet, so the disposable browser
+  is still not offered.
 
 ## 2026-12-23
 
@@ -27,8 +31,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   the system's login manager.
 - **Changed:** a workstation Template may now offer the clean network as well as dev,
   so a workstation for personal accounts can live where nothing untrusted runs. The
-  dirty, services and lab networks stay closed to workstations. The Templates that come
-  with Custosphera keep the networks they had.
+  Templates that come with Custosphera keep the networks they had.
+- **Changed:** the rules for Templates now let server, workstation and disposable
+  Templates offer the clean, dev, dirty and services networks. The lab network stays
+  closed to workstations. Each Template still offers only what its image allows, so the
+  choices when you create a Machine are the same as before.
 - **Added:** a faster way to run every check before a change is accepted: several
   run at the same time, and simple mistakes show up in the first seconds. It runs the
   same checks as the complete verification and gives the same answer.
