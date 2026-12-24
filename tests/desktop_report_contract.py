@@ -10,8 +10,9 @@ is read in what the report holds and not only in the order of the calls.
   1. the photograph is taken and the state is read before the prompt opens;
      the directory holds screen.png and report.json, private to the user;
   2. Escape leaves no directory and no temporary file;
-  3. without a shell, or with one that never answers, the report is saved
-     and says unknown for what the shell would have told;
+  3. without a shell, or with one that never answers, ignores the request
+     to stop or answers without end, the report is saved and says unknown
+     for what the shell would have told;
   4. the clipboard program is never called for a report, and still is for
      the other modes;
   5. a window title in what the programs answer never reaches report.json;
@@ -57,7 +58,8 @@ FOCUS = {"kind": "machine", "identity": "dev", "machine": "dev-desk",
 KEYS = {"schema", "time", "line", "page", "revision", "focus", "colour_service"}
 
 # Every stub logs its name and arguments, one call a line, then answers.
-# STUB_SHELL: up, down (the client fails at once) or hung (it never answers).
+# STUB_SHELL: up, down (the client fails at once), hung (it never answers) or
+# deaf (it never answers and ignores the request to stop).
 # STUB_PROMPT: escape, broken (the prompt could not ask), or the line the
 # operator types, after STUB_TYPING seconds.
 STUBS = {
@@ -85,6 +87,7 @@ printf '%s\n' "${STUB_PROMPT}"
 case ${STUB_SHELL} in
     down) printf 'no running instance\n' >&2; exit 1 ;;
     hung) sleep 30; exit 1 ;;
+    deaf) trap '' TERM; sleep 60; exit 1 ;;
 esac
 [[ "$1 $2 $3 $4" == "-c hyperlab ipc call" ]] || exit 2
 if [[ -e ${FIXTURE}/prompt-open ]]; then seen=after; else seen=before; fi
@@ -97,12 +100,15 @@ esac
 """,
     "journalctl": r"""
 if [[ -e ${FIXTURE}/prompt-open ]]; then seen=after; else seen=before; fi
-[[ ${STUB_JOURNAL:-up} == up ]] || exit 1
+[[ ${STUB_JOURNAL:-up} != down ]] || exit 1
+# Rows far longer than the service writes, in characters of four bytes.
+printf -v wide '%*s' "${STUB_JOURNAL_WIDTH:-0}" ''
+wide="${wide// /$'\U0001D11E'}"
 # Like the real one, it names the host unless it is told not to.
 if [[ " $* " == *" --no-hostname "* ]]; then name=""; else name="fixture-host-01 "; fi
 for index in $(seq 1 24); do
-    printf '2026-12-24T03:38:%02d+01:00 %spython3[77]: {"event":"rgb","n":%d,"seen":"%s"}\n' \
-        "${index}" "${name}" "${index}" "${seen}"
+    printf '2026-12-24T03:38:%02d+01:00 %spython3[77]: {"event":"rgb","n":%d,"seen":"%s"}%s\n' \
+        "${index}" "${name}" "${index}" "${seen}" "${wide}"
 done
 """,
     "git": r"""
@@ -314,6 +320,13 @@ def check_saved() -> None:
         if any(mode(path) & 0o077 for path in [home, home.parent, *home.rglob("*")]):
             fail("a report under ~/.local/state can be read by others")
 
+        # A state directory that is not an absolute path names no place:
+        # it is ignored, as the XDG rule says, not followed from wherever
+        # the compositor happened to start the helper.
+        result = fixture.press("report", XDG_STATE_HOME="relative/state")
+        if result.returncode != 0 or (fixture.base / "relative").exists() or len(list(home.iterdir())) != 2:
+            fail(f"a relative XDG_STATE_HOME was followed, or cost the report: {result.stderr.strip()}")
+
         # An empty line is a report; two in one second are two reports.
         before = len(fixture.saved())
         for _ in range(3):
@@ -359,7 +372,7 @@ def check_escape() -> None:
 
 def check_without_shell() -> None:
     """Contract 3: a missing shell, a hung one, and each other source alone."""
-    for shell in ("down", "hung"):
+    for shell in ("down", "hung", "deaf"):
         with tempfile.TemporaryDirectory(prefix="desktop-report-") as name:
             fixture = Fixture(Path(name))
             result = fixture.press("report", shell=shell)
@@ -391,6 +404,28 @@ def check_without_shell() -> None:
                 fail(f"when {what}, unknown is written for {unknown}, not only for {field}")
             if TITLE in json.dumps(report):
                 fail(f"when {what}, an unexpected answer reached the report")
+        # An answer far longer than the read it should be is not believed,
+        # and never costs the report: the line is typed by then.
+        shutil.rmtree(fixture.state, ignore_errors=True)
+        fixture.answers({**PAGE, "more": "x" * 300000}, {**FOCUS, "more": "x" * 300000})
+        result = fixture.press("report")
+        _, report = one_report(fixture, result, "a report beside a shell that answers without end")
+        if report["page"] != "unknown" or report["focus"] != "unknown" or report["revision"] != REVISION:
+            fail(f"an answer of 300000 characters was believed, or cost the rest: {sorted(report.items())[:3]}")
+        fixture.answers(PAGE, FOCUS)
+        # Rows of 2000 characters, and one row longer than all that is kept:
+        # in bytes, four times as much as in characters.
+        for width, rows in (("2000", 10), ("40000", 1)):
+            shutil.rmtree(fixture.state, ignore_errors=True)
+            result = fixture.press("report", STUB_JOURNAL_WIDTH=width)
+            _, report = one_report(fixture, result, f"a report beside journal rows of {width} characters")
+            lines = report["colour_service"]
+            if not isinstance(lines, list) or not rows <= len(lines) <= 20 or report["page"] != PAGE \
+                    or any(not isinstance(line, str) or len(line) > 1000 for line in lines):
+                fail(f"journal rows of {width} characters were kept whole, or cost the newest rows or the page")
+            if width == "2000" and '"n":24' not in lines[-1]:
+                fail("very long rows in the journal cost the newest row")
+
         fixture.pointer.write_text("relative/checkout\n", encoding="utf-8")
         shutil.rmtree(fixture.state, ignore_errors=True)
         result = fixture.press("report")

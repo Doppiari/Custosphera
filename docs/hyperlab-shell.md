@@ -1690,7 +1690,8 @@ says Host, then Unknown, then Host. `privatestack-screenshot report`:
 
 Each report is one directory, named after its time, under
 `${XDG_STATE_HOME:-~/.local/state}/hyperlab/reports/`, mode 0700, with two
-files of mode 0600:
+files of mode 0600 (an `XDG_STATE_HOME` that is not an absolute path is
+ignored, as that rule asks):
 
 - `screen.png`, the photograph;
 - `report.json`: `time`, `line`, `page` (`workspace`, `form`, `transient`,
@@ -1700,7 +1701,11 @@ files of mode 0600:
 
 Whatever could not be read is the word `unknown` in its place: a session
 without the shell, or with one that does not answer within two seconds,
-still saves the photograph, the line and the rest. `revision` is the commit
+still saves the photograph, the line and the rest. A program that does not
+stop when its two seconds are over is killed a second later, and an answer
+far longer than the read it should be is cut before it is looked at, so it
+is `unknown` too: neither can cost a report whose line is already typed.
+`revision` is the commit
 the checkout is at, which is what the tools that run from it execute; files
 that an apply copies, the shell's among them, are as new as the last apply.
 

@@ -9667,6 +9667,12 @@ contract); every check was green again on the restored file.
 | `shell-failure-fatal` | The first question to the shell may fail the helper. | `check_without_shell` | `a report with the shell down: the helper failed (1)` |
 | `second-question-to-a-silent-shell` | The focus is asked after the page was not answered. | `check_without_shell` | `a shell that is down was asked 2 times before the prompt` |
 | `shell-wait-unbounded` | The questions lose their two seconds. | `check_without_shell` | `the helper did not end within 45 seconds (shell hung)` |
+| `stop-not-enforced` | A program that ignores the request to stop is waited for. | `check_without_shell` | `the helper did not end within 45 seconds (shell deaf)` |
+| `page-answer-kept-whole` | The answer about the page is handed on at any length. | `check_without_shell` | `a report beside a shell that answers without end: the helper failed (1): ... Argument list too long` |
+| `focus-answer-kept-whole` | The answer about the focus is handed on at any length. | `check_without_shell` | `a report beside a shell that answers without end: the helper failed (1): ... Argument list too long` |
+| `journal-not-cut` | The journal's answer is handed on at any length. | `check_without_shell` | `a report beside journal rows of 2000 characters: the helper failed (1): ... Argument list too long` |
+| `journal-cut-too-long` | The journal's answer is cut at 32768 characters, which four-byte characters make too many bytes. | `check_without_shell` | `a report beside journal rows of 40000 characters: the helper failed (1): ... Argument list too long` (green against rows of 2000 characters alone, whose plain prefixes keep the bytes under the limit; the one-row case was added for it) |
+| `relative-state-home-followed` | An `XDG_STATE_HOME` that is not an absolute path is used. | `check_saved` | `a relative XDG_STATE_HOME was followed, or cost the report` |
 | `limit-dropped` | The limit is 100000. | `check_limit` | `a report beyond 200 was accepted` |
 | `oldest-deleted` | At the limit the oldest report is removed and the new one kept. | `check_limit` | `a report beyond 200 was accepted` |
 | `link-followed` | A reports directory that is a link is used. | `check_limit` | `a reports directory that is a link was used` |
@@ -9694,7 +9700,7 @@ contract); every check was green again on the restored file.
 | `read-ignores-the-palette` | `networks focus` names an identity the rail cannot draw. | `check_shell` | `the read names an identity the rail does not show` |
 | `read-shows-the-ring` | `networks focus` also acts as Show networks. | `check_shell` | `reading the focus changed the shell` |
 
-All forty-one were red. These observations are software verification only:
+All forty-seven were red. These observations are software verification only:
 the programs are stand-ins, so that the picture is of the real screen, that
 the Rofi prompt ends with 1 on Escape on the installed version and that the
 user journal holds the colour service's lines are for the hardware check.

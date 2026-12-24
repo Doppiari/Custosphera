@@ -15,7 +15,9 @@ choose="${2:-archive}"
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 
 readonly report_limit=200
-readonly report_wait=2
+# Each read of the state may take this long. A program that does not stop
+# when it is asked to is killed a second later.
+readonly -a bounded=(timeout --kill-after=1 2)
 readonly colour_unit=hyperlab-focus-accent.service
 # The one place where the host records which checkout it runs.
 readonly checkout_pointer="${HYPERLAB_CHECKOUT_POINTER:-/etc/hyperlabctl/checkout}"
@@ -36,7 +38,7 @@ usage() {
 # One fixed question to the shell. A shell that is missing, or that does
 # not answer in time, tells nothing, and the report goes on without it.
 ask_shell() {
-    timeout "${report_wait}" qs -c hyperlab ipc call "$@" </dev/null 2>/dev/null
+    "${bounded[@]}" qs -c hyperlab ipc call "$@" </dev/null 2>/dev/null
 }
 
 # report.json from what was read. A fact that was not read is not in the
@@ -103,12 +105,17 @@ sys.stdout.buffer.write(json.dumps(report, indent=2, ensure_ascii=False).encode(
 }
 
 report() {
-    local reports_dir="${XDG_STATE_HOME:-${HOME}/.local/state}/hyperlab/reports"
+    local state_home="${XDG_STATE_HOME:-}"
+    local reports_dir=""
     local -a kept=() facts=()
     local now="" taken="" answer="" checkout="" line="" target=""
     local -i asked=0
 
     umask 077
+
+    # A state directory that is not an absolute path names no place.
+    [[ ${state_home} == /* ]] || state_home="${HOME}/.local/state"
+    reports_dir="${state_home}/hyperlab/reports"
 
     # A reports directory that is redirected, someone else's or not usable
     # is refused, not replaced: the count below would say nothing about it.
@@ -146,21 +153,25 @@ report() {
 
     # Then the state, before the prompt opens: the prompt takes the focus,
     # and from then on the focused window would be the prompt itself.
+    # Every answer is cut to a length that its reader is always handed,
+    # whatever the program said: an answer of the shell that was cut is no
+    # longer JSON, so it is written as unknown, and the report is kept.
     if answer="$(ask_shell navigate current)"; then
-        facts+=("REPORT_PAGE=${answer}")
+        facts+=("REPORT_PAGE=${answer:0:4096}")
         if answer="$(ask_shell networks focus)"; then
-            facts+=("REPORT_FOCUS=${answer}")
+            facts+=("REPORT_FOCUS=${answer:0:4096}")
         fi
     fi
-    if answer="$(timeout "${report_wait}" journalctl --user --unit "${colour_unit}" --lines 20 \
+    if answer="$("${bounded[@]}" journalctl --user --unit "${colour_unit}" --lines 20 \
             --output short-iso --no-hostname --no-pager --quiet </dev/null 2>/dev/null)"; then
-        # Twenty lines are short; the tail of something else still fits.
-        (( ${#answer} <= 32768 )) || answer="${answer: -32768}"
+        # Twenty lines are short; the tail of something else still fits,
+        # in characters of any width.
+        (( ${#answer} <= 24000 )) || answer="${answer: -24000}"
         facts+=("REPORT_COLOUR=${answer}")
     fi
     if [[ -f ${checkout_pointer} && -r ${checkout_pointer} ]] \
         && checkout="$(head -n 1 -- "${checkout_pointer}")" && [[ ${checkout} == /* ]] \
-        && answer="$(timeout "${report_wait}" git -C "${checkout}" rev-parse --verify HEAD \
+        && answer="$("${bounded[@]}" git -C "${checkout}" rev-parse --verify HEAD \
             </dev/null 2>/dev/null)"; then
         facts+=("REPORT_REVISION=${answer:0:128}")
     fi
