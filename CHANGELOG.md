@@ -60,6 +60,16 @@ mean each one has been checked on a laptop. Hardware results are kept
   of the clean network, and leaves out the development tools and the game stores. No
   Template offers it yet: for now you apply its playbook by hand.
 
+## 2026-12-22
+
+- **Fixed:** the graphical installer no longer erases the disk when `/mnt` or an
+  encrypted volume it needs is already in use: it stops first and says how to release
+  it, and after a failed installation it no longer unmounts or closes what it did not
+  open. It also stops when a disk listing contradicts itself, and an installer medium
+  is no longer built with a repository copy that could not be cloned.
+- **Fixed:** after a failed installation the graphical installer names the step that
+  failed. On a busy computer it could name the step before it.
+
 ## 2026-12-21
 
 - **Fixed:** a Machine with automatic memory now takes into account how much memory
@@ -83,6 +93,17 @@ mean each one has been checked on a laptop. Hardware results are kept
   desktop, its operation window is one click away. A Machine whose virtual machine is
   gone reads "Not created" instead of "Provisioned", and its disabled operations say so
   too. The command that resumes a provisioning says when to start the Machine first.
+- **Fixed:** a disk check that ends late can no longer replace the installation page
+  with the refusal page, and Retry offers a disk only after the computer has been
+  checked again. A disk needs 3 GiB beyond the boot partition, even in test mode. A
+  device of the supported laptop found twice is refused, even when another one is
+  missing; once one laptop is complete, devices of other laptops are not looked at. An
+  ordinary medium can no longer be built with the test flag in its boot entry.
+- **Fixed:** the graphical installer asks for the disk again when a check finds it
+  changed or cannot read the disks, and forgets the passwords after a refusal or a
+  failed attempt. The terminal route says so when test mode accepted the computer, and
+  an installer medium is no longer built when its laptop list differs from the
+  repository copy it carries.
 
 ## 2026-12-20
 
@@ -100,6 +121,20 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the grey border of a Host window no longer disappears for a moment when a
   command starts in it just as another program ends. The same timing could leave the
   border grey when a new background program connected to a Machine.
+- **Fixed:** the graphical installer now refuses any computer that is not one of the
+  supported laptops, before it offers a disk: it shows one page with the reasons and
+  erases nothing. It also asks for 64-bit UEFI with Secure Boot off, 8 GiB of memory
+  and a 120 GB internal disk. Only internal disks are offered, so a USB disk that
+  presents itself as fixed can no longer be chosen as the target, and the terminal
+  route that works from a reviewed plan refuses the same computers. The installer
+  stops before erasing anything if the confirmed disk or its partitions change, and a
+  disk scan that ends on the summary page asks for the confirmation again.
+- **Added:** a virtual machine can use the installer with
+  `custosphera.unsupported=test` on the kernel command line. Every page shows a red
+  warning and disk confirmation is still required.
+- **Changed:** the first start takes the laptop profiles only from the reviewed list
+  in the repository. A list supplied through Ansible variables is refused, because the
+  installer could not have checked the computer against it.
 
 ## 2026-12-19
 

@@ -47,6 +47,8 @@ window.wz {
 /* ---- main column ------------------------------------------------------ */
 
 .wz-main { background-color: #1d1a27; }
+/* The test medium's warning: always on screen, above every page. */
+.wz-test-line { background-color: #b3261e; color: #fff8f2; font-size: 15px; font-weight: 700; padding: 9px 24px; }
 .wz-page { padding: 44px 48px 24px 48px; }
 .wz-title { font-size: 32px; font-weight: 800; color: #f6f1e7; letter-spacing: -0.3px; }
 .wz-subtitle { font-size: 17px; color: #b3abc4; margin-bottom: 10px; }

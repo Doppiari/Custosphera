@@ -1313,6 +1313,17 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 		printf '{"version":1,"efi_partition_bytes":%d}\n' "$((ESP_SIZE_MIB * 1024 * 1024))"
 		exit 0
 	fi
+	if [[ ${1:-} == --check-idle ]]; then
+		if (( $# != 1 )); then
+			echo 'Usage: installer --check-idle' >&2
+			exit 2
+		fi
+		# Read-only: a real run's own guard, for a caller that writes to the
+		# disk before it starts one (the guided installer's wipe).
+		DRY_RUN=0
+		refuse_busy_target
+		exit $?
+	fi
 	if [[ ${1:-} == --preview-partitions ]]; then
 		if (( $# != 3 )) || [[ ! $2 =~ ^/dev/[a-zA-Z0-9._-]+$ || ! $3 =~ ^[0-9]+$ || ! -b $2 ]]; then
 			echo 'Usage: installer --preview-partitions DISK ATTACHMENT_SEQUENCE' >&2

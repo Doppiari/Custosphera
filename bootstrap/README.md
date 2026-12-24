@@ -37,8 +37,16 @@ Ansible hand-off contract.
 
 On the [development medium](iso/live-installer/README.md) the guided
 installer (`tools/installation_plan.py --installer`, GTK 4, Italian and
-English) opens full screen as root with `CUSTOSPHERA_LIVE=1`. A sidebar shows
-six steps:
+English) opens full screen as root with `CUSTOSPHERA_LIVE=1`. Before any step it checks
+that this is a computer Custosphera supports: one of the laptops in
+`group_vars/all/hardware.yml`, recognised by the same rule as the first
+start, with 64-bit UEFI, Secure Boot off, virtualization enabled and the
+[minimum memory and disk](docs/installation-experience.md#supported-computers).
+On any other computer it shows one page, "Questo computer non è supportato",
+with the reasons and what to do, and no step that leads to a disk. When it
+could only not finish a check, for example because the disk is in use, the
+same page is titled "Non riesco a controllare questo computer". On a
+supported one a sidebar shows six steps:
 
 1. **Welcome**: language, and the UEFI, virtualization and memory checks.
 2. **Connection**: the Internet state, refreshed every few seconds, and the
@@ -48,15 +56,17 @@ six steps:
    the connection fails.
 3. **Disk**: every internal disk with model, size, bus and what it holds
    (empty, Windows, Linux, encrypted data). Mounted disks and the installer's
-   own stick cannot be chosen.
+   own stick cannot be chosen, nor can a disk below the minimum.
 4. **Account and encryption**: user name, password (also root's unless
    chosen otherwise) and the disk passphrase, printable ASCII and at least 8
    characters because the start-up prompt reads it through the console
    keymap, with a strength guide.
 5. **Summary**: what will happen, a warning naming the disk, and a box to
    tick ("everything on this disk will be erased") that enables Install.
-6. **Installation**: a disk that holds data is erased first; then the plan is
-   rebuilt from a fresh observation, validated and reviewed, and
+6. **Installation** checks the computer and the confirmed disk's attachment,
+   capacity and partitions again. A change requires a new selection and
+   confirmation. If the disk holds data, the installer erases it and
+   verifies that the same disk is now empty. Then
    `bootstrap --reviewed-plan PLAN --single-disk` runs with the answers on
    standard input, never in an argument or the environment. Progress follows
    the stage events on descriptor 3 and pacman's package counts. At the end
@@ -91,14 +101,20 @@ asked interactively. `tools/installation_run.py` holds the execution path,
 `tools/installation_wizard.py` the guided pages;
 `tests/test_installation_run.py` drives the first against a fake bootstrap and
 `tests/test_installation_wizard.py` covers the iwd client and the
-presentation rules.
+presentation rules. `tests/test_installation_support.py` covers which
+computers are accepted, and `tests/test_installation_refusal.py` presses
+every button of the refusal page and fails on any call that could write to a
+disk.
 
 ## Safety principles
 
 - `DRY_RUN=1` is the default. Partitioning uses `sgdisk --pretend` and writes
   nothing until the operator explicitly sets `DRY_RUN=0`.
-- Every selected disk requires the full device path to be retyped. The live
-  Archiso medium is refused.
+- On the terminal routes (`bootstrap`, `bootstrap --reviewed-plan`) every
+  selected disk requires the full device path to be retyped. The guided
+  installer asks instead for the tick on its summary, which names the disk,
+  and types the path back to the bootstrap itself. The live Archiso medium
+  is refused.
 - The primary disk is removed from the optional VM-disk menu; it cannot be
   selected twice.
 - Partitions are resolved through GPT partlabels, never by concatenating

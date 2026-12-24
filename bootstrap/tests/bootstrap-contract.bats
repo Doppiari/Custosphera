@@ -688,6 +688,34 @@ _bootstrap_keeps() {
 	[ "$output" = "0" ]
 }
 
+@test "the guard alone answers as a real run would, and starts nothing" {
+	#the guided installer asks it before its wipe
+	local box="$BATS_TEST_TMPDIR/box" m="$BATS_TEST_TMPDIR/mnt"
+	_dry_run_bootstrap
+	: > "$STUB_LOG"
+	_check_idle() { run env PATH="$box/bin:$REPO/tests/stubs:$PATH" "$@" bash "$box/installer" --check-idle; }
+
+	_check_idle
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+	_check_idle STUB_MOUNTS="$m/photos"
+	[ "$status" -eq 1 ]
+	[[ "$output" == "Refusing to start: "*"  umount -R $m/photos" ]]
+	_check_idle STUB_FINDMNT_FAIL=1
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"could not list the mounts"* ]]
+	: > "$box/mapper/cryptvm"
+	_check_idle DRY_RUN=1
+	[ "$status" -eq 1 ]
+	[[ "$output" == "Refusing to start: "*"  cryptsetup close cryptvm" ]]
+	run env PATH="$box/bin:$REPO/tests/stubs:$PATH" bash "$box/installer" --check-idle more
+	[ "$status" -eq 2 ]
+	#it only lists the mounts: no prompt, no write, nothing released
+	run grep -Ev '^findmnt -rno TARGET$' "$STUB_LOG"
+	[ "$status" -eq 1 ]
+	[ -z "$output" ]
+}
+
 @test "a run refuses to start over an open cryptroot" {
 	local box="$BATS_TEST_TMPDIR/box"
 	mkdir -p "$box/mapper"

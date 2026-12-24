@@ -2,12 +2,22 @@
 """Extend the reviewed live root (a SquashFS pseudo file) with the signed GTK
 packages, the bootstrap, the graphical installer, the platform bundle and the
 device firmware the live system needs to reach a network."""
+import importlib.util
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+
+sys.dont_write_bytecode = True
+here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parents[1] / 'tools'))
+from installation_plan import policy_bytes  # noqa: E402
+
+spec = importlib.util.spec_from_file_location('platform_files', here / 'platform-files.py')
+platform_files = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(platform_files)
 
 base, new, lab, repo, firmware = map(Path, sys.argv[1:])
 # Wi-Fi (Intel, Realtek, MediaTek, Qualcomm Atheros, Broadcom) and AMD
@@ -31,7 +41,22 @@ for name in ('installer', 'bootstrap', 'tools/installation_plan.py', 'tools/inst
              'tools/installation_ui.py', 'tools/installation_ui.css', 'tools/installation_wizard.py',
              'tools/installation_wizard.css', 'tools/first_boot.py', 'tools/assets/custosphera.svg'):
     inputs[f'{share}/{name}'] = repo / 'bootstrap' / name
-inputs[f'{share}/custosphera.bundle'] = new / 'custosphera.bundle'
+# How the installer recognises a supported computer (platform-files.py).
+# Without it every computer would be refused, so the image is not built.
+for name in ('platform/host_profiles.py', 'platform/hardware.json'):
+    if not (new / name).is_file():
+        raise ValueError(f'Missing {name}: run platform-files.py first')
+# The bundle is read once, and the image carries those bytes. They must clone
+# by themselves, as the new system will clone them. The policy is derived
+# again from the revision they hold, and each staged file, opened
+# without links and with one name, must be the same bytes; the image carries
+# the derived ones. Nothing changed since the export reaches the stick.
+bundle = policy_bytes(new / 'custosphera.bundle')
+for name, contents in platform_files.bundled_policy(bundle).items():
+    if policy_bytes(new / 'platform' / name) != contents:
+        raise ValueError(f'platform/{name} differs from the bundled policy')
+    inputs[f'{share}/platform/{name}'] = contents
+inputs[f'{share}/custosphera.bundle'] = bundle
 
 # Firmware: each package is checked against pacman's keyring, then only its
 # firmware and licence files are unpacked into a staging tree.
@@ -90,14 +115,21 @@ with base.open('rb') as src, (new / 'embedded.pseudo').open('wb') as out:
         assert name not in existing, name
         out.write(f'{quoted(name)} S 1796616000 777 0 0 {target}\n'.encode())
     for name, file in inputs.items():
-        assert name not in existing and file.is_file() and not file.is_symlink(), file
-        size = file.stat().st_size
+        assert name not in existing, name
+        if isinstance(file, bytes):
+            size = len(file)
+        else:
+            assert file.is_file() and not file.is_symlink(), file
+            size = file.stat().st_size
         out.write(f'{quoted(name)} R 1796616000 644 0 0 {size} {offset} 0\n'.encode())
         offset += size
     out.write(b'etc/systemd/system/multi-user.target.wants/custosphera-graphical-preview.service S 1796616000 777 0 0 ../custosphera-graphical-preview.service\n')
     out.write(b'# START OF DATA - DO NOT MODIFY\n#\n')
     shutil.copyfileobj(src, out)
     for file in inputs.values():
+        if isinstance(file, bytes):
+            out.write(file)
+            continue
         with file.open('rb') as content:
             shutil.copyfileobj(content, out)
 print(f'{len(inputs)} files and {len(links)} links embedded')

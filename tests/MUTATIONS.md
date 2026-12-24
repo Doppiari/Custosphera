@@ -8994,6 +8994,11 @@ diagnostic as `reading-at-hand-verifies`. `power-as-proof` and
 and stayed red. These observations are software verification only; that the
 Nitro's clock is synchronized after a restart is the operator's check.
 
+On 2026-12-22 `hardware_probe` began to refuse profiles that are not those of
+its own checkout, so the clock contract gives each fake host a checkout of its
+own. The ten mutations from `not-enabled` to `identity-case-kept` were made
+again with those fixtures: all red, with the diagnostics above.
+
 ### The keyboard record on the shell's own clock (2026-12-23)
 
 `ShellState.qml` reads the accent service's keyboard record, which is dated on
@@ -9314,6 +9319,298 @@ contract alone. The seven functions exit 0 on the unbroken copy.
 
 All seventeen were red. These observations are software verification only: that
 libvirt asks a running Machine when a host really shuts down is not shown here.
+
+## The installer knows the computer before it erases the disk
+
+Each edit was made on its own in a disposable copy of the tree and the named
+check was run there. Paths are short: `wizard` and `plan` are
+`bootstrap/tools/installation_wizard.py` and `installation_plan.py`; `refusal` and `support` are
+`bootstrap/tests/test_installation_refusal.py` and
+`test_installation_support.py`; `contract` is
+`tests/installer_hardware_contract.py`.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `button-opens-disk-step` | wizard: **Check again** calls `open_step` on the disk step | refusal: no button and no step reaches a disk |
+| `button-goes-to-disk-step` | wizard: the same button calls `go`, which refuses; the computer is no longer read again | refusal: the same test, and checking again |
+| `go-unguarded` | wizard: `go` opens the step it is asked for | refusal: five tests |
+| `all-pages-built` | wizard: a refused computer still gets the pages of the steps | refusal: no button and no step |
+| `begin-unguarded` | wizard: `begin_install` starts on a refused computer | refusal: no button and no step |
+| `wipe-before-check` | wizard: the worker ignores the reading it takes before the wipe | refusal: the worker reads the computer again |
+| `rescan-ignored` | wizard: a rescan that finds an unsupported computer changes no page | refusal: a rescan leaves the disk page |
+| `page-denies-earlier-write` | wizard: an attempt that started to write is not remembered | refusal: the page does not deny an earlier attempt |
+| `test-line-hidden`, `test-line-always` | wizard: the red line is never, or always, visible | refusal: the flag on every page; a supported laptop installs as before |
+| `nitro-ids-hard-coded` | plan: the two Nitro IDs decide instead of the profiles | contract: the installer in a checkout |
+| `probe-own-rule` | `select.yml`: a Jinja rule of its own | contract: `hardware_probe`; also `contract_mutations.py` |
+| `medium-own-profiles` | `platform-files.py`: the medium gets a fixed Nitro profile | contract: the installer on the medium |
+| `memory-minimum-drifts` | plan: 6 GiB instead of 8 | contract: the two memory minimums |
+| `review-accepts` | plan: `review_bootstrap` ignores the support verdict | support: the review refuses; the interactive target is not given |
+| `flag-any-value` | plan: any `custosphera.unsupported` counts | support: only the exact flag |
+| `secure-boot-unknown-passes` | plan: only a Secure Boot that reads on is refused | support: every other reason |
+| `unreadable-profiles-pass` | plan: profiles that cannot be read refuse nothing | support: a reading that failed |
+| `repeated-device-passes` | plan: a device present twice is accepted | support: every other reason |
+| `small-disk-passes` | plan: a disk below the minimum has no finding | support: the disk minimum |
+| `normal-medium-has-flag` | `boot-entry.sh`: every medium starts with the flag | support: only the test medium |
+| `image-without-platform-files` | `embed-payload.py`: check the two files and omit them from the image | Support finds no entry for the exported rule |
+| `image-wrong-platform-bytes` | `embed-payload.py`: exchange the contents of the rule and profile files, keeping both names | Support reads the wrong bytes at the rule's offset |
+| `platform-check-dropped` | `embed-payload.py`: a missing file is no longer refused by name | support: the image is not built without them, on every Python |
+
+A further guard in the wizard's `advance` stayed green without it: `go` and
+`begin_install` already stop everything it could open. It was removed instead
+of being kept without a test that needs it.
+
+These are software results. Which page a real laptop and another computer show
+is the operator's check.
+
+### Hardware policy inputs
+
+The policy fixtures run in `bootstrap/tests/test_installation_policy.py`.
+The hardware contract also checks each malformed YAML file against the
+exporter, the checkout planner and the role under Ansible.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `file-link`, `parent-link` | Follow the final file or a directory in a policy path | The redirected checkout and live fixtures run the marker |
+| `two-sources` | Prefer medium files when a checkout is present too | The ambiguous fixture runs the marker |
+| `policy-override` | Let the test flag replace an unreadable policy | The policy fixtures find the machine installable |
+| `json-duplicates`, `yaml-duplicates` | Decode with the default last-key-wins behaviour | The live fixture or the hardware contract accepts the substituted pair |
+| `ansible-last-key` | Check only the mapping Ansible already decoded | The probe alone accepts the modified pair |
+| `one-id`, `repeated-id` | Accept one ID or the same ID twice | The hardware contract recognises the laptop without audio |
+| `bad-passthrough`, `untyped-passthrough` | Ignore IDs alongside disabled passthrough or accept a string as the boolean | The hardware contract accepts a damaged policy |
+| `dirty-policy` | Omit the bundle argument in the build | The build fixture accepts an unpublished profile or runs the altered rule |
+
+### Refusal actions and the visible warning
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `missing-device-command` | Run a recorded encryption command on **Check again** only for a missing Nitro device | Refusal fails immediately on both partial buses |
+| `no-red-class`, `progress-no-red` | Remove the red class from the label everywhere or only on the installation page | Refusal inspects the visible label on every step |
+
+After the summary started keeping the confirmed plan, `begin-unguarded`
+initially stayed green. The navigation loop had already cleared the disk
+selection and the form itself stopped the call. With a complete form and
+a stale confirmation supplied again before that call, removing the guard
+turned the test red on all three buses. Restoring it turned the test green.
+
+### What the disk confirmation covers
+
+The wizard fixtures use an existing table and a second large internal disk.
+Each change below failed its named check in a disposable copy. The same
+check passed again after restoring the file.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `fresh-instead-of-confirmed` | Compare the fresh disk with itself | Refusal records writes on changed capacity, partition layout or attachment |
+| `late-confirmation` | Capture the disk when ticking the box after the summary is displayed | Refusal detects a replacement between display and click |
+| `stale-message` | Omit the instruction to confirm again after a disk change | Refusal checks the Italian recovery message |
+| `retry-same-path` | Keep the disk path on retry | Refusal expects a new selection |
+| `erase-any-finding` | Waive all findings on a confirmed occupied disk | Support exercises the erase review with mounted, external, undersized and unknown targets |
+| `no-attachment`, `no-efi-layout` | Allow unknown attachment or unreadable partition size | Refusal can confirm a disk in test mode |
+| `last-listing`, `last-listing-partition` | Ignore the final listing or compare only its first row | Refusal sees a replacement wiped or the runner accepts changed partitions |
+| `post-wipe-substitution` | Accept a different attachment after wiping | Refusal records a bootstrap start on the replacement |
+| `usb-internal`, `unknown-disk-flags` | Count USB storage or unknown writable and removable flags | Support accepts a small internal disk beside a large ineligible one |
+| `boot-disk` | Ignore the boot disk reported by the mount lookup | Refusal opens the welcome page for a large boot disk and a small internal one |
+
+The first `late-confirmation` edit stayed green. The last listing in the
+fixture still reported the old attachment, which caught the replacement
+later. After making the replacement persist through that listing and
+checking that no wipe was attempted, the same edit turned red.
+
+### Firmware, PCI and test mode
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `accept-32`, `boot-reversed` | Ignore firmware width or report Secure Boot on as ready | Support requires 64-bit UEFI and consistent installation readiness |
+| `pci-prefix`, `pci-skip` | Ignore the hex prefix or omit unreadable devices | Refusal accepts the otherwise complete Nitro bus |
+| `waive-everything`, `waive-esp` | Let the flag excuse missing inputs or a disk no larger than the EFI partition | Support finds an installable test machine |
+| `flag-in-quote` | Match a whitespace-delimited substring anywhere | Support activates the flag inside a quoted value |
+| `rounded-memory`, `rounded-disk`, `small-tag` | Round up 8191 MiB or a disk just below 120 GB, or label it as needing inspection | Refusal checks the values and the small-disk explanation |
+
+### The last listing as the real tool prints it
+
+`run` is `bootstrap/tools/installation_run.py` and its test file. The real
+listing tests run this system's `lsblk` over a sysfs tree in which only the
+whole disk has `diskseq`.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `partition-needs-own-number` | run: a partition row without a number is refused, as before | run: the attachment number comes from the whole disk |
+| `disk-number-not-required` | run: the disk's own row may lack the number too | run: the last listing, `disk without a number` |
+| `number-type-loose` | run: the number is compared without its type | run: a boolean stands for the first disk of a boot |
+| `partition-any-parent` | run: the parent of a partition row is not compared | run: a partition of another disk, numbered or not |
+| `mounted-ignored` | run: a mounted row is listed like an idle one | run: the wipe requires an idle disk |
+| `listing-without-bytes`, `listing-as-tree` | run: sizes in human units, or partitions nested under the disk | run: the real listing of a partitioned disk reaches the wipe |
+| `real-listing-ignored` | run: the listing is read and not compared | run: the real listing of a replaced disk stops before the wipe |
+
+`last-listing` and `last-listing-partition` above were made again on the
+typed listing and failed the same two checks.
+
+### Computers refused by mistake or never tried
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `pci-narrow-domain` | plan: a PCI address has a domain of exactly four digits | contract: the installer in a checkout loses the Nitro whose audio function sits in domain `10000` |
+| `sata-dropped`, `ata-dropped` | plan: one internal bus is no longer named | support: only confirmed internal disks count, for that transport |
+| `ambiguous-words-deleted`, `architecture-words-deleted` | wizard: a reason loses its words in both languages | refusal: every reason has words in both languages |
+| `reason-without-a-case` | plan: a reason is given under a new id | refusal: the same test, which reads the ids from the planner's source |
+| `extra-vars-profiles-accepted` | rule: the loaded profiles and the file are each checked, and not compared | contract: profiles from extra variables select a laptop |
+| `build-out-unresolved` | `build`: the output directory is passed on as it was spelled | policy: the build with `sub/../` or a linked parent stops at "Redirected" |
+
+### A scan that answers on the summary
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `rescan-leaves-summary` | wizard: the answer leaves the open summary as it is | refusal: the box stays ticked while the confirmation is gone |
+| `summary-keeps-stale-tick` | wizard: the summary is drawn again and the confirmation kept | refusal: a disk found busy keeps its tick |
+| `rescan-redraws-any-page` | wizard: the answer opens the summary whatever page is shown | refusal: the finished page is replaced |
+
+### The platform's battery runs the installer's tests
+
+The two image mutations above also failed the platform contract in a copy
+without Git history or installer artwork. The portable test supplies empty
+firmware archives so the image writer can run on Python versions without
+zstd support. It reads both files back from the SquashFS pseudo file and
+compares their bytes with the export. The separate test with compressed
+firmware still runs on Python 3.14 and later in the installer suite.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `go-unguarded` | wizard: as in the first table | `tests/installer_refusal_contract.py`: the installer's tests failed |
+| `required-test-renamed` | refusal: the test that presses every button gets another name | the same contract: a required test did not run to a pass |
+
+After the typed listing replaced the raw one, the mutations of "What the
+disk confirmation covers" and "Firmware, PCI and test mode" were made again
+in a copy of the tree, with `button-opens-disk-step`, `begin-unguarded`,
+`no-red-class`, `progress-no-red`, `nitro-ids-hard-coded` and
+`dirty-policy`. Each failed its check and passed when restored.
+
+### Guards that had no check of their own
+
+Made on 2026-12-21, after main was merged in. Each edit was made in a
+disposable copy of the installer, the probe role and the two root contracts;
+the named check passed there before the edit and after it was undone.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `busy-disk-counts` | plan: every internal disk counts toward the minimum, in use or not | support: a disk that cannot be erased now does not meet the minimum |
+| `planner-second-name` | plan: `policy_bytes` accepts a policy file that has two names | policy: a file with a second name never runs or exports |
+| `probe-second-name`, `probe-follows-link` | rule: `reviewed_host_profiles` drops the link count, or the comparison with the resolved path | contract: the probe accepts the twice-named or linked `hardware.yml` that the planner refuses |
+| `flag-waives-uefi` | plan: `no_uefi` joins the reasons the test flag waives | refusal: the flag does not open a computer started without UEFI |
+| `no-parser-is-unknown-computer` | plan: a policy that cannot be read becomes an empty list of matches | support: a checkout without a YAML parser supports no computer |
+
+The policy suite has one test that bundles HEAD, which a copy without
+history fails by itself, so `planner-second-name` was judged by its own
+test alone. `button-opens-disk-step`, `nitro-ids-hard-coded` and
+`go-unguarded` were made again on the merged tree: the first two failed
+the refusal test and the hardware contract as before, the third failed
+`tests/installer_refusal_contract.py`.
+
+### The title of the refusal page
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `title-always-blames` | wizard: the page always says the computer is not supported | refusal: the title blames the computer only for what it lacks, on each of the seven failed readings |
+| `title-never-blames` | wizard: the page never says it | refusal: the page says what is missing and what to do |
+| `title-any-reading` | wizard: one failed reading among the reasons is enough for the other title | refusal: the title test, on a missing device beside an unread disk |
+| `busy-disk-blames` | wizard: `disk_unknown` is taken out of the failed readings | refusal: the title test, on a laptop without a free disk |
+
+### Late answers, room for the system and the boot entry
+
+Made on 2026-12-21 after the second review of that day, each on a copy of
+the file kept aside; the named check passed before the edit and after the
+copy was put back.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `pending-scan-starts-install` | wizard: the summary does not wait for the newest scan | refusal: the install waits for the scan it asked for |
+| `stale-answer-applied` | wizard: an answer older than the newest scan is applied | refusal: a scan that started before the install cannot replace the last page |
+| `scan-starts-while-installing` | wizard: a scan may start during an installation | refusal: an older scan cannot interrupt a running installation |
+| `late-answer-during-install` | wizard: an answer that arrives during an installation is applied | refusal: a scan answering during the installation is dropped even if not waited for |
+| `retry-opens-at-once` | wizard: Retry opens the disk page before the new scan answers | refusal: retry opens no disk page before the computer is read again |
+| `worker-keeps-reading` | wizard: the failure page drops the worker's reading | the same retry test: a disk stays eligible on a computer found unsupported |
+| `warning-hidden-on-refusal` | wizard: the refusal page hides the red test line | refusal: a refusal with the flag still shows the warning |
+| `room-is-efi-only` | plan: a disk one byte above the EFI partition has room | support: room for the system is never waived; refusal: a disk without room for the system is never erased |
+| `repeat-only-complete` | plan: a repeat is reported only in a complete match | support: a repeated device is not hidden by a missing one; refusal: the same with the flag |
+| `conversion-as-clean-install` | plan: a conversion is judged as a clean installation | support: the clean install rules are not applied to a conversion |
+| `probe-reads-by-name` | rule: `reviewed_host_profiles` reads the file by name | contract: the probe accepts a linked `hardware.yml` the planner refuses |
+| `probe-reader-follows-links` | rule: its `policy_bytes` follows a linked directory | contract: the planner and the probe read policy files differently |
+| `entry-flag-inherited`, `entry-shape-unchecked` | `boot-entry.sh`: an entry that already names the flag, or has two options lines, is accepted | support: an entry that is flagged or ambiguous is refused |
+| `build-drops-mode` | `build`: the last argument does not reach `boot-entry.sh` | support: the build hands its mode to the boot entry |
+| `notes-step-swapped` | `bootstrap/README.md`: two steps swapped | refusal: the notes list the steps in the order the sidebar shows |
+
+### Changed disks, emptied secrets and policy read once
+
+Made on 2026-12-21 after the third review of that day, each on a copy of
+the file kept aside; the named check passed before the edit and after the
+copy was put back.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `chosen-disk-by-path` | wizard: a rescan keeps the choice while the path is still listed | refusal: a disk replaced at the same path is chosen again; a rescan that finds the disk busy drops the tick too |
+| `failed-scan-ignored`, `failed-scan-lists-old-disks` | wizard: a failed rescan keeps the choice, or still lists the earlier disks | refusal: a disk scan that fails drops the choice until one succeeds |
+| `refusal-keeps-secrets` | wizard: the refusal page keeps the passwords | refusal: a refusal forgets the passwords typed before it |
+| `install-keeps-fields` | wizard: an installation empties the answers but not their fields | refusal: retry asks for the passwords again |
+| `terminal-override-silent` | plan: no TEST MODE line on stderr | support: the terminal route says when the flag waived the checks |
+| `review-hides-waiver` | plan: the review lists nothing as waived | the same test |
+| `filter-reads-rule-by-name` | probe filter: reads the rule by name | contract: a substituted rule behind a link runs |
+| `filter-keeps-own-rule` | probe filter: defines a matching function of its own | contract: the probe's filter defines more than the loader |
+| `review-hardcodes-nitro-gpu` | plan: the disk review asks for the original Nitro GPU when the profile is `nitro-3060` | contract: the installer answers "inconsistent" where the probe names the replaced profile (green before contract 4 compared the review) |
+| `embed-unchecked-staged` | image writer: embeds staged policy files without comparing them | support: the image refuses a policy changed after the export |
+| `embed-reads-staged-by-name` | image writer: reads staged files by name, following links | the same test, linked file and linked directory |
+| `embed-trusts-the-checkout` | export: derives the policy from the checkout, not the bundle | the same test, checkout and staged files changed together (green until that case was added) |
+| `repeat-of-any-laptop` | plan: repeats of every laptop count beside a complete match | support: a complete laptop is judged on its own devices |
+| `notes-retype-everywhere`, `notes-firmware-uefi-only` | `bootstrap/README.md` and the threat model: the old confirmation and firmware sentences | refusal: the notes tell each route how the erase is confirmed; the notes say where Secure Boot is required |
+
+### The guard before the wipe, whole bundles and unambiguous readings
+
+Made on 2026-12-22, each in a disposable copy of the tree; the named check
+passed there before the edit and after it was undone. `run`, `export` and
+`installer` are `bootstrap/tools/installation_run.py`,
+`bootstrap/iso/live-installer/platform-files.py` and `bootstrap/installer`.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `guard-not-asked` | wizard: the worker does not ask the bootstrap's guard | refusal: a target the bootstrap would refuse is never erased |
+| `guard-exit-ignored`, `guard-dry-answer` | run: the guard's exit status is ignored; installer: `--check-idle` always answers 0 | the same test |
+| `guard-commands-hidden` | wizard: the failure page leaves out the commands that release the target | the same test |
+| `guard-cannot-run-passes` | run: a guard that cannot be run counts as idle | refusal: a guard that cannot run is a refusal |
+| `failure-releases` | wizard: a failed bootstrap is followed by the release again | refusal: a failed bootstrap releases its own work |
+| `bundle-not-imported` | export: clones the builder's repository instead of the bundle | support: a bundle that cannot be cloned is refused twice |
+| `export-skips-bundle` | export: the bundle argument is ignored | the same test |
+| `plan-last-key-wins`, `layout-last-key-wins` | plan: storage readings, or the layout alone, keep the last of two equal keys | support: a repeated key is no reading |
+| `listing-last-key-wins`, `listing-names-repeat` | run: the last listing keeps the last of two equal keys, or may name a device twice | run: the last listing must still match every confirmed device |
+| `esp-last-key-wins` | run: the boot entry's partition listing keeps the last of two equal keys | run: a partition listing with a repeated key is not read |
+| `tree-paths-repeat`, `tree-partitions-repeat` | plan: any path, or a partition's, may appear twice in the tree | support: a device listed twice is no reading |
+| `tree-no-mapping-repeats` | plan: a mapping over two disks counts as a repeat too | run: a mapping over two disks is read and leaves both in use |
+| `waiver-of-computer-only`, `waiver-listed-twice` | plan: the review omits the reviewed disk's own waiver, or adds it beside the computer's | support: the review names the waiver of the disk it reviews |
+| `page-promises-it`, `page-promises-en`, `leave-promises` | wizard: the refusal page says again that the data is as it was, or offers the way back to the previous system | refusal: a refusal after a restart promises nothing about earlier writes |
+| `entry-hardcodes-nitro-gpu`, `worker-hardcodes-nitro-gpu` | wizard: the entry decision, or the worker before the wipe, asks for the original Nitro GPU when the profile is `nitro-3060` | contract: the installer answers "inconsistent" for the replaced profile (green before contract 4 drove the wizard) |
+| `minimum-needs-layout` | plan: the disk minimum is skipped when the EFI size is unknown | plan test: an unavailable bootstrap layout keeps capacity unknown, on the small disk |
+
+`tree-partitions-repeat` and `tree-no-mapping-repeats` were made again after
+the rule let a cache repeat, with the same results.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `cache-refused` | plan: a device of type "disk" may not repeat below two disks, as before | support: a cache over two disks leaves a third readable; run: the same over the real `lsblk` |
+| `cache-read-two-ways` | plan: the repeats of a device may differ | support: the same test |
+| `same-parent-repeats` | plan: a device may repeat below one parent | support: a device listed twice is no reading |
+| `default-guard-idle`, `default-wipe-nothing` | wizard: without an injected guard, or wipe, it uses one that does nothing | refusal: the installer on the stick asks that guard (green before that test) |
+
+An extra `git fsck` after the clone stayed green when it was removed: the
+clone itself refuses a missing revision and a missing file. It was dropped,
+and the bundle that lacks one file joined the test.
+
+### The exit after the last event
+
+Made on 2026-12-22 in a copy of `bootstrap/`; the execution tests of
+`test_installation_run` passed there before each edit and after it was
+undone.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| `exit-overtakes-events` | run: the exit is reported without waiting for the event reader | run: the exit is reported after everything the bootstrap said, for both exit codes |
+| `exit-waits-for-open-descriptor` | run: the wait for the event reader has no limit | run: a descriptor left open does not hold the exit back |
 ## The personal profile and its playbook
 
 The `personal` profile in `roles/guest_desktop_hyprland/defaults/main.yml` and
