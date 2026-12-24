@@ -65,12 +65,20 @@
   failed_when: guest_dominfo.rc not in [0, 1]
   check_mode: false
 
+# virsh prints `enable` or `disable` here, not the `yes` of net-info. An
+# answer without an `Autostart Once:` line (an older libvirt) has no such mark.
 - name: Record whether the domain is defined and autostarts
   ansible.builtin.set_fact:
     guest_domain_defined: "{{ guest_dominfo.rc == 0 }}"
     guest_domain_autostart: >-
       {{ guest_dominfo.rc == 0 and
-         (guest_dominfo.stdout | regex_search('(?m)^Autostart:\s+yes\s*$')) is not none }}
+         (guest_dominfo.stdout | regex_search('(?m)^Autostart:\s+enable\s*$')) is not none }}
+    guest_domain_autostart_once: >-
+      {{ guest_dominfo.rc == 0 and
+         (guest_dominfo.stdout | regex_search('(?m)^Autostart Once:\s+enable\s*$')) is not none }}
+    guest_domain_autostart_read: >-
+      {{ guest_dominfo.rc == 0 and
+         (guest_dominfo.stdout | regex_search('(?m)^Autostart:\s+(enable|disable)\s*$')) is not none }}
 
 - name: Read the domain power state
   when: guest_domain_defined

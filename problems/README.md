@@ -13,6 +13,10 @@ proof.
 - [`domain-xml-guard-missed-second-disk.md`](domain-xml-guard-missed-second-disk.md):
   the domain XML guard compared only the first disk, so a second one could
   pass as managed and come back from a failed memory reduction.
+- [`guest-autostart-was-never-read.md`](guest-autostart-was-never-read.md):
+  the role looked for a word virsh never prints for a domain, so a Machine
+  that libvirt would start by itself passed; an answer that cannot be read
+  is now a refusal, and so is a one-time autostart.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.
