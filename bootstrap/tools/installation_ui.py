@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
-from installation_plan import PROFILES, diagnostics, discover, plan, review_bootstrap, validate_plan
+from installation_plan import MIN_DISK_BYTES, MIN_SYSTEM_BYTES, PROFILES, diagnostics, discover, plan, review_bootstrap, validate_plan
 
 STRINGS = {
     "English": {
@@ -25,7 +25,7 @@ STRINGS = {
         "export": "Export plan", "diagnostics": "Export diagnostics", "none": "Select a disk",
         "check_bootstrap": "Check bootstrap target",
         "bootstrap_ready": "The dedicated disk passed the bootstrap review.",
-        "bootstrap_refused": "The bootstrap needs a vacant disk with a verified attachment and UEFI boot.",
+        "bootstrap_refused": "The bootstrap needs a vacant disk with a verified attachment, on a supported computer.",
         "warning": "Read-only preview.",
         "refresh": "Rescan storage",
         "disk_review": "Selected disk",
@@ -38,9 +38,12 @@ STRINGS = {
         "in_use": "Disk or a volume on it is in use.",
         "read_only": "The disk is read-only.",
         "removable": "The disk is removable.",
+        "not_internal": "Choose a writable internal disk other than the live medium.",
+        "attachment_unknown": "The disk attachment could not be verified.",
         "encrypted_observed": "An encrypted volume was detected.",
         "contains_layout": "Existing partitions or a filesystem were detected.",
-        "insufficient_capacity": "This disk is too small. The EFI partition alone needs {size}.",
+        "insufficient_capacity": "This disk is too small. The EFI partition and the system need at least {size}.",
+        "below_minimum_capacity": "This disk is too small. Custosphera needs at least {minimum}.",
         "unknown": "Some storage information could not be verified.",
         "scanning": "Checking storage…",
         "changed": "The observations changed. Review the updated plan before exporting it again.",
@@ -51,7 +54,7 @@ STRINGS = {
         "iso": "Bootable installer", "existing-arch": "Existing Arch system",
         "standard-workstation": "Standard Workstation", "gpu-workstation": "GPU Workstation",
         "headless": "Headless Platform",
-        "architecture": "CPU architecture", "firmware-preflight": "Firmware",
+        "supported-computer": "Supported computer", "architecture": "CPU architecture", "firmware-preflight": "Firmware",
         "installed-boot-integrity": "Installed boot integrity", "virtualization": "Virtualization",
         "gpu-passthrough": "GPU assignment", "storage": "Storage",
         "SUPPORTED": "Prerequisite observed", "CONFIGURATION_REQUIRED": "Configuration required",
@@ -69,7 +72,7 @@ STRINGS = {
         "export": "Esporta piano", "diagnostics": "Esporta diagnostica", "none": "Scegli un disco",
         "check_bootstrap": "Verifica disco per il bootstrap",
         "bootstrap_ready": "Il disco dedicato ha superato la verifica del bootstrap.",
-        "bootstrap_refused": "Il bootstrap richiede un disco dedicato libero, con collegamento verificato e avvio UEFI.",
+        "bootstrap_refused": "Il bootstrap richiede un disco dedicato libero, con collegamento verificato, su un computer supportato.",
         "warning": "Anteprima in sola lettura.",
         "refresh": "Ricontrolla dischi",
         "disk_review": "Disco selezionato",
@@ -82,9 +85,12 @@ STRINGS = {
         "in_use": "Il disco o uno dei suoi volumi è in uso.",
         "read_only": "Il disco è in sola lettura.",
         "removable": "Il disco è rimovibile.",
+        "not_internal": "Scegli un disco interno scrivibile diverso dal supporto di avvio.",
+        "attachment_unknown": "Non riesco a verificare il collegamento del disco.",
         "encrypted_observed": "È stato rilevato un volume cifrato.",
         "contains_layout": "Sono state rilevate partizioni o un filesystem.",
-        "insufficient_capacity": "Questo disco è troppo piccolo. La sola partizione EFI richiede {size}.",
+        "insufficient_capacity": "Questo disco è troppo piccolo. La partizione EFI e il sistema richiedono almeno {size}.",
+        "below_minimum_capacity": "Questo disco è troppo piccolo. Custosphera richiede almeno {minimum}.",
         "unknown": "Alcune informazioni sul disco sono da verificare.",
         "scanning": "Controllo dei dischi in corso…",
         "changed": "Le informazioni sono cambiate. Rivedi il piano aggiornato prima di esportarlo di nuovo.",
@@ -95,7 +101,7 @@ STRINGS = {
         "iso": "Supporto di avvio", "existing-arch": "Sistema Arch esistente",
         "standard-workstation": "Postazione standard", "gpu-workstation": "Postazione con GPU",
         "headless": "Sistema senza desktop",
-        "architecture": "Architettura CPU", "firmware-preflight": "Firmware",
+        "supported-computer": "Computer supportato", "architecture": "Architettura CPU", "firmware-preflight": "Firmware",
         "installed-boot-integrity": "Integrità dell’avvio installato", "virtualization": "Virtualizzazione",
         "gpu-passthrough": "Assegnazione della GPU", "storage": "Archiviazione",
         "SUPPORTED": "Prerequisito rilevato", "CONFIGURATION_REQUIRED": "Configurazione richiesta",
@@ -262,7 +268,7 @@ class PlannerWindow(Gtk.ApplicationWindow):
         self.update_disk_review(storage)
         if model["source"] == "existing-arch":
             hint = "conversion"
-        elif "insufficient_capacity" in storage["findings"]:
+        elif {"insufficient_capacity", "below_minimum_capacity"} & set(storage["findings"]):
             hint = "larger_disk"
         elif storage["evidence"] is not None:
             hint = "reuse" if storage["status"] == "CONFIGURATION_REQUIRED" else "clean"
@@ -309,8 +315,10 @@ class PlannerWindow(Gtk.ApplicationWindow):
             self.disk_review.append(label)
         if not disk["partitions"]:
             self.disk_review.append(Gtk.Label(label=text["no_partitions"], xalign=0, wrap=True))
+        efi_size = storage["efi_partition_bytes"]
+        layout = efi_size + MIN_SYSTEM_BYTES if type(efi_size) is int else None
         for finding in storage["findings"]:
-            message = text[finding].format(size=self.disk_size(storage["efi_partition_bytes"]))
+            message = text[finding].format(size=self.disk_size(layout), minimum=f"{MIN_DISK_BYTES // 10 ** 9} GB")
             label = Gtk.Label(label=message, xalign=0, wrap=True)
             label.add_css_class("planner-warning")
             self.disk_review.append(label)

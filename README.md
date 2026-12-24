@@ -61,9 +61,9 @@ does not.
 are not installing to. Then choose a route:
 
 - **Graphical installer:** it encrypts the disk, installs the system, and sets
-  up the rest on the first start. **It checks the graphics card only on that first
-  start, after the disk has been erased**, so make sure that your laptop is in the
-  table above. There is no ISO to download yet. The
+  up the rest on the first start. **It checks the computer before it erases
+  anything**: it stops, and says why, if the graphics card is not that of one of the
+  two laptops in the table above. There is no ISO to download yet. The
   [development medium](bootstrap/iso/live-installer/README.md) is built by hand,
   for the project's own laptops, and starts only with Secure Boot off.
 - **Terminal:** follow the [setup guide](evidence/SETUP.md), which begins with

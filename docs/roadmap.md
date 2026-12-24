@@ -1313,6 +1313,17 @@ Fabrisphera as a separately distributed, optional onboarding component.
       bootstrap and copies the repository to the new user's home. In
       disposable UEFI it completed installation, unlocked with the Italian
       layout and ran platform setup after an explicit VM profile override.
+      On a computer that is not a supported laptop it now stops on a page that
+      gives the reasons, before any disk page (software-verified); a virtual
+      machine needs `custosphera.unsupported=test` on the kernel command line.
+      Software checks also cover 64-bit UEFI, incomplete PCI scans and
+      refusal before erasure if the confirmed disk or its layout changes; a
+      disk that a later scan reads differently, or a scan that fails, asks
+      for the disk again (software-verified).
+      The test flag leaves these checks in force. What the installer accepts
+      is recorded in
+      [ADR 0081](adr/0081-installer-supports-reviewed-laptops-only.md)
+      (proposed).
       The latest owner observation and pending installed-desktop checks are
       in the [owner acceptance rows](#naming-sessions-and-appearance).
 - [ ] **Secure Boot Installation Workflow.** Test firmware prerequisite

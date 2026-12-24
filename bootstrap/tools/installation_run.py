@@ -20,6 +20,8 @@ import threading
 import time
 import uuid
 
+from installation_plan import storage_reading
+
 SHARE = Path(__file__).resolve().parents[1]
 RUN_DIR = Path("/run/custosphera-install")
 MOUNT_ROOT = Path("/mnt")
@@ -99,7 +101,14 @@ def progress(completed: set) -> float:
 
 class InstallRun:
     """One bootstrap execution. Callbacks run on worker threads: the caller
-    moves them to its own main loop."""
+    moves them to its own main loop. The exit is reported last, after every
+    event and line the bootstrap wrote."""
+
+    # Events and output come through two pipes. When the output ends, what is
+    # left in the event pipe is read at once; only a process that outlived
+    # the bootstrap with that descriptor open keeps it from ending, and the
+    # exit does not wait for such a process longer than this.
+    EVENT_DRAIN_SECONDS = 5.0
 
     def __init__(self, plan, disk, user, passphrase, root_password, password,
                  on_event, on_line, on_exit, *, share=SHARE, run_dir=RUN_DIR,
@@ -113,6 +122,7 @@ class InstallRun:
         self.command = command or ["bash", str(self.share / "bootstrap")]
         self.extra_env = extra_env or {}
         self.process = None
+        self._events = None
         self.log_path = self.run_dir / "install.log"
 
     def start(self):
@@ -139,7 +149,8 @@ class InstallRun:
             )
         finally:
             os.close(write_events)
-        threading.Thread(target=self._read_events, args=(read_events,), daemon=True).start()
+        self._events = threading.Thread(target=self._read_events, args=(read_events,), daemon=True)
+        self._events.start()
         threading.Thread(target=self._read_output, daemon=True).start()
         try:
             self.process.stdin.write(self._answers)
@@ -163,7 +174,9 @@ class InstallRun:
                 log.flush()
                 self.on_line(line.decode("utf-8", "replace").rstrip())
         self.process.stdout.close()
-        self.on_exit(self.process.wait())
+        code = self.process.wait()
+        self._events.join(self.EVENT_DRAIN_SECONDS)
+        self.on_exit(code)
 
 
 GUIDE = """# Custosphera: primi passi
@@ -415,7 +428,7 @@ def esp_partition(disk, runner=subprocess.run):
     listed = runner(["lsblk", "-J", "-b", "-o", "PARTUUID,PARTTYPE,PARTN,START,SIZE,LOG-SEC", disk],
                     capture_output=True, text=True, check=False)
     try:
-        devices = json.loads(listed.stdout)["blockdevices"]
+        devices = storage_reading(listed.stdout)["blockdevices"]
     except (ValueError, KeyError, TypeError):
         return None
     pending = list(devices)
@@ -512,23 +525,77 @@ def boot_medium_disk():
     return f"/dev/{parent}" if parent else source
 
 
-def wipe_disk(disk, confirmation, runner=subprocess.run):
-    """Remove every partition table and filesystem signature from one whole
-    disk the person named twice. Refuses the live medium and anything mounted."""
-    if not disk.startswith("/dev/") or confirmation != disk:
-        raise ValueError("confirm_mismatch")
+class TargetBusy(ValueError):
+    """The bootstrap would refuse to start. `commands` release what is in
+    use, as its guard names them; none when it could not look."""
+
+    def __init__(self, commands=()):
+        super().__init__("target_busy")
+        self.commands = tuple(commands)
+
+
+def check_target_idle(*, share=SHARE, runner=subprocess.run) -> None:
+    """Ask the bootstrap's own guard, before the wipe, whether it would start.
+    Nothing is released here: what is in use may belong to someone else."""
+    try:
+        guard = runner(["bash", str(Path(share) / "installer"), "--check-idle"],
+                       capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise TargetBusy from error
+    if guard.returncode != 0:
+        raise TargetBusy(line.strip() for line in guard.stderr.splitlines() if line.startswith("  "))
+
+
+class TargetChanged(ValueError):
+    """The last read-only checks failed before any wipe command."""
+
+
+LISTING = ("lsblk", "-J", "-b", "-p", "-l", "-o", "NAME,TYPE,SIZE,DISK-SEQ,START,PKNAME,MOUNTPOINTS")
+
+
+def listed_devices(listing: str, sequence: int) -> list[tuple]:
+    """The idle disk and its partitions from one typed listing, or a refusal."""
+    try:
+        rows = [(row["name"], row["type"], row["size"], row["start"], row["pkname"],
+                 row["disk-seq"], row["mountpoints"]) for row in storage_reading(listing)["blockdevices"]]
+    except (ValueError, KeyError, TypeError) as error:
+        raise TargetChanged("disk_changed") from error
+    names = [row[0] for row in rows]
+    if not all(isinstance(name, str) for name in names) or len(set(names)) != len(names):
+        raise TargetChanged("disk_changed")
+    devices = []
+    for name, kind, size, start, parent, attachment, mounts in rows:
+        if not isinstance(mounts, list):
+            raise TargetChanged("disk_changed")
+        if any(mount is not None for mount in mounts) or kind not in ("disk", "part"):
+            raise TargetChanged("in_use")
+        # The kernel numbers the whole disk. A partition is tied to it by
+        # its parent; lsblk may repeat the number there, never another one.
+        if attachment is None and kind == "part":
+            attachment = sequence
+        if type(attachment) is not int or attachment != sequence:
+            raise TargetChanged("disk_changed")
+        devices.append((name, kind, size, start, parent))
+    return devices
+
+
+def wipe_disk(disk: str, confirmation: str, *, expected: dict, runner=subprocess.run) -> None:
+    """Check the last listing against the confirmed disk before removing signatures."""
+    if not disk.startswith("/dev/") or confirmation != disk or expected["path"] != disk:
+        raise TargetChanged("confirm_mismatch")
     if disk == boot_medium_disk():
-        raise ValueError("boot_medium")
-    listing = runner(["lsblk", "-nrpo", "NAME,TYPE,MOUNTPOINTS", disk],
-                     capture_output=True, text=True, check=True).stdout.splitlines()
-    names = []
-    for line in listing:
-        fields = line.split(" ")
-        if len(fields) >= 3 and fields[2]:
-            raise ValueError("in_use")
-        if fields[1:2] not in (["disk"], ["part"]):
-            raise ValueError("in_use")
-        names.append(fields[0])
+        raise TargetChanged("boot_medium")
+    sequence = expected["attachment_sequence"]
+    if type(sequence) is not int or sequence <= 0:
+        raise TargetChanged("disk_changed")
+    listing = runner([*LISTING, disk], capture_output=True, text=True, check=True).stdout
+    wanted = [(disk, "disk", expected["size_bytes"], None, None)]
+    wanted.extend((part["path"], "part", part["size_bytes"], part["start_sector"], disk)
+                  for part in expected["partitions"])
+    # Canonical encodings keep a JSON boolean distinct from a number.
+    if sorted(map(json.dumps, listed_devices(listing, sequence))) != sorted(map(json.dumps, wanted)):
+        raise TargetChanged("disk_changed")
+    names = [entry[0] for entry in wanted]
     for name in reversed(names):
         runner(["wipefs", "--all", "--quiet", name], check=True, capture_output=True)
     runner(["sgdisk", "--zap-all", disk], check=True, capture_output=True)

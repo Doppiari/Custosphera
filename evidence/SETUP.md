@@ -107,7 +107,10 @@ and 12288 MiB respectively, not promises that those amounts are free. The
 no-passthrough profile caps automatic guests at 2048 MiB. Live budgets also
 include running guests and inactive registered services. Keep room for bases,
 independent permanent copies, temporary capture copies, exports and backups;
-there is no universal minimum whole-disk capacity in the contract. See
+there is no universal minimum whole-disk capacity in the contract; the
+graphical installer and the terminal's `bootstrap --reviewed-plan` route ask
+for an internal disk of at least 120 GB, while `bootstrap` without a plan
+does not check it. See
 [profiles](https://github.com/Doppiari/Custosphera/blob/main/group_vars/all/hardware.yml)
 and [first-Machine resources](https://github.com/Doppiari/Custosphera/blob/main/docs/first-machine.md).
 

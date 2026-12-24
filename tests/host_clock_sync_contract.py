@@ -4,7 +4,9 @@
 The base role enables and starts systemd-timesyncd, unless the host profile
 says that another client owns the clock. This contract runs the role's own
 clock tasks with the installed Ansible, over a fake systemctl that records
-every call and keeps its state in files, and requires:
+every call and keeps its state in files. hardware_probe accepts only the
+profiles its own checkout holds, so each fake host has a checkout: a copy of
+the two roles, and a hardware.yml with that host's profiles. It requires:
 
   1. a first run enables and starts the unit, a second one changes nothing;
   2. a check mode run calls nothing that changes the host, and on a host
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -68,9 +71,9 @@ PCI = ("0000\t80869b64\t0\t               0\n"
        "0100\t10de2520\t98\t        a3000000\tvfio-pci\n"
        "0101\t10DE228E\t99\t        a4000000\n")
 PROFILES = {
-    "this-one": {"vfio_ids": ["10de:2520", "10de:228e"]},
-    "another": {"vfio_ids": ["10de:249d", "10de:228b"]},
-    "no-gpu": {"vfio_ids": [], "gpu_passthrough": False},
+    "this-one": {"label": "This computer", "vfio_ids": ["10de:2520", "10de:228e"]},
+    "another": {"label": "Another computer", "vfio_ids": ["10de:249d", "10de:228b"]},
+    "no-gpu": {"label": "A host without GPU passthrough", "vfio_ids": [], "gpu_passthrough": False},
 }
 
 
@@ -87,7 +90,7 @@ def profiles(**clients: object) -> dict:
 
 
 class Host:
-    """One fake host: its unit, its systemctl and the calls it received."""
+    """One fake host: its checkout, its unit, its systemctl and the calls it received."""
 
     def __init__(self, base: Path, name: str, *, unit: bool = True) -> None:
         self.state = base / name.replace(" ", "-")
@@ -97,24 +100,31 @@ class Host:
         tool.chmod(0o755)
         (self.state / "pci").write_text(PCI)
         (self.state / "ansible.cfg").write_text("[defaults]\n")
+        self.roles = self.state / "checkout/roles"
+        for role in ("base", "hardware_probe"):
+            shutil.copytree(ROOT / "roles" / role, self.roles / role, ignore=shutil.ignore_patterns("__pycache__"))
+        self.policy = self.state / "checkout/group_vars/all/hardware.yml"
+        self.policy.parent.mkdir(parents=True)
         if unit:
             (self.state / "unit").touch()
 
-    def run(self, *, check: bool = False, **variables: object) -> tuple[bool, int, list[str], str]:
+    def run(self, *, check: bool = False, host_profiles: dict = PROFILES,
+            **variables: object) -> tuple[bool, int, list[str], str]:
         """(succeeded, changed tasks, systemctl calls, output) of the role's tasks."""
         log = self.state / "calls"
         log.write_text("")
-        given = {"host_profile": "auto", "host_profiles": PROFILES,
+        self.policy.write_text(yaml.safe_dump({"host_profiles": host_profiles}, sort_keys=False))
+        given = {"host_profile": "auto",
                  "base_timesyncd_unit_path": str(self.state / "unit"),
                  "base_pci_devices_path": str(self.state / "pci"), **variables}
         play = self.state / "play.yml"
         play.write_text(yaml.safe_dump([{
             "name": "Run the clock tasks", "hosts": "localhost", "gather_facts": False,
-            "vars": given,
+            "vars_files": [str(self.policy)], "vars": given,
             "tasks": [{"name": "Clock", "ansible.builtin.include_role": {"name": "base", "tasks_from": "clock"}}],
         }]))
         env = {**os.environ, "PATH": f"{self.state / 'bin'}:{os.environ['PATH']}",
-               "CLOCK_FIXTURE": str(self.state), "ANSIBLE_ROLES_PATH": str(ROOT / "roles"),
+               "CLOCK_FIXTURE": str(self.state), "ANSIBLE_ROLES_PATH": str(self.roles),
                "ANSIBLE_CONFIG": str(self.state / "ansible.cfg"), "ANSIBLE_STDOUT_CALLBACK": "ansible.builtin.default",
                "ANSIBLE_NOCOLOR": "1", "ANSIBLE_PYTHON_INTERPRETER": sys.executable,
                "ANSIBLE_LOCAL_TEMP": str(self.state / "local"), "ANSIBLE_REMOTE_TEMP": str(self.state / "remote")}
@@ -208,13 +218,15 @@ def check_owner(base: Path) -> None:
          {"host_profiles": profiles(no_gpu="other"), "host_profile": "no-gpu"}, False),
         ("a host without GPU selected by name", {"host_profile": "no-gpu"}, True),
         ("a GPU host selected by name", {"host_profile": "this-one"}, True))
-    twin = {"twin": {"vfio_ids": ["10de:2520"]}}
+    # A second profile complete here too: it shares the GPU with this-one.
+    twin = {"twin": {"label": "A twin", "vfio_ids": ["10de:2520", "8086:9b64"]}}
     refused = (
         ("a misspelt client", {"host_profiles": profiles(this_one="systemd-timesynd")}, "time_client"),
         ("an empty client", {"host_profiles": profiles(this_one="")}, "time_client"),
         ("a null client", {"host_profiles": profiles(this_one=None)}, "time_client"),
         ("no matching profile", {"host_profiles": {"another": PROFILES["another"]}}, "found none"),
-        ("half of a profile", {"host_profiles": {"another": {"vfio_ids": ["10de:2520", "10de:249d"]}}}, "found none"),
+        ("half of a profile", {"host_profiles": {"another": {
+            "label": "Another computer", "vfio_ids": ["10de:2520", "10de:249d"]}}}, "found none"),
         ("two matching profiles that agree", {"host_profiles": {**PROFILES, **twin}}, "found this-one, twin"),
         ("two matching profiles that disagree", {"host_profiles": {**profiles(this_one="other"), **twin}},
          "found this-one, twin"),
@@ -282,7 +294,8 @@ def main() -> int:
     check_pci_reading()
     check_no_server()
     with tempfile.TemporaryDirectory(prefix="hyperlab-clock-") as temporary:
-        base = Path(temporary)
+        # hardware_probe follows no link on the way to its policy.
+        base = Path(temporary).resolve()
         check_apply(base)
         check_without_the_unit(base)
         check_owner(base)
