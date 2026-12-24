@@ -9647,10 +9647,17 @@ software verification only.
 On 2026-12-23 each change below was made separately in a copy of the
 repository. The first eleven are in
 `tools/hyperlabctl/hyperlabctl/machine_factory.py` and turn
-`python tests/template_review_gate_contract.py` red. The last one is in
+`python tests/template_review_gate_contract.py` red. The next two, made on
+2026-12-24, turn the same contract red: one is in `CHANGELOG.md`, the other
+in the contract's own reading of that page. The last one is in
 `tests/schema_validate.py` and turns
 `python tests/schema_mutations.py -k widen_past` red. Each time the saved
 text was put back and the same command exited 0.
+
+`changelog-closed-sentence-back` is what a merge of main did twice to this
+change: `CHANGELOG.md` is merged with `merge=union`, which reports no
+conflict and keeps both sides, so the sentence this change had taken out of
+an older entry came back under the new one.
 
 The section "A workstation Template on clean, and the written class table"
 was run before this change. Two of its breaks, `workstation-takes-dirty` and
@@ -9671,4 +9678,6 @@ names.
 | `disposable-old-networks` | Set the disposable row back to `{"dirty", "lab"}`. | `a valid disposable Template was refused` |
 | `server-vfio` | Give the server row the `vfio` device. | `expected a refusal mentioning 'a server Template cannot offer the vfio device'` |
 | `catalogue-ignores-class` | The catalogue ignores the problems the gate reports. | `the catalogue accepted a Template outside its class: 'VFIO Template enables no GPU handoff profile'`. A later check still refuses this Template, but not for its class. |
+| `changelog-closed-sentence-back` | Put "dirty, services and lab networks stay closed to workstations." back in the changelog. | `the changelog says the dirty network is closed to a workstation Template, the code allows it; the changelog says the services network is closed to a workstation Template, the code allows it` |
+| `closed-claims-uncompared` | The contract no longer compares the networks the changelog calls closed with the table. | `a false sentence about closed networks was not found: []` |
 | `image-bound-dropped` | The validator no longer compares a Template's networks with its image's. | `mutation unexpectedly passed` |

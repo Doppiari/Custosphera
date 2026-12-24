@@ -24,8 +24,6 @@ mean each one has been checked on a laptop. Hardware results are kept
   Templates offer the clean, dev, dirty and services networks. The lab network stays
   closed to workstations. Each Template still offers only what its image allows, so the
   choices when you create a Machine are the same as before.
-  dirty, services and lab networks stay closed to workstations. The Templates that come
-  with Custosphera keep the networks they had.
 - **Added:** a faster way to run every check before a change is accepted: several
   run at the same time, and simple mistakes show up in the first seconds. It runs the
   same checks as the complete verification and gives the same answer.

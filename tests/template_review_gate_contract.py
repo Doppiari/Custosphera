@@ -18,7 +18,10 @@ and the repository's schema validator both apply it. This contract proves:
   5. the factory's catalogue fails closed on a Template outside its class;
   6. the class table written in ADR 0029 names the networks the code allows,
      and says "exactly one of" where the code takes one, so neither can be
-     widened without the other.
+     widened without the other;
+  7. the changelog calls no network closed to a class that the table opens
+     to it: a merge of two entries about the same class has pasted such a
+     sentence back more than once.
 """
 
 from __future__ import annotations
@@ -46,6 +49,8 @@ PREFIXES = {"server-": "server", "workstation-": "workstation", "gaming-": "gami
 WRITTEN_TABLE = ROOT / "docs/adr/0029-template-review-gate.md"
 NETWORK = r"(?:clean|dev|dirty|lab|services)"
 NETWORKS_CELL = re.compile(rf"(?P<single>exactly one of )?{NETWORK}(?:, {NETWORK})*")
+CHANGELOG = ROOT / "CHANGELOG.md"
+CLOSED = re.compile(rf"\b(?P<networks>{NETWORK}(?:(?:,| and|, and) {NETWORK})*) networks? stays? closed to (?P<kind>[a-z]+)")
 
 
 def require(condition: bool, message: str) -> None:
@@ -182,6 +187,34 @@ def check_written_table() -> None:
                 f"ADR 0029 and the code disagree on whether a {kind} Template has exactly one network")
 
 
+def changelog_problems(page: str) -> list[str]:
+    """Every "... network(s) stay(s) closed to <class>s" the page makes, against the table."""
+    kinds = {name: name for name in TEMPLATE_CLASSES} | {f"{name}s": name for name in TEMPLATE_CLASSES}
+    problems = []
+    for claim in CLOSED.finditer(" ".join(page.split())):
+        kind = kinds.get(claim["kind"])
+        if kind is None:
+            continue
+        opened = set(re.findall(NETWORK, claim["networks"])) & set(TEMPLATE_CLASSES[kind]["networks"])
+        problems += [f"the changelog says the {network} network is closed to a {kind} Template, the code allows it"
+                     for network in sorted(opened)]
+    return problems
+
+
+def check_changelog() -> None:
+    # The page's own words, wrapped as it wraps them, and the sentence an
+    # earlier entry used before the gate opened dirty and services.
+    true = "- **Changed:** some rules. The lab network stays\n  closed to workstations. More.\n"
+    pasted = true + "  dirty, services and lab networks stay closed to workstations. The Templates\n"
+    require(changelog_problems(true) == [], "a true sentence about a closed network was refused")
+    require(changelog_problems(pasted) == [
+        "the changelog says the dirty network is closed to a workstation Template, the code allows it",
+        "the changelog says the services network is closed to a workstation Template, the code allows it",
+    ], f"a false sentence about closed networks was not found: {changelog_problems(pasted)!r}")
+    problems = changelog_problems(CHANGELOG.read_text(encoding="utf-8"))
+    require(problems == [], "; ".join(problems))
+
+
 def check_catalogue() -> None:
     with tempfile.TemporaryDirectory(prefix="hyperlab-template-gate-") as temporary:
         root = Path(temporary)
@@ -215,6 +248,7 @@ def main() -> int:
     check_repository()
     check_classes()
     check_written_table()
+    check_changelog()
     check_catalogue()
     print("Template review gate contract: OK")
     return 0

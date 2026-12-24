@@ -67,7 +67,8 @@ other work.
 - **Why `clean`, and nothing more.** The Machine that holds the operator's
   credentials lives where nothing untrusted runs. `dirty`, `services` and
   `lab` stay closed to workstations until a written network policy opens
-  them.
+  them. The amendment of 2026-12-19 below is that policy for `dirty` and
+  `services`.
 - **A Template that offers both.** The network of a Machine is chosen when it
   is made, so a Template on `dev, clean` does not by itself keep an account
   on `clean`. A Template meant for accounts offers `clean` alone.
