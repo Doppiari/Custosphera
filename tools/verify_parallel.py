@@ -70,11 +70,13 @@ RUN_ALONE: dict[str, str] = {
 # Seconds measured on an 8-core laptop, only to start the slowest first. A
 # check that is not listed starts after these, the largest file first.
 SECONDS: dict[str, int] = {
-    "tests/guest_memory_contract.py": 1432,
+    "tests/guest_memory_outcome_contract.py": 678,
+    "tests/guest_memory_rollback_contract.py": 646,
     "tests/guest_inventory_contract.py": 584,
     "tests/release_acceptance_contract.py": 511,
     "tests/host_identity_asset_contract.py": 365,
     "tests/shell_reload_after_apply_contract.py": 361,
+    "tests/guest_memory_start_contract.py": 322,
     "tests/trust_pool_v3_generated_contract.py": 273,
     "tests/guest_contract.py": 199,
     "ansible-lint": 167,
@@ -88,6 +90,7 @@ SECONDS: dict[str, int] = {
     "tests/hyperlabctl_contract.py": 59,
     "tests/host_machine_provision_contract.py": 59,
     "tests/host_compositor_adapter_behaviour_contract.py": 54,
+    "tests/guest_memory_contract.py": 54,
     "tests/c10_machine_create_plan_contract.py": 51,
     "tests/acceptance_scripts_contract.py": 46,
     "tests/vfio_boot_esp_mode_contract.py": 40,
