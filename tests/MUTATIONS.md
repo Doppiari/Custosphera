@@ -9949,3 +9949,31 @@ which exits 0 on the unbroken files.
 
 All seven were red and the restored files are green. This is software
 verification only.
+## The guide's section on the Machines for your accounts
+
+The section "Machines for your accounts" of `docs/first-machine.md`, held by
+`check_docs` in `tests/c10_machine_creation_plan_contract.py`. Run on
+2026-12-24, each break in its own copy of the tree, with
+`python tests/c10_machine_creation_plan_contract.py`. It exits 0 on the
+unbroken copy. The two rows marked "alone" call only `check_docs`, because in
+the whole contract an earlier check is red first and would hide it.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `accounts-section-renamed` | The section is called "Machines for accounts". | `docs/first-machine.md has no single section 'Machines for your accounts'` |
+| `accounts-section-twice` | The section stands in the guide twice. | the same line |
+| `accounts-section-pastes-commands` | The commands of "3. The rice" are pasted into it. | `the section 'Machines for your accounts' repeats an ansible-playbook command` |
+| `accounts-section-loses-network` | It writes clean as a plain word, not as the network's name. | `does not name clean` |
+| `accounts-section-loses-playbook` | It says "the personal playbook". | `does not name playbooks/guest-arch-personal.yml` |
+| `accounts-section-loses-template` | The prose says "the personal Template". | `does not name workstation-personal` |
+| `accounts-section-creates-a-draft` | Its create command uses `gaming-clean`. | `creates something else:` with that command |
+| `accounts-section-unknown-option` | Its create command has `--title` for `--display-name`. | `the documented [...] fails: usage: hyperlabctl` |
+| `accounts-section-projects-another` | It projects `dev-01`. | `is not one create and its projection` |
+| `accounts-section-opens-another` | It opens the console of `dev-01`. | `does not open conti` |
+| `personal-draft` | `templates/workstation-personal.yml` is a draft. | `KeyError: 'workstation-personal'`, from the check of the plan |
+| `personal-draft`, alone | The same. | `creates a Template the plan does not offer: workstation-personal` |
+| `personal-runs-the-dev-profile`, alone | hyperlabctl's table gives it `playbooks/guest-arch-dev.yml`. | `the steps of conti are not steps 2 and 3 with its names` |
+
+All thirteen were red. Naming `gaming-clean` in the prose, as the guide does,
+stays green on purpose: only the Template the section creates must be
+creatable. These observations are software verification only.
