@@ -9742,6 +9742,34 @@ after the saved file was put back.
 | Drop the task that creates the core dump configuration directory | `1 file steps` (the apply fails; the check run passes) |
 | Drop the slice drop-in from the conditions that reload systemd | `1 check-mode fixture` |
 | Drop the check-mode guard of `Enable greetd`, again | `1 check-mode fixture` |
+## The installer's fixture disks are listed by a copy of lsblk
+
+`RealListing` in `bootstrap/tests/test_installation_run.py`. Run on 2026-12-24,
+one edit at a time on the file, restored from a copy after each. The check is
+`python3 -B -m unittest discover -s tests -p "test_installation_run.py" -k RealListing`
+from `bootstrap/`, five tests, green on the unbroken file. The red test is
+`test_a_program_confined_where_it_is_installed_still_reads_the_tree`. It first
+requires that the program the class runs is not the installed file, then
+puts first in `PATH` a `lsblk` that lists nothing when it runs from the place
+it is installed.
+
+| Mutation | Edit | Observed red diagnostic |
+| --- | --- | --- |
+| `setup-path` | `setUpClass` takes the installed path, `shutil.which("lsblk")`, without copying. | `True is not false : /usr/bin/lsblk is the installed lsblk` |
+| `by-name` | `lsblk()` runs `"lsblk"` by name again, not the copy. | `0 != 1 : [...]/elsewhere/lsblk listed {'blockdevices': []} from the disposable system, not one /dev/vda` |
+| `no-copy` | `copied_lsblk` returns the installed path. | `True is not false : /usr/bin/lsblk is the installed lsblk` |
+| `link` | `copied_lsblk` makes a symbolic link to the installed file. | `True is not false : [...]/lsblk is the installed lsblk` |
+
+All four were red, one failure each, and the restored file is green. Before
+the first requirement was added, `setup-path` stayed green here, and `no-copy`
+and `link` were red at the listing, with the diagnostic of `by-name`. The
+other four tests of the class stay green under each edit on Arch, where
+nothing confines the installed program: only a system that does, such as the
+hosted Ubuntu 26.04 runner, turns them red. With the same stand-in first in
+`PATH` for the whole run, those four tests as they were at `0d4e5b8` gave the
+runner's result, `FAILED (failures=2, errors=2)`, and pass with the copy.
+These observations are software verification only: no AppArmor profile was
+loaded.
 
 ## The Personal Workstation Template
 

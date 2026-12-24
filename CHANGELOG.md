@@ -19,6 +19,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   full screen, under an account that cannot log in or administer the Machine, with a
   home kept in memory. The image is not built or tried yet, so the disposable browser
   is still not offered.
+- **Fixed:** the installer's own checks no longer depend on where the system keeps
+  its disk listing program. Ubuntu 26.04 lets that program read only the real
+  hardware, so four checks that give it made-up disks saw none and failed.
 
 ## 2026-12-23
 

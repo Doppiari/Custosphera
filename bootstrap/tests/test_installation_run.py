@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import stat
 import subprocess
@@ -13,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import installation_plan as planning  # noqa: E402
@@ -286,12 +288,43 @@ class Wipe(unittest.TestCase):
                 self.assertEqual(calls, [])
 
 
+CONFINED_LSBLK = r'''#!/bin/sh
+# Stands for a program that a rule holds to the real /sys by the path it is
+# installed at: run from there, through a link too, it may not open another
+# tree, lists nothing and exits 0. The same file anywhere else is lsblk.
+if [ "$(readlink -f "$0")" = "$CONFINED_AT" ]; then
+	printf '%s\n' '{"blockdevices": []}'
+	exit 0
+fi
+exec "$REAL_LSBLK" "$@"
+'''
+
+
+def copied_lsblk(folder):
+    """This system's lsblk as a file of its own in `folder`, to be run from
+    there. A distribution may confine the program by the path it is installed
+    at: the AppArmor profile of Ubuntu 26.04 lets `/usr/bin/lsblk` read the
+    real `/sys` and no other tree. Refused the directory it is asked to list,
+    lsblk prints an empty listing and exits 0. Such a rule names the path, so
+    a copy is not held by it."""
+    installed = shutil.which("lsblk")
+    if installed is None:
+        raise FileNotFoundError("lsblk is not installed: the real listing cannot be read")
+    return shutil.copy(installed, folder / "lsblk")
+
+
 class RealListing(unittest.TestCase):
     """The lsblk of this system over a disposable sysfs, where only the whole
     disk has `diskseq`, as the kernel writes it. The planner's reading of that
     tree is what the wipe is asked to find again."""
 
     DEVICES = "sys/devices/pci0000:00/0000:00:04.0/virtio1/block"
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.program = copied_lsblk(Path(folder.name))
 
     def system(self, root, disks):
         for folder in ("sys/block", "sys/class/block", "sys/dev/block", "proc/self", "dev"):
@@ -315,7 +348,7 @@ class RealListing(unittest.TestCase):
             index.symlink_to(Path("../..") / folder.relative_to(root / "sys"))
 
     def lsblk(self, root, *options):
-        return subprocess.run(["lsblk", "--sysroot", str(root), *options],
+        return subprocess.run([self.program, "--sysroot", str(root), *options],
                               capture_output=True, text=True, check=True).stdout
 
     def confirmed(self, root, path):
@@ -324,7 +357,9 @@ class RealListing(unittest.TestCase):
             root, "-J", "-b", "--tree", "-o", "PATH,TYPE,SIZE,FSTYPE,PTTYPE,PARTTYPE,START,MOUNTPOINTS,RO,RM,TRAN"))
         facts = planning.disk_facts(
             tree, sequence_for=lambda name: planning.disk_sequence(name, root / "sys/class/block"))
-        return next(disk for disk in facts if disk["path"] == path)
+        found = [disk for disk in facts if disk["path"] == path]
+        self.assertEqual(len(found), 1, f"{self.program} listed {tree} from the disposable system, not one {path}")
+        return found[0]
 
     def runner(self, root, calls):
         def run_listing(command, **_options):
@@ -337,6 +372,29 @@ class RealListing(unittest.TestCase):
                 stdout = self.lsblk(root, *command[1:-1])
             return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
         return run_listing
+
+    def test_a_program_confined_where_it_is_installed_still_reads_the_tree(self):
+        # What every test of this class runs is the copy, never the file it
+        # was copied from.
+        self.assertFalse(os.path.samefile(self.program, shutil.which("lsblk")),
+                         f"{self.program} is the installed lsblk")
+        with tempfile.TemporaryDirectory() as temp:
+            root, installed, elsewhere = (Path(temp) / name for name in ("root", "installed", "elsewhere"))
+            for folder in (installed, elsewhere):
+                folder.mkdir()
+            (installed / "lsblk").write_text(CONFINED_LSBLK)
+            (installed / "lsblk").chmod(0o755)
+            self.system(root, [("vda", 7, 390625000, [(2048, 2048)])])
+            listing = ["lsblk", "--sysroot", str(root), "-J", "-o", "PATH"]
+            with mock.patch.dict(os.environ, {"PATH": f"{installed}{os.pathsep}{os.environ['PATH']}",
+                                              "CONFINED_AT": str((installed / "lsblk").resolve()),
+                                              "REAL_LSBLK": str(self.program)}):
+                # The rule is in force for whatever runs the program by name.
+                self.assertEqual(json.loads(subprocess.run(listing, capture_output=True, text=True, check=True).stdout),
+                                 {"blockdevices": []})
+                with mock.patch.object(self, "program", copied_lsblk(elsewhere)):
+                    self.assertEqual([part["path"] for part in self.confirmed(root, "/dev/vda")["partitions"]],
+                                     ["/dev/vda1"])
 
     def test_the_real_listing_of_a_partitioned_disk_reaches_the_wipe(self):
         with tempfile.TemporaryDirectory() as temp:
