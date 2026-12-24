@@ -46,6 +46,7 @@ brick_requires:
   dev_ide: [guest_desktop_hyprland]
   guest_vault_client: []
   guest_safe_documents: []
+  guest_disposable_browser: []
   looking_glass: [host_desktop_sway, kvm_host]
   host_gaming_mode: [hardware_probe, kvm_host]
   nitro_sense: [base, hardware_probe]
@@ -90,6 +91,7 @@ brick_playbooks:
   dev_ide: playbooks/guest-arch-dev.yml
   guest_vault_client: playbooks/guest-vault-client.yml
   guest_safe_documents: playbooks/guest-safe-documents.yml
+  guest_disposable_browser: playbooks/guest-arch-browser.yml
   looking_glass: playbooks/looking-glass.yml
   host_gaming_mode: playbooks/host-gaming-mode.yml
   nitro_sense: playbooks/nitro-sense.yml

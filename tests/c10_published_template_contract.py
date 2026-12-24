@@ -291,7 +291,7 @@ def check_gaming_drafts() -> None:
 
 
 def check_browser_draft() -> None:
-    """browser-disposable waits for ADR 0030 and a sealed arch-browser."""
+    """browser-disposable waits for its sealed arch-browser capture (ADR 0030)."""
     template = yaml.safe_load((ROOT / "templates/browser-disposable.yml").read_text())
     image = yaml.safe_load((ROOT / "images/arch-browser.yml").read_text())
     assert template["status"] == "draft" and template["class"] == "disposable"

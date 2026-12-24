@@ -1,0 +1,275 @@
+---
+- name: Keep the browser session inside workstation guests
+  ansible.builtin.assert:
+    that:
+      - "'workstations' in group_names"
+      - "'hypervisor' not in group_names"
+    fail_msg: >-
+      guest_disposable_browser builds a candidate browser image; it never
+      runs on the hypervisor.
+
+# The Workbench generalization removes every account with a UID from 1000
+# to 59999 and every home under /home. The session's account must be a
+# system account with its home elsewhere, or the seal would remove it.
+- name: Validate the browser session account
+  ansible.builtin.assert:
+    that:
+      - guest_disposable_browser_account is string
+      - guest_disposable_browser_account is match('^[a-z][a-z0-9]{0,30}$')
+      - guest_disposable_browser_account not in ['root', 'greeter']
+      - guest_disposable_browser_uid is integer
+      - guest_disposable_browser_uid > 0
+      - guest_disposable_browser_uid < 1000
+      - >-
+        guest_disposable_browser_home ==
+        '/var/lib/' ~ guest_disposable_browser_account
+      - >-
+        guest_disposable_browser_home_unit ==
+        (guest_disposable_browser_home[1:] | replace('/', '-')) ~ '.mount'
+      - guest_disposable_browser_shell == '/usr/bin/nologin'
+      - guest_disposable_browser_vt is integer
+      - guest_disposable_browser_vt > 0
+    fail_msg: >-
+      The browser account must be a system account (UID 1 to 999) named
+      with lowercase letters and digits, with its memory-only home at
+      /var/lib/<account> and no login shell.
+
+# Arch supports one package state only: the system is brought to one full,
+# current state, then the session packages resolve against it.
+- name: Fully synchronize the Arch package state before installing new packages
+  community.general.pacman:
+    update_cache: true
+    upgrade: true
+  register: guest_disposable_browser_system_upgrade
+  changed_when: >-
+    guest_disposable_browser_system_upgrade.packages | default([])
+    | length > 0
+
+- name: Install the browser session packages
+  community.general.pacman:
+    name: "{{ guest_disposable_browser_packages }}"
+    state: present
+
+- name: Keep the host clipboard agent out of the image
+  community.general.pacman:
+    name: "{{ guest_disposable_browser_absent_packages }}"
+    state: absent
+
+- name: Create the browser session group
+  ansible.builtin.group:
+    name: "{{ guest_disposable_browser_account }}"
+    gid: "{{ guest_disposable_browser_uid }}"
+    system: true
+    state: present
+
+# No password, no login shell and no supplementary group: the account can
+# neither log in nor use sudo or polkit's administrator group. greetd starts
+# its one session without authentication.
+- name: Create the browser session account
+  ansible.builtin.user:
+    name: "{{ guest_disposable_browser_account }}"
+    uid: "{{ guest_disposable_browser_uid }}"
+    group: "{{ guest_disposable_browser_account }}"
+    groups: ""
+    append: false
+    system: true
+    home: "{{ guest_disposable_browser_home }}"
+    create_home: false
+    shell: "{{ guest_disposable_browser_shell }}"
+    password_lock: true
+    state: present
+
+# The directory below the mount stays root's: if the memory-only home were
+# ever missing, the account could not write to the disk through it. An
+# existing directory is not touched, because the mounted home lies on it.
+- name: Create the mount point of the memory-only home
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/install
+      - -d
+      - -o
+      - root
+      - -g
+      - root
+      - -m
+      - "0755"
+      - "{{ guest_disposable_browser_home }}"
+    creates: "{{ guest_disposable_browser_home }}"
+
+- name: Install the memory-only home mount
+  ansible.builtin.template:
+    src: home.mount.j2
+    dest: "/etc/systemd/system/{{ guest_disposable_browser_home_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: guest_disposable_browser_home_mount
+
+# In a check run Ansible previews a file even when the step before it only
+# previewed the directory, so no file step here needs a condition.
+- name: Create the greetd unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/greetd.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Start greetd only on the memory-only home
+  ansible.builtin.template:
+    src: greetd-home.conf.j2
+    dest: /etc/systemd/system/greetd.service.d/browser-home.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: guest_disposable_browser_greetd_dropin
+
+# Two ways the session's memory could reach the disk outside its home, and
+# the generalization cleans neither: the swap file of the arch base and the
+# core dump of a crashed browser.
+- name: Create the drop-in directory of the browser account's slice
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user-{{ guest_disposable_browser_uid }}.slice.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep the browser session out of the swap file
+  ansible.builtin.template:
+    src: user-slice.conf.j2
+    dest: "/etc/systemd/system/user-{{ guest_disposable_browser_uid }}.slice.d/60-no-swap.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: guest_disposable_browser_slice
+
+- name: Create the core dump configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/coredump.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep no core dump
+  ansible.builtin.template:
+    src: coredump.conf.j2
+    dest: /etc/systemd/coredump.conf.d/60-disposable-browser.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+# The greetd package creates it too.
+- name: Create the greetd configuration directory
+  ansible.builtin.file:
+    path: /etc/greetd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure greetd to run Firefox under cage as the browser account
+  ansible.builtin.template:
+    src: greetd-config.toml.j2
+    dest: /etc/greetd/config.toml
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the Firefox policy directory
+  ansible.builtin.file:
+    path: /etc/firefox/policies
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the Firefox policies
+  ansible.builtin.copy:
+    content: "{{ guest_disposable_browser_policies | to_nice_json }}\n"
+    dest: /etc/firefox/policies/policies.json
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Reload systemd after a unit change
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: >-
+    guest_disposable_browser_home_mount is changed or
+    guest_disposable_browser_slice is changed or
+    guest_disposable_browser_greetd_dropin is changed
+
+- name: Boot into the graphical target
+  ansible.builtin.file:
+    src: /usr/lib/systemd/system/graphical.target
+    dest: /etc/systemd/system/default.target
+    state: link
+    force: true
+
+- name: Look for the greetd unit
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system/greetd.service
+    follow: false
+  register: guest_disposable_browser_greetd_unit
+
+# A check run on a guest that never had greetd only reports the package
+# step: the unit it would enable is not there yet.
+- name: Enable greetd
+  ansible.builtin.systemd_service:
+    name: greetd.service
+    enabled: true
+  when: >-
+    not ansible_check_mode or
+    guest_disposable_browser_greetd_unit.stat.exists
+
+- name: Read the browser session account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ guest_disposable_browser_account }}"
+  when: not ansible_check_mode
+
+- name: Read the browser session account's groups
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/id
+      - -nG
+      - "{{ guest_disposable_browser_account }}"
+  environment:
+    LC_ALL: C
+  register: guest_disposable_browser_groups
+  changed_when: false
+  when: not ansible_check_mode
+
+# getent's passwd fields after the name: password, UID, GID, GECOS, home,
+# shell.
+- name: Require a system account with no login and no administrator group
+  ansible.builtin.assert:
+    that:
+      - >-
+        ansible_facts.getent_passwd[guest_disposable_browser_account][1] | int
+        == guest_disposable_browser_uid
+      - >-
+        ansible_facts.getent_passwd[guest_disposable_browser_account][1] | int
+        < 1000
+      - >-
+        ansible_facts.getent_passwd[guest_disposable_browser_account][4]
+        == guest_disposable_browser_home
+      - >-
+        ansible_facts.getent_passwd[guest_disposable_browser_account][5]
+        == guest_disposable_browser_shell
+      - >-
+        guest_disposable_browser_groups.stdout.split()
+        == [guest_disposable_browser_account]
+    fail_msg: >-
+      The browser account is not the reviewed system account, or it belongs
+      to a group besides its own.
+  when: not ansible_check_mode
+
+- name: Record that the guest_disposable_browser brick landed
+  ansible.builtin.include_role:
+    name: brick_guard
+    tasks_from: stamp
+  vars:
+    brick_guard_brick: guest_disposable_browser

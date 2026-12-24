@@ -9642,6 +9642,107 @@ profile. Both exit 0 on the unbroken tree.
 All seventeen were red, and the restored copies are green. These observations are
 software verification only.
 
+## The Template review gate opens the networks, not the GPU ceiling
+
+On 2026-12-23 each change below was made separately in a copy of the
+repository. The first eleven are in
+`tools/hyperlabctl/hyperlabctl/machine_factory.py` and turn
+`python tests/template_review_gate_contract.py` red. The next two, made on
+2026-12-24, turn the same contract red: one is in `CHANGELOG.md`, the other
+in the contract's own reading of that page. The last one is in
+`tests/schema_validate.py` and turns
+`python tests/schema_mutations.py -k widen_past` red. Each time the saved
+text was put back and the same command exited 0.
+
+`changelog-closed-sentence-back` is what a merge of main did twice to this
+change: `CHANGELOG.md` is merged with `merge=union`, which reports no
+conflict and keeps both sides, so the sentence this change had taken out of
+an older entry came back under the new one.
+
+The section "A workstation Template on clean, and the written class table"
+was run before this change. Two of its breaks, `workstation-takes-dirty` and
+`workstation-takes-services`, are now what the gate allows, and
+`test_a_template_cannot_widen_past_its_image` has replaced the schema test it
+names.
+
+| Mutation | Break | Observed failure |
+| --- | --- | --- |
+| `services-lifts-ceiling` | Put back `and "services" not in networks` in the ceiling rule. | `expected a refusal mentioning 'GPU profile clean is above the class of every network this Template offers', got []` |
+| `ceiling-dropped` | Never apply the ceiling rule. | The same refusal is missing for a workstation on `dev` alone. |
+| `services-ranked-lowest` | Treat a Template that offers only `services` as rank 0. | `a services Template's GPU profiles are its own review, not a rung` |
+| `ceiling-takes-lowest` | Compare a profile with the lowest ranked network offered, not the highest. | `a VFIO workstation on clean and dev was refused a profile under its ceiling` |
+| `services-closes-the-gpu` | Next to a ranked network, `services` allows no GPU profile. | `a VFIO workstation on clean and services was refused the clean profile` |
+| `workstation-dev-only` | Set the workstation row back to `{"dev"}`. | `a valid standard workstation Template was refused` |
+| `workstation-lab` | Give the workstation row `lab`. | `expected a refusal mentioning 'a workstation Template cannot use the lab network', got []` |
+| `server-old-networks` | Set the server row back to `{"dev", "services", "lab"}`. | `a valid server Template was refused` |
+| `disposable-old-networks` | Set the disposable row back to `{"dirty", "lab"}`. | `a valid disposable Template was refused` |
+| `server-vfio` | Give the server row the `vfio` device. | `expected a refusal mentioning 'a server Template cannot offer the vfio device'` |
+| `catalogue-ignores-class` | The catalogue ignores the problems the gate reports. | `the catalogue accepted a Template outside its class: 'VFIO Template enables no GPU handoff profile'`. A later check still refuses this Template, but not for its class. |
+| `changelog-closed-sentence-back` | Put "dirty, services and lab networks stay closed to workstations." back in the changelog. | `the changelog says the dirty network is closed to a workstation Template, the code allows it; the changelog says the services network is closed to a workstation Template, the code allows it` |
+| `closed-claims-uncompared` | The contract no longer compares the networks the changelog calls closed with the table. | `a false sentence about closed networks was not found: []` |
+| `image-bound-dropped` | The validator no longer compares a Template's networks with its image's. | `mutation unexpectedly passed` |
+## The disposable browser image recipe
+
+On 2026-12-21 each change below failed the named check of
+`python tests/guest_disposable_browser_contract.py`, which runs every check
+and names each one that fails; the contract passed again after the saved
+file was copied back. The template ready break also fails
+`python tests/schema_validate.py`.
+
+| Break | Red check |
+| --- | --- |
+| `guest_disposable_browser_uid: 1000` in the role defaults | `3 leftover scan` (the Workbench would remove the account) and `2 account` |
+| `status: ready` in `templates/browser-disposable.yml` | `4 template draft`; `schema_validate.py` |
+| `user = "greeter"` in the greetd configuration template | `2 greetd session` |
+| `groups: wheel` on the browser account | `2 account` |
+| Drop the check-mode guard of `Enable greetd` | `1 check-mode fixture` |
+| Drop the role's own proof of a UID below 1000 | `2 account` |
+| `What=/dev/vda3` in the home mount | `2 account` (the home is not memory only) |
+| `guest_disposable_browser_absent_packages: []` | `5 spec and capture guide` |
+| `clipboard: true` in `vm-specs/arch-browser.yml` | `5 spec and capture guide` |
+| `workbench_profile=gaming-clean` in the capture guide | `5 spec and capture guide` |
+| Drop `SanitizeOnShutdown` from the Firefox policies | `6 Firefox policies` |
+
+On 2026-12-22 the contract gained the checks `2 installation` and
+`5 sealed manifest`. Each change below failed the named check, alone, and
+the contract passed again after the saved file was copied back.
+
+| Break | Red check |
+| --- | --- |
+| Drop `greetd`, `cage` or `firefox` from the session packages (three runs) | `2 installation` |
+| `enabled: false` on `Enable greetd` | `2 installation` |
+| `state: present` on `Keep the host clipboard agent out of the image` | `2 installation` |
+| Another `dest` for the greetd configuration | `2 installation` |
+| Another `dest` for the greetd drop-in, without `.conf` | `2 installation` |
+| Link `default.target` to `multi-user.target` | `2 installation` |
+| Drop `StartLimitIntervalSec=0` from the greetd drop-in | `2 installation` |
+| Drop `Restart=always` from the greetd drop-in | `2 installation` |
+| Drop `noswap` from the home mount options | `2 installation` |
+| `MemorySwapMax=infinity` for the browser account's slice | `2 installation` |
+| `Storage=external` for core dumps | `2 installation` |
+| Drop `ProcessSizeMax=0` for core dumps | `2 installation` |
+| Drop the brick stamp, or stamp another brick (two runs) | `2 installation` |
+| Drop `supports.vfio: false` from the guide's corrections | `5 sealed manifest` |
+| Drop `min_memory_mb: 2048` from the guide's corrections | `5 sealed manifest` |
+
+Later that day the role lost the check-mode guards of three files whose
+directory the same run creates. Ansible previews such a file in a check run,
+so the guards only hid it, and the break that dropped the guard of the
+Firefox policies left the first table: that is now the role. The new check
+`1 file steps` runs the role's file steps in a temporary directory: a check
+run, an apply and a second apply. Each change below, made in a copy of the
+tree, failed the named checks and no other, and the contract passed again
+after the saved file was put back.
+
+| Break | Red check |
+| --- | --- |
+| Guard the Firefox policies, the slice drop-in or the core dump configuration with `not ansible_check_mode` (three runs) | `1 check-mode fixture` and `1 file steps` |
+| Guard the brick stamp with `not ansible_check_mode` | `1 check-mode fixture` |
+| `state: file` on the greetd configuration directory | `1 file steps` (the check run stops) |
+| Drop the task that creates the core dump configuration directory | `1 file steps` (the apply fails; the check run passes) |
+| Drop the slice drop-in from the conditions that reload systemd | `1 check-mode fixture` |
+| Drop the check-mode guard of `Enable greetd`, again | `1 check-mode fixture` |
+
 ## The Personal Workstation Template
 
 `templates/workstation-personal.yml` and its entry in the two tables of

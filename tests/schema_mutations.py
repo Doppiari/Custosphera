@@ -155,11 +155,11 @@ class SchemaMutationTests(unittest.TestCase):
             "a server Template cannot offer the vfio device",
         )
 
-    def test_a_workstation_template_never_takes_dirty(self) -> None:
+    def test_a_template_cannot_widen_past_its_image(self) -> None:
         self.assert_mutation_fails(
             lambda root: self.mutate_yaml(root, "templates/workstation-dev.yml",
-                                          lambda d: d["network_allowlist"].append("dirty")),
-            "a workstation Template cannot use the dirty network",
+                                          lambda d: d["network_allowlist"].append("clean")),
+            "network 'clean' is not permitted by image arch-dev-20261003",
         )
 
     def test_a_template_cannot_offer_a_gpu_profile_above_its_networks(self) -> None:
