@@ -293,6 +293,11 @@ entered the pipeline.
     — proposed: the border and keyboard service replaces itself with its
     checked file from the checkout the host names, and the apply has no
     task for it.
+81. [`0081-installer-supports-reviewed-laptops-only.md`](0081-installer-supports-reviewed-laptops-only.md)
+    — proposed: the installer accepts only the laptops of the reviewed
+    profile list and internal disks, by the first start's own rule, and its
+    test flag waives compatibility limits and an unreadable Secure Boot
+    state, never another failed reading.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
@@ -937,3 +942,26 @@ remain.
   - Prerequisites: the operator's decision; on Nitro, a line added to the
     deployed file is taken by the same PID and the focused window's border
     returns to its colour within seconds, and a broken file is refused once.
+
+- [ADR 0081](0081-installer-supports-reviewed-laptops-only.md)
+  - Decision: proposed.
+  - Built: built — the shared matching rule and its strict profile reader,
+    the planner's support verdict and its refusal of a plan without it, the
+    refusal page of the guided installer, the export of rule and profiles
+    to the live medium, the internal-disk filter and the test flag.
+  - Activation: default — the guided installer of the development medium
+    checks every computer before its first step, and `hardware_probe`
+    requires the reviewed list on every `foundation.yml` apply; the flag
+    acts only when the kernel command line carries it.
+  - Source: [`host_profiles.py`](../../roles/hardware_probe/files/host_profiles.py),
+    [`filter_plugins/host_profiles.py`](../../roles/hardware_probe/filter_plugins/host_profiles.py),
+    [`select.yml`](../../roles/hardware_probe/tasks/select.yml),
+    [`installation_plan.py`](../../bootstrap/tools/installation_plan.py),
+    [`installation_wizard.py`](../../bootstrap/tools/installation_wizard.py),
+    [`platform-files.py`](../../bootstrap/iso/live-installer/platform-files.py),
+    [`installer_hardware_contract.py`](../../tests/installer_hardware_contract.py),
+    [`installer_refusal_contract.py`](../../tests/installer_refusal_contract.py)
+  - Prerequisites: the operator's decision; a medium built and started on
+    Nitro, which must go on, and on a computer outside the list, which must
+    stop before any disk page; the bus the Nitro and the Predator report
+    for their internal disks.

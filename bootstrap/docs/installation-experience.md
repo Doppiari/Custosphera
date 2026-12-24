@@ -3,7 +3,12 @@
 ## Vertical slice
 
 Use Linux with Python 3 and util-linux. The graphical preview uses GTK 4.10+ and PyGObject
-and runs directly on Wayland or on an X11 desktop. The CLI works without them. From this checkout:
+and runs directly on Wayland or on an X11 desktop. The CLI works without them.
+From a checkout the planner reads the laptop profiles from
+`group_vars/all/hardware.yml` and needs PyYAML for that (`python-yaml` on
+Arch). Without it no computer is supported: every plan reports
+`profiles_unreadable` and every review is refused. The live medium carries
+the profiles as JSON and needs no parser. From this checkout:
 
 ```bash
 python3 -B tools/installation_plan.py --observe
@@ -19,7 +24,7 @@ python3 -B -m unittest discover -s tests -p test_installation_plan.py
 Discovery uses read-only EFI variables, sysfs and the lsblk device tree. It
 keeps observed CPU, memory, PCI and IOMMU membership, firmware, KVM, peripheral
 presence and disk layout facts separate from decisions. The JSON manifest and
-plan are versioned at 3. Exported observations omit serial numbers, UUIDs, mount
+plan are versioned at 5. Exported observations omit serial numbers, UUIDs, mount
 names, MAC addresses and credentials. Current missing sources include actual
 GPU display ownership and reset validation, individual firmware guidance,
 Windows installation identification and boot trust. Treat even a disk with an
@@ -30,13 +35,15 @@ labels, profile and detected disk choices, a readable plan and explicit JSON
 export to a new file. Selecting a disk exposes its observed partitions, sizes,
 filesystem types and EFI markers. Active mounts, device mappings and encryption
 are called out when observed. RAM disks are omitted from the dedicated disk
-list. Where available, the kernel attachment sequence helps detect replacement
-behind the same device path during the same boot.
+list. The kernel attachment sequence is required for installation. It detects
+replacement behind the same device path during the same boot.
 
 The planner reads the EFI partition size from `bash installer --describe-storage`.
 That read-only command uses the same value as the actual partition operation.
-A disk that cannot hold the EFI partition and leave space for the system is
-reported as unsupported. For a vacant disk with no observed storage findings,
+A disk that cannot hold the EFI partition and 3 GiB more, for the partition
+tables and the encrypted system, is reported as unsupported. The 3 GiB come
+from the 4 GiB disk on which `tests/vm-pipeline-test` builds that layout,
+the smallest it has been built on; the test flag never lowers them. For a vacant disk with no observed storage findings,
 the graphical preview shows the proposed EFI allocation and the encrypted
 Btrfs system partition. Larger disks still need the complete storage and
 installation checks.
@@ -86,6 +93,153 @@ A single optical development image then reached the GTK preview in UEFI
 without an interactive login. The test guest's disk image retained its hash.
 Graphical execution with explicit disk authorization, stage-2 provisioning and
 the installed desktop boot remain open.
+
+## Supported computers
+
+The installer decides whether it supports a computer before any page that
+leads to a disk, and again right before the first write. `hardware_support`
+in `tools/installation_plan.py` gives the answer and every reason for a
+refusal; the plan carries it as the `supported-computer` capability, and
+`review_bootstrap` refuses a plan without it. So the terminal's
+`--reviewed-plan` path stops before partitioning too. `bootstrap` started
+without a plan does not run this check: it stays the expert route. The
+plan for converting an existing Arch system applies only the laptop,
+processor and memory checks below: its own disk is in use, its Secure Boot
+may be on, and that path authorizes nothing. What is
+accepted, and what each rule excludes, is recorded in
+[ADR 0081](../../docs/adr/0081-installer-supports-reviewed-laptops-only.md)
+(proposed).
+
+| Check | Accepted |
+| --- | --- |
+| Laptop | Exactly one profile of `group_vars/all/hardware.yml` that passes a GPU through has all its `vfio_ids` on the PCI bus, each once |
+| Firmware | 64-bit UEFI with Secure Boot off. The new system signs its boot files with its own keys, which the firmware learns only after the installation; an unreadable state is refused |
+| Memory | At least 8 GiB as the system sees it (`MemTotal`), the limit `hyperlabctl doctor --hardware` applies. A computer sold with 8 GB shows less and is refused |
+| Disk | An internal disk of at least 120 GB (120 × 10⁹ bytes): the 1 GiB EFI partition, the host, and the 100 GiB disk floor of the workstation Template |
+
+The processor must be x86-64 with virtualization enabled. The installer
+reads the UEFI width from `fw_platform_size`. It refuses an incomplete PCI
+scan even if it already found a matching laptop. Every device needs a
+readable vendor and product ID, each in the form `0x` and four hex digits.
+A device may sit in a PCI domain above `ffff`, which the kernel writes with
+more than four digits.
+
+Only writable, non-removable NVMe, SATA, ATA and VirtIO disks with known
+transport and attachment count toward the minimum. The live medium, disks
+in use and disks with unknown eligibility cannot satisfy the requirement.
+The selected disk must independently meet the minimum. A USB disk, an SD
+card or eMMC is never offered, whatever it says about being removable.
+
+The refusal page has two titles. "Questo computer non è supportato" is
+shown when at least one reason is a fact about the computer: the laptop,
+the firmware mode, Secure Boot on, the processor, too little memory or too
+small a disk. When every reason is something the installer could not read
+(the UEFI width, the Secure Boot state, the memory size, the PCI devices,
+the profile list, its own partition layout, or a free internal disk whose
+attachment it can verify) the title is "Non riesco a controllare questo
+computer". A supported laptop with its disk still mounted after a failed
+attempt, or started from a damaged stick, sees that one. The reasons, the
+advice and the absence of any step are the same under both. The page says
+that this check wrote nothing, and promises nothing about the data on the
+disk: the live session opens the installer again when it exits, and the new
+one cannot know whether an earlier one had begun to erase.
+
+The erase checkbox refers to the plan shown on the summary page. A fresh
+scan must match that plan before any signature is erased. Confirmation
+permits an existing layout, including encrypted data. All other storage
+findings block the operation. The final disk listing must still have the
+same attachment number, capacity and partition paths, sizes and offsets.
+The kernel keeps that number on the whole disk only, so it is read from the
+disk's own row, and each partition must name the disk as its parent. A
+partition row may repeat the number and may never carry another one. A
+test runs this system's `lsblk` over a sysfs tree written that way.
+A failed check requires a fresh selection and confirmation. After erasure,
+the bootstrap review requires an empty disk with the same attachment,
+capacity and EFI allocation.
+
+A storage reading must say each thing once. A repeated key in what `lsblk`
+or the installer's own layout answers, or a device path listed twice, makes
+the reading unusable, in the planner and in the final listing. One repeat is
+accepted, because `lsblk --tree` prints it by itself: a device over several
+others (RAID, LVM, bcache) appears, identical, under each of them. Those
+disks are in use, so none of them can be chosen; the other disks stay
+readable.
+
+Right before the first write the worker also asks the bootstrap's own guard,
+`installer --check-idle`, whether a run could start: nothing mounted at or
+under `/mnt`, no open `cryptroot` or `cryptvm`, and a mount list that can be
+read. The bootstrap repeats that check, but in the guided installer it runs
+after the erase. A refusal writes nothing and shows the commands that
+release what is in use. The guided installer releases nothing it finds
+there, and nothing after a failed bootstrap either: the bootstrap's exit
+cleanup undoes what that run recorded as its own.
+
+A disk scan may still be running when the summary opens. When its answer
+arrives there, the summary is drawn again from the new reading with the
+box empty, so a tick on the screen is always one that counts. The chosen
+disk is kept only if the new reading of it is the same in every field
+(attachment number, size, partitions, use): any difference, even at the
+same path, drops the choice and the tick and opens the disk step with
+"Il disco scelto è cambiato: sceglilo di nuovo.". A scan that fails does
+the same and lists no disk until a scan succeeds. Passwords and the
+passphrase are emptied, in the answers and on the screen, when the
+computer is refused and when an installation starts, so Retry asks for
+them again.
+
+The laptop rule exists once, in
+`roles/hardware_probe/files/host_profiles.py`. `hardware_probe`
+runs it through its filters at the first start and the planner loads the
+same file. Both open it without following a link and run the bytes they
+checked; it is not in `filter_plugins/`, which Ansible loads by name.
+The live system has neither Ansible nor a YAML parser, so the image build
+copies the rule and exports the profiles as JSON
+(`iso/live-installer/platform-files.py`); the image writer derives both
+again from the bundle it embeds and refuses staged files that differ. Both
+first clone the bundle's bytes into an empty repository of their own, as
+the new system does after the erase, and read the policy there. The
+rule and data must be regular files under real directories, from one source. Duplicate keys invalidate
+the entire policy, including at the first start where the probe checks the
+original YAML before accepting the values Ansible loaded. Profiles given
+through extra or host variables differ from that file and are refused
+there: the installer could not have seen them. A laptop needs
+two distinct PCI IDs for its GPU and audio. The explicit no-passthrough
+profile must disable passthrough with a boolean and name no IDs.
+`tests/installer_hardware_contract.py` at the repository root changes the
+profiles and checks that the probe, the planner in a checkout and the planner
+on the medium all follow. `tests/installer_refusal_contract.py` beside it
+runs the installer's own tests with the platform's checks, apart from the
+two that need the artwork an export leaves out.
+
+### The test flag
+
+A virtual machine is never a supported laptop. For tests there, the kernel
+command line can carry `custosphera.unsupported=test` as one unquoted
+argument. Repetitions, conflicting values and ambiguous quoting disable
+the override. Text inside another option's quoted value cannot activate it.
+
+Test mode allows an unknown or incomplete laptop match, Secure Boot on
+or unreadable, and known memory or disk sizes below the minimums. An
+unreadable Secure Boot state is the one failed reading it waives: test
+mode already accepts Secure Boot on. Every
+page keeps the red line "Modalità di prova: hardware non supportato".
+The plan records `test_override: true`, and so does the review of the
+target, with the reasons it waived: those of the computer, and the size of
+the reviewed disk when that one is below the minimum beside a larger disk.
+Every review mode of the planner, the
+one `bootstrap --reviewed-plan` reads its disk from included, then prints
+a `TEST MODE` line on stderr that names them; stdout keeps its answer. The profile policy must still be
+readable and valid, PCI discovery complete and the processor and 64-bit
+UEFI checks successful. A missing memory reading, ambiguous match or
+repeated device stops installation, a repeated device also when another
+one of the laptop is missing. Repeats are looked for among the devices of
+the laptop that matched; when none matched completely, among those of
+every laptop in the list. Once one laptop is complete, a
+device of another laptop, even twice, changes nothing, as at the first
+start. The same disk checks and confirmation
+apply, including the 3 GiB beyond the EFI partition. The
+[live installer notes](../iso/live-installer/README.md#testing-in-a-virtual-machine)
+say how to set the flag. The first start keeps its own check: in a virtual
+machine it still needs `host_profile: no-gpu-passthrough`.
 
 ## Predator evidence and requirements
 

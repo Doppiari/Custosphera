@@ -90,7 +90,9 @@ writes a later date.
 `tests/host_clock_sync_contract.py` runs the role's own tasks with Ansible
 over a fake `systemctl`: first apply, second apply without a change, check
 mode with and without the unit, who owns the clock and which computers are
-refused. It also asks Ansible which tasks a normal run of each playbook with
+refused. Each fake host has its own copy of the two roles and its own
+`group_vars/all/hardware.yml`, because `hardware_probe` accepts only the
+profiles of the checkout it belongs to. It also asks Ansible which tasks a normal run of each playbook with
 the base role reaches. `tests/host_operation_lifecycle_contract.py` steps the
 clock back an hour before an operation ends, however it ends.
 `tests/host_operation_qml_contract.py` and the `clock-step` scenario of
