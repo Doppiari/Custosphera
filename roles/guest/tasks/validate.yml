@@ -129,12 +129,24 @@
       - guest_nvram_stat.stat.dev == guest_disk_stat.stat.dev
     fail_msg: The VM-specific NVRAM path is redirected or has the wrong type/device.
 
+# The message follows the order of the conditions. Its commands name the system
+# connection: without it the operator's virsh asks the user session.
 - name: Verify declared autostart state
   ansible.builtin.assert:
     that:
+      - guest_domain_autostart_read | bool
+      - not guest_domain_autostart_once | bool
       - guest_domain_autostart | bool == guest_plan.autostart | bool
     fail_msg: >-
+      {% if not guest_domain_autostart_read | bool -%}
+      virsh did not say whether {{ guest_plan.name }} starts by itself
+      (expected `Autostart: enable` or `disable`).{%- elif guest_domain_autostart_once | bool -%}
+      libvirt will start {{ guest_plan.name }} the next time it starts
+      (autostart once); Custosphera never sets this. Clear it with
+      `virsh -c qemu:///system autostart --once --disable {{ guest_plan.name }}`.{%- else -%}
       Libvirt autostart for {{ guest_plan.name }} no longer matches the VM spec.
+      Bring it back with `virsh -c qemu:///system autostart
+      {{ '' if guest_plan.autostart | bool else '--disable ' }}{{ guest_plan.name }}`.{%- endif %}
 
 # Some offline validations run without verify-base.yml. Check the planned
 # base independently so chain inspection cannot follow a second reference.

@@ -1,0 +1,160 @@
+---
+# A value given with -e name=value arrives as text, so digits are accepted too.
+- name: Refuse an unusable wait
+  ansible.builtin.assert:
+    that:
+      - (host_restart_shutdown_wait | string) is regex('^[1-9][0-9]{1,2}\\Z')
+      - host_restart_shutdown_wait | int >= 10
+      - host_restart_shutdown_wait | int <= 600
+    fail_msg: >-
+      host_restart_shutdown_wait must be a whole number of seconds from 10 to
+      600, not {{ host_restart_shutdown_wait }}.
+
+- name: Look for the libvirt daemon
+  ansible.builtin.stat:
+    path: "{{ host_restart_libvirtd_bin }}"
+  register: host_restart_libvirtd
+
+- name: Decide whether this run can only describe the shutdown settings
+  ansible.builtin.set_fact:
+    host_restart_describe_only: "{{ ansible_check_mode and not host_restart_libvirtd.stat.exists }}"
+
+- name: Say what a check mode run on a host without libvirt cannot preview
+  when: host_restart_describe_only | bool
+  ansible.builtin.debug:
+    msg: >-
+      Check mode: libvirt is not installed yet, so its version and its
+      configuration cannot be checked. When applied, the role adds one block
+      to {{ host_restart_qemu_conf }}: at a host shutdown libvirt asks the
+      running system Machines to shut down, waits
+      {{ host_restart_shutdown_wait }} s and forces off what still runs.
+
+- name: Let libvirt shut the Machines down with the host
+  when: not host_restart_describe_only | bool
+  block:
+    - name: Read the version of libvirt
+      ansible.builtin.command:
+        argv: ["{{ host_restart_libvirtd_bin }}", --version]
+      register: host_restart_version_answer
+      changed_when: false
+      check_mode: false
+
+    - name: Refuse a libvirt that can lose its helpers before the Machines
+      ansible.builtin.assert:
+        that:
+          - host_restart_version | length > 0
+          - host_restart_version is version('12.5.0', '>=')
+        fail_msg: >-
+          The host shutdown needs libvirt 12.5.0 or later; the installed one
+          answers "{{ host_restart_version_answer.stdout }}". Before 12.5.0
+          virtlogd and virtlockd could stop before the daemon, which may need
+          them to shut the Machines down.
+      vars:
+        host_restart_version: >-
+          {{ host_restart_version_answer.stdout
+             | regex_findall('^.* ([0-9]+[.][0-9]+[.][0-9]+)$') | first | default('') }}
+
+    - name: Read the state of libvirt-guests.service
+      ansible.builtin.command:
+        argv:
+          - "{{ host_restart_systemctl_bin }}"
+          - show
+          - --property=LoadState,UnitFileState,ActiveState
+          - libvirt-guests.service
+      register: host_restart_guests
+      changed_when: false
+      check_mode: false
+
+    - name: Refuse a second program that stops the Machines
+      ansible.builtin.assert:
+        that:
+          - host_restart_guests.stdout_lines | sort in host_restart_guests_idle
+        fail_msg: >-
+          libvirt-guests.service and this setting must never both act on the
+          Machines. qemu.conf warns: "If 'libvirt-guests.service' is enabled,
+          then this must be set to 'none' for system daemons to avoid dueling
+          actions". The unit must be inactive, and disabled, masked or absent;
+          systemd answers {{ host_restart_guests.stdout_lines | join(', ') }}.
+      vars:
+        host_restart_guests_idle:
+          - [ActiveState=inactive, LoadState=loaded, UnitFileState=disabled]
+          - [ActiveState=inactive, LoadState=masked, UnitFileState=masked]
+          - [ActiveState=inactive, LoadState=not-found, UnitFileState=]
+
+    - name: Look at the QEMU driver configuration
+      ansible.builtin.stat:
+        path: "{{ host_restart_qemu_conf }}"
+        follow: false
+      register: host_restart_conf_file
+
+    - name: Refuse a redirected or missing QEMU driver configuration
+      ansible.builtin.assert:
+        that:
+          - host_restart_conf_file.stat.exists
+          - host_restart_conf_file.stat.isreg
+        fail_msg: "{{ host_restart_qemu_conf }} is not a regular file."
+
+    - name: Read the QEMU driver configuration
+      ansible.builtin.slurp:
+        src: "{{ host_restart_qemu_conf }}"
+      register: host_restart_conf
+
+    # blockinfile replaces one block; it would leave a second one, or half of
+    # a damaged one, in force.
+    - name: Refuse a damaged or repeated managed block
+      ansible.builtin.assert:
+        that:
+          - host_restart_markers in [[], ['# BEGIN CUSTOSPHERA HOST SHUTDOWN', '# END CUSTOSPHERA HOST SHUTDOWN']]
+        fail_msg: >-
+          {{ host_restart_qemu_conf }} holds the marker lines
+          {{ host_restart_markers | join(', ') }}, which is not one whole block.
+          Remove them and what they enclose, then run this again.
+      vars:
+        host_restart_markers: >-
+          {{ host_restart_conf.content | b64decode
+             | regex_findall('(?m)^.*CUSTOSPHERA HOST SHUTDOWN.*$') }}
+
+    # libvirt ends a line at a carriage return too, and starts a statement there.
+    - name: Refuse the same settings outside the managed block
+      ansible.builtin.assert:
+        that:
+          - host_restart_strays | length == 0
+        fail_msg: >-
+          {{ host_restart_qemu_conf }} already sets
+          {{ host_restart_strays | join(', ') }} outside the managed block.
+          Remove or comment out each of them, then run this again.
+      vars:
+        host_restart_strays: >-
+          {{ host_restart_conf.content | b64decode
+             | regex_replace('(?ms)^# BEGIN CUSTOSPHERA HOST SHUTDOWN\n.*?^# END CUSTOSPHERA HOST SHUTDOWN\n', '')
+             | regex_findall('(?m)(?:^|\r)[ \t]*(auto_shutdown_[A-Za-z0-9_]*|auto_save_bypass_cache)') }}
+
+    - name: Ask the running Machines to shut down with the host
+      ansible.builtin.blockinfile:
+        path: "{{ host_restart_qemu_conf }}"
+        marker: "# {mark} CUSTOSPHERA HOST SHUTDOWN"
+        block: |
+          auto_shutdown_try_save = "none"
+          auto_shutdown_try_shutdown = "all"
+          auto_shutdown_poweroff = "all"
+          auto_shutdown_wait = {{ host_restart_shutdown_wait }}
+          auto_shutdown_restore = 0
+      register: host_restart_block
+
+- name: Say when the new settings count
+  when:
+    - not host_restart_describe_only | bool
+    - host_restart_block is changed
+  ansible.builtin.debug:
+    msg: >-
+      libvirt reads these settings when it next starts. In practice that is
+      the next boot of the host, because active networks keep it running.
+      Machines that already run keep the old stop order until they stop.
+
+- name: Record that the host_restart brick landed
+  when: not host_restart_describe_only | bool
+  ansible.builtin.include_role:
+    name: brick_guard
+    tasks_from: stamp
+  vars:
+    brick_guard_brick: host_restart

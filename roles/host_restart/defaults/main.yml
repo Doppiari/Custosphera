@@ -1,0 +1,7 @@
+---
+# Seconds that all running Machines together have to shut down, counted once
+# libvirt has asked them. What still runs then is forced off.
+host_restart_shutdown_wait: 120
+host_restart_qemu_conf: /etc/libvirt/qemu.conf
+host_restart_libvirtd_bin: /usr/bin/libvirtd
+host_restart_systemctl_bin: /usr/bin/systemctl
