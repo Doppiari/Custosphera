@@ -1,6 +1,6 @@
 # The domain XML guard compared only the first disk
 
-Status: corrected in source; covered by `tests/guest_memory_contract.py`.
+Status: corrected in source; covered by `tests/guest_memory_rollback_contract.py`.
 
 ## Symptom
 

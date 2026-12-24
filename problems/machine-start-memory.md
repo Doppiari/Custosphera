@@ -90,15 +90,19 @@ unambiguous. Each of these was found by review and corrected:
 
 ## Regression proof
 
-`tests/guest_memory_contract.py` gives the host 31,918 MiB total, one
-4 GiB running guest and 15,000 MiB available. Subtracting 3072 MiB of
-headroom, 512 MiB for QEMU and 256 MiB for VFIO leaves 11,160 MiB,
-which rounds down to 10 GiB. With 28,000 MiB available the same request
-reaches the 16 GiB ceiling. Fixture starts exercise both the committed
-definition and its rollback, and distinguish a matching kill from a
-different Machine's. `Locked.test_started_meanwhile` launches the Machine
-between a start's inspection and its lock; `Start.test_receipt_lost_after_commit`
-removes or rewinds the receipt between a commit and its read-back;
+`tests/guest_memory_contract.py` gives the host 31,918 MiB total, one 4
+GiB running guest and 15,000 MiB available. Subtracting 3072 MiB of
+headroom, 512 MiB for QEMU and 256 MiB for VFIO leaves 11,160 MiB, which
+rounds down to 10 GiB. With 28,000 MiB available the same request
+reaches the 16 GiB ceiling. The fixture starts are in three files beside
+it: `tests/guest_memory_start_contract.py` has the reads, refusals and
+reconfigurations, `tests/guest_memory_rollback_contract.py` the
+committed definition and its rollback, and
+`tests/guest_memory_outcome_contract.py` what a start reports, where a
+matching kill is distinguished from a different Machine's, and the lock.
+`Locked.test_started_meanwhile` launches the Machine between a start's
+inspection and its lock; `Start.test_receipt_lost_after_commit` removes
+or rewinds the receipt between a commit and its read-back;
 `Start.test_ambiguous_host_profile_report` and
 `Start.test_duplicate_service_receipt` give the report and a service
 receipt two answers in both orders. The lock fixture records, for every

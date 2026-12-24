@@ -33,6 +33,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the installer's own checks no longer depend on where the system keeps
   its disk listing program. Ubuntu 26.04 lets that program read only the real
   hardware, so four checks that give it made-up disks saw none and failed.
+- **Changed:** the check of a Machine's memory at start runs in four parts side by
+  side, so a full verification ends sooner.
 
 ## 2026-12-23
 

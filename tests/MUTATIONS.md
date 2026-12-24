@@ -8803,9 +8803,20 @@ commands with a recorder and supply a copy with an external data file.
 ## Machine memory at managed start
 
 On 2026-12-21 each of these changes failed its indicated check. Save the
-file first, make one change, run `python tests/guest_memory_contract.py`
-with the indicated method, then copy the saved file back and repeat the
-check. Each restored check passed. The profile check runs separately with
+file first, make one change, run the command below with the indicated
+method, such as `python tests/guest_memory_start_contract.py Start.test_check_mode`,
+then copy the saved file back and repeat the check. Each restored check
+passed. All these tests were in one file until 2026-12-24.
+
+| Red check | Command |
+| --- | --- |
+| Every method of `Budget`, `Spec`, `Receipt`, `ReadBack`, `Loader` and `Reservations` | `python tests/guest_memory_contract.py` |
+| `Start`: `test_check_mode`, `test_pending_expansion`, `test_invalid_read`, `test_linked_read`, `test_manual_confirmation`, `test_unconfirmed_reduction_only`, `test_receipt_must_record_auto`, `test_fixed_receipt_above_the_automatic_ceiling`, `test_confirmed_reconfiguration_resolves_again`, `test_confirmed_reconfiguration_records_the_request` | `python tests/guest_memory_start_contract.py` |
+| `Start`: `test_shrink`, `test_reduction_names_its_cause`, `test_rollback`, `test_rollback_restores_the_captured_definition`, `test_rollback_readback_failed`, `test_rollback_file_restoration_failed`, `test_incomplete_rollback`, `test_stale_rollback_source`, `test_duplicate_host_policy`, `test_receipt_lost_after_commit`, `test_absence_clears_the_last_read`, `test_ambiguous_host_profile_report`, `test_duplicate_service_receipt` | `python tests/guest_memory_rollback_contract.py` |
+| `Start`: `test_pressure_during_commit`, `test_explicit`, `test_fitting`, `test_oom`, `test_earlier_kill`, `test_old_kill_inside_the_attempt`, `test_no_journal_mark`, `test_killed_inside_the_start_command`, `test_start_command_refused`, `test_state_unreadable`, `test_state_query_failed`, `test_unrelated_kill` | `python tests/guest_memory_outcome_contract.py` |
+| Every method of `Locked` | `python tests/guest_memory_outcome_contract.py` |
+
+The profile check runs separately with
 `python tests/static_contract.py`. Removing `host_headroom_mb` from the
 profile proposal in `tools/hyperlabctl/hyperlabctl/hardware.py` also failed
 `hw_profile_memory` in the hardware suite run by `python tests/hyperlabctl_contract.py`.
@@ -8884,8 +8895,8 @@ that window.
 
 The fourth group, below, was added the same day. Each change was made in a
 copy of `roles`, `tools`, `tests` and the variable files, and the indicated
-method of `python tests/guest_memory_contract.py` failed there; the
-unchanged tree passes all of them. The static contract's row was made in
+method failed there, run with its command from the first table of this
+section; the unchanged tree passes all of them. The static contract's row was made in
 place, with the file saved first and copied back, and
 `python tests/contract_mutations.py` failed and passed again. The rows of
 the earlier groups that mention the rollback, the journal read, the
@@ -9915,3 +9926,23 @@ All six were red, and the unbroken contract is green. In the first four the
 same shell had passed with the installed GNU `timeout` just before: only the
 new case sees them on Arch. `shell-wait-unbounded` and `stop-not-enforced`
 were replayed after the change, and the table above has their new words.
+## Every test of a Machine's memory is in one of four files
+
+`Parts.test_every_test_is_in_one_part` compares the tests unittest finds in
+the four `guest_memory*_contract.py` files with the list `PARTS`, and runs
+none of them. Run on 2026-12-24, one edit at a time, each file restored from
+a copy afterwards. The check is `python tests/guest_memory_contract.py Parts`,
+which exits 0 on the unbroken files.
+
+| Mutation | Edit | Observed red diagnostic |
+| --- | --- | --- |
+| `test-removed` | `test_fitting` is deleted from the outcome file. | The outcome file lacks `Start.test_fitting` |
+| `test-in-two-files` | `test_invalid_read` is also pasted into the rollback file. | The rollback file has `Start.test_invalid_read` beyond its list |
+| `test-listed-twice` | The same, and `PARTS` names it under both files. | `['Start.test_invalid_read'] != []`, `a test is listed in two parts` |
+| `test-renamed` | `test_shrink` becomes `test_shrinks`. | The rollback file has `Start.test_shrinks` and lacks `Start.test_shrink` |
+| `file-missing` | The outcome file is deleted. | `the files on disk are not the listed parts` |
+| `file-not-listed` | A fifth `guest_memory_extra_contract.py` is added. | `the files on disk are not the listed parts` |
+| `test-moved` | `test_fitting` moves to the start file and `PARTS` stays as it was. | The start file has it beyond its list, the outcome file lacks it |
+
+All seven were red and the restored files are green. This is software
+verification only.
