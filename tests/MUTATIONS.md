@@ -9785,7 +9785,7 @@ contract); every check was green again on the restored file.
 | `relative-checkout-asked` | A checkout that is not an absolute path is asked. | `check_without_shell` | `a checkout that is not an absolute path was asked for its revision` |
 | `shell-not-told` | The shell is not asked to say *Report saved*. | `check_saved` | `the shell was not told, once and last, that the report is saved` |
 | `line-kept-whole` | The typed line is not cut at 500 characters. | `check_no_title` | `a very long line was kept whole or lost: 4096 characters` |
-| `second-report-overwrites` | A second report in the same second takes the same name. | `check_saved` | `a report with an empty line failed: ... is already there` |
+| `second-report-overwrites` | A second report in the same second takes the same name. | `check_saved` | `a relative XDG_STATE_HOME was followed, or cost the report: report: ... is already there` (the two reports under `~/.local/state` come within one second; before that case existed, the three empty lines in a row were red with `a report with an empty line failed`) |
 | `time-of-the-save` | The report's time is read after the prompt. | `check_saved` | `the report's time is from after the prompt opened` |
 | `photograph-optional` | A failed `grim` does not stop the report. | `check_escape` | `a report without a photograph went on: ['grim', 'qs', ...]` |
 | `report-accepts-a-second-word` | `report choose` is run as `report`. | `check_clipboard` | `['report', 'choose'] is not refused as a usage error before anything is done` |
@@ -9805,3 +9805,10 @@ All forty-seven were red. These observations are software verification only:
 the programs are stand-ins, so that the picture is of the real screen, that
 the Rofi prompt ends with 1 on Escape on the installed version and that the
 user journal holds the colour service's lines are for the hardware check.
+
+The stand-in for `journalctl` copies its long rows from a file the fixture
+writes. Put together inside the stand-in, one row of 40000 characters took
+2.4 seconds beside another battery, longer than the two seconds a read is
+given, and the unchanged helper was red in two runs of three with the
+journal written as unknown. All forty-seven breaks were replayed after that
+change and after the helper's last one: each was red and green again.

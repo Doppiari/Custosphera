@@ -101,14 +101,15 @@ esac
     "journalctl": r"""
 if [[ -e ${FIXTURE}/prompt-open ]]; then seen=after; else seen=before; fi
 [[ ${STUB_JOURNAL:-up} != down ]] || exit 1
-# Rows far longer than the service writes, in characters of four bytes.
-printf -v wide '%*s' "${STUB_JOURNAL_WIDTH:-0}" ''
-wide="${wide// /$'\U0001D11E'}"
 # Like the real one, it names the host unless it is told not to.
 if [[ " $* " == *" --no-hostname "* ]]; then name=""; else name="fixture-host-01 "; fi
 for index in $(seq 1 24); do
-    printf '2026-12-24T03:38:%02d+01:00 %spython3[77]: {"event":"rgb","n":%d,"seen":"%s"}%s\n' \
-        "${index}" "${name}" "${index}" "${seen}" "${wide}"
+    printf '2026-12-24T03:38:%02d+01:00 %spython3[77]: {"event":"rgb","n":%d,"seen":"%s"}' \
+        "${index}" "${name}" "${index}" "${seen}"
+    # The rest of the row is copied from a file: put together here, a row of
+    # 40000 characters took longer than the two seconds a read is given.
+    cat "${FIXTURE}/journal-wide"
+    printf '\n'
 done
 """,
     "git": r"""
@@ -177,6 +178,10 @@ class Fixture:
         for name, value in list(environment.items()):
             if value == "<unset>":
                 del environment[name]
+        # Journal rows far longer than the service writes, in characters of
+        # four bytes.
+        (self.base / "journal-wide").write_text(
+            "\U0001D11E" * int(environment.pop("STUB_JOURNAL_WIDTH", "0")), encoding="utf-8")
         try:
             return subprocess.run(
                 ["bash", str(HELPER), *arguments], env=environment, cwd=self.base,
@@ -420,6 +425,8 @@ def check_without_shell() -> None:
             result = fixture.press("report", STUB_JOURNAL_WIDTH=width)
             _, report = one_report(fixture, result, f"a report beside journal rows of {width} characters")
             lines = report["colour_service"]
+            if lines == "unknown":
+                fail(f"journal rows of {width} characters were not read at all")
             if not isinstance(lines, list) or not rows <= len(lines) <= 20 or report["page"] != PAGE \
                     or any(not isinstance(line, str) or len(line) > 1000 for line in lines):
                 fail(f"journal rows of {width} characters were kept whole, or cost the newest rows or the page")
