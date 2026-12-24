@@ -717,5 +717,10 @@ proof.
   the keyboard kept a guest's network colour under the host's own lock
   screen, so a lock screen drawn by a fullscreen guest looked the same; a
   locked host now shows the operator's own keyboard colours.
+- [`installer-fixture-disks-unread-by-a-confined-lsblk.md`](installer-fixture-disks-unread-by-a-confined-lsblk.md):
+  on Ubuntu 26.04 the installed `lsblk` may read only the real `/sys`, so it
+  listed no disk from the installer tests' own trees and still exited 0; the
+  tests now run a copy of the program, and name what was listed when a disk
+  is missing.
 
 Author: [importriri](https://github.com/importriri).
