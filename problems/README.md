@@ -24,6 +24,10 @@ proof.
   the role looked for a word virsh never prints for a domain, so a Machine
   that libvirt would start by itself passed; an answer that cannot be read
   is now a refusal, and so is a one-time autostart.
+- [`label-space-only-below-the-line.md`](label-space-only-below-the-line.md):
+  the space of a line height went only below the text, so the words of a
+  button stood too high, and it made every height a fraction, so a card cut
+  the bottom edge off its first buttons.
 - [`browser-image-memory-home-could-swap.md`](browser-image-memory-home-could-swap.md):
   the memory-only home of the disposable browser could still reach the image
   through the base's swap file, and a crash through a core dump; the session

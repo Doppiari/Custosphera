@@ -1831,7 +1831,9 @@ between them invents a margin, a radius or a hue.
 - **Radius** card 6, control 8, window 10, surface 12.
 - **Type** Adwaita Sans for names, navigation and prose; JetBrains Mono for
   identifiers, values and shortcuts. 12 / 13 / 14 / 16 / 18 / 20 / 24.
-  Nothing essential renders below 13.
+  Nothing essential renders below 13. Every label is a whole number of pixels
+  high: a text of one line stands in the middle of its height, and a text that
+  may wrap has lines 1.3 times the font's own.
 - **Motion** hover 100, workspace 140, entry 160, exit 120, expand 180 ms,
   OutCubic. Reduced motion is a real host setting read from
   `~/.config/hyperlab/reduced-motion`, and every duration collapses to zero
