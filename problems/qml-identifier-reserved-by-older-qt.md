@@ -77,5 +77,13 @@ name. With the new one all eight scenes of the contract pass there, and on Qt
 6.11.2. `tests/MUTATIONS.md` ("QML names Qt 6.10 reserves in scenes held as
 text") lists the breaks of the check.
 
+The tree now holds no such name, so a check that stopped looking would stay
+green. Each run therefore also reads short samples through the same call as the
+tree's files, and fails when a bad one passes or a good one is refused.
+
 What it cannot see: a name put together while the test runs, and QML in a file
-that is neither `.qml` nor `.py`.
+that is neither `.qml` nor `.py`. The step that removes strings, shared with the
+wiring check, knows neither template literals nor regular expressions: an
+apostrophe between backticks, or a quote in a regular expression, starts a
+string there and hides the code up to the next such quote. For example,
+``const a = `it's`; const long = 1;`` passes. The same holds for `.qml` files.

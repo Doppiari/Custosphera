@@ -20,7 +20,9 @@ a signal parameter. `int` and `double` stay legal there, as Qt 6.10 allows.
 It also reads the strings of every Python file, where the contracts and tools
 keep the scenes they run. A string counts as QML or script when it binds a
 name the way they do, so C, Lua and prose are left alone. There a member
-(`state.transient`) is legal, as Qt 6.10 allows.
+(`state.transient`) is legal, as Qt 6.10 allows. The tree holds no misuse, so
+each run also reads the samples below: were one of the bad ones to pass, the
+contract would fail instead of having stopped looking.
 
 What this does not prove: that a file or a scene parses. The runtime contracts load
 the shell under whatever Qt is installed; CI loads it under Qt 6.10.2.
@@ -67,6 +69,44 @@ BINDS_A_NAME = re.compile(r"""
     | \bsignal\s+[\w$]+\s*(?:[(;}]|$)
     | \bid\s*:\s*[\w$]+\s*(?:[;}]|$)
 """, re.VERBOSE | re.MULTILINE)
+
+# Python sources that hold a scene. `NAME` stands for a reserved word, put in when
+# the contract runs so that it does not refuse its own file. Every way to give a
+# name, and every step that finds the text, has a sample that needs it.
+REFUSED = tuple(sample.replace("NAME", "long") for sample in (
+    r"""x = 'const NAME = 1;' """,
+    r"""x = 'let NAME = 1;' """,
+    r"""x = 'var NAME;' """,
+    r"""x = 'for (const [a, NAME] of rows) use(a);' """,
+    r"""x = 'for (const {NAME} of rows) use(1);' """,
+    r"""x = 'for (const NAME in rows) use(1);' """,
+    r"""x = 'const all = [...NAME];' """,
+    r"""x = 'function key(NAME) { }' """,
+    r"""x = 'function key(NAME): bool { }' """,
+    r"""x = 'rows.map(NAME => 1)' """,
+    r"""x = 'rows.map((a, NAME) => 1)' """,
+    r"""x = 'try { } catch (NAME) { }' """,
+    r"""x = 'property int NAME: 0' """,
+    r"""x = 'property list<int> NAME' """,
+    r"""x = 'signal moved(int NAME)' """,
+    r"""x = 'signal NAME' """,
+    r"""x = 'Item { id: NAME }' """,
+    r"""x = 'Qt.createQmlObject("Item { property int NAME: 0 }", window)' """,
+    r"""x = r'Qt.createQmlObject("Item { objectName: \"a\"; property int NAME: 0 }", window)' """,
+    r"""x = 'const a = "' + name + '"; const NAME = 1;' """,
+    r"""x = f'const a = "{name}"; const NAME = 1;' """,
+    r"""x = 'a' + build('const NAME = 1;') """,
+))
+ACCEPTED = (
+    r"""x = 'const kind = state.transient;' """,
+    r"""x = 'property int count: 0' """,
+    r"""x = 'property list<int> counts: []' """,
+    r"""x = 'signal moved(int count, double by)' """,
+    r"""x = 'const kind = "long"; // a long word' """,
+    r"""x = 'static const char *name = 0; int main(void) { return 0; }' """,
+    r"""x = 'return (value:gsub(".", function(byte) return byte end))' """,
+    r"""x = 'a long line, and a short one' """,
+)
 
 
 def require(condition: bool, message: str) -> None:
@@ -145,10 +185,10 @@ def texts(tree: ast.AST) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-def embedded_misuses(path: Path) -> list[str]:
-    """The same words, as names in the QML or script a Python file holds."""
+def embedded_misuses(source: str) -> list[str]:
+    """The same words, as names in the QML or script a Python source holds."""
     found: dict[str, None] = {}
-    held = [(start, text) for start, text in texts(ast.parse(path.read_text(encoding="utf-8")))
+    held = [(start, text) for start, text in texts(ast.parse(source))
             if RESERVED.search(text)]
     held += [(start, re.sub(r"\\(.)", r"\1", literal.group(2)))
              for start, text in held for literal in LITERAL.finditer(text)]
@@ -163,7 +203,7 @@ def embedded_misuses(path: Path) -> list[str]:
             if match.start() in allowed or member:
                 continue
             line = code[code.rfind("\n", 0, match.start()) + 1:].split("\n", 1)[0].strip()
-            found[f"{path.relative_to(ROOT)}, text from line {start}: `{match.group()}`, "
+            found[f"text from line {start}: `{match.group()}`, "
                   f"which Qt 6.10 reserves, is a name in `{line}`"] = None
     return list(found)
 
@@ -172,7 +212,14 @@ def main() -> int:
     files = sources(".qml", SHELL / "ShellIpc.qml")
     holders = sources(".py", Path(__file__).resolve())
     found = [entry for path in files for entry in misuses(path)]
-    found += [entry for path in holders for entry in embedded_misuses(path)]
+    # The samples go through the same call as the tree's files.
+    held = [(str(path.relative_to(ROOT)), path.read_text(encoding="utf-8")) for path in holders]
+    held += [(f"sample {sample.strip()}", sample) for sample in REFUSED + ACCEPTED]
+    embedded = [(name, entry) for name, source in held for entry in embedded_misuses(source)]
+    refused = {f"sample {sample.strip()}" for sample in REFUSED}
+    missed = refused - {name for name, _ in embedded}
+    found += [f"{name} is no longer refused" for name in sorted(missed)]
+    found += [f"{name}, {entry}" for name, entry in embedded if name not in refused]
     for entry in found:
         print(f"QML identifier contract: {entry}", file=sys.stderr)
     if found:
