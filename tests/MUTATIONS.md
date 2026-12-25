@@ -10188,3 +10188,71 @@ check could see the delay.
 `check_host_window_keyboard` keeps its expiry cases. Two things changed in it:
 each case now begins on a new window, and after five seconds without a proof
 the grey is required back after its wait instead of at the first good proof.
+
+## The last wallpaper choice wins, and only the controller reads it
+
+One lock for every wallpaper change, one reading of the saved choice, and a
+shell that asks for it (`problems/wallpaper-choice-replaced-by-an-older-start.md`).
+Run on 2026-12-25, each break in its own copy of the tree. "theme" is
+`python tests/desktop_theme_contract.py`, "scene" the `wallpaper-choice`
+scenario of `tests/host_quickshell_runtime_contract.py`, "controls"
+`tests/host_quickshell_interactive_controls_contract.py` and "reload"
+`tests/shell_reload_after_apply_contract.py`. All four are green on the
+unbroken copy.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `lock-removed-from-choice` | `set_mode` calls `change_mode` without the lock. | theme | `older start, newer choice: the screen shows` the personal image |
+| `start-without-lock` | `wallpaper_start` calls `restore_wallpaper` without the lock. | theme | the same line |
+| `start-reads-once` | `wallpaper_start` reads the mode before its tries. | theme | `older start, newer choice, held request refused: the screen shows` the personal image; the other run stays green |
+| `toggle-without-lock`, `next-without-lock`, `theme-without-lock` | `mode-toggle`, `next` or `set` changes the image without the lock. | theme | `an image was set without waiting for the lock` |
+| `toggle-reads-before-the-lock` | `mode-toggle` reads the mode, then takes the lock. | theme | `mode-toggle and mode-toggle: the screen shows` the Trust pool: two steps counted as one |
+| `lock-failure-ignored` | A failed `flock` does not stop the change. | theme | `('mode-set', 'product'): succeeded without the lock` |
+| `adapter-inherits-lock` | The change keeps descriptor 8. | theme | `a stopped restore left the wallpaper lock with its hung request` |
+| `told-under-the-lock` | `change_mode` signals the bar. | theme | `the bar was told while the change still held the lock` |
+| `restore-before-the-shell` | The shell's unit gets `ExecStartPre=-... wallpaper-start`. | theme | `the shell's unit runs something beside the shell` |
+| `shell-after-wallpaper` | The shell's unit gets `After=` the wallpaper daemon. | theme | `the shell's unit depends on the wallpaper daemon` |
+| `hook-without-limit`, `hook-failure-counts` | Hyprpaper's hook loses `timeout 5s`, or its leading `-`. | theme | `Hyprpaper no longer restores the wallpaper within five seconds, or it fails with it` |
+| `first-line-only` | `saved_mode` reads one line. | theme | `b'personal\nproduct\n': mode-get answers 'personal\n'` |
+| `nul-ends-the-choice` | `saved_mode` accepts what comes before a NUL. | theme | `b'personal\x00\n': mode-get answers` |
+| `follows-a-file-link`, `follows-a-folder-link` | `saved_mode` does not look for a link in the file's, or the folder's, place. | theme | `a link to a personal choice: mode-get answers`, `a linked settings folder: mode-get answers` |
+| `choice-saved-through-a-link` | `change_mode` accepts a linked folder. | theme | `a choice that cannot be read back changed the wallpaper` |
+| `root-reads-mode-000` | `saved_mode` does not look at the permissions. | theme | As root: `a file nobody may read: mode-get answers`. Green as another user, whom the kernel already refuses |
+| `unclear-becomes-public` | `current_mode` falls back to the Trust pool. | theme | `compositor received the wrong wallpaper for guardian.png` |
+| `ignores-xdg` | The file is always under `$HOME/.config`. | theme | `compositor received the wrong wallpaper for 03.png` |
+| `read-makes-folders` | `mode-get` creates the folders as the other commands do. | theme | `reading the choice wrote something or sent a signal` |
+| `shell-reads-the-file` | The `FileView` on `wallpaper-mode` is back. | theme | `the shell names the file of the wallpaper choice` |
+| `shell-trims` | `applyWallpaperMode` trims its input. | scene | `an unclear choice was read as a mode` |
+| `shell-loses-a-refresh` | A refresh during a reading is dropped. | scene | `a refresh during a reading was lost` |
+| `shell-ignores-the-exit` | The output of a failed `mode-get` is used. | scene | `the words of a failed reading were shown` |
+| `shell-keeps-the-last-answer` | The answer is not cleared after use. | scene | `a reading that never started kept the previous choice` |
+| `shell-asks-another-way` | The shell runs `mode` in place of `mode-get`. | controls | `session state marker missing: "mode-get"` |
+| `observer-removed` | `RESIDENT_OBSERVERS` loses `mode-get`. | reload | `the prediction does not cover exactly the shell-code copies`, the controller under `extra` |
+| `prediction-removed` | The prediction loses the controller. | reload | The same words, the controller under `missing` |
+
+All were red as written. `root-reads-mode-000` was run in a user namespace
+where the user counts as root, and the unbroken contract is green there too.
+These observations are software verification only.
+## The Guardian's shader in the shell (ADR 0078)
+
+The check is `python tests/guardian_desktop_contract.py`; `--section shaders`
+and `--section pixels` run its halves. Files below are under
+`roles/host_desktop_common/files/quickshell/hyperlab/` unless named in full.
+Run on 2026-12-25, each break in its own copy of the tree. The unbroken copy
+exits 0 and draws the host still again with Mesa 26.2.2-arch1.1 llvmpipe, the
+recorded renderer; with another renderer, or without `xvfb-run` or `qml6`,
+the two pixel rows cannot turn red and the contract says the check was
+skipped.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `source-edited` | `shaders/guardian.frag`: `0.007 * sin` becomes `0.008 * sin`. | `the shell's guardian.frag is not the one that drew the stills` |
+| `source-edited-rebuilt` | The same, then `tools/build-shaders.sh` compiles it and records it. | the same line |
+| `package-of-the-sphere` | `shaders/guardian.frag.qsb` is replaced by `sphere.frag.qsb`. | `the shell's guardian.frag.qsb is not the one that drew the stills` |
+| `source-linked` | `shaders/guardian.frag` becomes a link to the file under `tools/wallpaper/guardian/shaders/`. | `the shell's guardian.frag is not a regular file` |
+| `manifest-line-dropped` | `shaders/SHADERS.sha256` loses the line of `guardian.frag.qsb`. | `not in the manifest: guardian.frag.qsb`, `the shell's shaders differ from their SHADERS.sha256` |
+| `lift-moved` | `GuardianArtwork.qml`: `lift` is 0.1. | `the shell's Guardian at rest is not the committed guardian-host-3200x1800.png` |
+| `silver-white` | `Theme.qml`: `guardianSilver` is `"white"`. | the same line |
+| `stand-in-one-source` | `tests/network_sphere_contract.py`: the stand-in compiler gives the sphere's package for every source. Run that contract with `--manifest`. | `a qsb of another version must rebuild and say which`, `guardian.frag.qsb is not what qsb 0.0.0 builds from guardian.frag` |
+
+All eight were red. These observations are software verification only.

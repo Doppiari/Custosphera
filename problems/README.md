@@ -4,6 +4,9 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`shader-rebuild-fixture-assumed-one-source.md`](shader-rebuild-fixture-assumed-one-source.md):
+  the test's fake compiler returned the sphere's package for every source,
+  so a second shader turned a good rebuild red; it now follows its input.
 - [`focus-colours-on-return.md`](focus-colours-on-return.md): a lost reply
   could leave Host grey on the keyboard when focus returned to a guest. A
   window returning with focus could also show an old answer on its border.
@@ -726,5 +729,10 @@ proof.
   Ubuntu 26.04's `timeout` kills only the program it started, so the child of
   a test's stand-in kept a pipe open and the report contract gave up; the
   stand-ins are now one process, and the contract runs with such a `timeout`.
+- [`wallpaper-choice-replaced-by-an-older-start.md`](wallpaper-choice-replaced-by-an-older-start.md):
+  a wallpaper service that restarted during a choice could put the older
+  image back, a personal photo included, and the controller and the shell
+  read an unclear saved choice in two ways; changes now hold one lock and
+  only the controller reads the choice.
 
 Author: [importriri](https://github.com/importriri).

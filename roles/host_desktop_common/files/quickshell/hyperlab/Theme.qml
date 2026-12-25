@@ -57,6 +57,9 @@ Scope {
     readonly property color subtext: theme.palette.subtext
     readonly property color accent: theme.palette.accent
 
+    // The Guardian's presentation silver is independent of host provenance.
+    readonly property color guardianSilver: Qt.rgba(200 / 255, 206 / 255, 214 / 255, 1)
+
     readonly property string paletteName:
         String(theme.palette.name)
 

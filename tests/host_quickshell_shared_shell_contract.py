@@ -143,6 +143,7 @@ def main() -> int:
             "GpuBadge.qml",
             "SystemCluster.qml",
             "ControlEntry.qml",
+            "GuardianArtwork.qml",
             "HyperLabDesktop.qml",
             "WorkspaceSurface.qml",
             "InteractiveMapSurface.qml",

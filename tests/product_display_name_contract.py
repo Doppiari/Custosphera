@@ -556,7 +556,8 @@ def operation_contract() -> None:
                 f"notification failure changed layout success: {result.returncode}: {result.stdout}{result.stderr}")
         theme = (SWAY_FILES / "privatestack-theme.sh").read_text().replace(DEPLOYED_PRODUCT, str(product))
         functions = "\n".join(bash_function(theme, name) for name in (
-            "notify", "set_theme", "set_mode", "set_rgb_mode", "next_wallpaper"))
+            "notify", "with_wallpaper_lock", "restore_wallpaper", "set_theme", "change_mode",
+            "announce_mode", "set_mode", "set_rgb_mode", "advance_wallpaper", "next_wallpaper"))
         if "product_name() {" in theme:
             functions = bash_function(theme, "product_name") + "\n" + functions
         # Retain the complete operation bodies; replace only their external
@@ -587,6 +588,8 @@ personal_wallpaper_count() { printf '0'; }
                      f"wallpaper_mode_file={shlex_quote(str(state))}\n"
                      f"rgb_mode_file={shlex_quote(str(state))}\n"
                      f"desktop_index_file={shlex_quote(str(directory / 'index'))}\n"
+                     f"config_dir={shlex_quote(str(directory / 'config'))}\n"
+                     f"wallpaper_lock={shlex_quote(str(directory / 'wallpaper.lock'))}\n"
                      f"compositor_adapter={shlex_quote(str(directory / 'adapter'))}\n")
             result = subprocess.run(["bash", "-c", prelude + setup + functions + "\n" + call],
                                     env=env, capture_output=True, text=True, check=False)

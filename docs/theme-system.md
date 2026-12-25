@@ -61,6 +61,17 @@ Hyprland restores the selected image
 through its wallpaper service at login. Sway restores it through the session
 startup script. Both use the same controller and compositor adapter.
 
+A saved choice is valid when the settings file holds exactly one of
+`public`, `personal` and `product`, followed by at most one newline, and
+when neither the file nor its `hyperlab` folder is a link. Anything else, a
+second line or a file that cannot be read included, shows the Guardian and
+is left as it is. Only the controller knows where the file is, with
+`XDG_CONFIG_HOME` set or without: the shell runs
+`privatestack-theme mode-get`, which prints the word and changes nothing,
+and shows Unknown when that command refuses. Every change of the wallpaper
+holds one lock from reading the choice to saving it, so a restart of the
+wallpaper service cannot put back an image older than the last choice.
+
 The manifest declares `trust.colours` as `kept` or `replaced`. Trust Model
 uses `kept`. Future user themes are an empty catalogue at install time.
 A future selector must label the two kinds, require explicit confirmation

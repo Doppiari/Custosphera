@@ -278,9 +278,9 @@ def main() -> int:
 
     for marker in (
         "keyboardStateFile",
-        "wallpaperModeStateFile",
+        "wallpaperModeProcess",
         '"keyboard-layout"',
-        '"wallpaper-mode"',
+        '"mode-get"',
     ):
         require(
             marker in shell_state,
@@ -419,6 +419,17 @@ def main() -> int:
         "a launcher entry still routes an empty action to the bridge",
     )
 
+    # The state asks the theme controller for one thing, the saved wallpaper
+    # choice, with this read-only command. Any other use is an operation.
+    wallpaper_read = 'command: ["/usr/local/bin/privatestack-theme", "mode-get"]'
+    require(
+        shell_state.count(wallpaper_read) == 1,
+        "the shell does not ask the controller for the wallpaper choice once",
+    )
+    operations = "\n".join(
+        (presentation, shell_actions, shell_state.replace(wallpaper_read, ""))
+    )
+
     for forbidden in (
         "/usr/local/bin/privatestack-keyboard",
         "/usr/local/bin/privatestack-theme",
@@ -437,7 +448,7 @@ def main() -> int:
         "MouseArea",
     ):
         require(
-            forbidden not in shared_qml,
+            forbidden not in operations,
             f"QML bypassed the typed action bridge: {forbidden}",
         )
 

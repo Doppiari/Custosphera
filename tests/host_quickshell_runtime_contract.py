@@ -162,6 +162,8 @@ def adapt_state(source: str) -> str:
                               source, re.M | re.S)
     nitro_deadline = re.search(r"    Timer \{\n        id: nitroDeadline\n.*?^    \}\n",
                                source, re.M | re.S)
+    wallpaper_process = re.search(r"    Process \{\n        id: wallpaperModeProcess\n.*?^    \}\n",
+                                  source, re.M | re.S)
     ring_file = re.search(r"    FileView \{\n        id: fullscreenRingStateFile\n.*?^    \}\n",
                           source, re.M | re.S)
     evidence_clocks = re.findall(r"    Timer \{\n        id: (?:provenance(?:EvidenceClock[AB]"
@@ -212,7 +214,7 @@ def adapt_state(source: str) -> str:
         "    }\n",
     )
     source = re.sub(r"(?m)^\s+(themeStateFile|keyboardStateFile"
-                    r"|wallpaperModeStateFile|rgbModeStateFile|reducedMotionStateFile"
+                    r"|rgbModeStateFile|reducedMotionStateFile"
                     r"|ambientMotionStateFile|fullscreenRingStateFile|paletteFile)\.reload\(\);\n",
                     "", source)
     source = re.sub(
@@ -224,9 +226,24 @@ def adapt_state(source: str) -> str:
         source,
     )
     if (network_process and features_file and network_deadline
-            and nitro_process and nitro_deadline and ring_file):
+            and nitro_process and nitro_deadline and ring_file and wallpaper_process):
         process = process_stand_in(network_process[0], "networksProcess")
         nitro = process_stand_in(nitro_process[0], "nitroProcess")
+        wallpaper = process_stand_in(wallpaper_process[0], "wallpaperModeProcess")
+        # Started with the shell, and ending as Quickshell 0.3 reports it: the
+        # output, the exit, then running, which already reads false. The
+        # shell's own handler of that signal stays and records the launches.
+        record = "launches = launches.concat([command.slice()]);"
+        for old, new in ((f"        onRunningChanged: if (running) {record}\n", ""),
+                         ("            if (running)\n                return;\n",
+                          f"            if (running) {{\n                {record}\n                return;\n            }}\n"),
+                         ("        running: true\n", "        Component.onCompleted: running = true\n"),
+                         ("            running = false;\n            exited(code, 0);\n",
+                          "            exited(code, 0);\n            running = false;\n")):
+            if wallpaper.count(old) != 1:
+                raise SystemExit("HyperLab Quickshell runtime contract: the wallpaper reading "
+                                 f"does not start with the shell or lost a handler: {old!r}")
+            wallpaper = wallpaper.replace(old, new)
         features = features_file[0].replace("FileView {", "QtObject {", 1)
         features = features.replace("        id: featuresFile\n", """        id: featuresFile
         property string path
@@ -261,7 +278,10 @@ def adapt_state(source: str) -> str:
                            "outsideDomainsProcess", "telemetryProcess"):
             sources += ("    QtObject { id: " + identifier
                         + "; property bool running: false; property real startedAt: 0 }\n")
-        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + features + ring + """
+        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + wallpaper + features + ring + """
+    readonly property var wallpaperFixtureLaunches: wallpaperModeProcess.launches
+    function wallpaperFixtureComplete(raw, code) { wallpaperModeProcess.complete(raw, code); }
+    function wallpaperFixtureFailedStart() { wallpaperModeProcess.running = false; }
     readonly property string fullscreenRingFixturePath: fullscreenRingStateFile.path
     readonly property var fullscreenRingFixtureWrites: fullscreenRingStateFile.writes
     function fullscreenRingFixtureLoad(raw) {
@@ -3987,6 +4007,65 @@ CONTROL_CENTER = """
                   "the Control Center did not open on Session");
 """
 
+# The controller alone reads the saved wallpaper choice; the shell asks it.
+WALLPAPER_CHOICE = r"""
+            const launches = () => sharedState.wallpaperFixtureLaunches.length;
+            const label = () => sharedState.wallpaperLabel();
+            check(launches() === 1, "the wallpaper choice was not asked for once at the start");
+            check(JSON.stringify(sharedState.wallpaperFixtureLaunches[0])
+                  === JSON.stringify(["/usr/local/bin/privatestack-theme", "mode-get"]),
+                  "the shell asks for the wallpaper choice another way");
+            check(label() === "Unknown", "a choice was shown before the controller answered");
+            sharedState.wallpaperFixtureComplete("personal\n", 0);
+            check(label() === "Personal", "the controller's answer was not shown");
+            check(launches() === 1, "a reading nobody asked for was started");
+
+            // Two refreshes during a reading are one more reading after it.
+            sharedState.refreshAppearanceState();
+            check(launches() === 2, "a refresh did not ask the controller again");
+            sharedState.refreshAppearanceState();
+            sharedState.refreshAppearanceState();
+            check(launches() === 2, "a refresh started a second reading beside the first");
+            sharedState.wallpaperFixtureComplete("personal\n", 0);
+            check(launches() === 3, "a refresh during a reading was lost");
+            sharedState.wallpaperFixtureComplete("product\n", 0);
+            check(label() === sharedState.productName, "the last reading was not shown");
+            check(launches() === 3, "the readings do not stop");
+
+            // A refusal, words beside a refusal and a program that cannot
+            // start are all unknown, never the previous choice.
+            const known = () => {
+                sharedState.refreshAppearanceState();
+                sharedState.wallpaperFixtureComplete("personal\n", 0);
+                check(label() === "Personal", "a valid answer was not shown");
+                sharedState.refreshAppearanceState();
+            };
+            known();
+            sharedState.wallpaperFixtureComplete("", 1);
+            check(label() === "Unknown", "a refused reading kept the previous choice");
+            known();
+            sharedState.wallpaperFixtureComplete("personal\n", 1);
+            check(label() === "Unknown", "the words of a failed reading were shown");
+            known();
+            sharedState.wallpaperFixtureFailedStart();
+            check(label() === "Unknown", "a reading that never started kept the previous choice");
+
+            for (const pair of [["product", sharedState.productName], ["product\n", sharedState.productName],
+                                ["personal\n", "Personal"], ["public\n", "Trust pool"]]) {
+                sharedState.applyWallpaperMode(pair[0]);
+                check(label() === pair[1], "a valid choice was refused: " + JSON.stringify(pair[0]));
+            }
+            for (const unclear of @@UNCLEAR@@) {
+                sharedState.applyWallpaperMode("personal");
+                sharedState.applyWallpaperMode(unclear);
+                check(label() === "Unknown" && !sharedState.wallpaperState.known
+                      && sharedState.wallpaperState.value === "",
+                      "an unclear choice was read as a mode: " + JSON.stringify(unclear));
+            }
+""".replace("@@UNCLEAR@@", json.dumps([
+    "personal\nproduct\n", "product\npersonal\n", "banana\n", "", "\n", "personal\n\n",
+    " personal\n", "personal \n", "personal\r\n", "\npersonal", "Personal\n"]))
+
 CONTROL_CENTER_APPEARANCE = """
             sharedState.applyKeyboardLayout("it");
             sharedState.applyThemeName("trust-model");
@@ -5792,6 +5871,7 @@ def main() -> int:
             ("launcher", 1920, 1080, populated, LAUNCHER),
             ("transients", 1920, 1080, populated, TRANSIENTS),
             ("truth", 1920, 1080, populated, TRUTH),
+            ("wallpaper-choice", 1920, 1080, populated, WALLPAPER_CHOICE),
             ("capabilities", 1920, 1080, populated, CAPABILITIES),
             ("shell-outdated", 1920, 1080, populated, SHELL_OUTDATED),
             ("shell-current", 1920, 1080, populated, SHELL_CURRENT),

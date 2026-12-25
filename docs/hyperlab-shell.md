@@ -22,10 +22,10 @@ installed service unit, every executable in `RESIDENT_OBSERVERS`, and the
 validated checkout pointer and its `tools/surface_provenance.py` resolver.
 `features.json` already has a live observer and is excluded. The common
 check follows its last observer copy; the final v1 check also follows the
-Sway status bridge and checkout pointer copies. An observer-only update
-refreshes its resident readers with the shell. The recovery generation
-hashes its Python executable. Checkpoints bind a successful generation to
-the kernel boot ID and boot-relative
+Sway status bridge, theme controller and checkout pointer copies. An
+observer-only update refreshes its resident readers with the shell. The
+recovery generation hashes its Python executable. Checkpoints bind a
+successful generation to the kernel boot ID and boot-relative
 process identity, without file-date or wall-clock comparisons. Clock steps
 cannot hide a new generation. A resident without a checkpoint gets one
 conservative refresh even if it already runs the installed code. These
@@ -99,14 +99,15 @@ A refusal must not leave new code under the old shell
 ([ADR 0074](adr/0074-refuse-before-shell-code-changes.md)). Before its first
 package, directory or file task, `host_desktop_common` predicts, writing
 nothing, whether any of its shell-code copies would change: the shell tree,
-`product.yml`, every bridge it installs under `/usr/local/bin` and the
-status bridge `privatestack-hyperlab` that `host_desktop_sway` installs
-later. If one would, the refresh script's `quickshell-preflight` runs the
-same busy test and wait as the refresh and fails the apply with the same
-refusal before anything is copied. An unchanged apply does not inspect the
-shell and skips the copy of the shell tree, check mode runs no preflight,
-and an inactive shell or absent session passes. Both tasks are tagged
-`always`, so no tag selection skips them while untagged bridge copies run.
+`product.yml`, every bridge it installs under `/usr/local/bin`, and the
+status bridge `privatestack-hyperlab` and the theme controller
+`privatestack-theme` that `host_desktop_sway` installs later. If one would,
+the refresh script's `quickshell-preflight` runs the same busy test and wait
+as the refresh and fails the apply with the same refusal before anything is
+copied. An unchanged apply does not inspect the shell and skips the copy of
+the shell tree, check mode runs no preflight, and an inactive shell or
+absent session passes. Both tasks are tagged `always`, so no tag selection
+skips them while untagged bridge copies run.
 
 The refresh after the copies still refuses a child that appeared later.
 When it refuses the exact resident its checkpoint recorded for an older
