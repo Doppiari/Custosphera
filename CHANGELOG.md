@@ -8,6 +8,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-25
+
+- **Fixed:** the check of the Super+Print report no longer gets stuck on systems whose
+  `timeout` command stops only the program it started, such as Ubuntu 26.04. The key
+  itself works as before.
+
 ## 2026-12-24
 
 - **Added:** Super+Print keeps a report of what looks wrong on the screen: a picture,

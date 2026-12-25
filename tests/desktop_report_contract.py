@@ -12,7 +12,8 @@ is read in what the report holds and not only in the order of the calls.
   2. Escape leaves no directory and no temporary file;
   3. without a shell, or with one that never answers, ignores the request
      to stop or answers without end, the report is saved and says unknown
-     for what the shell would have told;
+     for what the shell would have told, also where timeout signals only
+     the program it started;
   4. the clipboard program is never called for a report, and still is for
      the other modes;
   5. a window title in what the programs answer never reaches report.json;
@@ -86,8 +87,10 @@ printf '%s\n' "${STUB_PROMPT}"
     "qs": r"""
 case ${STUB_SHELL} in
     down) printf 'no running instance\n' >&2; exit 1 ;;
-    hung) sleep 30; exit 1 ;;
-    deaf) trap '' TERM; sleep 60; exit 1 ;;
+    # One process, like the client: a child would outlive a timeout that
+    # stops only what it started, and hold the pipe the helper reads.
+    hung) exec sleep 60 ;;
+    deaf) trap '' TERM; exec sleep 60 ;;
 esac
 [[ "$1 $2 $3 $4" == "-c hyperlab ipc call" ]] || exit 2
 if [[ -e ${FIXTURE}/prompt-open ]]; then seen=after; else seen=before; fi
@@ -118,6 +121,35 @@ printf '%s\n' "${STUB_REVISION}"
 """,
 }
 
+# A timeout that signals its direct child and nothing below it. The one of
+# Ubuntu 26.04 kills like this; the GNU one kills the whole group. It takes
+# the helper's own bounds and writes down how each read ended.
+DIRECT_TIMEOUT = """#!/usr/bin/python3 -I
+import os
+import subprocess
+import sys
+
+if sys.argv[1:3] != ["--kill-after=1", "2"] or len(sys.argv) < 4:
+    sys.exit(125)
+os.setpgid(0, 0)
+child = subprocess.Popen(sys.argv[3:])
+ended, status = "answered", 0
+try:
+    status = child.wait(2)
+except subprocess.TimeoutExpired:
+    child.terminate()
+    ended, status = "TERM", 124
+    try:
+        child.wait(1)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+        ended, status = "KILL", 137
+with open(os.environ["FIXTURE"] + "/bounded", "a", encoding="utf-8") as log:
+    log.write(f"{sys.argv[3]} {ended}\\n")
+sys.exit(status)
+"""
+
 
 def fail(message: str) -> None:
     raise SystemExit(f"Desktop report contract: {message}")
@@ -126,8 +158,9 @@ def fail(message: str) -> None:
 class Fixture:
     """One home, one runtime directory and one set of answering programs."""
 
-    def __init__(self, base: Path) -> None:
+    def __init__(self, base: Path, direct_timeout: bool = False) -> None:
         self.base = base
+        self.timeout = "a timeout that signals only its child" if direct_timeout else "the installed timeout"
         self.bin = base / "bin"
         self.home = base / "home"
         self.state = base / "state"
@@ -142,6 +175,10 @@ class Fixture:
             path.write_text(
                 "#!/bin/bash\n"
                 f"printf '%s\\n' \"{name} $*\" >>\"${{FIXTURE}}/log\"\n" + body, encoding="utf-8")
+            path.chmod(0o755)
+        if direct_timeout:
+            path = self.bin / "timeout"
+            path.write_text(DIRECT_TIMEOUT, encoding="utf-8")
             path.chmod(0o755)
         self.pointer = base / "pointer"
         self.pointer.write_text(f"{base / 'checkout'}\n", encoding="utf-8")
@@ -160,7 +197,7 @@ class Fixture:
     def press(self, *arguments: str, prompt: str = "the keyboard keeps changing colour",
               shell: str = "up", **extra: str) -> subprocess.CompletedProcess[str]:
         self.log.unlink(missing_ok=True)
-        for name in ("prompt-open", "at-prompt"):
+        for name in ("prompt-open", "at-prompt", "bounded"):
             (self.base / name).unlink(missing_ok=True)
         environment = {
             "PATH": f"{self.bin}:/usr/bin:/bin",
@@ -189,12 +226,18 @@ class Fixture:
                 # A permissive mask: the helper has to make its files private itself.
                 umask=0o022)
         except subprocess.TimeoutExpired:
-            fail(f"the helper did not end within 45 seconds (shell {shell}): {self.names()}")
+            fail(f"the helper did not end within 45 seconds "
+                 f"(shell {shell}, {self.timeout}): {self.names()}")
 
     def calls(self) -> list[list[str]]:
         if not self.log.exists():
             return []
         return [line.split(" ") for line in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def bounded(self) -> list[str]:
+        """How each bounded read ended, when the fixture's own timeout ran it."""
+        path = self.base / "bounded"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
     def names(self) -> list[str]:
         return [call[0] for call in self.calls()]
@@ -377,11 +420,16 @@ def check_escape() -> None:
 
 def check_without_shell() -> None:
     """Contract 3: a missing shell, a hung one, and each other source alone."""
-    for shell in ("down", "hung", "deaf"):
+    for shell, direct in (("down", False), ("hung", False), ("deaf", False), ("hung", True), ("deaf", True)):
         with tempfile.TemporaryDirectory(prefix="desktop-report-") as name:
-            fixture = Fixture(Path(name))
+            fixture = Fixture(Path(name), direct_timeout=direct)
             result = fixture.press("report", shell=shell)
             directory, report = one_report(fixture, result, f"a report with the shell {shell}")
+            if direct:
+                # The shell is asked before the prompt and told at the end.
+                ended = f"qs {'KILL' if shell == 'deaf' else 'TERM'}"
+                if fixture.bounded() != [ended, "journalctl answered", "git answered", ended]:
+                    fail(f"with {fixture.timeout} and the shell {shell} the reads ended as {fixture.bounded()}")
             if report["page"] != "unknown" or report["focus"] != "unknown":
                 fail(f"with the shell {shell} the page and the focus are not unknown: {report}")
             if report["revision"] != REVISION or len(report["colour_service"]) != 20:

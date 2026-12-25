@@ -9851,8 +9851,8 @@ contract); every check was green again on the restored file.
 | `failed-prompt-is-escape` | A prompt that could not open ends with success. | `check_escape` | `a prompt that could not ask was taken for an answer or for Escape` |
 | `shell-failure-fatal` | The first question to the shell may fail the helper. | `check_without_shell` | `a report with the shell down: the helper failed (1)` |
 | `second-question-to-a-silent-shell` | The focus is asked after the page was not answered. | `check_without_shell` | `a shell that is down was asked 2 times before the prompt` |
-| `shell-wait-unbounded` | The questions lose their two seconds. | `check_without_shell` | `the helper did not end within 45 seconds (shell hung)` |
-| `stop-not-enforced` | A program that ignores the request to stop is waited for. | `check_without_shell` | `the helper did not end within 45 seconds (shell deaf)` |
+| `shell-wait-unbounded` | The questions lose their two seconds. | `check_without_shell` | `the helper did not end within 45 seconds (shell hung, the installed timeout)` |
+| `stop-not-enforced` | A program that ignores the request to stop is waited for. | `check_without_shell` | `the helper did not end within 45 seconds (shell deaf, the installed timeout)` |
 | `page-answer-kept-whole` | The answer about the page is handed on at any length. | `check_without_shell` | `a report beside a shell that answers without end: the helper failed (1): ... Argument list too long` |
 | `focus-answer-kept-whole` | The answer about the focus is handed on at any length. | `check_without_shell` | `a report beside a shell that answers without end: the helper failed (1): ... Argument list too long` |
 | `journal-not-cut` | The journal's answer is handed on at any length. | `check_without_shell` | `a report beside journal rows of 2000 characters: the helper failed (1): ... Argument list too long` |
@@ -9896,3 +9896,20 @@ writes. Put together inside the stand-in, one row of 40000 characters took
 given, and the unchanged helper was red in two runs of three with the
 journal written as unknown. All forty-seven breaks were replayed after that
 change and after the helper's last one: each was red and green again.
+
+On 2026-12-25 the shells that never answer became one process each, and the
+check runs them also with a `timeout` that signals only the program it
+started (`problems/ci-timeout-kills-only-the-direct-child.md`). Four more
+breaks, all in the contract itself and all seen by `check_without_shell`:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `deaf-leaves-a-child` | The deaf stand-in runs `sleep 60` without `exec`. | `the helper did not end within 45 seconds (shell deaf, a timeout that signals only its child)` |
+| `hung-leaves-a-child` | The hung stand-in runs `sleep 60` without `exec`. | `the helper did not end within 45 seconds (shell hung, a timeout that signals only its child)` |
+| `deaf-hears-the-request` | The deaf stand-in loses its `trap`. | `with a timeout that signals only its child and the shell deaf the reads ended as ['qs TERM', ...]` |
+| `own-timeout-not-installed` | The fixture does not install its own `timeout`. | `with a timeout that signals only its child and the shell hung the reads ended as []` |
+
+All four were red, and the unbroken contract is green. In the first two the
+same shell had passed with the installed GNU `timeout` just before: only the
+new case sees them on Arch. `shell-wait-unbounded` and `stop-not-enforced`
+were replayed after the change, and the table above has their new words.

@@ -722,5 +722,9 @@ proof.
   listed no disk from the installer tests' own trees and still exited 0; the
   tests now run a copy of the program, and name what was listed when a disk
   is missing.
+- [`ci-timeout-kills-only-the-direct-child.md`](ci-timeout-kills-only-the-direct-child.md):
+  Ubuntu 26.04's `timeout` kills only the program it started, so the child of
+  a test's stand-in kept a pipe open and the report contract gave up; the
+  stand-ins are now one process, and the contract runs with such a `timeout`.
 
 Author: [importriri](https://github.com/importriri).
