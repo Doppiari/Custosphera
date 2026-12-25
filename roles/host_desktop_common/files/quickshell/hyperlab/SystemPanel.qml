@@ -470,7 +470,7 @@ PanelWindow {
                             ShellIcon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 tokens: panel.tokens
-                                text: panel.icons.power
+                                text: panel.icons.lock
                                 color: panel.theme.textSecondary
                             },
 

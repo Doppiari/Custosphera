@@ -1832,7 +1832,10 @@ between them invents a margin, a radius or a hue.
 - **Radius** card 6, control 8, window 10, surface 12.
 - **Type** Adwaita Sans for names, navigation and prose; JetBrains Mono for
   identifiers, values and shortcuts. 12 / 13 / 14 / 16 / 18 / 20 / 24.
-  Nothing essential renders below 13.
+  Nothing essential renders below 13. Every label except the bar's workspace
+  message is a whole number of pixels high: a text of one line stands in the
+  middle of its height, and a text that may wrap has lines 1.3 times the
+  font's own.
 - **Motion** hover 100, workspace 140, entry 160, exit 120, expand 180 ms,
   OutCubic. Reduced motion is a real host setting read from
   `~/.config/hyperlab/reduced-motion`, and every duration collapses to zero
@@ -1911,6 +1914,12 @@ constants, checked by `tests/product_symbol_geometry_contract.py`.
 "Custosphera" is the wordmark and "by Doppiari" the byline; neither is a trust
 claim. There is no second logo. Software verification does not close physical
 Nitro acceptance under both compositors or Predator replay.
+
+### Icons
+
+One drawing means one thing: Lock, Suspend, Reboot, Log out and Power off each
+have their own glyph, the same one wherever the action appears, and the power
+sign is left for power off, start and the state "off".
 
 ### Machines
 

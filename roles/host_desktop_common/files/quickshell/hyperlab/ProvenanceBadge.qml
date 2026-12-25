@@ -94,8 +94,10 @@ ShellControl {
     component FocusLabel: ShellLabel {
         tokens: badge.tokens
         role: "bar"
-            // Two lines of bar text fit the rail when a narrow one stacks them.
-        lineHeight: 1
+        // Two lines of bar text fit the rail when a narrow one stacks them, so
+        // these carry no space above or below.
+        topPadding: 0
+        bottomPadding: 0
         elide: Text.ElideNone
         color: badge.theme.textPrimary
     }
