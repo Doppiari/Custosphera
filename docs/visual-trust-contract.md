@@ -291,6 +291,16 @@ may change its shade, and under every appearance it must stay far from the
 HOST grey and every domain colour (a proposed component choice of the ADR,
 checked by `tests/machine_sphere_contract.py`).
 
+### Trust colours never fade between networks
+
+The frames of a fade from one network's colour to another would show colours
+that belong to no network. When the focus moves on the host's Hyprland
+desktop, the window borders therefore change in one frame: the host
+configuration turns off every compositor animation that blends the colour of
+a border, a shadow or a glow
+(`tests/host_trust_colour_animation_contract.py`). Shapes may still move:
+windows, panels and workspaces keep short animations.
+
 ### Focus and keyboard trust indication
 
 Trust-mode keyboard RGB follows the host-resolved provenance of the currently

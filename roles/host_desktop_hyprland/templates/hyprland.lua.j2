@@ -75,6 +75,45 @@ hl.config({
     },
 })
 
+-- HOST-MOTION-BEGIN
+-- The lengths of the shell's own animations, from the motion scale of
+-- roles/host_desktop_common/files/quickshell/hyperlab/Tokens.qml, in tenths
+-- of a second: entry 160 ms, exit 120, workspace 140. A leaf that is not
+-- named here takes the length of global. The curve is the shell's OutCubic
+-- written as a bezier: it slows into its end and never passes it.
+hl.curve("shellOutCubic", {
+    type = "bezier",
+    points = { { 1 / 3, 1 }, { 2 / 3, 1 } },
+})
+hl.animation({ leaf = "global", enabled = true, speed = 1.6, bezier = "shellOutCubic" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.2, bezier = "shellOutCubic" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 1.2, bezier = "shellOutCubic" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.2, bezier = "shellOutCubic" })
+hl.animation({
+    leaf = "workspaces",
+    enabled = true,
+    speed = 1.4,
+    bezier = "shellOutCubic",
+    style = "slide",
+})
+-- HOST-MOTION-END
+
+-- TRUST-COLOUR-ANIMATIONS-BEGIN
+-- A trust colour never fades from one network's colour to another: the
+-- frames in between would show colours that belong to no network. The new
+-- colour appears in the frame where the focus changes. The shadow is off
+-- above; its fade is off too, so the rule holds if a shadow comes back.
+hl.animation({ leaf = "border", enabled = false })
+hl.animation({ leaf = "borderangle", enabled = false })
+hl.animation({ leaf = "fadeShadow", enabled = false })
+-- Not every Hyprland has a glow. One that raises an error for the unknown
+-- leaf still loads the rest; the three above are plain calls, so that a
+-- failure there is seen.
+pcall(function()
+    hl.animation({ leaf = "fadeGlow", enabled = false })
+end)
+-- TRUST-COLOUR-ANIMATIONS-END
+
 -- A newly-created external authentication surface, never internal navigation.
 hl.window_rule({
     name = "hyperlab-operation",

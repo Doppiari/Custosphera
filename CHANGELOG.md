@@ -15,6 +15,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   as the one of Ubuntu 26.04 does by its source. The key itself works as before.
 - **Fixed:** a laptop used on Wi-Fi without a network cable now sets its clock.
   Before, the empty wired port made it count as offline, so it never asked for the time.
+- **Changed:** when focus moves, the window border takes the new network's colour at
+  once instead of fading through colours that belong to no network.
+- **Changed:** windows, panels and workspaces move in about a sixth of a second
+  instead of almost a second.
 
 ## 2026-12-24
 

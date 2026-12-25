@@ -78,6 +78,7 @@ local submap = "global"
 local bindings = {}
 hl = {
     monitor = inert, env = inert, config = inert, window_rule = inert,
+    animation = inert, curve = inert,
     dsp = {
         exec_cmd = dispatcher("exec"), focus = dispatcher("focus"),
         submap = dispatcher("submap"),

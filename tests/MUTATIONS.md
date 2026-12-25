@@ -10014,3 +10014,40 @@ the whole contract an earlier check is red first and would hide it.
 All thirteen were red. Naming `gaming-clean` in the prose, as the guide does,
 stays green on purpose: only the Template the section creates must be
 creatable. These observations are software verification only.
+## On the host a trust colour changes in one frame
+
+`tests/host_trust_colour_animation_contract.py` runs the rendered host
+Hyprland configuration in real Lua, keeps every animation it sets, and
+compares the lengths with `Tokens.qml`. Run on 2026-12-25, one break at a
+time in a copy of the template, `Tokens.qml` and the contract; every check
+was green again on the restored file.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `global-removed` | The `global` line is removed. | `check_motion` | `the configuration never sets the leaf global` |
+| `global-800ms` | `global` has speed 8, the compositor's own. | `check_motion` | `global lasts 800 ms, motionEnter of the shell 160` |
+| `closing-longer-than-the-shell` | `windowsOut` has speed 1.5. | `check_motion` | `windowsOut lasts 150 ms, motionExit of the shell 120` |
+| `token-changed-alone` | `motionWorkspace` is 150 in `Tokens.qml` only. | `check_motion` | `workspaces lasts 140 ms, motionWorkspace of the shell 150` |
+| `leaf-longer-than-global` | `layers` is added at speed 8. | `check_motion` | `layers lasts longer than global: ...` |
+| `curve-bounces` | The curve's second point is 1.3 high. | `check_motion` | `the curve of global is not OutCubic` |
+| `workspaces-default-curve` | `workspaces` uses the curve `default`. | `check_motion` | `workspaces does not use the curve of the shell: ...` |
+| `workspaces-fade` | `workspaces` has the style `fade`. | `check_motion` | `workspaces do not slide` |
+| `border-on` | `border` has `enabled = true`. | `check_trust_colours` | `border still fades between two colours` |
+| `border-enabled-left-out` | `border` has no `enabled`. | `check_trust_colours` | `border still fades between two colours` |
+| `fadeshadow-removed` | The `fadeShadow` line is removed. | `check_trust_colours` | `the configuration never sets the leaf fadeShadow` |
+| `borderangle-removed` | The `borderangle` line is removed. | `check_trust_colours` | `the configuration never sets the leaf borderangle` |
+| `glow-removed` | The `fadeGlow` block is removed. | `check_trust_colours` | `the configuration never sets the leaf fadeGlow` |
+| `border-on-later` | `border` is turned on below the block. | `check_trust_colours` | `border still fades between two colours` |
+| `border-on-then-off` | `border` is turned on just before it is turned off. | `check_trust_colours` | `a call turns the fade of border on: ...` |
+| `border-in-pcall` | The `border` call is wrapped in `pcall`. | `check_refusals` | `a refused border was swallowed` |
+| `glow-not-protected` | The `fadeGlow` call loses its `pcall`. | `check_refusals` | `the configuration did not run to its end (refused leaf: fadeGlow): ...` |
+
+All seventeen were red. Without the `animation` and `curve` stubs of its
+recorder, `tests/host_key_sheet_contract.py` is red with `production Lua did
+not execute: ... attempt to call a nil value (field 'curve')`.
+
+The recorder raises for a refused leaf. Hyprland 0.56.2 does not: for a leaf
+it does not know, `Hyprland --verify-config` lists the configuration error
+`no such animation leaf`, inside `pcall` too, and the rest of the file still
+runs. It knows all the leaves used here, and reports `config ok` for the
+rendered configuration.

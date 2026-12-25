@@ -1842,6 +1842,18 @@ between them invents a margin, a radius or a hue.
   off), and the shell reads it back like reduced motion. An absent file
   means on; `0` or `false` off, `1` or `true` on; any other content, or a
   file that cannot be read, off.
+- **Motion of the compositor** the host's Hyprland configuration uses the
+  same lengths and the same curve, written as a bezier: windows, panels and
+  everything not named here 160 ms (`global`), a closing window or panel 120
+  (`windowsOut`, `layersOut`, `fadeOut`), a workspace slide 140
+  (`workspaces`). Without them Hyprland's built-in 800 ms applied. Four
+  leaves are off, because each blends one colour into another around a
+  window: `border`, `borderangle`, `fadeShadow` and, where Hyprland has it,
+  `fadeGlow`. The border therefore takes the colour of the newly focused
+  window's network in one frame. Hyprland does not follow the
+  reduced-motion setting yet.
+  `tests/host_trust_colour_animation_contract.py` runs the configuration and
+  compares its lengths with `Tokens.qml`.
 - **Breakpoints** are capacities, not monitor models: ≥1600 full, 1100–1599
   compact navigation, 760–1099 one region at a time, <760 single column.
 
