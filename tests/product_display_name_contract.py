@@ -31,6 +31,14 @@ GUEST_QML = ROOT / "roles/guest_desktop_hyprland/files/quickshell/hyperlab-works
 PRODUCT = ROOT / "tools/product.yml"
 HISTORY = "The product was called HyperLab before 2026-11."
 OLD = re.compile(r"HyperLab|Hyperlab|HYPERLAB")
+# Sfere is the networks view, not the product. These are the only QML strings
+# that may say it; each one names the view.
+VIEW = "Sfere"
+VIEW_STRINGS = {
+    "WorkspaceSurface.qml": ["Sfere", " · Sfere"],
+    "IdentityMark.qml": ["Open the Sfere map"],
+    "SfereView.qml": ["Sfere"],
+}
 # Tokenize comments separately: internal component identifiers and input
 # parsing regexes are not presentation strings. Include nested JS strings.
 TOKENS = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`', re.S)
@@ -146,10 +154,12 @@ def require(condition: bool, message: str) -> None:
 def qml_strings() -> None:
     deferred = {GUEST_QML / "DesktopLayer.qml": ["HYPERLAB WORKSTATION"]}
     product_name = json.loads(PRODUCT.read_text(encoding="utf-8"))["name"]
-    require(QML.is_dir() and GUEST_QML.is_dir() and all(path.is_file() for path in deferred),
+    views = {QML / filename: values for filename, values in VIEW_STRINGS.items()}
+    require(QML.is_dir() and GUEST_QML.is_dir() and all(path.is_file() for path in [*deferred, *views]),
             "host/guest QML presentation input missing")
     for path in sorted([*QML.rglob("*.qml"), *GUEST_QML.rglob("*.qml")]):
         pending = list(deferred.get(path, []))
+        pending_view = list(views.get(path, []))
         source = path.read_text(encoding="utf-8")
         for token in TOKENS.finditer(source):
             value = token.group()
@@ -160,9 +170,13 @@ def qml_strings() -> None:
             if OLD.search(value):
                 require(value in pending, f"{path.relative_to(ROOT)}: old product display string {value}")
                 pending.remove(value)
-            require(product_name not in value and "Sfere" not in value,
+            require(product_name not in value,
                     f"{path.name}: product name duplicated outside shared input")
+            if VIEW in value:
+                require(value in pending_view, f"{path.name}: Sfere outside the networks view: {value}")
+                pending_view.remove(value)
         require(not pending, f"{path.name}: deferred QML label changed without updating inventory")
+        require(not pending_view, f"{path.name}: networks view label changed without updating its inventory")
 
 
 def cli_contract() -> str:
@@ -706,18 +720,27 @@ SCENARIO = r'''
             check(texts(rail).includes(expected), "bar does not display shared product name");
             check(texts(desktop).includes(expected), "desktop does not display shared product name");
             check(texts(desktop).includes(@@BYLINE@@), "desktop byline missing");
+            // Sfere names the networks view; the bar says it only as the map's action.
+            check(!texts(desktop).some(text => text.includes("Sfere")), "desktop names the view as the product");
+            const viewWords = texts(rail).filter(text => text.includes("Sfere"));
+            check(viewWords.length > 0 && viewWords.every(text => text === "Open the Sfere map"),
+                  "bar does not say Sfere only as the map action");
             sharedSurfaces.openLauncher("");
             for (const surface of [rail, desktop, launcher]) {
                 check(!texts(surface).some(text => /HyperLab|Hyperlab|HYPERLAB/.test(text)),
                       "bar, desktop or launcher renders an old product display string");
             }
             sharedSurfaces.closeLauncher();
-            for (const destination of ["machines", "controls", "diagnostics", "workbench", "devices"]) {
+            for (const destination of ["sfere", "machines", "controls", "diagnostics", "workbench", "devices"]) {
                 sharedSurfaces.openWorkspace(destination);
                 check(workspaceSurface.title.startsWith(expected + " · "), "window title drift");
                 check(!texts(workspaceSurface).some(text => /HyperLab|Hyperlab|HYPERLAB/.test(text)),
                       "workspace renders an old product display string");
             }
+            sharedSurfaces.openWorkspace("sfere");
+            check(workspaceSurface.title === expected + " · Sfere", "networks view title drift");
+            check(workspaceSurface.destinations[0].label === "Sfere", "networks view tab is not named Sfere");
+            check(find(workspaceSurface, "sfere-title").text === "Sfere", "networks view heading is not Sfere");
             check(launcher.hostKeys.productName === expected, "key-sheet name binding missing");
             check(launcher.hostKeys.groups[0].title === expected, "key-sheet product title drift");
             for (const raw of ["", "{}", '{"name":"A","name":"B","byline":"by C"}', '{"name":null,"byline":"by B"}',

@@ -42,7 +42,7 @@ FloatingWindow {
     }
 
     readonly property var destinations: [
-        { "id": "sfere", "label": workspace.shellState.productName, "glyph": workspace.icons.isolation },
+        { "id": "sfere", "label": "Sfere", "glyph": workspace.icons.isolation },
         { "id": "machines", "label": "Machines", "glyph": workspace.icons.machines },
         { "id": "controls", "label": "Control Center", "glyph": workspace.icons.controlCenter },
         { "id": "diagnostics", "label": "Diagnostics", "glyph": workspace.icons.diagnostics },
@@ -56,7 +56,7 @@ FloatingWindow {
     title: {
         switch (workspace.view) {
         case "sfere":
-            return workspace.shellState.productName;
+            return workspace.shellState.productName + " · Sfere";
         case "controls":
             return workspace.shellState.productName + " · Control Center";
         case "diagnostics":

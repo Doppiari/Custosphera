@@ -96,6 +96,15 @@ unexpected private entry stops migration before the discovery switch.
 See the [desktop guide](../desktop.md#ly-login-appearance) for the limits
 of the isolated rehearsal and the outstanding physical checks.
 
+## The networks view
+
+Sfere names only the networks view: the spheres are the networks Custosphera
+guards. It is a view, not the product. The shell says it in the first
+workspace tab, in the view's heading, in the map action of the product glyph
+and in the window title `Custosphera · Sfere`. These are QML literals, and the
+product contract lists each one and refuses the word in any other QML string.
+The product name still never comes from a QML literal.
+
 ## Deferred surface inventory
 
 These surfaces remain from the inventory at `db7c99b` and follow-up checks.

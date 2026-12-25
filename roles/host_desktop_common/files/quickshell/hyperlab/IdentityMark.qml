@@ -40,7 +40,7 @@ Item {
 
     Accessible.role: Accessible.Button
     Accessible.name: identity.productName
-    Accessible.description: "Open the " + identity.productName + " map"
+    Accessible.description: "Open the Sfere map"
     Accessible.onPressAction: identity.launcherRequested()
 
     Rectangle {

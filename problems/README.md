@@ -10,6 +10,10 @@ proof.
 - [`focus-colours-on-return.md`](focus-colours-on-return.md): a lost reply
   could leave Host grey on the keyboard when focus returned to a guest. A
   window returning with focus could also show an old answer on its border.
+- [`networks-view-named-by-the-product.md`](networks-view-named-by-the-product.md):
+  the networks view read its tab, heading and map action from the product
+  name, so renaming the product to Custosphera renamed the view; Sfere is now
+  the view's own literal and the product name comes only from shared input.
 - [`machine-start-memory.md`](machine-start-memory.md) explains why the
   kernel killed a GPU Machine at first boot and how managed starts now
   account for the RAM used by programs on the host.
