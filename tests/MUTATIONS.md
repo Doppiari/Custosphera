@@ -10307,6 +10307,41 @@ skipped.
 | `stand-in-one-source` | `tests/network_sphere_contract.py`: the stand-in compiler gives the sphere's package for every source. Run that contract with `--manifest`. | `a qsb of another version must rebuild and say which`, `guardian.frag.qsb is not what qsb 0.0.0 builds from guardian.frag` |
 
 All eight were red. These observations are software verification only.
+
+## The compositor adapter answers whether the desktop is bare (ADR 0078)
+
+"Guardian" is `python tests/guardian_desktop_contract.py --section adapter`,
+"behaviour" `python tests/host_compositor_adapter_behaviour_contract.py` and
+"scene" the `workspace-source` scenario of
+`tests/host_quickshell_runtime_contract.py`. Run on 2026-12-25, each break in
+its own copy of the tree; the unbroken copy is green in all three. "Adapter" is
+`roles/host_desktop_common/files/privatestack-compositor-adapter.sh`. The
+snapshot and the batch decode by themselves, so each has its own row.
+
+| Mutation | Break | Check | Observed diagnostic |
+| --- | --- | --- | --- |
+| `batch-decoder-keeps-last` | Independent batch decoder: `sample_desktop` alone loses `object_pairs_hook=unique_fields`. | Guardian | `repeated locked: the desktop still looks bare: (True, {'output': 'eDP-1', 'x': 240, 'y': -45})` |
+| `snapshot-keeps-last` | The snapshot decodes `activeworkspace` without `unique_fields`. | Guardian | `ambiguous workspace` with two `id` fields `gave a snapshot` |
+| `snapshot-continues-empty` | The snapshot wraps that decoding in `try` and continues with `{}`. | Guardian | `ambiguous workspace b'{' gave a snapshot` |
+| `snapshot-accepts-non-object` | An answer that is not an object becomes `{}`. | Guardian | `ambiguous workspace b'null' gave a snapshot` |
+| `fullscreen-unchecked` | `guardian_observation` does not read `hasfullscreen`. | Guardian | `fullscreen monitor observation leaked exposure or pointer` |
+| `two-focused-accepted` | `guardian_observation` accepts more than one focused monitor. | Guardian | `conflict monitor observation leaked exposure or pointer` |
+| `pointer-whenever-allowed` | The pointer is asked whenever the request allows it. | Guardian | `the first sample did not name the output, or took the pointer` |
+| `pointer-of-another-place` | Any positive sample before allows the pointer, whatever its output and slot. | Guardian | `another workspace began with the pointer` |
+| `pipes-always` | `workspace_watch` passes the shell's pipes with the variable unset. | Guardian | `motion None: the event reader holds the shell's pipes` |
+| `observer-always` | The reader gets the command socket's path with the variable unset. | Guardian | `motion off started an observer` |
+| `key-always` | The snapshot always has `guardian_output`. | Guardian | `motion None changed the snapshot's keys` |
+| `size-unchecked` | Neither the loop nor the check after it looks at the 64 KiB. | Guardian | `more than 64 KiB: the desktop still looks bare` |
+| `no-size-limit` | Only the loop loses the 64 KiB. | Guardian | Green: the check after the loop still refuses the answer, and the 0.4 s end the reading. |
+| `no-deadline` | `sample_desktop` waits without a limit. | Guardian | `no line for request 51`, the one the silent socket gets |
+| `malformed-skipped` | The observer skips a line that is not a request. | Guardian | `b'0 eDP-1 1 1\n' did not end the observer` |
+| `fullscreen-event-dropped` | The workspace loop loses `fullscreen>>`. | behaviour | `workspace-watch: a fullscreen event did not publish one snapshot` |
+| `ended-watcher-healthy` | `ShellState.qml`: the end of the watcher leaves the source's state. | scene | `a watcher that ended left the workspace source healthy` |
+| `ended-watcher-renews` | `ShellState.qml`: the end of the watcher renews `workspaceObservedAt`. | scene | `the end of the watcher counted as an observation` |
+
+Seventeen were red and `no-size-limit` was green for the reason in its row.
+These observations are software verification only.
+
 ## Custosphera on every visible surface
 
 Custosphera is the product and Sfere its networks view
