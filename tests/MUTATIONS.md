@@ -10083,3 +10083,52 @@ it does not know, `Hyprland --verify-config` lists the configuration error
 `no such animation leaf`, inside `pcall` too, and the rest of the file still
 runs. It knows all the leaves used here, and reports `config ok` for the
 rendered configuration.
+### The Host colour goes at once and comes back slowly (2026-12-25)
+
+[ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), note of
+2026-12-25. Each break is in `tools/focus_accent.py`, in a copy of the tree:
+break, run `check_host_return` of
+`python tests/focus_provenance_accent_contract.py` (`loop-not-woken`:
+`check_service_shutdown`), copy the file back, run it again. On the code from
+before the change the first case is red: one proof of 1.2 s moved the keyboard
+twice and the border four times.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `return-at-first-proof` | `HostReturn.proof()` ends the wait at the first good proof. | `one proof of 1.2 s moved the keyboard at [-1004.7, 1005.3] and the border at [-1003.9, 1003.9, ...]` |
+| `gap-does-not-restart` | `late()` does not start the count again during a wait. | `5.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
+| `wait-holds-networks` | `window_identity()` holds back every identity, not only Host. | `a network that began during the wait shows ('5b8cff', '#f0f6fc')` |
+| `wait-for-every-window` | One wait for all windows. | `another Host window waits for the first one: ('123456', '#f0f6fc')` |
+| `wait-never-grows` | A further loss waits as long as the last one. | `10.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
+| `wait-without-limit` | The wait doubles past 40 s. | `after 40.0 s of proofs it shows ('123456', '#f0f6fc')` |
+| `wait-never-resets` | A minute without a late proof does not bring back the 5 s. | `after a second without a proof the keyboard shows ['123456', ...], waits [5.0, 10.0]` |
+| `keyboard-decides-alone` | `present()` does not ask for the wait. | `proofs too slow for the border left ('8b949e', '#f0f6fc'), apart at [...]` |
+| `border-decides-alone` | `wanted_border()` does not. | `one proof of 1.2 s moved the keyboard at [-1004.7] and the border at [-1003.9, 1003.9, ...]` |
+| `painter-loss-untold` | The painter does not wake the focus loop when a wait begins. | `the painter took the grey away and did not tell the focus loop` |
+| `loop-not-woken` | `run()` does not listen for it. | `the loop does not wake when the painter takes a Host colour away` |
+| `told-never-read` | `apply()` leaves the message in the pipe, so the loop would spin. | `told, the focus loop left ('123456', '#f0f6fc')` |
+| `lock-counts-as-late` | The focus loop does not look whether the windows can be seen. | `value: afterwards it shows ('123456', '#f0f6fc'), waits [5.0]` |
+| `painter-lock-counts-as-late` | The painter does not. | `locker_runs: afterwards it shows ('123456', '#f0f6fc'), waits [5.0]` |
+| `theme-counts-as-late` | A proof that runs out just after another theme came counts. | `another theme cost a wait: [5.0]` |
+| `closed-window-keeps-wait` | `forget_closed()` keeps the wait of a closed window. | `a new window took over a closed one's wait: ('123456', '#f0f6fc')` |
+| `any-answer-begins-wait` | Any answer but Host begins a wait on the keyboard, a new session too. | `5.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
+| `return-before-it-fits` | The wait ends although the border cannot show the proof. | `proofs too slow for the border left ('8b949e', '#f0f6fc'), apart at [...]` |
+| `capacity-is-no-loss` | A border that gives its grey up because proofs became too slow begins no wait. | the same |
+| `wait-told-each-time` | `late()` reports to the journal at each late proof. | `one wait was told as [5.0, 5.0, 5.0]` |
+| `border-lateness-unseen` | A proof that runs out on the border begins no wait. | `one proof of 1.2 s moved the keyboard at [-1004.7] and the border at [-1003.9, 1003.9, -1004.7]` |
+| `keyboard-expiry-unseen` | Nor does one that runs out on the keyboard, where no border can be coloured. | `after a second without a proof the keyboard shows ['8b949e', ...], waits [5.0]` |
+| `refused-proof-unseen-by-keyboard` | Nor does an answer refused for coming too late. | `5.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
+| `away-counts-as-holding` | `proof()` does not look for a gap since the last one. | `the time without the focus counted as time in which its proofs held` |
+| `long-away-waits-in-full` | A long wait stays long after a minute without the focus. | `after a minute without a late proof the wait is not 5 s: [5.0, 10.0]` |
+| `waits-without-bound` | Waits of windows nobody reports closed are all kept. | `191 waits are kept` |
+
+All twenty-six were red, and the file copied back was green. Four of them
+(`theme-counts-as-late`, `return-before-it-fits`, `capacity-is-no-loss`,
+`keyboard-expiry-unseen`) and the last three of the table were green at first:
+the cases that turn them red were added for it. One more, in a branch that
+restarted the count when the focus loop's own good proof came after a gap,
+stayed green because `proof()` already sees that gap; the branch was removed.
+
+`check_host_window_keyboard` keeps its expiry cases. Two things changed in it:
+each case now begins on a new window, and after five seconds without a proof
+the grey is required back after its wait instead of at the first good proof.
