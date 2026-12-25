@@ -352,6 +352,14 @@ def hyprland_heartbeat(base_env: dict, scratch: Path) -> None:
         check(snapshots_parse(command, lines),
               "%s: a busy-stream snapshot changed content: %r" % (command, lines[:1]))
 
+    # A window that enters or leaves fullscreen changes what covers the
+    # workspace, so that event publishes a snapshot too.
+    stamps, lines, _, _ = hypr_watch(
+        env, scratch, "fullscreen-workspace-watch", "workspace-watch", 30, 3.0,
+        listed_feed(UNRELATED_EVENTS["workspace-watch"], "fullscreen>>1"))
+    check(len(stamps) == 2 and snapshots_parse("workspace-watch", lines),
+          "workspace-watch: a fullscreen event did not publish one snapshot: %r" % lines)
+
     # The wall clock moves back an hour after the first snapshot: the time
     # left is still bounded by one heartbeat, not by the hour.
     source = ADAPTER.read_text(encoding="utf-8")

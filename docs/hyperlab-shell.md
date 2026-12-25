@@ -1672,10 +1672,15 @@ summoning output and closes the panel, without maintaining another list.
 mode ([ADR 0020](adr/0020-host-to-guest-clipboard.md)): only running
 Machines, each with its host-resolved provenance, no destinations and no
 commands, and no default target. Return sends once to the highlighted
-Machine; Escape sends nothing. The shell only names the Machine:
+Machine; Escape sends nothing. No row is highlighted until the operator
+chooses one, the choice is that Machine and not its place in the list, and it
+is sent to only while it still runs, as the shell last read it, on the network
+its row showed when it was chosen. That reading can be about 30 seconds old.
+The shell only names the Machine:
 `MachineActions` asks the bridge's `clipboard` verb, which reads the host
 clipboard and pipes it over the pinned SSH channel. The OSD shows *Sending…*
-and then *Sent to* the Machine, or the reason it failed, never the text.
+and then *Sent to* the Machine and its network, or that it failed, never the
+text.
 
 `SUPER + Print` keeps a **report of what looks wrong**, for a fault that is
 gone by the time it is described: a colour that keeps changing, a rail that

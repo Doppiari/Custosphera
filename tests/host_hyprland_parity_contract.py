@@ -5,13 +5,44 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 import yaml
+from jinja2 import Environment, StrictUndefined
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# The compositor's own way to turn the panel back on when somebody is there.
+DISPLAY_WAKE_OPTIONS = ("key_press_enables_dpms", "mouse_move_enables_dpms")
+
+# Prints every value that hl.config receives, in order: path, type, value.
+# Everything else the configuration calls is accepted and does nothing.
+LUA_CONFIG_RECORDER = r"""
+local anything
+anything = setmetatable({}, {
+    __index = function() return anything end, __call = function() return anything end })
+package.preload.hyperlab_input = function() return anything end
+package.preload.hyperlab_palette = function() return anything end
+os.execute = function() error("host execution forbidden") end
+io.popen = function() error("host execution forbidden") end
+
+local function walk(path, value)
+    if type(value) ~= "table" then
+        io.write(path, "\t", type(value), "\t", tostring(value), "\n")
+        return
+    end
+    for key, inner in pairs(value) do
+        walk(path == "" and tostring(key) or path .. "." .. tostring(key), inner)
+    end
+end
+hl = setmetatable({ config = function(value) walk("", value) end },
+                  { __index = function() return anything end })
+dofile(arg[1])
+io.write("end\n")
+"""
 
 
 def require(condition: bool, message: str) -> None:
@@ -145,6 +176,43 @@ def check_profile_input() -> None:
                 f"{host}: the lock screen differs in more than its hint")
         require(files["hyprland.lua"] == plain["hyprland.lua"],
                 f"{host}: the profile changed the host's bindings")
+
+
+def configured(source: str) -> list[tuple[str, str, str]]:
+    """What the rendered configuration gives hl.config, run by real Lua."""
+    lua = shutil.which("lua")
+    require(lua is not None, "real Lua is required to execute the configuration")
+    rendered = Environment(undefined=StrictUndefined).from_string(source).render(
+        host_desktop_hyprland_monitor_scale=1.25)
+    with tempfile.TemporaryDirectory(prefix="hyperlab-host-parity-") as directory:
+        config = Path(directory) / "hyprland.lua"
+        config.write_text(rendered, encoding="utf-8")
+        result = subprocess.run(
+            [str(lua), "-", str(config)], input=LUA_CONFIG_RECORDER,
+            capture_output=True, text=True, timeout=10, check=False)
+    require(result.returncode == 0,
+            f"the configuration did not run to its end: {result.stderr.strip()}")
+    rows = result.stdout.splitlines()
+    require(bool(rows) and rows[-1] == "end", "the recorder did not see the end")
+    values = []
+    for row in rows[:-1]:
+        path, kind, value = row.split("\t")
+        values.append((path, kind, value))
+    return values
+
+
+def check_display_wake(host: str, guest: str) -> None:
+    """Any key or pointer movement turns the host's panel on; a guest has none."""
+    values = configured(host)
+    for option in DISPLAY_WAKE_OPTIONS:
+        given = [(path, kind, value) for path, kind, value in values
+                 if path.split(".")[-1].split(":")[-1] == option]
+        require(bool(given), f"the host never sets misc.{option}")
+        for path, kind, value in given:
+            require(path == f"misc.{option}", f"{option} is set outside misc: {path}")
+            require((kind, value) == ("boolean", "true"),
+                    f"misc.{option} is not true: {kind} {value}")
+        require(option not in guest, f"the guest touches display power: {option}")
 
 
 def main() -> int:
@@ -793,6 +861,10 @@ def main() -> int:
     require(
         "hyprctl" not in hypr_idle,
         "hypridle regained direct Hyprland IPC",
+    )
+
+    check_display_wake(
+        hypr, text("roles/guest_desktop_hyprland/templates/hyprland.lua.j2")
     )
 
     for marker in (

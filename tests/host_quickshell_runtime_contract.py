@@ -164,6 +164,10 @@ def adapt_state(source: str) -> str:
                                source, re.M | re.S)
     wallpaper_process = re.search(r"    Process \{\n        id: wallpaperModeProcess\n.*?^    \}\n",
                                   source, re.M | re.S)
+    workspace_process = re.search(r"    Process \{\n        id: workspaceProcess\n.*?^    \}\n",
+                                  source, re.M | re.S)
+    workspace_restart = re.search(r"    Timer \{\n        id: workspaceRestart\n.*?^    \}\n",
+                                  source, re.M | re.S)
     ring_file = re.search(r"    FileView \{\n        id: fullscreenRingStateFile\n.*?^    \}\n",
                           source, re.M | re.S)
     evidence_clocks = re.findall(r"    Timer \{\n        id: (?:provenance(?:EvidenceClock[AB]"
@@ -226,7 +230,8 @@ def adapt_state(source: str) -> str:
         source,
     )
     if (network_process and features_file and network_deadline
-            and nitro_process and nitro_deadline and ring_file and wallpaper_process):
+            and nitro_process and nitro_deadline and ring_file and wallpaper_process
+            and workspace_process and workspace_restart):
         process = process_stand_in(network_process[0], "networksProcess")
         nitro = process_stand_in(nitro_process[0], "nitroProcess")
         wallpaper = process_stand_in(wallpaper_process[0], "wallpaperModeProcess")
@@ -244,6 +249,19 @@ def adapt_state(source: str) -> str:
                 raise SystemExit("HyperLab Quickshell runtime contract: the wallpaper reading "
                                  f"does not start with the shell or lost a handler: {old!r}")
             wallpaper = wallpaper.replace(old, new)
+        # The workspace watcher runs from the start and gives one line per
+        # snapshot; its handlers and the timer that starts it again are real.
+        workspace = workspace_process[0]
+        for old, new in (("    Process {\n", "    QtObject {\n"),
+                         ("        id: workspaceProcess\n",
+                          "        id: workspaceProcess\n        property var command\n"
+                          "        property QtObject stdout\n"),
+                         ("        running: true\n", "        property bool running: true\n"),
+                         ("SplitParser {\n", "QtObject {\n            signal read(string data)\n")):
+            if workspace.count(old) != 1:
+                raise SystemExit("HyperLab Quickshell runtime contract: the workspace watcher "
+                                 f"does not run from the start or lost a handler: {old!r}")
+            workspace = workspace.replace(old, new)
         features = features_file[0].replace("FileView {", "QtObject {", 1)
         features = features.replace("        id: featuresFile\n", """        id: featuresFile
         property string path
@@ -278,7 +296,10 @@ def adapt_state(source: str) -> str:
                            "outsideDomainsProcess", "telemetryProcess"):
             sources += ("    QtObject { id: " + identifier
                         + "; property bool running: false; property real startedAt: 0 }\n")
-        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + wallpaper + features + ring + """
+        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + wallpaper + features + ring
+                                + workspace + workspace_restart[0] + """
+    readonly property var workspaceFixtureProcess: workspaceProcess
+    readonly property var workspaceFixtureRestart: workspaceRestart
     readonly property var wallpaperFixtureLaunches: wallpaperModeProcess.launches
     function wallpaperFixtureComplete(raw, code) { wallpaperModeProcess.complete(raw, code); }
     function wallpaperFixtureFailedStart() { wallpaperModeProcess.running = false; }
@@ -4031,6 +4052,43 @@ CONTROL_CENTER = """
 """
 
 # The controller alone reads the saved wallpaper choice; the shell asks it.
+WORKSPACE_SOURCE = r"""
+            const watcher = sharedState.workspaceFixtureProcess;
+            const restart = sharedState.workspaceFixtureRestart;
+            const snapshot = JSON.stringify({active: 3, output: "eDP-1", occupied: [3], urgent: []});
+            function at(shift) {
+                sharedState.wallFixtureShift = shift;
+                sharedState.observationNow = sharedState.clockNow();
+            }
+            check(watcher.running && JSON.stringify(watcher.command)
+                  === JSON.stringify([sharedState.compositorAdapter, "workspace-watch"]),
+                  "the workspace watcher does not run from the start");
+            watcher.stdout.read(snapshot);
+            const seen = sharedState.workspaceObservedAt;
+            check(sharedState.workspaceSourceState === "ok" && seen > 0, "a snapshot is not an observation");
+
+            // The adapter gives no snapshot for an answer it cannot read: it ends.
+            at(10000);
+            watcher.running = false;
+            check(sharedState.workspaceSourceState === "unavailable",
+                  "a watcher that ended left the workspace source healthy");
+            check(sharedState.workspaceObservedAt === seen, "the end of the watcher counted as an observation");
+            check(restart.running && restart.interval === 2000, "the watcher is not started again");
+
+            // Starting again proves nothing yet, and neither does half a line.
+            at(20000);
+            restart.triggered();
+            check(watcher.running, "the watcher did not start again");
+            check(sharedState.workspaceSourceState === "unavailable" && sharedState.workspaceObservedAt === seen,
+                  "a new watcher counted as an observation");
+            watcher.stdout.read("{");
+            check(sharedState.workspaceSourceState === "unavailable" && sharedState.workspaceObservedAt === seen,
+                  "a broken line counted as an observation");
+            watcher.stdout.read(snapshot);
+            check(sharedState.workspaceSourceState === "ok" && sharedState.workspaceObservedAt >= seen + 20000,
+                  "a snapshot after the restart did not recover the source");
+"""
+
 WALLPAPER_CHOICE = r"""
             const launches = () => sharedState.wallpaperFixtureLaunches.length;
             const label = () => sharedState.wallpaperLabel();
@@ -5894,6 +5952,7 @@ def main() -> int:
             ("launcher", 1920, 1080, populated, LAUNCHER),
             ("transients", 1920, 1080, populated, TRANSIENTS),
             ("truth", 1920, 1080, populated, TRUTH),
+            ("workspace-source", 1920, 1080, populated, WORKSPACE_SOURCE),
             ("wallpaper-choice", 1920, 1080, populated, WALLPAPER_CHOICE),
             ("capabilities", 1920, 1080, populated, CAPABILITIES),
             ("shell-outdated", 1920, 1080, populated, SHELL_OUTDATED),

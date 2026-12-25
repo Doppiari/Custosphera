@@ -17,11 +17,24 @@ mean each one has been checked on a laptop. Hardware results are kept
   they are compared all at once, and copied only when one of them is different. An apply
   that would change a shell with open Machine connections still stops before it changes
   anything.
+- **Fixed:** any key or pointer movement turns the laptop's panel back on, locked or
+  not. Before, a program that held off idle for a moment could leave it black.
 - **Fixed:** a wallpaper just chosen is no longer replaced by an older one when the
   wallpaper daemon restarts, and an unclear saved choice shows the Product wallpaper.
+- **Changed:** the compositor adapter can report a bare desktop and the pointer to
+  the shell; nothing uses it yet.
 - **Changed:** the shell carries the Guardian's shader; the desktop does not use it yet.
 - **Fixed:** the first workspace tab is called Sfere again; Custosphera is the product,
   Sfere its networks view.
+- **Fixed:** the clipboard goes only to the Machine you chose. Super+Shift+V now opens
+  with no Machine highlighted, and the highlight no longer moves by itself when the list
+  is refreshed, grows, scrolls or opens under the pointer. If the Machine has stopped or
+  changed network when you press Enter, as the shell last read it (up to about 30 seconds
+  before), nothing is sent and the message says to choose again. The message after a send
+  also names the network. With the mouse, the first click on a row that is not highlighted
+  only chooses it.
+- **Fixed:** in the launcher, a refresh no longer takes you back to the first row, and a
+  click inside its card that is not on a row no longer closes it.
 - **Fixed:** the check of the Super+Print report no longer waits for a program left
   behind by a `timeout` command that, when it has to kill, kills only what it started,
   as the one of Ubuntu 26.04 does by its source. The key itself works as before.

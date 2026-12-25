@@ -10307,6 +10307,41 @@ skipped.
 | `stand-in-one-source` | `tests/network_sphere_contract.py`: the stand-in compiler gives the sphere's package for every source. Run that contract with `--manifest`. | `a qsb of another version must rebuild and say which`, `guardian.frag.qsb is not what qsb 0.0.0 builds from guardian.frag` |
 
 All eight were red. These observations are software verification only.
+
+## The compositor adapter answers whether the desktop is bare (ADR 0078)
+
+"Guardian" is `python tests/guardian_desktop_contract.py --section adapter`,
+"behaviour" `python tests/host_compositor_adapter_behaviour_contract.py` and
+"scene" the `workspace-source` scenario of
+`tests/host_quickshell_runtime_contract.py`. Run on 2026-12-25, each break in
+its own copy of the tree; the unbroken copy is green in all three. "Adapter" is
+`roles/host_desktop_common/files/privatestack-compositor-adapter.sh`. The
+snapshot and the batch decode by themselves, so each has its own row.
+
+| Mutation | Break | Check | Observed diagnostic |
+| --- | --- | --- | --- |
+| `batch-decoder-keeps-last` | Independent batch decoder: `sample_desktop` alone loses `object_pairs_hook=unique_fields`. | Guardian | `repeated locked: the desktop still looks bare: (True, {'output': 'eDP-1', 'x': 240, 'y': -45})` |
+| `snapshot-keeps-last` | The snapshot decodes `activeworkspace` without `unique_fields`. | Guardian | `ambiguous workspace` with two `id` fields `gave a snapshot` |
+| `snapshot-continues-empty` | The snapshot wraps that decoding in `try` and continues with `{}`. | Guardian | `ambiguous workspace b'{' gave a snapshot` |
+| `snapshot-accepts-non-object` | An answer that is not an object becomes `{}`. | Guardian | `ambiguous workspace b'null' gave a snapshot` |
+| `fullscreen-unchecked` | `guardian_observation` does not read `hasfullscreen`. | Guardian | `fullscreen monitor observation leaked exposure or pointer` |
+| `two-focused-accepted` | `guardian_observation` accepts more than one focused monitor. | Guardian | `conflict monitor observation leaked exposure or pointer` |
+| `pointer-whenever-allowed` | The pointer is asked whenever the request allows it. | Guardian | `the first sample did not name the output, or took the pointer` |
+| `pointer-of-another-place` | Any positive sample before allows the pointer, whatever its output and slot. | Guardian | `another workspace began with the pointer` |
+| `pipes-always` | `workspace_watch` passes the shell's pipes with the variable unset. | Guardian | `motion None: the event reader holds the shell's pipes` |
+| `observer-always` | The reader gets the command socket's path with the variable unset. | Guardian | `motion off started an observer` |
+| `key-always` | The snapshot always has `guardian_output`. | Guardian | `motion None changed the snapshot's keys` |
+| `size-unchecked` | Neither the loop nor the check after it looks at the 64 KiB. | Guardian | `more than 64 KiB: the desktop still looks bare` |
+| `no-size-limit` | Only the loop loses the 64 KiB. | Guardian | Green: the check after the loop still refuses the answer, and the 0.4 s end the reading. |
+| `no-deadline` | `sample_desktop` waits without a limit. | Guardian | `no line for request 51`, the one the silent socket gets |
+| `malformed-skipped` | The observer skips a line that is not a request. | Guardian | `b'0 eDP-1 1 1\n' did not end the observer` |
+| `fullscreen-event-dropped` | The workspace loop loses `fullscreen>>`. | behaviour | `workspace-watch: a fullscreen event did not publish one snapshot` |
+| `ended-watcher-healthy` | `ShellState.qml`: the end of the watcher leaves the source's state. | scene | `a watcher that ended left the workspace source healthy` |
+| `ended-watcher-renews` | `ShellState.qml`: the end of the watcher renews `workspaceObservedAt`. | scene | `the end of the watcher counted as an observation` |
+
+Seventeen were red and `no-size-limit` was green for the reason in its row.
+These observations are software verification only.
+
 ## Custosphera on every visible surface
 
 Custosphera is the product and Sfere its networks view
@@ -10332,6 +10367,7 @@ first and restored from the copy.
 
 All nine were red, and the restored tree is green in the three stages. These
 observations are software verification only.
+
 ## Caps Lock as a second Super on the Predator
 
 The option lives in the Predator's hardware profile, and the lock screen and
@@ -10365,3 +10401,91 @@ and a fixture; "document" is `python tests/host_desktop_common_contract.py`,
 | `member-guessed` | `capsLockIsSuper` is derived from another member. | Shell | `a false Caps Lock member was not read independently` |
 
 All were red. These observations are software verification only.
+
+## The clipboard goes only where the operator chose
+
+`tests/host_quickshell_clipboard_contract.py` drives the real launcher and
+notice with key and pointer events (`problems/launcher-choice-moved-by-itself.md`).
+Each break was made in its own copy of the tree, in `LauncherSurface.qml`,
+`ShellSurfaces.qml` or `OsdSurface.qml`.
+
+| Mutation | Break | Red scenario | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `highlight-starts-at-0` | `chooseDefault()` no longer leaves the clipboard list without a choice. | `clipboard-choice` | `a target is highlighted on opening` |
+| `refresh-goes-to-row-0` | A refresh of the clipboard list chooses the first row, as `cursor = 0` did. | `clipboard-choice` | `a refresh with the same facts moved the target` |
+| `neighbour-takes-the-place` | A choice that leaves goes to the row now in its place. | `clipboard-changed` | `a neighbour took the place of a target that stopped` |
+| `no-check-at-sending` | `sendToChoice()` never compares the Machine with its row. | `clipboard-changed` | `the notice does not say that the Machine changed` |
+| `check-without-provenance` | The check only asks that the Machine runs. | `clipboard-changed` | `Enter sent to a Machine whose network had changed` |
+| `provenance-read-at-enter` | The network is read again at Enter, before the check. | `clipboard-changed` | `Enter sent to a Machine whose network had changed` |
+| `move-renews-the-target` | Choosing the same row again reads its network again. | `clipboard-pointer` | `moving inside the row renewed a target that had changed` |
+| `departed-says-nothing` | A target that left the list is forgotten. | `clipboard-changed` | `the notice does not say that the Machine changed` |
+| `returned-is-sent` | A target that left and came back is sent to. | `clipboard-changed` | `a Machine that came back was chosen again` |
+| `refused-stays-chosen` | A refusal keeps the choice. | `clipboard-changed` | `a refused target stayed chosen, or closed the list` |
+| `still-pointer-chooses` | A hovered row is chosen without a movement. | `clipboard-pointer` | `the list opened with the row under the pointer chosen` |
+| `entry-chooses` | A row chooses itself when it and the pointer meet, if the pointer is not where a row last saw it. | `clipboard-pointer` | `a row that arrived under a still pointer took the choice` |
+| `entry-notes-nothing` | That meeting is not noted, so the next report looks like a movement. | `clipboard-pointer` | `a row that arrived under a still pointer took the choice` |
+| `pointer-remembered-on-open` | An opening no longer forgets where the pointer was. | `clipboard-pointer` | `the first report of the pointer after an opening chose a row` |
+| `first-report-chooses` | The first report after an opening counts as a movement. | `clipboard-pointer` | `the first report of the pointer after an opening chose a row` |
+| `click-sends-at-once` | A click chooses its row and sends. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
+| `activate-any-row` | `activate()` sends to any row it is given. | `clipboard-pick` | `a row that was not chosen was sent to` |
+| `click-in-card-closes` | The outside handler ignores where the click was. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
+| `no-reveal` | The chosen row is not brought into view. | `clipboard-pointer` | `the arrows left the chosen row out of view` |
+| `mode-change-keeps-choice` | Another mode of an open launcher does not start again. | `launcher-choice` | `the palette's row became the clipboard target` |
+| `ordinary-refresh-to-first` | Every refresh of the other lists goes to the first row. | `launcher-choice` | `a refresh moved the row reached in a search` |
+| `typing-keeps-ordinary-row` | Typing in the other lists keeps the row reached. | `launcher-choice` | `typing kept the row reached before it` |
+| `network-not-passed` | `requestClipboardSend()` drops the network. | `clipboard-changed` | `a Machine chosen again was not sent to on its new network` |
+| `notice-without-network` | The notice never shows the network. | `clipboard-notice` | `the notice lost the network of the Machine` |
+| `network-not-spoken` | The accessible name leaves the network out. | `clipboard-notice` | `the notice does not say the network aloud` |
+| `notice-says-failed` | A refusal reads *Failed*. | `clipboard-changed` | `the notice does not say that the Machine changed` |
+| `refusal-words-stay` | `showOsd()` keeps the words of the last refusal. | `clipboard-notice` | `a failed send wears an earlier refusal, or a network` |
+| `fading-refusal-reads-sent` | `failure` is empty once the card starts to fade. | `clipboard-notice` | `a refusal reads as a send while it fades` |
+| `fading-wait-reads-sent` | `pending` is false once the card starts to fade. | `clipboard-notice` | `a send with no answer reads as done while it fades` |
+| `card-keeps-320` | The clipboard notice does not grow. | `clipboard-notice` | `a long name cut the notice or its network` |
+| `network-stays-on-next-card` | `showOsd()` keeps the network of the last send. | none | Green, see below. |
+
+The first 30 were red and the unbroken contract is green. The files as they
+were before the change are red too: `a row that was not chosen was sent to`.
+`typing-keeps-ordinary-row` and `refusal-words-stay` were green at first: the
+contract got the case each one needed.
+
+`network-stays-on-next-card` stays green because nothing can show the old
+network: `requestClipboardSend()` always sets its own, and a refusal and every
+other kind of notice draw none. The line only keeps the state clean.
+
+Two guards keep a pointer that moved while the list was closed from choosing a
+row: an opening forgets the pointer, and a meeting only notes it. With both
+gone, two cases are red when they run alone: `a pointer moved while the list
+was closed chose a row on opening`, and in `clipboard-window` `a pointer moved
+inside a row's place while the window was hidden chose it`. With one of them
+gone both cases stay green, because in these offscreen scenes a row was no
+longer hovered after its item or its window had been hidden. Whether that also
+holds for the layer-shell window on a desk was not observed. So one more case
+starts the list again while its row is still hovered, and there
+`pointer-remembered-on-open` is red.
+
+The checks on a still pointer wait until Qt has told the row that it is under
+the pointer. With a fixed wait of 60 ms `entry-chooses` was red at one check
+in some runs and only at a later one in others.
+## Any key or pointer movement turns the host panel back on
+
+"Parity" is `python tests/host_hyprland_parity_contract.py`, which runs the
+rendered host configuration in real Lua. "Render" is `tests/render.yml` with
+`--skip-tags privileged`. Run on 2026-12-25, one break at a time; the file was
+copied first and restored from the copy. Unless a row says otherwise the break
+is in the host's `hyprland.lua.j2`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `key-removed`, `pointer-removed` | One option is removed. | Parity: `the host never sets misc.key_press_enables_dpms`, `the host never sets misc.mouse_move_enables_dpms` |
+| `key-false`, `pointer-false` | One option is `false`. | Parity: `misc.key_press_enables_dpms is not true: boolean false`, and the same for the pointer. Render, run for the key: `no longer turns the panel on at a key or a pointer movement` |
+| `key-commented` | The line is a comment. | Parity: `the host never sets misc.key_press_enables_dpms` |
+| `key-string` | The value is `"true"`, a string. | Parity: `misc.key_press_enables_dpms is not true: string true` |
+| `key-outside-misc`, `pointer-outside-misc` | One option moves to the `input` table. | Parity: `key_press_enables_dpms is set outside misc: input.key_press_enables_dpms`, and the same for the pointer. Render, run for the pointer: the same words as above |
+| `key-also-outside` | The option is in `misc` and in `input`. | Parity: `key_press_enables_dpms is set outside misc: input.key_press_enables_dpms` |
+| `key-off-later` | A second `hl.config` below sets the option to `false`. | Parity: `misc.key_press_enables_dpms is not true: boolean false` |
+| `guest-key` | The guest's `hyprland.lua.j2` sets the option. | Parity: `the guest touches display power: key_press_enables_dpms` |
+| `idle-resume-removed` | `hypridle.conf.j2` loses its `on-resume`. | Parity: `hypridle render contract missing: on-resume = ...` |
+
+All twelve were red, and the restored tree is green in both checks. Render was
+also red with both options missing, before the change. These observations are
+software verification only.

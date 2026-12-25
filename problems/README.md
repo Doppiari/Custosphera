@@ -4,9 +4,24 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`guardian-workspace-evidence.md`](guardian-workspace-evidence.md): a repeated
+  field could make a covered workspace look bare, and a first repair read a
+  broken answer as an empty workspace, so the shell called the source healthy;
+  such an answer is now a failure.
+- [`guardian-compositor-observations.md`](guardian-compositor-observations.md):
+  two outputs could claim the focus, and the shared shell opened the
+  compositor's socket itself; the adapter now checks the whole reply, and its
+  contract answers with raw bytes.
+- [`guardian-socket-monitor-array-conversion.md`](guardian-socket-monitor-array-conversion.md):
+  Qt 6.12 converted the list of monitors as it crossed a signal, so the living
+  wallpaper never started; no such list reaches the shell now.
 - [`shader-rebuild-fixture-assumed-one-source.md`](shader-rebuild-fixture-assumed-one-source.md):
   the test's fake compiler returned the sphere's package for every source,
   so a second shader turned a good rebuild red; it now follows its input.
+- [`launcher-choice-moved-by-itself.md`](launcher-choice-moved-by-itself.md):
+  a refresh, a scroll or the list opening under a still pointer moved the
+  highlight, so the clipboard could go to a Machine nobody chose; the choice is
+  now the Machine itself, checked again when Enter is pressed.
 - [`focus-colours-on-return.md`](focus-colours-on-return.md): a lost reply
   could leave Host grey on the keyboard when focus returned to a guest. A
   window returning with focus could also show an old answer on its border.
@@ -742,5 +757,9 @@ proof.
   image back, a personal photo included, and the controller and the shell
   read an unclear saved choice in two ways; changes now hold one lock and
   only the controller reads the choice.
+- [`panel-stayed-off-after-a-short-idle-inhibit.md`](panel-stayed-off-after-a-short-idle-inhibit.md):
+  a program that inhibited idle for a moment while the panel was off started
+  the idle rules again, so the one that turns the panel on had nothing to
+  resume; the compositor now does it at any key or pointer movement.
 
 Author: [importriri](https://github.com/importriri).

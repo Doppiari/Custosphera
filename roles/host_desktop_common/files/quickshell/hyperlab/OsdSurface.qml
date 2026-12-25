@@ -3,7 +3,8 @@
 // One OSD geometry for the whole shell, 320x72, bottom-centred above the
 // screen edge: one icon, one labelled value, one neutral track. Audio after
 // a volume or mute action, the keyboard layout, theme or wallpaper mode
-// after a cycle, "Report saved" after the report key.
+// after a cycle, "Report saved" after the report key. Only the clipboard
+// notice grows wider, so that neither the Machine nor its network is cut.
 //
 // The card reads the host's own structured state — the audio level as a
 // number, never a percentage parsed back out of display text — so it cannot
@@ -41,11 +42,11 @@ PanelWindow {
     readonly property string kind: osd.shellSurfaces.osdKind
     property bool shown: false
 
-    readonly property string failure:
-        osd.shown ? String(osd.shellSurfaces.osdFailure) : ""
+    // Also while the card fades: a refused or unanswered send must not read
+    // "Sent to" on its way out.
+    readonly property string failure: String(osd.shellSurfaces.osdFailure)
 
-    readonly property bool pending:
-        osd.shown && osd.shellSurfaces.osdPending === true
+    readonly property bool pending: osd.shellSurfaces.osdPending === true
 
     readonly property var level: osd.shellState.audioLevel
 
@@ -92,7 +93,9 @@ PanelWindow {
 
     readonly property string value: {
         if (osd.failure.length > 0)
-            return "Failed";
+            return osd.shellSurfaces.osdNotice.length > 0
+                ? osd.shellSurfaces.osdNotice
+                : "Failed";
 
         if (osd.pending)
             return osd.kind === "clipboard" ? "Sending…" : "Applying…";
@@ -121,6 +124,12 @@ PanelWindow {
             return osd.shellState.themeLabel();
         }
     }
+
+    // The network the text was sent to, beside the Machine's name.
+    readonly property bool namesNetwork:
+        osd.kind === "clipboard"
+        && !osd.pending
+        && osd.failure.length === 0
 
     readonly property bool hasProgress:
         osd.failure.length === 0
@@ -206,7 +215,21 @@ PanelWindow {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: osd.tokens.osdBottom
 
-        width: Math.min(osd.tokens.osdWidth, parent.width - osd.tokens.spaceHuge)
+        readonly property real clipboardWidth:
+            osd.tokens.panelPadding * 2
+            + osd.tokens.iconProminent
+            + osd.tokens.spaceLg
+            + Math.ceil(osdLabel.implicitWidth)
+            + osd.tokens.spaceSm
+            + Math.ceil(osdValue.implicitWidth)
+            + osdNetwork.taken
+
+        width: Math.min(
+            osd.kind === "clipboard"
+            ? Math.max(osd.tokens.osdWidth, card.clipboardWidth)
+            : osd.tokens.osdWidth,
+            parent.width - osd.tokens.spaceHuge
+        )
         height: osd.tokens.osdHeight
         radius: osd.tokens.radiusSurface
         color: osd.theme.floating
@@ -219,7 +242,11 @@ PanelWindow {
         opacity: osd.shown ? 1 : 0
 
         Accessible.role: Accessible.StaticText
-        Accessible.name: osd.label + " " + osd.value
+        Accessible.name:
+            osd.label + " " + osd.value
+            + (osd.namesNetwork
+                ? " · " + osd.theme.provenanceLabel(osd.shellSurfaces.osdNetwork)
+                : "")
 
         transform: Translate {
             y: osd.shown ? 0 : osd.tokens.motionReveal
@@ -278,10 +305,20 @@ PanelWindow {
                         color: osd.theme.textSecondary
                     }
 
-                    // A long Machine name elides instead of leaving the card.
+                    // A long Machine name elides instead of leaving the card,
+                    // and never pushes its network out of it.
                     ShellLabel {
+                        id: osdValue
+
+                        readonly property real room:
+                            parent.width - osdLabel.width - parent.spacing
+                            - osdNetwork.taken
+
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - osdLabel.width - parent.spacing
+                        width:
+                            osd.namesNetwork
+                            ? Math.min(Math.ceil(implicitWidth), room)
+                            : room
                         elide: Text.ElideRight
                         tokens: osd.tokens
                         role: "value"
@@ -290,6 +327,35 @@ PanelWindow {
                             osd.failure.length > 0
                             ? osd.theme.semanticStatusColor("bad")
                             : osd.theme.textPrimary
+                    }
+
+                    Row {
+                        id: osdNetwork
+
+                        readonly property real taken:
+                            osd.namesNetwork
+                            ? Math.ceil(implicitWidth) + osd.tokens.spaceSm
+                            : 0
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: osd.namesNetwork
+                        spacing: osd.tokens.spaceSm
+
+                        ShellLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            tokens: osd.tokens
+                            role: "label"
+                            text: "·"
+                            color: osd.theme.textSecondary
+                        }
+
+                        ProvenanceTag {
+                            objectName: "osd-network"
+                            anchors.verticalCenter: parent.verticalCenter
+                            tokens: osd.tokens
+                            theme: osd.theme
+                            identity: osd.shellSurfaces.osdNetwork
+                        }
                     }
                 }
 

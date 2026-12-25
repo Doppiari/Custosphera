@@ -115,6 +115,11 @@ QtObject {
     // value, so a refusal is never presented as an unchanged success.
     property string osdFailure: ""
 
+    // The clipboard notice: the network of the Machine the card names, and
+    // the words of a refusal the operator can act on, shown as they are.
+    property string osdNetwork: ""
+    property string osdNotice: ""
+
     property var confirmation: null
 
     signal workspaceOpened(string view)
@@ -402,15 +407,35 @@ QtObject {
             || candidate === "report";
     }
 
-    // Report the send on the OSD as pending, and ask for it once.
-    function requestClipboardSend(machine, origin) {
+    function validMachineName(name) {
+        return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(name);
+    }
+
+    // Report the send on the OSD as pending, and ask for it once. The
+    // network is the one the operator chose the Machine on.
+    function requestClipboardSend(machine, origin, network) {
         const name = String(machine);
 
-        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(name))
+        if (!surfaces.validMachineName(name))
             return false;
 
         surfaces.showActionOsd("clipboard", "clipboard:" + name, true, origin);
+        surfaces.osdNetwork = String(network);
         surfaces.clipboardSendRequested(name);
+        return true;
+    }
+
+    // The chosen Machine is no longer what its row showed. Nothing is sent.
+    function refuseClipboardSend(machine, origin) {
+        const name = String(machine);
+
+        if (!surfaces.validMachineName(name)
+            || !surfaces.showOsd("clipboard", origin))
+            return false;
+
+        surfaces.osdNotice = name + " changed, choose again";
+        surfaces.osdFailure = surfaces.osdNotice;
+        surfaces.osdSettledSerial += 1;
         return true;
     }
 
@@ -430,6 +455,8 @@ QtObject {
         surfaces.osdAction = "";
         surfaces.osdPending = false;
         surfaces.osdFailure = "";
+        surfaces.osdNetwork = "";
+        surfaces.osdNotice = "";
         surfaces.osdSerial += 1;
         return true;
     }
