@@ -31,7 +31,8 @@ Proposed:
    `/usr/local/bin` (`features.json` stays out: it has its own live
    observer). It also covers every copy a later role makes of an
    executable the shell runs: today the status bridge
-   `/usr/local/bin/privatestack-hyperlab`, which `host_desktop_sway`
+   `/usr/local/bin/privatestack-hyperlab` and the theme controller
+   `/usr/local/bin/privatestack-theme`, which `host_desktop_sway`
    installs. It writes nothing. When it reports a change, the refresh
    script's new `quickshell-preflight` surface runs as the desktop user
    with the same busy test, the same ten-second wait and the same
@@ -79,8 +80,11 @@ Proposed:
      file is below it, so only then does the module compare them. Any other
      answer would name a difference that no apply repairs, and refuse every
      apply while a connection is open.
-   - One answer is stricter: a link in place of a directory differs. The
-     copy writes through it, but the refresh refuses such a tree.
+   - Two answers are stricter. A link in place of a directory differs: the
+     copy writes through it, but the refresh refuses such a tree. A
+     directory in place of a file differs in every apply: the copy puts the
+     file inside it once, then finds nothing to change, and the file the
+     shell reads is still not there.
    - What cannot be read or compared stops the apply: an unreadable file on
      either side, a missing or redirected source, an empty list, a repeated
      destination. It is never an answer.

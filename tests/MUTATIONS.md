@@ -4840,6 +4840,17 @@ whole shape. Its `check_deployment` was red for both breaks below.
 | V106 | The prediction also carries a `notify` | check_deployment | `the apply acts on the accent service in 'Predict whether this apply changes the running shell's code': []` |
 | V107 | A task restarts `hyperlab-focus-accent.service` | check_deployment | `the apply acts on the accent service in 'Restart the accent service': ['ansible.builtin.systemd']` |
 
+The list now also holds the theme controller, a directory two levels above a
+file has its own case, and `directory_for_file_contract` lets the real copy
+install over a directory in place of a file. Each break was red on its own
+copy of the tree.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V108 | A directory that holds files only further below counts as empty | copy_answer_contract | `a directory with a file two levels below and another mode: the answer differs from the copy's []: …` |
+| V109 | A directory in place of a file is not a difference | directory_for_file_contract | `a directory in place of a file passed: … "differs": []` |
+| V110 | The theme controller is left out of the list | deployment | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/privatestack-theme.sh", …]], …}` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from

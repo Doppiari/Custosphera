@@ -144,6 +144,8 @@ CASES: dict[str, tuple[Callable[[Path, Path], Any], set[str]]] = {
     # with no file below it.
     "an empty directory with another mode": (lambda s, t: (t / "tree/empty").chmod(0o700), {"tree"}),
     "a directory of files with another mode": (lambda s, t: (t / "tree/shaders").chmod(0o700), set()),
+    "a directory with a file two levels below and another mode": (
+        lambda s, t: (t / "tree/maps").chmod(0o700), set()),
     "extra files": (lambda s, t: ((t / "tree/extra.qml").write_text("extra"),
                                   (t / "tree/more").mkdir()), set()),
     "a link to the same bytes": (lambda s, t: relink(t / "tree/shell.qml", s / "tree/shell.qml"), {"tree"}),
@@ -281,6 +283,21 @@ def redirected_directory_contract(directory: Path) -> None:
     require(answer["differs"] == [f"{target}/tree/"], "a redirected directory passed: " + json.dumps(answer))
 
 
+def directory_for_file_contract(directory: Path) -> None:
+    """Stricter than the copy, which installs inside it once and is then content."""
+    source, target = build(directory / "swapped")
+    for path in (target / "tree/shell.qml", target / "bridge.sh"):
+        swap(path, Path.mkdir)
+    listed = entries(source, target)
+    copies = [{"name": f"{turn} copy {number}", "ansible.builtin.copy": entry}
+              for turn in ("first", "second") for number, entry in enumerate(listed)]
+    answers = play(directory, [*copies, prediction("swapped", listed)])
+    require([answers[task["name"]]["changed"] for task in copies] == [True, True, False, False],
+            "the copy now answers otherwise for a directory in place of a file: " + json.dumps(answers))
+    require(answers["swapped"].get("differs") == [entry["dest"] for entry in listed],
+            "a directory in place of a file passed: " + json.dumps(answers["swapped"]))
+
+
 def module_start_contract(directory: Path) -> None:
     """Contract 6: the role's own task and list start one module.
 
@@ -325,7 +342,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="shell-code-plan-") as temporary:
         directory = Path(temporary)
         for contract in (copy_answer_contract, failure_contract, redirected_directory_contract,
-                         module_start_contract):
+                         directory_for_file_contract, module_start_contract):
             (directory / contract.__name__).mkdir()
             contract(directory / contract.__name__)
     print("Shell code plan contract: OK")
