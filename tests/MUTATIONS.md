@@ -10140,6 +10140,10 @@ because the line they broke changed nothing, and that line was removed: a
 count that restarted when the focus loop's own good proof came after a gap,
 which `proof()` already sees, and a reset at a change of theme.
 
+Ten of them came with the order described next, and one was dropped:
+`wait-told-each-time`, a journal line for every late proof, has no line to
+break any more, because only the loss that begins a wait reports it.
+
 The four breaks named `...-waits-for-the-look` put back an order in which the
 grey stayed for as long as the look for a lock takes, a pass over every
 process. The fixture's look costs 0.1 s there; before, it cost nothing and no
