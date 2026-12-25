@@ -11,3 +11,8 @@ lab_isolation_table: inet lab_isolation
 # nested lab host's network (ADR 0046). Any other virbr* bridge is dropped by
 # the catch-all rules.
 lab_isolation_guest_networks: "{{ network_domains + lab_host_networks }}"
+
+# The product networks whose Machines go out through NAT. The host keeps them
+# off the home network (docs/network-flows.md). The nested lab host's network
+# (lab_host_networks) is not in this list.
+lab_isolation_nat_domains: "{{ network_domains | selectattr('forward', 'equalto', 'nat') | list }}"

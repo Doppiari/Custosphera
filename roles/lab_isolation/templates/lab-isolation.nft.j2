@@ -4,11 +4,31 @@
 # redefine it. NEVER flush ruleset - libvirt keeps runtime NAT rules that
 # would not survive it. Reload the service, never restart it (the unit's
 # stop action flushes the ruleset on Arch).
+#
+# Flushing the table empties its chains but keeps the elements of its named
+# sets. So each set is declared empty and flushed before the table block fills
+# it: a reload never keeps an address this file no longer lists.
 
 table {{ lab_isolation_table }}
 flush table {{ lab_isolation_table }}
+add set {{ lab_isolation_table }} nonpublic_v4 { type ipv4_addr; flags interval; }
+add set {{ lab_isolation_table }} nonpublic_v6 { type ipv6_addr; flags interval; }
+flush set {{ lab_isolation_table }} nonpublic_v4
+flush set {{ lab_isolation_table }} nonpublic_v6
 
 table {{ lab_isolation_table }} {
+    # Addresses that are not on the internet: private, shared (100.64.0.0/10),
+    # link-local, multicast and broadcast.
+    set nonpublic_v4 {
+        type ipv4_addr; flags interval;
+        elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 255.255.255.255 }
+    }
+
+    set nonpublic_v6 {
+        type ipv6_addr; flags interval;
+        elements = { fc00::/7, fe80::/10, ff00::/8 }
+    }
+
     chain forward {
         type filter hook forward priority -10; policy accept;
 
@@ -49,5 +69,28 @@ table {{ lab_isolation_table }} {
         # Fail closed: a guest bridge outside the declared networks reaches
         # nothing on the host, not even DHCP.
         iifname "virbr*" counter drop
+    }
+
+    # A Machine on a NAT network reaches the internet, not the home network:
+    # the router, phones, printers and every other address that is not public.
+    #
+    # This is a chain of its own because a drop in any base chain of a hook is
+    # final, while an accept only ends its own chain. So it can only add drops:
+    # its accept for replies, which lets a published service answer, never
+    # reopens a bridge-to-bridge route that the forward chain drops.
+    #
+    # A guest's own gateway (DHCP, DNS) is input traffic and is not touched
+    # here. The IPv6 set is a second line: Machines have no IPv6 route today.
+    # Every other guest subnet is inside 10.0.0.0/8, so a link between two
+    # networks, if one is ever allowed in the forward chain, must be accepted
+    # here too.
+    chain home_network {
+        type filter hook forward priority -10; policy accept;
+{% for d in lab_isolation_nat_domains %}
+
+        iifname "{{ d.bridge }}" ct state established,related accept
+        iifname "{{ d.bridge }}" ip daddr @nonpublic_v4 counter drop
+        iifname "{{ d.bridge }}" ip6 daddr @nonpublic_v6 counter drop
+{% endfor %}
     }
 }

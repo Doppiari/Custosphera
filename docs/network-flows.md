@@ -19,7 +19,9 @@ ruleset against this page.
 
 `hl-lab-testbed` is not a product network: it is the nested lab host's own
 network ([ADR 0046](adr/0046-nested-lab-host.md)). No Template offers it and
-it has no GPU class; it reaches the internet for packages and nothing else.
+it has no GPU class; it reaches the internet for packages and no other guest
+network. Unlike the four product NAT networks, it is not kept off the home
+network ([below](#guests-to-the-home-network)).
 
 Traffic between two domains is dropped in both directions, one rule per
 ordered pair. `lab` has no libvirt forward at all and, at the host, nothing
@@ -27,6 +29,38 @@ enters or leaves its bridge through the forward hook: it is offline because
 the host says so, whatever the guest is configured to do. A reviewed service
 exposure forwards one LAN port to one service Machine
 ([`service-vm-contract.md`](service-vm-contract.md)).
+
+## Guests to the home network
+
+"yes, NAT" above means the internet, not the network the host itself is
+connected to. From `clean`, `dirty`, `dev` and `services` the host drops every
+new connection to these addresses, so the home router, phones and printers are
+not reachable:
+
+| Dropped | IPv4 | IPv6 |
+|---|---|---|
+| private | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | `fc00::/7` |
+| shared (carrier NAT) | `100.64.0.0/10` | none |
+| link-local | `169.254.0.0/16` | `fe80::/10` |
+| multicast and broadcast | `224.0.0.0/4`, `255.255.255.255` | `ff00::/8` |
+
+Machines have no IPv6 route today; the IPv6 ranges are a second line. Replies
+still pass, so a service published to the home network
+([`service-vm-contract.md`](service-vm-contract.md)) answers. A Machine's own
+gateway is the host, so its DHCP and DNS follow the next section.
+
+Two kinds of bridge are not covered and still reach the home network:
+
+- `hl-lab-testbed`, the nested lab host's network;
+- a `virbr*` bridge outside the declared networks, such as libvirt's own
+  `default` network.
+
+`tests/lab_isolation_home_network_contract.py` checks the rendered rules. On
+the host, this shows them with a counter for each drop:
+
+```bash
+sudo nft list chain inet lab_isolation home_network
+```
 
 ## Guests to the host
 
@@ -41,9 +75,9 @@ Everything else a guest sends to the host is dropped, IPv4 and IPv6 alike:
 host services listening on every address (LLMNR, mDNS and the like) are
 not reachable from any guest.
 
-Both chains fail closed. A `virbr*` bridge that is not one of the declared
-networks reaches nothing on the host, not even DHCP, and no packet is routed
-from any guest bridge to another
+The guest-to-guest and guest-to-host chains fail closed. A `virbr*` bridge that
+is not one of the declared networks reaches nothing on the host, not even DHCP,
+and no packet is routed from any guest bridge to another
 ([`../problems/guest-isolation-skipped-unknown-bridges.md`](../problems/guest-isolation-skipped-unknown-bridges.md)). The host itself reaches guests as it decides
 (SSH over the pinned channel, the guest agent over its virtio port).
 

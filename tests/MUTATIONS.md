@@ -10654,6 +10654,29 @@ another file.
 | `tile-first-network-only` | `MachineTile.qml` shows the first network. | Showcase: `a card lost one of two networks or its drift warning` |
 
 All nine were red, and the unbroken copy is green in both contracts. These
+## A NAT Machine does not reach the home network
+
+"Home" is `python tests/lab_isolation_home_network_contract.py`, which renders
+the shipped ruleset and evaluates packets against its `home_network` chain.
+Run on 2026-12-26, one break at a time; the file was copied first and restored
+from the copy. Unless a row says otherwise the break is in
+`roles/lab_isolation/templates/lab-isolation.nft.j2`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `home-range-removed` | `192.168.0.0/16` leaves `nonpublic_v4`. | Home: `the set nonpublic_v4 differs from the reviewed ranges: ['192.168.0.0/16']`. The same render, evaluated by itself, accepts a new packet from clean to 192.168.1.1 |
+| `replies-after-drops` | The established/related accept moves below the two drops. | Home: `a service published on clean cannot answer the home network (established)` |
+| `all-guest-networks` | The chain loops over `lab_isolation_guest_networks`. | Home: `the home_network chain names other interfaces than the NAT product bridges`, with `virbr-lab` and `virbr-hl-lab` |
+| `sets-not-flushed` | The two `flush set` lines are deleted. | Home: `a reload can keep old elements of nonpublic_v4` |
+| `policy-drop` | `home_network` has `policy drop`. | Home: `the home_network chain's hook line is not exactly ...`. The same render, evaluated by itself, drops 1.1.1.1 from clean and everything from `virbr-hl-lab` |
+| `ipv6-drop-removed` | The `ip6 daddr` drop is deleted. | Home: `a Machine on clean opened a connection to fd00::1` |
+| `default-with-lab-host` | In `defaults/main.yml`, `lab_isolation_nat_domains` also selects from `lab_host_networks`. | Home: `lab_isolation_nat_domains is not the product networks that go out through NAT` |
+| `matrix-cell` | In `docs/network-flows.md`, the clean row says `yes, NAT (public addresses only)`. | `python tests/machine_showcase_contract.py`: `band " + label + " differs from source for` |
+
+All eight were red, and the restored tree is green. For the first seven,
+`tests/network_flow_matrix_contract.py` and
+`tests/lab_isolation_fail_closed_contract.py` stayed green, as they should: they
+read only the `forward` and `input` chains, which no break touched. These
 observations are software verification only.
 
 ## A network's port isolation is compared

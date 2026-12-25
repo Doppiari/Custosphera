@@ -110,7 +110,7 @@ def derivation_self_test() -> None:
     """The derivation sees an accept only where nft would apply it, and
     refuses what it cannot read."""
     text = TEMPLATE.read_text()
-    anchor = "type filter hook forward priority -10; policy accept;\n"
+    anchor = "chain forward {\n        type filter hook forward priority -10; policy accept;\n"
     require(text.count(anchor) == 1, "the forward chain's hook line moved")
     early = '        iifname "virbr-dev" oifname "virbr-services" accept\n'
     late = '        iifname "virbr-dev" oifname "virbr-services" accept\n    }\n\n    chain input {'

@@ -17,6 +17,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   the new Machine's inventory runs as you and never needed it. Apply the host
   configuration before you create the next Machine: until then the creation stops before
   its first step.
+- **Changed:** a Machine on clean, dirty, dev or services reaches the internet but no
+  longer the home network: the router, phones, printers and any other private address. A
+  service published to the home network still answers.
 
 ## 2026-12-25
 

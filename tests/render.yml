@@ -380,9 +380,15 @@
           # Guest to host: default deny per bridge, after only DHCP, DNS on
           # its own gateway and replies.
           - render_nft_matrix | regex_findall('(?m)^\s*iifname "virbr-[a-z-]+" counter drop$') | length == lab_isolation_guest_networks | length + 1
-          - render_nft_matrix | regex_findall('ct state established,related accept') | length == lab_isolation_guest_networks | length
+          - render_nft_matrix | regex_findall('ct state established,related accept') | length == lab_isolation_guest_networks | length + lab_isolation_nat_domains | length
           - render_nft_matrix | regex_findall('dport 53 accept') | length == 2 * (lab_isolation_guest_networks | length)
           - "'hook input priority -10' in render_nft_matrix"
+          # NAT networks to the home network: a chain of its own, and sets
+          # that a reload empties before it fills them.
+          - "'chain home_network' in render_nft_matrix"
+          - render_nft_matrix | regex_findall('ip daddr @nonpublic_v4 counter drop') | length == lab_isolation_nat_domains | length
+          - render_nft_matrix | regex_findall('flush set inet lab_isolation nonpublic_v4') | length == 1
+          - render_nft_matrix | regex_findall('flush set inet lab_isolation nonpublic_v6') | length == 1
           - render_nft_conf | regex_findall('(?m)^\s*flush ruleset') | length == 0
           - "'include \"/etc/nftables.d/*.nft\"' in render_nft_conf"
           - "'state: reloaded' in render_nft_handlers"
