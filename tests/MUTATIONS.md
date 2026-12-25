@@ -8807,6 +8807,8 @@ file first, make one change, run the command below with the indicated
 method, such as `python tests/guest_memory_start_contract.py Start.test_check_mode`,
 then copy the saved file back and repeat the check. Each restored check
 passed. All these tests were in one file until 2026-12-24.
+The list that keeps them all has its own mutations, in "Every test of a
+Machine's memory is in one of four files".
 
 | Red check | Command |
 | --- | --- |
@@ -8950,27 +8952,6 @@ size instead of refusing after the fact.
 | Take and release no Machine lock for a start | `Locked.test_start_through_the_lock`: the second receipt read occurred without the Machine lock |
 | Read a created receipt back without requiring it, without comparing its size, or expecting the spec's request after a reset | `Receipt.test_creation_records_the_request`, or `Receipt.test_reset_keeps_what_the_old_receipt_says` |
 | Read an expanded receipt back without requiring it, or without comparing it with the committed one | `ReadBack.test_expansion_reads_back_its_receipt` |
-
-## Every test of a Machine's memory is in one of four files
-
-`Parts.test_every_test_is_in_one_part` compares the tests unittest finds in
-the four `guest_memory*_contract.py` files with the list `PARTS`, and runs
-none of them. Run on 2026-12-24, one edit at a time, each file restored from
-a copy afterwards. The check is `python tests/guest_memory_contract.py Parts`,
-which exits 0 on the unbroken files.
-
-| Mutation | Edit | Observed red diagnostic |
-| --- | --- | --- |
-| `test-removed` | `test_fitting` is deleted from the outcome file. | The outcome file lacks `Start.test_fitting` |
-| `test-in-two-files` | `test_invalid_read` is also pasted into the rollback file. | The rollback file has `Start.test_invalid_read` beyond its list |
-| `test-listed-twice` | The same, and `PARTS` names it under both files. | `['Start.test_invalid_read'] != []`, `a test is listed in two parts` |
-| `test-renamed` | `test_shrink` becomes `test_shrinks`. | The rollback file has `Start.test_shrinks` and lacks `Start.test_shrink` |
-| `file-missing` | The outcome file is deleted. | `the files on disk are not the listed parts` |
-| `file-not-listed` | A fifth `guest_memory_extra_contract.py` is added. | `the files on disk are not the listed parts` |
-| `test-moved` | `test_fitting` moves to the start file and `PARTS` stays as it was. | The start file has it beyond its list, the outcome file lacks it |
-
-All seven were red and the restored files are green. This is software
-verification only.
 
 ## The host's clock is set by one time client
 
