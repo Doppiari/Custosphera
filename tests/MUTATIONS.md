@@ -3531,7 +3531,7 @@ executes every discovered CLI help parser and the version banner, parses
 Ansible deployment data, records real notification argv, and executes the
 production name binding with Quickshell's real read-only process transport. The existing
 Qt offscreen harness evaluates the bar, desktop, byline, key-sheet heading
-and all five workspace titles at desktop and narrow sizes. Compositor
+and all six workspace titles at desktop and narrow sizes. Compositor
 fixtures execute the real owner-bound focus selector on both backends.
 No real compositor, notification service or host action is contacted.
 
@@ -10267,3 +10267,28 @@ skipped.
 | `stand-in-one-source` | `tests/network_sphere_contract.py`: the stand-in compiler gives the sphere's package for every source. Run that contract with `--manifest`. | `a qsb of another version must rebuild and say which`, `guardian.frag.qsb is not what qsb 0.0.0 builds from guardian.frag` |
 
 All eight were red. These observations are software verification only.
+## Custosphera on every visible surface
+
+Custosphera is the product and Sfere its networks view
+([ADR 0059](../docs/adr/0059-visible-name-migration-boundary.md)). Run on
+2026-12-25. "Strings" is `qml_strings()` and "shell" is
+`shell_contract("Custosphera")`, both of
+`tests/product_display_name_contract.py`; "focus" is
+`python tests/host_quickshell_focus_navigation_contract.py`. Each stage ran by
+itself, so that one red does not hide another. The broken file was copied
+first and restored from the copy.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `label-from-product` | The first tab's label reads `workspace.shellState.productName` again. | Strings: `WorkspaceSurface.qml: networks view label changed without updating its inventory`; shell: `networks view tab is not named Sfere`; focus: `workspace tab missing` |
+| `title-product-alone` | The title of the first tab returns the product name alone. | Strings: the same message; shell: `window title drift` |
+| `heading-from-product` | The heading of the view reads the product name again. | Strings: `SfereView.qml: networks view label changed without updating its inventory`; shell: `networks view heading is not Sfere` |
+| `second-file-says-view` | `DiagnosticsView.qml` gains a string `"Sfere"`. | Strings: `DiagnosticsView.qml: Sfere outside the networks view: Sfere` |
+| `guest-says-view` | The guest's `DesktopLayer.qml` gains the same string. | Strings: `DesktopLayer.qml: Sfere outside the networks view: Sfere` |
+| `view-string-repeated` | `SfereView.qml` says its listed string twice. | Strings: `SfereView.qml: Sfere outside the networks view: Sfere` |
+| `map-action-product-literal` | `IdentityMark.qml` says `"Open the Custosphera map"`. | Strings: `IdentityMark.qml: product name duplicated outside shared input`; shell: `bar does not say Sfere only as the map action` |
+| `desktop-says-view-joined` | A label of the idle desktop is `"Sf" + "ere"`. | Shell: `desktop names the view as the product`. Strings stays green: no single string holds the word. |
+| `bar-says-view-joined` | The product glyph's accessible name ends with `" Sf" + "ere"`. | Shell: `bar does not say Sfere only as the map action`. Strings stays green for the same reason. |
+
+All nine were red, and the restored tree is green in the three stages. These
+observations are software verification only.

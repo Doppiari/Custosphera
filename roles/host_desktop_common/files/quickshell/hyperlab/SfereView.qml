@@ -1042,7 +1042,7 @@ Item {
                 objectName: "sfere-title"
                 tokens: view.tokens
                 role: "display"
-                text: view.zoomed ? view.networks[view.entered].title : view.shellState.productName
+                text: view.zoomed ? view.networks[view.entered].title : "Sfere"
                 color: view.theme.textPrimary
             }
 
