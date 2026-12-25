@@ -68,7 +68,7 @@ input-field {
 # Input ownership reminder, quiet, bottom left.
 label {
     monitor =
-    text = SUPER host  ·  ALT guest  ·  RIGHTCTRL escape
+    text = SUPER{{ ' (Caps Lock on this computer)' if 'caps:super' in host_desktop_hyprland_keyboard_options.split(',') else '' }} host  ·  ALT guest  ·  RIGHTCTRL escape
     font_family = JetBrainsMono Nerd Font
     font_size = 10
     color = rgba(154, 167, 181, 0.55)

@@ -10,6 +10,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-25
 
+- **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
+  Super key and no longer toggles capitals. The lock screen and the key sheet say so
+  there; every other computer keeps its keys.
 - **Changed:** applying the host configuration spends far less time on the shell's files:
   they are compared all at once, and copied only when one of them is different. An apply
   that would change a shell with open Machine connections still stops before it changes

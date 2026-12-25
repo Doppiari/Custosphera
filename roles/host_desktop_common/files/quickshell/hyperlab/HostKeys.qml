@@ -10,9 +10,13 @@ import QtQuick
 
 QtObject {
     property string productName: ""
+    // This computer's Caps Lock is a second Super key (its hardware profile).
+    property bool capsLockIsSuper: false
 
     readonly property var groups: bindings.map((group, index) => ({
-        "title": index === 0 ? productName : group.title,
+        "title": index === 0
+            ? productName + (capsLockIsSuper ? " · SUPER (Caps Lock on this computer)" : "")
+            : group.title,
         "keys": group.keys
     }))
 

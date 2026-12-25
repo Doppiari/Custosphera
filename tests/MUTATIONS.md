@@ -10332,3 +10332,36 @@ first and restored from the copy.
 
 All nine were red, and the restored tree is green in the three stages. These
 observations are software verification only.
+## Caps Lock as a second Super on the Predator
+
+The option lives in the Predator's hardware profile, and the lock screen and
+the key sheet name the key only there. Run on 2026-12-25, each break in its
+own copy of the tree; the unbroken copy is green. "Profiles" is
+`python tests/host_hyprland_parity_contract.py`, which runs the roles' own
+tasks and templates for the Predator, the Nitro, no report, an unknown profile
+and a fixture; "document" is `python tests/host_desktop_common_contract.py`,
+"Sway" `bats tests/desktop_input.bats`, "sheet"
+`python tests/host_key_sheet_contract.py` and "shell"
+`python tests/host_quickshell_runtime_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `option-on-nitro` | The Nitro's profile gets `caps:super` too. | Profiles, document, Sway | `nitro: Hyprland got 'keyboard_options = "caps:super",', not ''`; `nitro-3060: written bytes differ`; test 3 |
+| `option-off-predator` | The Predator's profile has no option. | Profiles, document, Sway | `predator: Hyprland got 'keyboard_options = "",', not 'caps:super'`; `predator-3070: written bytes differ`; test 3 |
+| `option-moved-to-default` | The option leaves the Predator's profile for the default of the Hyprland role. | Profiles | `predator: Hyprland got 'keyboard_options = "",'`. Every profile names its options, so its own empty value wins over the default, on the Nitro too: the Nitro's file does not change. |
+| `option-in-hyprland-default` | The default of the Hyprland role gets the option, the profile keeps it. | Profiles | `absent: Hyprland got 'keyboard_options = "caps:super",', not ''` |
+| `option-in-sway-default` | The same in the Sway role. | Profiles, Sway | `absent: Sway got the options ['caps:super']`; test 3 |
+| `input-from-default` | `hyprland-input.lua.j2` reads the role default again. | Profiles | `predator: Hyprland got 'keyboard_options = "",'` |
+| `touchpad-from-profile` | The Hyprland role merges the whole `desktop` of the profile. | Profiles | `fixture: the profile changed more than Hyprland's keyboard options` |
+| `modifier-alt` | `main_mod` is `"ALT"`. | Profiles, `keybinding_namespace_security_contract.py` | `predator: the host's modifier is ['local main_mod = "ALT"']`; `Hyprland host namespace is no longer SUPER` |
+| `hint-everywhere` | The lock screen always names Caps Lock. | Profiles | `nitro: the lock screen says` the Caps Lock hint |
+| `hint-nowhere` | It never does. | Profiles | `predator: the lock screen says ['text = SUPER host` |
+| `hint-whole-value` | It does only when `caps:super` is the one option. | Profiles | `fixture: the lock screen says ['text = SUPER host` |
+| `member-substring` | `caps_lock_is_super` looks for the text, not for an option of the list. | Document | `near: written bytes differ` |
+| `member-always-true` | It is always true. | Document | `Networks generated document differs` |
+| `header-unbound` | The launcher does not give the member to the sheet. | Sheet | `the key sheet does not say that Caps Lock is SUPER` |
+| `header-always` | The header always names Caps Lock. | Sheet | `the header of the key sheet is` |
+| `duplicate-accepted` | `applyFeatures` accepts a member given twice. | Shell | `invalid feature document enabled Networks` |
+| `member-guessed` | `capsLockIsSuper` is derived from another member. | Shell | `a false Caps Lock member was not read independently` |
+
+All were red. These observations are software verification only.

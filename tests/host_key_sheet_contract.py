@@ -348,6 +348,16 @@ SCENARIO = """
             }
             check(launcher.results.every(row => row.kind === "section" || row.kind === "key"),
                   "the key sheet offered machines or commands");
+            const header = () => launcher.results.filter(row => row.kind === "section")[0].title;
+            const rows = JSON.stringify(keys);
+            const others = JSON.stringify(launcher.results.slice(1));
+            check(header() === sharedState.productName, "the header of the key sheet is " + header());
+            sharedState.applyFeatures('{"caps_lock_is_super":true}');
+            check(header() === sharedState.productName + " · SUPER (Caps Lock on this computer)",
+                  "the key sheet does not say that Caps Lock is SUPER: " + header());
+            check(JSON.stringify(launcher.results.slice(1)) === others
+                  && JSON.stringify(launcher.results.filter(row => row.kind === "key")) === rows,
+                  "Caps Lock as SUPER changed more than the header of the key sheet");
             launcher.query = "clipboard";
             const found = launcher.results.filter(row => row.kind === "key");
             check(found.length === 1 && found[0].entry.title === "SUPER+SHIFT+V",

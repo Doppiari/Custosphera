@@ -104,7 +104,9 @@ host_profiles:
     desktop:
       keyboard_layout: it
       keyboard_variant: ""
-      keyboard_options: ""
+      # Its Super key does not work: Caps Lock is a second one, so the host
+      # keeps SUPER and the guests keep ALT.
+      keyboard_options: caps:super
       touchpad:
         dwt: enabled
         middle_emulation: enabled

@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -19,7 +23,133 @@ def text(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
+CAPS_HINT = "SUPER (Caps Lock on this computer) host"
+# One local host per recorded profile. "absent" has no report, "unknown" names
+# no profile, and "fixture" is a computer whose profile differs from the role
+# default in more than the keyboard options.
+PROFILE_HOSTS = {
+    "predator": "predator-3070",
+    "nitro": "nitro-3060",
+    "absent": None,
+    "unknown": "not-a-profile",
+    "fixture": "fixture",
+}
+FIXTURE_OPTIONS = "ctrl:nocaps,caps:super"
+READ_REPORT = "Read the recorded hardware profile, when this host has one"
+
+
+def role_tasks(role: str, names: tuple[str, ...]) -> list[dict]:
+    """The named tasks of a role, in the order the role runs them."""
+    tasks = yaml.safe_load(text(f"roles/{role}/tasks/main.yml"))
+    found = [task for task in tasks if task.get("name") in names]
+    require([task["name"] for task in found] == list(names),
+            f"{role} does not run {names} once each, in this order")
+    return found
+
+
+def render_profiles(directory: Path) -> dict[str, dict[str, str]]:
+    """What the roles' own tasks and templates write for each host profile."""
+    group_vars = directory / "group_vars/all"
+    group_vars.mkdir(parents=True)
+    group_vars.joinpath("host-desktop.yml").write_text(text("group_vars/all/host-desktop.yml"))
+    hardware = yaml.safe_load(text("group_vars/all/hardware.yml"))
+    hardware["host_profiles"]["fixture"] = {"desktop": {
+        "keyboard_layout": "us", "keyboard_variant": "intl",
+        "keyboard_options": FIXTURE_OPTIONS,
+        "touchpad": {"dwt": "disabled", "middle_emulation": "disabled",
+                     "natural_scroll": "disabled", "tap": "disabled"},
+    }}
+    hardware["host_profile_report_path"] = str(directory) + "/{{ inventory_hostname }}.yml"
+    group_vars.joinpath("hardware.yml").write_text(yaml.safe_dump(hardware))
+    for host, profile in PROFILE_HOSTS.items():
+        (directory / "out" / host).mkdir(parents=True)
+        if profile is not None:
+            (directory / f"{host}.yml").write_text(f"host_profile: {profile}\n")
+
+    hyprland = ROOT / "roles/host_desktop_hyprland"
+    sway = ROOT / "roles/host_desktop_sway"
+    defaults = yaml.safe_load((hyprland / "defaults/main.yml").read_text())
+    templates = [(str(hyprland / "templates" / item["src"]), item["dest"])
+                 for item in defaults["host_desktop_hyprland_config_templates"]]
+    templates.append((str(sway / "templates/sway-input.conf.j2"), "sway-input.conf"))
+    resolve = (READ_REPORT, "Resolve the per-machine input settings")
+    play = directory / "profiles.yml"
+    play.write_text(yaml.safe_dump([{
+        "name": "Render the input of each host profile", "hosts": "all",
+        "gather_facts": False,
+        "vars": {"admin_user": "fixture"},
+        "vars_files": [str(hyprland / "defaults/main.yml"), str(sway / "defaults/main.yml")],
+        "tasks": [
+            *role_tasks("host_desktop_common",
+                        ("Validate the shared HyperLab desktop product contract",)),
+            *role_tasks("host_desktop_hyprland", resolve),
+            *role_tasks("host_desktop_sway", resolve),
+            *({"name": f"Render {dest}", "ansible.builtin.template": {
+                "src": src, "mode": "0600",
+                "dest": str(directory / "out") + "/{{ inventory_hostname }}/" + dest}}
+              for src, dest in templates),
+        ],
+    }], sort_keys=False))
+    inventory = directory / "inventory.ini"
+    inventory.write_text("".join(f"{host} ansible_connection=local\n" for host in PROFILE_HOSTS))
+    result = subprocess.run(
+        ["ansible-playbook", "-i", str(inventory), str(play)],
+        env={**os.environ, "ANSIBLE_NOCOLOR": "1"},
+        capture_output=True, text=True, timeout=180, check=False)
+    require(result.returncode == 0,
+            f"the host profiles did not render: {result.stdout}{result.stderr}")
+    return {host: {dest: (directory / "out" / host / dest).read_text(encoding="utf-8")
+                   for _, dest in templates} for host in PROFILE_HOSTS}
+
+
+def check_profile_input() -> None:
+    """Caps Lock is a second Super on the Predator, and on no other host."""
+    with tempfile.TemporaryDirectory(prefix="hyperlab-profile-input-") as raw:
+        rendered = render_profiles(Path(raw))
+
+    def options(host: str) -> str:
+        lines = [line.strip() for line in rendered[host]["hyperlab_input.lua"].splitlines()
+                 if line.strip().startswith("keyboard_options")]
+        require(len(lines) == 1, f"{host}: keyboard_options is set {len(lines)} times")
+        return lines[0]
+
+    expected = {"predator": "caps:super", "nitro": "", "absent": "", "unknown": "",
+                "fixture": FIXTURE_OPTIONS}
+    for host, value in expected.items():
+        require(options(host) == f"keyboard_options = {json.dumps(value)},",
+                f"{host}: Hyprland got {options(host)!r}, not {value!r}")
+        sway = [line.split(maxsplit=1)[1] for line in rendered[host]["sway-input.conf"].splitlines()
+                if line.strip().startswith("xkb_options")]
+        require(sway == ([value] if value else []), f"{host}: Sway got the options {sway}")
+
+        hint = [line.strip() for line in rendered[host]["hyprlock.conf"].splitlines()
+                if "ALT guest" in line]
+        name = CAPS_HINT if "caps:super" in value else "SUPER host"
+        require(hint == [f"text = {name}  ·  ALT guest  ·  RIGHTCTRL escape"],
+                f"{host}: the lock screen says {hint}")
+        modifier = [line for line in rendered[host]["hyprland.lua"].splitlines()
+                    if line.startswith("local main_mod")]
+        require(modifier == ['local main_mod = "SUPER"'],
+                f"{host}: the host's modifier is {modifier}")
+
+    # The options are all a profile changes under Hyprland: its other input
+    # settings, the bindings and the rest of the lock screen are those of a
+    # computer without a recorded profile.
+    plain = rendered["absent"]
+    for host, value in expected.items():
+        files = rendered[host]
+        require(files["hyperlab_input.lua"] == plain["hyperlab_input.lua"].replace(
+                    'keyboard_options = ""', f"keyboard_options = {json.dumps(value)}"),
+                f"{host}: the profile changed more than Hyprland's keyboard options")
+        require(files["hyprlock.conf"].replace(CAPS_HINT, "SUPER host") == plain["hyprlock.conf"],
+                f"{host}: the lock screen differs in more than its hint")
+        require(files["hyprland.lua"] == plain["hyprland.lua"],
+                f"{host}: the profile changed the host's bindings")
+
+
 def main() -> int:
+    check_profile_input()
+
     role = ROOT / "roles/host_desktop_hyprland"
     require(role.is_dir(), "host_desktop_hyprland role is missing")
 
