@@ -497,6 +497,24 @@ panel says the Machines are unknown), and a
 network inventory that is off, failing or stale draws no network and says
 why.
 
+In a small window no line of words is drawn over another and every detail can
+be read. The seal keeps its own proportions while its words have room. When
+two lines at the same height would meet, the words give way in this order,
+each step only when the one before is not enough: the drawing spreads
+sideways, as far as the words need and the window allows; "isolated ·
+sealed" takes a line of its own; the host's "every path passes here" leaves
+the drawing (the hidden list keeps it). The freshness line always stays, no
+text gets smaller and none is shortened. The panel has up to 36 % of the
+page, and more only out of the height the drawing leaves empty. When the
+details still do not fit they scroll, by wheel, drag, Page Up and Page Down,
+and a thin line beside them says that there is more; another network starts
+from the top, a refresh of the same one does not move them. Their column is
+as wide as the widest row of any network, so an address stays on one line,
+and the facts go one under the other when a card would not fit beside two.
+Below about 700 pixels of width with little height, or when a network stands
+straight behind the host (an even number of networks), there may be no place
+for every word: the drawing with the least overlap is kept.
+
 The host's core beats once for every successful refresh of the network
 inventory, the Machine inventory or GPU ownership. When any of them is older
 than twice the 30-second poll, failed or off, the core stops and dims and
@@ -516,9 +534,10 @@ Machine, or once 30 frames in a row miss 50 ms.
 
 Run `python tests/sfere_view_contract.py --renders DIR` to keep the five
 1920x1080 fixture captures: no Machines, five networks, thirty Machines,
-lab entered, and a stale Machine inventory. The contract executes the real
-QML with inert transports over the real net list formatter and the role's
-libvirt network template. `python tests/sfere_live_layer_contract.py
+lab entered, and a stale Machine inventory, and one capture for each small
+window it checks, 1280x720, 1366x768 and 945x1037 among them. The contract
+executes the real QML with inert transports over the real net list
+formatter and the role's libvirt network template. `python tests/sfere_live_layer_contract.py
 --renders DIR` does the same for the live layer over two inventory samples
 per fixture: no Machines, five networks with focus on dev, thirty Machines
 with twelve running, lab entered, and `declared-rule`, which declares a rule

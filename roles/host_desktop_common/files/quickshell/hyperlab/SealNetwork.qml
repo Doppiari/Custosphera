@@ -39,6 +39,8 @@ Item {
     property bool selected: false
     property string machineCursor: ""
     property bool labelBelow: false
+    // The words under the title, as the view's layout measured them.
+    property string words: net.network.words
     // Seconds of live motion, and the one angular speed of a running electron.
     property real liveTime: 0
     property real orbitRate: 0
@@ -54,7 +56,7 @@ Item {
     readonly property real electron: Math.max(3.5, net.radius * 0.085)
     readonly property real labelTop: net.labelBelow
         ? net.height / 2 + net.labelDrop
-        : net.height / 2 - net.radius * 1.62 - words.height - net.tokens.spaceXs
+        : net.height / 2 - net.radius * 1.62 - wordLines.height - net.tokens.spaceXs
 
     width: net.radius * 2.4
     height: net.radius * 2.4
@@ -416,7 +418,7 @@ Item {
     }
 
     Column {
-        id: words
+        id: wordLines
 
         objectName: "sfere-words-" + net.network.name
         x: (net.width - width) / 2
@@ -435,9 +437,10 @@ Item {
         ShellLabel {
             objectName: "sfere-state-" + net.network.name
             anchors.horizontalCenter: parent.horizontalCenter
+            horizontalAlignment: Text.AlignHCenter
             tokens: net.tokens
             role: "meta"
-            text: net.network.words
+            text: net.words
             color: net.network.isolated ? net.colour : net.theme.textSecondary
         }
     }

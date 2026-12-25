@@ -13,6 +13,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** a test scene used a name that the older Qt of Ubuntu 26.04 refuses, which
   stopped the automated checks there. The check for such names now also reads the
   scenes written inside the Python tests.
+- **Fixed:** in a small window the Sfere page shows every detail of a network, which
+  scroll when they do not fit, and no label around the host is drawn over another.
 - **Changed:** applying the host configuration spends far less time on the shell's files:
   they are compared all at once, and copied only when one of them is different. An apply
   that would change a shell with open Machine connections still stops before it changes
