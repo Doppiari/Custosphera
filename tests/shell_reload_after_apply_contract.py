@@ -975,9 +975,12 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
     (shell / "IsolationGlyph.qml").write_text("symbol one")
     manager = next(item for item in tasks[1]["loop"] if item["src"] == "privatestack-hyperlab-domains.py")
     helper = next(item for item in tasks[1]["loop"] if item["src"] != manager["src"])
-    status = next(item for item in tasks[1]["loop"]
-                  if item["dest"] == Path(load_refresh().STATUS_BRIDGE).name)
-    for item in (manager, helper, status):
+    # The observers the Sway role installs: the status bridge, the controller.
+    names = {Path(command[0]).name for command in load_refresh().RESIDENT_OBSERVERS}
+    read = [item for item in tasks[1]["loop"] if item["dest"] in names]
+    require({item["dest"] for item in read} == {"privatestack-hyperlab", "privatestack-theme"},
+            "the Sway role installs other observers than the fixture expects")
+    for item in (manager, helper, *read):
         (source / item["src"]).write_text(item["src"] + " one")
     (source / UNIT).write_text("unit one")
     for task in tasks[3:]:
@@ -1033,7 +1036,7 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
     copies = [
         {"name": tasks[0]["name"],
          "ansible.builtin.copy": {"src": str(shell) + "/", "dest": str(installed / "shell") + "/", "mode": "0644"}},
-        {"name": tasks[1]["name"], "loop": [manager, helper, status],
+        {"name": tasks[1]["name"], "loop": [manager, helper, *read],
          "ansible.builtin.copy": {"src": str(source) + "/{{ item.src }}",
                                   "dest": str(installed) + "/{{ item.dest }}", "mode": "0755"}},
         {"name": tasks[2]["name"],
@@ -1144,7 +1147,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
     """The role's own prediction, preflight and copies, in role order.
 
     The role's shell directory task is kept too, and the Sway role's copy of
-    the status bridge runs after it as a second role. Only destinations move into a
+    the bridges the shell reads runs after it as a second role. Only destinations move into a
     temporary tree, ownership is dropped and the preflight's script transport
     becomes a local command. The source tree holds every real bridge and three
     real QML files: copying all QML once per apply would only add minutes.
@@ -1172,16 +1175,19 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         source = task["ansible.builtin.copy"]["src"]
         if not source.startswith(("{{", "quickshell/")):
             shutil.copy(COMMON / "files" / source, files / source)
-    # The Sway role runs after this one and installs the status bridge the
-    # shell reads: its own copy task, reduced to that item, as a later role.
+    # The Sway role runs after this one and installs the status bridge and the
+    # theme controller the shell reads: its own copy task, reduced to those
+    # two items, as a later role.
     helpers = next(task for task in read_tasks(SWAY) if task.get("name") == "Deploy the cockpit helpers")
-    status = [item for item in helpers["loop"] if item["dest"] == "privatestack-hyperlab"]
-    require(len(status) == 1, "the Sway role no longer installs the status bridge")
+    read = {item["dest"]: item for item in helpers["loop"]
+            if item["dest"] in ("privatestack-hyperlab", "privatestack-theme")}
+    require(len(read) == 2, "the Sway role no longer installs the status bridge and the theme controller")
     sway_role = root / "roles/host_desktop_sway"
     (sway_role / "tasks").mkdir(parents=True)
     (sway_role / "files").mkdir()
-    shutil.copy(SWAY / "files" / status[0]["src"], sway_role / "files" / status[0]["src"])
-    (sway_role / "tasks/main.yml").write_text(yaml.safe_dump([rewrite(dict(helpers, loop=status), replacements)]))
+    for item in read.values():
+        shutil.copy(SWAY / "files" / item["src"], sway_role / "files" / item["src"])
+    (sway_role / "tasks/main.yml").write_text(yaml.safe_dump([rewrite(dict(helpers, loop=list(read.values())), replacements)]))
     child = subprocess.Popen(["sleep", "300"])
     try:
         probe = root / "probe.py"
@@ -1226,7 +1232,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         require(succeeded, "isolated fresh shell-code apply failed: " + output)
         shipped = tree_hashes(installed)
         require({"shell/ShellState.qml", "shell/product.yml", "bin/privatestack-machine-actions",
-                 "bin/privatestack-hyperlab"} <= set(shipped),
+                 "bin/privatestack-hyperlab", "bin/privatestack-theme"} <= set(shipped),
                 "the fixture installed no shell code")
         # Nothing would change: an open connection does not block the apply.
         succeeded, output = apply(busy=True)
@@ -1234,9 +1240,9 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                 and "skipping" in output.split(PREFLIGHT_NOTICE, 1)[1].split("TASK", 1)[0],
                 "an unchanged apply inspected the busy shell: " + output)
         # One stale file of each kind; the refusal must come before any copy.
-        # The first two are put back by hand, product.yml by the idle apply.
+        # All but product.yml are put back by hand; the idle apply does that one.
         stale = {"bin/privatestack-machine-actions": files / "privatestack-machine-actions.py",
-                 "bin/privatestack-hyperlab": sway_role / "files" / status[0]["src"],
+                 **{"bin/" + dest: sway_role / "files" / item["src"] for dest, item in read.items()},
                  "shell/ShellState.qml": shell_sources / "ShellState.qml", "shell/product.yml": None}
         for name, source in stale.items():
             (installed / name).write_text("previous release\n")

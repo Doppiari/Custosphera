@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -19,6 +20,7 @@ CONTROLLER = ROOT / "roles/host_desktop_sway/files/privatestack-theme.sh"
 SHELL_UNIT = "roles/host_desktop_hyprland/files/hyperlab-quickshell.service"
 WALLPAPER_UNIT = "roles/host_desktop_hyprland/files/hyperlab-hyprpaper.service"
 RESTORE_HOOK = "-/usr/bin/timeout 5s /usr/local/bin/privatestack-theme wallpaper-start"
+SHELL_STATE = "roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml"
 # A saved choice that is not exactly one mode and at most one newline.
 UNCLEAR_CHOICES = (
     b"personal\nproduct\n", b"product\npersonal\n", b"banana\n", b"", b"\n",
@@ -440,6 +442,12 @@ def one_folder() -> None:
         require(fixture.run("mode-get").returncode == 1, "a home without settings has a choice")
         require(not list(empty.iterdir()) and not (fixture.root / "signals").exists(),
                 "reading the choice wrote something or sent a signal")
+    state = text(SHELL_STATE)
+    require(not [word for word in re.findall(r'"([^"\n]*)"', state) if word.endswith("wallpaper-mode")],
+            "the shell names the file of the wallpaper choice")
+    views = re.findall(r"(?m)^    FileView \{\n(.*?)^    \}\n", state, re.S)
+    require(len(views) > 3 and not [view for view in views if "wallpaper" in view.lower()],
+            "the shell reads the wallpaper choice from a file")
 
 
 def unit_directives(relative: str) -> list[tuple[str, str]]:

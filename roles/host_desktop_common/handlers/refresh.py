@@ -42,6 +42,8 @@ RESIDENT_OBSERVERS = frozenset({
     (COMPOSITOR_ADAPTER, "product-identity"),
     ("/usr/local/bin/privatestack-surface-provenance", "stream"),
     ("/usr/local/bin/privatestack-telemetry", "snapshot"),
+    # Only this read: every other use of the theme controller is an operation.
+    ("/usr/local/bin/privatestack-theme", "mode-get"),
 })
 # How the bridges' "#!/usr/bin/env bash" or "python3" shebangs appear in argv.
 INTERPRETERS = frozenset({(), ("bash",), ("python3",), ("/usr/bin/env", "bash"),

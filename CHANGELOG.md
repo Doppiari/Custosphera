@@ -10,6 +10,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-25
 
+- **Fixed:** a wallpaper just chosen is no longer replaced by an older one when the
+  wallpaper daemon restarts, and an unclear saved choice shows the Product wallpaper.
 - **Fixed:** the check of the Super+Print report no longer waits for a program left
   behind by a `timeout` command that, when it has to kill, kills only what it started,
   as the one of Ubuntu 26.04 does by its source. The key itself works as before.

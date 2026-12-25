@@ -9,6 +9,7 @@
 //   privatestack-compositor-adapter    compositor-neutral workspace/focus
 //   privatestack-surface-provenance    reviewed focused-surface provenance
 //   privatestack-telemetry             host telemetry snapshot
+//   privatestack-theme                 saved wallpaper choice
 //   ~/.config/hyperlab/<state file>    session state published by helpers
 //
 // Trust, workspaces and focus are event-driven. Everything else is polled on
@@ -3471,20 +3472,33 @@ Scope {
         }
     }
 
+    // One whole word and at most one newline, as the controller reads it.
+    // Anything else, no answer included, is not the previous value.
     function applyWallpaperMode(raw) {
-        const candidate = String(raw).trim();
+        const match = /^(public|personal|product)\n?$/.exec(raw);
+        state.wallpaperState = match
+            ? { "value": match[1], "known": true }
+            : { "value": "", "known": false };
+    }
 
-        if (
-            candidate === "public"
-            || candidate === "personal"
-            || candidate === "product"
-        ) {
-            state.wallpaperState = { "value": candidate, "known": true };
-            return;
-        }
+    // A refresh that arrives during a reading asks for one more after it:
+    // the running one may have read the choice before it changed.
+    property bool wallpaperModeAgain: false
 
-        // Unreadable or unrecognised content is not the previous value.
-        state.wallpaperState = { "value": "", "known": false };
+    function requestWallpaperMode() {
+        if (wallpaperModeProcess.running)
+            state.wallpaperModeAgain = true;
+        else
+            wallpaperModeProcess.running = true;
+    }
+
+    function finishWallpaperMode(raw) {
+        const again = state.wallpaperModeAgain;
+        state.wallpaperModeAgain = false;
+        state.applyWallpaperMode(raw);
+
+        if (again)
+            state.requestWallpaperMode();
     }
 
     // Trust Model is the only installed theme. A file that still names one
@@ -3676,7 +3690,7 @@ Scope {
 
     function refreshAppearanceState() {
         themeStateFile.reload();
-        wallpaperModeStateFile.reload();
+        state.requestWallpaperMode();
         rgbModeStateFile.reload();
         reducedMotionStateFile.reload();
         ambientMotionStateFile.reload();
@@ -3710,7 +3724,6 @@ Scope {
     Component.onCompleted: {
         state.applyThemeName(themeStateFile.text());
         state.applyKeyboardLayout(keyboardStateFile.text());
-        state.applyWallpaperMode(wallpaperModeStateFile.text());
         state.applyRgbMode(rgbModeStateFile.text());
         state.applyReducedMotion(reducedMotionStateFile.text());
     }
@@ -3827,16 +3840,30 @@ Scope {
         }
     }
 
-    FileView {
-        id: wallpaperModeStateFile
+    // The theme controller validates and reads the saved wallpaper choice.
+    // The shell receives one word, never the place where it is kept.
+    Process {
+        id: wallpaperModeProcess
+        running: true
+        property string buffer: ""
+        property string answer: ""
+        command: ["/usr/local/bin/privatestack-theme", "mode-get"]
+        stdout: StdioCollector {
+            onStreamFinished: wallpaperModeProcess.buffer = String(this.text)
+        }
+        onExited: (exitCode, exitStatus) => {
+            wallpaperModeProcess.answer = exitCode === 0 && exitStatus === 0
+                ? wallpaperModeProcess.buffer : "";
+        }
+        // Comes after the exit, and alone when the program cannot start.
+        onRunningChanged: {
+            if (running)
+                return;
 
-        path:
-            Quickshell.env("HOME")
-            + "/.config/hyperlab/"
-            + "wallpaper-mode"
-
-        onTextChanged: {
-            state.applyWallpaperMode(this.text());
+            const answer = wallpaperModeProcess.answer;
+            wallpaperModeProcess.buffer = "";
+            wallpaperModeProcess.answer = "";
+            state.finishWallpaperMode(answer);
         }
     }
 
