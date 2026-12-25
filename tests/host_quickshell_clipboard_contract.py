@@ -502,23 +502,23 @@ NOTICE = EVENTS + """
             check(find(osd, "osd-network").identity === "lab", "the notice followed a later network");
 
             // The longest names are drawn whole, on the screen, with the network.
-            const long = "m".repeat(63);
-            sharedSurfaces.requestClipboardSend(long, "", "unclassified");
-            sharedSurfaces.settleActionOsd("clipboard:" + long, true, "");
+            const longest = "m".repeat(63);
+            sharedSurfaces.requestClipboardSend(longest, "", "unclassified");
+            sharedSurfaces.settleActionOsd("clipboard:" + longest, true, "");
             keyEvents.wait(20);
             const tag = find(osd, "osd-network");
-            const label = nodes(osd, item => item.text === long)[0];
+            const label = nodes(osd, item => item.text === longest)[0];
             const card = label.parent.parent.parent.parent;
             const end = tag.mapToItem(card, tag.width, 0).x;
             check(!label.truncated && tag.word === "Unclassified" && end <= card.width
                   && card.width < osd.width, "a long name cut the notice or its network");
-            sharedSurfaces.refuseClipboardSend(long, "");
+            sharedSurfaces.refuseClipboardSend(longest, "");
             keyEvents.wait(20);
-            check(!nodes(osd, item => item.text === long + " changed, choose again")[0].truncated,
+            check(!nodes(osd, item => item.text === longest + " changed, choose again")[0].truncated,
                   "a long name cut the words of the refusal");
             // A card that fades keeps its words: it never turns into "Sent to".
             osd.shown = false;
-            check(osd.label === "Clipboard" && osd.value === long + " changed, choose again" && !osd.namesNetwork,
+            check(osd.label === "Clipboard" && osd.value === longest + " changed, choose again" && !osd.namesNetwork,
                   "a refusal reads as a send while it fades");
             sharedSurfaces.requestClipboardSend("clean-desk", "", "clean");
             osd.shown = false;

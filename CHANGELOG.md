@@ -10,6 +10,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-25
 
+- **Fixed:** the automated checks run to the end again with the older Qt of Ubuntu
+  26.04, and a name that only that Qt refuses is now caught on every computer, also
+  in the scenes the tests write themselves.
 - **Changed:** applying the host configuration spends far less time on the shell's files:
   they are compared all at once, and copied only when one of them is different. An apply
   that would change a shell with open Machine connections still stops before it changes
