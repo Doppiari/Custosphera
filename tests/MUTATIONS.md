@@ -10089,45 +10089,61 @@ rendered configuration.
 2026-12-25. Each break is in `tools/focus_accent.py`, in a copy of the tree:
 break, run `check_host_return` of
 `python tests/focus_provenance_accent_contract.py` (`loop-not-woken`:
-`check_service_shutdown`), copy the file back, run it again. On the code from
-before the change the first case is red: one proof of 1.2 s moved the keyboard
-twice and the border four times.
+`check_service_shutdown`; `look-from-before`: `check_covered_facts`), copy the
+file back, run it again. On the code from before the change the first case is
+red: one proof of 1.2 s moved the keyboard twice and the border four times.
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
-| `return-at-first-proof` | `HostReturn.proof()` ends the wait at the first good proof. | `one proof of 1.2 s moved the keyboard at [-1004.7, 1005.3] and the border at [-1003.9, 1003.9, ...]` |
-| `gap-does-not-restart` | `late()` does not start the count again during a wait. | `5.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
+| `return-at-first-proof` | `HostReturn.proof()` ends the wait at the first good proof. | `one proof of 1.2 s moved the keyboard at [-1004.70, 1005.25] and the border at [-1003.91, 1003.94, -1004.8, 1004.84], from 1003.05` |
+| `gap-does-not-restart` | `late()` does not start the count of a wait again. | `5.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
 | `wait-holds-networks` | `window_identity()` holds back every identity, not only Host. | `a network that began during the wait shows ('5b8cff', '#f0f6fc')` |
-| `wait-for-every-window` | One wait for all windows. | `another Host window waits for the first one: ('123456', '#f0f6fc')` |
+| `wait-for-every-window` | One wait for all windows. | `after the focus moved the keyboard shows ['123456', '234567', '345678', '456789', '42'], waits [5.0]` |
 | `wait-never-grows` | A further loss waits as long as the last one. | `10.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
-| `wait-without-limit` | The wait doubles past 40 s. | `after 40.0 s of proofs it shows ('123456', '#f0f6fc')` |
-| `wait-never-resets` | A minute without a late proof does not bring back the 5 s. | `after a second without a proof the keyboard shows ['123456', ...], waits [5.0, 10.0]` |
-| `keyboard-decides-alone` | `present()` does not ask for the wait. | `proofs too slow for the border left ('8b949e', '#f0f6fc'), apart at [...]` |
-| `border-decides-alone` | `wanted_border()` does not. | `one proof of 1.2 s moved the keyboard at [-1004.7] and the border at [-1003.9, 1003.9, ...]` |
+| `wait-without-limit` | The wait doubles past 40 s. | `after 40.0 s of proofs it shows ('123456', '#f0f6fc'): the keyboard moved at [], the border at [], from 1090.46` |
+| `wait-never-resets` | A minute without a late proof does not bring back the 5 s. | `after a second without a proof the keyboard shows ['123456', '234567', '345678', '456789', '42'], waits [5.0, 10.0]` |
+| `keyboard-decides-alone` | `present()` does not ask for the wait. | `proofs too slow for the border left ('8b949e', '#f0f6fc'), apart at [1013.69, 1014.15, 1014.65, 1015.15, 1015.65]` |
+| `border-decides-alone` | `wanted_border()` does not. | `one proof of 1.2 s moved the keyboard at [-1004.70] and the border at [-1003.91, 1003.94, -1004.81, 1004.84], from 1003.05` |
 | `painter-loss-untold` | The painter does not wake the focus loop when a wait begins. | `the painter took the grey away and did not tell the focus loop` |
 | `loop-not-woken` | `run()` does not listen for it. | `the loop does not wake when the painter takes a Host colour away` |
 | `told-never-read` | `apply()` leaves the message in the pipe, so the loop would spin. | `told, the focus loop left ('123456', '#f0f6fc')` |
-| `lock-counts-as-late` | The focus loop does not look whether the windows can be seen. | `value: afterwards it shows ('123456', '#f0f6fc'), waits [5.0]` |
-| `painter-lock-counts-as-late` | The painter does not. | `locker_runs: afterwards it shows ('123456', '#f0f6fc'), waits [5.0]` |
+| `lock-counts-as-late` | `host_gone()` does not look whether the windows can be seen. | `refused on sway: waits [5.0], looked at []` |
+| `painter-lock-counts-as-late` | `judge_gone()` does not. | `refused on hyprland: waits [5.0], looked at []` |
 | `theme-counts-as-late` | A proof that runs out just after another theme came counts. | `another theme cost a wait: [5.0]` |
 | `closed-window-keeps-wait` | `forget_closed()` keeps the wait of a closed window. | `a new window took over a closed one's wait: ('123456', '#f0f6fc')` |
 | `any-answer-begins-wait` | Any answer but Host begins a wait on the keyboard, a new session too. | `5.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
-| `return-before-it-fits` | The wait ends although the border cannot show the proof. | `proofs too slow for the border left ('8b949e', '#f0f6fc'), apart at [...]` |
-| `capacity-is-no-loss` | A border that gives its grey up because proofs became too slow begins no wait. | the same |
-| `wait-told-each-time` | `late()` reports to the journal at each late proof. | `one wait was told as [5.0, 5.0, 5.0]` |
-| `border-lateness-unseen` | A proof that runs out on the border begins no wait. | `one proof of 1.2 s moved the keyboard at [-1004.7] and the border at [-1003.9, 1003.9, -1004.7]` |
-| `keyboard-expiry-unseen` | Nor does one that runs out on the keyboard, where no border can be coloured. | `after a second without a proof the keyboard shows ['8b949e', ...], waits [5.0]` |
-| `refused-proof-unseen-by-keyboard` | Nor does an answer refused for coming too late. | `5.0 s were to pass, and before that it shows ('8b949e', '#8b949e')` |
+| `return-before-it-fits` | The wait ends although the border cannot show the proof. | `proofs too slow for the border left ('8b949e', '#f0f6fc'), apart at [1019.15, 1019.65, 1020.15, 1020.65, 1021.15]` |
+| `capacity-is-no-loss` | A border that gives its grey up because proofs became too slow begins no wait. | `proofs too slow for the border left ('8b949e', '#f0f6fc'), apart at [1013.69, 1014.15, 1014.65, 1015.15, 1015.65]` |
+| `late-answer-unseen-by-painter` | An answer refused for coming too late begins no wait on the border. | `refused on hyprland: waits [], looked at []` |
+| `border-lateness-unseen` | A proof that runs out on the border begins no wait. | `one proof of 1.2 s moved the keyboard at [-1004.70] and the border at [-1003.91, 1003.94, -1004.8], from 1003.05` |
+| `keyboard-expiry-unseen` | Nor does one that runs out on the keyboard, where no border can be coloured. | `after a second without a proof the keyboard shows ['8b949e', '8b949e', '8b949e', '8b949e', '42'], waits [5.0]` |
+| `refused-proof-unseen-by-keyboard` | Nor on the keyboard. | `on sway, keyboard mode focus-trust, one late proof moved ([-1004.20, 1004.75], [])` |
 | `away-counts-as-holding` | `proof()` does not look for a gap since the last one. | `the time without the focus counted as time in which its proofs held` |
-| `long-away-waits-in-full` | A long wait stays long after a minute without the focus. | `after a minute without a late proof the wait is not 5 s: [5.0, 10.0]` |
 | `waits-without-bound` | Waits of windows nobody reports closed are all kept. | `191 waits are kept` |
+| `long-away-waits-in-full` | A long wait stays long after a minute without the focus. | `after a minute without a late proof the wait is not 5 s: [5.0, 10.0]` |
+| `expired-grey-waits-for-the-look` | `expire_host_grey()` judges the loss before it writes the keyboard. | `expired on sway: the greys went at (([-1003.96], []), []), and at (([-1004.06], []), []) when the look for a lock takes 0.1 s` |
+| `refused-grey-waits-for-the-look` | `apply()` judges a refused proof before `present()`. | `refused on sway: the greys went at (([-1003.05], []), []), and at (([-1003.15], []), []) when the look for a lock takes 0.1 s` |
+| `border-waits-for-the-look` | The painter looks for a lock before it writes the border. | `refused on hyprland: the greys went at (([], [-1003.55]), []), and at (([], [-1003.65]), []) when the look for a lock takes 0.1 s` |
+| `other-border-waits-for-the-look` | It looks between two borders that have to go. | `expired on hyprland: the greys went at (([], [-1003.96]), [-1003.96]), and at (([], [-1003.96]), [-1004.06]) when the look for a lock takes 0.1 s` |
+| `grey-back-before-it-is-judged` | A border whose loss is not judged yet takes a new proof. | `a proof during another write moved the border at [-1003.96, 1003.96, -1003.96], waits [5.0]` |
+| `look-from-before` | `Covered.again()` returns what was seen last. | `a look at this moment does not find /usr/bin/hyprlock` |
+| `wait-during-status-ignored` | `apply_rgb()` does not ask for the wait again before it writes. | `with a wait begun during the status call the keyboard got [(1003.05, '8b949e')]` |
+| `both-loops-begin-a-wait` | The second loop to find a loss begins another wait. | `one loss told by both loops counted twice` |
+| `focus-moved-begins-wait` | A loss counts although the focus moved while the keyboard was written. | `after the focus moved the keyboard shows ['8b949e', '8b949e', '8b949e', '8b949e', '42'], waits [5.0]` |
 
-All twenty-six were red, and the file copied back was green. Four of them
-(`theme-counts-as-late`, `return-before-it-fits`, `capacity-is-no-loss`,
-`keyboard-expiry-unseen`) and the last three of the table were green at first:
-the cases that turn them red were added for it. One more, in a branch that
-restarted the count when the focus loop's own good proof came after a gap,
-stayed green because `proof()` already sees that gap; the branch was removed.
+All thirty-five were red, and the file copied back was green. Breaks that were
+green at first got the case that turns them red: `theme-counts-as-late`,
+`return-before-it-fits`, `capacity-is-no-loss`, `keyboard-expiry-unseen`,
+`away-counts-as-holding`, `long-away-waits-in-full`, `waits-without-bound`,
+`both-loops-begin-a-wait` and `focus-moved-begins-wait`. Two more stayed green
+because the line they broke changed nothing, and that line was removed: a
+count that restarted when the focus loop's own good proof came after a gap,
+which `proof()` already sees, and a reset at a change of theme.
+
+The four breaks named `...-waits-for-the-look` put back an order in which the
+grey stayed for as long as the look for a lock takes, a pass over every
+process. The fixture's look costs 0.1 s there; before, it cost nothing and no
+check could see the delay.
 
 `check_host_window_keyboard` keeps its expiry cases. Two things changed in it:
 each case now begins on a new window, and after five seconds without a proof
