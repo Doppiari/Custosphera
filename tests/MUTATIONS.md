@@ -9910,6 +9910,46 @@ Checks that stayed green, and why:
 
 These observations are software verification only.
 
+## Words, card edges and icons
+
+`tests/shell_finish_contract.py` draws the shell's own components offscreen
+and reads the pictures, the live items and the installed Nerd Font. Run on
+2026-12-25, each break alone in its own copy of the tree, with the whole
+contract; the unchanged copy was green beside them.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `line-height-on-single-lines` | `ShellLabel.qml` gives a single line the line height again and no space of its own. | `the capitals of display stand -4.5 px from the centre of a control 28 px high` |
+| `odd-pixel-always-below` | The last pixel of an odd space always goes below. | `the capitals of display stand -1.5 px from the centre of a control 28 px high` |
+| `rounding-removed` | The height of a line is not rounded. | `title, one line, is 32.5000 px high, not a whole number` |
+| `font-line-not-rounded-up` | The font's height is used as `FontMetrics` reports it. | `display, one line, has lines of 1.27, not 1.3` |
+| `wrapped-taken-for-one-line` | `wrapMode` is not looked at. | `display, wrapped, has lines of 1.15, not 1.3` |
+| `line-break-ignored` | A line break in the text is not looked at. | `display, a line break, has lines of 1.15, not 1.3` |
+| `line-limit-ignored` | `maximumLineCount` is not looked at. | `display: a text limited to one line does not stand where one line stands` (green until the contract compared the two baselines) |
+| `card-cuts-its-content` | `ShellCard.qml` clips one pixel more than it measured. | `devices/usb at 1920x1080: the card usb-1-2: the button 'Allow once Ultra' lost its bottom edge` |
+| `card-measured-short` | `ShellCard.qml` measures one pixel less. | `the card usb-1-2 has a QQuickColumn that reaches outside it` |
+| `grid-is-the-bug` | The grid is U+F0A2F again. | `the icon grid (U+F0A2F) is md-bug_check_outline in JetBrainsMono Nerd Font, not md-view_grid_outline` |
+| `comment-names-another-glyph` | The warning's comment is `alert_outline`. | `the icon warning (U+F0026) is md-alert in JetBrainsMono Nerd Font, not md-alert_outline` |
+| `comment-missing` | An icon loses its comment. | `an icon has no single code point and glyph name` |
+| `glyph-not-in-the-font` | Restart is U+FFFFD. | `the icon restart (U+FFFFD) is not in JetBrainsMono Nerd Font` |
+| `suspend-with-the-power-glyph` | Suspend in Control Center draws the power sign. | `two of Lock, Suspend, Reboot, Log out and Power off have the same glyph` |
+| `suspend-constant-is-power` | `Icons.suspend` is the power sign, comment included. | `two of Lock, Suspend, Reboot, Log out and Power off have the same glyph` |
+| `lock-and-suspend-swapped` | The two rows take each other's glyph. | `a session action has another action's glyph` |
+| `launcher-lock-with-power` | Lock in the launcher draws the power sign. | `Lock in the launcher has another glyph` |
+| `panel-lock-with-power` | Lock in the System panel draws the power sign. | `Lock in the System panel has another glyph` |
+| `guest-reboot-with-power` | Reboot guest draws the power sign. | `a Machine's power actions have other glyphs than the host's` |
+| `rule-from-the-font-height` | `SealPanel.qml` takes three lines from the font's own height for a network's rule. | `sfere/fixture-down at 1920x1080: 'The outbound rule of this mode is not known.' is 61.8926 px high, not a whole number` (green until the scene had networks to show) |
+| `rule-keeps-no-lines` | The rule is as high as its text. | `the rule under the seal changes height with the network at 1920x1080` |
+
+One more break is for `tests/bar_core_focus_contract.py`:
+`focus-words-with-space` lets the words of the bar's focus item take the space
+above and below. Red with `sway-800/long-crashed: provenance-badge escapes the
+800-pixel rail`.
+
+All twenty-two were red. The previous shell was red too, for the names in
+`Icons.qml`, the heights, the centres and the cut edge, each with the checks
+before it taken out.
+
 ## One key keeps a report of what looks wrong
 
 `tests/desktop_report_contract.py` runs the real `privatestack-screenshot`
