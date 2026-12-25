@@ -7738,6 +7738,26 @@ cannot read, with that proof's refusal instead of the panel's. With the
 class refusal in place, `class-decides`, `class-decides-elsewhere` and
 `unregistered-is-host` were replayed and were red with the diagnostics above.
 
+A library below the home (2026-12-25). The case was green only because the walk
+up to `/` met `/tmp`, which anyone may write: the fixture called the library
+root's. The home is now the operator's in the fixture, and the directories
+above the fixture read as root's, mode 755, wherever `TMPDIR` is. The walk to a
+domain record gets the same answer for them: where user 0 is not mapped the
+console cases stopped at `domain-record-unsafe`, because `/` is not root's there.
+The whole contract stops at an earlier case on these breaks, so
+`check_home_library()` was run alone; the two in the table above were replayed
+on the whole contract as well, with the diagnostics listed there.
+
+| Mutation | Break | Observed red diagnostic of `check_home_library()` |
+| --- | --- | --- |
+| `owner-unchecked` | As above. | `the panel running a library from the home directory gained a trusted identity or presentation` |
+| `maps-unchecked` | As above. | the same |
+| `walk-unchecked` | `system_owned()` returns after `path` itself, without the directories above it. | `the panel running a library of root's from the operator's home directory gained a trusted identity or presentation`; the whole contract: `the panel with a configuration root of another account gained a trusted identity or presentation` |
+
+Each was red as the user, in `unshare --user --map-current-user`, with `TMPDIR`
+on a directory of mode 755 under the home, and as user 0 of
+`unshare --user --map-root-user`; restored, the contract passed.
+
 ## Documentation captures: navigation IPC, live walk and demo renders
 
 The check is `python tests/documentation_capture_contract.py`. QML

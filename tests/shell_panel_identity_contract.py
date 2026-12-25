@@ -10,8 +10,10 @@ every file it runs code from, all read again for every answer.
 
 The fixture is a fake /proc and a fake root-owned installation below a
 temporary directory: the resolver's lstat seam reports those files as
-root's, except the ones a case gives to another account, and a real Varlink
-server stands in for the user manager.
+root's, except the operator's home and the ones a case gives to another
+account, and a real Varlink server stands in for the user manager. The
+directories above the fixture read as root's, mode 755, wherever TMPDIR is
+and whoever runs the contract.
 """
 
 from __future__ import annotations
@@ -22,12 +24,14 @@ import importlib.util
 import json
 import os
 import socket
+import stat
 import sys
 import tempfile
 import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
+from unittest.mock import patch
 
 import yaml
 
@@ -56,6 +60,8 @@ def load(name: str, path: Path):
 
 FIXTURES = load("surface_provenance_fixtures", ROOT / "tests/surface_provenance_contract.py")
 OWN_UID = FIXTURES.OWN_UID
+# The owner of the operator's files: never root, also when the suite runs as root.
+OPERATOR_UID = OWN_UID or 1000
 
 
 def require_panel(answer: dict, pid: int, what: str) -> None:
@@ -133,6 +139,14 @@ class ManagerServer:
         self.path.unlink(missing_ok=True)
 
 
+def root_directory(status: os.stat_result) -> os.stat_result:
+    """The same directory as root's, writable by nobody else."""
+    values = list(status[:10])
+    values[stat.ST_MODE] = stat.S_IFDIR | 0o755
+    values[stat.ST_UID] = 0
+    return os.stat_result(values)
+
+
 class Panel:
     """The fake installation, user manager and panel process for one resolver."""
 
@@ -164,6 +178,9 @@ class Panel:
         (self.home / ".cache").mkdir()
         self.user_library = self.home / ".cache/libQt6Core.so.6"
         self.user_library.write_text("\x7fELF\n", encoding="utf-8")
+        for path in (self.home, self.home / ".config", self.home / ".cache"):
+            path.chmod(0o755)
+        self.user_library.chmod(0o644)
 
         resolver.SYSTEM_ROOT = str(system)
         resolver.PANEL_UNIT_FILE = str(self.unit_file)
@@ -174,14 +191,24 @@ class Panel:
         resolver.operator_home = lambda: str(self.home)
 
         # Files of another account: an owner other than root, also when the
-        # suite itself runs as root.
+        # suite itself runs as root. The home and what it holds are the
+        # operator's, except what a case gives to root.
         self.foreign: set[str] = set()
+        self.roots: set[str] = set()
+        self.above = [str(path) for path in temp.resolve().parents]
         real_lstat = os.lstat
 
         def file_status(path: str) -> os.stat_result:
             result = real_lstat(path)
+            if str(path) in self.above:
+                return root_directory(result)
             values = list(result[:10])
-            values[4] = OWN_UID + 1 if str(path) in self.foreign else 0
+            if str(path) in self.foreign:
+                values[stat.ST_UID] = OWN_UID + 1
+            elif Path(path).is_relative_to(self.home) and str(path) not in self.roots:
+                values[stat.ST_UID] = OPERATOR_UID
+            else:
+                values[stat.ST_UID] = 0
             return os.stat_result(values)
 
         resolver.file_status = file_status
@@ -316,8 +343,19 @@ class Panel:
 def fixture(resolver) -> Iterator[Panel]:
     with tempfile.TemporaryDirectory(prefix="custosphera-panel-") as name:
         panel = Panel(Path(name), resolver)
+        # The walk to a domain record reads its directories by descriptor.
+        above = [os.stat(path) for path in panel.above]
+        real_fstat = os.fstat
+
+        def fstat(descriptor: int) -> os.stat_result:
+            result = real_fstat(descriptor)
+            if any(os.path.samestat(result, directory) for directory in above):
+                return root_directory(result)
+            return result
+
         try:
-            yield panel
+            with patch.object(os, "fstat", fstat):
+                yield panel
         finally:
             panel.server.close()
 
@@ -568,12 +606,9 @@ def check_installation(resolver) -> None:
             environ.write_bytes(environ.read_bytes() + b"HOME=/root\0")
             require_unknown(panel.resolve(), "the panel with two homes")
 
-        # The code it runs: a library of the user's, one replaced since it was
-        # mapped, one deleted.
+        # The code it runs: a library replaced since it was mapped, one deleted.
         maps = tree.proc / str(PANEL) / "maps"
         saved = maps.read_text(encoding="utf-8")
-        panel.maps(PANEL, [(panel.executable, "r-xp"), (panel.user_library, "r-xp")])
-        require_unknown(panel.resolve(), "the panel running a library from the home directory")
         panel.maps(PANEL, [(panel.executable, "r-xp")], extra=(
             f"7f3000000000-7f3000001000 r-xp 00000000 00:23 {os.lstat(panel.library).st_ino + 1}"
             f"      {panel.library}",))
@@ -613,6 +648,21 @@ def check_installation(resolver) -> None:
         (directory / "stat").write_text((directory / "stat").read_text().replace(
             f" {MANAGER} ", " 1 ", 1), encoding="utf-8")
         require_unknown(panel.resolve(), "a panel whose parent is not the user manager")
+
+
+def check_home_library(resolver) -> None:
+    """Contract 2: a library below the home is refused for who owns it."""
+    with fixture(resolver) as panel:
+        panel.maps(PANEL, [(panel.executable, "r-xp"), (panel.user_library, "r-xp")])
+        require_unknown(panel.resolve(), "the panel running a library from the home directory")
+        # Root's library in a directory of the operator's, who may replace it.
+        panel.roots.add(str(panel.user_library))
+        require_unknown(panel.resolve(),
+                        "the panel running a library of root's from the operator's home directory")
+        # With every directory root's as well nothing else refuses it: the
+        # owner alone decided the two answers above.
+        panel.roots.update((str(panel.home), str(panel.user_library.parent)))
+        require_panel(panel.resolve(), PANEL, "the panel running a library only root may change")
 
 
 def check_freshness(resolver) -> None:
@@ -720,6 +770,7 @@ def main() -> int:
     check_installed_panel(load("surface_provenance_installed", RESOLVER))
     check_lookalikes(load("surface_provenance_lookalikes", RESOLVER))
     check_installation(load("surface_provenance_installation", RESOLVER))
+    check_home_library(load("surface_provenance_home_library", RESOLVER))
     check_freshness(load("surface_provenance_freshness", RESOLVER))
     check_consoles(load("surface_provenance_consoles", RESOLVER))
     print("Custosphera panel identity contract: OK")
