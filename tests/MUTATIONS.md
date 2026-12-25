@@ -10397,3 +10397,26 @@ starts the list again while its row is still hovered, and there
 The checks on a still pointer wait until Qt has told the row that it is under
 the pointer. With a fixed wait of 60 ms `entry-chooses` was red at one check
 in some runs and only at a later one in others.
+## Any key or pointer movement turns the host panel back on
+
+"Parity" is `python tests/host_hyprland_parity_contract.py`, which runs the
+rendered host configuration in real Lua. "Render" is `tests/render.yml` with
+`--skip-tags privileged`. Run on 2026-12-25, one break at a time; the file was
+copied first and restored from the copy. Unless a row says otherwise the break
+is in the host's `hyprland.lua.j2`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `key-removed`, `pointer-removed` | One option is removed. | Parity: `the host never sets misc.key_press_enables_dpms`, `the host never sets misc.mouse_move_enables_dpms` |
+| `key-false`, `pointer-false` | One option is `false`. | Parity: `misc.key_press_enables_dpms is not true: boolean false`, and the same for the pointer. Render, run for the key: `no longer turns the panel on at a key or a pointer movement` |
+| `key-commented` | The line is a comment. | Parity: `the host never sets misc.key_press_enables_dpms` |
+| `key-string` | The value is `"true"`, a string. | Parity: `misc.key_press_enables_dpms is not true: string true` |
+| `key-outside-misc`, `pointer-outside-misc` | One option moves to the `input` table. | Parity: `key_press_enables_dpms is set outside misc: input.key_press_enables_dpms`, and the same for the pointer. Render, run for the pointer: the same words as above |
+| `key-also-outside` | The option is in `misc` and in `input`. | Parity: `key_press_enables_dpms is set outside misc: input.key_press_enables_dpms` |
+| `key-off-later` | A second `hl.config` below sets the option to `false`. | Parity: `misc.key_press_enables_dpms is not true: boolean false` |
+| `guest-key` | The guest's `hyprland.lua.j2` sets the option. | Parity: `the guest touches display power: key_press_enables_dpms` |
+| `idle-resume-removed` | `hypridle.conf.j2` loses its `on-resume`. | Parity: `hypridle render contract missing: on-resume = ...` |
+
+All twelve were red, and the restored tree is green in both checks. Render was
+also red with both options missing, before the change. These observations are
+software verification only.
