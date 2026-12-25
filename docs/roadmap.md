@@ -809,6 +809,13 @@ for owner-managed networks and explicit link permissions.
 - [x] host firewall default deny for guest-to-host traffic, with the reviewed
       exceptions listed: replies, DHCP, DNS to the own gateway
       ([`network-flows.md`](network-flows.md), software-verified)
+- [x] a Machine start refused while the isolation table or one of its base
+      chains is not in the kernel
+      ([`network-flows.md`](network-flows.md#what-fail-closed-covers),
+      `tests/lab_isolation_start_guard.bats`,
+      `tests/lab_isolation_start_guard_contract.py`, software-verified)
+- [ ] that refusal, and a start after the table is loaded again, observed
+      with a real Machine
 
 ### 10. Hypervisor hardening
 

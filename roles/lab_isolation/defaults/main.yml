@@ -11,3 +11,8 @@ lab_isolation_table: inet lab_isolation
 # nested lab host's network (ADR 0046). Any other virbr* bridge is dropped by
 # the catch-all rules.
 lab_isolation_guest_networks: "{{ network_domains + lab_host_networks }}"
+
+# The libvirt hook that refuses a start while that table is not in the
+# kernel. libvirt runs the hooks of this directory in alphabetical order.
+lab_isolation_guard_hook: /etc/libvirt/hooks/qemu.d/10-hyperlab-lab-isolation
+lab_isolation_libvirt_service: libvirtd.service

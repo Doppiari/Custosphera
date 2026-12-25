@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""The hook that refuses a start without the isolation table is really there.
+
+tests/lab_isolation_start_guard.bats drives the hook with a stub nft. This
+contract checks what surrounds it:
+
+  1. the hook asks for the table and the chains that the shipped template
+     defines, and every base chain of the template is one it asks for;
+  2. the role installs it executable, in the directory where libvirt looks,
+     after the ruleset is loaded, and the file is one that the integrity
+     check and the audit rules watch;
+  3. nftables is only ever reloaded; the only restart is libvirt's;
+  4. the role's own tasks and handlers, run by Ansible with a stub virsh and
+     a stub restart: the first run writes the hook and restarts libvirt
+     before any later role, the second changes nothing, a running domain stops the change before the
+     file is written, the run after that domain stopped still restarts
+     libvirt, and a domain that starts in between is never cut off by a
+     restart. A check mode run without libvirt changes nothing and passes;
+  5. docs/network-flows.md says what "fail closed" covers.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+ROLE = ROOT / "roles/lab_isolation"
+HOOK = ROLE / "files/lab-isolation-start-guard.py"
+FIRST, LAST = "Look for virsh", "Load the start guard now, not at the end of the play"
+INSTALL = "Install the start guard (a hook that cannot execute guards nothing)"
+LOADED = "Load the ruleset only when the kernel is missing it (never restart)"
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def load(path: Path) -> object:
+    return yaml.safe_load(path.read_text())
+
+
+def constants(path: Path) -> dict[str, object]:
+    """The literal module constants of the hook."""
+    found: dict[str, object] = {}
+    for node in ast.parse(path.read_text()).body:
+        if not isinstance(node, ast.Assign):
+            continue
+        value = ast.literal_eval(node.value)
+        for target in node.targets:
+            if isinstance(target, ast.Tuple):
+                found.update(zip([name.id for name in target.elts], value, strict=True))
+            else:
+                found[target.id] = value
+    return found
+
+
+def check_names(defaults: dict) -> None:
+    hook = constants(HOOK)
+    require(f"{hook['FAMILY']} {hook['TABLE']}" == defaults["lab_isolation_table"],
+            "the hook asks for another table than the one the role loads")
+    template = (ROLE / "templates/lab-isolation.nft.j2").read_text()
+    chains = re.findall(r"^    chain (\S+) \{\n\s+type (\S+) hook (\S+) priority", template, re.M)
+    require(len(chains) == len(re.findall(r"^\s*chain ", template, re.M)), "a chain of the template is not a base chain")
+    require(all(kind == "filter" and name == attached for name, kind, attached in chains),
+            "a base chain is not a filter chain named after its hook")
+    require(sorted(name for name, _, _ in chains) == sorted(hook["CHAINS"]),
+            f"the hook does not ask for exactly the template's base chains: {chains} {hook['CHAINS']}")
+    require(hook["SYSTEM_UID"] == 0 and hook["NFT"] == "/usr/bin/nft", "the hook's account or nft changed")
+    require(os.access(HOOK, os.X_OK), "the hook is not executable in the tree")
+
+
+def check_role(defaults: dict, tasks: list[dict], handlers: list[dict]) -> None:
+    names = [task["name"] for task in tasks]
+    path = Path(defaults["lab_isolation_guard_hook"])
+    require(path.parent == Path("/etc/libvirt/hooks/qemu.d"), "libvirt does not look for the hook where it lands")
+    install = tasks[names.index(INSTALL)]
+    require(install["ansible.builtin.copy"] == {
+        "src": HOOK.name, "dest": "{{ lab_isolation_guard_hook }}", "owner": "root", "group": "root", "mode": "0755"},
+        "the hook is not installed root-owned and executable")
+    require("when" not in install and names.index(INSTALL) > names.index(LOADED),
+            "the hook is conditional, or installed before the ruleset is loaded")
+    drift = tasks[names.index("Ask whether the start guard would change")]
+    require(drift["ansible.builtin.copy"] == install["ansible.builtin.copy"] and drift["check_mode"] is True,
+            "the question about the hook is not about the file that is installed")
+
+    services = [(task["ansible.builtin.systemd_service"]["name"], task["ansible.builtin.systemd_service"].get("state"))
+                for task in tasks + handlers if "ansible.builtin.systemd_service" in task]
+    require({state for name, state in services if name == "nftables"} == {None, "reloaded"},
+            f"nftables is not only enabled and reloaded: {services}")
+    require([entry for entry in services if entry[0] != "nftables"]
+            == [("{{ lab_isolation_libvirt_service }}", "restarted")], f"another service is touched: {services}")
+
+    watched = [Path(str(entry)) for entry in load(ROOT / "roles/host_integrity/defaults/main.yml")["host_integrity_paths"]]
+    require(any(path.is_relative_to(entry) for entry in watched), "the integrity check does not watch the hook")
+    audited = [Path(entry["path"]) for entry in load(ROOT / "roles/host_audit/defaults/main.yml")["host_audit_watches"]]
+    require(any(path.is_relative_to(entry) for entry in audited), "the audit rules do not watch the hook")
+
+
+class Host:
+    """The role's start guard tasks on a throwaway host: virsh answers from a
+    file, a restart is a line in a log, and root is the account running this."""
+
+    def __init__(self, base: Path, tasks: list[dict], handlers: list[dict]) -> None:
+        self.base = base
+        self.hook = base / "hooks/qemu.d/10-hyperlab-lab-isolation"
+        self.virsh, self.log, self.domains = base / "virsh", base / "log", base / "domains"
+        self.play = base / "play.yml"
+        (base / "ansible.cfg").write_text("[defaults]\n")
+        self.tool(self.virsh, f'echo virsh >> "{self.log}"\n/usr/bin/cat "{self.domains}"\n'
+                              f'if [[ -e "{base}/next" ]]; then /usr/bin/mv "{base}/next" "{self.domains}"; fi\n')
+        for name in ("restart", "later"):
+            self.tool(base / name, f'echo {name} >> "{self.log}"\n')
+        names = [task["name"] for task in tasks]
+        guard = tasks[names.index(FIRST):names.index(LAST) + 1]
+        self.play.write_text(json.dumps([{
+            "hosts": "localhost", "connection": "local", "gather_facts": False,
+            "vars": {"lab_isolation_guard_hook": str(self.hook), "lab_isolation_libvirt_service": "libvirtd.service"},
+            # The rest of the playbook: if it fails, a restart left for the end
+            # of the play is lost.
+            "tasks": [*(self.adapt(task) for task in guard),
+                      {"name": "A later role", "ansible.builtin.command": {"argv": [str(base / "later")]},
+                       "changed_when": False}],
+            "handlers": [self.adapt(handler) for handler in handlers if handler["name"] != "Reload nftables"],
+        }]))
+        self.running()
+
+    @staticmethod
+    def tool(path: Path, body: str) -> None:
+        path.write_text(f"#!/bin/bash\n{body}")
+        path.chmod(0o755)
+
+    def adapt(self, task: dict) -> dict:
+        task = copy.deepcopy(task)
+        for module in ("ansible.builtin.copy", "ansible.builtin.file"):
+            for key in ("owner", "group"):
+                task.get(module, {}).pop(key, None)
+        if "ansible.builtin.copy" in task:
+            task["ansible.builtin.copy"]["src"] = str(self.base / HOOK.name)
+        if "ansible.builtin.stat" in task:
+            require(task["ansible.builtin.stat"]["path"] == "/usr/bin/virsh", f"{task['name']!r} looks elsewhere")
+            task["ansible.builtin.stat"]["path"] = str(self.virsh)
+        if "loop" in task:
+            task["loop"] = [entry.replace("/etc/libvirt", str(self.base)) for entry in task["loop"]]
+        if "ansible.builtin.command" in task:
+            argv = task["ansible.builtin.command"]["argv"]
+            require(argv == ["virsh", "--connect", "qemu:///system", "list", "--name"], f"unexpected command {argv}")
+            argv[0] = str(self.virsh)
+        if "ansible.builtin.systemd_service" in task:
+            require(task.pop("ansible.builtin.systemd_service")["state"] == "restarted", "libvirt is not restarted")
+            task["ansible.builtin.command"] = {"argv": [str(self.base / "restart")]}
+        return task
+
+    def running(self, *names: str, then: str | None = None) -> None:
+        """The running domains, and the one that starts after virsh is asked."""
+        self.domains.write_text("".join(f"{name}\n" for name in names) + "\n")
+        if then is not None:
+            (self.base / "next").write_text(f"{then}\n\n")
+
+    def ship(self, text: str) -> None:
+        (self.base / HOOK.name).write_text(text)
+
+    def run(self, *options: str) -> tuple[int, int, list[str], str]:
+        """Exit status, changed tasks, what the stubs logged, output."""
+        self.log.write_text("")
+        done = subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", *options, str(self.play)], capture_output=True, text=True,
+            check=False, cwd=self.base,
+            env={**os.environ, "ANSIBLE_CONFIG": str(self.base / "ansible.cfg"), "ANSIBLE_NOCOLOR": "1", "ANSIBLE_FORCE_COLOR": "0",
+                 "ANSIBLE_PYTHON_INTERPRETER": sys.executable, "ANSIBLE_STDOUT_CALLBACK": "default"})
+        output = done.stdout + done.stderr
+        changed = re.search(r"\bchanged=(\d+)", output)
+        require(changed is not None, f"no recap from Ansible:\n{output}")
+        return done.returncode, int(changed.group(1)), self.log.read_text().split(), output
+
+
+def check_install(tasks: list[dict], handlers: list[dict]) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        host = Host(Path(directory), tasks, handlers)
+        host.ship("first\n")
+
+        host.virsh.rename(host.base / "kept")
+        status, _, log, output = host.run("--check")
+        require(status == 0 and log == [] and not host.hook.parent.exists(),
+                f"a check mode run without libvirt failed or changed something:\n{output}")
+        require("libvirt is not installed yet" in output, "a check mode run does not say what it cannot preview")
+        (host.base / "kept").rename(host.virsh)
+
+        status, _, log, output = host.run()
+        require(status == 0 and host.hook.read_text() == "first\n" and log == ["virsh", "virsh", "restart", "later"],
+                f"the first run did not write the hook and restart libvirt: {log}\n{output}")
+        require(host.hook.stat().st_mode & 0o777 == 0o755, "the installed hook is not executable")
+
+        host.running("dev-01")
+        status, changed, log, output = host.run()
+        require(status == 0 and changed == 0 and log == ["later"],
+                f"a run with the hook in place did something: changed={changed} {log}\n{output}")
+
+        host.ship("second\n")
+        status, _, log, output = host.run()
+        require(status != 0 and "Stop every libvirt domain" in output and "restart" not in log,
+                f"the hook changed, or libvirt restarted, while a domain runs: {log}\n{output}")
+        require(host.hook.read_text() == "first\n", "a refused run wrote the hook, so the next one would not restart libvirt")
+
+        host.running()
+        status, _, log, output = host.run()
+        require(status == 0 and host.hook.read_text() == "second\n" and log[-2:] == ["restart", "later"],
+                f"the run after a refusal did not restart libvirt: {log}\n{output}")
+
+        host.ship("third\n")
+        host.running(then="late-01")
+        status, _, log, output = host.run()
+        require(status != 0 and "restart" not in log and "systemctl restart libvirtd.service" in " ".join(output.split()),
+                f"libvirt restarted under a domain that had just started, or nothing says what to do: {log}\n{output}")
+
+
+def check_page(defaults: dict) -> None:
+    page = " ".join((ROOT / "docs/network-flows.md").read_text().split())
+    section = page.split("### What fail closed covers", 1)
+    require(len(section) == 2, "the page does not say what fail closed covers")
+    covered = section[1].split(" ## ", 1)[0]
+    for words in (defaults["lab_isolation_guard_hook"], "accept by policy", "It does not read the rules",
+                  "already runs", "user session", "nft -f /etc/nftables.conf"):
+        require(words in covered, f"the page does not say: {words}")
+
+
+def main() -> int:
+    defaults = load(ROLE / "defaults/main.yml")
+    tasks, handlers = load(ROLE / "tasks/main.yml"), load(ROLE / "handlers/main.yml")
+    check_names(defaults)
+    check_role(defaults, tasks, handlers)
+    check_install(tasks, handlers)
+    check_page(defaults)
+    print("Isolation start guard contract: OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

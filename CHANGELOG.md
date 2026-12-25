@@ -13,6 +13,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** applying the host configuration no longer fails now and then while the
   desktop shell restarts. If the shell does not come back within 30 seconds, the apply
   says that, instead of an error about a missing process.
+- **Added:** a Machine does not start while the firewall rules that isolate the guests
+  are not loaded: the start is refused with one line that says how to load them.
+  Installing this restarts libvirt, so stop every Machine before the next apply.
 - **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
   Super key and no longer toggles capitals. The lock screen and the key sheet say so
   there; every other computer keeps its keys.
