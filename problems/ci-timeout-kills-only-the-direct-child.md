@@ -48,8 +48,8 @@ when it is killed, nothing is left to hold the pipe.
 The two stand-ins that never answer are now one process, like the client they
 stand for: `exec sleep 60`. An ignored signal stays ignored through `exec`, so
 the deaf one is still deaf. Both now last longer than the 45 seconds of the
-contract. The contract's other stand-ins that run under `timeout` answer at once, and the prompt, which
-waits while a line is typed, does not run under it.
+contract. The contract's other stand-ins that run under `timeout` answer at
+once, and the prompt, which waits while a line is typed, does not run under it.
 
 The helper, its time limits and the 45 seconds did not change.
 
