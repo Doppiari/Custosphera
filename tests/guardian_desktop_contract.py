@@ -12,6 +12,9 @@ is. The real adapter runs here beside a stand-in hyprctl and two private
 sockets; the command socket answers with bytes written out in this file, so a
 repeated field reaches the adapter's own decoder. Nothing touches a real
 compositor.
+
+The telemetry bridge says whether the shell draws only on the integrated
+graphics. Its own function runs here on made-up /proc and /sys trees.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import runpy
 import shutil
 import socket
 import socketserver
@@ -33,11 +37,13 @@ import sys
 import tempfile
 from threading import Thread
 import time
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 QML = ROOT / "roles/host_desktop_common/files/quickshell/hyperlab"
 STILLS = ROOT / "tools/wallpaper/guardian"
 ADAPTER = ROOT / "roles/host_desktop_common/files/privatestack-compositor-adapter.sh"
+TELEMETRY = ROOT / "roles/host_desktop_common/files/privatestack-telemetry.py"
 
 sys.path.insert(0, str(STILLS.parent))
 from render_guardian_stills import HOST_DIR, RENDERER, render  # noqa: E402
@@ -523,7 +529,121 @@ def motion_off(scratch: Path) -> None:
             require(watch.queries == [], f"motion off asked the compositor: {watch.queries}")
 
 
+def renderer_samples(scratch: Path) -> None:
+    """The bridge's proof that a process draws only on Intel's boot VGA."""
+    integrated_only = runpy.run_path(str(TELEMETRY))["integrated_only"]
+    scratch = scratch.resolve()
+    proc = scratch / "proc"
+    descriptors, information = proc / "fd", proc / "fdinfo"
+    descriptors.mkdir(parents=True)
+    information.mkdir()
+    devices = scratch / "devices"
+    intel = devices / "pci0000:00/0000:00:03.0"
+    intel.mkdir(parents=True)
+    (intel / "vendor").write_text("0x8086\n")
+    (intel / "boot_vga").write_text("1\n")
+    integrated = "drm-driver:\ti915\ndrm-pdev:\t0000:00:03.0\n"
+
+    def accepted() -> bool:
+        verdict = integrated_only(proc, devices)
+        require(isinstance(verdict, bool), f"the renderer verdict is {verdict!r}, not a boolean")
+        return verdict
+
+    require(not accepted(), "a process with no DRM descriptor was accepted")
+    (descriptors / "0").symlink_to("/dev/null")
+    (descriptors / "7").symlink_to("/dev/dri/renderD128")
+    (information / "7").write_text(integrated)
+    require(accepted(), "the reviewed Intel device was refused")
+    (information / "7").write_text(integrated.replace("i915", "xe"))
+    require(accepted(), "the reviewed Intel device with the xe driver was refused")
+
+    # One complete driver and one complete address, whatever the blanks.
+    for raw in (
+        integrated.replace("drm-driver:\ti915\n", ""),
+        integrated.replace("drm-pdev:\t0000:00:03.0\n", ""),
+        integrated.replace("i915", ""),
+        integrated.replace("i915", "nouveau"),
+        integrated.replace("i915", "nvidia i915"),
+        integrated + "drm-driver:\ti915\n",
+        integrated + "drm-driver: nvidia\n",
+        integrated + " drm-driver : xe\n",
+        integrated + "drm-driver\n",
+        integrated + "drm-pdev: 0000:01:00.0\n",
+        integrated.replace("0000:", "extra 0000:"),
+        integrated.replace("03.0", "03.8"),
+        integrated.replace("03.0", "03.0 extra"),
+        integrated.replace("03.0", "03.0:0"),
+    ):
+        (information / "7").write_text(raw)
+        require(not accepted(), f"ambiguous descriptor accepted: {raw!r}")
+    (information / "7").write_bytes(b"\xff" + integrated.encode())
+    require(not accepted(), "an undecodable descriptor was accepted")
+    (information / "7").write_text(integrated)
+
+    for field, wrong, valid in (("vendor", "0x10de", "0x8086"), ("boot_vga", "0", "1")):
+        (intel / field).write_text(wrong + "\n")
+        require(not accepted(), f"unverified {field} was accepted")
+        (intel / field).unlink()
+        require(not accepted(), f"missing {field} was accepted")
+        (scratch / field).write_text(valid + "\n")
+        (intel / field).symlink_to(scratch / field)
+        require(not accepted(), f"linked {field} was accepted")
+        (intel / field).unlink()
+        (intel / field).write_text(valid + "\n")
+
+    # Any descriptor of the other graphics, beside the good one.
+    other = descriptors / "8"
+    for target in ("/dev/nvidia0", "/dev/nvidiactl", "/dev/kfd"):
+        other.symlink_to(target)
+        require(not accepted(), f"{target} was accepted beside the integrated graphics")
+        other.unlink()
+    other.symlink_to("/dev/dri/renderD129")
+    require(not accepted(), "a DRM descriptor without its fdinfo entry was accepted")
+    second = devices / "pci0000:00/0000:00:04.0"
+    shutil.copytree(intel, second)
+    for raw in (integrated.replace("00:03.0", "00:04.0"), "", integrated * 2):
+        (information / "8").write_text(raw)
+        require(not accepted(), f"a second device was accepted: {raw!r}")
+    (information / "8").write_text(integrated)
+    require(accepted(), "two descriptors of the one Intel device were refused")
+    (information / "8").unlink()
+    (information / "8").symlink_to(information / "7")
+    require(not accepted(), "a linked fdinfo entry was accepted")
+    (information / "8").unlink()
+    other.unlink()
+
+    # A descriptor may close between the listing and the reading; one that
+    # cannot be read for another reason proves nothing.
+    listing = Path.iterdir
+
+    def closing(folder: Path) -> Iterator[Path]:
+        yield folder / "9"
+        yield from listing(folder)
+
+    with patch.object(Path, "iterdir", closing):
+        require(accepted(), "a descriptor that closed during the scan was not ignored")
+    other.write_text("")
+    require(not accepted(), "a descriptor that cannot be read was accepted")
+    other.unlink()
+
+    # Behind a bridge, at its real place and through a link to it.
+    bridged = devices / "pci0000:00/0000:00:01.0/0000:01:00.0"
+    shutil.copytree(intel, bridged)
+    (information / "7").write_text(integrated.replace("00:03.0", "01:00.0"))
+    require(not accepted(), "a device behind a bridge was accepted")
+    (devices / "pci0000:01").symlink_to(bridged.parent, target_is_directory=True)
+    require(not accepted(), "a link to a device behind a bridge was accepted")
+    (information / "7").write_text(integrated)
+
+    require(accepted(), "the reviewed Intel device is no longer accepted")
+    require(not integrated_only(proc / "missing", devices), "a missing process was accepted")
+    shutil.rmtree(descriptors)
+    descriptors.write_text("")
+    require(not accepted(), "an unreadable fd folder was accepted")
+
+
 def adapter(scratch: Path) -> None:
+    renderer_samples(scratch / "renderer")
     monitor_samples()
     workspace_samples(scratch)
     motion_off(scratch)

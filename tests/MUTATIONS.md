@@ -10405,6 +10405,42 @@ snapshot and the batch decode by themselves, so each has its own row.
 Seventeen were red and `no-size-limit` was green for the reason in its row.
 These observations are software verification only.
 
+## The telemetry bridge answers which graphics draw the shell (ADR 0078)
+
+"Guardian" is `python tests/guardian_desktop_contract.py --section adapter` and
+"telemetry" `python tests/host_quickshell_telemetry_contract.py`. Run on
+2026-12-25, each break by itself in a copy of the tree; the unbroken copy is
+green in both. The code is
+`roles/host_desktop_common/files/privatestack-telemetry.py` unless the row
+names another file. The devices and descriptors are made-up files: no row
+proves what a real shell has open.
+
+| Mutation | Break | Check | Observed diagnostic |
+| --- | --- | --- | --- |
+| `nvidia-ignored` | `integrated_only` does not refuse `/dev/nvidia*`. | Guardian | `/dev/nvidia0 was accepted beside the integrated graphics` |
+| `kfd-ignored` | It does not refuse `/dev/kfd`. | Guardian | `/dev/kfd was accepted beside the integrated graphics` |
+| `repeated-field-accepted` | A repeated `drm-driver` or `drm-pdev` line replaces the first. | Guardian | `ambiguous descriptor accepted`, with `drm-driver` twice |
+| `driver-last-word` | Only the last word of a value is kept. | Guardian | `ambiguous descriptor accepted`, with `nvidia i915` |
+| `driver-unchecked` | Any driver will do, if the field is there. | Guardian | `ambiguous descriptor accepted`, with an empty driver |
+| `second-device-accepted` | The address may differ from the one before. | Guardian | `a second device was accepted` |
+| `fdinfo-link-followed` | A linked `fdinfo` entry is read. | Guardian | `a linked fdinfo entry was accepted` |
+| `bridge-link-followed` | The device's path may go through a link. | Guardian | `a link to a device behind a bridge was accepted` |
+| `boot-vga-unchecked` | `boot_vga` is not read. | Guardian | `unverified boot_vga was accepted` |
+| `vendor-unchecked` | `vendor` is not read. | Guardian | `unverified vendor was accepted` |
+| `attribute-link-followed` | `vendor` and `boot_vga` may be links. | Guardian | `linked vendor was accepted` |
+| `closed-descriptor-refuses` | A descriptor that closes during the scan answers false. | Guardian | `a descriptor that closed during the scan was not ignored` |
+| `read-error-accepted` | A read error answers true. | Guardian | `an undecodable descriptor was accepted` |
+| `no-descriptor-accepted` | No DRM descriptor at all answers true. | Guardian | `a process with no DRM descriptor was accepted` |
+| `gpu-always` | `snapshot()` adds `guardian_gpu` with the variable unset. | telemetry | `unexpected None telemetry schema` |
+| `gpu-any-value` | It adds it for any value that is not empty. | telemetry | `unexpected off telemetry schema` |
+| `probe-own-descriptors` | `os.getpid()` in the place of `os.getppid()`. | telemetry | `motion subtle must probe` the parent's folder |
+| `gpu-as-number` | The answer is wrapped in `int()`. | telemetry | `subtle renderer observation must be the bridge boolean` |
+| `motion-subtle-only` | `group_vars` declares `motion: [subtle]`. | telemetry | `conditional telemetry declaration differs from the renderer observation` |
+| `role-assert-dropped` | The role loses the assert of the declaration. | telemetry | `the role asserts host_desktop_common_shell_stage.telemetry_conditional_fields 0 times, not once` |
+| `role-assert-subtle-only` | That assert expects `['subtle']`. | telemetry | `the role's assert answers False` for the reviewed declaration |
+
+All twenty-one were red. These observations are software verification only.
+
 ## Custosphera on every visible surface
 
 Custosphera is the product and Sfere its networks view

@@ -39,6 +39,21 @@ or `full`. Otherwise the watcher opens no descriptor, starts no thread and
 adds nothing to its snapshot. Nothing sets the variable yet, and the shell
 sends no request.
 
+The existing telemetry observer checks the parent shell's already-open DRM
+descriptors. Both observations must be current. Every observed
+DRM descriptor must identify the same root-bus Intel boot VGA device
+with the i915 or Xe driver. Telemetry resolves this from kernel device
+attributes on the running host. NVIDIA device descriptors,
+missing kernel identity, other devices and ambiguous records select the
+still. The wallpaper reuses the desktop's OpenGL context and requests no
+device or offload. This proposal covers the reviewed Intel laptop device
+and falls back on other graphics configurations. The source of driver and
+PCI fields is [Linux DRM client usage stats](https://www.kernel.org/doc/html/latest/gpu/drm-usage-stats.html).
+
+Telemetry reports this as the boolean `guardian_gpu`, under the same
+variable as the adapter. Otherwise it omits the field and does not look at
+the shell's descriptors. The shell does not read the field yet.
+
 ## Alternative considered
 
 Opening the native socket directly in shared QML couples every desktop
@@ -47,4 +62,4 @@ import and command-name checks missed that coupling. Using the established
 reader also keeps the exact resident observer commands in
 [ADR 0061](0061-resident-desktop-updates.md) unchanged.
 
-Slices 04 to 08 complete this record.
+Slices 05 to 08 complete this record.

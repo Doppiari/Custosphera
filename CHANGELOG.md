@@ -29,6 +29,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   wallpaper daemon restarts, and an unclear saved choice shows the Product wallpaper.
 - **Changed:** the compositor adapter can report a bare desktop and the pointer to
   the shell; nothing uses it yet.
+- **Changed:** the telemetry bridge can report whether the shell draws only on the
+  integrated graphics; nothing uses it yet.
 - **Changed:** the shell carries the Guardian's shader; the desktop does not use it yet.
 - **Fixed:** the first workspace tab is called Sfere again; Custosphera is the product,
   Sfere its networks view.
