@@ -10197,3 +10197,26 @@ unbroken copy.
 All were red as written. `root-reads-mode-000` was run in a user namespace
 where the user counts as root, and the unbroken contract is green there too.
 These observations are software verification only.
+## The Guardian's shader in the shell (ADR 0078)
+
+The check is `python tests/guardian_desktop_contract.py`; `--section shaders`
+and `--section pixels` run its halves. Files below are under
+`roles/host_desktop_common/files/quickshell/hyperlab/` unless named in full.
+Run on 2026-12-25, each break in its own copy of the tree. The unbroken copy
+exits 0 and draws the host still again with Mesa 26.2.2-arch1.1 llvmpipe, the
+recorded renderer; with another renderer, or without `xvfb-run` or `qml6`,
+the two pixel rows cannot turn red and the contract says the check was
+skipped.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `source-edited` | `shaders/guardian.frag`: `0.007 * sin` becomes `0.008 * sin`. | `the shell's guardian.frag is not the one that drew the stills` |
+| `source-edited-rebuilt` | The same, then `tools/build-shaders.sh` compiles it and records it. | the same line |
+| `package-of-the-sphere` | `shaders/guardian.frag.qsb` is replaced by `sphere.frag.qsb`. | `the shell's guardian.frag.qsb is not the one that drew the stills` |
+| `source-linked` | `shaders/guardian.frag` becomes a link to the file under `tools/wallpaper/guardian/shaders/`. | `the shell's guardian.frag is not a regular file` |
+| `manifest-line-dropped` | `shaders/SHADERS.sha256` loses the line of `guardian.frag.qsb`. | `not in the manifest: guardian.frag.qsb`, `the shell's shaders differ from their SHADERS.sha256` |
+| `lift-moved` | `GuardianArtwork.qml`: `lift` is 0.1. | `the shell's Guardian at rest is not the committed guardian-host-3200x1800.png` |
+| `silver-white` | `Theme.qml`: `guardianSilver` is `"white"`. | the same line |
+| `stand-in-one-source` | `tests/network_sphere_contract.py`: the stand-in compiler gives the sphere's package for every source. Run that contract with `--manifest`. | `a qsb of another version must rebuild and say which`, `guardian.frag.qsb is not what qsb 0.0.0 builds from guardian.frag` |
+
+All eight were red. These observations are software verification only.

@@ -45,6 +45,7 @@ guardian-animated:
   status: approved 2026-12-08; shader ported, living wallpaper pending
     (autopilot brief 003)
   source: tools/wallpaper/guardian/shaders/guardian.frag
+  shell_shader: roles/host_desktop_common/files/quickshell/hyperlab/shaders/guardian.frag
   role: host wallpaper, lock screen (asleep), centre of the Interactive
     Universe; never a small icon
   reference: the original procedural hooded Guardian, shaders/custode.frag

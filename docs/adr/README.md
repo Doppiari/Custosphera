@@ -289,6 +289,9 @@ entered the pipeline.
     and shows every visible window's network with Super+N (on the ring for a
     fullscreen one, if it has the focus), also under a guest's
     keyboard grab.
+78. [`0078-living-guardian-wallpaper.md`](0078-living-guardian-wallpaper.md)
+    — proposed: draw the living Guardian on the Hyprland host desktop from
+    the shader of the committed stills; so far the shell only carries it.
 80. [`0080-border-service-follows-its-own-file.md`](0080-border-service-follows-its-own-file.md)
     — proposed: the border and keyboard service replaces itself with its
     checked file from the checkout the host names, and the apply has no
@@ -927,6 +930,19 @@ remain.
     focused one is coloured in every focus order, Super+N shows all four, also
     while a fullscreen guest viewer holds the keyboard, and the processor
     cost with several Host windows shown is recorded.
+
+- [ADR 0078](0078-living-guardian-wallpaper.md)
+  - Decision: proposed.
+  - Built: partial — the shader of the stills and the component that draws
+    it are in the shell; the desktop does not use them.
+  - Activation: not established — nothing in the shell draws the component
+    yet.
+  - Source: [`GuardianArtwork.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/GuardianArtwork.qml),
+    [`guardian.frag`](../../roles/host_desktop_common/files/quickshell/hyperlab/shaders/guardian.frag),
+    [`render_guardian_stills.py`](../../tools/wallpaper/render_guardian_stills.py),
+    [`guardian_desktop_contract.py`](../../tests/guardian_desktop_contract.py)
+  - Prerequisites: slices 03 to 08 of the living wallpaper, and the
+    operator's acceptance on the Nitro.
 
 - [ADR 0080](0080-border-service-follows-its-own-file.md)
   - Decision: proposed.
