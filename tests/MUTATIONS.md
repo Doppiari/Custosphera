@@ -10588,3 +10588,30 @@ is in the host's `hyprland.lua.j2`.
 All twelve were red, and the restored tree is green in both checks. Render was
 also red with both options missing, before the change. These observations are
 software verification only.
+
+## Observed networks of a drifted Machine
+
+A registered Machine whose runtime does not match its record shows the networks
+libvirt reports, when the rest of its metadata matches, and nothing else about
+it changes. "Inventory" is
+`python tests/c10_machine_cli_product_inventory_contract.py`; "showcase" is
+`python tests/machine_showcase_contract.py`, whose `two_network_rows()` go
+through the recorded provider. Run on 2026-12-25, each break in its own copy of
+the tree; of the showcase only the row checks and the attachment scene ran. The
+break is in the drift branch of `build_product_inventory()` unless the row names
+another file.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `identity-asked-again` | The branch asks `network_identity()` again. | Inventory: `a drifted Machine with two networks published None`; showcase: `two network interfaces read None, not both networks` |
+| `unresolved-falls-back` | Without resolved bridges the raw names are published. | Inventory: `a drifted Machine with an unresolved bridge published ['virbr-dev', 'virbr-nowhere']`; showcase: `an unresolved bridge published ['virbr-dev', 'virbr-nowhere']` |
+| `names-not-checked` | A list is published whatever it holds. | Inventory: `a drifted Machine with an unnamed network published ['dev', None]`. Showcase stays green: the provider already withholds such a list. |
+| `provider-keeps-unresolved` | `providers/domains.py` drops the bridge it cannot place and keeps the rest. | Showcase: `an unresolved bridge published ['dev']`. Inventory stays green: it does not run the provider. |
+| `metadata-not-asked` | The branch does not ask `_runtime_metadata_matches()`. | Inventory: `a drifted Machine with another image published ['dev', 'lab']`. Showcase stays green: its record always matches. |
+| `provenance-from-network` | The branch sets `provenance` from the first network. | Inventory: `a drifted Machine with two networks gained trust`; showcase: `two network interfaces gained trust or runtime agreement` |
+| `first-network-only` | Only the first network is published. | Inventory: `a drifted Machine with two networks published ['dev']`; showcase: `two network interfaces read ['dev'], not both networks` |
+| `view-first-group-only` | `MachineStage.qml` groups a Machine under its first network. | Showcase: `two networks must show one Machine, once in each group` |
+| `tile-first-network-only` | `MachineTile.qml` shows the first network. | Showcase: `a card lost one of two networks or its drift warning` |
+
+All nine were red, and the unbroken copy is green in both contracts. These
+observations are software verification only.
