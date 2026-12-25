@@ -89,6 +89,12 @@ Proposed:
    only when the module names that directory. The single-file copies always
    run.
 
+   The accent service's contract lets a task that names the service only
+   check, copy or link. Its list knew the prediction as a copy. It now also
+   accepts the call of this module, and nothing beside it in the same task:
+   the module only reads files and names what differs, and its own contract
+   holds that it writes nothing.
+
 The refresh after the copies is unchanged and still refuses a child that
 appeared after the preflight. Item 3 reports that window, and a refusal by
 the final refresh after the Hyprland role's service unit, only when the

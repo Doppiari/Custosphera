@@ -1020,6 +1020,10 @@ def check_deployment(accent) -> None:
         if "focus-accent" not in json.dumps(task):
             continue
         naming.append(task["name"])
+        # The prediction names every file the shell runs and only reads them
+        # (ADR 0074, tests/shell_code_plan_contract.py): this one shape, whole.
+        if set(task) == {"name", "tags", "shell_code_plan", "register"}:
+            continue
         modules = set(task) & {key for key in task if "." in key}
         require(modules and modules <= declarative,
                 f"the apply acts on the accent service in '{task['name']}': {sorted(modules)}")

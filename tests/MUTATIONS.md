@@ -4832,6 +4832,14 @@ every stage. None survived.
 | V104 | The directory copy always runs (no `when`) | deployment; preflight-ansible | `a shell-code copy has another condition: …`; `an unchanged apply copied the shell directory: …` |
 | V105 | One bridge is left out of the list | deployment | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/privatestack-operation.py", …]], …}` |
 
+`tests/focus_accent_self_update_contract.py` accepts that one task by its
+whole shape. Its `check_deployment` was red for both breaks below.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V106 | The prediction also carries a `notify` | check_deployment | `the apply acts on the accent service in 'Predict whether this apply changes the running shell's code': []` |
+| V107 | A task restarts `hyperlab-focus-accent.service` | check_deployment | `the apply acts on the accent service in 'Restart the accent service': ['ansible.builtin.systemd']` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from
