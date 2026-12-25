@@ -266,11 +266,15 @@ def manifest_contract() -> list[str]:
                 "#!/bin/sh\n"
                 "if [ \"$1\" = --version ]; then printf 'qsb 0.0.0\\n'; exit 0; fi\n"
                 "out=\"\"\n"
+                "source=\"\"\n"
                 "while [ $# -gt 0 ]; do\n"
-                "    if [ \"$1\" = -o ]; then out=\"$2\"; shift; fi\n"
+                "    case \"$1\" in\n"
+                "        -o) out=\"$2\"; shift ;;\n"
+                "        *.frag|*.vert) source=\"$1\" ;;\n"
+                "    esac\n"
                 "    shift\n"
                 "done\n"
-                f"cat '{COMPILED}' >\"$out\" || exit 1\n" + extra,
+                "cat \"$source.qsb\" >\"$out\" || exit 1\n" + extra,
                 encoding="utf-8")
             other.chmod(0o755)
             outcome = run_build("--check", env={"HYPERLAB_QSB": str(other)})
