@@ -971,6 +971,45 @@
         - hyperlab_input.lua
         - hyperlab_palette.lua
 
+    # The real input and palette modules stand beside it. A later hl.config
+    # would replace an earlier value, so the last one of misc is what counts.
+    - name: Run the rendered Host Hyprland graph and read its display wake options
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/lua
+          - "-"
+        chdir: "{{ render_host_hypr_ws.path }}"
+        stdin: |
+          local anything
+          anything = setmetatable({}, {
+              __index = function() return anything end,
+              __call = function() return anything end,
+          })
+          local misc = {}
+          hl = setmetatable({
+              config = function(value)
+                  for key, given in pairs(value.misc or {}) do misc[key] = given end
+              end,
+          }, { __index = function() return anything end })
+          package.path = "./?.lua"
+          dofile("hyprland.lua")
+          for _, key in ipairs({ "key_press_enables_dpms", "mouse_move_enables_dpms" }) do
+              print(key, type(misc[key]), tostring(misc[key]))
+          end
+      register: render_host_hypr_wake
+      changed_when: false
+
+    - name: Any key or pointer movement turns the host panel back on
+      ansible.builtin.assert:
+        that:
+          - >-
+            render_host_hypr_wake.stdout_lines | map('split') | list ==
+            [['key_press_enables_dpms', 'boolean', 'true'],
+             ['mouse_move_enables_dpms', 'boolean', 'true']]
+        fail_msg: >-
+          The rendered Host Hyprland configuration no longer turns the panel on
+          at a key or a pointer movement: {{ render_host_hypr_wake.stdout_lines }}
+
     - name: Read the rendered Host Hyprland candidates
       ansible.builtin.slurp:
         src: "{{ render_host_hypr_ws.path }}/{{ item }}"

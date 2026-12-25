@@ -746,5 +746,9 @@ proof.
   image back, a personal photo included, and the controller and the shell
   read an unclear saved choice in two ways; changes now hold one lock and
   only the controller reads the choice.
+- [`panel-stayed-off-after-a-short-idle-inhibit.md`](panel-stayed-off-after-a-short-idle-inhibit.md):
+  a program that inhibited idle for a moment while the panel was off started
+  the idle rules again, so the one that turns the panel on had nothing to
+  resume; the compositor now does it at any key or pointer movement.
 
 Author: [importriri](https://github.com/importriri).

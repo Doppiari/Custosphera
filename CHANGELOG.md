@@ -14,6 +14,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   they are compared all at once, and copied only when one of them is different. An apply
   that would change a shell with open Machine connections still stops before it changes
   anything.
+- **Fixed:** any key or pointer movement turns the laptop's panel back on, locked or
+  not. Before, a program that held off idle for a moment could leave it black.
 - **Fixed:** a wallpaper just chosen is no longer replaced by an older one when the
   wallpaper daemon restarts, and an unclear saved choice shows the Product wallpaper.
 - **Changed:** the shell carries the Guardian's shader; the desktop does not use it yet.
