@@ -4,6 +4,17 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`guardian-workspace-evidence.md`](guardian-workspace-evidence.md): a repeated
+  field could make a covered workspace look bare, and a first repair read a
+  broken answer as an empty workspace, so the shell called the source healthy;
+  such an answer is now a failure.
+- [`guardian-compositor-observations.md`](guardian-compositor-observations.md):
+  two outputs could claim the focus, and the shared shell opened the
+  compositor's socket itself; the adapter now checks the whole reply, and its
+  contract answers with raw bytes.
+- [`guardian-socket-monitor-array-conversion.md`](guardian-socket-monitor-array-conversion.md):
+  Qt 6.12 converted the list of monitors as it crossed a signal, so the living
+  wallpaper never started; no such list reaches the shell now.
 - [`shader-rebuild-fixture-assumed-one-source.md`](shader-rebuild-fixture-assumed-one-source.md):
   the test's fake compiler returned the sphere's package for every source,
   so a second shader turned a good rebuild red; it now follows its input.

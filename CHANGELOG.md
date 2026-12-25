@@ -18,6 +18,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   not. Before, a program that held off idle for a moment could leave it black.
 - **Fixed:** a wallpaper just chosen is no longer replaced by an older one when the
   wallpaper daemon restarts, and an unclear saved choice shows the Product wallpaper.
+- **Changed:** the compositor adapter can report a bare desktop and the pointer to
+  the shell; nothing uses it yet.
 - **Changed:** the shell carries the Guardian's shader; the desktop does not use it yet.
 - **Fixed:** the first workspace tab is called Sfere again; Custosphera is the product,
   Sfere its networks view.

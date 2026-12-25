@@ -291,7 +291,8 @@ entered the pipeline.
     keyboard grab.
 78. [`0078-living-guardian-wallpaper.md`](0078-living-guardian-wallpaper.md)
     — proposed: draw the living Guardian on the Hyprland host desktop from
-    the shader of the committed stills; so far the shell only carries it.
+    the shader of the committed stills; so far the shell carries it and the
+    compositor adapter can say whether the desktop is bare.
 80. [`0080-border-service-follows-its-own-file.md`](0080-border-service-follows-its-own-file.md)
     — proposed: the border and keyboard service replaces itself with its
     checked file from the checkout the host names, and the apply has no
@@ -934,14 +935,16 @@ remain.
 - [ADR 0078](0078-living-guardian-wallpaper.md)
   - Decision: proposed.
   - Built: partial — the shader of the stills and the component that draws
-    it are in the shell; the desktop does not use them.
+    it are in the shell, and the compositor adapter can answer whether the
+    desktop is bare; the desktop uses neither.
   - Activation: not established — nothing in the shell draws the component
-    yet.
+    or asks the adapter yet.
   - Source: [`GuardianArtwork.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/GuardianArtwork.qml),
     [`guardian.frag`](../../roles/host_desktop_common/files/quickshell/hyperlab/shaders/guardian.frag),
+    [`privatestack-compositor-adapter.sh`](../../roles/host_desktop_common/files/privatestack-compositor-adapter.sh),
     [`render_guardian_stills.py`](../../tools/wallpaper/render_guardian_stills.py),
     [`guardian_desktop_contract.py`](../../tests/guardian_desktop_contract.py)
-  - Prerequisites: slices 03 to 08 of the living wallpaper, and the
+  - Prerequisites: slices 04 to 08 of the living wallpaper, and the
     operator's acceptance on the Nitro.
 
 - [ADR 0080](0080-border-service-follows-its-own-file.md)
