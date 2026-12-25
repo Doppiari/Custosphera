@@ -4851,6 +4851,26 @@ copy of the tree.
 | V109 | A directory in place of a file is not a difference | directory_for_file_contract | `a directory in place of a file passed: … "differs": []` |
 | V110 | The theme controller is left out of the list | deployment | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/privatestack-theme.sh", …]], …}` |
 
+### The ended shell is still named while it is reaped
+
+The host apply at `33d0c87` failed with `FileNotFoundError` on the `/proc`
+entry of the process that systemd still named after the kill. Stages of
+`tests/shell_reload_after_apply_contract.py`, loaded as above: `wait` is
+`restart_wait_contract(load_refresh())`, `outdated` is
+`outdated_record_contract(load_refresh(), directory)`. All six cases change
+`refresh.py`; each was red with the stated result and green after the saved
+bytes were restored. None survived. Before the fix both stages were red with
+the V111 and V116 results.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V111 | Re-raise in the wait's `except PROCESS_EXITED:` | wait | `FileNotFoundError: [Errno 2] No such file or directory: '/proc/…'` |
+| V112 | Leave `ProcessLookupError` out of `PROCESS_EXITED` | wait; outdated | `one exited process ended the wait: ProcessLookupError(3, 'gone')`; `an exited resident hid the refusal: ProcessLookupError(3, 'gone')` |
+| V113 | Set `replaced = True` for an exited process | wait | `an exited shell process was taken for the new one` |
+| V114 | Catch `(OSError, RuntimeError)` in the wait | wait | `an unsafe process identity was asked for again: …` |
+| V115 | Sleep and `continue` in the wait's `except`, past the deadline check | wait | `the wait for the new shell has no deadline` |
+| V116 | Re-raise in the `except PROCESS_EXITED:` around `mark_outdated` | outdated | `an exited resident hid the refusal: FileNotFoundError(2, 'gone')` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from

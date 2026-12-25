@@ -10,6 +10,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-25
 
+- **Fixed:** applying the host configuration no longer fails now and then while the
+  desktop shell restarts. If the shell does not come back within 30 seconds, the apply
+  says that, instead of an error about a missing process.
 - **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
   Super key and no longer toggles capitals. The lock screen and the key sheet say so
   there; every other computer keeps its keys.
