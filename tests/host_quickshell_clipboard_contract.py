@@ -393,6 +393,22 @@ POINTER = EVENTS + """
             over("lab-desk", 4);
             check(chosen() === "lab-desk", "a pointer that moves on the open list does not choose");
 
+            // The list starts again and Qt still counts its row as hovered.
+            // The first report can only say where the pointer is now.
+            open("clipboard");
+            over("dev-desk", 0);
+            over("dev-desk", 4);
+            check(chosen() === "dev-desk", "the pointer did not choose before the list started again");
+            const beside = place("dev-desk", 8);
+            launcher.begin();
+            rest(beside);
+            check(chosen() === "" && highlighted() === "",
+                  "the first report of the pointer after an opening chose a row");
+            key(Qt.Key_Return);
+            check(sent.length === 1 && launcher.open, "Enter sent to a row only an earlier opening had chosen");
+            over("dev-desk", 12);
+            check(chosen() === "dev-desk", "the second report of a moving pointer does not choose");
+
             // A list longer than its viewport scrolls under a still pointer.
             const many = [];
             for (let index = 0; index < 16; index++)
@@ -423,6 +439,45 @@ POINTER = EVENTS + """
             keyEvents.wait(20);
             check(!launcher.open && sent.length === 1, "a click outside the list did not only close it");
 """.replace("@@BASE@@", str(runtime.FAILURE_BASE))
+
+# The launcher in a window of its own that is hidden and shown, as on the desk.
+# The other scenes only hide an item. Its rows are the same ones after it.
+WINDOW = POINTER[:POINTER.index("            // The list opens under a pointer")].replace(
+    "window.contentItem", "own.contentItem").replace(
+    "            const sent = [];\n", """
+            const own = Qt.createQmlObject(
+                "import QtQuick.Window; Window { width: 1920; height: 1080 }", window);
+            launcher.parent = own.contentItem;
+            launcher.visible = true;
+            own.visible = Qt.binding(() => launcher.open);
+            const ownKeys = Qt.createQmlObject("import QtTest; TestCase { when: false }", own.contentItem);
+            const sent = [];
+""", 1) + """
+            for (const pause of [0, 100]) {
+                open("clipboard");
+                over("dev-desk", 0);
+                over("dev-desk", 4);
+                check(own.visible && chosen() === "dev-desk", "the pointer does not choose in a window of its own");
+                const row = rowOf("dev-desk");
+                const beside = place("dev-desk", 8);
+                sharedSurfaces.closeLauncher();
+                keyEvents.wait(50);
+                check(!own.visible, "the window was not hidden");
+                sharedSurfaces.openLauncher("", "clipboard");
+                // The window learns where the pointer is at once, or some frames later.
+                if (pause > 0) keyEvents.wait(pause);
+                rest(beside);
+                check(own.visible && rowOf("dev-desk") === row, "the rows were made again: this shows nothing");
+                check(chosen() === "" && highlighted() === "",
+                      "a pointer moved inside a row's place while the window was hidden chose it");
+                ownKeys.keyClick(Qt.Key_Return);
+                keyEvents.wait(20);
+                check(sent.length === 0 && launcher.open, "Enter sent to the row of an earlier opening");
+                ownKeys.keyClick(Qt.Key_Down);
+                keyEvents.wait(20);
+                check(chosen() === "clean-desk", "the keys do not reach the window");
+            }
+"""
 
 NOTICE = EVENTS + """
             // The notice names the Machine and its network, with its marker.
@@ -587,6 +642,7 @@ def main() -> int:
             ("clipboard-choice", desks(), CHOICE),
             ("clipboard-changed", desks(), CHANGED),
             ("clipboard-pointer", desks(), POINTER),
+            ("clipboard-window", desks(), WINDOW),
             ("clipboard-notice", desks(), NOTICE),
             ("launcher-choice", desks(), ORDINARY),
         ):

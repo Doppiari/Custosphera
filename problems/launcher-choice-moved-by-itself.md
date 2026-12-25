@@ -44,8 +44,10 @@ from the handler that closes the list. A click on a row closed the list anyway.
   pointer meet, the shell only notes where the pointer is. Comparing with the
   last place seen over a row was not enough: nothing follows the pointer off
   the rows, so one that had come to rest on the foot of the card looked as if
-  it had moved when a longer list brought a row under it. In the clipboard
-  list a click sends only to the row already chosen, otherwise it chooses it.
+  it had moved when a longer list brought a row under it. The first report
+  after an opening is never a movement either, because the pointer may have
+  moved while the list was closed. In the clipboard list a click sends only to
+  the row already chosen, otherwise it chooses it.
 - The outside handler looks at where the click was.
 - The notice keeps its own words while it fades. Before, a failed or unanswered
   send read "Sent to NAME" for the last tenth of a second.

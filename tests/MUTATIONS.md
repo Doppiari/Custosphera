@@ -10355,6 +10355,8 @@ Each break was made in its own copy of the tree, in `LauncherSurface.qml`,
 | `still-pointer-chooses` | A hovered row is chosen without a movement. | `clipboard-pointer` | `the list opened with the row under the pointer chosen` |
 | `entry-chooses` | A row chooses itself when it and the pointer meet, if the pointer is not where a row last saw it. | `clipboard-pointer` | `a row that arrived under a still pointer took the choice` |
 | `entry-notes-nothing` | That meeting is not noted, so the next report looks like a movement. | `clipboard-pointer` | `a row that arrived under a still pointer took the choice` |
+| `pointer-remembered-on-open` | An opening no longer forgets where the pointer was. | `clipboard-pointer` | `the first report of the pointer after an opening chose a row` |
+| `first-report-chooses` | The first report after an opening counts as a movement. | `clipboard-pointer` | `the first report of the pointer after an opening chose a row` |
 | `click-sends-at-once` | A click chooses its row and sends. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
 | `activate-any-row` | `activate()` sends to any row it is given. | `clipboard-pick` | `a row that was not chosen was sent to` |
 | `click-in-card-closes` | The outside handler ignores where the click was. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
@@ -10372,7 +10374,7 @@ Each break was made in its own copy of the tree, in `LauncherSurface.qml`,
 | `card-keeps-320` | The clipboard notice does not grow. | `clipboard-notice` | `a long name cut the notice or its network` |
 | `network-stays-on-next-card` | `showOsd()` keeps the network of the last send. | none | Green, see below. |
 
-The first 28 were red and the unbroken contract is green. The files as they
+The first 30 were red and the unbroken contract is green. The files as they
 were before the change are red too: `a row that was not chosen was sent to`.
 `typing-keeps-ordinary-row` and `refusal-words-stay` were green at first: the
 contract got the case each one needed.
@@ -10381,12 +10383,16 @@ contract got the case each one needed.
 network: `requestClipboardSend()` always sets its own, and a refusal and every
 other kind of notice draw none. The line only keeps the state clean.
 
-`entry-chooses` stops the scene before its last pointer case, a pointer that
-moves while the list is closed. Run alone, that case is red on it too: `a
-pointer moved while the list was closed chose a row on opening`. The first form
-of the correction forgot the pointer at each opening, and without that reset it
-was red on the same check. The reset is gone, because a meeting is now noted
-before any movement on a row.
+Two guards keep a pointer that moved while the list was closed from choosing a
+row: an opening forgets the pointer, and a meeting only notes it. With both
+gone, two cases are red when they run alone: `a pointer moved while the list
+was closed chose a row on opening`, and in `clipboard-window` `a pointer moved
+inside a row's place while the window was hidden chose it`. With one of them
+gone both cases stay green, because in these offscreen scenes a row was no
+longer hovered after its item or its window had been hidden. Whether that also
+holds for the layer-shell window on a desk was not observed. So one more case
+starts the list again while its row is still hovered, and there
+`pointer-remembered-on-open` is red.
 
 The checks on a still pointer wait until Qt has told the row that it is under
 the pointer. With a fixed wait of 60 ms `entry-chooses` was red at one check

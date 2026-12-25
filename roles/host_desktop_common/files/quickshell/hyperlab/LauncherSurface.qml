@@ -63,7 +63,9 @@ PanelWindow {
     property var target: null
     property var departed: null
 
-    // Where the pointer was last seen over a row, in scene coordinates.
+    // Where the pointer was last seen over a row, in scene coordinates, and
+    // whether that was since the list opened.
+    property bool pointerKnown: false
     property point pointerAt: Qt.point(0, 0)
     property bool pointing: false
 
@@ -378,6 +380,7 @@ PanelWindow {
         launcher.query = "";
         queryInput.text = "";
         launcher.departed = null;
+        launcher.pointerKnown = false;
         launcher.chooseDefault();
 
         if (launcher.open)
@@ -424,19 +427,21 @@ PanelWindow {
 
     // A row and the pointer met. Either of them may have moved: the pointer
     // can have come to rest off the rows, where nothing follows it, before
-    // the list grew under it. So this only notes where the pointer is. Qt
-    // reports it before any movement on the row, also on a list that opens.
+    // the list grew under it. So this only notes where the pointer is.
     function pointerMet(where) {
+        launcher.pointerKnown = true;
         launcher.pointerAt = Qt.point(where.x, where.y);
     }
 
     // The pointer chooses a row when it moves inside it. A list that opens,
     // scrolls or is made again under a pointer that lies still chooses
-    // nothing.
+    // nothing. The first report after an opening is never a movement: the
+    // pointer may have moved while the list was closed.
     function pointerOver(position, where) {
         const moved =
-            where.x !== launcher.pointerAt.x
-            || where.y !== launcher.pointerAt.y;
+            launcher.pointerKnown
+            && (where.x !== launcher.pointerAt.x
+                || where.y !== launcher.pointerAt.y);
 
         launcher.pointerMet(where);
 
