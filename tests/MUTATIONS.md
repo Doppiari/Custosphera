@@ -10353,6 +10353,8 @@ Each break was made in its own copy of the tree, in `LauncherSurface.qml`,
 | `returned-is-sent` | A target that left and came back is sent to. | `clipboard-changed` | `a Machine that came back was chosen again` |
 | `refused-stays-chosen` | A refusal keeps the choice. | `clipboard-changed` | `a refused target stayed chosen, or closed the list` |
 | `still-pointer-chooses` | A hovered row is chosen without a movement. | `clipboard-pointer` | `the list opened with the row under the pointer chosen` |
+| `entry-chooses` | A row chooses itself when it and the pointer meet, if the pointer is not where a row last saw it. | `clipboard-pointer` | `a row that arrived under a still pointer took the choice` |
+| `entry-notes-nothing` | That meeting is not noted, so the next report looks like a movement. | `clipboard-pointer` | `a row that arrived under a still pointer took the choice` |
 | `click-sends-at-once` | A click chooses its row and sends. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
 | `activate-any-row` | `activate()` sends to any row it is given. | `clipboard-pick` | `a row that was not chosen was sent to` |
 | `click-in-card-closes` | The outside handler ignores where the click was. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
@@ -10368,8 +10370,24 @@ Each break was made in its own copy of the tree, in `LauncherSurface.qml`,
 | `fading-refusal-reads-sent` | `failure` is empty once the card starts to fade. | `clipboard-notice` | `a refusal reads as a send while it fades` |
 | `fading-wait-reads-sent` | `pending` is false once the card starts to fade. | `clipboard-notice` | `a send with no answer reads as done while it fades` |
 | `card-keeps-320` | The clipboard notice does not grow. | `clipboard-notice` | `a long name cut the notice or its network` |
+| `network-stays-on-next-card` | `showOsd()` keeps the network of the last send. | none | Green, see below. |
 
-All 26 were red and the unbroken contract is green. The files as they were
-before the change are red too: `a row that was not chosen was sent to`.
+The first 28 were red and the unbroken contract is green. The files as they
+were before the change are red too: `a row that was not chosen was sent to`.
 `typing-keeps-ordinary-row` and `refusal-words-stay` were green at first: the
 contract got the case each one needed.
+
+`network-stays-on-next-card` stays green because nothing can show the old
+network: `requestClipboardSend()` always sets its own, and a refusal and every
+other kind of notice draw none. The line only keeps the state clean.
+
+`entry-chooses` stops the scene before its last pointer case, a pointer that
+moves while the list is closed. Run alone, that case is red on it too: `a
+pointer moved while the list was closed chose a row on opening`. The first form
+of the correction forgot the pointer at each opening, and without that reset it
+was red on the same check. The reset is gone, because a meeting is now noted
+before any movement on a row.
+
+The checks on a still pointer wait until Qt has told the row that it is under
+the pointer. With a fixed wait of 60 ms `entry-chooses` was red at one check
+in some runs and only at a later one in others.

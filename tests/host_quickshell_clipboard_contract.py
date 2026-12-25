@@ -241,27 +241,55 @@ POINTER = EVENTS + """
                 if (!row && window.firstFailure >= 0) Qt.exit(@@BASE@@ + window.firstFailure);
                 return row;
             }
-            function over(name, offset) {
-                const row = drawn(name);
-                keyEvents.mouseMove(row, 200 + offset, row.height / 2);
+            // Where the pointer is, in the window.
+            let at = Qt.point(2, 2);
+            function rest(where) {
+                at = where;
+                keyEvents.mouseMove(window.contentItem, at.x, at.y);
                 keyEvents.wait(20);
             }
-            function click(name, offset) {
+            function place(name, offset) {
                 const row = drawn(name);
-                keyEvents.mouseClick(row, 200 + offset, row.height / 2);
+                return row.mapToItem(window.contentItem, 200 + offset, row.height / 2);
+            }
+            function over(name, offset) { rest(place(name, offset)); }
+            function click(name, offset) {
+                at = place(name, offset);
+                keyEvents.mouseClick(window.contentItem, at.x, at.y);
                 keyEvents.wait(20);
+            }
+            function holds(item) {
+                return item.contains(item.mapFromItem(window.contentItem, at.x, at.y));
+            }
+            function under() {
+                return rowsDrawn().find(row => holds(row) && holds(row.ListView.view)) || null;
+            }
+            function named(name) { return under() !== null && under().machine.name === name; }
+            // Qt tells a row that it came under a still pointer with a later
+            // frame. Wait until it has, not for a time: a slow computer would
+            // otherwise pass every check on a still pointer.
+            function met() {
+                const row = under();
+                const probe = row === null ? null : Qt.createQmlObject("import QtQuick; HoverHandler {}", row);
+                for (let turn = 0; turn < 250 && probe !== null && !probe.hovered; turn++) {
+                    row.opacity = turn % 2 ? 1 : 0.99;
+                    keyEvents.wait(20);
+                }
+                check(probe !== null && probe.hovered, "no row learned that it came under the still pointer");
+                row.opacity = 1;
+                probe.destroy();
             }
             // The list opens under a pointer that lies still, on its second row.
             open("clipboard");
             over("dev-desk", 0);
             open("clipboard");
-            keyEvents.wait(60);
+            met();
             check(chosen() === "" && highlighted() === "", "the list opened with the row under the pointer chosen");
 
             // Keys choose; a list made again under that pointer changes nothing.
             key(Qt.Key_Down);
             refresh(inventory);
-            keyEvents.wait(60);
+            met();
             check(chosen() === "clean-desk", "a refresh gave the choice to the row under a still pointer");
 
             // The pointer chooses when it moves, and a click there sends.
@@ -280,13 +308,90 @@ POINTER = EVENTS + """
             over("dev-desk", 4);
             check(chosen() === "dev-desk", "the pointer did not choose the second row");
             refresh(changed("dev-desk", "state", "shut off"));
-            keyEvents.wait(60);
+            met();
             check(chosen() === "", "the row that slid under the pointer was chosen");
             click("lab-desk", 4);
             check(sent.length === 0 && launcher.open, "a click sent to a row that was not chosen");
             check(chosen() === "lab-desk", "a click does not choose its row");
             click("lab-desk", 4);
             check(only("lab-desk"), "a click on the chosen row did not send once");
+
+            // The pointer crosses a row, then comes to rest on the card where a
+            // longer list will have its last row. That row arrives under it.
+            function reach(name) {
+                for (let press = 0; press < 5 && chosen() !== name; press++) key(Qt.Key_Down);
+            }
+            const longer = inventory.concat([Object.assign({}, inventory[0], {name: "zone"})]);
+            open("clipboard");
+            refresh(longer);
+            const last = place("zone", 0);
+            open("clipboard");
+            over("dev-desk", 0);
+            rest(last);
+            check(under() === null, "the pointer does not rest off the rows");
+            reach("dev-desk");
+            check(chosen() === "dev-desk", "the arrows do not reach the second row");
+            refresh(longer);
+            check(named("zone"), "the new row is not under the pointer");
+            met();
+            check(chosen() === "dev-desk" && highlighted() === "dev-desk",
+                  "a row that arrived under a still pointer took the choice");
+            key(Qt.Key_Return);
+            check(sent.length === 2 && sent.pop() === "dev-desk",
+                  "Enter sent to the row that arrived under the pointer");
+
+            // The same, when Backspace makes the list longer.
+            open("clipboard");
+            refresh(longer);
+            key(Qt.Key_D);
+            check(launcher.selectable.length === 3, "a letter did not narrow the targets to the desks");
+            over("dev-desk", 0);
+            rest(last);
+            reach("dev-desk");
+            check(chosen() === "dev-desk" && under() === null, "the narrowed list is not as it should be");
+            key(Qt.Key_Backspace);
+            check(named("zone"), "Backspace did not bring the row under the pointer");
+            met();
+            check(chosen() === "dev-desk", "Backspace gave the choice to the row that arrived under the pointer");
+
+            // The same in a search of the palette: its first row stays chosen.
+            const wider = inventory.concat([Object.assign({}, inventory[0], {name: "zone-desk"})]);
+            function search() {
+                open("");
+                for (const code of [Qt.Key_Minus, Qt.Key_D, Qt.Key_E, Qt.Key_S, Qt.Key_K]) key(code);
+            }
+            rest(Qt.point(2, 2));
+            search();
+            refresh(wider);
+            const lowest = place("zone-desk", 0);
+            search();
+            const top = chosen();
+            over("dev-desk", 0);
+            rest(lowest);
+            check(launcher.cursor === 0 && under() === null, "the pointer that only crossed a row chose it");
+            refresh(wider);
+            check(named("zone-desk"), "the new row of the search is not under the pointer");
+            met();
+            check(launcher.cursor === 0 && chosen() === top,
+                  "a row that arrived under a still pointer took the choice from the first row");
+
+            // The pointer goes to another row's place while the list is closed.
+            open("clipboard");
+            const third = place("lab-desk", 0);
+            over("dev-desk", 0);
+            over("dev-desk", 4);
+            check(chosen() === "dev-desk", "the pointer did not choose before the list closed");
+            sharedSurfaces.closeLauncher();
+            keyEvents.wait(20);
+            rest(third);
+            sharedSurfaces.openLauncher("", "clipboard");
+            keyEvents.wait(20);
+            check(named("lab-desk"), "the list did not open with its third row under the pointer");
+            met();
+            check(chosen() === "" && highlighted() === "",
+                  "a pointer moved while the list was closed chose a row on opening");
+            over("lab-desk", 4);
+            check(chosen() === "lab-desk", "a pointer that moves on the open list does not choose");
 
             // A list longer than its viewport scrolls under a still pointer.
             const many = [];
@@ -304,12 +409,12 @@ POINTER = EVENTS + """
             over("desk-03", 4);
             check(chosen() === "desk-03", "the pointer did not choose the fourth row");
             for (let press = 0; press < 8; press++) key(Qt.Key_Down);
-            keyEvents.wait(60);
+            met();
             check(chosen() === "desk-11", "scrolling gave the choice to the row under a still pointer");
             check(inView("desk-11"), "the arrows left the chosen row out of view");
             const above = [0, 1, 2, 3, 4, 5].map(index => Object.assign({}, inventory[0], {name: "above-" + index}));
             refresh(above.concat(many));
-            keyEvents.wait(60);
+            met();
             check(chosen() === "desk-11" && inView("desk-11"), "a refresh left the chosen row out of view");
 
             // Outside the card a click still closes the list, and sends nothing.

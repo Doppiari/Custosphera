@@ -1670,8 +1670,9 @@ Machines, each with its host-resolved provenance, no destinations and no
 commands, and no default target. Return sends once to the highlighted
 Machine; Escape sends nothing. No row is highlighted until the operator
 chooses one, the choice is that Machine and not its place in the list, and it
-is sent to only while it still runs on the network its row showed when it was
-chosen. The shell only names the Machine:
+is sent to only while it still runs, as the shell last read it, on the network
+its row showed when it was chosen. That reading can be about 30 seconds old.
+The shell only names the Machine:
 `MachineActions` asks the bridge's `clipboard` verb, which reads the host
 clipboard and pipes it over the pinned SSH channel. The OSD shows *Sending…*
 and then *Sent to* the Machine and its network, or that it failed, never the

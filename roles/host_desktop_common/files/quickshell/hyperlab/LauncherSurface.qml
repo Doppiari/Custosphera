@@ -64,7 +64,6 @@ PanelWindow {
     property var departed: null
 
     // Where the pointer was last seen over a row, in scene coordinates.
-    property bool pointerKnown: false
     property point pointerAt: Qt.point(0, 0)
     property bool pointing: false
 
@@ -379,7 +378,6 @@ PanelWindow {
         launcher.query = "";
         queryInput.text = "";
         launcher.departed = null;
-        launcher.pointerKnown = false;
         launcher.chooseDefault();
 
         if (launcher.open)
@@ -424,16 +422,23 @@ PanelWindow {
         );
     }
 
-    // The pointer chooses a row when it moves. A list that opens, scrolls or
-    // is made again under a pointer that lies still chooses nothing.
+    // A row and the pointer met. Either of them may have moved: the pointer
+    // can have come to rest off the rows, where nothing follows it, before
+    // the list grew under it. So this only notes where the pointer is. Qt
+    // reports it before any movement on the row, also on a list that opens.
+    function pointerMet(where) {
+        launcher.pointerAt = Qt.point(where.x, where.y);
+    }
+
+    // The pointer chooses a row when it moves inside it. A list that opens,
+    // scrolls or is made again under a pointer that lies still chooses
+    // nothing.
     function pointerOver(position, where) {
         const moved =
-            launcher.pointerKnown
-            && (where.x !== launcher.pointerAt.x
-                || where.y !== launcher.pointerAt.y);
+            where.x !== launcher.pointerAt.x
+            || where.y !== launcher.pointerAt.y;
 
-        launcher.pointerKnown = true;
-        launcher.pointerAt = Qt.point(where.x, where.y);
+        launcher.pointerMet(where);
 
         if (!moved || position < 0)
             return;
@@ -967,16 +972,19 @@ PanelWindow {
                         HoverHandler {
                             id: rowHover
 
-                            function report() {
+                            onHoveredChanged: {
+                                if (rowHover.hovered)
+                                    launcher.pointerMet(
+                                        rowHover.point.scenePosition
+                                    );
+                            }
+                            onPointChanged: {
                                 if (rowHover.hovered)
                                     launcher.pointerOver(
                                         resultRow.position,
                                         rowHover.point.scenePosition
                                     );
                             }
-
-                            onHoveredChanged: rowHover.report()
-                            onPointChanged: rowHover.report()
                         }
 
                         TapHandler {
