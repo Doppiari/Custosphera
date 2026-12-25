@@ -738,7 +738,8 @@ proof.
 - [`qml-identifier-reserved-by-older-qt.md`](qml-identifier-reserved-by-older-qt.md):
   a navigation route answer named a local `transient`, which CI's Qt 6.10.2
   reserves and Arch's Qt 6.11.2 accepts; every QML file is now checked for
-  the words the older parser reserves.
+  the words the older parser reserves, and so is the QML that the Python
+  contracts and tools hold as text, where `long` came back.
 - [`lock-screen-under-a-guest-colour.md`](lock-screen-under-a-guest-colour.md):
   the keyboard kept a guest's network colour under the host's own lock
   screen, so a lock screen drawn by a fullscreen guest looked the same; a

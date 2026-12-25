@@ -50,3 +50,32 @@ so the gap between the two parsers is closed on every machine.
 and `long` and names a property `final`; each turns the contract red with
 the file and line. The tree's 248 `int` type tokens stay accepted. The
 Qt 6.10.2 parse itself is checked by CI, not here: Arch has no Qt 6.10.
+
+## It came back in a scene held as text
+
+On 2026-12-25 CI went red again, with every local run green:
+
+```text
+HyperLab Quickshell runtime contract: clipboard-notice failed (255)
+file:///tmp/hyperlab-runtime-.../scenario.qml:568 Expected token `identifier'
+```
+
+The `clipboard-notice` scene of `tests/host_quickshell_clipboard_contract.py`
+named a local `long`. The check above read only `.qml` files, and this scene is
+a string in a Python file until the test writes it to a temporary directory.
+
+The local is now `longest`. The check also reads the strings of every Python
+file, joins the parts of a sum or an f-string, and looks inside the script's
+own literals, because `Qt.createQmlObject("...")` holds QML too. A string counts
+when it binds a name the way QML or its script does; C, Lua and prose do not. A
+member such as `state.transient` is legal there: Qt 6.10.2 loads the navigation
+scene that reads it.
+
+The Qt 6.10.2 libraries of the `PySide6-Essentials` 6.10.2 wheel, with a small
+loader in place of `qmlscene`, gave CI's error at the same line with the old
+name. With the new one all eight scenes of the contract pass there, and on Qt
+6.11.2. `tests/MUTATIONS.md` ("QML names Qt 6.10 reserves in scenes held as
+text") lists the breaks of the check.
+
+What it cannot see: a name put together while the test runs, and QML in a file
+that is neither `.qml` nor `.py`.
