@@ -1911,6 +1911,12 @@ constants, checked by `tests/product_symbol_geometry_contract.py`.
 claim. There is no second logo. Software verification does not close physical
 Nitro acceptance under both compositors or Predator replay.
 
+### Icons
+
+One drawing means one thing: Lock, Suspend, Reboot, Log out and Power off each
+have their own glyph, the same one wherever the action appears, and the power
+sign is left for power off, start and the state "off".
+
 ### Machines
 
 The bar's focus item uses the Machine sphere defined by ADR 0064. In the

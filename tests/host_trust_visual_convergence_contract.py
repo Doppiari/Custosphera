@@ -62,7 +62,7 @@ def main() -> int:
         ('title: "Keyboard"', panel),
         ('title: "Theme"', panel),
         ('title: "Wallpaper"', panel),
-        ("launcher.icons.power", launcher),
+        ("launcher.icons.lock", launcher),
     ):
         require(
             marker in corpus,

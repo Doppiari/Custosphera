@@ -29,6 +29,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   host cannot prove the window in time, and now comes back once the proofs have held
   for five seconds, or for longer, up to forty, when that keeps happening. A window
   that reaches a Machine still shows its network at once.
+- **Fixed:** the button that shows the Machines as cards, and the applications in the
+  launcher, drew a bug with a tick; they now draw a grid. Lock, Suspend, Reboot and
+  Log out each have their own icon, and the power sign is left for power.
 
 ## 2026-12-24
 

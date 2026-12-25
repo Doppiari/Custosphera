@@ -514,7 +514,7 @@ Item {
                         width: parent.width
                         tokens: pane.tokens
                         theme: pane.theme
-                        glyph: pane.icons.power
+                        glyph: pane.icons.restart
                         title: pane.machineActions.labelFor(modelData)
                         interactive: true
                         enabled: entry.available
@@ -562,7 +562,7 @@ Item {
                         width: parent.width
                         tokens: pane.tokens
                         theme: pane.theme
-                        glyph: pane.icons.power
+                        glyph: modelData === "reboot" ? pane.icons.restart : pane.icons.power
                         title: pane.machineActions.labelFor(modelData)
                         interactive: true
                         enabled: entry.available

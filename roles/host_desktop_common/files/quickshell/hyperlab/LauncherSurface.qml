@@ -113,7 +113,7 @@ PanelWindow {
           glyph: launcher.icons.audio,
           action: "audio-volume-down", osd: "audio" },
         { title: "Lock the screen", hint: "Immediate", context: "host session",
-          glyph: launcher.icons.power, action: "session-lock", osd: "" }
+          glyph: launcher.icons.lock, action: "session-lock", osd: "" }
     ]
 
     function acronym(text) {

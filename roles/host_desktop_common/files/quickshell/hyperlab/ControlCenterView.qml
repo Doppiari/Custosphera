@@ -419,7 +419,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.power
+                        glyph: view.icons.lock
                         title: "Lock"
                         value: "Screen"
                         hint: "immediate"
@@ -432,7 +432,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.power
+                        glyph: view.icons.suspend
                         title: "Suspend"
                         value: "Host"
                         hint: "immediate"
@@ -452,7 +452,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.session
+                        glyph: view.icons.logout
                         title: "Log out"
                         value: "Session"
                         hint: "confirmation required"
@@ -466,7 +466,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.power
+                        glyph: view.icons.restart
                         title: "Reboot"
                         value: "Host"
                         hint: "confirmation required"
