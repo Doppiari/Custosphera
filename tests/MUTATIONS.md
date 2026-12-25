@@ -10365,9 +10365,11 @@ Each break was made in its own copy of the tree, in `LauncherSurface.qml`,
 | `network-not-spoken` | The accessible name leaves the network out. | `clipboard-notice` | `the notice does not say the network aloud` |
 | `notice-says-failed` | A refusal reads *Failed*. | `clipboard-changed` | `the notice does not say that the Machine changed` |
 | `refusal-words-stay` | `showOsd()` keeps the words of the last refusal. | `clipboard-notice` | `a failed send wears an earlier refusal, or a network` |
+| `fading-refusal-reads-sent` | `failure` is empty once the card starts to fade. | `clipboard-notice` | `a refusal reads as a send while it fades` |
+| `fading-wait-reads-sent` | `pending` is false once the card starts to fade. | `clipboard-notice` | `a send with no answer reads as done while it fades` |
 | `card-keeps-320` | The clipboard notice does not grow. | `clipboard-notice` | `a long name cut the notice or its network` |
 
-All 24 were red and the unbroken contract is green. The files as they were
+All 26 were red and the unbroken contract is green. The files as they were
 before the change are red too: `a row that was not chosen was sent to`.
 `typing-keeps-ordinary-row` and `refusal-words-stay` were green at first: the
 contract got the case each one needed.

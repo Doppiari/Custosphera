@@ -356,6 +356,14 @@ NOTICE = EVENTS + """
             keyEvents.wait(20);
             check(!nodes(osd, item => item.text === long + " changed, choose again")[0].truncated,
                   "a long name cut the words of the refusal");
+            // A card that fades keeps its words: it never turns into "Sent to".
+            osd.shown = false;
+            check(osd.label === "Clipboard" && osd.value === long + " changed, choose again" && !osd.namesNetwork,
+                  "a refusal reads as a send while it fades");
+            sharedSurfaces.requestClipboardSend("clean-desk", "", "clean");
+            osd.shown = false;
+            check(osd.label === "Clipboard" && osd.value === "Sending…" && !osd.namesNetwork,
+                  "a send with no answer reads as done while it fades");
             // The words of a refusal are not those of the next failure.
             sharedSurfaces.requestClipboardSend("clean-desk", "", "clean");
             sharedSurfaces.settleActionOsd("clipboard:clean-desk", false, "no clipboard receiver");

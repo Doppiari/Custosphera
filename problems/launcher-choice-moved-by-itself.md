@@ -44,6 +44,9 @@ from the handler that closes the list. A click on a row closed the list anyway.
   sends only to the row already chosen, otherwise it chooses it.
 - The outside handler looks at where the click was.
 
+- The notice keeps its own words while it fades. Before, a failed or unanswered
+  send read "Sent to NAME" for the last tenth of a second.
+
 The other lists still open on their first row and go back to it on typing, but
 a refresh keeps the row that was reached.
 

@@ -1,11 +1,10 @@
 // HyperLab on-screen display (V447-C9.3).
 //
 // One OSD geometry for the whole shell, 320x72, bottom-centred above the
-// screen edge: one icon, one labelled value, one neutral track. Only the
-// clipboard notice grows wider, so that neither the Machine nor its network
-// is cut. Audio after
+// screen edge: one icon, one labelled value, one neutral track. Audio after
 // a volume or mute action, the keyboard layout, theme or wallpaper mode
-// after a cycle, "Report saved" after the report key.
+// after a cycle, "Report saved" after the report key. Only the clipboard
+// notice grows wider, so that neither the Machine nor its network is cut.
 //
 // The card reads the host's own structured state — the audio level as a
 // number, never a percentage parsed back out of display text — so it cannot
@@ -43,11 +42,11 @@ PanelWindow {
     readonly property string kind: osd.shellSurfaces.osdKind
     property bool shown: false
 
-    readonly property string failure:
-        osd.shown ? String(osd.shellSurfaces.osdFailure) : ""
+    // Also while the card fades: a refused or unanswered send must not read
+    // "Sent to" on its way out.
+    readonly property string failure: String(osd.shellSurfaces.osdFailure)
 
-    readonly property bool pending:
-        osd.shown && osd.shellSurfaces.osdPending === true
+    readonly property bool pending: osd.shellSurfaces.osdPending === true
 
     readonly property var level: osd.shellState.audioLevel
 
