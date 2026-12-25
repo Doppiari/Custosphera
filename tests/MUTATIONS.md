@@ -4804,6 +4804,34 @@ replayed red and green on the `deployment` stage after this change.
 | V90 | Drop `always` from the preflight's tags | deployment | `a tag selection can copy shell code without the preflight: Refuse a shell code change while the shell has busy children` |
 | V91 | Drop `always` from the prediction's tags | deployment | `a tag selection can copy shell code without the preflight: Predict whether this apply changes the running shell's code` |
 
+The prediction is now one call of the role's module `shell_code_plan`, and
+the copy of the shell directory runs only when the module names it. V86, V87
+and V91 were replayed red on the `deployment` stage of the new task. Stages
+of `tests/shell_code_plan_contract.py` are its functions, each with a fresh
+directory: `copy_answer_contract` asks the real `ansible.builtin.copy` the
+same questions, `failure_contract` makes each read fail,
+`redirected_directory_contract` and `module_start_contract` need a few
+seconds. Each case below was broken on its own copy of the tree, one break
+at a time, and was red with the stated result; the unbroken tree is green in
+every stage. None survived.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V92 | The mode is not compared | copy_answer_contract | `one mode changed: the answer differs from the copy's ['tree']: …` |
+| V93 | The owner is not compared | copy_answer_contract | `another owner: the answer differs from the copy's ['bridge', 'tree']: …` |
+| V94 | The group is not compared | copy_answer_contract | `another group: the answer differs from the copy's ['bridge', 'tree']: …` |
+| V95 | The destination is looked at, and read, through a link | copy_answer_contract | `a link to the same bytes: the answer differs from the copy's ['tree']: …` |
+| V96 | The mode of a directory that holds files is compared | copy_answer_contract | `a directory of files with another mode: the answer differs from the copy's []: …` |
+| V97 | The module sets the mode it finds different | copy_answer_contract | `one mode changed: the comparison wrote in the fixture tree` |
+| V98 | An error while a destination is read is taken for equal | failure_contract | `an unreadable destination: not a refusal: … "differs": []` |
+| V99 | Every error of `lstat` is taken for a missing file | failure_contract | `a destination below a file: not a refusal: …` |
+| V100 | An empty list is accepted | failure_contract | `an empty list: not a refusal: … "differs": []` |
+| V101 | A link in place of a directory is not a difference | redirected_directory_contract | `a redirected directory passed: …` |
+| V102 | The prediction runs in a loop of two | module_start_contract; deployment | `the prediction started 2 modules instead of one: …`; `the shell-code prediction must be one unconditional call of the role's module` |
+| V103 | The directory copy is always skipped (`when: false`) | deployment; preflight-ansible | `a shell-code copy has another condition: …`; `the fixture installed no shell code` |
+| V104 | The directory copy always runs (no `when`) | deployment; preflight-ansible | `a shell-code copy has another condition: …`; `an unchanged apply copied the shell directory: …` |
+| V105 | One bridge is left out of the list | deployment | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/privatestack-operation.py", …]], …}` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from

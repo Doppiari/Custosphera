@@ -5,10 +5,12 @@ from __future__ import annotations
 import ast
 from contextlib import ExitStack, contextmanager
 import configparser
+import grp
 import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import shlex
 import shutil
@@ -31,6 +33,7 @@ HYPRLAND = ROOT / "roles/host_desktop_hyprland"
 SCRIPT = COMMON / "handlers/refresh.py"
 SHELL_NOTICE = "Refresh the running HyperLab shell"
 PLAN_NOTICE = "Predict whether this apply changes the running shell's code"
+COPY_NOTICE = "Install the non-active shared HyperLab Quickshell source"
 PREFLIGHT_NOTICE = "Refuse a shell code change while the shell has busy children"
 CONFIG_ROOT = "{{ host_desktop_common_shell_stage.config_root }}"
 FEATURES = CONFIG_ROOT + "/features.json"
@@ -136,8 +139,6 @@ def deployment_contract() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     pipeline = [*common, *sway, *hyprland, task]
     for role_tasks in (common, sway, hyprland):
         for copy in role_tasks:
-            if copy.get("check_mode") is True:
-                continue  # A prediction writes nothing.
             action = copy.get("ansible.builtin.copy", {})
             for item in copy.get("loop", [{}]):
                 if not isinstance(item, dict):
@@ -167,7 +168,7 @@ def shell_code_copies(common: list[dict[str, Any]]) -> list[dict[str, Any]]:
     copies = []
     for task in common:
         action = task.get("ansible.builtin.copy")
-        if action is None or task.get("check_mode") is True:
+        if action is None:
             continue
         dest = action.get("dest", "")
         if dest == FEATURES:
@@ -178,7 +179,8 @@ def shell_code_copies(common: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def resolved_source(role: Path, source: str) -> str:
-    for prefix, base in (("{{ playbook_dir }}/..", ROOT), ("{{ role_path }}/..", role.parent)):
+    for prefix, base in (("{{ playbook_dir }}/..", ROOT), ("{{ role_path }}/..", role.parent),
+                         ("{{ role_path }}/files", role / "files")):
         if source.startswith(prefix):
             return str(Path(str(base) + source[len(prefix):]).resolve())
     return str((role / "files" / source).resolve())
@@ -207,6 +209,17 @@ def copy_entries(role: Path, task: dict[str, Any]) -> list[tuple[str, str, Any, 
     return entries
 
 
+def plan_entries(plan: dict[str, Any]) -> list[tuple[str, str, Any, Any]]:
+    """The same four values for every entry of the prediction."""
+    entries = []
+    for entry in plan["shell_code_plan"]["entries"]:
+        require({"src", "dest", "mode"} <= set(entry) <= {"src", "dest", "mode", "directory_mode"},
+                "a predicted entry has other fields: " + json.dumps(entry))
+        entries.append((resolved_source(COMMON, entry["src"]), entry["dest"], entry["mode"],
+                        entry.get("directory_mode")))
+    return entries
+
+
 def foreign_shell_code_entries(common: list[dict[str, Any]], sway: list[dict[str, Any]],
                                hyprland: list[dict[str, Any]]) -> set[tuple[str, str, Any, Any]]:
     """Copies other roles make of executables the running shell runs.
@@ -221,7 +234,7 @@ def foreign_shell_code_entries(common: list[dict[str, Any]], sway: list[dict[str
     entries = set()
     for role, tasks in ((SWAY, sway), (HYPRLAND, hyprland)):
         for task in tasks:
-            if "ansible.builtin.copy" not in task or task.get("check_mode") is True:
+            if "ansible.builtin.copy" not in task:
                 continue
             for entry in copy_entries(role, task):
                 require(not (entry[1].startswith(BRIDGES) and "{{" in entry[1]),
@@ -243,19 +256,17 @@ def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, 
     require(len(plans) == 1 and len(checks) == 1,
             "the role needs one shell-code prediction and one busy-shell preflight")
     plan, check = plans[0], checks[0]
-    require(plan.get("check_mode") is True and plan.get("diff") is False and "when" not in plan
-            and not any(key in plan for key in ("ignore_errors", "failed_when", "changed_when")),
-            "the shell-code prediction must be an unconditional check-mode copy")
-    require(plan.get("ansible.builtin.copy") == {
-        "src": "{{ item.src }}", "dest": "{{ item.dest }}", "owner": "root", "group": "root",
-        "mode": "{{ item.mode }}", "directory_mode": "{{ item.directory_mode | default(omit) }}"},
-        "the prediction must compare exactly what the copies install")
+    require(set(plan) == {"name", "tags", "shell_code_plan", "register"},
+            "the shell-code prediction must be one unconditional call of the role's module")
+    arguments = plan["shell_code_plan"]
+    require(set(arguments) == {"owner", "group", "entries"} and arguments["owner"] == "root"
+            and arguments["group"] == "root", "the prediction must compare exactly what the copies install")
     copies = shell_code_copies(common)
     # The role's own shell-code copies, and every copy a later role makes of
     # an executable the shell runs (the Sway role's status bridge).
     expected = sorted({entry for task in copies for entry in copy_entries(COMMON, task)}
                       | foreign_shell_code_entries(common, sway, hyprland), key=str)
-    predicted = sorted(copy_entries(COMMON, plan), key=str)
+    predicted = sorted(plan_entries(plan), key=str)
     require(predicted == expected, "the prediction does not cover exactly the shell-code copies: "
             + json.dumps({"missing": [e for e in expected if e not in predicted],
                           "extra": [p for p in predicted if p not in expected]}))
@@ -265,6 +276,11 @@ def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, 
             "a shell-code copy is not root-owned like the prediction")
     plan_result = plan.get("register")
     require(isinstance(plan_result, str), "the prediction must be registered")
+    # Only the directory copy is worth skipping; without an answer it fails.
+    for task in copies:
+        condition = ("(host_desktop_common_shell_stage.config_root ~ '/') in " + plan_result + ".differs"
+                     if task["name"] == COPY_NOTICE else None)
+        require(task.get("when") == condition, "a shell-code copy has another condition: " + task["name"])
     require(check.get("become") is True and check.get("become_user") == "{{ admin_user }}",
             "the preflight must inspect the configured desktop user's shell")
     argv = shlex.split(check["ansible.builtin.script"]["cmd"].replace("{{ role_path }}", str(COMMON)))
@@ -1163,6 +1179,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                     BRIDGES: str(bins) + "/"}
     role = root / "roles/common_fixture"
     (role / "tasks").mkdir(parents=True)
+    shutil.copytree(COMMON / "library", role / "library")
     files = role / "files"
     shell_sources = files / "quickshell/hyperlab"
     shell_sources.mkdir(parents=True)
@@ -1203,23 +1220,35 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                            if key not in ("ansible.builtin.script", "become", "become_user")}
                 fixture["ansible.builtin.command"] = {"argv": [sys.executable, str(probe), argv[-1]]}
                 tasks.append(fixture)
-            elif (task is plan or any(task is copy for copy in copies)
+            elif task is plan:
+                fixture = rewrite(task, replacements)
+                fixture["shell_code_plan"].update(owner=pwd.getpwuid(os.geteuid()).pw_name,
+                                                  group=grp.getgrgid(os.getegid()).gr_name)
+                tasks.append(fixture)
+            elif (any(task is copy for copy in copies)
                   or task.get("ansible.builtin.file", {}).get("path") == CONFIG_ROOT):
                 tasks.append(rewrite(task, replacements))
         (role / "tasks/main.yml").write_text(yaml.safe_dump(tasks))
         playbook = root / "apply.yml"
         playbook.write_text(yaml.safe_dump([{"name": "Isolated shell-code apply", "hosts": "localhost",
                                              "gather_facts": False, "become": False,
+                                             "vars": {"host_desktop_common_shell_stage":
+                                                      {"config_root": str(installed / "shell")}},
                                              "roles": ["common_fixture", "host_desktop_sway"]}]))
         env = dict(os.environ, ANSIBLE_LOCAL_TEMP=str(root / "local"), ANSIBLE_REMOTE_TEMP=str(root / "remote"),
-                   ANSIBLE_NOCOLOR="1", ANSIBLE_ROLES_PATH=str(root / "roles"))
+                   ANSIBLE_NOCOLOR="1", ANSIBLE_ROLES_PATH=str(root / "roles"), ANSIBLE_PIPELINING="1")
 
-        def apply(busy: bool) -> tuple[bool, str]:
+        def apply(busy: bool, *options: str) -> tuple[bool, str]:
             members = [os.getpid(), child.pid] if busy else [os.getpid()]
             (cgroup / "cgroup.procs").write_text("".join(f"{pid}\n" for pid in members))
-            result = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
-                                    env=env, capture_output=True, text=True, check=False, timeout=300)
+            result = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", *options,
+                                     str(playbook)], env=env, capture_output=True, text=True, check=False, timeout=300)
             return result.returncode == 0, result.stdout + result.stderr
+
+        def outcome(output: str, notice: str) -> str:
+            """The status word of a task's first result line, such as "ok" or "skipping"."""
+            require(output.count(f" : {notice}]") == 1, "a task ran not exactly once: " + notice + output)
+            return output.split(f" : {notice}]", 1)[1].splitlines()[1].split(":", 1)[0]
 
         # A fresh install with an idle shell copies everything.
         succeeded, output = apply(busy=False)
@@ -1228,30 +1257,40 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         require({"shell/ShellState.qml", "shell/product.yml", "bin/privatestack-machine-actions",
                  "bin/privatestack-hyperlab"} <= set(shipped),
                 "the fixture installed no shell code")
-        # Nothing would change: an open connection does not block the apply.
-        succeeded, output = apply(busy=True)
-        require(succeeded and PREFLIGHT_NOTICE in output
-                and "skipping" in output.split(PREFLIGHT_NOTICE, 1)[1].split("TASK", 1)[0],
-                "an unchanged apply inspected the busy shell: " + output)
         # One stale file of each kind; the refusal must come before any copy.
-        # The first two are put back by hand, product.yml by the idle apply.
+        # Each one is put back before the next, keeping its installed mode, so
+        # that only the file under test differs. The last one stays stale.
         stale = {"bin/privatestack-machine-actions": files / "privatestack-machine-actions.py",
                  "bin/privatestack-hyperlab": sway_role / "files" / status[0]["src"],
-                 "shell/ShellState.qml": shell_sources / "ShellState.qml", "shell/product.yml": None}
+                 "shell/product.yml": ROOT / "tools/product.yml",
+                 "shell/ShellState.qml": None}
         for name, source in stale.items():
             (installed / name).write_text("previous release\n")
             before = tree_hashes(installed)
-            succeeded, output = apply(busy=True)
-            require(tree_hashes(installed) == before, "a refused apply replaced shell code before refusing: " + name)
-            require(not succeeded and f"Shell refresh refused: shell children [{child.pid} sleep] are not "
-                    "read-only observers" in output,
-                    "the busy preflight did not refuse with the refresh's words: " + output)
+            for options in ((), ("--tags", "hyperlab_provenance")):
+                succeeded, output = apply(True, *options)
+                require(tree_hashes(installed) == before,
+                        "a refused apply replaced shell code before refusing: " + name)
+                require(not succeeded and f"Shell refresh refused: shell children [{child.pid} sleep] are not "
+                        "read-only observers" in output,
+                        "the busy preflight did not refuse with the refresh's words: " + output)
             if source is not None:
-                shutil.copy(source, installed / name)
-        # The same stale state with an idle shell is brought up to date.
+                (installed / name).write_bytes(source.read_bytes())
+                require(tree_hashes(installed) == shipped, "the fixture did not put back " + name)
+        # The same state with an idle shell is brought up to date: one stale
+        # file of the directory is enough to start the directory's copy.
         succeeded, output = apply(busy=False)
         require(succeeded and tree_hashes(installed) == shipped,
                 "an idle shell did not receive the new shell code: " + output)
+        require(outcome(output, COPY_NOTICE) == "changed",
+                "a different file did not start the directory copy: " + output)
+        # The second pass changes nothing, starts no directory copy, and an
+        # open connection does not block it.
+        succeeded, output = apply(busy=True)
+        require(succeeded and outcome(output, PREFLIGHT_NOTICE) == "skipping",
+                "an unchanged apply inspected the busy shell: " + output)
+        require(outcome(output, COPY_NOTICE) == "skipping" and " changed=0 " in output,
+                "an unchanged apply copied the shell directory: " + output)
     finally:
         child.kill()
         child.wait()

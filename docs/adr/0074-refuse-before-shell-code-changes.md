@@ -26,7 +26,7 @@ Proposed:
 
 1. **Refuse before the first change.** `host_desktop_common` starts, right
    after its validations and before any package, directory or file task,
-   with a check-mode copy of every shell-code copy in the role: the shell
+   with a comparison of every shell-code copy in the role: the shell
    tree, `product.yml` and every bridge it installs under
    `/usr/local/bin` (`features.json` stays out: it has its own live
    observer). It also covers every copy a later role makes of an
@@ -62,6 +62,33 @@ Proposed:
    from the shell, then reapply" instead of the generic invalid-data
    message. A refusal the bridge reports keeps its own cause.
 
+4. **Compare in one process.** The comparison was a check-mode
+   `ansible.builtin.copy` until 2026-12-25. That starts several modules for
+   each file: 120 seconds on the Nitro, in every pass, for files that one
+   process reads in a twentieth of a second. It is now one call of the
+   role's own module, `shell_code_plan`, with the whole list. The module
+   reads the checkout and the installed files on the same computer, writes
+   nothing in any mode and names the entries that differ. The refusal is as
+   strict as before:
+   - A file differs when its content, mode, owner or group differs, when it
+     is missing, and when a link or anything but a regular file is in its
+     place. A missing directory differs. Files that only the destination
+     has do not count. These are the answers of the copy, and the contract
+     asks the real copy the same questions.
+   - The copy sets the mode and owner of an existing directory only when no
+     file is below it, so only then does the module compare them. Any other
+     answer would name a difference that no apply repairs, and refuse every
+     apply while a connection is open.
+   - One answer is stricter: a link in place of a directory differs. The
+     copy writes through it, but the refresh refuses such a tree.
+   - What cannot be read or compared stops the apply: an unreadable file on
+     either side, a missing or redirected source, an empty list, a repeated
+     destination. It is never an answer.
+
+   The copy of the shell directory, 43 seconds with nothing to change, runs
+   only when the module names that directory. The single-file copies always
+   run.
+
 The refresh after the copies is unchanged and still refuses a child that
 appeared after the preflight. Item 3 reports that window, and a refusal by
 the final refresh after the Hyprland role's service unit, only when the
@@ -86,8 +113,10 @@ failure that is not a refusal.
   connections are the operator's work. ADR 0061 stands.
 - Comparing the installed generation inside the preflight: before the
   copies it describes the code already installed, not what this apply
-  will install. A check-mode copy of exactly those copies can predict
+  will install. Comparing the sources of exactly those copies can predict
   it; the contract keeps both lists equal.
+- One check-mode copy for each file with pipelining: 59 seconds against 63
+  for the shell directory alone.
 - Writing the outdated record at the preflight, before any copy: an apply
   that then fails before copying (a package or directory task) would
   leave a shell that runs the installed code saying it is older, a false
@@ -112,13 +141,19 @@ not helped until it is replaced once.
 `tests/shell_reload_after_apply_contract.py` checks the order (nothing but
 validations before the preflight), the prediction list against the role's
 copies and every Sway or Hyprland copy of an executable the shell runs,
-the `always` tag, the `when` and the fatal refusal. It applies the role's
+the `always` tag, the `when` of the preflight and of the directory copy,
+and the fatal refusal. It applies the role's
 own prediction, preflight and copies, then the Sway role's status-bridge
 copy, with real Ansible into a temporary tree, with the real busy-child
 test reading a fixture control group that holds a real child: a stale
 bridge (including the status bridge), QML file or `product.yml` is refused
-with installed hashes unchanged, an unchanged apply passes while busy and
-an idle shell receives the code. It also checks when the outdated record
+with installed hashes unchanged, for the full apply and for `--tags
+hyperlab_provenance`. An idle shell receives the code; the next apply passes
+while busy, changes nothing and skips the directory copy.
+`tests/shell_code_plan_contract.py` compares the module with the real copy,
+checks that it leaves the trees untouched, makes each read fail in turn and
+counts the modules that the role's own list starts: one. The first contract
+also checks when the outdated record
 is written, removed and refused. `tests/host_quickshell_runtime_contract.py`
 checks unknown verbs (contract and offers identical to the answer without
 them), malformed known verbs, and the notice in both panes. This is

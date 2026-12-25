@@ -83,6 +83,7 @@ SECONDS: dict[str, int] = {
     "tests/contract_mutations.py": 155,
     "tests/host_quickshell_runtime_contract.py": 134,
     "tests/image-store-refusals.yml": 93,
+    "tests/shell_code_plan_contract.py": 90,
     "tests/machine_showcase_contract.py": 70,
     "tests/release_probe_contract.py": 66,
     "tests/verify_parallel_parity_contract.py": 65,

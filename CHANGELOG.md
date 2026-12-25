@@ -10,6 +10,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-25
 
+- **Changed:** applying the host configuration spends far less time on the shell's files:
+  they are compared all at once, and copied only when one of them is different. An apply
+  that would change a shell with open Machine connections still stops before it changes
+  anything.
 - **Fixed:** the check of the Super+Print report no longer waits for a program left
   behind by a `timeout` command that, when it has to kill, kills only what it started,
   as the one of Ubuntu 26.04 does by its source. The key itself works as before.
