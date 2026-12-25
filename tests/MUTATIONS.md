@@ -7886,6 +7886,49 @@ parameters are refused, so the allowance is in use and no wider than the
 types the shell declares. The contract reads source text only; whether
 Qt 6.10.2 parses the shell is checked by CI, which runs that Qt.
 
+## QML names Qt 6.10 reserves in scenes held as text
+
+The check is `python tests/host_quickshell_qml_identifier_contract.py`. Run on
+2026-12-25, each break in its own temporary copy of the tree's Python and QML
+files. "Scenes" is `tests/host_quickshell_clipboard_contract.py`, and "check" is
+the contract itself.
+
+| Mutation | File and break | Observed red diagnostic |
+| --- | --- | --- |
+| `scene-long` | Scenes: the longest name is `const long` again. | `long` is a name in `const long =  .repeat(63);` |
+| `scene-arrow-parameter` | Scenes: `nodes(osd, short => short.text === longest)`. | `short` is a name in that line |
+| `scene-destructured` | Scenes: `for (const [presses, name, native] of`. | `native` is a name in that line |
+| `scene-function-parameter` | Scenes: `function key(byte)`. | `byte` is a name in that line |
+| `scene-property` | Scenes: the `Window` given to `Qt.createQmlObject` gains `property int long: 0`. | `long` is a name in that line |
+| `scene-in-a-sum` | Scenes: the same property in the second part of a literal the script joins with `+`. | `long` is a name in `; property int long: 0 }` |
+| `python-sum` | Scenes: a Python sum closes a script literal in one part and names `long` in the next. | `long` is a name in the joined line |
+| `member-refused` | Check: a member is no longer legal. | `tests/documentation_capture_contract.py`: `transient` is a name in `&& state.transient ===` |
+| `returns-nothing` | Check: `embedded_misuses()` returns an empty list. | All 22 bad samples: `is no longer refused` |
+| `call-removed` | Check: `embedded_misuses()` is never called. | All 22 bad samples |
+| `const-not-seen` | Check: `BINDS_A_NAME` loses its `const`, `let` and `var` line. | 10 samples, `'a' + build('const long = 1;')` first |
+| `function-not-seen` | Check: it loses its `function` line. | `function key(long) { }` and the one with a return type |
+| `arrow-not-seen` | Check: it loses its `=>` line. | `rows.map((a, long) => 1)` and `rows.map(long => 1)` |
+| `catch-not-seen` | Check: it loses its `catch` line. | `try { } catch (long) { }` |
+| `property-not-seen` | Check: it loses its `property` line. | 4 samples, the `Qt.createQmlObject` one first |
+| `signal-not-seen` | Check: it loses its `signal` line. | `signal long` and `signal moved(int long)` |
+| `id-not-seen` | Check: it loses its `id` line. | `Item { id: long }` |
+| `literals-not-read` | Check: the literals of the script are not read. | The two `Qt.createQmlObject` samples |
+| `literals-not-unescaped` | Check: they are read with their backslashes. | The sample with `objectName: \"a\"` |
+| `sums-not-joined` | Check: the parts of a Python sum are read one by one. | `'const a = "' + name + '"; const long = 1;'` |
+| `f-strings-not-joined` | Check: the same for an f-string. | `f'const a = "{name}"; const long = 1;'` |
+| `unknown-parts-not-read` | Check: a call inside a sum is not searched for texts. | `'a' + build('const long = 1;')` |
+| `spread-is-a-member` | Check: `...` counts as the dot of a member. | `const all = [...long];` |
+| `types-refused` | Check: a type position is no longer legal. | `tests/acceptance_scripts_contract.py`: `int` is a name in a `property int` line |
+| `anything-binds` | Check: every text counts as QML or script. | `bootstrap/iso/live-installer/embed-payload.py`: `package` is a name in a sentence |
+| `strings-not-stripped` | Check: strings and comments are not removed. | `tests/bar_core_focus_contract.py`: `long` is a name in `indexOf("long-")` |
+
+Every break exited 1, and the unbroken copy exited 0. Those from
+`returns-nothing` to `spread-is-a-member` were made on a tree with no misuse:
+only the samples in the contract see them. Before the samples were added, a
+check that no longer read Python files was green even with `scene-long` made.
+`scene-property` and `scene-in-a-sum` were also green at first, and the check
+then learned to look inside the script's literals.
+
 ## The network inventory is on by default
 
 The checks are `python tests/host_desktop_common_contract.py`,
