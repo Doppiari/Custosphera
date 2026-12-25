@@ -10552,3 +10552,45 @@ is in the host's `hyprland.lua.j2`.
 All twelve were red, and the restored tree is green in both checks. Render was
 also red with both options missing, before the change. These observations are
 software verification only.
+## A Machine does not start without the isolation table
+
+"Bats" is `bats tests/lab_isolation_start_guard.bats`, "Guard" is
+`python tests/lab_isolation_start_guard_contract.py`, "Check mode" is
+`python tests/foundation_check_mode_contract.py` and "Render" is
+`tests/render.yml` with `--skip-tags privileged`. Run on 2026-12-25, each
+break in its own copy of the tree. Unless a row says otherwise the break is in
+`roles/lab_isolation/files/lab-isolation-start-guard.py`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `nft-failure-passes` | The hook exits 0 when `nft` fails. | Bats: `a missing table refuses the start and says how to load it`, `nft failing refuses the start, even after a complete answer` |
+| `nft-status-ignored` | The exit status of `nft` is not read. | Bats: the same two |
+| `nft-missing-passes` | The hook exits 0 when `nft` cannot run. | Bats: `nft missing, or not executable, refuses the start` |
+| `hang-passes` | The hook exits 0 when `nft` does not answer in time. | Bats: `an nft that hangs refuses the start` |
+| `refusal-exits-0` | The refusal is printed and the status is 0. | Bats: every refusal |
+| `table-not-required` | An answer without the table is not refused. | Bats: `an answer that is not the listing refuses the start` (the hook then crashes, so the start is still refused, but with a traceback instead of one line) |
+| `dormant-passes` | The `dormant` flag is not read. | Bats: `a dormant table filters nothing and refuses the start` |
+| `forward-not-asked`, `input-not-asked` | One chain leaves `CHAINS`. | Bats: `a missing chain refuses the start, whichever it is` |
+| `hook-not-compared` | A chain counts whatever its netfilter hook. | Bats: `a chain that is not attached to its hook refuses the start` |
+| `other-table-counts` | A chain counts whatever its table. | Bats: `chains of another table or family do not count` |
+| `nft-from-environment` | The path of `nft` comes from a variable. | Bats: `the environment does not choose the nft that answers` |
+| `nft-from-path` | `nft` is looked for on `PATH`. | Bats: the same |
+| `every-phase` | The phase is not read. | Bats: `every other phase passes without asking the kernel` |
+| `session-asked` | The account is not read. | Bats: `the VMs of a user session, whose libvirt is not root, are left alone` |
+| `speaks-on-stdout` | The hook prints a word when it passes. | Bats: `the table with its two base chains lets the Machine start, silently` |
+| `not-executable` | The file loses its executable bit. | Bats: every case |
+| `other-table-name` | The role's defaults name another table. | Guard: `the hook asks for another table than the one the role loads` |
+| `new-chain-unasked` | The template gains a third base chain. | Guard: `the hook does not ask for exactly the template's base chains` |
+| `mode-0644` | The role installs the hook with mode 0644. | Guard: `the hook is not installed root-owned and executable` |
+| `wrong-directory` | The hook lands outside `qemu.d`. | Guard: `libvirt does not look for the hook where it lands` |
+| `no-notify` | The install notifies nothing. | Guard: `the first run did not write the hook and restart libvirt` |
+| `no-check-before-write` | A running domain is not refused before the write. | Guard: the run with a domain running ends with the handler's words, after the file was written |
+| `handler-ignores-domains` | The handler restarts libvirt whatever runs. | Guard: `libvirt restarted under a domain that had just started, or nothing says what to do` |
+| `no-flush` | The handlers wait for the end of the play. | Guard: `the first run did not write the hook and restart libvirt` (the restart comes after the later role) |
+| `virsh-asked-without-libvirt` | A handler loses its check mode condition. | Check mode: `needs libvirt in a check mode that has none` |
+| `nftables-restarted` | The nftables handler restarts the unit. | Guard: `nftables is not only enabled and reloaded`; Render: the assertion on the reload |
+| `page-drops-the-limits` | `docs/network-flows.md` says that the hook reads the rules. | Guard: `the page does not say: It does not read the rules` |
+
+All were red, and the unbroken tree is green. `no-flush` was green at first:
+the contract ran nothing after the role, so it could not see a restart that
+came too late. A later task now follows the role in the fixture.
