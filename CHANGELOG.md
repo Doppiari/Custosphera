@@ -13,8 +13,6 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** a test scene used a name that the older Qt of Ubuntu 26.04 refuses, which
   stopped the automated checks there. The check for such names now also reads the
   scenes written inside the Python tests.
-- **Fixed:** in a small window the Sfere page shows every detail of a network, which
-  scroll when they do not fit, and no label around the host is drawn over another.
 - **Fixed:** in a small window every detail of a network on the Sfere page can be read:
   they scroll when they do not fit. From about 1280x720, or half of a 1920x1080 screen,
   the names and states of the host and the networks are no longer drawn over each other.
