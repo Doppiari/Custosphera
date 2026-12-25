@@ -3475,9 +3475,9 @@ Scope {
     // One whole word and at most one newline, as the controller reads it.
     // Anything else, no answer included, is not the previous value.
     function applyWallpaperMode(raw) {
-        const match = /^(public|personal|product)\n?$/.exec(raw);
-        state.wallpaperState = match
-            ? { "value": match[1], "known": true }
+        const word = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
+        state.wallpaperState = ["public", "personal", "product"].includes(word)
+            ? { "value": word, "known": true }
             : { "value": "", "known": false };
     }
 
