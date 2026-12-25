@@ -194,6 +194,73 @@ def application_cases() -> None:
                     f"{untrusted.returncode} {untrusted.stderr!r}")
 
 
+# --------------------------------------------------------------- ownership
+
+class OwnedPath(type(Path())):
+    """A real file whose stat() answers the owner a case names.
+
+    Who owns a file on this computer depends on who runs the contract, and
+    in a user namespace that does not map user 0 no file is root's.
+    """
+
+    owner: int
+
+    def stat(self, *, follow_symlinks: bool = True) -> os.stat_result:
+        values = list(super().stat(follow_symlinks=follow_symlinks)[:10])
+        values[stat.ST_UID] = self.owner
+        return os.stat_result(values)
+
+
+def user_zero_mapped(uid_map: str) -> bool:
+    """Whether a /proc/PID/uid_map gives user 0 an owner outside."""
+    rows = [line.split() for line in uid_map.splitlines()]
+    require(bool(rows) and all(len(row) == 3 and all(field.isdigit() for field in row) for row in rows),
+            f"unreadable user map: {uid_map!r}")
+    return any(int(first) == 0 and int(count) > 0 for first, _outside, count in rows)
+
+
+def ownership_cases(bridge: ModuleType) -> None:
+    """The real ownership check: root-owned, not writable by group or
+    others, no link. The fixture names each owner, so every case holds
+    whoever runs the contract."""
+    root, session = 0, 1000
+    with tempfile.TemporaryDirectory() as temporary:
+        def owned(name: str, owner: int) -> OwnedPath:
+            path = OwnedPath(temporary, name)
+            path.owner = owner
+            return path
+
+        def executable(name: str, owner: int, mode: int = 0o755) -> OwnedPath:
+            path = owned(name, owner)
+            path.write_text("#!/bin/sh\n")
+            path.chmod(mode)
+            return path
+
+        root_owned = executable("root-owned", root)
+        require(bridge.trusted_executable(root_owned), "a root-owned executable was refused")
+        for mode in (0o775, 0o757):
+            require(not bridge.trusted_executable(executable(f"writable-{mode:o}", root, mode)),
+                    f"a systemd-run writable by group or others ({mode:o}) was trusted")
+        require(not bridge.trusted_executable(executable("session-owned", session)),
+                "a systemd-run not owned by root was trusted")
+        link = owned("link", root)
+        link.symlink_to(root_owned)
+        require(not bridge.trusted_executable(link), "a linked systemd-run was trusted")
+        require(not bridge.trusted_executable(owned("absent", root)), "an absent systemd-run was trusted")
+
+    # One real system file as well, wherever root's files read as root's.
+    for uid_map, mapped in (("         0          0 4294967295\n", True), ("0 100000 65536\n", True),
+                            ("1000 1000 1\n0 100000 1000\n", True), ("      1000       1000          1\n", False),
+                            ("1000 0 1\n", False)):
+        require(user_zero_mapped(uid_map) is mapped, f"the user map {uid_map!r} was misread")
+    if user_zero_mapped(Path("/proc/self/uid_map").read_text()):
+        system = Path("/bin/sh").resolve()
+        require(system.stat().st_uid == 0, f"the system's own shell is not root's: {system}")
+        require(bridge.trusted_executable(system), f"the system's own shell was refused: {system}")
+    else:
+        print("Shell launch scope contract: the real /bin/sh case was left out: user 0 is not mapped here")
+
+
 # ------------------------------------------------------------- connections
 
 def connection_cases() -> None:
@@ -265,33 +332,7 @@ def connection_cases() -> None:
         require(lines == [] and exec_call is not None and exec_call[0] == "refused",
                 f"{verb}: an untrusted systemd-run was accepted: {lines!r} {exec_call!r}")
 
-    # The real ownership check: root-owned, not writable by group or others,
-    # no link. Each case holds whoever runs the contract, root included.
-    with tempfile.TemporaryDirectory() as temporary:
-        def executable(name: str, mode: int) -> Path:
-            path = Path(temporary) / name
-            path.write_text("#!/bin/sh\n")
-            path.chmod(mode)
-            return path
-
-        # Run as root (the nested lab), these files are root-owned, so only
-        # the mode rule can refuse them.
-        for mode in (0o775, 0o757):
-            require(not bridge.trusted_executable(executable(f"writable-{mode:o}", mode)),
-                    f"a systemd-run writable by group or others ({mode:o}) was trusted")
-        system = Path("/bin/sh").resolve()
-        root_owned = executable("root-owned", 0o755) if os.getuid() == 0 else system
-        require(root_owned.stat().st_uid == 0, f"no root-owned executable for the fixture: {root_owned}")
-        require(bridge.trusted_executable(root_owned), "a root-owned executable was refused")
-        link = Path(temporary) / "link"
-        link.symlink_to(root_owned)
-        require(not bridge.trusted_executable(link), "a linked systemd-run was trusted")
-        require(not bridge.trusted_executable(Path(temporary) / "absent"), "an absent systemd-run was trusted")
-        session = executable("session-owned", 0o755)
-        if os.getuid() == 0:
-            os.chown(session, 65534, 65534)
-        require(session.stat().st_uid != 0, "the fixture could not make a file owned by someone else")
-        require(not bridge.trusted_executable(session), "a systemd-run not owned by root was trusted")
+    ownership_cases(bridge)
 
     # A foreground verb ends with its work: it is not a scope.
     lines, exec_call = run("restart-capture", "sid")

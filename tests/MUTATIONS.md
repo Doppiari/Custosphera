@@ -8107,7 +8107,9 @@ restore the copy byte-for-byte and run it again.
 | `redirect-after-exec-commented` | The same, with a comment naming `_redirect_connection_output(` left before the exec. | the same diagnostic: the order is read from the syntax tree, not the text | Exit 0, contract OK. |
 | `machine-run-owner-ignored` | `trusted_executable` in `privatestack-machine-actions.py` drops `metadata.st_uid == 0`. | `a systemd-run not owned by root was trusted` | Exit 0, contract OK. |
 | `machine-run-follows-link` | `trusted_executable` drops its `is_symlink()` refusal. | `a linked systemd-run was trusted` | Exit 0, contract OK. |
-| `machine-run-mode-ignored` | `trusted_executable` drops `metadata.st_mode & 0o022 == 0`. | Run with uid 0, as in the nested lab: `a systemd-run writable by group or others (775) was trusted`. Run unprivileged it stays green: the fixture's files are then owned by the caller, and the owner rule refuses them first. | Exit 0, contract OK. |
+| `machine-run-mode-ignored` | `trusted_executable` drops `metadata.st_mode & 0o022 == 0`. | `a systemd-run writable by group or others (775) was trusted` | Exit 0, contract OK. |
+| `user-map-never` | `user_zero_mapped` in the contract itself always answers `False`, which would leave the real `/bin/sh` out everywhere. | `the user map '         0          0 4294967295\n' was misread` | Exit 0, contract OK. |
+| `user-map-first-row` | `user_zero_mapped` reads only the first row. | `the user map '1000 1000 1\n0 100000 1000\n' was misread` | Exit 0, contract OK. |
 | `listing-verb-unbound` | `unitRecords` in `MachineActions.qml` no longer compares the listed verb with the unit's. | `a malformed listing was accepted` | Exit 0, contract OK. |
 | `listing-machine-unbound` | `unitRecords` accepts any Machine for a matching unit. | `a malformed listing was accepted` | Exit 0, contract OK. |
 | `unit-machine-raw` | `unitMachine` in `MachineActions.qml` returns the Machine name unencoded. | `a unit the bridge wrote was not adopted with its Machine and verb` | Exit 0, contract OK. |
@@ -8121,6 +8123,16 @@ saved file byte-for-byte made it pass again. The first replay of
 group, and an early run read a half-written heartbeat; the fixture now gives
 every group its member list and the stand-in client replaces its count
 whole, and the replay above is the corrected one.
+
+The three `trusted_executable` rows were replayed on 2026-12-25, when the
+fixture began to name the owner of each file. Before, `machine-run-mode-ignored`
+was red only as root, and the contract stopped at `no root-owned executable for
+the fixture` where user 0 is not mapped. These three and the two `user-map`
+rows are red with the diagnostics above as the user, in
+`unshare --user --map-current-user`, with `TMPDIR` on a directory of mode 755
+under the home, and as user 0 of `unshare --user --map-root-user`. In that last
+namespace the unbroken contract is red too, on purpose: user 0 is mapped and
+the real `/bin/sh` is not its own (`the system's own shell is not root's`).
 
 ## A Machine finished by hand: one Verify, asserted steps, close access next
 
