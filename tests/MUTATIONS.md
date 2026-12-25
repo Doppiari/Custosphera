@@ -10498,3 +10498,35 @@ is in the host's `hyprland.lua.j2`.
 All twelve were red, and the restored tree is green in both checks. Render was
 also red with both options missing, before the change. These observations are
 software verification only.
+## Sfere in a small window
+
+`python tests/sfere_view_contract.py` opens the page at each size of `SIZES`,
+with the `small_window` machines of its fixture. Files are under
+`roles/host_desktop_common/files/quickshell/hyperlab/`. Run on 2026-12-25,
+each break alone in its own copy of the tree, with every scene; the message is
+the one of the scene named, and other sizes were often red with it. The
+previous shell is red in all nine of these scenes: "the details under the seal do
+not scroll".
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `details-do-not-scroll` | `SealPanel.qml`: the details' `interactive` is `false`. | 1280x720: "the line that says there is more of the details is wrong" |
+| `facts-without-a-width` | `SealPanel.qml`: `factsWidth` is the panel's `share` alone. | 945x1037: "a text of the details passes the dividing line or is cut" |
+| `room-from-the-heights-only` | `SfereView.qml`: `arrange` compares no pair of lines. | 1280x720: "words on the seal are drawn over other words" |
+| `freshness-out-with-the-sentence` | `SfereView.qml`: the freshness line is visible only with the host's sentence. | 700x1000: "the freshness line is not on the seal" (first red as a wrong count of words; the check now comes before the count) |
+| `spread-at-every-size` | `SfereView.qml`: the radius is always the most the stage allows. | no-machines: "at 1920x1080 the drawing is not the one of a full page" |
+| `sentence-out-first` | `SfereView.qml`: the second step leaves the sentence out and keeps the isolation on the same line. | 760x900: "the words on the seal are not all there" |
+| `panel-takes-the-drawing` | `SfereView.qml`: the panel takes what it needs, whatever the drawing leaves. | 1280x720: "words on the seal leave the stage" |
+| `corner-words-forgotten` | `SfereView.qml`: the panel does not leave `cornerRoom`. | 620x1000: "words on the seal are drawn over other words" |
+| `floor-keeps-its-tilt` | `SfereView.qml`: the floor takes `tilt`, not `floorTilt`. | 1280x720: "a sphere does not stand on the floor's ring" |
+| `list-loses-the-sentence` | `SfereView.qml`: `hostLine` says the sentence only while it is drawn. | 700x1000: "the list for a screen reader lost the host's sentence" |
+| `page-keys-off` | `SfereView.qml`: the Page Down shortcut is off. | 1280x720: "Page Down does not reach every text of the details" |
+| `another-network-keeps-its-place` | `SealPanel.qml`: another network does not reset `contentY`. | 1280x720: "another network does not start from the top of its details" |
+| `top-on-every-poll` | `SealPanel.qml`: `onDetailChanged` instead of `onShownNetworkChanged`. | 1280x720: "a poll moved the details" (green until the poll of the contract brought a change: the shell redraws nothing for the same rows) |
+| `more-always-said` | `SealPanel.qml`: the thin line ignores `interactive`. | 945x1037: "the line that says there is more of the details is wrong" |
+| `space-counted-as-more` | `SealPanel.qml`: the space under the rule's last line counts as text. | 1920x1080: the same message |
+| `address-wraps` | `SealPanel.qml`: a fact's value is at most 120 pixels wide and wraps. | 1280x720: "an address is broken" |
+| `one-row-whatever-the-width` | `SealPanel.qml`: `paired` is always true. | 700x1000: "the details leave no room for a card" |
+| `width-of-the-shown-network` | `SealPanel.qml`: `widest` reads the shown network only. | 945x1037: "the details change width with the network" |
+
+All eighteen were red. These observations are software verification only.
