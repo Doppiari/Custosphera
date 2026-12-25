@@ -5,7 +5,7 @@
 return {
     keyboard_layout = "{{ host_desktop_hyprland_input_defaults.keyboard_layout_cycle | join(',') }}",
     keyboard_variant = "{{ host_desktop_hyprland_input_defaults.keyboard_variant }}",
-    keyboard_options = "{{ host_desktop_hyprland_input_defaults.keyboard_options }}",
+    keyboard_options = "{{ host_desktop_hyprland_keyboard_options }}",
 
     touchpad = {
         disable_while_typing = {{ 'true' if host_desktop_hyprland_input_defaults.touchpad.dwt == 'enabled' else 'false' }},

@@ -441,6 +441,38 @@ def outdated_record_contract(module: Any, directory: Path) -> None:
                     patch.object(module, "replace_shell", side_effect=lambda *_: pid[0] + 1):
                 require(module.refresh_quickshell(case_env)["changed"] is True, "refresh did not run")
             require(not case_record.exists(), f"{case}: a successful refresh left the outdated record")
+    # The refused replacement had already ended the older resident: nobody is
+    # left to tell, and the refusal itself must remain the reported error.
+    for gone in (FileNotFoundError(2, "gone"), ProcessLookupError(3, "gone")):
+        gone_runtime = directory / ("outdated-gone-" + str(gone.errno))
+        gone_runtime.mkdir(mode=0o700)
+        gone_env = {"XDG_RUNTIME_DIR": str(gone_runtime)}
+        refusal = RuntimeError("Shell did not restart with a new resident identity")
+        exited = [False]
+
+        def resident_ticks(_: int, gone: OSError = gone, exited: list[bool] = exited) -> int:
+            if exited[0]:
+                raise gone
+            return 50
+
+        def end_resident(*_: Any, refusal: RuntimeError = refusal, exited: list[bool] = exited) -> int:
+            exited[0] = True
+            raise refusal
+
+        with patch.object(module, "boot_ticks", return_value=200), \
+                patch.object(module, "process_ticks", side_effect=resident_ticks), \
+                patch.object(module, "shell_properties", return_value=shell), \
+                patch.object(module, "source_generation", return_value="b" * 64), \
+                patch.object(module, "replace_shell", side_effect=end_resident):
+            with module.checkpoint(gone_env, "quickshell") as saved:
+                saved.record("a" * 64, 40, 41)
+            try:
+                module.refresh_quickshell(gone_env)
+            except (RuntimeError, OSError) as exc:
+                require(exc is refusal, f"an exited resident hid the refusal: {exc!r}")
+            else:
+                raise AssertionError("a refused refresh succeeded")
+        require(not (gone_runtime / record.name).exists(), "an exited resident was recorded as outdated")
 
 
 def load_refresh() -> Any:
@@ -1749,6 +1781,87 @@ def inert_replacement_contract(module: Any, directory: Path) -> None:
             shell.wait(timeout=5)
 
 
+def restart_wait_contract(module: Any) -> None:
+    """systemd may still name the killed shell after its process is gone."""
+    env = {"XDG_RUNTIME_DIR": "/private"}
+    program = [sys.executable, "-c", "import time; time.sleep(30)"]
+    # Real processes: the second answer still names the killed shell, which is
+    # reaped before its identity can be read. The third names the new shell.
+    with subprocess.Popen(program) as shell, subprocess.Popen(program) as replacement:
+        try:
+            answers = []
+
+            def answer(_: Any) -> dict[str, str]:
+                answers.append(len(answers))
+                if len(answers) == 2:
+                    require(shell.wait(timeout=5) == -signal.SIGKILL, "the old shell was not killed")
+                    require(not Path(f"/proc/{shell.pid}").exists(), "the old shell was not reaped")
+                return properties(MainPID=str(shell.pid if len(answers) <= 2 else replacement.pid))
+
+            with patch.object(module, "shell_properties", side_effect=answer), \
+                    patch.object(module, "busy_members", return_value=[]), \
+                    patch.object(module.subprocess, "run"):
+                result = module.replace_shell(env, properties(MainPID=str(shell.pid)))
+            require(result == replacement.pid and len(answers) == 3,
+                    "an exited shell process was taken for the new one")
+            require(replacement.poll() is None, "the new shell was signalled")
+        finally:
+            for process in (shell, replacement):
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=5)
+
+    def wait(ticks: Any) -> tuple[int | None, BaseException | None, float]:
+        clock = [0.0]
+        reads = [0]
+
+        def read(pid: int) -> int:
+            reads[0] += 1
+            require(reads[0] <= 1000, "the wait for the new shell has no deadline")
+            return 50 if reads[0] == 1 else ticks(reads[0])
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+
+        with patch.object(module, "shell_properties", return_value=properties()), \
+                patch.object(module, "paused_shell"), patch.object(module, "require_idle_cgroup"), \
+                patch.object(module, "busy_members", return_value=[]), \
+                patch.object(module, "process_ticks", side_effect=read), \
+                patch.object(module.subprocess, "run"), \
+                patch.object(module.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(module.time, "sleep", side_effect=sleep):
+            try:
+                return module.replace_shell(env, properties()), None, clock[0]
+            except (RuntimeError, OSError) as exc:
+                return None, exc, clock[0]
+
+    # The process can also go between opening its stat file and reading it.
+    for gone in (FileNotFoundError(2, "gone"), ProcessLookupError(3, "gone")):
+        def exits_once(read: int, gone: OSError = gone) -> int:
+            if read == 2:
+                raise gone
+            return 60
+
+        result, error, _ = wait(exits_once)
+        require(result == 41 and error is None, f"one exited process ended the wait: {error!r}")
+
+        def always_gone(read: int, gone: OSError = gone) -> int:
+            raise gone
+
+        result, error, waited = wait(always_gone)
+        require(result is None and str(error) == "Shell did not restart with a new resident identity"
+                and abs(waited - 30) < 0.2, f"a shell that never returns is not its own refusal: {error!r}")
+    # Only an exited process is asked for again; any other failure is final.
+    for failure in (RuntimeError("Resident process is redirected or belongs to another user"),
+                    PermissionError(13, "denied")):
+        def unreadable(read: int, failure: Exception = failure) -> int:
+            raise failure
+
+        result, error, waited = wait(unreadable)
+        require(result is None and error is failure and waited == 0,
+                f"an unsafe process identity was asked for again: {error!r}")
+
+
 def delayed_stop_contract(module: Any, directory: Path) -> None:
     """Signal submission need not stop a real process before its next sample."""
     send = module.signal.pidfd_send_signal
@@ -1835,6 +1948,7 @@ def main() -> int:
         replacement_contract(module, directory)
         inert_pause_retry_contract()
         inert_replacement_contract(module, directory)
+        restart_wait_contract(module)
         delayed = directory / "delayed-stop"
         delayed.mkdir()
         delayed_stop_contract(module, delayed)

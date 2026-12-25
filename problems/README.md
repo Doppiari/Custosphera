@@ -664,6 +664,10 @@ proof.
 - [`shell-refresh-refused-on-first-incomplete-stop.md`](shell-refresh-refused-on-first-incomplete-stop.md):
   the installed shell refresh failed the host apply on one incomplete
   SIGSTOP sample; it now resumes the shell and retries for ten seconds.
+- [`shell-refresh-read-the-shell-it-had-ended.md`](shell-refresh-read-the-shell-it-had-ended.md):
+  systemd still named the killed shell while it was being reaped, and the
+  refresh failed the host apply on its missing `/proc` entry; an exited
+  process is now asked for again within the same 30 seconds.
 - [`shell-connections-held-host-applies.md`](shell-connections-held-host-applies.md):
   Machine connections and applications opened from the shell were in its
   control group, so every apply that changed shell code waited for them to

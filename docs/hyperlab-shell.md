@@ -935,13 +935,17 @@ root:root with mode 0644, beneath the existing root-owned config directory.
 With the shipped defaults it reads:
 
 ```json
-{"networks_view_enabled": true, "nitro_view_enabled": false}
+{"networks_view_enabled": true, "nitro_view_enabled": false, "caps_lock_is_super": false}
 ```
 
-This small document contains only the two view booleans, each at most once;
+This small document contains only these three booleans, each at most once;
 `nitro_view_enabled` is described [below](#nitro-hardware-readbacks-opt-in).
-Unreadable, malformed, duplicate-key, extra-key or nonboolean content
-disables both views; a missing member disables only its own view. The
+`caps_lock_is_super` is no setting of its own: it is `true` where the recorded
+[hardware profile](hardware-profiles.md#caps-lock-as-super-on-the-predator)
+makes Caps Lock a second Super key, and only adds that to the header of the
+key sheet. Unreadable, malformed, duplicate-key, extra-key or nonboolean
+content disables both views and that note; a missing member disables only its
+own. The
 running shell watches it: disabling withdraws the tab and returns an open
 Networks page to Session, invalidating pending observations. Installation
 starts or restarts no shell. The existing stage and recovery contracts still

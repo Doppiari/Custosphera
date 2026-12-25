@@ -54,6 +54,9 @@ IDLE_WAIT_SECONDS = 10
 STOP_RETRY_SECONDS = 10
 STOP_RETRY_DELAY = 0.05
 CHECKOUT_POINTER = Path("/etc/hyperlabctl/checkout")
+# What reading /proc reports for a process that has exited: its directory is
+# gone, or it went between opening one of its files and reading it.
+PROCESS_EXITED = (FileNotFoundError, ProcessLookupError)
 
 
 def runtime_path() -> Path:
@@ -539,7 +542,13 @@ def replace_shell(env: dict[str, str], properties: dict[str, str]) -> int:
         current = shell_properties(env)
         if current["ActiveState"] == "active" and current["LoadState"] == "loaded":
             new_pid = int(current["MainPID"])
-            if (new_pid, process_ticks(new_pid)) != (pid, started):
+            # systemd can still name the killed shell while it is being reaped.
+            # A process that has exited is not the new shell: ask again.
+            try:
+                replaced = (new_pid, process_ticks(new_pid)) != (pid, started)
+            except PROCESS_EXITED:
+                replaced = False
+            if replaced:
                 return new_pid
         if time.monotonic() >= deadline:
             raise RuntimeError("Shell did not restart with a new resident identity")
@@ -573,7 +582,10 @@ def refresh_quickshell(env: dict[str, str]) -> dict[str, bool | str]:
             # The refusal stays fatal. A resident known to run older code is
             # told so; an unknown one is not judged.
             if older:
-                saved.mark_outdated(generation, pid)
+                try:
+                    saved.mark_outdated(generation, pid)
+                except PROCESS_EXITED:
+                    pass  # The older resident was already ended: nobody to tell.
             raise
         if source_generation("quickshell") != generation:
             raise RuntimeError("Installed shell changed during refresh; reapply")

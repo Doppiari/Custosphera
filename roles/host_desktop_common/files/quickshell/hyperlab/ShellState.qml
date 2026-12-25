@@ -322,6 +322,8 @@ Scope {
     // ------------------------------------------------------------ networks
 
     property bool networksViewEnabled: false
+    // Caps Lock is a second Super key on this computer.
+    property bool capsLockIsSuper: false
     // Injected once by the root, independent of presentation instances.
     property bool networksPageVisible: false
     property bool networksMachinesVisible: false
@@ -352,16 +354,20 @@ Scope {
         ? state.networksObserved : []
 
     function applyFeatures(raw) {
-        // This small document holds at most the two known booleans, each
+        // This small document holds at most the three known booleans, each
         // once. Duplicate, additional or nonboolean members and malformed or
-        // unreadable content disable every page; a missing member disables
-        // only its own page.
+        // unreadable content make all three false; a missing member is false
+        // by itself.
         const source = String(raw).trim();
-        const shape = /^\{\s*"(networks_view_enabled|nitro_view_enabled)"\s*:\s*(?:true|false)\s*(?:,\s*"(networks_view_enabled|nitro_view_enabled)"\s*:\s*(?:true|false)\s*)?\}$/
+        const member = '"(networks_view_enabled|nitro_view_enabled|caps_lock_is_super)"\\s*:\\s*(?:true|false)\\s*';
+        const shape = new RegExp("^\\{\\s*" + member + "(?:,\\s*" + member + ")?(?:,\\s*" + member + ")?\\}$")
             .exec(source);
-        const parsed = shape !== null && shape[1] !== shape[2] ? state.parseJson(source) : null;
+        const names = shape === null ? [] : shape.slice(1).filter(name => name);
+        const parsed = names.length > 0 && new Set(names).size === names.length
+            ? state.parseJson(source) : null;
         state.networksViewEnabled = parsed !== null && parsed.networks_view_enabled === true;
         state.nitroViewEnabled = parsed !== null && parsed.nitro_view_enabled === true;
+        state.capsLockIsSuper = parsed !== null && parsed.caps_lock_is_super === true;
     }
 
     onNetworksReadableChanged: {

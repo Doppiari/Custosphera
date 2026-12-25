@@ -29,6 +29,16 @@ addresses are collected, never guessed. A new laptop is added only after that
 report and the validation checklist in `arch-hypervisor-lab/hardware/` have
 been reviewed. Component-level success is not called a full pipeline pass.
 
+## Caps Lock as Super on the Predator
+
+The Super key of the Predator does not work, and every shortcut of the host
+starts with it. Its profile therefore carries the XKB option `caps:super`:
+under Hyprland and Sway, Caps Lock is a second Super key and no longer toggles
+capitals. The lock screen and the header of the key sheet say so on that
+computer. The boundary is unchanged: `SUPER` is the host's modifier and `ALT`
+the guests' ([keybinding security](keybinding-security.md)). The other profiles
+set no option, and a computer without a recorded profile gets none.
+
 ## Nitro VFIO CPU isolation
 
 The reviewed i5-10300H topology has four physical cores with sibling pairs

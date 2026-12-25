@@ -1227,6 +1227,29 @@ NETWORKS_DISABLED = r"""
                 check(!sharedState.networksViewEnabled, "invalid feature document enabled Networks");
                 check(!sharedSurfaces.openSubpage("networks"), "invalid feature permitted direct navigation");
             }
+            // Whether Caps Lock is a second Super: a third member of the same
+            // document, with the same refusals.
+            check(!sharedState.capsLockIsSuper, "a document without the Caps Lock member claims it");
+            sharedState.networkFixtureLoad(
+                '{"networks_view_enabled": true, "nitro_view_enabled": false, "caps_lock_is_super": true}\n');
+            check(sharedState.capsLockIsSuper && sharedState.networksViewEnabled
+                  && !sharedState.nitroViewEnabled, "the document of a Caps Lock host was not read");
+            sharedState.applyFeatures('{"caps_lock_is_super":false,"networks_view_enabled":true}');
+            check(!sharedState.capsLockIsSuper && sharedState.networksViewEnabled,
+                  "a false Caps Lock member was not read independently");
+            for (const raw of ["", "{}", '{"networks_view_enabled":true}',
+                              '{"caps_lock_is_super":"true"}', '{"caps_lock_is_super":1}',
+                              '{"caps_lock_is_super":true,"extra":false}',
+                              '{"caps_lock_is_super":true,"caps_lock_is_super":true}',
+                              '{"caps_lock_is_super":true,"nitro_view_enabled":true,"caps_lock_is_super":true}',
+                              '{"networks_view_enabled":true,"nitro_view_enabled":true,"caps_lock_is_super":true,"networks_view_enabled":true}',
+                              '{"nitro_view_enabled":true,"nitro_view_enabled":true,"caps_lock_is_super":true}']) {
+                sharedState.applyFeatures('{"caps_lock_is_super":true}');
+                check(sharedState.capsLockIsSuper, "a single Caps Lock member was not read");
+                sharedState.applyFeatures(raw);
+                check(!sharedState.capsLockIsSuper && !sharedState.nitroViewEnabled,
+                      "a document without a valid Caps Lock member claims it: " + raw);
+            }
             sharedState.networkFixtureLoad('{"networks_view_enabled":true}');
             sharedState.networkFixtureUnreadable();
             check(!sharedState.networksViewEnabled, "unreadable feature document kept Networks enabled");

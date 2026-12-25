@@ -79,6 +79,9 @@ whole-unit restart job:
 4. Send `SIGKILL` through that same descriptor without resuming the shell.
    The existing service policy restarts it and cleans up its observers.
    Wait for an active, different process identity before saving success.
+   systemd can still name the ended process while it is being reaped: a
+   named process that has exited is asked for again within the same 30
+   seconds. Any other failure to read its identity is a refusal.
    On a refusal or exception before termination, resume the pinned shell.
 
 This closes the launch race between inspection and termination. A normal

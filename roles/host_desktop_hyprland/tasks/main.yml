@@ -199,6 +199,25 @@
     fail_msg: >-
       The selected Host Hyprland palette source is missing or unreadable.
 
+- name: Read the recorded hardware profile, when this host has one
+  ansible.builtin.slurp:
+    src: "{{ host_profile_report_path }}"
+  register: host_desktop_hyprland_hardware_report
+  failed_when: false
+  changed_when: false
+
+- name: Resolve the per-machine input settings
+  ansible.builtin.set_fact:
+    host_desktop_hyprland_keyboard_options: >-
+      {{ (host_profiles[host_desktop_hyprland_profile_name].desktop | default({}, true)).keyboard_options
+         | default(host_desktop_hyprland_input_defaults.keyboard_options)
+         if host_desktop_hyprland_profile_name in host_profiles
+         else host_desktop_hyprland_input_defaults.keyboard_options }}
+  vars:
+    host_desktop_hyprland_profile_name: >-
+      {{ (host_desktop_hyprland_hardware_report.content | b64decode | from_yaml).host_profile
+         if host_desktop_hyprland_hardware_report.content is defined else '' }}
+
 - name: Create the non-active Host Hyprland config directory
   ansible.builtin.file:
     path: "{{ host_desktop_hyprland_config_dir }}"

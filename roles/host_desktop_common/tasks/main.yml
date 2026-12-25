@@ -315,14 +315,31 @@
     directory_mode: "0755"
   when: (host_desktop_common_shell_stage.config_root ~ '/') in host_desktop_common_shell_code_plan.differs
 
+- name: Read the recorded hardware profile, when this host has one
+  ansible.builtin.slurp:
+    src: "{{ host_profile_report_path }}"
+  register: host_desktop_common_hardware_report
+  failed_when: false
+  changed_when: false
+
+# caps_lock_is_super only names the key on the key sheet. The compositors get
+# the option itself from the same profile.
 - name: Install the shared HyperLab runtime features
   ansible.builtin.copy:
     content: "{{ {'networks_view_enabled': host_desktop_common_networks_view_enabled,
-      'nitro_view_enabled': host_desktop_common_nitro_view_enabled} | to_json }}\n"
+      'nitro_view_enabled': host_desktop_common_nitro_view_enabled,
+      'caps_lock_is_super': 'caps:super' in host_desktop_common_keyboard_options.split(',')} | to_json }}\n"
     dest: "{{ host_desktop_common_shell_stage.config_root }}/features.json"
     owner: root
     group: root
     mode: "0644"
+  vars:
+    host_desktop_common_profile_name: >-
+      {{ (host_desktop_common_hardware_report.content | b64decode | from_yaml).host_profile
+         if host_desktop_common_hardware_report.content is defined else '' }}
+    host_desktop_common_keyboard_options: >-
+      {{ (host_profiles[host_desktop_common_profile_name].desktop | default({}, true)).keyboard_options | default('')
+         if host_desktop_common_profile_name in host_profiles else '' }}
 
 - name: Inspect installed shared HyperLab Quickshell files
   ansible.builtin.stat:

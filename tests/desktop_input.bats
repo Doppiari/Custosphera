@@ -102,6 +102,12 @@ assert "theme_cycle_binding" not in hardware["nitro-3060"]["desktop"]
 assert "XF86Presentation" not in rendered_profiles["nitro-3060"]
 assert "XF86Presentation" not in rendered_profiles["predator-3070"]
 
+# Caps Lock is a second Super on the Predator only; the Nitro's file is the
+# one of a computer with no recorded profile.
+assert rendered_profiles["nitro-3060"] == fallback
+assert rendered_profiles["predator-3070"] == fallback.replace(
+    "    xkb_layout it,us,ara\n", "    xkb_layout it,us,ara\n    xkb_options caps:super\n")
+
 sway = (root / "roles/host_desktop_sway/files/sway.config").read_text()
 assert (
     "bindsym $mod+Shift+t exec /usr/local/bin/privatestack-theme cycle"

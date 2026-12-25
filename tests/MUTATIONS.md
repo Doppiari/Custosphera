@@ -4851,6 +4851,26 @@ copy of the tree.
 | V109 | A directory in place of a file is not a difference | directory_for_file_contract | `a directory in place of a file passed: … "differs": []` |
 | V110 | The theme controller is left out of the list | deployment | `the prediction does not cover exactly the shell-code copies: {"missing": [["…/privatestack-theme.sh", …]], …}` |
 
+### The ended shell is still named while it is reaped
+
+The host apply at `33d0c87` failed with `FileNotFoundError` on the `/proc`
+entry of the process that systemd still named after the kill. Stages of
+`tests/shell_reload_after_apply_contract.py`, loaded as above: `wait` is
+`restart_wait_contract(load_refresh())`, `outdated` is
+`outdated_record_contract(load_refresh(), directory)`. All six cases change
+`refresh.py`; each was red with the stated result and green after the saved
+bytes were restored. None survived. Before the fix both stages were red with
+the V111 and V116 results.
+
+| ID | Break | Focused stage | Observed red result |
+| --- | --- | --- | --- |
+| V111 | Re-raise in the wait's `except PROCESS_EXITED:` | wait | `FileNotFoundError: [Errno 2] No such file or directory: '/proc/…'` |
+| V112 | Leave `ProcessLookupError` out of `PROCESS_EXITED` | wait; outdated | `one exited process ended the wait: ProcessLookupError(3, 'gone')`; `an exited resident hid the refusal: ProcessLookupError(3, 'gone')` |
+| V113 | Set `replaced = True` for an exited process | wait | `an exited shell process was taken for the new one` |
+| V114 | Catch `(OSError, RuntimeError)` in the wait | wait | `an unsafe process identity was asked for again: …` |
+| V115 | Sleep and `continue` in the wait's `except`, past the deadline check | wait | `the wait for the new shell has no deadline` |
+| V116 | Re-raise in the `except PROCESS_EXITED:` around `mark_outdated` | outdated | `an exited resident hid the refusal: FileNotFoundError(2, 'gone')` |
+
 ## Disposable boot access and SSH identity (ADR 0018)
 
 All twenty-three mutations below were observed red (exit 1), restored from
@@ -10410,6 +10430,40 @@ first and restored from the copy.
 
 All nine were red, and the restored tree is green in the three stages. These
 observations are software verification only.
+
+## Caps Lock as a second Super on the Predator
+
+The option lives in the Predator's hardware profile, and the lock screen and
+the key sheet name the key only there. Run on 2026-12-25, each break in its
+own copy of the tree; the unbroken copy is green. "Profiles" is
+`python tests/host_hyprland_parity_contract.py`, which runs the roles' own
+tasks and templates for the Predator, the Nitro, no report, an unknown profile
+and a fixture; "document" is `python tests/host_desktop_common_contract.py`,
+"Sway" `bats tests/desktop_input.bats`, "sheet"
+`python tests/host_key_sheet_contract.py` and "shell"
+`python tests/host_quickshell_runtime_contract.py`.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `option-on-nitro` | The Nitro's profile gets `caps:super` too. | Profiles, document, Sway | `nitro: Hyprland got 'keyboard_options = "caps:super",', not ''`; `nitro-3060: written bytes differ`; test 3 |
+| `option-off-predator` | The Predator's profile has no option. | Profiles, document, Sway | `predator: Hyprland got 'keyboard_options = "",', not 'caps:super'`; `predator-3070: written bytes differ`; test 3 |
+| `option-moved-to-default` | The option leaves the Predator's profile for the default of the Hyprland role. | Profiles | `predator: Hyprland got 'keyboard_options = "",'`. Every profile names its options, so its own empty value wins over the default, on the Nitro too: the Nitro's file does not change. |
+| `option-in-hyprland-default` | The default of the Hyprland role gets the option, the profile keeps it. | Profiles | `absent: Hyprland got 'keyboard_options = "caps:super",', not ''` |
+| `option-in-sway-default` | The same in the Sway role. | Profiles, Sway | `absent: Sway got the options ['caps:super']`; test 3 |
+| `input-from-default` | `hyprland-input.lua.j2` reads the role default again. | Profiles | `predator: Hyprland got 'keyboard_options = "",'` |
+| `touchpad-from-profile` | The Hyprland role merges the whole `desktop` of the profile. | Profiles | `fixture: the profile changed more than Hyprland's keyboard options` |
+| `modifier-alt` | `main_mod` is `"ALT"`. | Profiles, `keybinding_namespace_security_contract.py` | `predator: the host's modifier is ['local main_mod = "ALT"']`; `Hyprland host namespace is no longer SUPER` |
+| `hint-everywhere` | The lock screen always names Caps Lock. | Profiles | `nitro: the lock screen says` the Caps Lock hint |
+| `hint-nowhere` | It never does. | Profiles | `predator: the lock screen says ['text = SUPER host` |
+| `hint-whole-value` | It does only when `caps:super` is the one option. | Profiles | `fixture: the lock screen says ['text = SUPER host` |
+| `member-substring` | `caps_lock_is_super` looks for the text, not for an option of the list. | Document | `near: written bytes differ` |
+| `member-always-true` | It is always true. | Document | `Networks generated document differs` |
+| `header-unbound` | The launcher does not give the member to the sheet. | Sheet | `the key sheet does not say that Caps Lock is SUPER` |
+| `header-always` | The header always names Caps Lock. | Sheet | `the header of the key sheet is` |
+| `duplicate-accepted` | `applyFeatures` accepts a member given twice. | Shell | `invalid feature document enabled Networks` |
+| `member-guessed` | `capsLockIsSuper` is derived from another member. | Shell | `a false Caps Lock member was not read independently` |
+
+All were red. These observations are software verification only.
 
 ## The clipboard goes only where the operator chose
 

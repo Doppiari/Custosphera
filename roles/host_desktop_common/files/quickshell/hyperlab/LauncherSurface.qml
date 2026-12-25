@@ -80,6 +80,7 @@ PanelWindow {
 
     readonly property HostKeys hostKeys: HostKeys {
         productName: launcher.shellState.productName
+        capsLockIsSuper: launcher.shellState.capsLockIsSuper
     }
 
     // Native destinations. Aliases resolve to the destination they name, so

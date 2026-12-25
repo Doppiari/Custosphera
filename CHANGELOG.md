@@ -10,6 +10,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-25
 
+- **Fixed:** applying the host configuration no longer fails now and then while the
+  desktop shell restarts. If the shell does not come back within 30 seconds, the apply
+  says that, instead of an error about a missing process.
+- **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
+  Super key and no longer toggles capitals. The lock screen and the key sheet say so
+  there; every other computer keeps its keys.
 - **Fixed:** a test scene used a name that the older Qt of Ubuntu 26.04 refuses, which
   stopped the automated checks there. The check for such names now also reads the
   scenes written inside the Python tests.
