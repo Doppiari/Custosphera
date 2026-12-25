@@ -34,6 +34,7 @@ import json
 import os
 import random
 import re
+import select
 import stat
 import shutil
 import signal
@@ -102,6 +103,9 @@ class Screen:
 
     def now(self) -> bool:
         return self.value or self.locker_runs
+
+    def again(self) -> bool:
+        return self.now()
 
     def session_locked(self) -> bool:
         return self.locker_runs
@@ -1028,9 +1032,12 @@ def check_host_window_keyboard(accent, colours) -> None:
             actuator.read_settings()
 
             def focus(window, value):
-                # The focus arrives from another window, however it was before.
+                # The focus arrives from another window, however it was before,
+                # on a new one: a closed window's wait (check_host_return) is
+                # not its own.
                 answer[0] = value
                 for entered in ("0xf", window):
+                    actuator.borders.returns.closed(entered)
                     actuator.on_focus(json.dumps({"pid": 7, "app_id": "foot",
                                                   "window_id": entered, "xwayland": False}))
                 actuator.apply()
@@ -1117,8 +1124,14 @@ def check_host_window_keyboard(accent, colours) -> None:
             focus("0x7", HOST_WINDOW)
             clock[0] += 5.0
             due(HOST_WINDOW)
-            require(deadlines[-1] is None and live[:4] == grey,
+            require(deadlines[-1] is None and live[:4] == operator,
                     f"a proof had to finish {clock[0] - (deadlines[-1] or 0):.1f} s ago")
+            # It counts: the grey is back once the proofs held for their wait.
+            back = clock[0] + accent.HOST_RETURN_SECONDS
+            while clock[0] < back + 1.0 and live[:4] != grey:
+                due(HOST_WINDOW)
+            require(live[:4] == grey and back <= clock[0],
+                    f"the proofs hold and the keyboard shows {live} at {clock[0]}, not {back}")
             # One that took too long says that the host was busy: asked again
             # at the Host pace for a while, not three seconds later.
             due({**unverified, "transport_refusal": "host-evidence-stale"})
@@ -1613,9 +1626,11 @@ def check_service_shutdown(accent) -> None:
                 calls.append(argv)
                 return type("Result", (), {"returncode": 0})()
 
+            watched = []
+
             class Selector:
-                def register(self, *_args):
-                    pass
+                def register(self, source, *_args, watched=watched):
+                    watched.append(source)
 
                 def select(self, _timeout, sig=sig):
                     signal.getsignal(sig)(sig, None)
@@ -1659,6 +1674,8 @@ def check_service_shutdown(accent) -> None:
                     require(accent.run(ROOT) == 0, "normal termination did not finish cleanly")
                 require(calls[-1] == theme_border(accent, "0xa")
                         and not actuator.state.painted, "signal shutdown skipped cleanup")
+                require(actuator.borders.told_read in watched,
+                        "the loop does not wake when the painter takes a Host colour away")
                 require(during == [signal.SIG_IGN],
                         f"the Show networks key was still handled during shutdown: {during}")
 
@@ -3574,6 +3591,386 @@ def check_host_borders(accent, colours) -> None:
                     "a focused window listed as hidden lost its grey")
 
 
+class Paced:
+    """A desk whose proofs take what a check says, in both resolvers.
+
+    `seconds` maps the moment a proof is asked for to how long it takes. One
+    later than a second is refused, as the resolver does, or arrives all the
+    same when `refused` is False: the service judges its age by itself.
+    """
+
+    STALE = {**UNPLACED, "transport_refusal": "host-evidence-stale"}
+
+    def __init__(self, accent, root: Path, *windows: str, refused: bool = True,
+                 **options) -> None:
+        self.grey = accent.load_trust_map(MAP)["host"]
+        self.refused = refused
+        self.seconds = lambda _at: 0.05
+        self.answers: dict[str, object] = dict.fromkeys(windows, HOST_WINDOW)
+        self.compositor = Compositor(*windows)
+        self.desk = desk = Desk(accent, root, self.compositor,
+                                lambda surface: self.answers[surface["window_id"]],
+                                **{"rgb_mode": "focus-trust", **options})
+        desk.surfaces = {window: {"pid": pid, "app_id": "foot", "xwayland": False}
+                         for pid, window in enumerate(windows, 7)}
+        # What the keyboard showed, from when, and what the service said.
+        self.keyboard: list[tuple[float, str]] = []
+        self.said: list[tuple[str, dict]] = []
+        # Whether the keyboard and the focused border told different things.
+        self.apart: list[float] = []
+        plain = desk.nitro
+
+        def nitro(argv):
+            answer = plain(argv)
+            if argv[0] == "rgb":
+                self.keyboard.append((desk.clock[0], argv[2]))
+            return answer
+
+        desk.patches = (desk.patches[0], patch.object(accent, "nitro", nitro),
+                        patch.object(accent, "emit",
+                                     lambda event, payload: self.said.append((event, payload))),
+                        *desk.patches[2:])
+
+    def __enter__(self) -> "Paced":
+        desk = self.desk
+        desk.__enter__()
+        resolve, ask, apply = desk.resolve_focused, desk.worker.ask, desk.actuator.apply
+
+        def answer(value: object, taken: float) -> object:
+            late = value == HOST_WINDOW and taken >= 1.0 and self.refused
+            return self.STALE if late else value
+
+        def resolve_focused(surface):
+            desk.focus_seconds = self.seconds(desk.clock[0])
+            return answer(resolve(surface), desk.focus_seconds)
+
+        def asked(surface):
+            taken = desk.worker.seconds[surface["window_id"]] = self.seconds(desk.clock[0])
+            taken_up = ask(surface)
+            ready, value = desk.worker.pending
+            desk.worker.pending = ready, answer(value, taken)
+            return taken_up
+
+        def passed():
+            apply()
+            window = self.compositor.focused
+            if window and (self.desk.keyboard[0] == self.grey) != (
+                    self.compositor.colour(window) == "#" + self.grey):
+                self.apart.append(desk.clock[0])
+
+        desk.resolve_focused, desk.worker.ask, desk.actuator.apply = resolve_focused, asked, passed
+        desk.listed()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.desk.__exit__(*exc)
+
+    def late_once(self, taken: float = 1.2) -> float:
+        """The next proofs asked for in a moment take this long; since when."""
+        start = self.desk.clock[0]
+        self.seconds = lambda at: taken if at < start + 0.55 else 0.05
+        return start
+
+    def moves(self, window: str, since: float) -> tuple[list[float], list[float]]:
+        """When the keyboard and this border turned Host (+) or stopped to (-)."""
+        def turns(rows: list[tuple[float, str]], grey: str) -> list[float]:
+            found, was = [], None
+            for at, colour in rows:
+                now = colour == grey
+                if was is not None and now is not was and at >= since:
+                    found.append(at if now else -at)
+                was = now
+            return found
+        return (turns(self.keyboard, self.grey),
+                turns([(at, colour) for at, who, colour in self.compositor.history
+                       if who == window], "#" + self.grey))
+
+    def shows(self, window: str) -> tuple[str, str]:
+        return self.desk.keyboard[0], self.compositor.colour(window)
+
+    def waits(self) -> list[float]:
+        return [payload["seconds"] for event, payload in self.said if event == "host-return-waits"]
+
+
+def check_host_return(accent, colours) -> None:
+    """A Host colour that went for a late proof comes back once they hold.
+
+    It goes within its second as before. The keyboard and the border of the
+    focused window get it back together, after five seconds of proofs in time,
+    then ten, twenty and forty at most; a minute without a late one is five
+    again. The wait is the window's own and holds nothing back but Host.
+    """
+    grey, dev = colours["host"], colours["dev"]
+    host, waiting = (grey, "#" + grey), ("123456", UNKNOWN_BORDER)
+    require((accent.HOST_RETURN_SECONDS, accent.HOST_RETURN_LIMIT_SECONDS,
+             accent.HOST_CALM_SECONDS) == (5.0, 40.0, 60.0), "the waits are not 5 s to 40 s")
+
+    def loses(bench: Paced, window: str, taken: float = 1.2) -> float:
+        """One late proof; when the last of the two colours went."""
+        since = bench.late_once(taken)
+        bench.desk.run(3.0)
+        keyboard, border = bench.moves(window, since)
+        require(len(keyboard) == len(border) == 1 and keyboard[0] < 0 and border[0] < 0,
+                f"one proof of {taken} s moved the keyboard at {keyboard} and the border at "
+                f"{border}, from {since}")
+        require(bench.shows(window) == waiting, f"without Host it shows {bench.shows(window)}")
+        return max(-keyboard[0], -border[0])
+
+    def returns(bench: Paced, window: str, gone: float, wait: float) -> None:
+        """It comes back once, on both, when the proofs held for this long."""
+        bench.desk.run(gone + wait - 0.1 - bench.desk.clock[0])
+        require(bench.shows(window) == waiting,
+                f"{wait} s were to pass, and before that it shows {bench.shows(window)}")
+        bench.desk.run(1.5)
+        keyboard, border = bench.moves(window, gone + 1e-6)
+        require(bench.shows(window) == host and len(keyboard) == len(border) == 1,
+                f"after {wait} s of proofs it shows {bench.shows(window)}: the keyboard moved at "
+                f"{keyboard}, the border at {border}, from {gone}")
+
+    # 1. One late proof: refused by the resolver, or late by the service's own
+    # clock. One departure and one return, together.
+    for refused, taken in ((True, 1.2), (False, 1.2), (False, 1.7)):
+        with tempfile.TemporaryDirectory() as name, \
+                Paced(accent, Path(name), "0x7", refused=refused) as bench:
+            bench.desk.focus("0x7")
+            bench.desk.run(3.0)
+            require(bench.shows("0x7") == host, f"a Host window shows {bench.shows('0x7')}")
+            del bench.apart[:]
+            returns(bench, "0x7", loses(bench, "0x7", taken), 5.0)
+            require(not bench.apart, f"keyboard and border disagreed at {bench.apart}")
+            bench.desk.run(30.0)
+            require(bench.shows("0x7") == host and bench.waits() == [5.0],
+                    f"one wait was told as {bench.waits()}")
+
+    # Each alone does the same: the border with the keyboard left to the
+    # operator, and the keyboard where the compositor colours no window.
+    for backend, mode, alone in (("hyprland", "off", 1), ("sway", "focus-trust", 0)):
+        with tempfile.TemporaryDirectory() as name, \
+                patch.dict(os.environ, HYPERLAB_COMPOSITOR_BACKEND=backend,
+                           SWAYSOCK="/run/user/test/sway-session.sock"), \
+                Paced(accent, Path(name), "0x7", rgb_mode=mode) as bench:
+            bench.desk.focus("0x7")
+            bench.desk.run(3.0)
+            require(bench.shows("0x7")[alone] == host[alone], f"alone it shows {bench.shows('0x7')}")
+            since = bench.late_once()
+            bench.desk.run(20.0)
+            moved = bench.moves("0x7", since)
+            require(not moved[1 - alone] and len(moved[alone]) == 2
+                    and 5.0 <= sum(moved[alone]) <= 6.5 and bench.waits() == [5.0],
+                    f"on {backend}, keyboard mode {mode}, one late proof moved {moved}")
+            if backend == "sway":
+                # The loop itself wakes too late: no answer says so.
+                bench.desk.run(60.0)
+                bench.desk.clock[0] += 1.0
+                bench.desk.actuator.apply()
+                require(bench.desk.keyboard[0] == "123456" and bench.waits() == [5.0, 5.0],
+                        f"after a second without a proof the keyboard shows "
+                        f"{bench.desk.keyboard}, waits {bench.waits()}")
+
+    # Proofs that have become too slow for the border take the keyboard's
+    # colour too, and both wait until they fit again.
+    with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7") as bench:
+        desk = bench.desk
+        desk.focus("0x7")
+        desk.run(3.0)
+        for taken in (0.35, 0.43):
+            bench.seconds = lambda _at, taken=taken: taken
+            desk.run(5.0)
+        require(bench.shows("0x7") == host, f"slow proofs in time left {bench.shows('0x7')}")
+        del bench.apart[:]
+        start = desk.clock[0]
+        bench.seconds = lambda at, start=start: 0.47 if at < start + 0.5 else 0.43
+        desk.run(12.0)
+        require(bench.shows("0x7") == waiting and not bench.apart,
+                f"proofs too slow for the border left {bench.shows('0x7')}, apart at "
+                f"{bench.apart[:5]}")
+        bench.seconds = lambda _at: 0.05
+        desk.run(4.0)
+        require(bench.shows("0x7") == host and not bench.apart and bench.waits() == [5.0],
+                f"proofs that fit again left {bench.shows('0x7')}, apart at {bench.apart[:5]}, "
+                f"waits {bench.waits()}")
+
+    # 2. Late every other second for half a minute: one departure, no return
+    # until the proofs hold, and one line for the one wait.
+    for refused in (True, False):
+        with tempfile.TemporaryDirectory() as name, \
+                Paced(accent, Path(name), "0x7", refused=refused) as bench:
+            bench.desk.focus("0x7")
+            bench.desk.run(3.0)
+            start = bench.desk.clock[0]
+            bench.seconds = lambda at, start=start: 1.2 if int(at - start) % 2 == 0 else 0.05
+            bench.desk.run(30.0)
+            keyboard, border = bench.moves("0x7", start)
+            require(len(keyboard) == len(border) == 1 and bench.shows("0x7") == waiting,
+                    f"proofs late every other second moved the keyboard at {keyboard} and the "
+                    f"border at {border}")
+            bench.seconds = lambda _at: 0.05
+            bench.desk.run(4.5)
+            require(bench.shows("0x7") == waiting, "it came back before the proofs held for 5 s")
+            bench.desk.run(3.0)
+            require(bench.shows("0x7") == host and bench.waits() == [5.0],
+                    f"once they hold it shows {bench.shows('0x7')}, after waits {bench.waits()}")
+
+    # 3. Each further loss waits twice as long, forty seconds at most, until a
+    # minute passes without a late proof.
+    with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7") as bench:
+        bench.desk.focus("0x7")
+        bench.desk.run(3.0)
+        for wait in (5.0, 10.0, 20.0, 40.0, 40.0):
+            returns(bench, "0x7", loses(bench, "0x7"), wait)
+        bench.desk.run(60.0)
+        returns(bench, "0x7", loses(bench, "0x7"), 5.0)
+        require(bench.waits() == [5.0, 10.0, 20.0, 40.0, 40.0, 5.0],
+                f"the waits were told as {bench.waits()}")
+
+    # 4. An SSH session that starts during the wait shows at its first answer,
+    # and the wait does not end early for it.
+    with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7") as bench:
+        bench.desk.focus("0x7")
+        bench.desk.run(3.0)
+        loses(bench, "0x7")
+        bench.answers["0x7"] = detected("dev")
+        bench.desk.run(accent.REFRESH_HOST_SECONDS + 0.1)
+        require(bench.shows("0x7") == (dev, "#" + dev),
+                f"a network that began during the wait shows {bench.shows('0x7')}")
+        bench.answers["0x7"] = HOST_WINDOW
+        bench.desk.run(accent.REFRESH_DETECTED_SECONDS + 1.0)
+        require(bench.shows("0x7") == waiting, "the session's end cut the wait short")
+        bench.desk.run(6.0)
+        require(bench.shows("0x7") == host, f"after the session it shows {bench.shows('0x7')}")
+
+    # 5. The wait is the window's own: another Host window shows at its first
+    # good proof, and the first one goes on waiting when the focus returns.
+    with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7", "0x8") as bench:
+        desk = bench.desk
+        desk.focus("0x7")
+        desk.run(3.0)
+        loses(bench, "0x7")
+        desk.focus("0x8")
+        desk.run(0.2)
+        require(bench.shows("0x8") == host,
+                f"another Host window waits for the first one: {bench.shows('0x8')}")
+        desk.run(2.0)
+        desk.focus("0x7")
+        desk.run(0.2)
+        require(bench.shows("0x7") == waiting,
+                f"back on the first window it shows {bench.shows('0x7')}")
+        desk.run(4.4)
+        require(bench.shows("0x7") == waiting,
+                "the time without the focus counted as time in which its proofs held")
+        desk.run(1.4)
+        require(bench.shows("0x7") == host and bench.waits() == [5.0],
+                f"its wait never ended: {bench.shows('0x7')}, {bench.waits()}")
+        # With the networks shown it still waits, whoever has the focus.
+        loses(bench, "0x7")
+        desk.focus("0x8")
+        desk.hold()
+        desk.run(3.0)
+        require(desk.colours() == {"0x7": UNKNOWN_BORDER, "0x8": "#" + grey},
+                f"with the networks shown the windows wear {desk.colours()}")
+        # Away for longer than a minute, a long wait is a short one again.
+        desk.press()
+        require(bench.waits() == [5.0, 10.0], f"the waits did not grow: {bench.waits()}")
+        desk.run(accent.HOST_CALM_SECONDS)
+        desk.focus("0x7")
+        desk.run(4.5)
+        require(bench.shows("0x7") == waiting, "a minute elsewhere ended the wait")
+        desk.run(1.5)
+        require(bench.shows("0x7") == host,
+                f"after a minute without a late proof the wait is not 5 s: {bench.waits()}")
+        loses(bench, "0x7")
+        # Closed, its address and process taken by a new window: that one is new.
+        bench.compositor.close("0x7")
+        bench.compositor.open("0x7", "c7")
+        desk.listed()
+        desk.focus("0x7")
+        desk.run(0.3)
+        require(bench.shows("0x7") == host,
+                f"a new window took over a closed one's wait: {bench.shows('0x7')}")
+
+    # What takes the colour away without a late proof costs no wait: the lock,
+    # panels that are off, another theme, a session that began and ended.
+    for what in ("locker_runs", "value", "theme", "session"):
+        with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7") as bench:
+            desk = bench.desk
+            desk.focus("0x7")
+            desk.run(3.0)
+
+            def turn(on: bool, desk=desk, bench=bench, what=what) -> None:
+                if what == "theme":
+                    desk.set_theme("green" if on else "trust-model")
+                elif what == "session":
+                    bench.answers["0x7"] = detected("dev") if on else HOST_WINDOW
+                else:
+                    for screen in (desk.actuator.covered, desk.borders.covered):
+                        setattr(screen, what, on)
+
+            turn(True)
+            desk.run(20.0)
+            require(bench.shows("0x7") != host, f"{what}: the Host colour stayed")
+            turn(False)
+            desk.run(accent.REFRESH_DETECTED_SECONDS + 0.2)
+            require(bench.shows("0x7") == host and not bench.waits(),
+                    f"{what}: afterwards it shows {bench.shows('0x7')}, waits {bench.waits()}")
+
+    # The proof of before runs out just after another theme took the borders.
+    with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7") as bench:
+        bench.desk.focus("0x7")
+        bench.desk.run(3.0)
+        bench.desk.set_theme("green")
+        bench.desk.clock[0] += 0.95
+        bench.desk.borders.step()
+        require(bench.compositor.colour("0x7") == "theme" and not bench.waits(),
+                f"another theme cost a wait: {bench.waits()}")
+
+    # Where nobody says that a window closed, the oldest waits are forgotten.
+    returns_of = accent.HostReturn()
+    with patch.object(accent, "emit", lambda _event, _payload: None):
+        for pid in range(1, 3 * accent.MAX_HOST_WAITS):
+            surface = {"pid": pid, "window_id": "0x7"}
+            require(returns_of.late(surface, True) and returns_of.waits(surface),
+                    f"window {pid} does not wait")
+    require(len(returns_of.windows) == accent.MAX_HOST_WAITS,
+            f"{len(returns_of.windows)} waits are kept")
+
+    # The painter can see that a proof runs out while the focus loop waits for
+    # the next one, and the focus loop can be told first: each wakes the other.
+    with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7") as bench:
+        borders = bench.desk.borders
+        bench.desk.focus("0x7")
+        bench.desk.run(3.0)
+        borders.heard()
+        bench.desk.clock[0] += 0.95
+        borders.step()
+        ready = select.select([borders.told_read], [], [], 0)[0]
+        require(ready and bench.compositor.colour("0x7") == UNKNOWN_BORDER,
+                "the painter took the grey away and did not tell the focus loop")
+        bench.desk.actuator.apply()
+        require(bench.shows("0x7") == waiting
+                and not select.select([borders.told_read], [], [], 0)[0],
+                f"told, the focus loop left {bench.shows('0x7')}")
+
+    # Whatever a busy host does: the two never disagree, no grey outlives its
+    # proof, and nothing moves more often than the waits allow.
+    for seed in range(4):
+        dice = random.Random(seed)
+        with tempfile.TemporaryDirectory() as name, \
+                Paced(accent, Path(name), "0x7", refused=seed % 2 == 0) as bench:
+            desk = bench.desk
+            desk.focus("0x7")
+            desk.run(2.0)
+            start = desk.clock[0]
+            bench.seconds = lambda _at, dice=dice: dice.choice((0.05,) * 12 + (0.2, 0.4, 0.7, 1.3))
+            del bench.apart[:]
+            desk.run(300.0)
+            keyboard, border = bench.moves("0x7", start)
+            require(not bench.apart,
+                    f"seed {seed}: keyboard and border disagreed at {bench.apart[:5]}")
+            require(len(keyboard) == len(border) and len(border) <= 30,
+                    f"seed {seed}: in 300 s the keyboard moved {len(keyboard)} times and the "
+                    f"border {len(border)}")
+
+
 def check_answer_during_write(accent, colours) -> None:
     """An answer that comes in while a border is written is shown as admitted.
 
@@ -4563,6 +4960,7 @@ def run_checks() -> int:
     check_keyboard_status(accent, colours)
     check_every_window(accent, colours)
     check_host_borders(accent, colours)
+    check_host_return(accent, colours)
     check_answer_during_write(accent, colours)
     check_new_titles(accent, colours)
     check_moving_focus(accent, colours)

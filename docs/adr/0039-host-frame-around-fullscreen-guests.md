@@ -1073,3 +1073,52 @@ the Appearance page, once keyboard lighting is off. Then it sets the ring to
 Always before its colour questions, so the ring it asks about and
 photographs stays, and asks for the Unknown ring in the plain text tone with
 its "Not verified" label, no longer in amber.
+
+## Note: the Host colour goes at once and comes back slowly (2026-12-25)
+
+Observed on the Nitro on 2026-12-22, with a load of 12 to 14 on 8 threads: in
+three hours the keyboard was written 617 times, almost always from Host grey
+to the operator's colours and back, with nothing changed on screen. The grey
+stayed away for a median of 0.9 s and on for a median of 1.4 s. One proof now
+and then came later than its second; the grey went in time, which is right,
+and returned with the next good proof, which is what flickered.
+
+The one-second bound is unchanged. The return is now slower than the
+departure:
+
+- When the Host colour of the focused window goes because a proof is late, the
+  keyboard and that window's border get it back only after its proofs have
+  come in time, without a gap, for 5 s. Late means that the proof on show ran
+  out, that the resolver refused the next one as too old or as spoiled by
+  processes that came and went, or that the border gives the grey up because
+  the proofs have become too slow to keep it.
+- Each further loss doubles the wait: 10 s, 20 s, 40 s at most. After a minute
+  without a late proof it is 5 s again. Proofs that are late during a wait
+  start its count again and count for that minute, but do not lengthen it.
+- The wait belongs to the window (its address and process). Another window
+  that takes the focus shows Host at its first good proof. The wait goes on
+  when the focus returns, and is dropped when the window closes. A window that
+  waits reads Unknown also while the networks are shown.
+- It holds back Host and nothing else. A window that reaches a Machine takes
+  its network's colour with the first answer that proves it. A lock, panels
+  that are off, another theme or a session that began and ended take the grey
+  away without a late proof, so it returns at once as before.
+- Keyboard and border follow one decision, kept in one place. Either loop can
+  see first that a proof is late, and wakes the other.
+- The journal says each wait once: `host-return-waits`, with its `seconds`.
+
+The asymmetry is safe because the two errors differ. Host shown for a window
+that has begun to reach a Machine is a false statement; the operator's own
+colours, or Unknown on the border, claim nothing. So the change can only show
+Host later, never longer. The price is a Host window that reads Unknown for a
+while on a busy host although nothing is wrong with it, while the bar, which
+follows its own answers, can already read Host.
+
+Replaying the journal of that evening, a fixed wait of 5 s would have left 147
+of the 617 writes, 10 s 87 and 20 s 43. Doubling keeps the wait short after a
+single late proof and long on a host that stays busy. Holding the grey through
+a late proof is ruled out: it would break the bound.
+
+Software-verified by `tests/focus_provenance_accent_contract.py`
+(`check_host_return`). How often the keyboard still changes on a busy Nitro
+remains to be observed there.

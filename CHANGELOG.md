@@ -19,6 +19,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   once instead of fading through colours that belong to no network.
 - **Changed:** windows, panels and workspaces move in about a sixth of a second
   instead of almost a second.
+- **Fixed:** on a busy laptop the keyboard and the border of a host window no longer
+  flicker between the Host colour and none. The colour still goes as soon as the
+  host cannot prove the window in time, and now comes back once the proofs have held
+  for five seconds, or for longer, up to forty, when that keeps happening. A window
+  that reaches a Machine still shows its network at once.
 
 ## 2026-12-24
 
