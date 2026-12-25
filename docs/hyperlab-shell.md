@@ -497,23 +497,32 @@ panel says the Machines are unknown), and a
 network inventory that is off, failing or stale draws no network and says
 why.
 
-In a small window no line of words is drawn over another and every detail can
-be read. The seal keeps its own proportions while its words have room. When
-two lines at the same height would meet, the words give way in this order,
-each step only when the one before is not enough: the drawing spreads
-sideways, as far as the words need and the window allows; "isolated ·
-sealed" takes a line of its own; the host's "every path passes here" leaves
-the drawing (the hidden list keeps it). The freshness line always stays, no
-text gets smaller and none is shortened. The panel has up to 36 % of the
-page, and more only out of the height the drawing leaves empty. When the
-details still do not fit they scroll, by wheel, drag, Page Up and Page Down,
-and a thin line beside them says that there is more; another network starts
-from the top, a refresh of the same one does not move them. Their column is
-as wide as the widest row of any network, so an address stays on one line,
-and the facts go one under the other when a card would not fit beside two.
-Below about 700 pixels of width with little height, or when a network stands
-straight behind the host (an even number of networks), there may be no place
-for every word: the drawing with the least overlap is kept.
+From a window of about 1280x720, or half of a 1920x1080 screen, no label of
+the host or of a network is drawn over another; the selected network's
+details scroll to their end at every size. The words engraved on the floor
+are part of the drawing, not labels: a label may stand over them. The seal
+keeps its own proportions while its words have room. When two lines at the
+same height would meet, the words give way in this order, each step only
+when the one before is not enough: the drawing spreads sideways, as far as
+the words need and the window allows; "isolated · sealed" takes a line of
+its own; the host's "every path passes here" leaves the drawing (the hidden
+list keeps it). The freshness line always stays, no text gets smaller and
+none is shortened. The panel has up to 36 % of the page, and more only out
+of the height the drawing leaves empty. When the details still do not fit
+they scroll, by wheel, drag, Page Up and Page Down, and a thin line beside
+them says that there is more; another network starts from the top, a refresh
+of the same one does not move them. Their column is as wide as the widest
+row of any network, so an address stays on one line, and the facts go one
+under the other when a card would not fit beside two.
+
+Smaller windows have limits. In one lower than about 640 pixels the smallest
+drawing does not fit, and the nearest network's words are cut at the bottom;
+a step that would cut more of them is not taken, so there the host's sentence
+may go while "isolated · sealed" keeps its line. In one that is also narrower
+than about 640 pixels, or when a network stands straight behind the host (an
+even number of networks), some words still meet: the drawing whose lines miss
+the least room sideways is kept. A card that does not fit beside the details
+is reached by dragging the cards sideways.
 
 The host's core beats once for every successful refresh of the network
 inventory, the Machine inventory or GPU ownership. When any of them is older

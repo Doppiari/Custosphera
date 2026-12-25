@@ -70,12 +70,22 @@ SIZES = (
     (760, 900, {"spread": True, "apart": True, "sentence": True}, False),
     (700, 1000, {"spread": False, "apart": True, "sentence": False}, False),
     (620, 1000, {"spread": True, "apart": True, "sentence": False}, False),
+    (800, 640, {"spread": True, "apart": False, "sentence": False}, False),
+    (720, 680, {"spread": True, "apart": False, "sentence": False}, False),
     (1920, 1080, {"spread": False, "apart": False, "sentence": True}, False),
     (1280, 720, {"spread": True, "apart": False, "sentence": True}, True),
     (945, 1037, {"spread": True, "apart": True, "sentence": True}, True),
 )
 # Where every network's details are read to the end, by wheel and by key.
 READ_WHOLE = ((1280, 720), (1366, 768), (945, 1037))
+# Pages too low for every step: how many pixels of the nearest network's words
+# the stage cut off at the bottom before small windows were looked at. The
+# steps may not cut more. There the blank space of two lines may meet by a few
+# pixels, their letters may not.
+LOW = {(800, 640): 22.03, (720, 680): 0}
+# Where Machines outside the seal are listed in the corner of a narrow page.
+CROWDED = (620, 1000)
+EXTERNAL = [{"name": name, "state": "running", "networks": ["hl-lab-testbed"]} for name in ("hl-lab-host", "hl-lab-peer")]
 # The drawing at 1920x1080 before small windows were looked at: the seal's
 # radius, then the x, y and radius of each sphere on the stage.
 FULL_SIZE = {
@@ -608,7 +618,7 @@ FULL_SIZE_CHECK = r'''
 '''
 
 SMALL = r'''
-            const expected = @@EXPECTED@@, everyNetwork = @@EVERY@@;
+            const expected = @@EXPECTED@@, everyNetwork = @@EVERY@@, low = @@LOW@@;
             const stage = find(view, "sfere-stage"), panel = find(view, "sfere-panel");
             const details = find(view, "sfere-panel-details"), more = find(view, "sfere-panel-more");
             // Where the words of a label are inside another item: the text as
@@ -696,6 +706,16 @@ SMALL = r'''
             const width = panel.factsWidth;
             check(window.width < 700 || panel.width - width - sharedTokens.spaceXl * 2 >= sharedTokens.cardMinWidth,
                   "the details leave no room for a card");
+            // Under that width a card is still there to be reached sideways.
+            check(find(view, "sfere-panel-cards").contentWidth >= sharedTokens.cardMinWidth,
+                  "a card beside the details is cut and cannot be reached");
+            const cards = find(view, "sfere-panel-cards");
+            if (cards.contentWidth > cards.width) {
+                keyEvents.mouseDrag(cards, cards.width - 20, 40, -100, 0);
+                for (let wait = 0; wait < 100 && (wait < 2 || cards.moving); wait++) keyEvents.wait(10);
+                check(cards.contentX > 0 && sharedSurfaces.workspaceView === "sfere",
+                      "a drag does not reach the rest of a card, or opens it");
+            }
             answerNetworks(networks.map((row, at) => at === 0 ? Object.assign({}, row, {dhcp: false}) : row));
             view.select(0);
             keyEvents.wait(40);
@@ -707,6 +727,32 @@ SMALL = r'''
                 keyEvents.mouseDrag(details, details.width / 2, details.height - 20, 0, -80);
                 for (let wait = 0; wait < 100 && (wait < 2 || details.moving); wait++) keyEvents.wait(10);
                 check(details.contentY > 0, "a drag does not move the details");
+            }
+            // The page keys are the page's: a dialog over it and another tab
+            // leave the details where they are.
+            if (scrolled > 0) {
+                const press = () => { keyEvents.keyClick(Qt.Key_PageDown); keyEvents.wait(20); return details.contentY; };
+                details.contentY = 0;
+                check(sharedSurfaces.requestConfirmation({kind: "session", actionId: "suspend", targetId: "host",
+                          targetName: "host", title: "Suspend", consequence: "The host sleeps.",
+                          confirmLabel: "Suspend", requiresName: false}), "the dialog did not open");
+                keyEvents.wait(40);
+                check(sharedSurfaces.confirmation !== null && panel.scrolls && press() === 0,
+                      "Page Down moves the details under a dialog");
+                sharedSurfaces.cancelConfirmation();
+                keyEvents.wait(40);
+                check(press() > 0, "Page Down is lost after a dialog");
+                details.contentY = 0;
+                // The networks stay read for another page of the shell.
+                sharedState.networksPageVisible = true;
+                sharedSurfaces.switchWorkspace("machines");
+                keyEvents.wait(40);
+                check(!view.visible && panel.scrolls && press() === 0, "Page Down moves the details of a hidden page");
+                sharedSurfaces.switchWorkspace("sfere");
+                keyEvents.wait(40);
+                sharedState.networksPageVisible = false;
+                check(view.networks.length === networks.length && press() > 0, "Page Down is lost after another tab");
+                details.contentY = 0;
             }
             // Contract 4.
             const freshness = find(view, "sfere-freshness");
@@ -720,15 +766,26 @@ SMALL = r'''
             for (const owner of owners)
                 for (const item of texts(find(view, owner)))
                     lines.push(Object.assign({owner: owner, truncated: item.truncated}, box(item, stage)));
+            check(lines.every(line => line.owner === "sfere-words-" + networks[0].name
+                                      || line.bottom <= stage.height)
+                  && Math.max(...lines.map(line => line.bottom)) - stage.height <= (low || 0),
+                  "the stage cuts more off the nearest network's words than before");
             check(lines.length === 12 + (expected.sentence ? 1 : 0), "the words on the seal are not all there");
-            // The hint in the corner is a label like the others.
-            lines.push(Object.assign({owner: "sfere-hint", truncated: false}, box(find(view, "sfere-hint"), stage)));
             check(lines.every(line => !line.truncated && line.left >= 0 && line.top >= 0
-                                      && line.right <= stage.width && line.bottom <= stage.height),
+                                      && line.right <= stage.width),
                   "words on the seal leave the stage");
+            // The hint and the Machines outside the seal, in the corners, are
+            // labels like the others.
+            const corners = [find(view, "sfere-hint")].concat(texts(find(view, "sfere-outside")));
+            check(corners.length === 1 + fixture.external.length, "the words in the corners are not all there");
+            for (const item of corners)
+                lines.push(Object.assign({owner: "corner", truncated: false}, box(item, stage)));
+            // Two lines are apart when their heights are; on a low page, when
+            // the letters are: the space round them is `lineSpace`.
+            const blank = low === null ? 0 : find(view, "sfere-freshness").lineSpace;
             check(lines.every((one, at) => lines.slice(at + 1).every(other =>
                       one.right <= other.left || other.right <= one.left
-                      || one.bottom <= other.top || other.bottom <= one.top)),
+                      || one.bottom - blank <= other.top || other.bottom - blank <= one.top)),
                   "words on the seal are drawn over other words");
             // Each step only when the one before is not enough.
             const spread = view.sealRadius * view.tilt / view.depthSpan;
@@ -749,7 +806,7 @@ SMALL = r'''
                   "a sphere does not stand on the floor's ring");
             // More than its share of the page only out of what the drawing leaves.
             // It takes that only where the width already limits the drawing.
-            check(stage.height >= view.seal.bottom - view.seal.top
+            check((low !== null || stage.height >= view.seal.bottom - view.seal.top)
                   && (panel.height + sharedTokens.spaceSm <= Math.ceil(view.height * 0.36)
                       || Math.abs(view.depthSpan - view.maxDepth) < 0.01), "the drawing gave height to the panel");
             check(sharedMachineActions.operations.length === 0, "the seal performed a Machine operation");
@@ -859,10 +916,13 @@ def main() -> int:
         small = json.loads(FIXTURE.read_text())["small_window"]
         for width, height, expected, stale in SIZES:
             case = dict(small, stale="machines") if stale else small
+            if (width, height) == CROWDED:
+                case = dict(case, external=EXTERNAL)
             name = f"{small['id']}{'-stale' if stale else ''}-{width}x{height}"
             scenario = prepare(case, networks) + (
                 SMALL.replace("@@EXPECTED@@", json.dumps(expected))
-                .replace("@@EVERY@@", json.dumps((width, height) in READ_WHOLE and not stale)))
+                .replace("@@EVERY@@", json.dumps((width, height) in READ_WHOLE and not stale))
+                .replace("@@LOW@@", json.dumps(LOW.get((width, height)))))
             if (width, height) == (1920, 1080):
                 scenario += FULL_SIZE_CHECK.replace("@@FULL_SIZE@@", json.dumps(FULL_SIZE))
             play(name + " checks", case, (width, height), scenario, "")

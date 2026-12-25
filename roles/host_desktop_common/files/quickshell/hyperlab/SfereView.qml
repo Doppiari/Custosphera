@@ -821,6 +821,7 @@ Item {
         // a line and the side of the stage.
         const missing = pairs.map(pair => pair.clear - pair.apart * radius)
             .concat(rows.map(row => Math.abs(row.along) * radius + row.half - edge));
+        const height = seal.bottom - seal.top + view.tokens.spaceXs * 2;
 
         return {
             "apart": apart,
@@ -829,7 +830,10 @@ Item {
             "seal": seal,
             "rows": rows,
             "radius": radius,
-            "height": seal.bottom - seal.top + view.tokens.spaceXs * 2,
+            "height": height,
+            // On a page too low for the smallest drawing, what the stage
+            // cuts off under it.
+            "cut": Math.max(0, height - view.drawingRoom),
             "missing": missing.filter(pixels => pixels > 0.01).reduce((sum, pixels) => sum + pixels, 0)
         };
     }
@@ -837,18 +841,20 @@ Item {
     // The words give way in this order, each step only when the one before
     // leaves words over words: the drawing spreads, what isolates a network
     // takes its own line, the host's sentence is left out of the drawing (the
-    // hidden list keeps it). The freshness line always stays. When nothing is
-    // enough, the first drawing that misses the least room is kept.
+    // hidden list keeps it). The freshness line always stays. A step that
+    // would cut more off under the drawing is not taken: on a low page the
+    // sentence goes and the isolation keeps its line. When nothing is enough,
+    // the drawing whose lines miss the least room sideways is kept.
     readonly property var drawing: {
         let best = view.arrange(false, true);
 
-        for (const step of [{ "apart": true, "sentence": true }, { "apart": true, "sentence": false }]) {
+        for (const [apart, sentence] of [[true, true], [true, false], [false, false]]) {
             if (best.missing === 0)
                 break;
 
-            const next = view.arrange(step.apart, step.sentence);
+            const next = view.arrange(apart, sentence);
 
-            if (next.missing < best.missing)
+            if (next.missing < best.missing && next.cut <= best.cut + 0.01)
                 best = next;
         }
 
