@@ -1096,15 +1096,20 @@ departure:
   without a late proof it is 5 s again. Proofs that are late during a wait
   start its count again and count for that minute, but do not lengthen it.
 - The wait belongs to the window (its address and process). Another window
-  that takes the focus shows Host at its first good proof. The wait goes on
-  when the focus returns, and is dropped when the window closes. A window that
-  waits reads Unknown also while the networks are shown.
+  that takes the focus shows Host at its first good proof. The wait is kept
+  while the focus is elsewhere, but its count starts again when the focus
+  returns: nobody asked for proofs meanwhile, so nothing says that they held.
+  It is dropped when the window closes. A window that waits reads Unknown also
+  while the networks are shown.
 - It holds back Host and nothing else. A window that reaches a Machine takes
   its network's colour with the first answer that proves it. A lock, panels
   that are off, another theme or a session that began and ended take the grey
   away without a late proof, so it returns at once as before.
 - Keyboard and border follow one decision, kept in one place. Either loop can
   see first that a proof is late, and wakes the other.
+- The colour goes first. Whether its loss begins a wait depends on whether the
+  session is locked, which takes a look at every process. That is done after
+  the keyboard and the borders are written, so no grey stays longer for it.
 - The journal says each wait once: `host-return-waits`, with its `seconds`.
 
 The asymmetry is safe because the two errors differ. Host shown for a window

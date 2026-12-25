@@ -805,31 +805,34 @@ class HostReturn:
             wait = self.windows.get(self.key(surface))
             return wait is not None and wait.held
 
-    def late(self, surface: Any, shown: bool) -> bool:
-        """A proof of this window is late. True when that begins a wait.
+    def late(self, surface: Any) -> None:
+        """A proof of this window is late: the count of a wait starts again."""
+        now = time.monotonic()
+        with self.lock:
+            wait = self.windows.get(self.key(surface))
+            if wait is not None and wait.held:
+                wait.since, wait.late_at = None, now
 
-        `shown`: its Host colour was on show, and goes with that proof.
-        """
+    def gone(self, surface: Any) -> bool:
+        """The Host colour of this window went for a late proof. True when that
+        begins a wait: the other loop may have said so before."""
         key, now = self.key(surface), time.monotonic()
         if key is None:
             return False
         with self.lock:
             wait = self.windows.get(key)
-            begins = shown and (wait is None or not wait.held)
+            if wait is not None and wait.held:
+                return False
             if wait is None:
-                if not begins:
-                    return False
                 self.make_room()
                 wait = self.windows[key] = HostWait()
-            if begins:
-                calm = now - wait.late_at >= HOST_CALM_SECONDS
-                wait.held, wait.seconds = True, HOST_RETURN_SECONDS if calm else min(
-                    2 * wait.seconds, HOST_RETURN_LIMIT_SECONDS)
+            calm = now - wait.late_at >= HOST_CALM_SECONDS
+            wait.held, wait.seconds = True, HOST_RETURN_SECONDS if calm else min(
+                2 * wait.seconds, HOST_RETURN_LIMIT_SECONDS)
             wait.since, wait.late_at = None, now
             seconds = wait.seconds
-        if begins:
-            emit("host-return-waits", {"seconds": seconds, "reason": "proof-late"})
-        return begins
+        emit("host-return-waits", {"seconds": seconds, "reason": "proof-late"})
+        return True
 
     def proof(self, surface: Any, asked_at: float, fits: bool) -> bool:
         """A good proof of this window. True when that ends its wait.
@@ -1427,6 +1430,10 @@ class BorderRow:
         self.admitted = False
         # Its Host proof ran out of time once: only a new one brings grey back.
         self.spent = False
+        # A proof of it is late, and the write that takes its grey away for
+        # that was made: whether it has to wait for its return is open.
+        self.late = False
+        self.gone = False
         # Active and inactive colour last written; None while it never was.
         self.shown = shown
         self.retry_at = 0.0
@@ -1596,6 +1603,7 @@ class Borders:
         """
         row.revision += 1
         row.answered, row.answer, row.admitted, row.spent = False, None, False, False
+        row.late = row.gone = False
         row.wanted_at = row.spoiled_at = row.host_at = None
 
     def move_focus(self, window: str) -> None:
@@ -1735,15 +1743,29 @@ class Borders:
     # ------------------------------------------------------------- answers
 
     def proof_late(self, row: BorderRow) -> None:
-        """A proof of this window is late, which begins a wait for the focused one.
+        """A proof of this window is late, which counts for the focused one.
 
-        Not while nothing is on screen: nobody asked for the next one then.
+        Its grey has to go in time, so nothing is looked up here: judge_gone()
+        does, once the border is written.
         """
-        if row.surface.get("window_id") != self.focused or self.covered.again():
-            return
-        shown = row.shown is not None and row.shown[0] == "#" + self.colours["host"]
-        if self.returns.late(row.surface, shown):
-            self.tell()
+        if row.surface.get("window_id") == self.focused:
+            row.late = True
+            self.returns.late(row.surface)
+
+    def judge_gone(self) -> bool:
+        """Begin the wait of a focused window whose grey went for a late proof.
+
+        Not while nothing is on screen: nobody asked for the next proof then.
+        True when there was one to judge, so its border is to be looked at again.
+        """
+        gone = [row for row in self.rows.values() if row.gone]
+        for row in gone:
+            row.gone = False
+            if (row.surface.get("window_id") == self.focused
+                    and not self.returns.waits(row.surface) and not self.covered.again()
+                    and self.returns.gone(row.surface)):
+                self.tell()
+        return bool(gone)
 
     def settle(self, row: BorderRow, answer: Any, asked_at: float, seconds: float) -> None:
         now = time.monotonic()
@@ -1755,7 +1777,7 @@ class Borders:
             row.wanted_at, row.spoiled_at = None, now
             return
         row.wanted_at, row.spoiled_at = None, None
-        row.answered, row.answer, row.spent = True, answer, False
+        row.answered, row.answer, row.spent, row.late = True, answer, False, False
         row.asked_at, row.answered_at = asked_at, now
         if host_window_answer(answer):
             row.host_at = asked_at
@@ -1968,7 +1990,7 @@ class Borders:
             # Shown and not answered yet: Unknown, never what it wore before.
             return (unknown, unknown) if self.showing != "off" else theme
         identity, _ = window_identity(row.surface, row.answer, time.monotonic() - row.asked_at,
-                                      self.returns.waits(row.surface))
+                                      row.gone or self.returns.waits(row.surface))
         if host_window_answer(row.answer) and (row.spent or not row.admitted):
             identity = None
         colour = unknown if identity is None else "#" + self.colours[identity]
@@ -2006,6 +2028,9 @@ class Borders:
             self.drain()  # What came in during a write counts before the next.
             change = self.next_border()
             if change is None:
+                # Last: every grey that had to go is gone by now.
+                if self.judge_gone():
+                    continue
                 return
             window, row, wanted = change
             # Anything but the theme's own border needs a receipt first.
@@ -2038,6 +2063,9 @@ class Borders:
                 *(() if wanted[0] == wanted[1] else (wanted[1],))] if trusted else [
             ADAPTER, "focus-accent-clear", window, wanted[0], row.stable, wanted[1]]
         host = wanted[0] == "#" + self.colours["host"]
+        # Refused or not: a write reported failed may have landed.
+        row.gone = row.gone or (row.late and not host and row.shown is not None
+                                and row.shown[0] == "#" + self.colours["host"])
         row.grey = row.grey or host
         adapter = adapter_identity()  # The one this call reaches.
         before = time.monotonic()
@@ -2059,7 +2087,7 @@ class Borders:
                 elif host_window_answer(row.answer) and (
                         row.spent or now - row.asked_at >= HOST_EVIDENCE_MAX_AGE):
                     state = "expired"
-                elif host_window_answer(row.answer) and self.returns.waits(row.surface):
+                elif host_window_answer(row.answer):
                     state = "waiting"
                 emit("accent", {"identity": identity, "state": state})
             return True
@@ -2409,29 +2437,40 @@ class Actuator:
         """
         left = self.host_grey_left()
         if left is not None and left <= 0.0:
-            if self.host_shown() and not self.borders.returns.waits(self.surface):
-                self.proof_late(shown=True)
+            shown, surface = self.host_shown(), self.surface
             self.apply_rgb({"mode": self.rgb_mode, "action": "restore", "identity": None,
                             "zones": None, "reason": "focus-host-window-expired"}, None)
+            if shown:
+                self.host_gone(surface)
 
     def host_shown(self) -> bool:
         """The keyboard shows Host for the focused window itself."""
         return (self.host_grey is not None and not self.focus_pending
                 and host_window_answer(self.provenance))
 
-    def proof_late(self, shown: bool) -> None:
-        """A proof of the focused window is late; `shown`: its grey goes with it."""
-        if not self.covered.again() and self.borders.returns.late(self.surface, shown):
+    def host_gone(self, surface: Any) -> None:
+        """This window's grey went for a late proof: its return waits.
+
+        Told once the keyboard is written. Not when the focus moved meanwhile,
+        nor while nothing is on screen: nobody asked for the next proof then.
+        """
+        returns = self.borders.returns
+        if (returns.key(surface) == returns.key(self.surface)
+                and not returns.waits(surface) and not self.covered.again()
+                and returns.gone(surface)):
             self.borders.wake()
 
-    def judge_proof(self, answer: Any, asked_at: float) -> None:
-        """Whether a new answer about the focused window is a proof in time."""
+    def judge_proof(self, answer: Any, asked_at: float) -> bool:
+        """Take in whether a new answer about the focused window is a proof in
+        time. True when the grey on the keyboard goes because it is not."""
         age = self.resolved_at - asked_at
         if late_proof(answer, age):
-            self.proof_late(shown=self.host_shown())
-        elif proven_host_window(self.surface, answer, age):
-            if self.borders.returns.proof(self.surface, asked_at, self.borders.focus_fits):
-                self.borders.wake()
+            self.borders.returns.late(self.surface)
+            return self.host_shown()
+        if (proven_host_window(self.surface, answer, age)
+                and self.borders.returns.proof(self.surface, asked_at, self.borders.focus_fits)):
+            self.borders.wake()
+        return False
 
     def locked_keyboard(self) -> bool:
         """The host's lock screen is on, and the keyboard speaks for no window.
@@ -2483,6 +2522,7 @@ class Actuator:
             # keep every answer about itself away.
             self.tell_keyboard()
         token = self.correlation()
+        gone: dict[str, Any] | None = None
         if self.focus_pending or self.refresh_wait() == 0.0:
             refresh = not self.focus_pending
             surface = dict(self.surface or {})
@@ -2511,7 +2551,8 @@ class Actuator:
                 self.spoiled_at = self.resolved_at
             else:
                 self.spoiled_at = None
-                self.judge_proof(answer, asked_at)
+                if self.judge_proof(answer, asked_at):
+                    gone = self.surface
                 self.asked_at = asked_at
                 if host_window_answer(answer):
                     self.host_at = asked_at
@@ -2522,6 +2563,8 @@ class Actuator:
                 self.provenance = answer
                 self.focus_pending = False
         self.present(token)
+        if gone is not None:
+            self.host_gone(gone)
         self.check_keyboard()
         self.tell_keyboard()
 

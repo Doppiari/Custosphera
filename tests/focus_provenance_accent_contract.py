@@ -3790,6 +3790,120 @@ def check_host_return(accent, colours) -> None:
                 f"proofs that fit again left {bench.shows('0x7')}, apart at {bench.apart[:5]}, "
                 f"waits {bench.waits()}")
 
+    # Looking whether the session is locked reads the whole process table, most
+    # slowly on a busy host. No grey waits for it, neither the one whose loss
+    # it decides about nor another that runs out at the same time.
+    def slow(bench: Paced) -> None:
+        bench.desk.clock[0] += 0.1
+        looks.append(bench.desk.clock[0])
+
+    for backend, mode, shown, case in (
+            ("sway", "focus-trust", False, "refused"), ("sway", "focus-trust", False, "expired"),
+            ("hyprland", "off", False, "refused"), ("hyprland", "off", False, "expired"),
+            ("hyprland", "off", False, "capacity"), ("hyprland", "focus-trust", True, "expired")):
+        went = []
+        for costs in (False, True):
+            looks: list[float] = []
+            with tempfile.TemporaryDirectory() as name, \
+                    patch.dict(os.environ, HYPERLAB_COMPOSITOR_BACKEND=backend,
+                               SWAYSOCK="/run/user/test/sway-session.sock"), \
+                    Paced(accent, Path(name), "0x7", "0x8", rgb_mode=mode, held=shown) as bench:
+                desk = bench.desk
+                desk.focus("0x7")
+                desk.run(3.0)
+                for taken in (0.35, 0.43) if case == "capacity" else ():
+                    bench.seconds = lambda _at, taken=taken: taken
+                    desk.run(5.0)
+                if costs:
+                    for screen in (desk.actuator.covered, desk.borders.covered):
+                        screen.again = lambda bench=bench: bool(slow(bench))
+                since = desk.clock[0]
+                if case == "expired":
+                    # Nothing answers, or the loop wakes too late.
+                    desk.clock[0] += 0.96 if backend == "sway" else 0.92
+                    (desk.actuator.apply if backend == "sway" else desk.borders.step)()
+                elif case == "capacity":
+                    bench.seconds = lambda at, since=since: 0.47 if at < since + 0.6 else 0.05
+                    desk.run(2.0)
+                else:
+                    # Refused after a second, before the painter has to act.
+                    bench.answers["0x7"] = {**Paced.STALE}
+                    desk.run(0.6)
+                went.append((bench.moves("0x7", since), bench.moves("0x8", since)[1]))
+                require(bench.waits() == [5.0] and bool(looks) is costs,
+                        f"{case} on {backend}: waits {bench.waits()}, looked at {looks}")
+        require(went[0] == went[1] and (went[0][0][0] or went[0][0][1]),
+                f"{case} on {backend}: the greys went at {went[0]}, and at {went[1]} when the "
+                "look for a lock takes 0.1 s")
+
+    # A good proof that comes in while another border is written, after the late
+    # one's grey went, does not bring it back before its wait began.
+    with tempfile.TemporaryDirectory() as name, \
+            Paced(accent, Path(name), "0x7", "0x8", rgb_mode="off", held=True) as bench:
+        desk = bench.desk
+        desk.focus("0x7")
+        desk.run(3.0)
+        plain, since = bench.compositor.command, desk.clock[0] + 0.92
+
+        def reported(argv):
+            if argv[1] == "focus-accent-set" and argv[2] == "0x8":
+                desk.borders.report({**desk.surfaces["0x7"], "window_id": "0x7"}, HOST_WINDOW,
+                                    desk.clock[0], 0.05)
+            return plain(argv)
+
+        desk.clock[0] = since
+        with patch.object(accent, "run_command", reported):
+            desk.borders.step()
+        border = bench.moves("0x7", since)[1]
+        require(len(border) == 1 and border[0] < 0 and bench.waits() == [5.0]
+                and bench.moves("0x8", since)[1],
+                f"a proof during another write moved the border at {border}, waits {bench.waits()}")
+
+    # The painter begins a wait while the focus loop asks the broker: the grey
+    # it was about to write is not written.
+    with tempfile.TemporaryDirectory() as name, Paced(accent, Path(name), "0x7") as bench:
+        desk = bench.desk
+        desk.focus("0x7")
+        desk.run(3.0)
+        desk.actuator.rgb_applied = None  # To be written again.
+        plain, begun = accent.nitro, []
+
+        def meanwhile(argv):
+            if argv == ["status"] and not begun:
+                begun.append(desk.borders.returns.gone(
+                    {**desk.surfaces["0x7"], "window_id": "0x7"}))
+            return plain(argv)
+
+        written = len(bench.keyboard)
+        with patch.object(accent, "nitro", meanwhile):
+            desk.actuator.apply()
+        require(begun == [True] and grey not in [row[1] for row in bench.keyboard[written:]],
+                f"with a wait begun during the status call the keyboard got "
+                f"{bench.keyboard[written:]}")
+
+    # The focus moves while the keyboard gives a late proof's grey back: the
+    # colour went with the focus, and neither window has to wait.
+    with tempfile.TemporaryDirectory() as name, \
+            patch.dict(os.environ, HYPERLAB_COMPOSITOR_BACKEND="sway",
+                       SWAYSOCK="/run/user/test/sway-session.sock"), \
+            Paced(accent, Path(name), "0x7", "0x8") as bench:
+        desk = bench.desk
+        desk.focus("0x7")
+        desk.run(3.0)
+        plain = accent.nitro
+
+        def moved_away(argv):
+            if desk.compositor.focused == "0x7":
+                desk.focus("0x8")
+            return plain(argv)
+
+        bench.answers["0x7"] = Paced.STALE
+        with patch.object(accent, "nitro", moved_away):
+            desk.run(1.0)
+        require(desk.compositor.focused == "0x8" and desk.keyboard[0] == grey
+                and not bench.waits(),
+                f"after the focus moved the keyboard shows {desk.keyboard}, waits {bench.waits()}")
+
     # 2. Late every other second for half a minute: one departure, no return
     # until the proofs hold, and one line for the one wait.
     for refused in (True, False):
@@ -3928,8 +4042,12 @@ def check_host_return(accent, colours) -> None:
     with patch.object(accent, "emit", lambda _event, _payload: None):
         for pid in range(1, 3 * accent.MAX_HOST_WAITS):
             surface = {"pid": pid, "window_id": "0x7"}
-            require(returns_of.late(surface, True) and returns_of.waits(surface),
+            require(returns_of.gone(surface) and returns_of.waits(surface),
                     f"window {pid} does not wait")
+            # Both loops can find the same loss: it is one.
+            require(not returns_of.gone(surface)
+                    and returns_of.windows[returns_of.key(surface)].seconds == 5.0,
+                    "one loss told by both loops counted twice")
     require(len(returns_of.windows) == accent.MAX_HOST_WAITS,
             f"{len(returns_of.windows)} waits are kept")
 
@@ -4401,6 +4519,10 @@ def check_covered_facts(accent) -> None:
                 require(not screen.now(), "a session without a locker is locked")
                 (proc / "40").mkdir()
                 (proc / "40/exe").symlink_to(locker)
+                # What was seen last stands for a moment. A proof that runs out
+                # just after the lock began needs to know better.
+                require(not screen.now() and screen.again() and screen.now(),
+                        f"a look at this moment does not find {locker}")
                 clock[0] += accent.COVERED_CHECK_SECONDS
                 require(screen.now() and screen.session_locked(),
                         f"{locker} does not lock the session")

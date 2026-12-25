@@ -347,7 +347,10 @@ An initial Unknown border reads `pending`. If a Host proof arrives but
 does not fit, that border needs no further write and the general
 `host-border-capacity` event explains why. When a network colour gives way
 to Unknown for the same reason, the new write records `capacity` with no
-identity. A grey removed because the proof ran out reads `expired`.
+identity. A grey removed because the proof ran out reads `expired`. A Host
+window whose colour went for a late proof waits for its return, 5 s of proofs
+in time or longer: the service says so once as `host-return-waits`, with its
+`seconds`, and a border written meanwhile reads `waiting`.
 Keyboard and bar keep following the focused window only.
 
 The service also says whether the keyboard colour follows the focused window
@@ -466,6 +469,11 @@ voids no answer and at most brings the next question forward, never sooner
 than 0.5 s after the last one. A scan that a process starting or ending
 spoiled says nothing about the window, so the shown proof stands for what is
 left of its second and the question is asked again after 0.1 s. When the
+Host colour goes because a proof is late, the keyboard and the border get it
+back together, only after the proofs have come in time for 5 s, and for up to
+40 s when it keeps happening
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), note of
+2026-12-25). When the
 window gains VM access the keyboard takes the network colour at that
 resolution; while an SSH client is still
 connecting it shows the operator's zones and the service keeps asking at that
