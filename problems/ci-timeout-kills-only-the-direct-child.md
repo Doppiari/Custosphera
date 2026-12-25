@@ -48,8 +48,7 @@ when it is killed, nothing is left to hold the pipe.
 The two stand-ins that never answer are now one process, like the client they
 stand for: `exec sleep 60`. An ignored signal stays ignored through `exec`, so
 the deaf one is still deaf. Both now last longer than the 45 seconds of the
-contract, so a child left behind cannot pass by being short. The contract's
-other stand-ins that run under `timeout` answer at once, and the prompt, which
+contract. The contract's other stand-ins that run under `timeout` answer at once, and the prompt, which
 waits while a line is typed, does not run under it.
 
 The helper, its time limits and the 45 seconds did not change.
@@ -60,7 +59,10 @@ The helper, its time limits and the 45 seconds did not change.
 installed `timeout`, and with one placed first in the fixture's `PATH` that
 signals only the program it started, for TERM as for KILL. That one writes
 down how each read ended, and the contract requires TERM for the hung shell,
-KILL for the deaf one and an answer from the journal and from `git`.
+KILL for the deaf one and an answer from the journal and from `git`. It also
+requires that no process of those reads is alive when the helper has ended, so
+a child that is too short to reach the 45 seconds is seen as well: with the
+hung stand-in as it was, `sleep 30`, only this turns the case red.
 
 - With the scripts as they were, that case fails here with the line CI
   printed, while the installed `timeout` passes.

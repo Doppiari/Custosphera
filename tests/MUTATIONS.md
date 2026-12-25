@@ -9899,17 +9899,19 @@ change and after the helper's last one: each was red and green again.
 
 On 2026-12-25 the shells that never answer became one process each, and the
 check runs them also with a `timeout` that signals only the program it
-started (`problems/ci-timeout-kills-only-the-direct-child.md`). Four more
+started (`problems/ci-timeout-kills-only-the-direct-child.md`). Six more
 breaks, all in the contract itself and all seen by `check_without_shell`:
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
 | `deaf-leaves-a-child` | The deaf stand-in runs `sleep 60` without `exec`. | `the helper did not end within 45 seconds (shell deaf, a timeout that signals only its child)` |
 | `hung-leaves-a-child` | The hung stand-in runs `sleep 60` without `exec`. | `the helper did not end within 45 seconds (shell hung, a timeout that signals only its child)` |
+| `deaf-leaves-a-short-child` | The deaf stand-in runs `sleep 30` without `exec`. | `with a timeout that signals only its child and the shell deaf a process outlived its read: ['qs KILL']` |
+| `hung-leaves-a-short-child` | The hung stand-in is `sleep 30; exit 1` again. | `with a timeout that signals only its child and the shell hung a process outlived its read: ['qs TERM']` (green until the contract looked for processes left behind) |
 | `deaf-hears-the-request` | The deaf stand-in loses its `trap`. | `with a timeout that signals only its child and the shell deaf the reads ended as ['qs TERM', ...]` |
 | `own-timeout-not-installed` | The fixture does not install its own `timeout`. | `with a timeout that signals only its child and the shell hung the reads ended as []` |
 
-All four were red, and the unbroken contract is green. In the first two the
+All six were red, and the unbroken contract is green. In the first four the
 same shell had passed with the installed GNU `timeout` just before: only the
 new case sees them on Arch. `shell-wait-unbounded` and `stop-not-enforced`
 were replayed after the change, and the table above has their new words.

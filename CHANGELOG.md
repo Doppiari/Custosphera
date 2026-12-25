@@ -10,9 +10,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-25
 
-- **Fixed:** the check of the Super+Print report no longer gets stuck on systems whose
-  `timeout` command stops only the program it started, such as Ubuntu 26.04. The key
-  itself works as before.
+- **Fixed:** the check of the Super+Print report no longer waits for a program left
+  behind by a `timeout` command that, when it has to kill, kills only what it started,
+  as the one of Ubuntu 26.04 does by its source. The key itself works as before.
 
 ## 2026-12-24
 

@@ -123,7 +123,8 @@ printf '%s\n' "${STUB_REVISION}"
 
 # A timeout that signals its direct child and nothing below it. The one of
 # Ubuntu 26.04 kills like this; the GNU one kills the whole group. It takes
-# the helper's own bounds and writes down how each read ended.
+# the helper's own bounds and writes down its process group, the program and
+# how the read ended.
 DIRECT_TIMEOUT = """#!/usr/bin/python3 -I
 import os
 import subprocess
@@ -146,7 +147,7 @@ except subprocess.TimeoutExpired:
         child.wait()
         ended, status = "KILL", 137
 with open(os.environ["FIXTURE"] + "/bounded", "a", encoding="utf-8") as log:
-    log.write(f"{sys.argv[3]} {ended}\\n")
+    log.write(f"{os.getpgrp()} {sys.argv[3]} {ended}\\n")
 sys.exit(status)
 """
 
@@ -234,10 +235,20 @@ class Fixture:
             return []
         return [line.split(" ") for line in self.log.read_text(encoding="utf-8").splitlines()]
 
-    def bounded(self) -> list[str]:
-        """How each bounded read ended, when the fixture's own timeout ran it."""
+    def bounded(self) -> tuple[list[str], list[str]]:
+        """How each bounded read ended when the fixture's own timeout ran it,
+        and which of them left a process behind."""
         path = self.base / "bounded"
-        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        ended, alive = [], []
+        for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+            group, _, read = line.partition(" ")
+            ended.append(read)
+            try:
+                os.killpg(int(group), 0)
+            except ProcessLookupError:
+                continue
+            alive.append(read)
+        return ended, alive
 
     def names(self) -> list[str]:
         return [call[0] for call in self.calls()]
@@ -427,9 +438,12 @@ def check_without_shell() -> None:
             directory, report = one_report(fixture, result, f"a report with the shell {shell}")
             if direct:
                 # The shell is asked before the prompt and told at the end.
-                ended = f"qs {'KILL' if shell == 'deaf' else 'TERM'}"
-                if fixture.bounded() != [ended, "journalctl answered", "git answered", ended]:
-                    fail(f"with {fixture.timeout} and the shell {shell} the reads ended as {fixture.bounded()}")
+                end = f"qs {'KILL' if shell == 'deaf' else 'TERM'}"
+                ended, alive = fixture.bounded()
+                if ended != [end, "journalctl answered", "git answered", end]:
+                    fail(f"with {fixture.timeout} and the shell {shell} the reads ended as {ended}")
+                if alive:
+                    fail(f"with {fixture.timeout} and the shell {shell} a process outlived its read: {alive}")
             if report["page"] != "unknown" or report["focus"] != "unknown":
                 fail(f"with the shell {shell} the page and the focus are not unknown: {report}")
             if report["revision"] != REVISION or len(report["colour_service"]) != 20:
