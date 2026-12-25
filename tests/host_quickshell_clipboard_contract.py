@@ -3,6 +3,9 @@
 
 The real launcher, surfaces and OSD choose one running Machine and report
 the send; the request is recorded from the surfaces signal, never sent.
+The target is chosen with real key and pointer events, and only by the
+operator: a refresh, a scroll or a list that opens under the pointer never
+chooses, moves or renews it. The other lists keep their row the same way.
 With HYPERLAB_RENDER_OUT=<dir> each scenario saves a capture.
 """
 from __future__ import annotations
@@ -35,6 +38,10 @@ PICK = """
             launcher.query = "";
             const target = rows[0].machine.name;
             launcher.activate(0);
+            check(sent.length === 0 && launcher.open,
+                  "a row that was not chosen was sent to");
+            launcher.moveCursor(1);
+            launcher.activate(launcher.cursor);
             check(!launcher.open, "the launcher stayed open after choosing a target");
             check(sent.length === 1 && sent[0] === target,
                   "choosing a Machine did not request exactly one send to it");
@@ -71,6 +78,364 @@ REFUSED = """
 """
 
 
+# Three running Machines on three networks, and one that is not running.
+DESKS = (("clean-desk", "clean"), ("dev-desk", "dev"), ("lab-desk", "lab"))
+
+EVENTS = """
+            sharedTokens.reducedMotion = true;
+            const sent = [];
+            sharedSurfaces.clipboardSendRequested.connect(machine => sent.push(machine));
+            const inventory = sharedState.machines;
+            function refresh(rows) {
+                sharedState.applyMachinePayload(JSON.stringify(
+                    {machines_available: true, machines: rows}));
+                keyEvents.wait(20);
+            }
+            function key(code) { keyEvents.keyClick(code); keyEvents.wait(20); }
+            function chosen() {
+                if (launcher.cursor < 0) return "";
+                const row = launcher.results[launcher.selectable[launcher.cursor]];
+                return row.kind === "machine" ? row.machine.name : row.entry.title;
+            }
+            function nodes(root, predicate) {
+                let out = predicate(root) ? [root] : [];
+                for (const child of root.children || []) out = out.concat(nodes(child, predicate));
+                return out;
+            }
+            function rowsDrawn() {
+                return nodes(launcher, item => item.isSection === false && item.visible);
+            }
+            function rowOf(name) {
+                return rowsDrawn().find(item => item.machine.name === name);
+            }
+            function highlighted() {
+                return rowsDrawn().filter(item => item.current).map(
+                    item => item.kind === "machine" ? item.machine.name : item.entry.title).join(",");
+            }
+            function open(mode) {
+                sharedSurfaces.closeLauncher();
+                refresh(inventory);
+                sharedSurfaces.openLauncher("", mode);
+                keyEvents.wait(20);
+            }
+            function changed(name, field, value) {
+                return inventory.map(row => row.name === name
+                    ? Object.assign({}, row, {[field]: value}) : row);
+            }
+            function only(name) { return sent.length === 1 && sent[0] === name; }
+            keyEvents.mouseMove(window.contentItem, 2, 2);
+"""
+
+CHOICE = EVENTS + """
+            // Nothing is chosen for the operator.
+            open("clipboard");
+            check(launcher.selectable.length === 3, "the running Machines are not the targets");
+            check(chosen() === "" && highlighted() === "", "a target is highlighted on opening");
+            key(Qt.Key_Return);
+            key(Qt.Key_Enter);
+            check(sent.length === 0, "Enter with no target chosen sent the clipboard");
+            check(launcher.open && !osd.shown, "Enter with no target chosen did something");
+
+            // Ten refreshes with the same facts, and a letter, move nothing.
+            key(Qt.Key_Down);
+            check(chosen() === "clean-desk", "the first arrow does not choose the first row");
+            key(Qt.Key_Down);
+            check(highlighted() === "dev-desk", "the second arrow does not choose the second row");
+            for (let turn = 0; turn < 10; turn++) refresh(inventory);
+            check(chosen() === "dev-desk" && highlighted() === "dev-desk",
+                  "a refresh with the same facts moved the target");
+            key(Qt.Key_D);
+            key(Qt.Key_E);
+            key(Qt.Key_S);
+            check(launcher.query === "des" && chosen() === "dev-desk",
+                  "a letter that keeps the Machine in the list moved the target");
+            // Another Machine above it: the entry keeps the choice, not the place.
+            refresh([Object.assign({}, inventory[0], {name: "a-desk"})].concat(inventory));
+            check(chosen() === "dev-desk" && highlighted() === "dev-desk",
+                  "a Machine that appeared took the target");
+            key(Qt.Key_Return);
+            check(only("dev-desk"), "Enter did not send exactly once to the chosen Machine");
+            check(!launcher.open, "the list stayed open after a send");
+
+            // Up from nothing chosen is the last row.
+            open("clipboard");
+            key(Qt.Key_Up);
+            check(chosen() === "lab-desk", "Up with nothing chosen is not the last row");
+
+            // A letter that hides the target leaves nothing chosen.
+            open("clipboard");
+            key(Qt.Key_Down);
+            key(Qt.Key_V);
+            check(chosen() === "" && highlighted() === "", "a target hidden by a letter was replaced");
+            key(Qt.Key_Return);
+            check(only("dev-desk") && launcher.open, "Enter sent to a row that took the target's place");
+            key(Qt.Key_Backspace);
+            check(chosen() === "", "a target that came back was chosen again");
+            key(Qt.Key_Return);
+            check(only("dev-desk"), "Enter sent to a target that came back");
+"""
+
+CHANGED = EVENTS + """
+            // It stops: its place in the list goes to a neighbour, the choice does not.
+            open("clipboard");
+            key(Qt.Key_Down);
+            key(Qt.Key_Down);
+            check(chosen() === "dev-desk", "the second Machine was not chosen");
+            refresh(changed("dev-desk", "state", "shut off"));
+            check(chosen() === "" && highlighted() === "",
+                  "a neighbour took the place of a target that stopped");
+            key(Qt.Key_Return);
+            check(sent.length === 0, "Enter sent after the chosen Machine stopped");
+            check(osd.shown && osd.value === "dev-desk changed, choose again",
+                  "the notice does not say that the Machine changed");
+            key(Qt.Key_Return);
+            check(sent.length === 0, "a second Enter sent to a Machine nobody chose");
+
+            // It stops and comes back: still nothing chosen.
+            open("clipboard");
+            key(Qt.Key_Down);
+            refresh(changed("clean-desk", "state", "shut off"));
+            refresh(inventory);
+            key(Qt.Key_Return);
+            check(chosen() === "" && sent.length === 0, "a Machine that came back was chosen again");
+
+            // The inventory cannot be read: nothing is known to be running.
+            open("clipboard");
+            key(Qt.Key_Down);
+            sharedState.applyMachinePayload("");
+            key(Qt.Key_Return);
+            check(sent.length === 0, "Enter sent with no inventory");
+
+            // Same Machine, another network, between the arrow and Enter.
+            open("clipboard");
+            key(Qt.Key_Down);
+            key(Qt.Key_Down);
+            refresh(changed("dev-desk", "provenance", "dirty"));
+            check(chosen() === "dev-desk", "a Machine that is still listed lost the choice");
+            key(Qt.Key_Return);
+            check(sent.length === 0, "Enter sent to a Machine whose network had changed");
+            check(launcher.open && chosen() === "", "a refused target stayed chosen, or closed the list");
+            check(osd.shown && osd.value === "dev-desk changed, choose again"
+                  && sharedSurfaces.osdFailure.length > 0 && !osd.namesNetwork,
+                  "the notice does not say why nothing was sent");
+            check(visibleText(osd, "dev-desk changed, choose again"), "the refusal is not drawn");
+            key(Qt.Key_Return);
+            check(sent.length === 0, "a second Enter sent without a new choice");
+            // Chosen again on the network it shows now, it is sent to.
+            key(Qt.Key_Down);
+            key(Qt.Key_Down);
+            key(Qt.Key_Return);
+            check(only("dev-desk") && sharedSurfaces.osdNetwork === "dirty",
+                  "a Machine chosen again was not sent to on its new network");
+            open("clipboard");
+            key(Qt.Key_Down);
+            refresh(changed("clean-desk", "provenance", "dirty"));
+            key(Qt.Key_Return);
+"""
+
+POINTER = EVENTS + """
+            // A list that closed too soon has no such row: report the check
+            // that failed, not the error that follows it.
+            function drawn(name) {
+                const row = rowOf(name);
+                if (!row && window.firstFailure >= 0) Qt.exit(@@BASE@@ + window.firstFailure);
+                return row;
+            }
+            function over(name, offset) {
+                const row = drawn(name);
+                keyEvents.mouseMove(row, 200 + offset, row.height / 2);
+                keyEvents.wait(20);
+            }
+            function click(name, offset) {
+                const row = drawn(name);
+                keyEvents.mouseClick(row, 200 + offset, row.height / 2);
+                keyEvents.wait(20);
+            }
+            // The list opens under a pointer that lies still, on its second row.
+            open("clipboard");
+            over("dev-desk", 0);
+            open("clipboard");
+            keyEvents.wait(60);
+            check(chosen() === "" && highlighted() === "", "the list opened with the row under the pointer chosen");
+
+            // Keys choose; a list made again under that pointer changes nothing.
+            key(Qt.Key_Down);
+            refresh(inventory);
+            keyEvents.wait(60);
+            check(chosen() === "clean-desk", "a refresh gave the choice to the row under a still pointer");
+
+            // The pointer chooses when it moves, and a click there sends.
+            over("lab-desk", 0);
+            over("lab-desk", 4);
+            check(chosen() === "lab-desk", "a pointer that moves does not choose its row");
+            refresh(changed("lab-desk", "provenance", "dirty"));
+            over("lab-desk", 8);
+            click("lab-desk", 8);
+            check(sent.length === 0, "moving inside the row renewed a target that had changed");
+
+            // The row under the pointer is not the one chosen: the first
+            // click only chooses it.
+            open("clipboard");
+            over("dev-desk", 0);
+            over("dev-desk", 4);
+            check(chosen() === "dev-desk", "the pointer did not choose the second row");
+            refresh(changed("dev-desk", "state", "shut off"));
+            keyEvents.wait(60);
+            check(chosen() === "", "the row that slid under the pointer was chosen");
+            click("lab-desk", 4);
+            check(sent.length === 0 && launcher.open, "a click sent to a row that was not chosen");
+            check(chosen() === "lab-desk", "a click does not choose its row");
+            click("lab-desk", 4);
+            check(only("lab-desk"), "a click on the chosen row did not send once");
+
+            // A list longer than its viewport scrolls under a still pointer.
+            const many = [];
+            for (let index = 0; index < 16; index++)
+                many.push(Object.assign({}, inventory[index % 3], {name: "desk-" + String(index).padStart(2, "0")}));
+            function inView(name) {
+                const row = rowOf(name);
+                const list = row ? row.ListView.view : null;
+                return list !== null && row.y >= list.contentY
+                    && row.y + row.height <= list.contentY + list.height;
+            }
+            open("clipboard");
+            refresh(many);
+            over("desk-03", 0);
+            over("desk-03", 4);
+            check(chosen() === "desk-03", "the pointer did not choose the fourth row");
+            for (let press = 0; press < 8; press++) key(Qt.Key_Down);
+            keyEvents.wait(60);
+            check(chosen() === "desk-11", "scrolling gave the choice to the row under a still pointer");
+            check(inView("desk-11"), "the arrows left the chosen row out of view");
+            const above = [0, 1, 2, 3, 4, 5].map(index => Object.assign({}, inventory[0], {name: "above-" + index}));
+            refresh(above.concat(many));
+            keyEvents.wait(60);
+            check(chosen() === "desk-11" && inView("desk-11"), "a refresh left the chosen row out of view");
+
+            // Outside the card a click still closes the list, and sends nothing.
+            open("clipboard");
+            keyEvents.mouseClick(window.contentItem, 5, 5);
+            keyEvents.wait(20);
+            check(!launcher.open && sent.length === 1, "a click outside the list did not only close it");
+""".replace("@@BASE@@", str(runtime.FAILURE_BASE))
+
+NOTICE = EVENTS + """
+            // The notice names the Machine and its network, with its marker.
+            for (const [presses, name, word] of [[1, "clean-desk", "Clean"], [2, "dev-desk", "Dev"], [3, "lab-desk", "Lab"]]) {
+                open("clipboard");
+                for (let press = 0; press < presses; press++) key(Qt.Key_Down);
+                key(Qt.Key_Return);
+                check(sent.pop() === name, "the arrows did not reach the Machine they name");
+                check(!osd.namesNetwork, "a send that has not ended names a network");
+                sharedSurfaces.settleActionOsd("clipboard:" + name, true, "");
+                keyEvents.wait(20);
+                const tag = find(osd, "osd-network");
+                check(osd.label === "Sent to" && osd.value === name && visibleText(osd, name),
+                      "the notice lost the Machine");
+                check(tag.parent.visible && tag.word === word && tag.known && visibleText(tag, word),
+                      "the notice lost the network of the Machine");
+                check(nodes(osd, item => item.Accessible.name === "Sent to " + name + " · " + word).length === 1,
+                      "the notice does not say the network aloud");
+            }
+            // The network it was chosen on, also when the inventory moves on.
+            refresh(changed("lab-desk", "provenance", "dirty"));
+            check(find(osd, "osd-network").identity === "lab", "the notice followed a later network");
+
+            // The longest names are drawn whole, on the screen, with the network.
+            const long = "m".repeat(63);
+            sharedSurfaces.requestClipboardSend(long, "", "unclassified");
+            sharedSurfaces.settleActionOsd("clipboard:" + long, true, "");
+            keyEvents.wait(20);
+            const tag = find(osd, "osd-network");
+            const label = nodes(osd, item => item.text === long)[0];
+            const card = label.parent.parent.parent.parent;
+            const end = tag.mapToItem(card, tag.width, 0).x;
+            check(!label.truncated && tag.word === "Unclassified" && end <= card.width
+                  && card.width < osd.width, "a long name cut the notice or its network");
+            sharedSurfaces.refuseClipboardSend(long, "");
+            keyEvents.wait(20);
+            check(!nodes(osd, item => item.text === long + " changed, choose again")[0].truncated,
+                  "a long name cut the words of the refusal");
+            // The words of a refusal are not those of the next failure.
+            sharedSurfaces.requestClipboardSend("clean-desk", "", "clean");
+            sharedSurfaces.settleActionOsd("clipboard:clean-desk", false, "no clipboard receiver");
+            check(osd.value === "Failed" && !osd.namesNetwork, "a failed send wears an earlier refusal, or a network");
+            // Every other kind keeps the one size, and the network leaves with the notice.
+            sharedSurfaces.showOsd("audio", "");
+            keyEvents.wait(20);
+            check(card.width === sharedTokens.osdWidth && !tag.parent.visible,
+                  "the clipboard notice changed the size of the others");
+            sharedSurfaces.requestClipboardSend("clean-desk", "", "clean");
+            sharedSurfaces.settleActionOsd("clipboard:clean-desk", true, "");
+"""
+
+ORDINARY = EVENTS + """
+            // The other lists open on their first row, and go back to it on typing.
+            open("");
+            check(chosen() === "Machines", "the palette no longer opens on its first row");
+            key(Qt.Key_Down);
+            key(Qt.Key_Down);
+            check(chosen() === "Diagnostics", "the arrows do not move in the palette");
+            refresh(inventory);
+            check(highlighted() === "Diagnostics", "a refresh moved the row reached in the palette");
+            // Typing goes back to the first row, also when the row reached still matches.
+            key(Qt.Key_Down);
+            key(Qt.Key_Down);
+            check(chosen() === "USB devices", "the arrows do not reach the USB devices");
+            key(Qt.Key_D);
+            check(launcher.results.some(row => row.kind === "destination" && row.entry.title === "USB devices")
+                  && launcher.cursor === 0 && chosen() === "Diagnostics",
+                  "typing kept the row reached before it");
+            for (const code of [Qt.Key_E, Qt.Key_S, Qt.Key_K]) key(code);
+            check(launcher.query === "desk" && launcher.cursor === 0, "typing did not go back to the first row");
+            const first = chosen();
+            key(Qt.Key_Down);
+            key(Qt.Key_Down);
+            const reached = chosen();
+            check(reached !== first && reached !== "", "the arrows do not move in a search");
+            for (let turn = 0; turn < 10; turn++) refresh(inventory);
+            check(chosen() === reached && highlighted() === reached, "a refresh moved the row reached in a search");
+            refresh([Object.assign({}, inventory[0], {name: "a-desk"})].concat(inventory));
+            check(chosen() === reached, "a Machine that appeared took the row reached in a search");
+            // The entry reached is gone: the first row, as after typing.
+            refresh(inventory.filter(row => row.name !== reached));
+            check(launcher.cursor === 0, "a row that left did not go back to the first one");
+
+            // A Machine reached in the palette is not a clipboard target.
+            open("");
+            for (const code of [Qt.Key_D, Qt.Key_E, Qt.Key_V]) key(code);
+            while (chosen() !== "dev-desk" && launcher.cursor < launcher.selectable.length - 1) key(Qt.Key_Down);
+            check(chosen() === "dev-desk", "the search does not reach the Machine");
+            sharedSurfaces.openLauncher("", "clipboard");
+            keyEvents.wait(20);
+            check(launcher.clipboardMode && chosen() === "" && launcher.selectable.length === 3,
+                  "the palette's row became the clipboard target");
+            key(Qt.Key_Return);
+            check(sent.length === 0, "Enter sent to the row the palette had reached");
+            key(Qt.Key_Down);
+            sharedSurfaces.openLauncher("", "keys");
+            keyEvents.wait(20);
+            check(launcher.keysMode && launcher.cursor === 0, "the key sheet does not start on its first row");
+"""
+
+
+def desks() -> list[dict]:
+    rows = [dict(runtime.MACHINE_TEMPLATE, name=name, provenance=network, network=network, networks=[network])
+            for name, network in DESKS]
+    return rows + [dict(rows[0], name="off-desk", state="shut off")]
+
+
+def with_events(source: str) -> str:
+    """Give a scene the object that sends real key and pointer events."""
+    for old, new in (("import QtQuick.Window\n", "import QtQuick.Window\nimport QtTest\n"),
+                     ("    Tokens { id: sharedTokens }\n",
+                      "    TestCase { id: keyEvents; when: false }\n    Tokens { id: sharedTokens }\n")):
+        if source.count(old) != 1:
+            raise SystemExit(f"Clipboard shell contract: the scene has no single {old.strip()!r}")
+        source = source.replace(old, new)
+    return source
+
+
 def static_checks() -> None:
     launcher = (QML / "LauncherSurface.qml").read_text(encoding="utf-8")
     surfaces = (QML / "ShellSurfaces.qml").read_text(encoding="utf-8")
@@ -103,10 +468,18 @@ def main() -> int:
         Path(runtime.OUT).mkdir(parents=True, exist_ok=True)
     directory = runtime.stage()
     try:
-        for name, body in (("clipboard-pick", PICK), ("clipboard-refused", REFUSED)):
+        for name, rows, body in (
+            ("clipboard-pick", runtime.machines(8), PICK),
+            ("clipboard-refused", runtime.machines(8), REFUSED),
+            ("clipboard-choice", desks(), CHOICE),
+            ("clipboard-changed", desks(), CHANGED),
+            ("clipboard-pointer", desks(), POINTER),
+            ("clipboard-notice", desks(), NOTICE),
+            ("launcher-choice", desks(), ORDINARY),
+        ):
             out = str(Path(runtime.OUT) / f"{name}.png") if runtime.OUT else ""
-            source, messages = runtime.scenario_source(1920, 1080, runtime.machines(8), body, out=out)
-            runtime.run(runner, directory, name, source, messages)
+            source, messages = runtime.scenario_source(1920, 1080, rows, body, out=out)
+            runtime.run(runner, directory, name, with_events(source), messages)
     finally:
         shutil.rmtree(directory, ignore_errors=True)
     print("HyperLab clipboard shell contract: OK")

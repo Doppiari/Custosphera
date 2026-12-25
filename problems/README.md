@@ -7,6 +7,10 @@ proof.
 - [`shader-rebuild-fixture-assumed-one-source.md`](shader-rebuild-fixture-assumed-one-source.md):
   the test's fake compiler returned the sphere's package for every source,
   so a second shader turned a good rebuild red; it now follows its input.
+- [`launcher-choice-moved-by-itself.md`](launcher-choice-moved-by-itself.md):
+  a refresh, a scroll or the list opening under a still pointer moved the
+  highlight, so the clipboard could go to a Machine nobody chose; the choice is
+  now the Machine itself, checked again when Enter is pressed.
 - [`focus-colours-on-return.md`](focus-colours-on-return.md): a lost reply
   could leave Host grey on the keyboard when focus returned to a guest. A
   window returning with focus could also show an old answer on its border.

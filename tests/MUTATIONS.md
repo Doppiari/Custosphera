@@ -10332,3 +10332,42 @@ first and restored from the copy.
 
 All nine were red, and the restored tree is green in the three stages. These
 observations are software verification only.
+
+## The clipboard goes only where the operator chose
+
+`tests/host_quickshell_clipboard_contract.py` drives the real launcher and
+notice with key and pointer events (`problems/launcher-choice-moved-by-itself.md`).
+Each break was made in its own copy of the tree, in `LauncherSurface.qml`,
+`ShellSurfaces.qml` or `OsdSurface.qml`.
+
+| Mutation | Break | Red scenario | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `highlight-starts-at-0` | `chooseDefault()` no longer leaves the clipboard list without a choice. | `clipboard-choice` | `a target is highlighted on opening` |
+| `refresh-goes-to-row-0` | A refresh of the clipboard list chooses the first row, as `cursor = 0` did. | `clipboard-choice` | `a refresh with the same facts moved the target` |
+| `neighbour-takes-the-place` | A choice that leaves goes to the row now in its place. | `clipboard-changed` | `a neighbour took the place of a target that stopped` |
+| `no-check-at-sending` | `sendToChoice()` never compares the Machine with its row. | `clipboard-changed` | `the notice does not say that the Machine changed` |
+| `check-without-provenance` | The check only asks that the Machine runs. | `clipboard-changed` | `Enter sent to a Machine whose network had changed` |
+| `provenance-read-at-enter` | The network is read again at Enter, before the check. | `clipboard-changed` | `Enter sent to a Machine whose network had changed` |
+| `move-renews-the-target` | Choosing the same row again reads its network again. | `clipboard-pointer` | `moving inside the row renewed a target that had changed` |
+| `departed-says-nothing` | A target that left the list is forgotten. | `clipboard-changed` | `the notice does not say that the Machine changed` |
+| `returned-is-sent` | A target that left and came back is sent to. | `clipboard-changed` | `a Machine that came back was chosen again` |
+| `refused-stays-chosen` | A refusal keeps the choice. | `clipboard-changed` | `a refused target stayed chosen, or closed the list` |
+| `still-pointer-chooses` | A hovered row is chosen without a movement. | `clipboard-pointer` | `the list opened with the row under the pointer chosen` |
+| `click-sends-at-once` | A click chooses its row and sends. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
+| `activate-any-row` | `activate()` sends to any row it is given. | `clipboard-pick` | `a row that was not chosen was sent to` |
+| `click-in-card-closes` | The outside handler ignores where the click was. | `clipboard-pointer` | `a click sent to a row that was not chosen` |
+| `no-reveal` | The chosen row is not brought into view. | `clipboard-pointer` | `the arrows left the chosen row out of view` |
+| `mode-change-keeps-choice` | Another mode of an open launcher does not start again. | `launcher-choice` | `the palette's row became the clipboard target` |
+| `ordinary-refresh-to-first` | Every refresh of the other lists goes to the first row. | `launcher-choice` | `a refresh moved the row reached in a search` |
+| `typing-keeps-ordinary-row` | Typing in the other lists keeps the row reached. | `launcher-choice` | `typing kept the row reached before it` |
+| `network-not-passed` | `requestClipboardSend()` drops the network. | `clipboard-changed` | `a Machine chosen again was not sent to on its new network` |
+| `notice-without-network` | The notice never shows the network. | `clipboard-notice` | `the notice lost the network of the Machine` |
+| `network-not-spoken` | The accessible name leaves the network out. | `clipboard-notice` | `the notice does not say the network aloud` |
+| `notice-says-failed` | A refusal reads *Failed*. | `clipboard-changed` | `the notice does not say that the Machine changed` |
+| `refusal-words-stay` | `showOsd()` keeps the words of the last refusal. | `clipboard-notice` | `a failed send wears an earlier refusal, or a network` |
+| `card-keeps-320` | The clipboard notice does not grow. | `clipboard-notice` | `a long name cut the notice or its network` |
+
+All 24 were red and the unbroken contract is green. The files as they were
+before the change are red too: `a row that was not chosen was sent to`.
+`typing-keeps-ordinary-row` and `refusal-words-stay` were green at first: the
+contract got the case each one needed.

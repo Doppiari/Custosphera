@@ -19,6 +19,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** the shell carries the Guardian's shader; the desktop does not use it yet.
 - **Fixed:** the first workspace tab is called Sfere again; Custosphera is the product,
   Sfere its networks view.
+- **Fixed:** the clipboard goes only to the Machine you chose. Super+Shift+V now opens
+  with no Machine highlighted, and the highlight no longer moves by itself when the list
+  is refreshed, scrolls or opens under the pointer. If the Machine stops or changes
+  network before you press Enter, nothing is sent and the message says to choose again.
+  The message after a send also names the network. With the mouse, the first click on a
+  row that is not highlighted only chooses it.
+- **Fixed:** in the launcher, a refresh no longer takes you back to the first row, and a
+  click inside its card that is not on a row no longer closes it.
 - **Fixed:** the check of the Super+Print report no longer waits for a program left
   behind by a `timeout` command that, when it has to kill, kills only what it started,
   as the one of Ubuntu 26.04 does by its source. The key itself works as before.

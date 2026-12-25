@@ -47,7 +47,28 @@ PanelWindow {
         && launcher.shellSurfaces.ownsTransient("launcher", launcher.outputName)
 
     property string query: ""
-    property int cursor: 0
+
+    // What is chosen is an entry, never a position: the inventory is read
+    // again about every 30 seconds, and a position would then name whatever
+    // row took that place. `cursor` is where the entry is now, -1 for none.
+    property string choice: ""
+    readonly property int cursor: launcher.positionOf(launcher.choice)
+
+    // The query the current choice was made under. A different one means the
+    // operator typed; the same one means the list was only made again.
+    property string choiceQuery: ""
+
+    // The clipboard target as its row showed it when it was chosen, and the
+    // last one that left the list by itself: { name, provenance } or null.
+    property var target: null
+    property var departed: null
+
+    // Where the pointer was last seen over a row, in scene coordinates.
+    property bool pointerKnown: false
+    property point pointerAt: Qt.point(0, 0)
+    property bool pointing: false
+
+    readonly property string mode: launcher.shellSurfaces.launcherMode
 
     readonly property bool clipboardMode:
         launcher.shellSurfaces.launcherMode === "clipboard"
@@ -282,28 +303,207 @@ PanelWindow {
         return total;
     }
 
-    onResultsChanged: launcher.cursor = 0
-
-    onOpenChanged: {
-        if (launcher.open) {
-            launcher.query = "";
-            launcher.cursor = 0;
-            queryInput.text = "";
-            queryInput.forceActiveFocus();
+    // The identity of a result, stable while the lists are made again.
+    function rowKey(row) {
+        switch (row.kind) {
+        case "machine":
+            return "machine:" + String(row.machine.name);
+        case "destination":
+            return "destination:" + row.entry.workspace + "/" + row.entry.page;
+        case "command":
+            return "command:" + row.entry.action;
+        case "application":
+            return "application:" + row.entry.id;
+        case "key":
+            return "key:" + row.entry.title + "\n" + row.entry.hint;
+        default:
+            return "";
         }
     }
 
-    function moveCursor(delta) {
-        if (launcher.selectable.length === 0)
+    function positionOf(key) {
+        let position = 0;
+
+        if (key.length === 0)
+            return -1;
+
+        for (const row of launcher.results) {
+            if (row.kind === "section")
+                continue;
+
+            if (launcher.rowKey(row) === key)
+                return position;
+
+            position += 1;
+        }
+
+        return -1;
+    }
+
+    // The clipboard list has no default (ADR 0020): only the operator
+    // chooses there. Every other list starts on its first row.
+    function chooseDefault() {
+        const first = launcher.results.find(row => row.kind !== "section");
+
+        launcher.target = null;
+        launcher.choice =
+            launcher.shellSurfaces.launcherMode === "clipboard"
+            || first === undefined
+            ? ""
+            : launcher.rowKey(first);
+    }
+
+    // The list was made again. The chosen entry stays chosen while it is
+    // listed. In the clipboard list one that left is not replaced; in the
+    // others typing, or losing the entry, goes back to the first row.
+    onResultsChanged: {
+        const typed = launcher.query !== launcher.choiceQuery;
+        const listed = launcher.positionOf(launcher.choice) >= 0;
+
+        launcher.choiceQuery = launcher.query;
+
+        if (launcher.shellSurfaces.launcherMode === "clipboard") {
+            if (listed || launcher.choice.length === 0)
+                return;
+
+            launcher.departed = typed ? null : launcher.target;
+            launcher.chooseDefault();
+        } else if (typed || !listed) {
+            launcher.chooseDefault();
+        }
+    }
+
+    // A list that opens, or that becomes another one while it is open,
+    // starts again: a row reached in the palette is not a clipboard target.
+    function begin() {
+        launcher.query = "";
+        queryInput.text = "";
+        launcher.departed = null;
+        launcher.pointerKnown = false;
+        launcher.chooseDefault();
+
+        if (launcher.open)
+            queryInput.forceActiveFocus();
+    }
+
+    onOpenChanged: {
+        if (launcher.open)
+            launcher.begin();
+    }
+
+    onModeChanged: launcher.begin()
+
+    function choose(position) {
+        const row = launcher.results[launcher.selectable[position]];
+
+        // Choosing the same entry again keeps what its row showed at first.
+        if (row === undefined || launcher.rowKey(row) === launcher.choice)
             return;
 
-        launcher.cursor =
-            (launcher.cursor + delta + launcher.selectable.length)
-            % launcher.selectable.length;
+        launcher.departed = null;
+        launcher.target =
+            row.kind === "machine"
+            ? {
+                "name": String(row.machine.name),
+                "provenance": String(row.machine.provenance)
+            }
+            : null;
+        launcher.choice = launcher.rowKey(row);
+    }
 
-        resultList.positionViewAtIndex(
-            launcher.selectable[launcher.cursor],
-            ListView.Contain
+    function moveCursor(delta) {
+        const count = launcher.selectable.length;
+
+        if (count === 0)
+            return;
+
+        launcher.choose(
+            launcher.cursor < 0
+            ? (delta > 0 ? 0 : count - 1)
+            : (launcher.cursor + delta + count) % count
+        );
+    }
+
+    // The pointer chooses a row when it moves. A list that opens, scrolls or
+    // is made again under a pointer that lies still chooses nothing.
+    function pointerOver(position, where) {
+        const moved =
+            launcher.pointerKnown
+            && (where.x !== launcher.pointerAt.x
+                || where.y !== launcher.pointerAt.y);
+
+        launcher.pointerKnown = true;
+        launcher.pointerAt = Qt.point(where.x, where.y);
+
+        if (!moved || position < 0)
+            return;
+
+        launcher.pointing = true;
+        launcher.choose(position);
+        launcher.pointing = false;
+    }
+
+    // Keep the chosen row in view when a key or a refresh moves it. A row
+    // the pointer chose is already under the pointer.
+    onCursorChanged: {
+        if (launcher.cursor >= 0 && !launcher.pointing)
+            Qt.callLater(launcher.revealChoice);
+    }
+
+    function revealChoice() {
+        if (launcher.cursor >= 0)
+            resultList.positionViewAtIndex(
+                launcher.selectable[launcher.cursor],
+                ListView.Contain
+            );
+    }
+
+    // In the clipboard list a click sends only to the row already chosen:
+    // the row under the pointer may have just changed.
+    function tapRow(position) {
+        if (launcher.clipboardMode && position !== launcher.cursor)
+            launcher.choose(position);
+        else
+            launcher.activate(position);
+    }
+
+    // Whether the host still reports a Machine as its row showed it.
+    function asShown(shown) {
+        const machine = launcher.shellState.machineById(shown.name);
+
+        return machine !== null
+            && String(machine.state) === "running"
+            && String(machine.provenance) === shown.provenance;
+    }
+
+    // Send to the chosen Machine, once, if it is still what was chosen. If
+    // not, nothing is sent, nothing stays chosen and the list stays open.
+    function sendToChoice() {
+        const shown =
+            launcher.cursor >= 0 ? launcher.target : launcher.departed;
+
+        if (shown === null)
+            return;
+
+        if (!launcher.asShown(shown)) {
+            launcher.departed = null;
+            launcher.chooseDefault();
+            launcher.shellSurfaces.refuseClipboardSend(
+                shown.name,
+                launcher.outputName
+            );
+            return;
+        }
+
+        // One that left the list and came back has to be chosen again.
+        if (launcher.cursor < 0)
+            return;
+
+        launcher.shellSurfaces.closeLauncher();
+        launcher.shellSurfaces.requestClipboardSend(
+            shown.name,
+            launcher.outputName,
+            shown.provenance
         );
     }
 
@@ -311,6 +511,12 @@ PanelWindow {
     // bridge, and the action bridge never receives anything but a reviewed
     // identifier.
     function activate(position) {
+        if (launcher.clipboardMode) {
+            if (position === launcher.cursor)
+                launcher.sendToChoice();
+            return;
+        }
+
         if (position < 0 || position >= launcher.selectable.length)
             return;
 
@@ -320,15 +526,6 @@ PanelWindow {
 
         if (launcher.keysMode)
             return;
-
-        if (launcher.clipboardMode) {
-            if (result.kind === "machine")
-                launcher.shellSurfaces.requestClipboardSend(
-                    String(result.machine.name),
-                    launcher.outputName
-                );
-            return;
-        }
 
         if (result.kind === "destination") {
             launcher.shellSurfaces.openWorkspacePage(
@@ -380,9 +577,15 @@ PanelWindow {
     WlrLayershell.keyboardFocus:
         launcher.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    // Click outside closes.
+    // Click outside closes. Nested tap handlers all see the same tap, so a
+    // click inside the card reaches this one too and is left alone here.
     TapHandler {
-        onTapped: launcher.shellSurfaces.closeLauncher()
+        onTapped: eventPoint => {
+            const where = card.mapFromItem(null, eventPoint.scenePosition);
+
+            if (!card.contains(where))
+                launcher.shellSurfaces.closeLauncher();
+        }
     }
 
     Rectangle {
@@ -531,7 +734,8 @@ PanelWindow {
 
                 model: launcher.results
                 currentIndex:
-                    launcher.selectable.length > 0
+                    launcher.cursor >= 0
+                    && launcher.cursor < launcher.selectable.length
                     ? launcher.selectable[launcher.cursor]
                     : -1
                 clip: true
@@ -762,14 +966,21 @@ PanelWindow {
 
                         HoverHandler {
                             id: rowHover
-                            onHoveredChanged: {
-                                if (hovered && resultRow.position >= 0)
-                                    launcher.cursor = resultRow.position;
+
+                            function report() {
+                                if (rowHover.hovered)
+                                    launcher.pointerOver(
+                                        resultRow.position,
+                                        rowHover.point.scenePosition
+                                    );
                             }
+
+                            onHoveredChanged: rowHover.report()
+                            onPointChanged: rowHover.report()
                         }
 
                         TapHandler {
-                            onTapped: launcher.activate(resultRow.position)
+                            onTapped: launcher.tapRow(resultRow.position)
                         }
                     }
                 }
@@ -792,7 +1003,7 @@ PanelWindow {
                 role: "meta"
                 text:
                     launcher.clipboardMode
-                    ? "↑↓ move · return send once · esc send nothing"
+                    ? "↑↓ choose · return send once · esc send nothing"
                     : launcher.keysMode
                     ? "type to find a key · esc close"
                     : "↑↓ move · return open · esc close"
