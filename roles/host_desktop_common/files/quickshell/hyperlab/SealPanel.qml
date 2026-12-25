@@ -126,13 +126,12 @@ Rectangle {
         }
 
         // Three lines are kept for every rule, so selecting another network
-        // never resizes the panel and the seal above it.
+        // does not resize the panel and the seal above it. On a narrow page a
+        // rule may need a fourth line, and gets it.
         ShellLabel {
-            id: ruleLabel
             objectName: "sfere-panel-rule"
             width: parent.width
-            height: Math.max(implicitHeight, ruleMetrics.height * lineHeight * 3)
-            FontMetrics { id: ruleMetrics; font: ruleLabel.font }
+            height: Math.max(implicitHeight, spacedLine * 3)
             tokens: panel.tokens
             role: "meta"
             wrapMode: Text.Wrap
