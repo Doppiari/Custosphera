@@ -3,12 +3,15 @@
 
   1. tools/guest_xml_contract.py --alternative accepts the expected file or
      the alternative, exactly, and names the one that matched. No legacy flag
-     goes with it, and without it the answers are what they were.
+     goes with it, and without it the answers are what they were. On these
+     definitions it also reads every kind of host device and whether there is
+     CPU pinning; for any other Machine it does not.
   2. Validation of a lease plan renders and checks both shapes, and takes
      guest_domain_gpu_run from the tool's answer. Neither shape: refused.
   3. An older contract of a lease Machine is recognised only in the GPU shape.
   4. A plan without the lease is compared as before and observes no shape.
-  5. A later render keeps the shape validation observed; a new Machine has the GPU.
+  5. A later render keeps the shape validation observed; a new Machine has the
+     GPU. A start runs the shape it finds and defines nothing.
   6. guest_gpu_render is only ever a template task's own variable.
 
 The tasks are the role's own, run on the guest memory bench: a recording
@@ -17,6 +20,7 @@ libvirt and temporary files instead of the host's.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,6 +46,19 @@ DAC = '        <seclabel model="dac" relabel="no"/>\n'
 HOSTDEV = ('    <hostdev mode="subsystem" type="pci" managed="yes">\n      <source>\n'
            '        <address domain="0x0000" bus="0x01" slot="0x00" function="0x0"/>\n'
            '      </source>\n    </hostdev>\n')
+USB = '    <hostdev mode="subsystem" type="usb" managed="yes"/>\n'
+MDEV = '    <hostdev mode="subsystem" type="mdev" model="vfio-pci"/>\n'
+VCPU = '<vcpu placement="static">'
+# Each part of the reviewed pinning that a run without the GPU must not have:
+# where it goes in the GPU-less definition, and what is put there.
+PINNING = {
+    "cputune": ("  <os", '  <cputune>\n    <vcpupin vcpu="0" cpuset="2"/>\n  </cputune>\n  <os'),
+    "iothreads": ("  <os", "  <iothreads>1</iothreads>\n  <os"),
+    "disk iothread": ('discard="unmap"', 'discard="unmap" iothread="1"'),
+    "vcpu cpuset": (VCPU, '<vcpu placement="static" cpuset="2-5">'),
+    "topology": ('check="none" migratable="off"/>',
+                 'check="none" migratable="off"><topology sockets="1" cores="2" threads="2"/></cpu>'),
+}
 
 
 def changed(text: str, old: str, new: str) -> str:
@@ -51,8 +68,8 @@ def changed(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-def with_hostdev(text: str) -> str:
-    return changed(text, "  </devices>\n", HOSTDEV + "  </devices>\n")
+def with_hostdev(text: str, device: str = HOSTDEV) -> str:
+    return changed(text, "  </devices>\n", device + "  </devices>\n")
 
 
 class Tool(unittest.TestCase):
@@ -90,6 +107,13 @@ class Tool(unittest.TestCase):
                 changed(self.without_gpu, ' gpu-lease="without"', ""), "metadata"),
             "GPU-less with a capture device": (changed(self.without_gpu, PLAYBACK, DUPLEX), "sound_codec"),
             "the GPU shape with a capture device": (changed(self.with_gpu, PLAYBACK, DUPLEX), "sound_codec"),
+            "GPU-less with a USB host device": (with_hostdev(self.without_gpu, USB), "other_hostdevs"),
+            "GPU-less with an mdev host device": (with_hostdev(self.without_gpu, MDEV), "other_hostdevs"),
+            "the GPU shape with a USB host device": (with_hostdev(self.with_gpu, USB), "other_hostdevs"),
+            "the GPU shape without its pinned topology": (
+                re.sub(r"\n *<topology [^>]*/>", "", self.with_gpu), "cpu_pinning"),
+            **{f"GPU-less with the pinning's {part}": (changed(self.without_gpu, old, new), "cpu_pinning")
+               for part, (old, new) in PINNING.items()},
         }
         for label, (actual, field) in cases.items():
             with self.subTest(label):
@@ -133,6 +157,18 @@ class Tool(unittest.TestCase):
                 result = self.compare(actual, *options, alternative=False)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), answer)
         self.assertEqual(self.compare(self.without_gpu, alternative=False).returncode, 1)
+
+
+    def test_other_machines_are_read_as_before(self) -> None:
+        """Without the lease attribute the added fields say nothing, whatever the definition holds."""
+        plain = changed(self.without_gpu, ' gpu-lease="without"', "")
+        (self.root / "expected").write_text(plain)
+        for label, actual in (("USB", with_hostdev(plain, USB)),
+                              *((part, changed(plain, old, new)) for part, (old, new) in PINNING.items())):
+            with self.subTest(label):
+                result = self.compare(actual, alternative=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (0, "domain XML contract: OK\n", ""))
 
 
 class Validation(Bench):
@@ -266,6 +302,14 @@ class Validation(Bench):
         self.assertEqual((self.root / "managed.xml").read_text(), self.shape("without", 8192))
         self.assertEqual(self.committed["memory_mb"], 8192)
         self.assertEqual(self.output.count("dev-01 is defined without the GPU"), 2)
+
+    def test_a_start_runs_the_shape_it_finds(self) -> None:
+        self.variables.update(guest_operation="start")
+        defined = self.shape("without", 8192)
+        self.assertEqual(self.start(size=8192, managed=defined, inactive=defined), "", self.output)
+        self.assertEqual(self.commands().count("start"), 1)
+        self.assertNotIn("define", self.commands())
+        self.assertIn("dev-01 is defined without the GPU", self.output)
 
     def test_the_default_shape(self) -> None:
         for observed, name in (({}, "with"), ({OBSERVED: None}, "with"), ({OBSERVED: "with"}, "with"),

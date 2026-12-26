@@ -230,9 +230,9 @@ def check_shapes(directory: Path) -> None:
             path.write_text(xml)
             signatures[shape] = guard.signature(path)
         differing = {key for key, value in signatures["with"].items() if signatures["without"][key] != value}
-        require(differing == {"hostdev_bdfs", "qemu_args", "metadata"},
+        require(differing == {"hostdev_bdfs", "qemu_args", "cpu_pinning", "metadata"},
                 f"contract 2: the domain XML guard sees other differences: {sorted(differing)}")
-        require(signatures["without"]["hostdev_bdfs"] == [] and signatures["without"]["qemu_args"] == [],
+        require(all(signatures["without"][key] == [] for key in ("hostdev_bdfs", "qemu_args", "cpu_pinning")),
                 "contract 2: the domain XML guard still reads GPU parts in the GPU-less shape")
 
 

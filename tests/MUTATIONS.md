@@ -11277,7 +11277,7 @@ Machine was started.
 
 Each test is a part of `python tests/gpu_lease_validation_contract.py`. Run on
 2026-12-26, each break in its own copy of the tree, with the tests the row
-names. The first five breaks are in `tools/guest_xml_contract.py`, the last two
+names. The first ten breaks are in `tools/guest_xml_contract.py`, the last two
 in `roles/guest/templates/domain.xml.j2`, the others in
 `roles/guest/tasks/validate.yml`.
 
@@ -11288,6 +11288,11 @@ in `roles/guest/templates/domain.xml.j2`, the others in
 | `alternative-exposure-unchecked` | The display and port isolation checks skip the alternative. | `test_the_alternative_is_checked_like_the_others`: it answers OK |
 | `alternative-takes-an-old-codec` | The alternative also matches the duplex codec. | `test_neither_shape_is_refused`, in the tool's own cases: `OK (alternative)` |
 | `answer-changed-without-alternative` | The success line names a shape without `--alternative` too. | `test_without_an_alternative_nothing_changed`: `OK (expected)` is not `OK` |
+| `other-host-devices-unseen` | A host device that is not PCI is not read. | `test_neither_shape_is_refused`, in the tool's own cases, with a USB and with an mdev device: `OK (alternative)` |
+| `only-usb-devices-seen` | Of those, only USB devices are read. | The same test, with an mdev device |
+| `kept-pinning-unseen` | CPU pinning is not read. | The same test, with each part of the pinning left in the GPU-less shape and the topology taken out of the other |
+| `vcpu-cores-unseen` | The cores named on `<vcpu>` itself are not read. | The same test, with that part |
+| `compared-for-every-machine` | Both are read for a Machine without the lease too. | `test_other_machines_are_read_as_before`: it is refused |
 | `shape-from-the-plan` | `guest_domain_gpu_run` comes from the plan, not from the tool's answer. | `test_the_observed_shape_is_the_tools_answer`: `'with' != 'without'` |
 | `unknown-answer-is-the-gpu` | An answer that names no shape counts as the GPU shape. | `test_an_answer_nobody_knows_is_a_failure`: the validation passes |
 | `old-contract-holds-no-shape` | After an accepted older contract no shape is recorded. | `test_older_contracts_only_in_the_gpu_shape`: `None != 'with'` |
@@ -11297,10 +11302,11 @@ in `roles/guest/templates/domain.xml.j2`, the others in
 | `first-file-by-default` | The first file is rendered without naming its shape. | `test_who_sets_the_shape`: the list of renders that name one |
 | `old-codec-in-the-other-shape` | The duplex codec is looked for in the GPU-less file. | `test_older_contracts_never_see_the_alternative`: the Machine is accepted |
 | `old-codec-in-either-shape` | That comparison also gets `--alternative`. | The same test: the option is not a legacy flag |
+| `start-refuses-the-other-shape` | No plan is compared with `--alternative`. | `test_a_start_runs_the_shape_it_finds`: the start is refused |
 | `alternative-for-every-plan` | A plan without the lease is compared with `--alternative` too. | `test_a_plan_without_the_lease_is_compared_as_before`: the comparison's argv |
 | `shape-set-as-a-fact` | `guest_gpu_render` is set with `set_fact`. | `test_who_sets_the_shape`; `test_the_observed_shape_is_the_tools_answer`: the fact outranks both renders and the Machine is refused |
 | `observed-shape-ignored` | The template's default is always the GPU shape. | `test_the_default_shape`; `test_a_smaller_allocation_keeps_the_shape`: the Machine is redefined with the GPU |
 | `new-machine-without-the-gpu` | With nothing observed the default is `without`. | `test_a_new_machine_has_the_gpu` |
 
-All eighteen were red and the unbroken copy is green. These observations are
+All twenty-four were red and the unbroken copy is green. These observations are
 software verification only: no Machine was started without its GPU.

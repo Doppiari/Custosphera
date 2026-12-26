@@ -20,8 +20,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   the automated tests, but no disposable Machine has been tried on a laptop yet.
 - **Added:** a Machine whose specification says `gpu_lease: optional` is now recognised in
   both of its forms, with the GPU and without it, and every operation says which one it
-  holds. Any other difference is still refused. Nothing starts such a Machine without the
-  GPU yet.
+  holds. A difference from both in anything Custosphera checks is refused, a host device or
+  CPU pinning left in the form without the GPU included. A start keeps the form it finds,
+  and nothing in Custosphera creates the one without the GPU yet.
 - **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
@@ -64,7 +65,7 @@ mean each one has been checked on a laptop. Hardware results are kept
   starting with or without the GPU.
 - **Added:** a hand-written Machine specification may say `gpu_lease: optional`, for a Linux
   Machine meant to run with the GPU or without it. Both forms of its virtual machine are
-  now defined, but such a Machine still always starts with the GPU: there is no choice yet.
+  now defined, but such a Machine is still always created with the GPU: there is no choice yet.
 - **Changed:** the plan for opening a Linux Machine's terminal, files and browser as
   windows on the host is decided, with what it costs in security. Nothing of it is built
   yet: a Machine still opens as a whole desktop.

@@ -8,7 +8,9 @@ one with an interface that turns off its network's port isolation
 
 A Machine that leases the GPU has two reviewed definitions (ADR 0019). With
 --alternative the actual domain may match the expected file or the
-alternative, exactly, and the answer says which one it was.
+alternative, in every field compared, and the answer says which one it was.
+Definitions that carry gpu-lease are also compared on every kind of host
+device and on whether they have CPU pinning.
 """
 from __future__ import annotations
 
@@ -128,6 +130,30 @@ def hostdev_bdfs(root: ET.Element) -> list[str]:
             continue
         result.append(f"{domain:04x}:{bus:02x}:{slot:02x}.{function:x}")
     return sorted(result)
+
+
+def other_hostdevs(root: ET.Element) -> list[tuple[str, str]]:
+    """Every host device that hostdev_bdfs does not read, because it is not PCI."""
+    return sorted((node.get("mode") or "", node.get("type") or "")
+                  for node in root.findall("./devices/hostdev") if node.get("type") != "pci")
+
+
+def cpu_pinning(root: ET.Element) -> list[str]:
+    """Which parts of the reviewed CPU pinning a definition has.
+
+    Whether they are there, not which cores they name: libvirt writes CPU
+    lists and the topology back in its own form.
+    """
+    vcpu = root.find("./vcpu")
+    parts = {
+        "cputune": root.find("./cputune") is not None,
+        "disk iothread": any(node.get("iothread") is not None
+                             for node in root.findall("./devices/disk/driver")),
+        "iothreads": root.find("./iothreads") is not None,
+        "topology": root.find("./cpu/topology") is not None,
+        "vcpu cpuset": vcpu is not None and vcpu.get("cpuset") is not None,
+    }
+    return [name for name, there in parts.items() if there]
 
 
 def disk_inventory(root: ET.Element) -> list[tuple[str, ...]]:
@@ -279,6 +305,8 @@ def signature(path: Path) -> dict[str, Any]:
     boot = root.find("./os/boot")
     bdfs = hostdev_bdfs(root)
     qemu_commandline = qemu_args(root)
+    # Only the two shapes of a lease promise no host device and no pinning.
+    is_lease = "gpu-lease" in metadata_attrs
     is_vfio = metadata_attrs.get("device-profile") == "vfio" or bool(bdfs) or bool(qemu_commandline)
     return {
         "name": text(root, "./name"),
@@ -360,6 +388,8 @@ def signature(path: Path) -> dict[str, Any]:
         "on_reboot": text(root, "./on_reboot"),
         "on_crash": text(root, "./on_crash"),
         "hostdev_bdfs": bdfs,
+        "other_hostdevs": other_hostdevs(root) if is_lease else None,
+        "cpu_pinning": cpu_pinning(root) if is_lease else None,
         "qemu_args": qemu_commandline,
         "filesystem_count": len(root.findall("./devices/filesystem")),
         "metadata": metadata_attrs or None,

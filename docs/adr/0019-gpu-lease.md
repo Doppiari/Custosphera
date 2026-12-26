@@ -113,16 +113,23 @@ preconditions above is completed by that decision.
     emulated VGA, the memory and the absent balloon.
 - Built: managed XML validation (software-verified in
   `tests/gpu_lease_validation_contract.py`). Every lifecycle operation
-  compares a GPU-capable Machine with both reviewed shapes, accepts only an
-  exact match with one of them and names the one it holds; anything else is
-  refused. Contracts older than the current one (the DAC pin, the SPICE
+  compares a GPU-capable Machine with both reviewed shapes in the fields
+  the platform manages, refuses a difference from both in any of those and
+  names the shape the Machine holds. For these Machines the fields include
+  host devices of every kind and whether there is CPU pinning: the vCPU,
+  emulator and I/O thread pins, the I/O thread, the disk's use of it and the
+  topology. Not compared: which cores the pinning names and the values of
+  the topology, the guest's sleep settings (`<pm>`), and whatever else
+  libvirt keeps in the document. Contracts older than the current one (the DAC pin, the SPICE
   sound, the playback-only codec, the Machine's own QEMU identity) are
   recognised only in the shape with the GPU. Whatever redefines the Machine
   afterwards (a reconfiguration, the smaller allocation of a start, a reset)
   keeps the shape it holds; a new Machine is created with the GPU.
 - Not built: nothing chooses a shape at start, and no Template offers
   `gpu_lease`. Every VFIO Machine, one with the lease in a hand-written spec
-  included, is still created and started with the GPU every time.
+  included, is still created with the GPU, and no managed flow defines one
+  without it. A start runs the shape it finds: a leased Machine that was
+  defined without the GPU by hand starts without it.
 - Activation: none — the hook is installed with the GPU handoff policy, but
   no managed flow defines a mapped Machine without its GPU. The
   selected [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
