@@ -1566,7 +1566,8 @@ The [sys-usb gate in milestone 10](#sys-usb-gate) remains in force.
 
 - **M13 — seamless guest applications:** future work, and never described as
   providing Qubes OS security properties; its shape is
-  [ADR 0041](adr/0041-seamless-guest-applications.md), proposed.
+  [ADR 0041](adr/0041-seamless-guest-applications.md), accepted for Linux
+  Machines and not built; Windows Machines stay proposed.
 - Sway native parity acceptance (Sway remains the recovery session)
 
 ## Owner requirements and acceptance evidence
