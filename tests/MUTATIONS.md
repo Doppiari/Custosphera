@@ -8657,7 +8657,7 @@ scenario of `python tests/host_quickshell_runtime_contract.py`; Bar is
 | `bridge-stops-at-first-failure` | The same: a service that cannot be told keeps the shell from being told. | Accent (`check_static`) | `show-networks with SYSTEMCTL failing: 1 ['/usr/bin/systemctl --user kill --kill-whom=main ...']` |
 | `bridge-dies-on-early-key` | The same: the actuator starts without ignoring the key. | Accent (`check_static`) | `the actuator starts without ignoring the key: 0 0000000000000000` |
 | `show-networks-blocked-by-grab` | `hyprland.lua.j2`: Super+N loses `dont_inhibit`. | Keys | `production Lua lost SUPER + N -> ... (dont_inhibit): [('exec', ..., '')]` |
-| `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O']` |
+| `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O', ...]`; since 2026-12-26 the list also names the five hardware keys below |
 | `ring-goes-without-keyboard-light` | `ShellState.qml`: the ring goes after its cue whatever the keyboard light says. | Ring | `the ring went although the keyboard light (...) does not follow the focused window` |
 | `keyboard-record-never-old` | `applyKeyboardLight()` accepts a record of any age. | Ring | the same |
 | `unplaced-ring-goes-with-cue` | `ShellState.qml`: `fullscreenFrame` lets the ring go after its cue around any window not proven Host, a window the host cannot place included. | Ring | `the ring around a window the host cannot place went with its cue` |
@@ -11232,6 +11232,47 @@ All seventeen were red, and the restored files are green. One case runs the real
 filter and reads the real process table; the others use fixtures. These
 observations are software verification only: no compositor, no cage and no
 Machine took part.
+
+## The laptop's volume and brightness keys pass a guest's grab
+
+[ADR 0077](../docs/adr/0077-every-window-wears-its-network.md), point 3 of the
+amendment. The check is `python tests/host_key_sheet_contract.py`, which runs
+the rendered production Lua against a recorder. Every break is in
+`roles/host_desktop_hyprland/templates/hyprland.lua.j2`. Run on 2026-12-26,
+each break in its own copy of the tracked files.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `volume-up-stops-at-grab` | `XF86AudioRaiseVolume` loses `dont_inhibit`. | `production Lua lost XF86AudioRaiseVolume -> ... (dont_inhibit,locked,repeating): [('exec', ..., 'locked,repeating')]` |
+| `volume-down-stops-at-grab` | `XF86AudioLowerVolume` loses it. | the same for `XF86AudioLowerVolume` |
+| `mute-stops-at-grab` | `XF86AudioMute` loses it. | `production Lua lost XF86AudioMute -> ... (dont_inhibit,locked): [('exec', ..., 'locked')]` |
+| `brightness-up-stops-at-grab` | `XF86MonBrightnessUp` loses it. | the same as volume up, for `XF86MonBrightnessUp` |
+| `brightness-down-stops-at-grab` | `XF86MonBrightnessDown` loses it. | the same for `XF86MonBrightnessDown` |
+| `volume-not-on-the-lock-screen` | `XF86AudioRaiseVolume` loses `locked`. | `production Lua lost XF86AudioRaiseVolume -> ...: [('exec', ..., 'dont_inhibit,repeating')]` |
+| `volume-bound-twice` | A second binding of `XF86AudioRaiseVolume` runs `true`. | the same, with both bindings in the list |
+| `another-key-beside-the-five` | Super+O gains `dont_inhibit`. | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O', 'XF86AudioLowerVolume', ...]` |
+
+All eight were red and the unbroken copy is green. The recorder reads the flags
+the configuration asks for; that the compositor takes the physical keys from a
+guest viewer is a check on the laptop.
+## The QEMU profile and libvirt's transient overlay
+
+libvirt keeps the writes of a running disposable Machine in
+`<disk>.TRANSIENT-<domain name>`, beside the disk. The contract now asks for
+that name; it asked for `srv-fed-01.qcow2.TRANSIENT-vda`, a file libvirt never
+makes. The second row is about the page that describes those Machines: the
+threat model may cite only tests that exist. Run on 2026-12-26 with
+`python tests/qemu_apparmor_contract.py` and
+`python tests/threat_model_contract.py`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `overlay-named-after-the-target` | In `roles/qemu_apparmor/templates/hyperlab-qemu.j2`, `disposable/* rwk` becomes two rules, `disposable/*.qcow2 rwk` and `disposable/*.qcow2.TRANSIENT-vda rwk`. | `a Machine's QEMU is refused rw on [...]/disposable/srv-fed-01.qcow2.TRANSIENT-srv-fed-01` | green |
+| `cites-a-missing-test` | The threat model's paragraph on disposable boots cites `tests/guest_repin_contract.py` instead of `tests/guest_inventory_contract.py`. | `the threat model cites tests/guest_repin_contract.py, which does not exist` | green |
+
+With the old name in the contract the first break stayed green. This is
+software verification only: the profile was not compiled or loaded, and no
+Machine was started.
 
 ## The answer beside the row that asked
 

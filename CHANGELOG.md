@@ -14,6 +14,14 @@ mean each one has been checked on a laptop. Hardware results are kept
   **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
   and follows the operation until it ends or fails. It stood only at the end of the list,
   out of sight. The whole detail is still there, under Activity.
+- **Fixed:** the laptop's volume, mute and brightness keys now change the host's sound and
+  screen also while a Machine's window has the keyboard. Before, they went to the Machine
+  and nothing happened. A Linux Machine still gets its own volume with Alt and the volume
+  keys.
+- **Fixed:** the threat model and the draft notes for version 1 no longer say that a
+  disposable Machine keeps an open guest agent and an old SSH key after a restart. Managed
+  Start and Power Cycle already close the agent again and record the new key; this passes
+  the automated tests, but no disposable Machine has been tried on a laptop yet.
 - **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
