@@ -10697,6 +10697,14 @@ break apart, shown for `clean`.
 | `absent-is-no` | An absent element is read as `"no"`. | `clean: desired absent, current no: exit 0, not 1`, and `clean: the drift report shows port_isolated as ['yes', 'no']` |
 
 All four were red, and the restored file is green. These observations are
+read only the `forward` and `input` chains, which no break touched.
+
+The render suite was run apart, `tests/render.yml` with `--skip-tags privileged`
+in one copy of the tree for each break. "Matrix invariants" was red at the
+assert for `chain home_network` with the chain renamed, at the count of accepted
+replies without the established/related accept, at the count of `nonpublic_v4`
+drops without that drop, and at `flush set inet lab_isolation nonpublic_v4`
+without the two flushes. A copy with no break was green. These observations are
 software verification only.
 ## One become prompt for a creation
 
