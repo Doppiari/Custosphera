@@ -10670,13 +10670,15 @@ from the copy. Unless a row says otherwise the break is in
 | `replies-after-drops` | The established/related accept moves below the two drops. | Home: `a service published on clean cannot answer the home network (established)` |
 | `all-guest-networks` | The chain loops over `lab_isolation_guest_networks`. | Home: `the home_network chain names other interfaces than the NAT product bridges`, with `virbr-lab` and `virbr-hl-lab` |
 | `sets-not-flushed` | The two `flush set` lines are deleted. | Home: `a reload can keep old elements of nonpublic_v4` |
+| `ipv6-set-not-flushed` | Only the `flush set` line of `nonpublic_v6` is deleted. | Home: `a reload can keep old elements of nonpublic_v6` |
 | `policy-drop` | `home_network` has `policy drop`. | Home: `the home_network chain's hook line is not exactly ...`. The same render, evaluated by itself, drops 1.1.1.1 from clean and everything from `virbr-hl-lab` |
 | `ipv6-drop-removed` | The `ip6 daddr` drop is deleted. | Home: `a Machine on clean opened a connection to fd00::1` |
 | `default-with-lab-host` | In `defaults/main.yml`, `lab_isolation_nat_domains` also selects from `lab_host_networks`. | Home: `lab_isolation_nat_domains is not the product networks that go out through NAT` |
 | `matrix-cell` | In `docs/network-flows.md`, the clean row says `yes, NAT (public addresses only)`. | `python tests/machine_showcase_contract.py`: `band " + label + " differs from source for` |
 
-All eight were red, and the restored tree is green. For the first seven,
-`tests/network_flow_matrix_contract.py` and
+All nine were red, and the restored tree is green. For the breaks of the
+template and the defaults except `ipv6-set-not-flushed`, where they were not
+run, `tests/network_flow_matrix_contract.py` and
 `tests/lab_isolation_fail_closed_contract.py` stayed green, as they should: they
 read only the `forward` and `input` chains, which no break touched. These
 observations are software verification only.
@@ -10728,3 +10730,17 @@ copy.
 
 All five were red, and the restored files are green. These observations are
 software verification only: no real `ansible-playbook` ran the inventory step.
+in one copy of the tree for each break. Every row was red in "Matrix invariants",
+and a copy with no break was green.
+
+| Break | Observed red assert |
+| --- | --- |
+| The chain is renamed. | `chain home_network` |
+| The established/related accept is deleted. | The count of accepted replies |
+| The `ip daddr` drop is deleted. | The count of `ip daddr @nonpublic_v4 counter drop` |
+| The `ip6 daddr` drop loses its `counter`. | The count of `ip6 daddr @nonpublic_v6 counter drop` |
+| Both `flush set` lines are deleted. | `flush set inet lab_isolation nonpublic_v4` |
+| Only the `flush set` line of `nonpublic_v6` is deleted. | `flush set inet lab_isolation nonpublic_v6` |
+
+Home stays green when a drop loses its `counter`: it judges verdicts, and the
+packet is still dropped. These observations are software verification only.

@@ -389,6 +389,7 @@
           # that a reload empties before it fills them.
           - "'chain home_network' in render_nft_matrix"
           - render_nft_matrix | regex_findall('ip daddr @nonpublic_v4 counter drop') | length == lab_isolation_nat_domains | length
+          - render_nft_matrix | regex_findall('ip6 daddr @nonpublic_v6 counter drop') | length == lab_isolation_nat_domains | length
           - render_nft_matrix | regex_findall('flush set inet lab_isolation nonpublic_v4') | length == 1
           - render_nft_matrix | regex_findall('flush set inet lab_isolation nonpublic_v6') | length == 1
           - render_nft_conf | regex_findall('(?m)^\s*flush ruleset') | length == 0
