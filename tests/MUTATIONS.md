@@ -11382,6 +11382,7 @@ the checks the row names. `S` is `roles/guest/tasks/start.yml` and `C` is
 | `ownership-checked-for-every-run` | `S`: the ownership check runs for a start without the GPU too. | `test_without_while_another_machine_has_the_gpu`: the start fails, in check mode too |
 | `ownership-unchecked-for-a-lease` | `S`: it runs for no leased Machine. | `test_with_while_another_machine_has_the_gpu`: no failure |
 | `running-shape-not-refused` | `S`: a running Machine's shape is not compared with the choice. | `test_a_running_machine_keeps_its_shape`: `['', '', '']` |
+| `compared-without-a-choice` | `S`: the same comparison is made when nothing was chosen. | `guest_inventory_contract.py`, a disposable Machine already running: `'guest_domain_gpu_run' is undefined` |
 | `defined-before-the-gpu-lock` | `S`: the shape is chosen and defined before the GPU lock. | `guest_order_contract.py`: `the chosen GPU shape is defined out of order`; `test_a_shape_change_keeps_the_receipt`: `'guest_capacity_lock_acquire' is undefined` |
 | `defined-after-the-ownership-check` | `S`: the same two tasks stand after the ownership check. | `guest_order_contract.py`, the same message; `test_with_while_another_machine_has_the_gpu`: the holder is not noticed |
 | `shape-not-chosen` | `S`: the transaction is entered with the observed shape. | `test_a_shape_change_keeps_the_receipt`: the transaction refuses |
@@ -11404,7 +11405,7 @@ the checks the row names. `S` is `roles/guest/tasks/start.yml` and `C` is
 | `admitted-with-another-profile` | `C`: nor for the resource profile. | [other profile] |
 | `admitted-with-other-vcpus` | `C`: nor for the vCPUs. | [other vcpus] |
 
-All twenty-four were red in the checks named. `shape-as-an-include-variable`
+All twenty-five were red in the checks named. `shape-as-an-include-variable`
 stayed green in `test_a_shape_change_keeps_the_receipt`: each render of the
 validation names its shape on the task itself, and there that wins over an
 include's variable. Only the check on who sets the shape sees that break. This

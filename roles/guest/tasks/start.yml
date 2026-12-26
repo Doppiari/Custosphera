@@ -31,10 +31,12 @@
 # HyperLab never redefines a running domain, so the shape validation observed
 # in its inactive definition is the one it runs in.
 - name: Refuse to change the GPU of a running Machine
-  when: guest_domain_state == 'running'
+  when:
+    - guest_domain_state == 'running'
+    - guest_start_gpu != ''
   ansible.builtin.assert:
     that:
-      - guest_start_gpu in ['', guest_domain_gpu_run | default(none)]
+      - guest_start_gpu == guest_domain_gpu_run
     fail_msg: >-
       {{ guest_plan.name }} is running {{ guest_domain_gpu_run }} the GPU; shut
       it down before starting it {{ guest_start_gpu }} the GPU.
