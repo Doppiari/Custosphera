@@ -11,7 +11,7 @@
   3. An older contract of a lease Machine is recognised only in the GPU shape.
   4. A plan without the lease is compared as before and observes no shape.
   5. A later render keeps the shape validation observed; a new Machine has the
-     GPU. A start runs the shape it finds and defines nothing.
+     GPU. A start asked for no shape runs the one it finds and defines nothing.
   6. guest_gpu_render is only ever a template task's own variable.
 
 The tasks are the role's own, run on the guest memory bench: a recording
@@ -171,8 +171,8 @@ class Tool(unittest.TestCase):
                                  (0, "domain XML contract: OK\n", ""))
 
 
-class Validation(Bench):
-    """Contracts 2 to 5: the role's own comparison block and its renders."""
+class LeaseBench(Bench):
+    """dev-01 with the lease, validated by the role's own comparison block. It holds no test."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -202,6 +202,10 @@ class Validation(Bench):
         return env.get_template("domain.xml.j2").render(**{
             **self.variables, "guest_resolved_memory_mb": size,
             **({} if name is None else {RENDER: name}), **variables})
+
+
+class Validation(LeaseBench):
+    """Contracts 2 to 5: the role's own comparison block and its renders."""
 
     def validate(self, defined: str, *, before: list[dict[str, Any]] | None = None,
                  after: list[dict[str, Any]] | None = None, check: bool = False) -> str:
@@ -337,17 +341,22 @@ class Variables(unittest.TestCase):
 
     def test_who_sets_the_shape(self) -> None:
         given: list[tuple[str, str, Any]] = []
+        observed: list[tuple[str, str]] = []
         for path in sorted((ROLE / "tasks").glob("*.yml")):
             for task in guest.walk_tasks(yaml.safe_load(path.read_text()) or []):
                 facts = {**task.get("ansible.builtin.set_fact", {}), **task.get("set_fact", {})}
                 self.assertNotIn(RENDER, facts, f"{path.name}: {task.get('name')}")
                 self.assertNotEqual(task.get("register"), RENDER, f"{path.name}: {task.get('name')}")
                 if OBSERVED in facts:
-                    self.assertEqual(path.name, "validate.yml", task.get("name"))
+                    observed.append((path.name, facts[OBSERVED]))
                 if RENDER in (task.get("vars") or {}):
                     module = task.get("ansible.builtin.template", {})
                     self.assertEqual(module.get("src"), "domain.xml.j2", f"{path.name}: {task.get('name')}")
                     given.append((path.name, module["dest"].rsplit("/", 1)[1], task["vars"][RENDER]))
+        # Only a start chooses, once; the transaction it enters validates again
+        # and says what it found (gpu_lease_start_contract.py).
+        self.assertEqual([(name, value if name == "start.yml" else "") for name, value in observed],
+                         [("start.yml", "{{ guest_start_gpu }}"), ("validate.yml", ""), ("validate.yml", "")])
         self.assertEqual(given, [("validate.yml", "desired.xml", "with"),
                                  ("validate.yml", "desired-without-gpu.xml", "without")])
         for directory in ("defaults", "vars"):

@@ -28,6 +28,9 @@ guest_confirm_power_cycle: ""
 # through the reviewed profile map and is committed into managed VM state.
 guest_resource_profile: ""
 guest_memory_request_override: null
+# ADR 0019: whether this Start runs a Machine that leases the GPU `with` or
+# `without` it. Empty starts the definition the Machine already has.
+guest_start_gpu: ""
 guest_resource_profiles_file: >-
   {{ guest_repository_root }}/group_vars/all/vm-resource-profiles.yml
 

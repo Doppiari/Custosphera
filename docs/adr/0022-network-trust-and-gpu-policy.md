@@ -68,6 +68,6 @@ the presentation independently when a Sphere changes.
   (`tests/hook.bats`), the ceiling rule in the factory, the planner and
   the root policy tool, and GPU-capable services through a reviewed
   handoff profile (roadmap milestones 5b and C10).
-- Accepted on 2026-11-05 and not built: the per-run lease of ADR 0019. No
-  Template offers `gpu_lease`, and no managed start chooses whether it takes
-  the GPU.
+- Accepted on 2026-11-05 and not finished: the per-run lease of ADR 0019. A
+  managed start can choose for a spec with `gpu_lease`, but no Template offers
+  it.

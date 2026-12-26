@@ -552,10 +552,10 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       The image must have a working session on both shapes, and the
       physical GPU → no-GPU → GPU define-then-start test must show Looking
       Glass, SPICE and the ladder level after each run. All remain open;
-      the hook's part, the planner, the two rendered shapes and their
-      validation are software-verified, while Start requires separate
-      reviewed work. Future workstation and services Templates remain
-      outside the initial rollout.
+      the hook's part, the planner, the two rendered shapes, their
+      validation and the choice at start are software-verified, while no
+      Template offers the lease and the shell does not show it. Future
+      workstation and services Templates remain outside the initial rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff
       profile; the static rule that excludes them is replaced: a service spec
       names `gpu_handoff_profile` (null by default) and its VM spec must match

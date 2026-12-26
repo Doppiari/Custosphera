@@ -14,6 +14,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
   and follows the operation until it ends or fails. It stood only at the end of the list,
   out of sight. The whole detail is still there, under Activity.
+- **Added:** a Machine whose specification says `gpu_lease: optional` can now be started
+  with or without the GPU: add `-e guest_start_gpu=with` or `without` to
+  `playbooks/vm-start.yml`. The start without it works while another Machine uses the GPU. A
+  running Machine is never changed, and a start that asks for nothing keeps the last form.
+  No Template offers this yet, and it has not been tried on a laptop.
 - **Fixed:** the laptop's volume, mute and brightness keys now change the host's sound and
   screen also while a Machine's window has the keyboard. Before, they went to the Machine
   and nothing happened. A Linux Machine still gets its own volume with Alt and the volume

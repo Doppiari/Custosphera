@@ -316,5 +316,6 @@ would break the existing guest lifecycle without changing what it means.
 - A boot-scoped GPU lease (a GPU-capable Machine that may also start without
   the GPU) is decided in [ADR 0019](adr/0019-gpu-lease.md). The hook leaves
   the ladder alone for a run without passthrough, and a VM spec with
-  `gpu_lease: optional` can be rendered with the GPU or without it. No managed
-  flow produces a run without the GPU of a mapped Machine yet.
+  `gpu_lease: optional` can be started with the GPU or without it
+  (`guest_start_gpu` of `playbooks/vm-start.yml`). No Template offers the lease
+  yet, and no such run has been tried on hardware.

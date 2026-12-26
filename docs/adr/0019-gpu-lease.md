@@ -125,19 +125,35 @@ preconditions above is completed by that decision.
   recognised only in the shape with the GPU. Whatever redefines the Machine
   afterwards (a reconfiguration, the smaller allocation of a start, a reset)
   keeps the shape it holds; a new Machine is created with the GPU.
-- Not built: nothing chooses a shape at start, and no Template offers
-  `gpu_lease`. Every VFIO Machine, one with the lease in a hand-written spec
-  included, is still created with the GPU, and no managed flow defines one
-  without it. A start runs the shape it finds: a leased Machine that was
-  defined without the GPU by hand starts without it.
-- Activation: none — the hook is installed with the GPU handoff policy, but
-  no managed flow defines a mapped Machine without its GPU. The
-  selected [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
+- Built: the choice at start (software-verified in
+  `tests/gpu_lease_start_contract.py` and the task order in
+  `tests/guest_order_contract.py`). `playbooks/vm-start.yml` takes
+  `guest_start_gpu`, `with` or `without`:
+  - on a shut-off Machine in the other shape, the start holds the GPU lock and
+    the capacity lock, reads the power state again and defines the chosen
+    shape through the reviewed offline reconfiguration, which restores the
+    previous definition when anything in it fails. The receipt keeps its
+    values. A smaller automatic allocation in the same start keeps the shape;
+  - the check that no other running Machine has the GPU follows, and only for
+    a run with the GPU. When it refuses, the Machine stays defined with the
+    GPU, as it was asked;
+  - a running Machine is never changed: the other shape is refused, its own
+    one is a start that has nothing to do;
+  - without a choice the start runs the defined shape: the one the Machine
+    last ran or was last asked for. Power Cycle and the start after a creation
+    always do this and refuse a choice. For Power Cycle that refusal comes
+    after QEMU was stopped, and the Machine stays off.
+- Not built: no Template offers `gpu_lease`, and neither the command line nor
+  the shell offers the choice. Every VFIO Machine, one with the lease in a
+  hand-written spec included, is still created with the GPU.
+- Activation: only a Machine whose hand-written spec has the lease, started
+  with `guest_start_gpu`. The selected
+  [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
   remains `draft`, with `standard: true` and `vfio: false`. This decision
   neither promotes it nor makes it runnable in both shapes.
-- After the prerequisites, the Start change above needs separate reviewed
-  implementation work. The existing trust ladder, ownership checks and
-  fail-closed refusals remain.
+- The preconditions above still hold for any Template that offers the lease:
+  the change of shape has not been tried on hardware. The existing trust
+  ladder, ownership checks and fail-closed refusals remain.
 
 ## Consequences
 
