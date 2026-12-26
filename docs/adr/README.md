@@ -54,7 +54,8 @@ entered the pipeline.
     Machine chooses at each start whether this run owns the GPU; initially
     `workstation-dev-standard` only, default without the dedicated NVIDIA
     GPU (operator's decision, 2026-11-05; unpublished source in the record).
-    Only the qemu hook's part is built; image readiness, Create acceptance
+    Only the qemu hook's part, the spec key and the two rendered shapes are
+    built, and nothing chooses a shape; image readiness, Create acceptance
     and the physical GPU → no-GPU → GPU test remain open (see the record's
     preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —

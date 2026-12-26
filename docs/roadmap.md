@@ -552,7 +552,8 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       The image must have a working session on both shapes, and the
       physical GPU → no-GPU → GPU define-then-start test must show Looking
       Glass, SPICE and the ladder level after each run. All remain open;
-      dual-shape planning, validation, the hook and Start require separate
+      the hook's part, the planner and the two rendered shapes are
+      software-verified, while validation and Start require separate
       reviewed work. Future workstation and services Templates remain
       outside the initial rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff

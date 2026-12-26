@@ -314,6 +314,16 @@ def build_plan(
         require(manifest.get("generalized") is True,
                 "Linux images without cloud-init must be explicitly generalized")
 
+    # ADR 0019: a Machine that may run with the GPU or without it. The key
+    # being there is the request, so an explicit null is refused, not ignored.
+    gpu_lease = spec.get("gpu_lease")
+    if "gpu_lease" in spec:
+        require(gpu_lease == "optional", "spec.gpu_lease must be optional or absent")
+        require(device_profile == "vfio", "gpu_lease requires device_profile vfio")
+        require(os_family == "linux", "gpu_lease requires a Linux image")
+        require(supports.get("standard") is True,
+                f"image {image_id} does not support standard guests, which gpu_lease requires")
+
     instance_policy = manifest.get("instance_policy")
     require(instance_policy in {"multiple", "singleton"}, "unsupported instance_policy")
     if instance_policy == "singleton":
@@ -408,6 +418,7 @@ def build_plan(
         "network_profile": network,
         "key_vault": key_vault,
         "gpu_handoff_profile": gpu_handoff_profile,
+        "gpu_lease": gpu_lease,
         "resource_profile": selected_resource_profile,
         "memory_request": memory_request,
         "image_min_memory_mb": manifest.get("min_memory_mb"),

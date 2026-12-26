@@ -38,6 +38,8 @@ optional:
   gpu_handoff_profile:
     type: str
     enum: [clean, dev, dirty, lab]
+  # A vfio Machine on a Linux image that may also run without the GPU (ADR 0019).
+  gpu_lease: {type: str, enum: [optional]}
   looking_glass_mode:
     type: str
     enum: [windows, linux-experimental]

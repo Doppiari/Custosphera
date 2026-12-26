@@ -314,6 +314,7 @@ would break the existing guest lifecycle without changing what it means.
   that entry being matched at start, and of an unmapped passthrough domain
   being refused, is still open.
 - A boot-scoped GPU lease (a GPU-capable Machine that may also start without
-  the GPU) is decided in [ADR 0019](adr/0019-gpu-lease.md). Only the hook's
-  part is built: it leaves the ladder alone for a run without passthrough. No
-  managed flow produces such a run of a mapped Machine yet.
+  the GPU) is decided in [ADR 0019](adr/0019-gpu-lease.md). The hook leaves
+  the ladder alone for a run without passthrough, and a VM spec with
+  `gpu_lease: optional` can be rendered with the GPU or without it. No managed
+  flow produces a run without the GPU of a mapped Machine yet.

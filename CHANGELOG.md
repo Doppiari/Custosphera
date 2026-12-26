@@ -44,6 +44,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   longer changes which Machines may use the GPU until the next reboot, and is not refused
   because of an earlier one. No Machine starts that way yet: this prepares the choice of
   starting with or without the GPU.
+- **Added:** a hand-written Machine specification may say `gpu_lease: optional`, for a Linux
+  Machine meant to run with the GPU or without it. Both forms of its virtual machine are
+  now defined, but such a Machine still always starts with the GPU: there is no choice yet.
 - **Changed:** the plan for opening a Linux Machine's terminal, files and browser as
   windows on the host is decided, with what it costs in security. Nothing of it is built
   yet: a Machine still opens as a whole desktop.
