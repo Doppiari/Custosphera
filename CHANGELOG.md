@@ -22,6 +22,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   with the boot that took them. Update a host only while no Machine operation runs: the
   older and the newer code do not see each other's locks. See
   [the write-up](problems/start-locks-outlived-a-boot.md#updating-a-host-that-ran-the-older-code).
+- **Changed:** the domain checks refuse a Machine whose network interface turns port
+  isolation off, because its neighbours could then reach it even on a network that
+  isolates its ports. Before, that setting was not looked at.
 
 ## 2026-12-25
 
