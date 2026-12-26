@@ -30,6 +30,8 @@ guest_desktop_hyprland_packages:
   - slurp
   - wl-clipboard
   - cliphist
+  # The Machine's side of its windows on the host (ADR 0041).
+  - waypipe
   - pipewire
   - pipewire-pulse
   - wireplumber

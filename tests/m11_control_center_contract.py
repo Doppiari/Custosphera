@@ -10,6 +10,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,7 +25,34 @@ def text(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def check_application_window_packages():
+    """ADR 0041: Waypipe on both sides, and bwrap for its cage on the host."""
+    installed_by = {"waypipe": [], "bubblewrap": []}
+    for role, wanted in (
+        ("host_desktop_sway", ("waypipe", "bubblewrap")),
+        ("guest_desktop_hyprland", ("waypipe",)),
+    ):
+        defaults = yaml.safe_load(text("roles/%s/defaults/main.yml" % role))
+        packages = defaults[role + "_packages"]
+        for package in wanted:
+            count = packages.count(package)
+            require(count == 1, "%s installs %s %d times, not once" % (role, package, count))
+            installed_by[package].append(role)
+
+    rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in text("docs/third-party-licences.md").splitlines()
+        if line.startswith("| [")
+    ]
+    for package, roles in installed_by.items():
+        found = [row[-1] for row in rows if row[0].startswith("[%s](" % package)]
+        require(found == [", ".join(roles)],
+                "the licence table records %s as installed by %s" % (package, found))
+
+
 def main():
+    check_application_window_packages()
+
     manager_path = "roles/host_desktop_sway/files/privatestack-hyperlab-domains.py"
     manager = text(manager_path)
     compile(manager, manager_path, "exec")

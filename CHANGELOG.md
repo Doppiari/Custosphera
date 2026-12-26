@@ -10,6 +10,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-26
 
+- **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
+  the host also installs bubblewrap, to prepare for a Machine's applications as windows on
+  the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
+  profile is applied again.
 - **Changed:** when a Machine that may use the GPU received it while already running, and
   the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
   the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if

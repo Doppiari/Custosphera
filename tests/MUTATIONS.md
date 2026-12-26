@@ -11075,3 +11075,22 @@ was copied first and restored from the copy.
 
 All nine were red, and the restored files are green. These observations are
 software verification only: no guest was started.
+## Waypipe on both desktops
+
+`python tests/m11_control_center_contract.py` reads the package lists of the two
+desktop roles and the rows of `docs/third-party-licences.md`. Run on 2026-12-26,
+each break restored before the next.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `host-without-waypipe` | `waypipe` leaves the host list. | `host_desktop_sway installs waypipe 0 times, not once` |
+| `host-without-bubblewrap` | `bubblewrap` leaves the host list. | `host_desktop_sway installs bubblewrap 0 times, not once` |
+| `host-waypipe-commented` | The host entry is only a comment. | `host_desktop_sway installs waypipe 0 times, not once` |
+| `host-waypipe-removed-list` | The entry moves to `host_desktop_sway_removed_packages`. | `host_desktop_sway installs waypipe 0 times, not once` |
+| `host-bubblewrap-twice` | The host list names `bubblewrap` a second time. | `host_desktop_sway installs bubblewrap 2 times, not once` |
+| `guest-without-waypipe` | `waypipe` leaves the guest list. | `guest_desktop_hyprland installs waypipe 0 times, not once` |
+| `licence-row-missing` | The table loses the `bubblewrap` row. | `the licence table records bubblewrap as installed by []` |
+| `licence-row-host-only` | The `waypipe` row names only the host role. | `the licence table records waypipe as installed by ['host_desktop_sway']` |
+
+All eight were red, and the unbroken tree is green. These observations are
+software verification only: no package was installed.
