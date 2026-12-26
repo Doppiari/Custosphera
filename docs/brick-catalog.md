@@ -35,8 +35,9 @@ brick exists; task files remain the source for implementation details.
 
 - **`bootstrap_storage`** checks that stage 1 and stage 2 agree on mapper,
   mountpoint, Btrfs root and inherited `+C` before VM data is written.
-- **`image_store`** creates only the verified directory layout. It never imports
-  images or defines domains.
+- **`image_store`** creates only the verified directory layout, and installs the
+  boot-only rule that removes the temporary overlays a power loss left in
+  `disposable/` (ADR 0018). It never imports images or defines domains.
 - **`windows_workshop`** binds privacy-safe guest evidence to a Windows image
   policy without storing accounts, paths or signed binaries in Git.
 - **`image_factory`** acquires or imports bytes, verifies qcow2 properties and
