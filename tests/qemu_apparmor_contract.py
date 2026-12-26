@@ -110,7 +110,8 @@ def main() -> int:
     for path, access in (
         (f"{STORE}/permanent/dev-01.qcow2", "rwk"),
         (f"{STORE}/disposable/srv-fed-01.qcow2", "rw"),
-        (f"{STORE}/disposable/srv-fed-01.qcow2.TRANSIENT-vda", "rw"),
+        # libvirt names the overlay of a transient disk <disk>.TRANSIENT-<domain name>.
+        (f"{STORE}/disposable/srv-fed-01.qcow2.TRANSIENT-srv-fed-01", "rw"),
         (f"{STORE}/nvram/dev-01_VARS.fd", "rw"),
         (f"{STORE}/cloud-init/dev-01/seed.iso", "r"),
         (f"{STORE}/bases/linux/arch-20261003.qcow2", "r"),
