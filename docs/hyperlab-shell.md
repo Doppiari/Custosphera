@@ -653,8 +653,9 @@ facts. The context header uses the same small mark. Unknown values are
 labelled. An observed empty interface list reads **none**. An interface
 backed by a bridge uses the network whose libvirt definition names that
 bridge. An unreadable or ambiguous mapping leaves the attachment unknown.
-A bridge observation can place a Machine whose runtime shows configuration
-drift. Its card retains the drift warning and its action checks still apply.
+The observed interfaces also place a Machine whose runtime shows configuration
+drift, on every network they name, when the rest of its metadata matches its
+record. Its card retains the drift warning and its action checks still apply.
 The discard-at-shutdown footer requires a matching disposable runtime.
 Otherwise the footer describes the configured lifecycle and says discard
 is unknown.

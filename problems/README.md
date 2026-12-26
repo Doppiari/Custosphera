@@ -12,6 +12,13 @@ proof.
   two outputs could claim the focus, and the shared shell opened the
   compositor's socket itself; the adapter now checks the whole reply, and its
   contract answers with raw bytes.
+- [`guardian-renderer-identity-fields.md`](guardian-renderer-identity-fields.md):
+  a second driver field, or a value that only ended in `i915`, could pass for
+  the integrated graphics; each descriptor must now give one whole driver and
+  one whole address.
+- [`guardian-gpu-proof-in-compositor-adapter.md`](guardian-gpu-proof-in-compositor-adapter.md):
+  the check of the graphics device first read sysfs from the compositor
+  adapter; it now belongs to the host telemetry bridge.
 - [`guardian-socket-monitor-array-conversion.md`](guardian-socket-monitor-array-conversion.md):
   Qt 6.12 converted the list of monitors as it crossed a signal, so the living
   wallpaper never started; no such list reaches the shell now.

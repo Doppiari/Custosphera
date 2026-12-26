@@ -16,6 +16,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
   Super key and no longer toggles capitals. The lock screen and the key sheet say so
   there; every other computer keeps its keys.
+- **Fixed:** a Machine attached to two networks keeps both in the Machine inventory. It
+  still reads as a configuration that drifted, and gains no trust and no action.
 - **Fixed:** a test scene used a name that the older Qt of Ubuntu 26.04 refuses, which
   stopped the automated checks there. The check for such names now also reads the
   scenes written inside the Python tests.
@@ -32,6 +34,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   wallpaper daemon restarts, and an unclear saved choice shows the Product wallpaper.
 - **Changed:** the compositor adapter can report a bare desktop and the pointer to
   the shell; nothing uses it yet.
+- **Changed:** the telemetry bridge can report whether the shell draws only on the
+  integrated graphics; nothing uses it yet.
 - **Changed:** the shell carries the Guardian's shader; the desktop does not use it yet.
 - **Fixed:** the first workspace tab is called Sfere again; Custosphera is the product,
   Sfere its networks view.

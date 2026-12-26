@@ -10405,6 +10405,42 @@ snapshot and the batch decode by themselves, so each has its own row.
 Seventeen were red and `no-size-limit` was green for the reason in its row.
 These observations are software verification only.
 
+## The telemetry bridge answers which graphics draw the shell (ADR 0078)
+
+"Guardian" is `python tests/guardian_desktop_contract.py --section adapter` and
+"telemetry" `python tests/host_quickshell_telemetry_contract.py`. Run on
+2026-12-25, each break by itself in a copy of the tree; the unbroken copy is
+green in both. The code is
+`roles/host_desktop_common/files/privatestack-telemetry.py` unless the row
+names another file. The devices and descriptors are made-up files: no row
+proves what a real shell has open.
+
+| Mutation | Break | Check | Observed diagnostic |
+| --- | --- | --- | --- |
+| `nvidia-ignored` | `integrated_only` does not refuse `/dev/nvidia*`. | Guardian | `/dev/nvidia0 was accepted beside the integrated graphics` |
+| `kfd-ignored` | It does not refuse `/dev/kfd`. | Guardian | `/dev/kfd was accepted beside the integrated graphics` |
+| `repeated-field-accepted` | A repeated `drm-driver` or `drm-pdev` line replaces the first. | Guardian | `ambiguous descriptor accepted`, with `drm-driver` twice |
+| `driver-last-word` | Only the last word of a value is kept. | Guardian | `ambiguous descriptor accepted`, with `nvidia i915` |
+| `driver-unchecked` | Any driver will do, if the field is there. | Guardian | `ambiguous descriptor accepted`, with an empty driver |
+| `second-device-accepted` | The address may differ from the one before. | Guardian | `a second device was accepted` |
+| `fdinfo-link-followed` | A linked `fdinfo` entry is read. | Guardian | `a linked fdinfo entry was accepted` |
+| `bridge-link-followed` | The device's path may go through a link. | Guardian | `a link to a device behind a bridge was accepted` |
+| `boot-vga-unchecked` | `boot_vga` is not read. | Guardian | `unverified boot_vga was accepted` |
+| `vendor-unchecked` | `vendor` is not read. | Guardian | `unverified vendor was accepted` |
+| `attribute-link-followed` | `vendor` and `boot_vga` may be links. | Guardian | `linked vendor was accepted` |
+| `closed-descriptor-refuses` | A descriptor that closes during the scan answers false. | Guardian | `a descriptor that closed during the scan was not ignored` |
+| `read-error-accepted` | A read error answers true. | Guardian | `an undecodable descriptor was accepted` |
+| `no-descriptor-accepted` | No DRM descriptor at all answers true. | Guardian | `a process with no DRM descriptor was accepted` |
+| `gpu-always` | `snapshot()` adds `guardian_gpu` with the variable unset. | telemetry | `unexpected None telemetry schema` |
+| `gpu-any-value` | It adds it for any value that is not empty. | telemetry | `unexpected off telemetry schema` |
+| `probe-own-descriptors` | `os.getpid()` in the place of `os.getppid()`. | telemetry | `motion subtle must probe` the parent's folder |
+| `gpu-as-number` | The answer is wrapped in `int()`. | telemetry | `subtle renderer observation must be the bridge boolean` |
+| `motion-subtle-only` | `group_vars` declares `motion: [subtle]`. | telemetry | `conditional telemetry declaration differs from the renderer observation` |
+| `role-assert-dropped` | The role loses the assert of the declaration. | telemetry | `the role asserts host_desktop_common_shell_stage.telemetry_conditional_fields 0 times, not once` |
+| `role-assert-subtle-only` | That assert expects `['subtle']`. | telemetry | `the role's assert answers False` for the reviewed declaration |
+
+All twenty-one were red. These observations are software verification only.
+
 ## Custosphera on every visible surface
 
 Custosphera is the product and Sfere its networks view
@@ -10552,6 +10588,7 @@ is in the host's `hyprland.lua.j2`.
 All twelve were red, and the restored tree is green in both checks. Render was
 also red with both options missing, before the change. These observations are
 software verification only.
+
 ## Sfere in a small window
 
 `python tests/sfere_view_contract.py` opens the page at each size of `SIZES`,
@@ -10591,3 +10628,30 @@ seal do not scroll".
 | `width-of-the-shown-network` | `SealPanel.qml`: `widest` reads the shown network only. | 945x1037: "the details change width with the network" |
 
 All twenty-four were red. These observations are software verification only.
+
+## Observed networks of a drifted Machine
+
+A registered Machine whose runtime does not match its record shows the networks
+libvirt reports, when the rest of its metadata matches, and nothing else about
+it changes. "Inventory" is
+`python tests/c10_machine_cli_product_inventory_contract.py`; "showcase" is
+`python tests/machine_showcase_contract.py`, whose `two_network_rows()` go
+through the recorded provider. Run on 2026-12-25, each break in its own copy of
+the tree; of the showcase only the row checks and the attachment scene ran. The
+break is in the drift branch of `build_product_inventory()` unless the row names
+another file.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `identity-asked-again` | The branch asks `network_identity()` again. | Inventory: `a drifted Machine with two networks published None`; showcase: `two network interfaces read None, not both networks` |
+| `unresolved-falls-back` | Without resolved bridges the raw names are published. | Inventory: `a drifted Machine with an unresolved bridge published ['virbr-dev', 'virbr-nowhere']`; showcase: `an unresolved bridge published ['virbr-dev', 'virbr-nowhere']` |
+| `names-not-checked` | A list is published whatever it holds. | Inventory: `a drifted Machine with an unnamed network published ['dev', None]`. Showcase stays green: the provider already withholds such a list. |
+| `provider-keeps-unresolved` | `providers/domains.py` drops the bridge it cannot place and keeps the rest. | Showcase: `an unresolved bridge published ['dev']`. Inventory stays green: it does not run the provider. |
+| `metadata-not-asked` | The branch does not ask `_runtime_metadata_matches()`. | Inventory: `a drifted Machine with another image published ['dev', 'lab']`. Showcase stays green: its record always matches. |
+| `provenance-from-network` | The branch sets `provenance` from the first network. | Inventory: `a drifted Machine with two networks gained trust`; showcase: `two network interfaces gained trust or runtime agreement` |
+| `first-network-only` | Only the first network is published. | Inventory: `a drifted Machine with two networks published ['dev']`; showcase: `two network interfaces read ['dev'], not both networks` |
+| `view-first-group-only` | `MachineStage.qml` groups a Machine under its first network. | Showcase: `two networks must show one Machine, once in each group` |
+| `tile-first-network-only` | `MachineTile.qml` shows the first network. | Showcase: `a card lost one of two networks or its drift warning` |
+
+All nine were red, and the unbroken copy is green in both contracts. These
+observations are software verification only.

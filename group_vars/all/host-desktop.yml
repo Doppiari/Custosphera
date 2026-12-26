@@ -136,6 +136,10 @@ host_desktop_common_shell_stage:
     - audio
     - battery
     - host
+  telemetry_conditional_fields:
+    guardian_gpu:
+      type: boolean
+      motion: [subtle, full]
   session_controls_enabled: true
   session_action_bridge: /usr/local/bin/privatestack-shell-actions
   session_state_transport: file-watch

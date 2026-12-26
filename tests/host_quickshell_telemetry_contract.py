@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 from types import ModuleType
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
+from jinja2 import Environment
 import yaml
 
 
@@ -84,11 +86,58 @@ def host_contract(helper: ModuleType) -> None:
             require(helper.host_payload().get("name") is None,
                     "an unreadable host name source produced a name")
         with patch.object(helper, "HOSTNAME", Path(tmp) / "hostname-0"), \
-                patch.object(helper, "audio_payload", lambda: {}):
+                patch.object(helper, "audio_payload", lambda: {}), \
+                patch.dict(os.environ, {"CUSTOSPHERA_GUARDIAN_MOTION": "off"}):
             reading = helper.snapshot()
         require(list(reading) == ["temperature", "network", "audio", "battery", "host"]
                 and reading["host"].get("name") == "hypervisor-01",
                 "snapshot must carry the host name after the other fields")
+
+
+CONDITIONAL_FIELDS = {"guardian_gpu": {"type": "boolean", "motion": ["subtle", "full"]}}
+
+
+def check_snapshots(helper: ModuleType, stage: dict) -> None:
+    """The renderer observation is there only for the motions that need it."""
+    base = stage["telemetry_fields"]
+    sources = {f"{name}_payload": dict for name in base}
+    parent = Path("/proc") / str(os.getppid())
+    for mode in (None, "", "off", "Subtle", "invalid", "subtle", "full"):
+        enabled = mode in ("subtle", "full")
+        env = {} if mode is None else {"CUSTOSPHERA_GUARDIAN_MOTION": mode}
+        for verified in (False, True):
+            probe = Mock(return_value=verified)
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.multiple(helper, integrated_only=probe, **sources):
+                report = helper.snapshot()
+            require(list(report) == base + ["guardian_gpu"] * enabled,
+                    f"unexpected {mode} telemetry schema: {list(report)}")
+            require(probe.call_args_list == [call(parent)] * enabled,
+                    f"motion {mode} must probe {[str(parent)] * enabled}, not {probe.call_args_list}")
+            require(not enabled or report["guardian_gpu"] is verified,
+                    f"{mode} renderer observation must be the bridge boolean")
+            require(all(report[field] == {} for field in base), "a base telemetry payload changed")
+
+
+def check_declaration(stage: dict, tasks: list[dict]) -> None:
+    """group_vars declares the conditional field and the role refuses any other."""
+    require(stage.get("telemetry_conditional_fields") == CONDITIONAL_FIELDS,
+            "conditional telemetry declaration differs from the renderer observation")
+    name = "host_desktop_common_shell_stage.telemetry_conditional_fields"
+    conditions = [condition for task in tasks
+                  for condition in task.get("ansible.builtin.assert", {}).get("that", [])
+                  if name in str(condition)]
+    require(len(conditions) == 1, f"the role asserts {name} {len(conditions)} times, not once")
+    accepts = Environment(autoescape=False).compile_expression(conditions[0])
+    for declared, expected in (
+        (CONDITIONAL_FIELDS, True),
+        ({}, False),
+        ({"guardian_gpu": {"type": "boolean", "motion": ["subtle"]}}, False),
+        ({"guardian_gpu": {"type": "string", "motion": ["subtle", "full"]}}, False),
+        ({**CONDITIONAL_FIELDS, "other": {}}, False),
+    ):
+        verdict = accepts(host_desktop_common_shell_stage={"telemetry_conditional_fields": declared})
+        require(verdict is expected, f"the role's assert answers {verdict} for {declared}")
 
 
 def main() -> int:
@@ -139,8 +188,11 @@ def main() -> int:
         "privatestack-telemetry.py"
     )
     helper = helper_path.read_text(encoding="utf-8")
-    host_contract(load_helper(helper_path))
+    bridge = load_helper(helper_path)
+    check_snapshots(bridge, stage)
+    host_contract(bridge)
     tasks = text("roles/host_desktop_common/tasks/main.yml")
+    check_declaration(stage, yaml.safe_load(tasks))
 
     for marker in (
         '"/usr/local/bin/privatestack-telemetry"',
