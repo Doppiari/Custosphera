@@ -765,6 +765,8 @@ Scope {
             "Process identity changed since registration",
         "registered-executable-mismatch":
             "Process is not the reviewed transport",
+        "registered-arguments-mismatch":
+            "Process was not started as this machine's application filter",
         "registered-domain-spec-unavailable":
             "VM specification is unavailable",
         "registered-domain-spec-drift":

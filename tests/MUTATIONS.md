@@ -11226,8 +11226,9 @@ is `tools/surface_provenance.py`, Registry is
 | `arguments-of-every-kind` | Resolver: the filter's checks run for the three other kinds too. | `contract 5: a registered terminal is refused` |
 | `kind-detected-too` | Shell: `guest-app` is also a kind of `detected-guest`. | `contract 6: the shell accepts` both |
 | `kind-unknown-to-the-shell` | Shell: `managed-guest` loses the kind. | `contract 6: the shell accepts` the three old kinds |
+| `reason-unknown-to-the-shell` | Shell: `registered-arguments-mismatch` has no words. | `python tests/surface_provenance_live_binding_contract.py`: `shell and resolver reason vocabularies differ: ['registered-arguments-mismatch']` |
 
-All sixteen were red, and the restored files are green. One case runs the real
+All seventeen were red, and the restored files are green. One case runs the real
 filter and reads the real process table; the others use fixtures. These
 observations are software verification only: no compositor, no cage and no
 Machine took part.
