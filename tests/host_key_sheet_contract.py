@@ -47,6 +47,20 @@ FOLDED = {
 }
 
 
+# The laptop's own volume and brightness keys: they change the host's speakers
+# and panel, also on the lock screen and while a guest viewer holds the keyboard.
+HARDWARE_KEYS = (
+    ("XF86AudioRaiseVolume", "wpctl set-volume -l 1.25 @DEFAULT_AUDIO_SINK@ 5%+",
+     "dont_inhibit,locked,repeating"),
+    ("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-",
+     "dont_inhibit,locked,repeating"),
+    ("XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", "dont_inhibit,locked"),
+    ("XF86MonBrightnessUp", "brightnessctl set +5%", "dont_inhibit,locked,repeating"),
+    ("XF86MonBrightnessDown", "brightnessctl set 5%-", "dont_inhibit,locked,repeating"),
+)
+PASS_A_GRAB = sorted(["SUPER + N", *(chord for chord, _, _ in HARDWARE_KEYS)])
+
+
 def fail(message: str) -> None:
     raise SystemExit(f"Host key sheet contract: {message}")
 
@@ -239,16 +253,18 @@ def check_executed_bindings() -> None:
         # Show networks reaches the host also while a guest viewer holds the
         # keyboard or inhibits shortcuts.
         ("SUPER + N", "/usr/local/bin/privatestack-focus-accent show-networks", "dont_inhibit"),
+        *HARDWARE_KEYS,
     ):
         actions = [(kind, value, options) for submap, key, kind, value, options in bindings
                    if submap == "global" and key == chord]
         if actions != [("exec", command, flags)]:
             fail(f"production Lua lost {chord} -> {command} ({flags}): {actions}")
     # A key that passes a guest's grab is one more key the host takes from the
-    # guest: only the one that shows where the keyboard goes.
+    # guest: only the one that shows where the keyboard goes, and those of the
+    # host's own speakers and panel.
     passing = sorted(key for _, key, _, _, options in bindings
                      if "dont_inhibit" in options.split(","))
-    if passing != ["SUPER + N"]:
+    if passing != PASS_A_GRAB:
         fail(f"production Lua lets these keys pass a guest's grab: {passing}")
 
 

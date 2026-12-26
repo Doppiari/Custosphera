@@ -14,8 +14,11 @@ captured-input mode inhibits host shortcuts. Namespace separation remains a
 defence-in-depth property for focus transitions, recovery paths and future
 transport changes.
 
-One host key is taken even while a guest viewer holds the keyboard or
-inhibits shortcuts: `SUPER + N`, "Show networks" under Hyprland
+Six host keys are taken even while a guest viewer holds the keyboard or
+inhibits shortcuts. Five are the laptop's own volume up, volume down, mute,
+brightness up and brightness down, pressed alone: the speakers and the panel
+belong to the host, and `ALT` with the volume keys still reaches the guest.
+The sixth is `SUPER + N`, "Show networks" under Hyprland
 ([ADR 0077](adr/0077-every-window-wears-its-network.md)). It only shows the
 host ring around a focused fullscreen window and the network of every other
 visible window on its border, and changes nothing, so a fullscreen guest

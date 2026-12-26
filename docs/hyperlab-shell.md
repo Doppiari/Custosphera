@@ -1513,9 +1513,13 @@ border states for four seconds. Press again to keep them visible until the
 next press. The key leaves the focused window's regular checks running.
 Its answer stays in place. The other visible windows read Unknown until
 each gets a fresh answer. Hyprland takes the key even while a guest viewer
-holds the keyboard or inhibits shortcuts (`dont_inhibit`). No other host
-key does. A fullscreen window shows the ring only if it has the focus.
-Sway does not bind this shortcut.
+holds the keyboard or inhibits shortcuts (`dont_inhibit`). Five other keys
+pass the same way: volume up, volume down, mute, brightness up and
+brightness down. The speakers and the panel belong to the host, and a guest
+has nothing of its own to change with them when they are pressed alone: a
+managed Linux guest uses Alt with the volume keys, which still reaches it. No
+other host key passes. A fullscreen window shows the ring only if it has the
+focus. Sway does not bind Show networks.
 
 `focus_accent.py` paints them, not the shell. While the networks show, it
 asks about a window without focus when it opens, comes on screen or
