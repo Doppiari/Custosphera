@@ -14,6 +14,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   screen also while a Machine's window has the keyboard. Before, they went to the Machine
   and nothing happened. A Linux Machine still gets its own volume with Alt and the volume
   keys.
+- **Fixed:** after a power loss, the temporary disk of a disposable Machine that was
+  running is removed at the next boot of the host, before any Machine starts. Before, what
+  that Machine wrote stayed on disk until the same Machine was started again. This passes
+  the automated tests; it has not been tried with a real power loss yet.
 - **Fixed:** the threat model and the draft notes for version 1 no longer say that a
   disposable Machine keeps an open guest agent and an old SSH key after a restart. Managed
   Start and Power Cycle already close the agent again and record the new key; this passes

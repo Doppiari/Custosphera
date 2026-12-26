@@ -60,9 +60,15 @@ start begins from the sealed base exactly as the first boot did.
 - Snapshots and live migration of a transient disk are not supported by
   libvirt; HyperLab offers neither for disposable Machines.
 - libvirt creates the temporary overlay beside the lifecycle overlay in
-  `disposable/` and removes it on stop. Whether a temporary file survives a
-  host crash, and how the next start treats it, is part of the Nitro
-  acceptance, not assumed here.
+  `disposable/` and removes it on stop. A power loss or a killed QEMU leaves
+  it there. At the next boot, before libvirt runs, `systemd-tmpfiles` removes
+  every `*.qcow2.TRANSIENT-*` in `disposable/`
+  (`/etc/tmpfiles.d/hyperlab-disposable-overlays.conf`, line type `r!`, boot
+  only). Without that rule, libvirt removes such a file only before the same
+  Machine starts again, so an old overlay is never reused but can stay on
+  disk for a long time. Either removal is an unlink: the blocks are not
+  overwritten. The operator decided the removal at boot on 2026-12-25
+  (operator's private notes, like the acceptance above).
 
 ## Limits
 
@@ -85,6 +91,14 @@ start begins from the sealed base exactly as the first boot did.
   and started again on Nitro. Normal and forced stops still need evidence
   of discarded writes and temporary-overlay cleanup; host-crash recovery
   remains a separate physical test (see Consequences).
+- Built and software-verified: the boot rule
+  ([`image_store`](../../roles/image_store/tasks/main.yml),
+  [`tests/disposable_overlay_sweep_contract.py`](../../tests/disposable_overlay_sweep_contract.py)).
+  It acts only on a store that is mounted before
+  `systemd-tmpfiles-setup.service`. On a store mounted later it finds
+  nothing, and libvirt's unlink at that Machine's next start stays the only
+  removal. That a real power loss leaves the file and the next boot removes
+  it is not yet observed on hardware.
 - Readiness prerequisites: the software amendment below, then the Nitro
   tests. [ADR 0025](0025-host-key-without-agent-file-reads.md) still proposes
   a different pin source. Accepting the design does not prove hardware readiness.

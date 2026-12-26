@@ -11310,3 +11310,35 @@ in `roles/guest/templates/domain.xml.j2`, the others in
 
 All twenty-four were red and the unbroken copy is green. These observations are
 software verification only: no Machine was started without its GPU.
+
+## A boot removes the disposable overlays a power loss left
+
+[ADR 0018](../docs/adr/0018-disposable-discards-on-stop.md), Consequences. The
+check is `python tests/disposable_overlay_sweep_contract.py`; it runs every
+part, so one break can show several diagnostics. `T` is
+`roles/image_store/templates/hyperlab-disposable-overlays.conf.j2` and `M` is
+`roles/image_store/tasks/main.yml`. Run on 2026-12-26 with systemd 261, each
+file restored from a copy and green again after each break.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `removal-without-boot` | `T`: `r` instead of `r!`. | `contract 1: the rule for the declared store is ['r /var/lib/...']` and `contract 6: with no --boot it would remove: ...a1.qcow2.TRANSIENT-a1` |
+| `glob-takes-every-disk` | `T`: the glob is `disposable/*`. | contract 1, `contract 2: ... removes the lifecycle overlay disposable/a1.qcow2` and contract 6 |
+| `glob-without-qcow2` | `T`: the glob is `disposable/*.TRANSIENT-*`. | contract 1 only |
+| `glob-across-the-store` | `T`: the glob is `*/*.qcow2.TRANSIENT-*`. | contract 1, `contract 2: ... removes permanent/a1.qcow2.TRANSIENT-a1` and contract 6 |
+| `second-rule` | `T`: a second rule does the same in `permanent/`. | contracts 1, 2 and 6 |
+| `root-written-by-hand` | `T`: the path of the store replaces `{{ hyperlab_root }}`. | `contract 1: the rule does not follow hyperlab_root` and contract 6 |
+| `store-is-a-system-directory` | `group_vars/all/storage.yml`: `hyperlab_root: /var/lib`. | `contract 3: the store root /var/lib is a system directory` |
+| `rule-before-validation` | `M`: the task stands above the include of `validate.yml`. | `contract 3: the rule is written before validate.yml has checked the store root` |
+| `validate-for-real` | `M`: `validate` loses `--dry-run`. | `contract 4: the rule is installed with ...` and `contract 5: ... runs the removal on a running host` |
+| `sweep-at-apply` | `M`: a command task runs `systemd-tmpfiles --boot --remove` on the installed file. | `contract 5: roles/image_store/tasks/main.yml: 'Sweep now' runs the removal on a running host` |
+| `rule-writable-by-all` | `M`: mode `"0666"`. | `contract 4: the rule is installed with ...'mode': '0666'` |
+| `rule-owned-by-the-operator` | `M`: owner `{{ admin_user }}`. | `contract 4: the rule is installed with ...'owner': '{{ admin_user }}'` |
+| `rule-notifies` | `M`: the task gains a `notify`. | `contract 4: installing the rule notifies a handler` |
+| `rule-installed-elsewhere` | `roles/image_store/defaults/main.yml`: the file goes to `/usr/lib/tmpfiles.d`. | `contract 4: the rule is installed at /usr/lib/tmpfiles.d/hyperlab-disposable-overlays.conf` |
+| `adr-names-another-file` | ADR 0018 names `/etc/tmpfiles.d/hyperlab-overlays.conf`. | `contract 7: ADR 0018 does not name /etc/tmpfiles.d/hyperlab-disposable-overlays.conf` |
+
+All fifteen were red. Where `systemd-tmpfiles` has no `--dry-run` (before
+systemd 256), contract 6 is skipped and says so; contracts 1 and 2 still see
+the first five. This is software verification only: `systemd-tmpfiles` was only
+ever asked for a dry run, and no host lost power or booted.
