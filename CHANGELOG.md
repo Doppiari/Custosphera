@@ -26,6 +26,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
   the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
   it were still right.
+- **Changed:** new and reconfigured Machines cannot suspend themselves to memory or to disk:
+  a Machine asleep that way cannot be asked to shut down. An existing Machine takes this
+  when the platform next redefines it, for example at a reconfigure or reset. A Machine may
+  still idle by itself in ways this does not cover.
 - **Changed:** a Machine that may use the GPU but starts without any host device no
   longer changes which Machines may use the GPU until the next reboot, and is not refused
   because of an earlier one. No Machine starts that way yet: this prepares the choice of

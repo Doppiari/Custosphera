@@ -1285,6 +1285,23 @@ def test_lock_tool() -> None:
         assert list(root.iterdir()) == [], "a lock was made in another account's directory"
 
 
+def check_no_guest_sleep(rendered: str) -> None:
+    """The guest is offered no sleep state, and a Machine defined before that still validates."""
+    domain = ET.fromstring(rendered)
+    blocks = domain.findall("./pm")
+    assert len(blocks) == 1, f"the domain has {len(blocks)} <pm> elements, not one"
+    states = sorted((node.tag, sorted(node.attrib.items())) for node in blocks[0])
+    assert states == [("suspend-to-disk", [("enabled", "no")]), ("suspend-to-mem", [("enabled", "no")])], (
+        f"the guest can put itself to sleep: {states}")
+    domain.remove(blocks[0])
+    with tempfile.TemporaryDirectory() as td:
+        expected, actual = Path(td) / "expected.xml", Path(td) / "actual.xml"
+        expected.write_text(rendered, encoding="utf-8")
+        actual.write_text(ET.tostring(domain, encoding="unicode"), encoding="utf-8")
+        older = run(sys.executable, str(XML_CONTRACT), "--expected", str(expected), "--actual", str(actual))
+    assert older.returncode == 0, f"a Machine defined before <pm> is refused: {older.stderr}"
+
+
 def test_domain_templates() -> None:
     env = template_env()
     with tempfile.TemporaryDirectory() as td:
@@ -1295,6 +1312,7 @@ def test_domain_templates() -> None:
             guest_plan=plan, guest_resolved_memory_mb=2048, guest_vfio={}
         )
         domain = ET.fromstring(rendered)
+        check_no_guest_sleep(rendered)
         assert domain.find("./devices/hostdev") is None
         # ADR 0018: a disposable disk is transient, so every stop discards it.
         assert plan["lifecycle"] == "disposable"
@@ -1366,6 +1384,7 @@ def test_domain_templates() -> None:
             ],
         )
         domain = ET.fromstring(rendered)
+        check_no_guest_sleep(rendered)
         hostdevs = domain.findall("./devices/hostdev")
         assert len(hostdevs) == 2
         assert plan["lifecycle"] == "permanent"

@@ -75,6 +75,10 @@
   <on_poweroff>destroy</on_poweroff>
   <on_reboot>restart</on_reboot>
   <on_crash>destroy</on_crash>
+  <pm>
+    <suspend-to-mem enabled="no"/>
+    <suspend-to-disk enabled="no"/>
+  </pm>
   <devices>
     <disk type="file" device="disk">
       <driver name="qemu" type="qcow2" cache="none" discard="unmap"{% if guest_plan.device_profile == 'vfio' and guest_vfio.cpu_pinning.enabled %} iothread="1"{% endif %}/>
