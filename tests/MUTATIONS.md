@@ -1090,7 +1090,7 @@ turns the named contract red with the message shown.
   the plan differs from the record create writes".
 - Break: in `_resource_values()` of `machine_factory.py`, compare a custom
   memory request with `MEMORY_FLOOR_MB` instead of
-  `custom_limits(image)["memory_mb_min"]`.
+  `limits["memory_mb_min"]`, which comes from `custom_limits`.
   Red: `tests/c10_machine_create_plan_contract.py`, "server-arch: the
   factory accepted memory_mb=2047, below the plan's limit".
 - Break: in `create()` of
@@ -10939,3 +10939,42 @@ names it.
 
 All nineteen were red, and the unbroken copy is green in both contracts. These
 observations are software verification only: no guest was restarted.
+## New Machine offers Gaming (clean), with a disk that holds games
+
+"Plan" is `python tests/c10_machine_creation_plan_contract.py`, "published" is
+`python tests/c10_published_template_contract.py`, "schema" is
+`python tests/c10_machine_factory_schema_contract.py` and "agreement" is
+`python tests/c10_machine_create_plan_contract.py`. Run on 2026-12-26, each
+break in its own copy of the tree, all four contracts each time. The column
+names every contract that was red and the diagnostic of the first one. "The
+factory" is `machine_factory.py`; "the field" is `minimum_disk_gib`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `ready-sizes-ignore-the-field` | Balanced and Performance leave the field out of their `max`. | Plan, published, schema, agreement: `disk_gib must be at least 100`: the final check refuses the size the factory chose |
+| `custom-ignores-the-field` | `custom_limits` reports the image's size as the floor. | Plan, published: `gaming-clean sizes:` with 2 for 100 |
+| `custom-floor-not-enforced` | `_resource_values` compares the disk with the image alone. | Plan, published, agreement: `accepted what must be refused (disk_gib must be at least 100)` |
+| `plan-ignores-the-field` | `creation_plan` passes 1 for the Template's value. | Plan, agreement: `gaming-clean sizes:` with 20 and 40 |
+| `factory-ignores-the-field` | `materialize_machine` passes 1 for it. | Plan, published, schema, agreement: `accepted what must be refused (disk_gib must be at least 100)` |
+| `applied-to-every-template` | A Template without the field gets 100. | Plan, published, schema: `custom limits do not come from the image:` with 100 for 2 |
+| `gaming-dirty-ready` | `gaming-dirty` is ready on the `arch` image. | Plan, published: `gaming-dirty is a draft and was offered` |
+| `gaming-clean-back-to-draft` | `gaming-clean` is a draft. | Plan, published: `gaming-clean is not offered` |
+| `gaming-clean-loses-its-disk` | Its field is removed. | Plan, published: `gaming-clean sizes:` with 20 and 40 |
+| `gaming-clean-standard` | It also offers the standard device. | Published: `gaming-clean device_capabilities:` |
+| `gaming-clean-disposable` | It also offers disposable Machines. | Plan, published: `offers something else than a permanent Machine with the card on clean` |
+| `gaming-clean-on-dirty` | Its network and GPU class are `dirty`. | Plan, published: the same line |
+| `gaming-runs-the-dirty-profile` | hyperlabctl's table gives it the playbook of `gaming-dirty`. | Plan, published: `gaming-clean is not provisioned by its own profile` |
+| `schema-without-maximum` | The schema drops `max: 2048`. | Schema: `the schema's answer to minimum_disk_gib 2049 is wrong` |
+| `schema-without-minimum` | The schema drops `min: 1`. | Schema: `the schema's answer to minimum_disk_gib 0 is wrong` |
+| `factory-takes-any-integer` | The factory drops the range. | Schema: `the factory's answer to minimum_disk_gib 0 is wrong` |
+| `factory-takes-a-boolean` | The factory drops the boolean check. | Schema: `the factory's answer to minimum_disk_gib True is wrong` |
+| `null-is-no-minimum` | The factory reads `null` as no field. | Schema: `the factory's answer to minimum_disk_gib None is wrong` |
+| `minimum-ignores-the-field` | The `minimum` size leaves the field out of its `max`. | Schema: `disk_gib must be at least 30`. The other three stay green: no ready Template offers `minimum` |
+| `minimum-size-broken` | `_resource_values` names the image's memory floor otherwise than its `minimum` size does. | Schema: `NameError: name 'memory_floor' is not defined`. The other three stay green, for the same reason |
+| `games-section-creates-the-draft` | The guide's section creates `gaming-dirty`. | Plan: `the section 'A Machine for games' creates something else` |
+| `games-section-loses-looking-glass` | Its command has no `--looking-glass-mode`. | Plan: `makes games with another Looking Glass mode than the shell` |
+| `games-section-loses-playbook` | It says "the games playbook". | Plan: `does not name playbooks/guest-arch-gaming-clean.yml` |
+
+All twenty-three were red and the unbroken copy is green in the four contracts.
+These observations are software verification only: no Machine was created and
+no game was played.

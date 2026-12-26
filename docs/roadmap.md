@@ -182,7 +182,7 @@ until then the VM specs below are the reviewed definitions.
 |---|---|---|---|---|---|---|
 | `arch-dev-vfio` | arch (sealed upstream base) | dev | dev | permanent | NVIDIA, kvmfr, Looking Glass, Workspace Shell accepted on Nitro | pre-login and input gate, audio proof, seal as `workstation-dev` |
 | `arch-dev` | arch | dev | none | permanent | Nitro lifecycle gate passed; shared workstation roles | capture as `arch-dev-standard` for `workstation-dev-standard` |
-| `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
+| `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software); the `gaming-clean` Template makes the same Machine from the upstream image, not played on yet | create one on Nitro and play; a capture later, for a faster creation |
 | `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
 | `arch-browser` | arch | dirty | none | permanent (candidate) | profile, playbook, spec (software) | capture as `arch-browser` for `browser-disposable` |
 | `debian-dev` | debian-server (not built) | dev | none | permanent | spec only | capture `debian-server`, first boot on the shared roles |
@@ -336,8 +336,9 @@ Machine. Every Template still pins one sealed image:
 | services | `svc-*` | `svc-*` | | per Template | no |
 | disposable | `browser-disposable` | | | no | minimal |
 
-`server-arch` and `server-fedora` need no Workbench capture: they use the
-sealed upstream cloud images with cloud-init. `server-debian` does: the
+`server-arch`, `server-fedora`, `workstation-personal` and `gaming-clean`
+need no Workbench capture: they use the sealed upstream cloud images with
+cloud-init. `server-debian` does: the
 upstream Debian image has no QEMU Guest Agent, so it waits, as a draft, for
 the `debian-server` capture. At creation the operator chooses name, network
 and resources (profile or custom RAM, vCPUs and disk) within what the
@@ -402,11 +403,17 @@ optional lease does not make the Template runnable with the GPU.
       with its `personal` profile and `playbooks/guest-arch-personal.yml`
       (software-verified)
 - [ ] a Machine from `workstation-personal` created and used on Nitro
-- [x] Linux `gaming-clean` and `gaming-dirty` draft Templates, with the
-      placeholder manifests that reserve their Workbench captures and their
-      reviewed profile playbooks (software-verified)
-- [ ] `gaming-clean` and `gaming-dirty` ready on sealed captures of
-      `arch-gaming-clean` and `arch-gaming-dirty`
+- [x] Linux `gaming-clean` and `gaming-dirty` Templates, first as drafts,
+      with the placeholder manifests that reserve their Workbench captures
+      and their reviewed profile playbooks (software-verified)
+- [x] `gaming-clean` ready on the upstream `arch` image, with a disk of at
+      least 100 GiB in every size (`minimum_disk_gib`); it can be created and
+      was not played on yet (software-verified)
+- [ ] a Machine from `gaming-clean` created on Nitro and played on; the memory
+      it gets on the 16 GB laptop written down
+- [ ] `gaming-dirty` ready the same way, after that
+- [ ] sealed captures of `arch-gaming-clean` and `arch-gaming-dirty`, for a
+      faster creation
 - [ ] `gaming-offline` (needs its own rice profile) and the Windows gaming
       Templates, pinned to sealed images of those profiles
 - [x] `browser-disposable` draft Template (class disposable, dirty network,

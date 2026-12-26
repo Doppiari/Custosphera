@@ -430,8 +430,7 @@ the `clean` network:
   purchases.
 
 Games with store accounts belong in a third place, the Template
-`gaming-clean`. It is still a draft: no Machine can be made from it until its
-image is captured and sealed.
+`gaming-clean`: see [A Machine for games](#a-machine-for-games).
 
 The first Machine never takes the GPU. It must open whatever had the GPU
 earlier in this boot, and a `clean` Machine that needs the GPU cannot start
@@ -464,6 +463,56 @@ than for `dev-01`, whose image already holds everything.
 
 Open it with `hyperlabctl open console conti`. The shared clipboard and shared
 folders are off, as for every Machine: what you copy inside it stays inside it.
+
+## A Machine for games
+
+The Template `gaming-clean` makes a Machine for the official stores, on the
+`clean` network, with the graphics card. Steam and Heroic, which opens Epic
+and GOG, are installed for you. It can be created, and the automated tests
+cover its creation, but nobody has played on one yet.
+
+Before you create it:
+
+- Keep 100 GB free on the host's disk. The Machine's disk is 100 GiB: it
+  starts small and grows as you install games, and nothing checks beforehand
+  that the host has the room.
+- On a computer with 16 GB of memory, shut the other Machines down first. The
+  Machine takes what the host can spare when it is created, and
+  [keeps that size or a smaller one](#1-the-machine) at later starts.
+- Only one Machine at a time has the graphics card. If a `dev`, `dirty` or
+  `lab` Machine has used it since the computer started, this one is refused
+  until you restart the computer ([Before](#before)).
+
+In the shell: **Machines → New Machine**, Gaming (clean), network `clean`,
+Balanced (a 100 GiB disk and 4 vCPUs) or Performance (the same disk and 6
+vCPUs). With Custom the disk starts at 100 GiB, and the Nitro accepts only 4
+or 6 vCPUs for a Machine with the graphics card. By hand:
+
+```bash
+hyperlabctl machine create gaming-clean games --display-name "Games" \
+  --looking-glass-mode linux-experimental
+hyperlabctl machine project games
+```
+
+Then follow [2. The domain](#2-the-domain) and [3. The rice](#3-the-rice) with
+`games` in place of `dev-01` and `playbooks/guest-arch-gaming-clean.yml` in
+place of `playbooks/guest-arch-dev-vfio.yml`. The first profile pass updates
+the whole system and downloads the desktop, the driver, Steam and Heroic, so
+it takes longer than for `dev-01`, and the screen can go black twice, as
+described there.
+
+Open it with `hyperlabctl open looking-glass games` and sign in to Steam
+yourself, inside the Machine. Custosphera never asks for that account and
+never stores it.
+
+Games made for Windows run through Proton, which is part of Steam. Recent
+versions of Steam use it without being asked. In an older one, switch it on
+in Steam under **Settings → Compatibility**. To choose a Proton version for
+one game, right-click it in the library and open **Properties →
+Compatibility**.
+
+Modded games and other launchers do not belong here: their Template,
+`gaming-dirty`, is still a draft.
 
 ## 4. Looking at it
 
