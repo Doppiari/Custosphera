@@ -27,8 +27,10 @@ While a new Machine with the `dev`, `gaming-clean` or `gaming-dirty` profile is
 being created, its screen can go black twice, and it is right so: the profile
 restarts it once into the Zen kernel and once for the NVIDIA driver, and only
 when they are waiting for it. `personal` keeps the stock kernel and never
-restarts. Once the creation is over a profile restarts nothing; it stops and
-asks you to ([the first Machine](first-machine.md#3-the-rice)).
+restarts. Once the creation has ended and the Machine's access is closed, a
+profile restarts nothing; it stops and asks you to. A Machine set up by hand
+and never closed still counts as being created: close its access, or save your
+work, before applying a profile ([the first Machine](first-machine.md#3-the-rice)).
 
 Store accounts that own purchases live only in `gaming-clean`; `gaming-dirty`
 never installs a store client. The VM specs `arch-gaming-clean` and

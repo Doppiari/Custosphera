@@ -125,13 +125,20 @@ go black twice, and it is right so: the profile restarts the Machine. The
 first restart brings it into the Zen kernel, when the image still runs the
 stock one or the update brought a newer Zen. The second gives the card to the
 NVIDIA driver, when nouveau held it. A sealed image that already has both
-needs neither. Each restart may take up to five minutes, and the pass goes on
-by itself. If the card does not come back with its driver, the pass stops and
+needs neither. The pass goes on by itself. It gives a Machine up to five
+minutes to come back and as many again to answer, so a restart that goes wrong
+can hold it for ten minutes before it stops. If the card does not come back with its driver, the pass stops and
 says so: shut the Machine down, start it, and apply the profile again.
 
-This happens only until the last step below removes cloud-init's sudo rule. A
-profile never restarts a Machine in use: it stops with `Restart dev-01, then
-apply the profile again.`
+What decides is cloud-init's sudo rule, which `guest-close-access.yml` below
+removes. A Machine whose creation has ended, its access closed, is never
+restarted: the profile stops with `Restart dev-01, then apply the profile
+again.` A Machine set up by hand and never closed, or whose creation stopped
+before that step, still counts as being created, even while you work in it.
+Before you apply a profile to one, run `guest-close-access.yml` or save your
+work. For a Machine without a receipt, `hyperlabctl machine verify-existing
+dev-01` shows whether its access is still open
+([When provisioning stops](#when-provisioning-stops)).
 
 The generated inventory also carries the Machine's chosen network for the
 guest Guardian wallpaper. The profile stages it before login configuration.

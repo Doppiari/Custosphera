@@ -10919,7 +10919,8 @@ names it.
 | --- | --- | --- |
 | `kernel-sudo-rule-ignored` | `restart-into-zen.yml` does not refuse when cloud-init's sudo rule is gone. | Restart: `contract 3, used-stock: a Machine in use is restarted` |
 | `driver-sudo-rule-ignored` | The same in the driver role. | Restart: `contract 3: a Machine in use is restarted for its driver` |
-| `sudo-rule-link-accepted` | A link at that path counts as the rule. | Restart: `contract 3, used-linked: a Machine in use is restarted` |
+| `sudo-rule-link-accepted` | In `restart-into-zen.yml` a link at that path counts as the rule. | Restart: `contract 3, used-linked: a Machine in use is restarted` |
+| `driver-sudo-rule-link-accepted` | The same in the driver role. | Restart: `contract 3: a link in place of the sudo rule restarts the guest for its driver` |
 | `sudo-rule-renamed` | The default names another file than the one `guest_access_close` removes. | Restart: `the simulated guest does not know` the path, reported as `the simulation is incomplete` |
 | `facts-not-read-again` | The kernel fact is not read after the restart. | Restart: `contract 1, a first creation with playbooks/guest-arch-gaming-clean.yml: the profile stops` |
 | `only-the-word-zen` | The build tree is not part of the condition. | Restart: `contract 2, a newer Zen replaced the running one: the profile stops` |
@@ -10932,9 +10933,9 @@ names it.
 | `personal-default-zen` | The default kernel profile is `arch-zen`. | Workstation: `a playbook that names no kernel leaves the stock one: arch-zen`; restart: `guest-arch-personal: the simulation is incomplete` |
 | `check-run-silent` | A check run does not say that it would restart. | Restart: `contract 7: a check run does not say that it would restart` |
 | `check-run-judges` | A check run judges the restart it did not do. | Restart: `contract 7: a check run judges a restart it did not do` |
-| `longer-restart` | The restart into Zen may take 15 minutes. | Restart: `a restart may take another time than 5 minutes` |
+| `longer-restart` | The restart into Zen may take 15 minutes. | Restart: `a guest gets another time than 5 minutes to come back` |
 | `wrong-fact-filter` | The facts read again are filtered to `ansible_kernel_version`. | Restart: `the role's setup arguments do not read the running kernel` |
 | `restart-before-grub` | The restart comes before GRUB has its Zen entry. | Workstation: the order assertion. Restart stays green: the simulated guest boots Zen as soon as it is installed. |
 
-All eighteen were red, and the unbroken copy is green in both contracts. These
+All nineteen were red, and the unbroken copy is green in both contracts. These
 observations are software verification only: no guest was restarted.

@@ -19,8 +19,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   yet: a Machine still opens as a whole desktop.
 - **Changed:** creating a graphical Machine with its own GPU no longer stops half way when
   its new kernel or the NVIDIA driver needs a restart. The profile restarts the Machine by
-  itself, at most twice, so its screen can go black. A Machine already in use is never
-  restarted: the profile stops and asks you to do it.
+  itself, at most twice, so its screen can go black. Once the creation has ended and its
+  access is closed, the profile never restarts it: it stops and asks you to. A Machine set
+  up by hand and never closed still counts as being created: close its access, or save your
+  work, before you apply a profile to it.
 - **Changed:** a network whose port isolation was changed outside the platform, for
   example with `virsh net-edit`, now counts as drift. While that network is active the
   apply refuses until the maintenance run, as for any other change.

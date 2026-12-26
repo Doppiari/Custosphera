@@ -1,6 +1,6 @@
 ---
 # Included only while the running kernel is not a Zen with its build tree.
-# A Machine still being created is restarted; one in use never is.
+# A Machine still being created is restarted; one whose access is closed never is.
 - name: Look for cloud-init's sudo rule, which the end of the creation removes
   ansible.builtin.stat:
     path: "{{ workstation_kernel_creation_sudo_rule }}"

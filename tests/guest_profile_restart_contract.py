@@ -368,6 +368,10 @@ def check_machine_in_use(directory: Path) -> None:
     stopped(run, "contract 3, nouveau on the card of a Machine in use", SENTENCE)
     require(run.commands("readlink", ALIAS) == [], "contract 3: the alias is judged on the wrong driver")
 
+    run = Guest(directory, "used-nouveau-linked", sudo_rule="link", driver="nouveau").apply()
+    require(run.restarts() == [], "contract 3: a link in place of the sudo rule restarts the guest for its driver")
+    stopped(run, "contract 3, nouveau and a link in place of the sudo rule", SENTENCE)
+
 
 def check_driver(directory: Path) -> None:
     for name, driver in (("nouveau", "nouveau"), ("unbound", None)):
@@ -440,8 +444,9 @@ def check_real_modules(directory: Path) -> None:
     run = Guest(directory, "arguments", **FRESH).apply()
     finished(run, "the run whose arguments are read")
     restarts = [run.events[index]["args"] for index in run.restarts()]
+    # The module waits this long twice: for the new boot, then for an answer.
     require(len(restarts) == 2 and all(args.get("reboot_timeout") == 300 for args in restarts),
-            f"a restart may take another time than 5 minutes: {restarts}")
+            f"a guest gets another time than 5 minutes to come back: {restarts}")
     require(all(set(args) <= {"reboot_timeout", "msg"} for args in restarts), f"unreviewed restart options {restarts}")
 
     # The real setup module, on this machine, with the arguments of the role:
