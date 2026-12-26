@@ -11,7 +11,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 ## 2026-12-26
 
 - **Fixed:** the host now loads updated firewall rules even when a running
-  Machine prevents installation of the start guard.
+  Machine prevents installation of the start guard. If libvirt could not
+  restart to load the guard, the next apply retries once all Machines stop.
 
 ## 2026-12-25
 

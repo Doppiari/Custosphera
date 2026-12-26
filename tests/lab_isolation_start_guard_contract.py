@@ -14,7 +14,8 @@ contract checks what surrounds it:
      the hook install. With no domain running the first run writes the hook
      and restarts libvirt before any later role. The second changes nothing.
      A refusal before the write preserves the restart for the next run. A
-     domain that starts in between is never cut off by a restart. A check
+     domain that starts in between is never cut off by a restart. After
+     that refusal or a failed restart the next run tries again. A check
      mode run without libvirt changes nothing and passes;
   5. docs/network-flows.md says what "fail closed" covers.
 """
@@ -95,6 +96,13 @@ def check_role(defaults: dict, tasks: list[dict], handlers: list[dict]) -> None:
     require(drift["ansible.builtin.copy"] == install["ansible.builtin.copy"] and drift["check_mode"] is True,
             "the question about the hook is not about the file that is installed")
 
+    pending = names.index("Remember that libvirt must load the new hook")
+    require(pending < names.index(INSTALL) and Path(defaults["lab_isolation_guard_pending"]).parent == Path("/run")
+            and tasks[pending]["ansible.builtin.file"] == {
+                "path": "{{ lab_isolation_guard_pending }}", "state": "touch", "owner": "root",
+                "group": "root", "mode": "0600"},
+            "the role must mark the pending restart privately in /run before writing the hook")
+
     services = [(task["ansible.builtin.systemd_service"]["name"], task["ansible.builtin.systemd_service"].get("state"))
                 for task in tasks + handlers if "ansible.builtin.systemd_service" in task]
     require({state for name, state in services if name == "nftables"} == {None, "reloaded"},
@@ -115,6 +123,8 @@ class Host:
     def __init__(self, base: Path, tasks: list[dict], handlers: list[dict], first: str = "Look for virsh") -> None:
         self.base = base
         self.hook = base / "hooks/qemu.d/10-hyperlab-lab-isolation"
+        self.pending = base / "pending"
+        self.fail_restart = base / "fail-restart"
         self.matrix = base / "lab-isolation.nft"
         self.nft = base / "nft"
         self.virsh, self.log, self.domains = base / "virsh", base / "log", base / "domains"
@@ -124,14 +134,16 @@ class Host:
                               f'if [[ -e "{base}/next" ]]; then /usr/bin/mv "{base}/next" "{self.domains}"; fi\n')
         # Validation succeeds and "list table" always finds a live table.
         self.tool(self.nft, f'echo "$1" >> "{self.log}"\n')
-        for name in ("enable", "reload", "restart", "later"):
+        self.tool(base / "restart", f'echo restart >> "{self.log}"\n[[ ! -e "{self.fail_restart}" ]]\n')
+        for name in ("enable", "reload", "later"):
             self.tool(base / name, f'echo {name} >> "{self.log}"\n')
         names = [task["name"] for task in tasks]
         guard = tasks[names.index(first):names.index(STAMP)]
         self.play.write_text(json.dumps([{
             "hosts": "localhost", "connection": "local", "gather_facts": False,
             "vars_files": [str(ROOT / "group_vars/all/networks.yml")],
-            "vars": {**load(ROLE / "defaults/main.yml"), "lab_isolation_guard_hook": str(self.hook)},
+            "vars": {**load(ROLE / "defaults/main.yml"), "lab_isolation_guard_hook": str(self.hook),
+                     "lab_isolation_guard_pending": str(self.pending)},
             # The rest of the playbook: if it fails, a restart left for the end
             # of the play is lost.
             "tasks": [*(self.adapt(task) for task in guard),
@@ -160,11 +172,17 @@ class Host:
             require(template["validate"] == "nft -c -f %s", "unexpected matrix validation")
             template["validate"] = f"{self.nft} -c -f %s"
         if "ansible.builtin.stat" in task:
-            paths = {"/usr/bin/virsh": self.virsh, "/usr/lib/systemd/system/nftables.service": self.nft}
+            paths = {"/usr/bin/virsh": self.virsh, "/usr/lib/systemd/system/nftables.service": self.nft,
+                     "{{ lab_isolation_guard_pending }}": self.pending}
             probe = task["ansible.builtin.stat"]
             probe["path"] = str(paths[probe["path"]])
         if "loop" in task:
             task["loop"] = [entry.replace("/etc/libvirt", str(self.base)) for entry in task["loop"]]
+        if "ansible.builtin.assert" in task:
+            checks = task["ansible.builtin.assert"]["that"]
+            owner = "lab_isolation_restart_marker.stat.uid == 0"
+            if owner in checks:
+                checks[checks.index(owner)] = f"lab_isolation_restart_marker.stat.uid == {os.geteuid()}"
         if task.get("ansible.builtin.command") == "nft list table {{ lab_isolation_table }}":
             task["ansible.builtin.command"] = {"argv": [str(self.nft), "list", "table", "inet", "lab_isolation"]}
         elif "ansible.builtin.command" in task:
@@ -214,6 +232,17 @@ def check_reload(tasks: list[dict], handlers: list[dict]) -> None:
                 f"the changed matrix was not reloaded before the refusal: {log}\n{output}")
 
 
+def check_redirect(tasks: list[dict], handlers: list[dict]) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        host = Host(Path(directory), tasks, handlers)
+        host.ship("new hook\n")
+        host.pending.symlink_to(host.domains)
+        status, _, log, output = host.run()
+        require(status != 0 and "Refusing an unsafe restart marker" in output and host.pending.is_symlink()
+                and not host.hook.exists() and "restart" not in log,
+                f"the role accepted a redirected restart marker: {log}\n{output}")
+
+
 def check_install(tasks: list[dict], handlers: list[dict]) -> None:
     with tempfile.TemporaryDirectory() as directory:
         host = Host(Path(directory), tasks, handlers)
@@ -221,7 +250,7 @@ def check_install(tasks: list[dict], handlers: list[dict]) -> None:
 
         host.virsh.rename(host.base / "kept")
         status, _, log, output = host.run("--check")
-        require(status == 0 and log == [] and not host.hook.parent.exists(),
+        require(status == 0 and log == [] and not host.hook.parent.exists() and not host.pending.exists(),
                 f"a check mode run without libvirt failed or changed something:\n{output}")
         require("libvirt is not installed yet" in output, "a check mode run does not say what it cannot preview")
         (host.base / "kept").rename(host.virsh)
@@ -252,6 +281,27 @@ def check_install(tasks: list[dict], handlers: list[dict]) -> None:
         status, _, log, output = host.run()
         require(status != 0 and "restart" not in log and "systemctl restart libvirtd.service" in " ".join(output.split()),
                 f"libvirt restarted under a domain that had just started, or nothing says what to do: {log}\n{output}")
+        require(host.hook.read_text() == "third\n", "a late refusal discarded the installed hook")
+
+        host.running()
+        status, _, log, output = host.run()
+        require(status == 0 and log == ["virsh", "restart", "later"] and not host.pending.exists(),
+                f"the run after a late refusal forgot the restart: {log}\n{output}")
+
+        host.ship("fourth\n")
+        host.fail_restart.touch()
+        status, _, log, output = host.run()
+        require(status != 0 and log == ["virsh", "virsh", "restart"] and host.hook.read_text() == "fourth\n",
+                f"a failed restart did not stop the play after the hook was written: {log}\n{output}")
+        host.fail_restart.unlink()
+        host.running("dev-01")
+        status, _, log, output = host.run()
+        require(status != 0 and log == ["virsh"] and host.pending.is_file(),
+                f"the retry ignored a running domain or lost the failed restart: {log}\n{output}")
+        host.running()
+        status, _, log, output = host.run()
+        require(status == 0 and log == ["virsh", "restart", "later"] and not host.pending.exists(),
+                f"libvirt did not recover from the failed restart: {log}\n{output}")
 
 
 def check_page(defaults: dict) -> None:
@@ -270,6 +320,7 @@ def main() -> int:
     check_names(defaults)
     check_role(defaults, tasks, handlers)
     check_reload(tasks, handlers)
+    check_redirect(tasks, handlers)
     check_install(tasks, handlers)
     check_page(defaults)
     print("Isolation start guard contract: OK")

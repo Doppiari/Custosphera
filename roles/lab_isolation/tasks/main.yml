@@ -114,9 +114,7 @@
     - /etc/libvirt/hooks
     - /etc/libvirt/hooks/qemu.d
 
-# Asked before the file is written. A refusal after the write would be
-# forgotten: the next run would find the file in place, change nothing and
-# never restart libvirt.
+# Avoid writing the hook at all when a domain is already running.
 - name: Ask whether the start guard would change
   ansible.builtin.copy:
     src: lab-isolation-start-guard.py
@@ -150,6 +148,38 @@
       load the hook that refuses a start without the isolation table.
       This run did not write the hook.
 
+# A domain can start between the two checks, or the restart itself can
+# fail. Record the need for a restart before the copy so that the next
+# run still notifies the handler even if the hook is already in place.
+- name: Look for a pending libvirt restart
+  ansible.builtin.stat:
+    path: "{{ lab_isolation_guard_pending }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  register: lab_isolation_restart_marker
+
+- name: Refuse an unsafe restart marker
+  when: lab_isolation_restart_marker.stat.exists
+  ansible.builtin.assert:
+    that:
+      - lab_isolation_restart_marker.stat.isreg
+      - lab_isolation_restart_marker.stat.nlink == 1
+      - lab_isolation_restart_marker.stat.uid == 0
+      - lab_isolation_restart_marker.stat.mode == '0600'
+    fail_msg: "Refusing an unsafe restart marker at {{ lab_isolation_guard_pending }}"
+
+- name: Remember that libvirt must load the new hook
+  when:
+    - lab_isolation_guard_drift is changed
+    - not lab_isolation_restart_marker.stat.exists
+  ansible.builtin.file:
+    path: "{{ lab_isolation_guard_pending }}"
+    state: touch
+    owner: root
+    group: root
+    mode: "0600"
+
 - name: Install the start guard (a hook that cannot execute guards nothing)
   ansible.builtin.copy:
     src: lab-isolation-start-guard.py
@@ -157,6 +187,8 @@
     owner: root
     group: root
     mode: "0755"
+  register: lab_isolation_guard_install
+  changed_when: lab_isolation_guard_install is changed or lab_isolation_restart_marker.stat.exists
   notify: Restart libvirt for the start guard
 
 - name: Load the start guard now, not at the end of the play

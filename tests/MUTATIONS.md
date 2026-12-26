@@ -10604,3 +10604,8 @@ case changes only the chain type and catches it.
 | --- | --- | --- |
 | `type-not-compared` | A chain counts whatever its type. | Bats: `an input chain of type nat on the input hook refuses the start` |
 | `no-flush-before-guard` | Remove the flush after the conditional load in the role's tasks, keeping the one after the hook install. | Guard: `the changed matrix was not reloaded before the refusal` |
+| `late-marker` | Create the restart marker after copying the hook. | Guard: `the role must mark the pending restart privately in /run before writing the hook` |
+| `unsafe-marker` | Remove the check on an existing marker. | Guard: `the role accepted a redirected restart marker` |
+| `no-retry` | Notify only when the hook copy changes. | Guard: `the run after a late refusal forgot the restart` |
+| `clear-early` | Move marker removal ahead of the restart handler. | Guard: `the retry ignored a running domain or lost the failed restart` |
+| `never-clear` | Leave the marker in place after a successful restart. | Guard: `a run with the hook in place did something` |

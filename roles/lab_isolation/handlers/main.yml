@@ -23,13 +23,21 @@
     that:
       - lab_isolation_active_domains.stdout_lines | reject('equalto', '') | list | length == 0
     fail_msg: >-
-      A domain started while the start guard was being installed. The hook
-      file was written, but libvirt was not restarted and may not run it yet.
-      Stop every domain, then run: sudo systemctl restart
-      {{ lab_isolation_libvirt_service }}
+      A domain is active. The hook file is in place, but libvirt was not
+      restarted and may not run it yet. Stop every domain and run this
+      play again. For immediate recovery with all domains stopped, run
+      sudo systemctl restart {{ lab_isolation_libvirt_service }}.
+      The next apply will still retry the restart.
 
 - name: Restart libvirt for the start guard
   when: not (lab_isolation_guard_describe_only | default(false) | bool)
   ansible.builtin.systemd_service:
     name: "{{ lab_isolation_libvirt_service }}"
     state: restarted
+
+- name: Clear the pending restart after libvirt has loaded the hook
+  listen: Restart libvirt for the start guard
+  when: not (lab_isolation_guard_describe_only | default(false) | bool)
+  ansible.builtin.file:
+    path: "{{ lab_isolation_guard_pending }}"
+    state: absent

@@ -16,3 +16,5 @@ lab_isolation_guest_networks: "{{ network_domains + lab_host_networks }}"
 # kernel. libvirt runs the hooks of this directory in alphabetical order.
 lab_isolation_guard_hook: /etc/libvirt/hooks/qemu.d/10-hyperlab-lab-isolation
 lab_isolation_libvirt_service: libvirtd.service
+# A reboot starts libvirt with the installed hook, so this lasts one boot.
+lab_isolation_guard_pending: /run/hyperlab-isolation-restart-pending

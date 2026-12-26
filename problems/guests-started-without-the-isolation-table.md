@@ -35,13 +35,24 @@ older table may still be live when the matrix changes. If a running domain
 then stopped the play before the reload, the next run would see a live table
 and an unchanged file. The kernel would keep enforcing the old rules.
 
-libvirt looks for hooks when it starts, so the first install restarts it,
-and only with no domain running.
+libvirt looks for hooks when it starts. The role checks for running domains
+before changing the hook and again just before restarting libvirt. A domain
+can start between the two checks. If the second check refuses the restart,
+or the restart fails, the file is in place but libvirt may still be running
+without the guard. On its own, the next copy would report no change and
+never notify the restart handler.
 
-A refusal must not come after the file is written: the next run would find the
-file in place, report no change and never restart libvirt, and the hook would
-look installed while nothing ran it. So the role asks for running domains
-first and writes the file only when there are none.
+Before writing the hook the role creates a private file at
+`/run/hyperlab-isolation-restart-pending`. While it exists, the role retries
+the guarded restart even if the hook is unchanged. The last handler clears
+the file after a successful restart. A reboot also clears it and starts
+libvirt with the installed hook.
+
+After a late refusal, stop all domains and run the play again before starting
+any Machine. For immediate recovery with all domains stopped, the refusal
+also gives the command `sudo systemctl restart libvirtd.service`. A manual
+restart leaves the file under `/run`, so the next apply in the same boot
+will still require all domains to be stopped.
 
 ## Regression proof
 
@@ -49,5 +60,6 @@ The bats suite drives the shipped hook with a stub `nft`. The contract runs the
 role's own tasks and handlers with Ansible and stubs for `nft`, `virsh` and the
 services. With a live table, a changed matrix and a running domain, it
 requires the reload before the refusal. It also checks the first install,
-the second run without changes and the restart after a refusal.
+the second run without changes and recovery after an early refusal, a late
+refusal and a failed restart.
 The breaks are in `tests/MUTATIONS.md`.

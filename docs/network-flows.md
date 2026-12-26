@@ -61,7 +61,13 @@ Two things, and no more:
    the start is refused with one line that says why
    ([`../problems/guests-started-without-the-isolation-table.md`](../problems/guests-started-without-the-isolation-table.md)).
 
-To load the table again: `sudo nft -f /etc/nftables.conf`. It replaces only
+The start check takes effect once libvirt has loaded the hook. If a domain
+starts during installation and prevents the restart, or the restart fails,
+stop all domains and apply the configuration again before starting another
+Machine. The next apply in the same boot retries the pending restart even
+if the hook file is unchanged.
+
+To load the table again, run `sudo nft -f /etc/nftables.conf`. It replaces only
 this table and leaves the rules libvirt keeps for NAT.
 
 What it does not cover:
