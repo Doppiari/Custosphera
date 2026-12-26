@@ -11053,3 +11053,24 @@ by another rule. It now sends only the header. Without the Wayland files of the
 desktop the last row cannot be seen; the contract then says that it compared 0
 interfaces. These observations are software verification only: no compositor, no
 Waypipe and no Machine took part.
+## A Machine cannot put itself to sleep
+
+The domain template turns off both sleep states of a guest, and a Machine
+defined before that still validates. Run on 2026-12-26 with
+`test_domain_templates` of `tests/guest_contract.py`, each break alone in
+`roles/guest/templates/domain.xml.j2` unless the row names another file, which
+was copied first and restored from the copy.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `pm-removed` | The template has no `<pm>`. | `the domain has 0 <pm> elements, not one` |
+| `memory-sleep-on` | `suspend-to-mem` is `enabled="yes"`. | `the guest can put itself to sleep: [..., ('suspend-to-mem', [('enabled', 'yes')])]` |
+| `disk-sleep-on` | `suspend-to-disk` is `enabled="yes"`. | `the guest can put itself to sleep: [('suspend-to-disk', [('enabled', 'yes')]), ...]` |
+| `memory-sleep-left-to-qemu` | `<pm>` has no `suspend-to-mem`. | `the guest can put itself to sleep: [('suspend-to-disk', [('enabled', 'no')])]` |
+| `disk-sleep-left-to-qemu` | `<pm>` has no `suspend-to-disk`. | `the guest can put itself to sleep: [('suspend-to-mem', [('enabled', 'no')])]` |
+| `standard-only` | `<pm>` is left out of a VFIO Machine. | `the domain has 0 <pm> elements, not one`, on the VFIO render |
+| `vfio-only` | `<pm>` is left out of a standard Machine. | The same, on the standard render |
+| `older-machine-refused` | `tools/guest_xml_contract.py` compares whether `<pm>` is there. | `a Machine defined before <pm> is refused: ... pm: expected True, got False` |
+
+All eight were red, and the restored files are green. These observations are
+software verification only: no guest was started.
