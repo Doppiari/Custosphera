@@ -10,6 +10,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-26
 
+- **Changed:** when a Machine that may use the GPU received it while already running, and
+  the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
+  the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
+  it were still right.
 - **Changed:** a Machine that may use the GPU but starts without any host device no
   longer changes which Machines may use the GPU until the next reboot, and is not refused
   because of an earlier one. No Machine starts that way yet: this prepares the choice of

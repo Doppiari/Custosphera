@@ -259,14 +259,16 @@ names in the domain listing.
 
 The trust section reads every live domain XML and sets `ladder_state`:
 `recorded`, `outside-policy` (a domain in neither installed GPU policy surface
-holds a PCI hostdev or a hostdev interface the hook never saw) or
+holds a PCI hostdev or a hostdev interface the hook never saw, or a mapped
+domain holds one at a rung that is not its own level) or
 `unverified` (something it needed could not be read, or an unmapped domain
 carries a QEMU extension whose devices are unknown). The policy is the one
 the hook reads, `/etc/gpu-handoff/domains` and `domains.d`; the test world
 installs its own copy and never reads this host's `/etc`. The check is
 `python3 tools/hyperlabctl/tests/run.py`; the assertions are in
-`tests/test_gpu_holders.py`. Each break was made on the file, the suite run,
-the saved copy restored and the suite run green again.
+`tests/test_gpu_holders.py`. Each break was first made on the file, the suite
+run, the saved copy restored and the suite run green again. The replay below
+makes each break in its own copy and runs that one module.
 
 | Mutation | File | Break | Result | Assertion that caught it |
 | --- | --- | --- | --- | --- |
@@ -310,13 +312,34 @@ trusted the live XML's identity and called any QEMU extension a held device
 | `rung-error-dropped` | `providers/trust.py` | The rung read failure is not reported beside the holder | red | `rung_permission_read_failure_kept` |
 | `claim-needs-a-rung-first` | `render.py` | `trust_claim` needs a readable rung before it sees an outside holder | red | `rung_permission_claim` |
 
-Replay from `tools/hyperlabctl` on an otherwise idle tree:
+### A mapped holder the hook never ranked
+
+A holder the policy maps is compared with the recorded rung
+([the policy](../../docs/gpu-handoff-policy.md#authority-and-limits)). Run on
+2026-12-26 with the replay below, together with every break above.
+
+| Mutation | File | Break | Result | Assertion that caught it |
+| --- | --- | --- | --- | --- |
+| `mapped-holder-skipped` | `providers/domains.py` | A mapped holder is skipped, as before | red | `never_recorded_state` |
+| `absent-rung-accepted` | `providers/trust.py` | A mapped holder with no rung at all is accepted | red | `never_recorded_state` |
+| `only-rung-above-level` | `providers/trust.py` | Only an absent rung or one above the holder's level counts | red | `below_static_running_state` (clean at rung 1) |
+| `only-rung-below-level` | `providers/trust.py` | Only an absent rung or one below the holder's level counts | red | `above_static_running_state` (dirty at rung 3) |
+| `one-message-for-all` | `providers/trust.py` | Every outside holder gets the unmapped wording | red | `worded_mapped` |
+| `unread-rung-drops-mapped` | `providers/trust.py` | An unreadable rung drops the section although a mapped holder runs | red | `unread_rung_permission_section` |
+| `unread-rung-is-absent` | `providers/trust.py` | An unreadable rung is compared as if it were absent | red | `unread_rung_permission_state` |
+| `no-level-recorded` | `providers/trust.py` | A profile without a level is left out | red | `no_level_claimed_state` |
+| `mapped-extension-counts` | `providers/domains.py` | A mapped domain with only the Looking Glass block counts as a holder | red | `mapped_extension_only` |
+| `stopped-counts` | `providers/domains.py` | A shut-off definition counts as a holder | red | `mapped_shut_off_None` |
+
+Replay from `tools/hyperlabctl`; the working tree is only read:
 
 ```bash
 python3 - <<'PY'
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 D = Path('hyperlabctl/providers/domains.py'); R = Path('hyperlabctl/render.py')
@@ -324,7 +347,7 @@ I = Path('hyperlabctl/inventory.py'); X = Path('hyperlabctl/domainxml.py'); T = 
 M = [
  ('unreadable-is-no-holder', D, [('        if devices is None or extension is None:\n            unknown(name, "its live XML could not be read")\n            continue\n', '')], 'unreadable_state'),
  ('unreadable-entry-false', I, [('"pci_devices": None, "qemu_extension": None,', '"pci_devices": False, "qemu_extension": False,')], 'unreadable_state'),
- ('managed-surface-ignored', D, [('        elif name in policy["mapping"]:\n            continue\n', '')], 'managed_holder_state'),
+ ('managed-surface-ignored', D, [('        elif name in policy["mapping"]:\n            if devices:\n                result["mapped_holders"][name] = policy["mapping"][name]\n', '')], 'managed_holder_state'),
  ('surface-failure-trusted', D, [('        if policy["state"] != "ok":\n', '        if False:\n')], 'static_missing_state'),
  ('paused-skipped', D, [('        if domain.get("state") == "shut off":\n', '        if domain.get("state") != "running":\n')], 'paused_outside'),
  ('unknown-state-skipped', D, [('        if domain.get("state") == "unknown":\n            unknown(name, "its state could not be read")\n            continue\n', '')], 'unknown_state_holder'),
@@ -333,11 +356,13 @@ M = [
  ('inactive-xml-read', I, [('result = ctx.virsh("dumpxml", name)', 'result = ctx.virsh("dumpxml", "--inactive", name)')], 'shape_pci_outside'),
  ('commandline-not-seen', X, [('    return any(node.tag.startswith("{%s}" % QEMU) for node in root.iter())\n', '    return False\n')], 'extension_environment_state'),
  ('interface-not-a-device', X, [('        or node.tag == "interface" and node.get("type") == "hostdev"\n', '')], 'shape_interface_outside'),
- ('holder-unnamed', T, [('"reboot to reset" % name,', '"reboot to reset",')], 'outside_problem_names_domain'),
- ('outside-can-ascend', T, [('        if holders["state"] != "recorded":\n            section["can_ascend"] = False\n', '')], 'unclaimed_outside_cannot_ascend'),
+ ('holder-unnamed', T, [('% (name, outside_reasons.get(name, UNMAPPED)),', '% ("a domain", outside_reasons.get(name, UNMAPPED)),')], 'outside_problem_names_domain'),
+ ('outside-can-ascend', T, [('        if section["ladder_state"] != "recorded":\n            section["can_ascend"] = False\n', '')], 'unclaimed_outside_cannot_ascend'),
     ('checkout-policy-clears-holder', D,
-     [('        elif name in policy["mapping"]:\n',
-       '        elif name in policy["mapping"] or name in (ctx.config.var("gpu_domain_profiles", {}) or {}):\n')],
+     [('            policy = installed_gpu_policy(ctx)\n',
+       '            policy = installed_gpu_policy(ctx)\n'
+       '            policy = {**policy, "mapping": {**(ctx.config.var("gpu_domain_profiles", {}) or {}),\n'
+       '                                            **policy["mapping"]}}\n')],
      'checkout_only_outside'),
     ('cross-surface-collision-accepted', D,
      [('    elif set(static) & set(managed):\n        state = "policy collision"\n', '')],
@@ -365,7 +390,8 @@ M = [
      [('    require_identity(result.stdout, name)\n', '')],
      'identity_other_name_unknown'),
     ('rung-failure-hides-holder', T,
-     [('            if holders["state"] != "outside-policy":\n                raise\n', '            raise\n')],
+     [('            if not holders["outside_policy"] and not holders["mapped_holders"]:\n                raise\n',
+       '            raise\n')],
      'rung_permission_section_kept'),
     ('rung-error-dropped', T,
      [('            found.append(dict(section["rung_error"]))\n', '            pass\n')],
@@ -380,25 +406,72 @@ M = [
        '    if trust.get("ladder_state") == "outside-policy":\n'
        '        return {**unknown, "ladder": "outside-policy"}\n')],
      'rung_permission_claim'),
+    ('mapped-holder-skipped', D,
+     [('            if devices:\n                result["mapped_holders"][name] = policy["mapping"][name]\n',
+       '            continue\n')],
+     'never_recorded_state'),
+    ('absent-rung-accepted', T,
+     [('elif recorded != level:', 'elif recorded is not None and recorded != level:')],
+     'never_recorded_state'),
+    ('only-rung-above-level', T,
+     [('elif recorded != level:', 'elif recorded is None or recorded > level:')],
+     'below_static_running_state'),
+    ('only-rung-below-level', T,
+     [('elif recorded != level:', 'elif recorded is None or recorded < level:')],
+     'above_static_running_state'),
+    ('one-message-for-all', T,
+     [('outside_reasons.get(name, UNMAPPED)', 'UNMAPPED')],
+     'worded_mapped'),
+    ('unread-rung-drops-mapped', T,
+     [('            if not holders["outside_policy"] and not holders["mapped_holders"]:\n',
+       '            if not holders["outside_policy"]:\n')],
+     'unread_rung_permission_section'),
+    ('unread-rung-is-absent', T,
+     [('        elif not readable:\n', '        elif False:\n')],
+     'unread_rung_permission_state'),
+    ('no-level-recorded', T,
+     [('        if level is None:\n', '        if level is None:\n            continue\n')],
+     'no_level_claimed_state'),
+    ('mapped-extension-counts', D,
+     [('            if devices:\n                result["mapped_holders"]',
+       '            if True:\n                result["mapped_holders"]')],
+     'mapped_extension_only'),
+    ('stopped-counts', D,
+     [('        if domain.get("state") == "shut off":\n            continue\n', '')],
+     'mapped_shut_off_None'),
 ]
-cmd = ['python3', 'tests/run.py']
-with tempfile.TemporaryDirectory() as tmp:
-    for name, path, edits, reason in M:
-        backup = Path(tmp) / (name + path.name); shutil.copy2(path, backup)
-        text = path.read_text()
-        for old, new in edits:
-            assert text.count(old) == 1, (name, old); text = text.replace(old, new, 1)
-        try:
-            path.write_text(text)
-            red = subprocess.run(cmd, text=True, capture_output=True, timeout=600)
-            out = red.stdout + red.stderr
-            fails = [l.strip() for l in out.splitlines() if l.strip().startswith('FAIL')]
-            assert red.returncode != 0 and reason in out, (name, red.returncode, fails[:5])
-        finally:
-            shutil.copy2(backup, path)
-        green = subprocess.run(cmd, text=True, capture_output=True, timeout=600)
-        assert green.returncode == 0, (name, 'restore failed')
-        print(f"{name}: red ({len(fails)} failures, incl. {reason}); restored green", flush=True)
+RUN = ('import sys; sys.path[:0] = ["tests", "."]; '
+       'import harness, test_gpu_holders; harness.main([test_gpu_holders])')
+
+
+def check(name, path=None, edits=()):
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp) / 'hyperlabctl'
+        shutil.copytree('.', tree, ignore=shutil.ignore_patterns('__pycache__'))
+        if path is not None:
+            text = (tree / path).read_text()
+            for old, new in edits:
+                assert text.count(old) == 1, (name, old)
+                text = text.replace(old, new, 1)
+            (tree / path).write_text(text)
+        done = subprocess.run([sys.executable, '-c', RUN], cwd=tree, text=True,
+                              capture_output=True, timeout=120)
+        return done.returncode, [line.split()[1] for line in (done.stdout + done.stderr).splitlines()
+                                 if line.strip().startswith('FAIL ')]
+
+
+def mutate(entry):
+    name, path, edits, reason = entry
+    code, fails = check(name, path, edits)
+    return name, code != 0 and reason in fails, reason, fails
+
+
+assert check('unbroken') == (0, []), 'the unbroken copy is not green'
+with ThreadPoolExecutor(4) as pool:
+    results = list(pool.map(mutate, M))
+for name, red, reason, fails in results:
+    print(f"{name}: {'red' if red else 'NOT RED'} ({len(fails)} failures, expected {reason}: {fails[:4]})")
+sys.exit(not all(red for _, red, _, _ in results))
 PY
 ```
 

@@ -227,7 +227,7 @@ hook has no phase for a hot-plug. A mapped domain whose XML shows no other host
 device is answered `none` on the first two routes as well, so the ladder does
 not move for it.
 
-The last route is reported for a domain outside the policy, not refused.
+The last route is reported, not refused.
 `hyperlabctl doctor` reads every
 domain's live XML (`virsh dumpxml` without `--inactive`); a document that is
 not one `<domain>` with exactly one `<name>` matching the domain asked for is
@@ -249,11 +249,27 @@ domain cannot be read from the XML, so it is never called a confirmed holder.
 only while the holder runs; nothing records it afterwards
 ([open record](../problems/gpu-held-outside-the-handoff-policy.md)).
 
-A device hot-plugged into a mapped Machine that started without one is neither
-ranked nor reported. The hook left the ladder alone at `prepare` and does not
-see the hot-plug, and the doctor report skips every holder the
-installed policy maps. The recorded level can then be cleaner than the GPU's
-real history until the next reboot.
+A holder that the installed policy maps is compared with the recorded level.
+The hook writes exactly the Machine's own level at a `prepare` with
+passthrough, so any other level, higher or lower, or no level at all, means
+that the record does not describe this use. It happens when a mapped Machine
+starts without a device, which leaves the ladder alone, and receives one by
+hot-plug, which the hook does not see. The doctor then names the Machine with
+`trust.gpu_outside_policy` and the reason "holds the GPU at a rung the hook
+never recorded for it", and the GPU state reads **unknown, reboot to reset**,
+as for a holder outside the policy. A Machine hot-plugged while the recorded
+level is already its own reads as recorded: that level is the right one for
+it. When the level cannot be read, or the holder's profile has no level in
+`gpu_trust_levels`, the state is `unverified`, never recorded.
+
+One false alarm is accepted. While a Machine runs with the GPU, a plain
+`virsh start` of a second GPU Machine, outside the managed flow, lowers the
+recorded level at `prepare` before libvirt refuses the busy device. The first
+Machine then holds the GPU at a level that is not its own, and the state reads
+unknown, reboot to reset, although the second never used the GPU. A mapped
+domain started by hand with only another host device, such as a USB one, has
+the same effect, because every host device moves the ladder. The managed start
+refuses a second GPU Machine before its `prepare`.
 
 ## The ceiling rule
 
