@@ -1314,6 +1314,12 @@ def test_domain_templates() -> None:
         domain = ET.fromstring(rendered)
         check_no_guest_sleep(rendered)
         assert domain.find("./devices/hostdev") is None
+        # A permanent Machine without a GPU is like neither of the other two renders.
+        write_yaml(spec, {**yaml.safe_load(spec.read_text(encoding="utf-8")), "lifecycle": "permanent"})
+        permanent = build_plan(root, spec, store)
+        assert (permanent["lifecycle"], permanent["device_profile"]) == ("permanent", "standard")
+        check_no_guest_sleep(env.get_template("domain.xml.j2").render(
+            guest_plan=permanent, guest_resolved_memory_mb=2048, guest_vfio={}))
         # ADR 0018: a disposable disk is transient, so every stop discards it.
         assert plan["lifecycle"] == "disposable"
         assert domain.find("./devices/disk[@device='disk']/transient") is not None

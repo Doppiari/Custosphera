@@ -11070,7 +11070,8 @@ was copied first and restored from the copy.
 | `disk-sleep-left-to-qemu` | `<pm>` has no `suspend-to-disk`. | `the guest can put itself to sleep: [('suspend-to-mem', [('enabled', 'no')])]` |
 | `standard-only` | `<pm>` is left out of a VFIO Machine. | `the domain has 0 <pm> elements, not one`, on the VFIO render |
 | `vfio-only` | `<pm>` is left out of a standard Machine. | The same, on the standard render |
+| `not-for-permanent-standard` | `<pm>` is left out of a permanent Machine without a GPU. | The same, on the permanent standard render only |
 | `older-machine-refused` | `tools/guest_xml_contract.py` compares whether `<pm>` is there. | `a Machine defined before <pm> is refused: ... pm: expected True, got False` |
 
-All eight were red, and the restored files are green. These observations are
+All nine were red, and the restored files are green. These observations are
 software verification only: no guest was started.
