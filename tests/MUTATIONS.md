@@ -11124,3 +11124,47 @@ last one stayed green while only the first of the two sentences was broken: the
 contract asks that the section names the network, not how many times. These
 observations are software verification only: no Machine was created and no game
 was played.
+## A lease plan has two reviewed shapes, and no other plan changes
+
+"Shapes" is `python tests/gpu_lease_shapes_contract.py` and "hook" is
+`python tests/gpu_handoff_xml_contract.py`. Run on 2026-12-26, each break in
+its own copy of the tree, both contracts each time. The first nineteen breaks
+are in `roles/guest/templates/domain.xml.j2`, the next six in
+`tools/guest_plan.py`, the last two in `schemas/vm-spec.v1.yml`. The hook stays
+green unless the row names it.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `gpu-functions-left-in` | The GPU functions are rendered in the GPU-less shape too. | Shapes: `contract 2: the shapes differ in something else than the GPU, Looking Glass and the pinning`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `command-line-left-in` | So is the Looking Glass command line. | Shapes: the XML does not parse, `unbound prefix`; hook: `helper answered '', not 'none\n'` |
+| `namespace-left-in` | So is its namespace, alone. | Shapes: `contract 2: the GPU-less shape still names the qemu namespace` |
+| `cputune-left-in` | So are `iothreads` and `cputune`. | Shapes: `contract 2: the shapes differ in something else` than the reviewed parts |
+| `topology-left-in` | So is the pinned topology. | Shapes: the same line |
+| `disk-iothread-left-in` | So is the disk's `iothread`. | Shapes: the same line |
+| `balloon-returns` | The GPU-less shape gets the balloon of a standard Machine. | Shapes: the same line |
+| `attribute-dropped` | Neither shape carries `gpu-lease`. | Shapes: `contract 2: the GPU-less shape does not say gpu-lease=without` |
+| `attribute-only-with-gpu` | Only the GPU shape carries it. | Shapes: the same line |
+| `attribute-only-without-gpu` | Only the GPU-less shape carries it. | Shapes: `contract 2: the GPU shape does not say gpu-lease=with` |
+| `without-means-with` | The table of shapes answers `with` for `without`. | Shapes: `contract 2: the GPU-less shape still names the qemu namespace`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `attribute-for-every-plan` | A plan without the lease carries the attribute. | Shapes: `contract 3: a VFIO plan without the lease carries gpu-lease` |
+| `shape-obeyed-without-lease` | A plan without the lease follows `guest_gpu_render`. | Shapes: `contract 3: a VFIO plan without the lease follows the shape without` |
+| `preamble-adds-a-line` | The last `set` line keeps its newline. | Shapes: `contract 3: a VFIO render gained text around its domain` |
+| `plan-key-required` | The template reads `gpu_lease` without a default. | Shapes: `contract 3: a VFIO plan without the lease follows the shape None`: a plan built by hand renders otherwise |
+| `default-without` | The default shape is `without`. | Shapes: `contract 5: a lease plan does not render the GPU shape by itself` |
+| `no-default` | The shape has no default. | Both: `'guest_gpu_render' is undefined` |
+| `empty-shape-is-the-default` | An empty shape counts as none. | Shapes: `contract 5: the shape '' rendered a domain` |
+| `unknown-shape-accepted` | The shape is not looked up in the table. | Shapes: `contract 5: the shape 'Without' rendered a domain` |
+| `windows-accepted` | The planner does not ask for a Linux image. | Shapes: `contract 1: the lease on a Windows image is not refused` |
+| `standard-device-accepted` | It does not ask for the vfio device. | Shapes: `contract 1: the lease on a standard device is not refused` |
+| `no-standard-support-accepted` | It does not ask for an image with `standard` support. | Shapes: `contract 1: the lease on an image without standard support is not refused` |
+| `any-value-accepted` | It takes any value. | Shapes: `contract 1: the lease on the value 'required' is not refused` |
+| `null-is-no-lease` | It reads an explicit `null` as no key. | Shapes: `contract 1: the lease on the value None is not refused` |
+| `plan-key-missing` | The plan has no `gpu_lease`. | Shapes: `KeyError: 'gpu_lease'`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `schema-any-text` | The schema takes any text. | Shapes: `contract 1: the schema's answer to 'required'` |
+| `schema-without-the-key` | The schema does not know the key. | Shapes: `contract 1: the schema refuses a lease spec` |
+
+All twenty-seven were red and the unbroken copy is green in both contracts.
+`namespace-left-in` was green in a first run: the contract looked for `qemu:`,
+which the declaration `xmlns:qemu=` does not contain. It now looks for the
+namespace itself. These observations are software verification only: no Machine
+was started without its GPU.
