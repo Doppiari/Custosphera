@@ -10978,3 +10978,68 @@ factory" is `machine_factory.py`; "the field" is `minimum_disk_gib`.
 All twenty-three were red and the unbroken copy is green in the four contracts.
 These observations are software verification only: no Machine was created and
 no game was played.
+
+## A Machine's windows reach the host through one filter
+
+The check is `python tests/guest_app_filter_contract.py`: the real
+`tools/guest_app_filter.py` between raw clients and a fake compositor, on
+sockets in a temporary directory. Run on 2026-12-26, each break in its own copy
+of the two files. "Never closed" stands for the diagnostic `contract 7: <the
+case> does not close the client`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `every-interface-announced` | `announce` does not look at the allowlist. | `contract 1: a client sees` the primary selection and the other hidden interfaces |
+| `version-not-capped` | The compositor's version is announced as it is. | `contract 1: a version the filter does not know is announced` |
+| `hidden-end-announced` | The end of every global is announced. | `contract 1: the end of a hidden global is announced, or a shown one's is not` |
+| `bind-trusts-the-number` | `bind` does not compare the interface's name. | `contract 2: a bind to a shown number with a hidden interface does not close the client` |
+| `bind-trusts-the-version` | `bind` does not compare the version. | `contract 2: a bind to a version above the announced one does not close the client` |
+| `removed-number-still-trusted` | A number keeps its old interface when a hidden one gets it. | `contract 2: a bind to a number that went to a hidden interface does not close the client` |
+| `host-clipboard-forwarded` | The events of `wl_data_device` and `wl_data_offer` pass. | `contract 3: the guest hears of the host's clipboard` |
+| `host-offer-kept` | The compositor's offer is not destroyed. | `contract 3: the host's offer is not destroyed exactly once each time` |
+| `set-selection-forwarded` | `set_selection` passes. | `contract 4: set_selection reaches the compositor` |
+| `types-forwarded` | The types of a copy pass. | `contract 4: the compositor hears what was copied` |
+| `drag-forwarded` | `start_drag` passes. | `contract 4: start_drag reaches the compositor` |
+| `drag-not-cancelled` | The client of a refused drag hears nothing. | `contract 4: a refused drag is not cancelled for its client` |
+| `source-kept-local` | A copy is not created at the compositor, so the numbers have a gap there. | `contract 4: a source's number is never given back` |
+| `title-changed` | A title is cut to four bytes. | `a title or an application name is changed on the way` |
+| `owner-leaves-silently` | The selection of a client that left is dropped without telling the others. | `contract 5: nobody says that the owner left` |
+| `copy-outlives-its-owner` | The copies of a closed client stay alive. | `the pasted text never ends` |
+| `offer-numbers-never-reused` | The number of a destroyed offer is not used again. | `contract 5: the offer does not come before the keyboard focus`, with number 0xff000002 in place of the first |
+| `focus-without-offer` | The keyboard focus comes without a new offer. | `contract 5: the offer does not come before the keyboard focus` |
+| `descriptors-with-the-first-message` | Descriptors go out with the first message in the buffer. | `contract 6, joined: the descriptor does not arrive with its own message` |
+| `missing-descriptor-accepted` | A message may lack its descriptor. | Never closed: `a pool without its descriptor` |
+| `any-size` | No largest message. | Never closed: `a message above the limit` |
+| `any-alignment` | A size need not be a multiple of four. | Never closed: `a misaligned message` |
+| `number-reused` | A number in use may be taken again. | Never closed: `a number in use` |
+| `object-kind-unchecked` | The objects in a request are not looked at. | Never closed: `an object argument that does not exist` |
+| `dead-object-used` | A destroyed object still takes requests. | Never closed: `a request on a destroyed object` |
+| `version-of-a-request-ignored` | A request of a later version than the object is accepted. | Never closed: `a request of a later version` |
+| `truncated-descriptors-ignored` | Descriptors the kernel dropped are not noticed. | Never closed: `250 descriptors at once` |
+| `held-descriptors-unbounded` | No bound on descriptors without a message. | Never closed: `descriptors without a message, a few at a time` |
+| `types-unbounded`, `type-length-unbounded` | No bound on the types of a copy, or on their length. | Never closed: `too many types`, `a type that is too long` |
+| `sources-unbounded`, `devices-unbounded`, `objects-unbounded` | No bound on that kind of object. | Never closed: `copies without end`, `data devices without end`, `objects without end` |
+| `queue-unbounded` | No bound on what waits for a client. | `contract 7: a client that does not read is never closed` |
+| `unread-descriptors-unbounded` | No bound on descriptors a client leaves unread. | `contract 7: descriptors without end wait for a client` |
+| `clients-unbounded` | No bound on clients. | `contract 7: a client above the limit is not closed` |
+| `offers-unbounded` | Offers are made to a client that destroys none. | `contract 7: 527 offers wait for one client` |
+| `pastes-unbounded` | Every paste is passed to an owner that does not answer. | `the filter closed a client that broke no rule`: the owner |
+| `slow-compositor-not-held` | The client is read while the compositor is behind. | `contract 7: a slow compositor costs a client its connection` |
+| `closed-client-keeps-descriptors` | A closed connection does not close the descriptors it held. | `the pasted text never ends` |
+| `closed-client-kept` | What the filter knew of a closed client stays with an offer that another client keeps. | `contract 7: clients that left still take 20 MiB` |
+| `last-error-lost` | The compositor's last error is not written to the client. | `the compositor's error is lost` |
+| `never-idle` | The process stays for an hour after its last client. | `contract 8: the filter does not end by itself` |
+| `idle-not-restarted` | A second client does not start the ten seconds again. | `contract 8: the filter ends 0.0 s after the last client` |
+| `unused-filter-stays` | A filter that no client ever uses stays for an hour. | `a filter that nobody uses stays` |
+| `socket-left` | The socket is not removed. | `a stopped filter leaves its socket` |
+| `any-file-removed` | Whatever is at the path is removed. | `the filter removes a file it did not make` |
+| `socket-open-to-others` | The socket is made with mode 0666. | `the socket is srw-rw-rw-` |
+| `shared-directory`, `linked-directory` | The directory's mode, or a link in its place, is accepted. | `the filter starts with a directory others can enter`, `... behind a link` |
+| `table-of-another-event` | One event in the table has an argument more. | `the events of wl_keyboard are not those of the installed Wayland files` |
+
+All were red, and the unbroken copy is green. `any-alignment` was green at
+first: the case sent the whole message, and its wrong length was refused later
+by another rule. It now sends only the header. Without the Wayland files of the
+desktop the last row cannot be seen; the contract then says that it compared 0
+interfaces. These observations are software verification only: no compositor, no
+Waypipe and no Machine took part.

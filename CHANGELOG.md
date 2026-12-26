@@ -18,6 +18,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   the official stores, with Steam and Heroic installed and a disk of at least 100 GiB in
   every size. You sign in by yourself. It passes the automated tests, but nobody has
   played on one yet. See [the guide](docs/first-machine.md#a-machine-for-games).
+- **Added:** the program that will let the application windows of a Linux Machine draw and
+  type on the host, and nothing else: what is copied in a Machine can be pasted in its
+  other windows, and never on the host or in another Machine. No command uses it yet, so a
+  Machine still opens as a whole desktop.
 - **Changed:** a Machine that may use the GPU but starts without any host device no
   longer changes which Machines may use the GPU until the next reboot, and is not refused
   because of an earlier one. No Machine starts that way yet: this prepares the choice of

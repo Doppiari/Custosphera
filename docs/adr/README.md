@@ -140,8 +140,8 @@ entered the pipeline.
     — accepted for Linux Machines, operator's decision of 2026-12-25: a
     Machine's applications as windows on the host, through Waypipe and one
     host filter per Machine, each in a cage, with the clipboard kept inside
-    the Machine. Built: none — a Machine is a whole desktop. Windows Machines
-    (option B) stay proposed.
+    the Machine. Built: the filter, which nothing starts yet — a Machine is
+    still a whole desktop. Windows Machines (option B) stay proposed.
 42. [`0042-network-device-machine.md`](0042-network-device-machine.md) —
     proposed: a sys-net Machine owns the Wi-Fi card; the host routes the five
     networks through it and keeps their isolation.

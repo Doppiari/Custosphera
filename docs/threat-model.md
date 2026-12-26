@@ -96,7 +96,7 @@ start remain unbuilt ([ADR 0018](adr/0018-disposable-discards-on-stop.md)).
   AppArmor profile is built, per-Machine identities are built behind a
   switch that is off, neither is proved yet). An escape
   into the host kernel or KVM defeats everything here.
-- **A flaw in what will read a guest's application windows** (not built
+- **A flaw in what will read a guest's application windows** (not in use
   yet). [ADR 0041](adr/0041-seamless-guest-applications.md) is accepted for
   Linux Machines: a Machine's applications would open as windows on the host.
   That adds one more reader of guest data in the operator's session: Waypipe

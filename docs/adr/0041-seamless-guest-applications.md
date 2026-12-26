@@ -1,9 +1,10 @@
 # ADR 0041 - Seamless guest applications
 
 Status: accepted for Linux Machines (option A, the operator's decision of
-2026-12-25); option B, for Windows Machines, stays proposed. Nothing is
-built yet: this decides the shape before any code. HyperLab does not provide
-Qubes OS security properties, and seamless applications would not either.
+2026-12-25); option B, for Windows Machines, stays proposed. Only the filter
+is built (`tools/guest_app_filter.py`), checked against a fake compositor;
+nothing starts it yet. HyperLab does not provide Qubes OS security
+properties, and seamless applications would not either.
 
 ## Context
 
@@ -83,8 +84,8 @@ fullscreen application window rests on software checks only.
   not to the host, not to another Machine. Text that crosses keeps its own
   explicit actions: [ADR 0020](0020-host-to-guest-clipboard.md) into a
   Machine, [ADR 0032](0032-guest-clipboard-out.md), proposed, out of one.
-  How a send of ADR 0020 reaches these windows is left to the slice that
-  builds the filter.
+  A send of ADR 0020 does not reach these windows yet: the filter has no
+  entrance for it.
 - **No drag and drop**, in either direction and between windows of one
   Machine too.
 - **No graphics device.** Waypipe runs with `--no-gpu`, and its cage holds no
