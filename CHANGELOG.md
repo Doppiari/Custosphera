@@ -10,6 +10,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-26
 
+- **Added:** the host now offers virtual machine firmware with Secure Boot on and Microsoft's
+  keys in it, which every Windows Machine asks for. Before, no installed firmware had those
+  keys, so a Windows Machine could not be created. Linux Machines keep the firmware they
+  have. This passes the automated tests; no Windows Machine has started with it yet.
 - **Fixed:** in Machines, the answer to **Start**, **Shut down**, **Reboot guest** and
   **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
   and follows the operation until it ends or fails. It stood only at the end of the list,
