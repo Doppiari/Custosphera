@@ -17,6 +17,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   the new Machine's inventory runs as you and never needed it. Apply the host
   configuration before you create the next Machine: until then the creation stops before
   its first step.
+- **Changed:** the domain checks refuse a Machine whose network interface turns port
+  isolation off, because its neighbours could then reach it even on a network that
+  isolates its ports. Before, that setting was not looked at.
 
 ## 2026-12-25
 

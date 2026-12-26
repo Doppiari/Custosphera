@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Compare the managed contract fields of two libvirt domain XML files.
 
-Whatever the comparison says, a domain whose display server listens anywhere
-but a UNIX socket or loopback is refused (graphics_exposure).
+Whatever the comparison says, two domains are refused: one whose display
+server listens anywhere but a UNIX socket or loopback (graphics_exposure), and
+one with an interface that turns off its network's port isolation
+(port_isolation_override).
 """
 from __future__ import annotations
 
@@ -86,6 +88,22 @@ def graphics_exposure(root: ET.Element) -> list[str]:
         for address in addresses:
             if not loopback(address):
                 problems.append(f"{kind} graphics listens on {address!r}, not loopback")
+    return problems
+
+
+def port_isolation_override(root: ET.Element) -> list[str]:
+    """No interface may set a port isolation of its own other than "yes".
+
+    libvirt keeps isolated interfaces apart only from each other, and a value
+    on the interface wins over the network's: one Machine that says "no" is
+    reachable by every neighbour. "yes" repeats what the network decides.
+    """
+    problems = []
+    for position, interface in enumerate(root.findall("./devices/interface"), start=1):
+        for port in interface.findall("./port"):
+            isolated = port.get("isolated")
+            if isolated != "yes":
+                problems.append(f"interface {position} sets its port isolation to {isolated!r}")
     return problems
 
 
@@ -356,18 +374,25 @@ def main() -> int:
     try:
         expected = signature(Path(args.expected))
         actual = signature(Path(args.actual))
-        exposed = [
-            f"{label}: {problem}"
+        roots = [
+            (label, ET.parse(path).getroot())
             for label, path in (("expected", args.expected), ("actual", args.actual))
-            for problem in graphics_exposure(ET.parse(path).getroot())
         ]
     except (OSError, ET.ParseError, ValueError) as exc:
         print(f"domain XML contract cannot be read: {exc}", file=sys.stderr)
         return 2
-    if exposed:
-        print("domain XML exposes a display server beyond loopback:", file=sys.stderr)
-        for problem in exposed:
-            print(f"- {problem}", file=sys.stderr)
+    refused = False
+    for headline, check in (
+        ("domain XML exposes a display server beyond loopback:", graphics_exposure),
+        ("domain XML lets a Machine turn off its network's port isolation:", port_isolation_override),
+    ):
+        problems = [f"{label}: {problem}" for label, root in roots for problem in check(root)]
+        if problems:
+            refused = True
+            print(headline, file=sys.stderr)
+            for problem in problems:
+                print(f"- {problem}", file=sys.stderr)
+    if refused:
         return 1
     errors = [
         f"{key}: expected {expected[key]!r}, got {actual[key]!r}"

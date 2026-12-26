@@ -10695,3 +10695,25 @@ copy.
 
 All five were red, and the restored files are green. These observations are
 software verification only: no real `ansible-playbook` ran the inventory step.
+
+## A Machine's interface cannot turn port isolation off
+
+The contract is `python tests/interface_port_isolation_contract.py`, which runs
+the domain XML guard on the rendered domains with a `<port>` added to an
+interface and compares its exit code and its exact lines. Each break is in
+`tools/guest_xml_contract.py`. Run on 2026-12-26, one break at a time; the file
+was copied first and restored from the copy. The table names the cases that
+tell the break apart.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `first-interface-only` | `port_isolation_override()` looks only at the first interface. | `isolated='no' on a second interface`: the guard reports `interface_count: expected 1, got 2` instead |
+| `actual-only` | `main()` runs the check on the actual XML only. | `isolated='no' on the expected side: exit 0, not 1` |
+| `any-port-refused` | Any `<port>` is a problem. | `isolated='yes': exit 1, not 0` |
+| `only-literal-no` | Only the value `"no"` is a problem. | `a <port> without the attribute: exit 0, not 1` |
+| `printed-not-refused` | The problems are printed and the comparison goes on. | `isolated='no': exit 0, not 1`, and the same for the expected side and for `<port/>` |
+| `skipped-with-a-legacy-flag` | The check is skipped when `--allow-legacy-shared-identity` is given. | `isolated='no' with every legacy flag`: the guard reports field drift and not the refusal. The exit code stays 1, so only the lines show it |
+| `first-port-only` | Only the first `<port>` of an interface is read. | `a second <port> that says no: exit 0, not 1` |
+
+All seven were red, and the restored file is green. These observations are
+software verification only.
