@@ -11273,3 +11273,34 @@ threat model may cite only tests that exist. Run on 2026-12-26 with
 With the old name in the contract the first break stayed green. This is
 software verification only: the profile was not compiled or loaded, and no
 Machine was started.
+## Validation names the reviewed shape a leased Machine holds
+
+Each test is a part of `python tests/gpu_lease_validation_contract.py`. Run on
+2026-12-26, each break in its own copy of the tree, with the tests the row
+names. The first five breaks are in `tools/guest_xml_contract.py`, the last two
+in `roles/guest/templates/domain.xml.j2`, the others in
+`roles/guest/tasks/validate.yml`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `legacy-beside-the-alternative` | The legacy flags are accepted with `--alternative`. | `test_no_legacy_flag_beside_an_alternative`: `(0, 'domain XML contract: OK (expected)\n') != (2, '')` |
+| `always-the-expected-one` | A match with the alternative is called `expected`. | `test_either_shape_is_named`; `test_the_observed_shape_is_the_tools_answer`: `'with' != 'without'` |
+| `alternative-exposure-unchecked` | The display and port isolation checks skip the alternative. | `test_the_alternative_is_checked_like_the_others`: it answers OK |
+| `alternative-takes-an-old-codec` | The alternative also matches the duplex codec. | `test_neither_shape_is_refused`, in the tool's own cases: `OK (alternative)` |
+| `answer-changed-without-alternative` | The success line names a shape without `--alternative` too. | `test_without_an_alternative_nothing_changed`: `OK (expected)` is not `OK` |
+| `shape-from-the-plan` | `guest_domain_gpu_run` comes from the plan, not from the tool's answer. | `test_the_observed_shape_is_the_tools_answer`: `'with' != 'without'` |
+| `unknown-answer-is-the-gpu` | An answer that names no shape counts as the GPU shape. | `test_an_answer_nobody_knows_is_a_failure`: the validation passes |
+| `old-contract-holds-no-shape` | After an accepted older contract no shape is recorded. | `test_older_contracts_only_in_the_gpu_shape`: `None != 'with'` |
+| `earlier-shape-kept` | The shape an earlier validation observed is not forgotten. | `test_a_plan_without_the_lease_is_compared_as_before`: `'without' is not None` |
+| `second-shape-not-checked` | The definition without the GPU skips the schema check. | `test_the_observed_shape_is_the_tools_answer`: the list of checked files |
+| `both-files-with-the-gpu` | Both files are rendered with the GPU. | The same test: a Machine without the GPU is refused; `test_who_sets_the_shape` |
+| `first-file-by-default` | The first file is rendered without naming its shape. | `test_who_sets_the_shape`: the list of renders that name one |
+| `old-codec-in-the-other-shape` | The duplex codec is looked for in the GPU-less file. | `test_older_contracts_never_see_the_alternative`: the Machine is accepted |
+| `old-codec-in-either-shape` | That comparison also gets `--alternative`. | The same test: the option is not a legacy flag |
+| `alternative-for-every-plan` | A plan without the lease is compared with `--alternative` too. | `test_a_plan_without_the_lease_is_compared_as_before`: the comparison's argv |
+| `shape-set-as-a-fact` | `guest_gpu_render` is set with `set_fact`. | `test_who_sets_the_shape`; `test_the_observed_shape_is_the_tools_answer`: the fact outranks both renders and the Machine is refused |
+| `observed-shape-ignored` | The template's default is always the GPU shape. | `test_the_default_shape`; `test_a_smaller_allocation_keeps_the_shape`: the Machine is redefined with the GPU |
+| `new-machine-without-the-gpu` | With nothing observed the default is `without`. | `test_a_new_machine_has_the_gpu` |
+
+All eighteen were red and the unbroken copy is green. These observations are
+software verification only: no Machine was started without its GPU.
