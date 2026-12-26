@@ -10,6 +10,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-26
 
+- **Fixed:** in Machines, the answer to **Start**, **Shut down**, **Reboot guest** and
+  **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
+  and follows the operation until it ends or fails. It stood only at the end of the list,
+  out of sight. The whole detail is still there, under Activity.
 - **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop

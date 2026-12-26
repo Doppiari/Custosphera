@@ -704,6 +704,10 @@ The pane holds a backend identifier, not a copied snapshot, and resolves it
 against every new inventory. A machine that disappears keeps its name and
 becomes "No longer available" with every operation disabled.
 
+The latest answer to an operation on this Machine also stands in a strip at the
+bottom of the pane, under the list and not over it, with at most two lines of
+its detail; the **Activity** section at the end of the list has all of it.
+
 Operations are grouped by the decision being made — **Connect**, **Power**,
 **Advanced** — and availability is never guessed. The shell asks
 `privatestack-machine-actions capabilities NAME`, which re-derives the answer
