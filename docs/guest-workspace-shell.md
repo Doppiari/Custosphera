@@ -23,6 +23,13 @@ the same rice without being riced again by hand.
 | `gaming-dirty` | `guest-arch-gaming-dirty.yml` | dirty | `hyperlab-gaming-dirty`, `dirty/02` | Lutris, Wine, winetricks, GameMode, MangoHud | Play, Modding, Launchers, System |
 | `personal` | `guest-arch-personal.yml` | clean | `hyperlab-gaming-clean`, `clean/02` | Firefox, KeePassXC | Accounts, Mail, Documents, System |
 
+While a new Machine with the `dev`, `gaming-clean` or `gaming-dirty` profile is
+being created, its screen can go black twice, and it is right so: the profile
+restarts it once into the Zen kernel and once for the NVIDIA driver, and only
+when they are waiting for it. `personal` keeps the stock kernel and never
+restarts. Once the creation is over a profile restarts nothing; it stops and
+asks you to ([the first Machine](first-machine.md#3-the-rice)).
+
 Store accounts that own purchases live only in `gaming-clean`; `gaming-dirty`
 never installs a store client. The VM specs `arch-gaming-clean` and
 `arch-gaming-dirty` place them on their networks, take the GPU at their own
@@ -321,6 +328,7 @@ The role installs the shell only for the reviewed Quickshell API series
 | `tests/guest_desk_helper_contract.py` | Desk arithmetic, slot memory, project slots and launches, remembered applications, quiet Desks, focus, time tracking, refused configuration |
 | `tests/guest_workspace_shell_runtime_contract.py` | the real QML in an offscreen scene: readouts, Desks, overview, launcher, refusals |
 | `tests/guest_workspace_shell_contract.py` | no trust or host knowledge in the guest, lock in hyprlock, keys and fallbacks, role wiring |
+| `tests/guest_profile_restart_contract.py` | when a profile restarts the Machine: only while it is being created, at most twice, never in a second pass |
 | `tests/guest_presentation_contract.py` | exactly one bar, fullscreen and tearing policy |
 | `tests/keybinding_namespace_security_contract.py` | every guest key stays in `ALT` |
 

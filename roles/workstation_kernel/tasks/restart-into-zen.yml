@@ -1,0 +1,57 @@
+---
+# Included only while the running kernel is not a Zen with its build tree.
+# A Machine still being created is restarted; one in use never is.
+- name: Look for cloud-init's sudo rule, which the end of the creation removes
+  ansible.builtin.stat:
+    path: "{{ workstation_kernel_creation_sudo_rule }}"
+  register: workstation_kernel_creation
+  changed_when: false
+
+- name: Refuse to restart a Machine in use for its kernel
+  ansible.builtin.assert:
+    that:
+      - workstation_kernel_creation.stat.exists
+      - workstation_kernel_creation.stat.isreg
+    fail_msg: "Restart {{ inventory_hostname }}, then apply the profile again."
+
+- name: Say that a real run would restart the guest into Zen
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} would restart here, into its Zen kernel."
+  when: ansible_check_mode
+
+# In check mode the module only reports that it would restart.
+- name: Restart the guest into Zen
+  ansible.builtin.reboot:
+    msg: The profile restarts this Machine into its Zen kernel.
+    reboot_timeout: 300
+
+- name: Prove the restart
+  when: not ansible_check_mode
+  block:
+    # Later tasks and roles read this fact, so it must be the new kernel.
+    - name: Read the running kernel again
+      ansible.builtin.setup:
+        gather_subset:
+          - "!all"
+          - "!min"
+          - platform
+        filter:
+          - ansible_kernel
+
+    - name: Look for the build tree of the restarted kernel
+      ansible.builtin.stat:
+        path: "/usr/lib/modules/{{ ansible_facts['kernel'] }}/build"
+        follow: true
+      register: workstation_kernel_restarted_build
+      changed_when: false
+
+    - name: Require Zen with its headers after the restart
+      ansible.builtin.assert:
+        that:
+          - "'-zen' in ansible_facts['kernel']"
+          - workstation_kernel_restarted_build.stat.exists
+          - workstation_kernel_restarted_build.stat.isdir
+        fail_msg: >-
+          {{ inventory_hostname }} restarted but runs {{ ansible_facts['kernel'] }},
+          which is not a Zen kernel with its headers. It is not restarted
+          again: check its boot menu from the console.

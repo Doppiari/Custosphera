@@ -19,9 +19,14 @@ workstation_kernel_fallback_packages:
   - linux-headers
 
 # The stock kernel is removed only after the role proves that the guest is
-# already running Zen. A fresh stock-kernel guest therefore stops safely before
-# removal, boots Zen, and completes this contract on the following run.
+# already running Zen. A fresh stock-kernel guest is restarted into Zen while its
+# creation goes on; a Machine in use stops before removal and asks for a restart.
 workstation_kernel_remove_fallback: true
 
 workstation_kernel_grub_config: /boot/grub/grub.cfg
 workstation_kernel_grub_env: /boot/grub/grubenv
+
+# cloud-init's sudo rule for the Machine account. The step that ends a creation
+# removes it (guest_access_close_nopasswd_file), so while it is there nobody
+# works in the Machine yet and a profile may restart it.
+workstation_kernel_creation_sudo_rule: /etc/sudoers.d/90-cloud-init-users

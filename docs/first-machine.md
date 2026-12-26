@@ -120,6 +120,19 @@ hyperlabctl machine verify-provisioning dev-01
 
 `openssl passwd -6` asks twice without echo and prints only the hash.
 
+During the first pass of a graphical Machine with its own GPU the screen can
+go black twice, and it is right so: the profile restarts the Machine. The
+first restart brings it into the Zen kernel, when the image still runs the
+stock one or the update brought a newer Zen. The second gives the card to the
+NVIDIA driver, when nouveau held it. A sealed image that already has both
+needs neither. Each restart may take up to five minutes, and the pass goes on
+by itself. If the card does not come back with its driver, the pass stops and
+says so: shut the Machine down, start it, and apply the profile again.
+
+This happens only until the last step below removes cloud-init's sudo rule. A
+profile never restarts a Machine in use: it stops with `Restart dev-01, then
+apply the profile again.`
+
 The generated inventory also carries the Machine's chosen network for the
 guest Guardian wallpaper. The profile stages it before login configuration.
 Saved personal choices survive profile reconciliation. The launcher offers
@@ -163,7 +176,7 @@ asks). Until this step passes, the Machine is not provisioned.
 
 The dev profile playbook is the one that built `arch-dev-vfio`. Every
 package is already in the image, so the first pass mostly configures the new
-account; the second must report `changed=0`.
+account; the second must report `changed=0` and restarts nothing.
 
 ## When provisioning stops
 

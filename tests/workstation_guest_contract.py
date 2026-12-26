@@ -190,6 +190,18 @@ def main() -> int:
         install_name
     )
 
+    # The restart into Zen needs a complete GRUB entry before it, and removing
+    # the stock kernel needs the restart (guest_profile_restart_contract.py
+    # runs it).
+    restart_name = "Restart into the installed Zen kernel when the running one waits"
+    restart_task = next(task for task in kernel_tasks if task.get("name") == restart_name)
+    assert restart_task["ansible.builtin.include_tasks"] == "restart-into-zen.yml"
+    assert (
+        kernel_task_names.index("Require a complete Zen GRUB entry before removing the fallback")
+        < kernel_task_names.index(restart_name)
+        < kernel_task_names.index("Refuse fallback removal before a proven Zen boot")
+    )
+
     sync_task = next(
         task
         for task in kernel_tasks
