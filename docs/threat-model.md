@@ -59,9 +59,19 @@ contract discovery also tries weakened conditions in isolated YAML copies.
 This proves refusal logic in software, not a guest's access state: the live
 closure step must observe an available agent, guest-exec specifically
 disabled and the re-read host key matching the pin. An unavailable agent or
-timeout fails that proof. It does not close access after a disposable
-Machine's later boots: restoring the restriction and re-pinning on managed
-start remain unbuilt ([ADR 0018](adr/0018-disposable-discards-on-stop.md)).
+timeout fails that proof.
+
+That step covers one boot, and every start of a disposable Machine is a new
+one. For each new boot of a disposable Machine that has cloud-init and the
+guest agent, managed Start and Power Cycle therefore wait for that boot's
+cloud-init to finish without errors, require the agent to enable exactly the
+allowlist with `guest-exec` disabled, and then re-pin the SSH host key as
+the Machine's owner. When a boot does not prove its agent closed, the
+operation force-stops it and fails; if that stop fails too, the message says
+so ([ADR 0018](adr/0018-disposable-discards-on-stop.md), amendment,
+proposed).
+`tests/guest_contract.py` and `tests/guest_inventory_contract.py` prove this
+in software; the live proof on a running guest is still required.
 
 ## What HyperLab does not protect against
 

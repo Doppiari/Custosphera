@@ -11260,12 +11260,16 @@ guest viewer is a check on the laptop.
 libvirt keeps the writes of a running disposable Machine in
 `<disk>.TRANSIENT-<domain name>`, beside the disk. The contract now asks for
 that name; it asked for `srv-fed-01.qcow2.TRANSIENT-vda`, a file libvirt never
-makes. Run on 2026-12-26 with `python tests/qemu_apparmor_contract.py`.
+makes. The second row is about the page that describes those Machines: the
+threat model may cite only tests that exist. Run on 2026-12-26 with
+`python tests/qemu_apparmor_contract.py` and
+`python tests/threat_model_contract.py`.
 
 | Mutation | Break | Observed red diagnostic | After restoration |
 | --- | --- | --- | --- |
 | `overlay-named-after-the-target` | In `roles/qemu_apparmor/templates/hyperlab-qemu.j2`, `disposable/* rwk` becomes two rules, `disposable/*.qcow2 rwk` and `disposable/*.qcow2.TRANSIENT-vda rwk`. | `a Machine's QEMU is refused rw on [...]/disposable/srv-fed-01.qcow2.TRANSIENT-srv-fed-01` | green |
+| `cites-a-missing-test` | The threat model's paragraph on disposable boots cites `tests/guest_repin_contract.py` instead of `tests/guest_inventory_contract.py`. | `the threat model cites tests/guest_repin_contract.py, which does not exist` | green |
 
-With the old name in the contract the same break stayed green. This is
+With the old name in the contract the first break stayed green. This is
 software verification only: the profile was not compiled or loaded, and no
 Machine was started.
