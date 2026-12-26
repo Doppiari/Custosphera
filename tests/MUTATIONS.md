@@ -10709,9 +10709,9 @@ tree.
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
 | `lock-on-the-store` | `guest_plan.py` puts the locks back in `store/state/locks`. | Start: `a lock of another boot refused the start`; `test_standard_plan`: `a lifecycle lock left /run` |
-| `lock-always-replaced` | `acquire()` removes a held lock and takes it again. | Start: `other-01: gpu_lock_path: a second start ran in the same boot: ['start', 'domstate']`; Tool: `acquire accepted a held lock` |
-| `check-always-passes` | `check()` returns at once. | Tool: `check accepted a held lock` |
-| `lock-made-if-missing-only` | The atomic `mkdir` becomes a look, then a `mkdir` that tolerates an existing lock. | Tool: `one lock, taken by many at once: [0, 0, 0, 0, 2, ...]` |
+| `lock-always-replaced` | `acquire()` removes a held lock and takes it again. | Start: `other-01: gpu_lock_path: a second start ran in the same boot: ['domstate', 'start', 'domstate']`; Tool: `acquire accepted a held lock` |
+| `check-always-passes` | `check()` returns at once. | Start: `validation ran on a Machine another operation holds`; Tool: `check accepted a held lock` |
+| `lock-made-if-missing-only` | The atomic `mkdir` becomes a look, then, 0.1 s later, a `mkdir` that tolerates an existing lock. | Tool: `one lock, taken by many at once: [0, 0, 0, 0, ...]` |
 | `refusal-without-path` | The refusal says "The lock". | Start: `the refusal does not name the lock` |
 | `refusal-without-age` | The refusal has no age. | Start: `no age` |
 | `refusal-without-remedy` | The refusal has no `rmdir` command. | Start: `the refusal does not say what to do` |
@@ -10720,7 +10720,7 @@ tree.
 | `lock-by-hand` | The capacity lock is taken with `mkdir` again. | Order: `start.yml: Acquire the global start-capacity lock takes a lock by hand` |
 | `registry-lock-on-the-store` | `main.yml` takes `registry.lock` in the store. | Order: the list of locks taken |
 | `machine-lock-named-like-a-global` | The Machine's own lock is `<name>.lock` again. | Names: `Machine capacity shares a lock path`; `test_standard_plan` |
-| `capacity-only-for-vfio` | Both capacity tasks run only for a GPU Machine. | Start: `plain-01: capacity_lock_path: a second start ran in the same boot: ['start', 'domstate']`; Names: the memory gate without `capacity.lock` |
+| `capacity-only-for-vfio` | Both capacity tasks run only for a GPU Machine. | Start: `plain-01: capacity_lock_path: a second start ran in the same boot: ['domstate', 'start', 'domstate']`; Names: the memory gate without `capacity.lock` |
 | `capacity-release-only-for-vfio` | Only the release is restricted. | Names: `capacity: start left [.../capacity.lock] behind` |
 | `capacity-release-without-ownership` | The release loses `guest_capacity_lock_acquire.rc == 0`. | Start: `a refused start changed [...]`; Order: `runs for a lock it did not take` |
 | `gpu-release-without-ownership` | The same for the GPU release. | Start: `a refused start changed [...]`; Order: `runs for a lock it did not take` |
@@ -10740,7 +10740,8 @@ runs while the directory exists.
 
 Added on 2026-12-21, run the same way. A filled directory in place of a lock
 is not one, and the check before the acquisition is the only refusal for
-validation and for a dry run, which take no lock.
+validation and for a dry run while another operation holds the Machine:
+neither takes the Machine's own lock.
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
@@ -10754,3 +10755,21 @@ validation and for a dry run, which take no lock.
 All six were red. The twenty-five above were run again on this tree and were
 red too; the two planted ones now stop at the open that reads the directory,
 which follows no link, before the report they break.
+
+Added on 2026-12-26, run the same way. A start now reads the receipt and the
+power state again under its locks, so a completed one calls `domstate`,
+`start`, `domstate`. A dry run of a start takes the GPU and capacity locks for
+a short time and gives them back; it never takes the Machine's own.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `dry-run-takes-no-start-lock` | The four GPU and capacity tasks of `start.yml` lose `check_mode: false`. | Start: `the locks a dry run held at its gates: [['vfio-registry', []], ['memory', []]]` |
+| `dry-run-keeps-its-locks` | Only the two releases lose it. | Start: `a dry run left ['capacity_lock_path', 'gpu_lock_path'] behind` |
+| `dry-run-takes-the-machine-lock` | The Machine's lock is acquired in a dry run too. | Start: `the locks a dry run held at its gates: [['vfio-registry', ['vm-debian-test.lock', 'capacity.lock', 'gpu.lock']], ...]` |
+| `page-names-the-store` | `docs/playbooks.md` gives the store's directory for the start locks. | Update: `docs/playbooks.md names ['/var/lib/libvirt/images/hyperlab/state/locks/'] for the start locks` |
+
+All four were red. The thirty-one above were run again on this tree: thirty
+were red, and `lock-made-if-missing-only` was green in that run, with 0.01 s
+between its look and its `mkdir`. The test sees that break only when two of
+its twelve processes fall into the gap: of six runs each, none was red with no
+added delay, four with 0.01 s and all six with 0.1 s, which the row now names.

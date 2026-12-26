@@ -48,8 +48,9 @@ def check_locks() -> None:
         release = [task for outer in tasks for task in outer.get("always", []) if task["name"] == name]
         assert len(release) == 1, f"{filename}: {name} is not in an always section"
         assert f"{register}.rc == 0" in release[0]["when"], f"{filename}: {name} runs for a lock it did not take"
-    # Validation and a dry run take no lock: the check that writes nothing is
-    # what refuses them, so it runs for every operation, before the acquisition.
+    # Neither validation nor a dry run takes the Machine's own lock: the check
+    # that writes nothing is what refuses them, so it runs for every operation,
+    # before the acquisition.
     main = yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))
     names = [task["name"] for task in main]
     assert names.count("Check whether the operation lock already exists") == 1, "main.yml: no check of the lock"

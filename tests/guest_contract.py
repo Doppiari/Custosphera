@@ -936,19 +936,26 @@ class StartBench:
         names = [task.get("name") for task in main]
         first, last = (names.index(name) for name in self.LOCKED)
         write_yaml(self.tasks / "locked.yml", main[first:last + 1])
-        shutil.copy(START_TASKS, self.tasks / "start.yml")
+        # The receipt is read again under the lock; this Machine has none, before or after.
+        for filename in ("start.yml", "receipt.yml"):
+            shutil.copy(ROOT / "roles/guest/tasks" / filename, self.tasks / filename)
         write_yaml(self.tasks / "validate.yml", [{  # type: ignore[arg-type]
             "name": "Use the validated fixture domain", "ansible.builtin.debug": {"msg": "valid"}}])
         for step in ("vfio-registry", "memory", "libvirt-registry", "create", "reset"):
-            # Each gate records which locks exist while it runs. A run told to
-            # pause stays in the last gate until the test kills it.
-            write_yaml(self.tasks / f"{step}.yml", [{  # type: ignore[arg-type]
+            # Each gate records which locks exist while it runs, in a dry run
+            # too, as the real ones read the host in both. A run told to pause
+            # stays in the last gate until the test kills it.
+            gate: list[dict[str, Any]] = [{
                 "name": f"Record the locks held at {step}",
                 "ansible.builtin.command": {"argv": [
                     sys.executable, "-c", HELD_LOCKS, step, str(root / "held.jsonl"),
                     *(f"{{{{ guest_plan.{key} }}}}" for key in LOCK_KEYS),
                     "{{ fixture_pause | default('') }}" if step == "memory" else ""]},
-                "changed_when": False}])
+                "changed_when": False, "check_mode": False}]
+            if step == "memory":
+                gate.append({"name": "Use the fixture capacity",
+                             "ansible.builtin.set_fact": {"guest_resolved_memory_mb": 2048}})
+            write_yaml(self.tasks / f"{step}.yml", gate)  # type: ignore[arg-type]
 
     def machine(self, name: str, device_profile: str = "vfio") -> dict[str, Any]:
         """The planner's plan for one Machine, its /run the fixture's."""
@@ -974,7 +981,10 @@ class StartBench:
 
     def invocation(self, plan: dict[str, Any], start: dict[str, Any], pause: Path | None,
                    operation: str = "start") -> tuple[list[str], dict[str, str]]:
-        stub = write_stub_virsh(self.root / "stub", {"start": [start], "domstate": [{"stdout": "running"}]})
+        # A start reads the power state again under its locks, then waits for
+        # running; a domain that failed to start is still shut off.
+        stub = write_stub_virsh(self.root / "stub", {"start": [start], "domstate": [
+            {"stdout": "shut off"}, {"stdout": "shut off" if start.get("rc") else "running"}]})
         (self.root / "held.jsonl").unlink(missing_ok=True)
         return playbook_invocation(self.root, [{
             "name": "Start one Machine under the lifecycle locks", "hosts": "localhost", "connection": "local",
@@ -1045,9 +1055,18 @@ def test_start_locks() -> None:
 
         status, output, calls = bench.start()
         assert status == 0, output
-        assert calls == ["start", "domstate"], calls
+        assert calls == ["domstate", "start", "domstate"], calls
         assert bench.held() == [["vfio-registry", held], ["memory", held]], bench.held()
         assert bench.locks() == [], f"a start left {bench.locks()} behind"
+
+        # A dry run predicts from the same gates: it holds the GPU and capacity
+        # locks while they run, never the Machine's own, and starts nothing.
+        status, output, calls = bench.start(check_mode=True)
+        assert status == 0 and "CHECK MODE: would start debian-test" in output, output
+        assert calls == ["domstate"], f"a dry run did more than read the state: {calls}"
+        assert bench.held() == [["vfio-registry", held[1:]], ["memory", held[1:]]], (
+            f"the locks a dry run held at its gates: {bench.held()}")
+        assert bench.locks() == [], f"a dry run left {bench.locks()} behind"
 
         status, output, calls = bench.start(start={"rc": 1, "stderr": "error: fixture start failed"})
         assert status != 0 and "fixture start failed" in output, output
@@ -1077,8 +1096,8 @@ def test_start_locks() -> None:
             if key == "gpu_lock_path":
                 assert "capacity.lock" not in text, f"capacity was tried before the GPU lock: {output}"
 
-        # Validation and a dry run take no lock, so only the check before the
-        # acquisition can refuse them while the Machine is held.
+        # Neither validation nor a dry run takes the Machine's own lock, so only
+        # the check before the acquisition can refuse them while it is held.
         bench.lock("capacity_lock_path").rmdir()
         for label, arguments in (("validation", {"operation": "validate"}), ("a dry run", {"check_mode": True})):
             status, output, calls = bench.start(**arguments)
@@ -1094,7 +1113,7 @@ def test_start_locks() -> None:
             (bench.old_locks / name).mkdir(exist_ok=True)
         status, output, calls = bench.start()
         assert status == 0, f"a lock of another boot refused the start: {output}"
-        assert calls == ["start", "domstate"], calls
+        assert calls == ["domstate", "start", "domstate"], calls
         assert bench.locks() == [], bench.locks()
 
         bench.reboot()
@@ -1120,7 +1139,7 @@ def test_lock_names() -> None:
             status, output, calls = bench.start(plan, operation=operation)
             assert status == 0, f"Machine {name} refused its own {operation}: {output}"
             assert bench.held() == [[gate, held] for gate in gates], f"{name}: {bench.held()}"
-            assert calls == (["start", "domstate"] if operation == "start" else []), calls
+            assert calls == (["domstate", "start", "domstate"] if operation == "start" else []), calls
             left = [path for path in paths if os.path.lexists(path)]
             assert left == [], f"{name}: {operation} left {left} behind"
 
@@ -1147,6 +1166,13 @@ def test_update_from_store_locks() -> None:
     command = shlex.split(section.split("```bash\n", 1)[1].split("```", 1)[0])
     root = yaml.safe_load((ROOT / "group_vars/all/storage.yml").read_text(encoding="utf-8"))["hyperlab_root"]
     assert command[:3] == ["sudo", "find", f"{root}/state/locks"], command
+    # The operator's page sends whoever recovers a killed start to the directory the plan uses.
+    operator = [part for part in (ROOT / "docs/playbooks.md").read_text(encoding="utf-8").split("\n\n")
+                if part.startswith("A managed start, and its `--check` prediction")]
+    assert len(operator) == 1, "docs/playbooks.md: the paragraph on the start locks is gone"
+    named = re.findall(r"`(/[^`]+)`", operator[0])
+    planned = re.search(r'^LIFECYCLE_LOCK_ROOT = Path\("([^"]+)"\)$', PLAN.read_text(encoding="utf-8"), re.MULTILINE)
+    assert planned and named == [planned[1]], f"docs/playbooks.md names {named} for the start locks"
     with tempfile.TemporaryDirectory() as td:
         bench = StartBench(Path(td))
 
