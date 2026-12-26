@@ -102,6 +102,12 @@ refused() {
     refused "chain forward"
 }
 
+@test "an input chain of type nat on the input hook refuses the start" {
+    answer "${TABLE}" "${FORWARD}" "${INPUT/filter/nat}"
+    start
+    refused "chain input"
+}
+
 @test "chains of another table or family do not count" {
     answer "${TABLE}" "${FORWARD}" "${INPUT/lab_isolation/other}"
     start

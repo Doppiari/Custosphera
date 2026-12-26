@@ -10552,6 +10552,7 @@ is in the host's `hyprland.lua.j2`.
 All twelve were red, and the restored tree is green in both checks. Render was
 also red with both options missing, before the change. These observations are
 software verification only.
+
 ## A Machine does not start without the isolation table
 
 "Bats" is `bats tests/lab_isolation_start_guard.bats`, "Guard" is
@@ -10594,3 +10595,11 @@ break in its own copy of the tree. Unless a row says otherwise the break is in
 All were red, and the unbroken tree is green. `no-flush` was green at first:
 the contract ran nothing after the role, so it could not see a restart that
 came too late. A later task now follows the role in the fixture.
+
+Further breaks on 2026-12-26, one at a time with the file restored after
+each. The first thirteen Bats cases let `type-not-compared` pass. The new
+case changes only the chain type and catches it.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `type-not-compared` | A chain counts whatever its type. | Bats: `an input chain of type nat on the input hook refuses the start` |
