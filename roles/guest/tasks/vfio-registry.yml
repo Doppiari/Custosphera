@@ -38,11 +38,15 @@
   ansible.builtin.set_fact:
     guest_vfio_registry_domains: []
 
+# guest_vfio_registry_planned_xml is the definition the planned Machine would
+# have, given only by a prediction that did not define it.
 - name: Normalize every libvirt domain XML record
   ansible.builtin.set_fact:
     guest_vfio_registry_domains: >-
       {{ guest_vfio_registry_domains +
-         [{'name': item.item, 'xml': item.stdout}] }}
+         [{'name': item.item,
+           'xml': (guest_vfio_registry_planned_xml | default('', true)
+                   if item.item == guest_plan.name else '') or item.stdout}] }}
   loop: "{{ guest_vfio_registry_xml.results }}"
   loop_control:
     label: "{{ item.item }}"

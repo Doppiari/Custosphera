@@ -92,6 +92,12 @@
 
 - name: Build and apply the reversible offline reconfiguration
   block:
+    # Validation overwrites guest_domain_gpu_run with what it finds, and either
+    # reviewed shape is valid. This is the one the transaction renders.
+    - name: Bind the GPU shape this transaction defines
+      ansible.builtin.set_fact:
+        guest_reconfigure_gpu_run: "{{ guest_domain_gpu_run | default(none) }}"
+
     - name: Preserve the committed source domain XML transiently
       ansible.builtin.copy:
         src: "{{ guest_plan.xml_path }}"
@@ -180,6 +186,12 @@
           - "{{ guest_reconfigure_workspace.path }}/target.xml"
       changed_when: false
       check_mode: false
+
+    - name: Keep the predicted definition for the ownership check of a start
+      when: ansible_check_mode
+      ansible.builtin.slurp:
+        src: "{{ guest_reconfigure_workspace.path }}/target.xml"
+      register: guest_reconfigure_predicted
 
     # The receipt does not record the GPU shape: the definition does. A shape
     # change commits the receipt it found, so it never takes from today's plan
@@ -274,6 +286,16 @@
 
         - name: Validate the complete reconfigured transaction
           ansible.builtin.include_tasks: validate.yml
+
+        - name: Require the GPU shape this transaction defined
+          ansible.builtin.assert:
+            that:
+              - guest_domain_gpu_run | default(none) == guest_reconfigure_gpu_run
+            fail_msg: >-
+              {{ guest_plan.name }} is defined {{ guest_domain_gpu_run | default(none) }}
+              the GPU after this {{ guest_operation }} defined it
+              {{ guest_reconfigure_gpu_run }}.
+            quiet: true
 
       rescue:
         # Libvirt gets back the document it held, not the managed file: the

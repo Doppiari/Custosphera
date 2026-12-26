@@ -31,7 +31,7 @@ from typing import Any
 import yaml
 
 import guest_contract as guest
-from gpu_lease_shapes_contract import lease_shapes
+from gpu_lease_shapes_contract import host_view, lease_shapes, planned
 from guest_memory_bench import ROLE, Bench
 
 TOOL = guest.XML_CONTRACT
@@ -42,6 +42,8 @@ OBSERVED = "guest_domain_gpu_run"
 RENDER = "guest_gpu_render"
 REFUSED = "The inactive domain differs from the managed contract."
 PLAYBACK, DUPLEX = '<codec type="output"/>', '<codec type="duplex"/>'
+# What the recorded GPU policy step of a managed Machine leaves among the calls.
+POLICY = ["python", "-c", "pass", "policy", "ensure"]
 DAC = '        <seclabel model="dac" relabel="no"/>\n'
 HOSTDEV = ('    <hostdev mode="subsystem" type="pci" managed="yes">\n      <source>\n'
            '        <address domain="0x0000" bus="0x01" slot="0x00" function="0x0"/>\n'
@@ -172,11 +174,15 @@ class Tool(unittest.TestCase):
 
 
 class LeaseBench(Bench):
-    """dev-01 with the lease, validated by the role's own comparison block. It holds no test."""
+    """dev-01 with the lease, validated by the role's own comparison block. It holds no test.
+
+    Its plan is one the planner gives: a managed Machine on a Linux image, the
+    only kind that may have the lease.
+    """
 
     def setUp(self) -> None:
         super().setUp()
-        self.plan["gpu_lease"] = "optional"
+        self.lease_plan()
         checker = self.root / "schema-check"
         checker.write_text(f"#!/bin/sh\nprintf '%s\\n' \"${{1##*/}}\" >>'{self.root}/schema'\ntest -f \"$1\"\n")
         checker.chmod(0o700)
@@ -190,6 +196,20 @@ class LeaseBench(Bench):
                 task.get(module, {}).pop("owner", None)
                 task.get(module, {}).pop("group", None)
         (self.root / "validate.yml").write_text(yaml.safe_dump([binding, block], sort_keys=False))
+        guest.write_yaml(self.root / "vfio-policy.yml", [{
+            "name": "Record the GPU policy step", "check_mode": False, "changed_when": False,
+            "ansible.builtin.command": {"argv": ["{{ guest_python_bin }}", *POLICY[1:-1],
+                                                 "{{ guest_gpu_handoff_policy_action }}"]}}])
+
+    def lease_plan(self, **spec: Any) -> None:
+        """Plan dev-01 from a lease spec, on the paths of this bench."""
+        plan = planned(spec_changes={"resources": {"memory_mb": "auto", "vcpus": 4, "disk_gib": None},
+                                     "tags": ["managed-machine"], "gpu_handoff_profile": "dev", **spec})
+        kept = {key: self.plan[key] for key in ("name", "image_min_memory_mb", "gpu_lock_path", "capacity_lock_path",
+                                                "state_path", "xml_path")}
+        self.plan.clear()
+        self.plan.update(plan, **kept)
+        self.variables["guest_vfio"] = host_view(plan)
 
     def shape(self, name: str | None = None, size: int = 16384, **variables: Any) -> str:
         """What the role's template renders for this plan, with a shape asked for or not.

@@ -690,6 +690,7 @@ START_TASKS = ROOT / "roles/guest/tasks/start.yml"
 DECIDE = "Decide whether this start makes a new disposable boot"
 QGA_WAIT = "Wait for QEMU Guest Agent readiness"
 PROVE = "Prove a new disposable boot closed its agent before the start succeeds"
+STARTED = "Say which GPU shape a leased Machine was started in"
 
 
 def walk_tasks(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -797,8 +798,15 @@ def test_disposable_start_proof() -> None:
     names = [task.get("name") for task in tasks]
     gate = next(task for task in tasks if task.get("name") == "Gate and start the shut-off domain atomically against other starts")
     assert names.index(DECIDE) < names.index(gate["name"]), "the boot is decided after QEMU started"
-    assert names.index(QGA_WAIT) < names.index(PROVE) == len(names) - 1, (
-        "something reports the start after the disposable proof, or the proof precedes agent readiness")
+    assert names.index(QGA_WAIT) < names.index(PROVE), "the proof precedes agent readiness"
+    # The proof is the last thing that can fail. After it a start only says
+    # which GPU shape it started, and says it nowhere else.
+    assert names[names.index(PROVE) + 1:] == [STARTED], f"something else follows the disposable proof: {names}"
+    assert tasks[-1]["when"] == ["guest_start_needed", "not ansible_check_mode",
+                                 "guest_plan.gpu_lease | default(none) is not none"], tasks[-1]
+    said = [task["name"] for task in walk_tasks(tasks)
+            if str(task.get("ansible.builtin.debug", {}).get("msg", "")).startswith("started ")]
+    assert said == [STARTED], f"a start is reported by {said}"
     assert prove["when"] == "guest_start_new_disposable_boot | bool"
     boot_wait = prove["block"][0]
     assert boot_wait["name"] == "Wait for this boot's cloud-init to finish without errors", (

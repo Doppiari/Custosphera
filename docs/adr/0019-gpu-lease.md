@@ -126,23 +126,28 @@ preconditions above is completed by that decision.
   afterwards (a reconfiguration, the smaller allocation of a start, a reset)
   keeps the shape it holds; a new Machine is created with the GPU.
 - Built: the choice at start (software-verified in
-  `tests/gpu_lease_start_contract.py` and the task order in
+  `tests/gpu_lease_start_contract.py`,
+  `tests/gpu_lease_start_refusals_contract.py` and the task order in
   `tests/guest_order_contract.py`). `playbooks/vm-start.yml` takes
   `guest_start_gpu`, `with` or `without`:
   - on a shut-off Machine in the other shape, the start holds the GPU lock and
     the capacity lock, reads the power state again and defines the chosen
-    shape through the reviewed offline reconfiguration, which restores the
-    previous definition when anything in it fails. The receipt keeps its
+    shape through the reviewed offline reconfiguration. That transaction
+    restores the previous definition when anything in it fails, and also when
+    libvirt then holds the other reviewed shape. The receipt keeps its
     values. A smaller automatic allocation in the same start keeps the shape;
-  - the check that no other running Machine has the GPU follows, and only for
-    a run with the GPU. When it refuses, the Machine stays defined with the
-    GPU, as it was asked;
-  - a running Machine is never changed: the other shape is refused, its own
-    one is a start that has nothing to do;
+  - before a definition with the GPU is written, a domain HyperLab does not
+    manage must not name the same functions, running or not (ADR 0016);
+  - the check that no other running Machine has the GPU or its Looking Glass
+    device follows, and only for a run with the GPU. When it refuses, the
+    Machine stays defined with the GPU, as it was asked. A prediction makes
+    the same check on the definition it would write;
+  - a running Machine is never changed: the other shape is refused before any
+    lock, its own one takes no lock and has nothing to do;
   - without a choice the start runs the defined shape: the one the Machine
-    last ran or was last asked for. Power Cycle and the start after a creation
-    always do this and refuse a choice. For Power Cycle that refusal comes
-    after QEMU was stopped, and the Machine stays off.
+    last ran or was last asked for. Power Cycle, the start after a creation
+    and every other operation always do this. A choice given to one of them is
+    refused before it writes, locks or stops anything.
 - Not built: no Template offers `gpu_lease`, and neither the command line nor
   the shell offers the choice. Every VFIO Machine, one with the lease in a
   hand-written spec included, is still created with the GPU.

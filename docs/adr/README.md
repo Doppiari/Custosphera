@@ -353,7 +353,7 @@ remain.
   - Built: built — the two fields, the ladder in the qemu hook, the ceiling
     rule in the factory, the guest planner and the root policy tool, and
     GPU-capable services through a reviewed handoff profile. The per-run
-    lease it refers to is ADR 0019 and is not built.
+    lease it refers to is ADR 0019 and is not finished.
   - Activation: default — `playbooks/foundation.yml` installs the hook and
     its rotation through `gpu_handoff` on a host profile that passes a GPU
     through; the factory and the planner apply the ceiling rule to every

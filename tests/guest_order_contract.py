@@ -37,12 +37,12 @@ def check_locks() -> None:
             # The owner's publication lock has another account and its own contract.
             elif argv[0] == "{{ guest_mkdir_bin }}":
                 assert argv[1:] == ["{{ guest_identity_lock_path }}"], f"{path.name}: {name} takes a lock by hand"
-    # Only the operation that took a lock gives it back. The Machine's own lock
-    # is taken before the block, so whoever reaches its release holds it.
+    # Only the operation that took a lock gives it back.
     for filename, name, register in (
         ("start.yml", "Release the global start-capacity lock", "guest_capacity_lock_acquire"),
         ("start.yml", "Release the global GPU start lock", "guest_gpu_lock_acquire"),
         ("main.yml", "Release the global guest registry lock owned by this operation", "guest_registry_lock_acquire"),
+        ("main.yml", "Release the per-VM operation lock", "guest_operation_lock_acquire"),
     ):
         tasks = yaml.safe_load((TASKS / filename).read_text(encoding="utf-8"))
         release = [task for outer in tasks for task in outer.get("always", []) if task["name"] == name]
@@ -73,8 +73,21 @@ def check_gpu_choice() -> None:
     tasks = yaml.safe_load((TASKS / "start.yml").read_text(encoding="utf-8"))
     names = [task["name"] for task in tasks]
     gate = names.index("Gate and start the shut-off domain atomically against other starts")
-    for name in ("Refuse a GPU choice this start cannot honour", "Refuse to change the GPU of a running Machine"):
-        assert name in names[:gate], f"start.yml: '{name}' does not come before the locks"
+    # What a choice alone can be refused for is refused before a store is
+    # looked at, and what needs the running Machine before its lock is.
+    main = [task["name"] for task in yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))]
+    preflight = [
+        "Publish the deterministic guest plan",
+        "Refuse a GPU choice this operation cannot honour",
+        "Verify managed store paths before inspecting guest-owned artefacts",
+        "Load existing managed state when present",
+        "Rebuild the live VFIO contract for hardware-sensitive operations",
+        "Validate a running Machine that is asked for a GPU shape",
+        "Refuse to change the GPU of a running Machine",
+        "Check whether the operation lock already exists",
+        "Acquire the per-VM operation lock",
+    ]
+    assert [name for name in main if name in preflight] == preflight, f"main.yml: a GPU choice is judged late: {main}"
     block = tasks[gate]["block"]
     order = [task["name"] for task in block]
     wanted = [
@@ -82,6 +95,7 @@ def check_gpu_choice() -> None:
         "Acquire the global start-capacity lock",
         "Read the domain power state again under the locks",
         "Refuse a domain that is no longer shut off",
+        "Refuse a GPU that a domain outside HyperLab already defines",
         "Choose the GPU shape this start defines",
         "Define the chosen GPU shape",
         "Recheck exclusive PCI and SPICE ownership under the GPU lock",
