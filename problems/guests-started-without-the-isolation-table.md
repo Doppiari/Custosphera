@@ -30,9 +30,13 @@ unless the table and its two base chains are there. Any doubt is a refusal: an
 something that cannot be read. So is a dormant table, which `nft` still lists
 with both chains although none of them filters.
 
-The role installs the hook after it has loaded the ruleset. libvirt looks for
-hooks when it starts, so the first install restarts it, and only with no
-domain running.
+The role runs pending handlers before it checks for running domains. An
+older table may still be live when the matrix changes. If a running domain
+then stopped the play before the reload, the next run would see a live table
+and an unchanged file. The kernel would keep enforcing the old rules.
+
+libvirt looks for hooks when it starts, so the first install restarts it,
+and only with no domain running.
 
 A refusal must not come after the file is written: the next run would find the
 file in place, report no change and never restart libvirt, and the hook would
@@ -42,6 +46,8 @@ first and writes the file only when there are none.
 ## Regression proof
 
 The bats suite drives the shipped hook with a stub `nft`. The contract runs the
-role's own tasks with Ansible against a stub `virsh`: first install, second run
-without changes, refusal with a domain running, and the restart in the run
-after that refusal. The breaks are in `tests/MUTATIONS.md`.
+role's own tasks and handlers with Ansible and stubs for `nft`, `virsh` and the
+services. With a live table, a changed matrix and a running domain, it
+requires the reload before the refusal. It also checks the first install,
+the second run without changes and the restart after a refusal.
+The breaks are in `tests/MUTATIONS.md`.

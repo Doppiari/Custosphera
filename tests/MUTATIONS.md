@@ -10603,3 +10603,4 @@ case changes only the chain type and catches it.
 | Mutation | Break | Observed red |
 | --- | --- | --- |
 | `type-not-compared` | A chain counts whatever its type. | Bats: `an input chain of type nat on the input hook refuses the start` |
+| `no-flush-before-guard` | Remove the flush after the conditional load in the role's tasks, keeping the one after the hook install. | Guard: `the changed matrix was not reloaded before the refusal` |

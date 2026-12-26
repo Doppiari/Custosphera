@@ -10,12 +10,12 @@ contract checks what surrounds it:
      after the ruleset is loaded, and the file is one that the integrity
      check and the audit rules watch;
   3. nftables is only ever reloaded; the only restart is libvirt's;
-  4. the role's own tasks and handlers, run by Ansible with a stub virsh and
-     a stub restart: the first run writes the hook and restarts libvirt
-     before any later role, the second changes nothing, a running domain stops the change before the
-     file is written, the run after that domain stopped still restarts
-     libvirt, and a domain that starts in between is never cut off by a
-     restart. A check mode run without libvirt changes nothing and passes;
+  4. Ansible reloads a changed matrix even if a running domain then stops
+     the hook install. With no domain running the first run writes the hook
+     and restarts libvirt before any later role. The second changes nothing.
+     A refusal before the write preserves the restart for the next run. A
+     domain that starts in between is never cut off by a restart. A check
+     mode run without libvirt changes nothing and passes;
   5. docs/network-flows.md says what "fail closed" covers.
 """
 
@@ -36,7 +36,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / "roles/lab_isolation"
 HOOK = ROLE / "files/lab-isolation-start-guard.py"
-FIRST, LAST = "Look for virsh", "Load the start guard now, not at the end of the play"
+MATRIX = "Install the isolation matrix (validated by nft before landing)"
+STAMP = "Record that the lab_isolation brick landed"
 INSTALL = "Install the start guard (a hook that cannot execute guards nothing)"
 LOADED = "Load the ruleset only when the kernel is missing it (never restart)"
 
@@ -111,27 +112,32 @@ class Host:
     """The role's start guard tasks on a throwaway host: virsh answers from a
     file, a restart is a line in a log, and root is the account running this."""
 
-    def __init__(self, base: Path, tasks: list[dict], handlers: list[dict]) -> None:
+    def __init__(self, base: Path, tasks: list[dict], handlers: list[dict], first: str = "Look for virsh") -> None:
         self.base = base
         self.hook = base / "hooks/qemu.d/10-hyperlab-lab-isolation"
+        self.matrix = base / "lab-isolation.nft"
+        self.nft = base / "nft"
         self.virsh, self.log, self.domains = base / "virsh", base / "log", base / "domains"
         self.play = base / "play.yml"
         (base / "ansible.cfg").write_text("[defaults]\n")
         self.tool(self.virsh, f'echo virsh >> "{self.log}"\n/usr/bin/cat "{self.domains}"\n'
                               f'if [[ -e "{base}/next" ]]; then /usr/bin/mv "{base}/next" "{self.domains}"; fi\n')
-        for name in ("restart", "later"):
+        # Validation succeeds and "list table" always finds a live table.
+        self.tool(self.nft, f'echo "$1" >> "{self.log}"\n')
+        for name in ("enable", "reload", "restart", "later"):
             self.tool(base / name, f'echo {name} >> "{self.log}"\n')
         names = [task["name"] for task in tasks]
-        guard = tasks[names.index(FIRST):names.index(LAST) + 1]
+        guard = tasks[names.index(first):names.index(STAMP)]
         self.play.write_text(json.dumps([{
             "hosts": "localhost", "connection": "local", "gather_facts": False,
-            "vars": {"lab_isolation_guard_hook": str(self.hook), "lab_isolation_libvirt_service": "libvirtd.service"},
+            "vars_files": [str(ROOT / "group_vars/all/networks.yml")],
+            "vars": {**load(ROLE / "defaults/main.yml"), "lab_isolation_guard_hook": str(self.hook)},
             # The rest of the playbook: if it fails, a restart left for the end
             # of the play is lost.
             "tasks": [*(self.adapt(task) for task in guard),
                       {"name": "A later role", "ansible.builtin.command": {"argv": [str(base / "later")]},
                        "changed_when": False}],
-            "handlers": [self.adapt(handler) for handler in handlers if handler["name"] != "Reload nftables"],
+            "handlers": [self.adapt(handler) for handler in handlers],
         }]))
         self.running()
 
@@ -142,23 +148,33 @@ class Host:
 
     def adapt(self, task: dict) -> dict:
         task = copy.deepcopy(task)
-        for module in ("ansible.builtin.copy", "ansible.builtin.file"):
+        for module in ("ansible.builtin.copy", "ansible.builtin.file", "ansible.builtin.template"):
             for key in ("owner", "group"):
                 task.get(module, {}).pop(key, None)
         if "ansible.builtin.copy" in task:
             task["ansible.builtin.copy"]["src"] = str(self.base / HOOK.name)
+        if "ansible.builtin.template" in task:
+            template = task["ansible.builtin.template"]
+            template["src"] = str(ROLE / "templates" / template["src"])
+            template["dest"] = str(self.matrix)
+            require(template["validate"] == "nft -c -f %s", "unexpected matrix validation")
+            template["validate"] = f"{self.nft} -c -f %s"
         if "ansible.builtin.stat" in task:
-            require(task["ansible.builtin.stat"]["path"] == "/usr/bin/virsh", f"{task['name']!r} looks elsewhere")
-            task["ansible.builtin.stat"]["path"] = str(self.virsh)
+            paths = {"/usr/bin/virsh": self.virsh, "/usr/lib/systemd/system/nftables.service": self.nft}
+            probe = task["ansible.builtin.stat"]
+            probe["path"] = str(paths[probe["path"]])
         if "loop" in task:
             task["loop"] = [entry.replace("/etc/libvirt", str(self.base)) for entry in task["loop"]]
-        if "ansible.builtin.command" in task:
+        if task.get("ansible.builtin.command") == "nft list table {{ lab_isolation_table }}":
+            task["ansible.builtin.command"] = {"argv": [str(self.nft), "list", "table", "inet", "lab_isolation"]}
+        elif "ansible.builtin.command" in task:
             argv = task["ansible.builtin.command"]["argv"]
             require(argv == ["virsh", "--connect", "qemu:///system", "list", "--name"], f"unexpected command {argv}")
             argv[0] = str(self.virsh)
         if "ansible.builtin.systemd_service" in task:
-            require(task.pop("ansible.builtin.systemd_service")["state"] == "restarted", "libvirt is not restarted")
-            task["ansible.builtin.command"] = {"argv": [str(self.base / "restart")]}
+            service = task.pop("ansible.builtin.systemd_service")
+            action = {None: "enable", "reloaded": "reload", "restarted": "restart"}[service.get("state")]
+            task["ansible.builtin.command"] = {"argv": [str(self.base / action)]}
         return task
 
     def running(self, *names: str, then: str | None = None) -> None:
@@ -182,6 +198,20 @@ class Host:
         changed = re.search(r"\bchanged=(\d+)", output)
         require(changed is not None, f"no recap from Ansible:\n{output}")
         return done.returncode, int(changed.group(1)), self.log.read_text().split(), output
+
+
+def check_reload(tasks: list[dict], handlers: list[dict]) -> None:
+    """A failed host would lose a reload left for the end of the play."""
+    with tempfile.TemporaryDirectory() as directory:
+        host = Host(Path(directory), tasks, handlers, first=MATRIX)
+        host.matrix.write_text("old matrix\n")
+        host.ship("new hook\n")
+        host.running("dev-01")
+        status, _, log, output = host.run()
+        require(status != 0 and "Stop every libvirt domain" in output and not host.hook.exists(),
+                f"the hook install was not refused with a running domain: {log}\n{output}")
+        require(host.matrix.read_text() != "old matrix\n" and log == ["-c", "enable", "list", "reload", "virsh"],
+                f"the changed matrix was not reloaded before the refusal: {log}\n{output}")
 
 
 def check_install(tasks: list[dict], handlers: list[dict]) -> None:
@@ -239,6 +269,7 @@ def main() -> int:
     tasks, handlers = load(ROLE / "tasks/main.yml"), load(ROLE / "handlers/main.yml")
     check_names(defaults)
     check_role(defaults, tasks, handlers)
+    check_reload(tasks, handlers)
     check_install(tasks, handlers)
     check_page(defaults)
     print("Isolation start guard contract: OK")

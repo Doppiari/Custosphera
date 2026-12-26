@@ -75,6 +75,12 @@
     name: nftables
     state: reloaded
 
+# A live table can still contain the old matrix. If a running domain stops
+# the hook install below, the pending reload would be lost and the next
+# run would find the new file unchanged.
+- name: Apply pending changes before the start guard can refuse installation
+  ansible.builtin.meta: flush_handlers
+
 # The table must also be there each time a Machine starts, not only when this
 # role runs: a libvirt hook asks the kernel again and refuses the start. It is
 # installed after the table is loaded, so it never refuses for a table that
@@ -141,8 +147,8 @@
       - lab_isolation_domains_before_guard.stdout_lines | reject('equalto', '') | list | length == 0
     fail_msg: >-
       Stop every libvirt domain, then run this again: libvirt must restart to
-      load the hook that refuses a start without the isolation table. The
-      isolation rules are loaded; the hook was not written.
+      load the hook that refuses a start without the isolation table.
+      This run did not write the hook.
 
 - name: Install the start guard (a hook that cannot execute guards nothing)
   ansible.builtin.copy:
