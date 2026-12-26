@@ -11201,3 +11201,33 @@ All thirteen were red, and the unbroken tree is green in both contracts. The
 duplicate, RSA, ECDSA, `@revoked` and `@cert-authority` refusals above now run
 on the pin file. These observations are software verification only: libvirt's
 answers are stubs and no Machine was reached.
+## An application window names its Machine by the host's evidence
+
+The check is `python tests/guest_app_surface_provenance_contract.py`. Resolver
+is `tools/surface_provenance.py`, Registry is
+`tools/hyperlabctl/hyperlabctl/surface_registry.py`, Shell is
+`ShellState.qml`. Run on 2026-12-26; after each break the file was copied back.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `arguments-unchecked` | Resolver: the command line is not compared. | `contract 2: another Machine's socket is shown as a Machine's` |
+| `script-alone-checked` | Resolver: only the part up to the script is compared. | The same line |
+| `extra-arguments-pass` | Resolver: what follows the socket is not compared. | `contract 2: an argument more is shown as a Machine's` |
+| `start-time-unchecked` | Resolver: the registered start time is not compared. | `contract 2: another start time is shown as a Machine's` |
+| `registry-names-the-executable` | Resolver: a filter's executable is compared with its registry entry only. | `contract 2: an executable that only the registry names is shown as a Machine's` |
+| `request-names-the-executable` | Registry: any executable is accepted in a request for this kind. | `contract 2: the registry takes the executable` of the installed version `from a request` |
+| `machine-from-the-class` | Resolver: a class that is a Machine's name replaces the registered Machine. | `contract 1: the filter's window that calls itself 'srv-tz-01'` ... `does not read sid on dev` |
+| `entry-names-the-link` | Registry: the entry records `/usr/bin/python3` and not the file it leads to. | `contract 1: the filter's window that calls itself 'kitty'` ... `does not read sid on dev` |
+| `filter-names-itself` | Resolver: an unregistered filter takes the Machine its command line names. | `contract 3: a filter nobody registered is shown as a Machine's` |
+| `one-python-version` | Resolver: the executable is `python3.14`. | `contract 4: a filter on the new Python does not read srv-tz-01 on services` |
+| `python-found-once` | Resolver: the installed Python is looked up once per process. | The same line |
+| `old-python-refuses-the-registry` | Resolver: an entry with another Python makes the whole registry invalid. | `the resolver answers nothing at all` |
+| `any-kind-any-executable` | Resolver: the registry may name any executable for every kind. | `contract 5: the registry may name another executable for a fixed kind` |
+| `arguments-of-every-kind` | Resolver: the filter's checks run for the three other kinds too. | `contract 5: a registered terminal is refused` |
+| `kind-detected-too` | Shell: `guest-app` is also a kind of `detected-guest`. | `contract 6: the shell accepts` both |
+| `kind-unknown-to-the-shell` | Shell: `managed-guest` loses the kind. | `contract 6: the shell accepts` the three old kinds |
+
+All sixteen were red, and the restored files are green. One case runs the real
+filter and reads the real process table; the others use fixtures. These
+observations are software verification only: no compositor, no cage and no
+Machine took part.

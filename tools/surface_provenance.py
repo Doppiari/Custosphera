@@ -5,6 +5,8 @@ Security boundary:
 
 * compositor metadata identifies a HOST PROCESS only;
 * a HyperLab launcher registration binds that process to a managed VM;
+* a registered application filter (ADR 0041) also needs its exact command
+  line: Python runs many programs, so the executable alone names none;
 * the VM specification supplies network_profile;
 * network_profile maps to the visual trust identity.
 
@@ -93,13 +95,28 @@ MANAGED_SURFACE_KINDS = (
     "looking-glass",
     "spice-console",
     "ssh",
+    "guest-app",
 )
 
 EXPECTED_EXECUTABLES = {
     "looking-glass": "/usr/local/bin/looking-glass-client",
     "spice-console": "/usr/bin/virt-viewer",
     "ssh": "/usr/bin/foot",
+    "guest-app": "/usr/bin/python3",
 }
+
+# The link to the installed Python, whose file changes its name with every
+# version. It is followed for each answer: the resolver runs as long as the
+# shell, and Python can be updated meanwhile.
+PYTHON = Path(EXPECTED_EXECUTABLES["guest-app"])
+
+
+def expected_executable(kind: str) -> str:
+    """The file that /proc/PID/exe must name for a registered window."""
+    if kind == "guest-app":
+        return str(PYTHON.resolve())
+    return EXPECTED_EXECUTABLES[kind]
+
 
 # These identifiers are only a fail-closed hint that an unregistered surface
 # looks like a managed transport. They NEVER assign trust.
@@ -553,10 +570,16 @@ def load_registry(
         )
 
         require(
-            entry["executable"]
-            == EXPECTED_EXECUTABLES[
-                entry["surface_kind"]
-            ],
+            isinstance(entry["executable"], str)
+            # resolve() compares a filter's: the entry of one that an older
+            # Python runs must not cost every other window its answer.
+            and (
+                entry["surface_kind"] == "guest-app"
+                or entry["executable"]
+                == EXPECTED_EXECUTABLES[
+                    entry["surface_kind"]
+                ]
+            ),
             "registered executable does not match surface kind",
         )
 
@@ -966,6 +989,22 @@ def process_argv(
         argv.pop()
 
     return argv
+
+
+def guest_app_argv(
+    repo: Path,
+    runtime_dir: Path,
+    domain: str,
+) -> list[str]:
+    """The one command line of the filter that draws this Machine's windows."""
+    return [
+        EXPECTED_EXECUTABLES["guest-app"],
+        "-I",
+        "-B",
+        str(repo.resolve() / "tools/guest_app_filter.py"),
+        "--socket",
+        str(runtime_dir / "custosphera-apps" / domain / "wayland-0"),
+    ]
 
 
 def socket_inodes(
@@ -1958,7 +1997,6 @@ OPERATION_BECOME_ACTIONS = {
     "vm.managed-start", "vm.managed-shutdown", "vm.managed-reboot", "vm.force-stop",
     "vm.power-cycle", "vm.reset", "workbench.seal", "usb.allow",
 }
-PYTHON = Path("/usr/bin/python3")
 COMPOSITORS = {"hyprland": "/usr/bin/Hyprland", "sway": "/usr/bin/sway"}
 IPC_LIMIT = 1 << 20
 IPC_TIMEOUT = 0.25
@@ -3696,6 +3734,31 @@ def resolve(
             surface=surface,
             reason="registered-executable-mismatch",
         )
+
+    if entry["surface_kind"] == "guest-app":
+        if (
+            observed_executable
+            != expected_executable("guest-app")
+        ):
+            return unresolved(
+                surface=surface,
+                reason="registered-executable-mismatch",
+            )
+
+        try:
+            argv = process_argv(proc_root, pid)
+        except TransportRefused:
+            argv = []
+
+        if argv != guest_app_argv(
+            repo,
+            runtime_dir if runtime_dir is not None else default_runtime_dir(),
+            entry["domain"],
+        ):
+            return unresolved(
+                surface=surface,
+                reason="registered-arguments-mismatch",
+            )
 
     try:
         spec_path, spec = spec_for_domain(

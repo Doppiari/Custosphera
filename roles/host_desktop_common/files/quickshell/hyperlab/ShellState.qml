@@ -1493,7 +1493,7 @@ Scope {
         const guestClasses = {
             "managed-guest": {
                 "code": "managed-surface-resolved",
-                "kinds": ["looking-glass", "spice-console", "ssh"]
+                "kinds": ["looking-glass", "spice-console", "ssh", "guest-app"]
             },
             "detected-guest": {
                 "code": "detected-transport-resolved",

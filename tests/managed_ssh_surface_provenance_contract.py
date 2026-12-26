@@ -299,7 +299,7 @@ def check_qml_presentation_boundary() -> None:
         managed is not None
         and managed.group(1) == "managed-surface-resolved"
         and re.findall(r'"([a-z-]+)"', managed.group(2))
-        == ["looking-glass", "spice-console", "ssh"],
+        == ["looking-glass", "spice-console", "ssh", "guest-app"],
         "ShellState rejects the reviewed SSH managed-surface kind",
     )
     require(

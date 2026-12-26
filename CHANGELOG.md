@@ -23,6 +23,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** connecting to a Machine with an ordinary `ssh` no longer breaks its next
   start. Custosphera now keeps the Machines' host keys in a file of its own,
   `~/.ssh/hyperlab_known_hosts`, and neither needs nor changes your `~/.ssh/known_hosts`.
+- **Added:** the host can tell which Machine an application window belongs to, from the
+  program it started for that Machine, and never from the window's title or name. No
+  command opens such a window yet, so a Machine still opens as a whole desktop.
 - **Changed:** when a Machine that may use the GPU received it while already running, and
   the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
   the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
