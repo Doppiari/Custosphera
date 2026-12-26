@@ -28,7 +28,19 @@ EXPECTED_EXECUTABLES = {
     "looking-glass": "/usr/local/bin/looking-glass-client",
     "spice-console": "/usr/bin/virt-viewer",
     "ssh": "/usr/bin/foot",
+    "guest-app": "/usr/bin/python3",
 }
+
+# The link to the installed Python, whose file changes its name with every
+# version. An entry records the file, as /proc/PID/exe names it.
+PYTHON = Path(EXPECTED_EXECUTABLES["guest-app"])
+
+
+def expected_executable(kind: str) -> str:
+    """The file that /proc/PID/exe must name for a registered window."""
+    if kind == "guest-app":
+        return str(PYTHON.resolve())
+    return EXPECTED_EXECUTABLES[kind]
 
 
 def _sha256(path: Path) -> str:
@@ -338,11 +350,7 @@ def register_managed_surface(
             f"unsupported managed surface kind: {surface_kind}"
         )
 
-    expected_executable = EXPECTED_EXECUTABLES[
-        surface_kind
-    ]
-
-    if executable != expected_executable:
+    if executable != EXPECTED_EXECUTABLES[surface_kind]:
         raise Unavailable(
             (
                 "managed surface executable differs from "
@@ -411,7 +419,7 @@ def register_managed_surface(
         {
             "pid": process_id,
             "process_start_ticks": start_ticks,
-            "executable": expected_executable,
+            "executable": expected_executable(surface_kind),
             "surface_kind": surface_kind,
             "domain": domain,
             "spec_sha256": spec_digest,

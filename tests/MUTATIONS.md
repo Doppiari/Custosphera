@@ -10957,7 +10957,7 @@ factory" is `machine_factory.py`; "the field" is `minimum_disk_gib`.
 | `plan-ignores-the-field` | `creation_plan` passes 1 for the Template's value. | Plan, agreement: `gaming-clean sizes:` with 20 and 40 |
 | `factory-ignores-the-field` | `materialize_machine` passes 1 for it. | Plan, published, schema, agreement: `accepted what must be refused (disk_gib must be at least 100)` |
 | `applied-to-every-template` | A Template without the field gets 100. | Plan, published, schema: `custom limits do not come from the image:` with 100 for 2 |
-| `gaming-dirty-ready` | `gaming-dirty` is ready on the `arch` image. | Plan, published: `gaming-dirty is a draft and was offered` |
+| `gaming-dirty-ready` | `gaming-dirty` is ready on the `arch` image. No longer a break: it is ready since the change in the next section. | Plan, published: `gaming-dirty is a draft and was offered` |
 | `gaming-clean-back-to-draft` | `gaming-clean` is a draft. | Plan, published: `gaming-clean is not offered` |
 | `gaming-clean-loses-its-disk` | Its field is removed. | Plan, published: `gaming-clean sizes:` with 20 and 40 |
 | `gaming-clean-standard` | It also offers the standard device. | Published: `gaming-clean device_capabilities:` |
@@ -11094,6 +11094,145 @@ each break restored before the next.
 
 All eight were red, and the unbroken tree is green. These observations are
 software verification only: no package was installed.
+## New Machine offers Gaming (dirty)
+
+"Plan" and "published" are the contracts of the section above. Run on
+2026-12-26, each break in its own copy of the tree, both contracts each time.
+The column names every contract that was red and the diagnostic of the first
+one. "The template" is `templates/gaming-dirty.yml`; "the guide" is the section
+"Mods and other launchers" of `docs/first-machine.md`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `gaming-dirty-back-to-draft` | The template is a draft. | Plan, published: `gaming-dirty is not offered` |
+| `gaming-dirty-on-clean-too` | The template lists `clean` beside `dirty`. | Plan, published: `a gaming Template has exactly one network`: the catalogue refuses the Template before the contract reads its networks |
+| `gaming-dirty-wears-the-clean-profile` | Its `workspace_profile` is `gaming-clean`. | Plan, published: `mods-test records another profile than its playbook applies`. The playbook comes from the Template's id, so the steps alone would not change |
+| `gaming-dirty-loses-its-disk` | `minimum_disk_gib` is removed. | Plan, published: `gaming-dirty sizes:` with 20 and 40 |
+| `gaming-dirty-standard` | It also offers the standard device. | Published: `gaming-dirty device_capabilities:` |
+| `gaming-dirty-disposable` | It also offers disposable Machines. | Plan, published: `offers something else than a permanent Machine with the card on dirty` |
+| `gaming-dirty-takes-the-lab-class` | It also allows the GPU class `lab`. | Published: `gaming-dirty gpu_handoff_profiles:` |
+| `gaming-dirty-takes-the-clean-class` | It also allows the GPU class `clean`. | Plan, published: `GPU profile clean is above the class of every network this Template offers` |
+| `gaming-dirty-loses-the-account-warning` | The description no longer says never to sign in with an account that owns purchases. | Published: that sentence, beside the description |
+| `mods-run-the-clean-profile` | hyperlabctl's table gives it the playbook of `gaming-clean`. | Plan, published: `gaming-dirty is not provisioned by its own profile` |
+| `mods-section-creates-the-clean-one` | The guide creates `gaming-clean`. | Plan: `the section 'Mods and other launchers' creates something else` |
+| `mods-section-loses-looking-glass` | Its command has no `--looking-glass-mode`. | Plan: `makes mods with another Looking Glass mode than the shell` |
+| `mods-section-loses-playbook` | It says "the mods playbook". | Plan: `does not name playbooks/guest-arch-gaming-dirty.yml` |
+| `mods-section-loses-network` | Neither of its two sentences on the network names `dirty`. | Plan: `does not name dirty` |
+
+All fourteen were red and the unbroken copy is green in both contracts. The
+last one stayed green while only the first of the two sentences was broken: the
+contract asks that the section names the network, not how many times. These
+observations are software verification only: no Machine was created and no game
+was played.
+## A lease plan has two reviewed shapes, and no other plan changes
+
+"Shapes" is `python tests/gpu_lease_shapes_contract.py` and "hook" is
+`python tests/gpu_handoff_xml_contract.py`. Run on 2026-12-26, each break in
+its own copy of the tree, both contracts each time. The first nineteen breaks
+are in `roles/guest/templates/domain.xml.j2`, the next six in
+`tools/guest_plan.py`, the last two in `schemas/vm-spec.v1.yml`. The hook stays
+green unless the row names it.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `gpu-functions-left-in` | The GPU functions are rendered in the GPU-less shape too. | Shapes: `contract 2: the shapes differ in something else than the GPU, Looking Glass and the pinning`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `command-line-left-in` | So is the Looking Glass command line. | Shapes: the XML does not parse, `unbound prefix`; hook: `helper answered '', not 'none\n'` |
+| `namespace-left-in` | So is its namespace, alone. | Shapes: `contract 2: the GPU-less shape still names the qemu namespace` |
+| `cputune-left-in` | So are `iothreads` and `cputune`. | Shapes: `contract 2: the shapes differ in something else` than the reviewed parts |
+| `topology-left-in` | So is the pinned topology. | Shapes: the same line |
+| `disk-iothread-left-in` | So is the disk's `iothread`. | Shapes: the same line |
+| `balloon-returns` | The GPU-less shape gets the balloon of a standard Machine. | Shapes: the same line |
+| `attribute-dropped` | Neither shape carries `gpu-lease`. | Shapes: `contract 2: the GPU-less shape does not say gpu-lease=without` |
+| `attribute-only-with-gpu` | Only the GPU shape carries it. | Shapes: the same line |
+| `attribute-only-without-gpu` | Only the GPU-less shape carries it. | Shapes: `contract 2: the GPU shape does not say gpu-lease=with` |
+| `without-means-with` | The table of shapes answers `with` for `without`. | Shapes: `contract 2: the GPU-less shape still names the qemu namespace`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `attribute-for-every-plan` | A plan without the lease carries the attribute. | Shapes: `contract 3: a VFIO plan without the lease carries gpu-lease` |
+| `shape-obeyed-without-lease` | A plan without the lease follows `guest_gpu_render`. | Shapes: `contract 3: a VFIO plan without the lease follows the shape without` |
+| `preamble-adds-a-line` | The last `set` line keeps its newline. | Shapes: `contract 3: a VFIO render gained text around its domain` |
+| `plan-key-required` | The template reads `gpu_lease` without a default. | Shapes: `contract 3: a VFIO plan without the lease follows the shape None`: a plan built by hand renders otherwise |
+| `default-without` | The default shape is `without`. | Shapes: `contract 5: a lease plan does not render the GPU shape by itself` |
+| `no-default` | The shape has no default. | Both: `'guest_gpu_render' is undefined` |
+| `empty-shape-is-the-default` | An empty shape counts as none. | Shapes: `contract 5: the shape '' rendered a domain` |
+| `unknown-shape-accepted` | The shape is not looked up in the table. | Shapes: `contract 5: the shape 'Without' rendered a domain` |
+| `windows-accepted` | The planner does not ask for a Linux image. | Shapes: `contract 1: the lease on a Windows image is not refused` |
+| `standard-device-accepted` | It does not ask for the vfio device. | Shapes: `contract 1: the lease on a standard device is not refused` |
+| `no-standard-support-accepted` | It does not ask for an image with `standard` support. | Shapes: `contract 1: the lease on an image without standard support is not refused` |
+| `any-value-accepted` | It takes any value. | Shapes: `contract 1: the lease on the value 'required' is not refused` |
+| `null-is-no-lease` | It reads an explicit `null` as no key. | Shapes: `contract 1: the lease on the value None is not refused` |
+| `plan-key-missing` | The plan has no `gpu_lease`. | Shapes: `KeyError: 'gpu_lease'`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `schema-any-text` | The schema takes any text. | Shapes: `contract 1: the schema's answer to 'required'` |
+| `schema-without-the-key` | The schema does not know the key. | Shapes: `contract 1: the schema refuses a lease spec` |
+
+All twenty-seven were red and the unbroken copy is green in both contracts.
+`namespace-left-in` was green in a first run: the contract looked for `qemu:`,
+which the declaration `xmlns:qemu=` does not contain. It now looks for the
+namespace itself. These observations are software verification only: no Machine
+was started without its GPU.
+
+## Machine SSH pins live in a file only the platform writes
+
+The checks are functions of `tests/guest_inventory_contract.py`, which runs the
+real publisher and the real lookup of `playbooks/guest-close-access.yml` in a
+temporary home, and `python tests/host_machine_provision_contract.py` for the
+last row. Run on 2026-12-26, each break in its own copy of the tracked files.
+Run one function with:
+
+```bash
+python -c 'import sys; sys.path.insert(0,"tests"); import guest_inventory_contract as t; t.check_pin_file()'
+```
+
+| Mutation | Break | Focused check | Observed red |
+| --- | --- | --- | --- |
+| `pin-into-known-hosts` | The pin task writes `~/.ssh/known_hosts` again. | `check_operator_known_hosts` | exit 1 at `no known_hosts`, the first publication |
+| `record-names-known-hosts` | The record's `UserKnownHostsFile` is `~/.ssh/known_hosts`. | `check_operator_known_hosts` | `ssh -G` shows `home/.ssh/known_hosts` |
+| `record-updates-host-keys` | The record adds `-o UpdateHostKeys=yes`. | `check_operator_known_hosts` | `an ssh that uses the record may write the pin file` |
+| `no-advice` | The message about the operator's own entries is never printed. | `check_operator_known_hosts` | `plain entries`, with the output that lacks it |
+| `unreadable-refuses` | A failed lookup in `~/.ssh/known_hosts` fails the play. | `check_operator_known_hosts` | exit 1 at `no known_hosts` |
+| `link-followed` | The inspection of the SSH inputs follows links. | `check_pin_file` | `link to a file (): accepted as the pin file` |
+| `not-created-privately` | The new pin file gets mode 0644. | `check_pin_file` | `the new pin file: 0o100644` |
+| `created-before-the-lock` | Inspection, refusal and creation move above the shared pin lock. | `check_pin_file` | `the pin file was created without the shared lock` |
+| `check-mode-refuses` | The search does not allow for a missing pin file in check mode. | `check_pin_file` | `check mode without a pin file` |
+| `missing-key-accepted` | A missing private key passes the refusal, as a missing pin file does. | `check_pin_file` | `no private key` |
+| `close-access-without-f` | The close-access lookup has no `-f`. | `check_close_access_lookup` | `close-access does not find the published pin` |
+| `close-access-reads-known-hosts` | That lookup reads `~/.ssh/known_hosts`. | `check_close_access_lookup` | `close-access does not find the published pin` |
+| `verify-expects-known-hosts` | `validate_pinned_ssh` expects `~/.ssh/known_hosts`. | `host_machine_provision_contract.py` | `sudo: wrong failed check`: Verify stops at the pinned SSH |
+
+All thirteen were red, and the unbroken tree is green in both contracts. The
+duplicate, RSA, ECDSA, `@revoked` and `@cert-authority` refusals above now run
+on the pin file. These observations are software verification only: libvirt's
+answers are stubs and no Machine was reached.
+## An application window names its Machine by the host's evidence
+
+The check is `python tests/guest_app_surface_provenance_contract.py`. Resolver
+is `tools/surface_provenance.py`, Registry is
+`tools/hyperlabctl/hyperlabctl/surface_registry.py`, Shell is
+`ShellState.qml`. Run on 2026-12-26; after each break the file was copied back.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `arguments-unchecked` | Resolver: the command line is not compared. | `contract 2: another Machine's socket is shown as a Machine's` |
+| `script-alone-checked` | Resolver: only the part up to the script is compared. | The same line |
+| `extra-arguments-pass` | Resolver: what follows the socket is not compared. | `contract 2: an argument more is shown as a Machine's` |
+| `start-time-unchecked` | Resolver: the registered start time is not compared. | `contract 2: another start time is shown as a Machine's` |
+| `registry-names-the-executable` | Resolver: a filter's executable is compared with its registry entry only. | `contract 2: an executable that only the registry names is shown as a Machine's` |
+| `request-names-the-executable` | Registry: any executable is accepted in a request for this kind. | `contract 2: the registry takes the executable` of the installed version `from a request` |
+| `machine-from-the-class` | Resolver: a class that is a Machine's name replaces the registered Machine. | `contract 1: the filter's window that calls itself 'srv-tz-01'` ... `does not read sid on dev` |
+| `entry-names-the-link` | Registry: the entry records `/usr/bin/python3` and not the file it leads to. | `contract 1: the filter's window that calls itself 'kitty'` ... `does not read sid on dev` |
+| `filter-names-itself` | Resolver: an unregistered filter takes the Machine its command line names. | `contract 3: a filter nobody registered is shown as a Machine's` |
+| `one-python-version` | Resolver: the executable is `python3.14`. | `contract 4: a filter on the new Python does not read srv-tz-01 on services` |
+| `python-found-once` | Resolver: the installed Python is looked up once per process. | The same line |
+| `old-python-refuses-the-registry` | Resolver: an entry with another Python makes the whole registry invalid. | `the resolver answers nothing at all` |
+| `any-kind-any-executable` | Resolver: the registry may name any executable for every kind. | `contract 5: the registry may name another executable for a fixed kind` |
+| `arguments-of-every-kind` | Resolver: the filter's checks run for the three other kinds too. | `contract 5: a registered terminal is refused` |
+| `kind-detected-too` | Shell: `guest-app` is also a kind of `detected-guest`. | `contract 6: the shell accepts` both |
+| `kind-unknown-to-the-shell` | Shell: `managed-guest` loses the kind. | `contract 6: the shell accepts` the three old kinds |
+| `reason-unknown-to-the-shell` | Shell: `registered-arguments-mismatch` has no words. | `python tests/surface_provenance_live_binding_contract.py`: `shell and resolver reason vocabularies differ: ['registered-arguments-mismatch']` |
+
+All seventeen were red, and the restored files are green. One case runs the real
+filter and reads the real process table; the others use fixtures. These
+observations are software verification only: no compositor, no cage and no
+Machine took part.
+
 ## The answer beside the row that asked
 
 `python tests/machine_pane_answer_contract.py` runs the real Machine pane at

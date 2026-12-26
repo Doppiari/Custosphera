@@ -87,7 +87,7 @@ there.
 | [0034](adr/0034-usb-passthrough.md) | USB passthrough per Machine |
 | [0035](adr/0035-microphone-and-camera.md) | microphone and camera per Machine and session |
 | [0036](adr/0036-machine-snapshots-and-backups.md) | snapshots and encrypted backups of Machines |
-| [0041](adr/0041-seamless-guest-applications.md) | application windows of Windows Machines (option B); option A, for Linux Machines, is accepted; only its filter is built, and nothing starts it |
+| [0041](adr/0041-seamless-guest-applications.md) | application windows of Windows Machines (option B); option A, for Linux Machines, is accepted; its filter and the host's answer for the filter's windows are built, and nothing starts it |
 | [0042](adr/0042-network-device-machine.md) | the Wi-Fi card in a network Machine |
 | [0043](adr/0043-usb-controller-machine.md) | the USB controller in a USB Machine |
 | [0044](adr/0044-measured-boot.md) | a signed and measured boot with TPM2 unlock |

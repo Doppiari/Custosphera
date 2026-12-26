@@ -18,6 +18,18 @@ mean each one has been checked on a laptop. Hardware results are kept
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
   profile is applied again.
+- **Added:** New Machine offers **Gaming (dirty)**: a Machine with the graphics card for
+  mods and third-party launchers, with Lutris and Wine installed and a disk of at least
+  100 GiB in every size. Never sign in there with an account that owns purchases. After it
+  has used the graphics card, clean and dev Machines need a restart of the computer to use
+  it. It passes the automated tests, but nobody has played on one yet. See
+  [the guide](docs/first-machine.md#mods-and-other-launchers).
+- **Fixed:** connecting to a Machine with an ordinary `ssh` no longer breaks its next
+  start. Custosphera now keeps the Machines' host keys in a file of its own,
+  `~/.ssh/hyperlab_known_hosts`, and neither needs nor changes your `~/.ssh/known_hosts`.
+- **Added:** the host can tell which Machine an application window belongs to, from the
+  program it started for that Machine, and never from the window's title or name. No
+  command opens such a window yet, so a Machine still opens as a whole desktop.
 - **Changed:** when a Machine that may use the GPU received it while already running, and
   the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
   the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
@@ -42,6 +54,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   longer changes which Machines may use the GPU until the next reboot, and is not refused
   because of an earlier one. No Machine starts that way yet: this prepares the choice of
   starting with or without the GPU.
+- **Added:** a hand-written Machine specification may say `gpu_lease: optional`, for a Linux
+  Machine meant to run with the GPU or without it. Both forms of its virtual machine are
+  now defined, but such a Machine still always starts with the GPU: there is no choice yet.
 - **Changed:** the plan for opening a Linux Machine's terminal, files and browser as
   windows on the host is decided, with what it costs in security. Nothing of it is built
   yet: a Machine still opens as a whole desktop.

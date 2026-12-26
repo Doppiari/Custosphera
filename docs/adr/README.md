@@ -54,7 +54,8 @@ entered the pipeline.
     Machine chooses at each start whether this run owns the GPU; initially
     `workstation-dev-standard` only, default without the dedicated NVIDIA
     GPU (operator's decision, 2026-11-05; unpublished source in the record).
-    Only the qemu hook's part is built; image readiness, Create acceptance
+    Only the qemu hook's part, the spec key and the two rendered shapes are
+    built, and nothing chooses a shape; image readiness, Create acceptance
     and the physical GPU → no-GPU → GPU test remain open (see the record's
     preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —
@@ -140,8 +141,9 @@ entered the pipeline.
     — accepted for Linux Machines, operator's decision of 2026-12-25: a
     Machine's applications as windows on the host, through Waypipe and one
     host filter per Machine, each in a cage, with the clipboard kept inside
-    the Machine. Built: the filter, which nothing starts yet — a Machine is
-    still a whole desktop. Windows Machines (option B) stay proposed.
+    the Machine. Built: the filter and the host's answer for its windows;
+    nothing starts it yet — a Machine is still a whole desktop. Windows
+    Machines (option B) stay proposed.
 42. [`0042-network-device-machine.md`](0042-network-device-machine.md) —
     proposed: a sys-net Machine owns the Wi-Fi card; the host routes the five
     networks through it and keeps their isolation.

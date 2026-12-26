@@ -1,4 +1,9 @@
-<domain type="kvm"{% if guest_plan.device_profile == 'vfio' and guest_plan.looking_glass %} xmlns:qemu="http://libvirt.org/schemas/domain/qemu/1.0"{% endif %}>
+{# ADR 0019: only a lease plan has two shapes, chosen by guest_gpu_render. A
+   shape that is neither has no entry in the table, and rendering stops. -#}
+{% set gpu_lease = guest_plan.gpu_lease | default(none) -%}
+{% set gpu_shape = {'with': 'with', 'without': 'without'}[guest_gpu_render | default('with')] -%}
+{% set run_has_gpu = gpu_lease is none or gpu_shape == 'with' -%}
+<domain type="kvm"{% if guest_plan.device_profile == 'vfio' and guest_plan.looking_glass and run_has_gpu %} xmlns:qemu="http://libvirt.org/schemas/domain/qemu/1.0"{% endif %}>
   <name>{{ guest_plan.name }}</name>
   <uuid>{{ guest_plan.uuid }}</uuid>
   <metadata>
@@ -10,12 +15,12 @@
       device-profile="{{ guest_plan.device_profile }}"
       network-profile="{{ guest_plan.network_profile }}"
       product-machine="{{ 'true' if 'managed-machine' in guest_plan.tags else 'false' }}"
-      gpu-handoff-profile="{{ guest_plan.gpu_handoff_profile | default('', true) }}"/>
+      gpu-handoff-profile="{{ guest_plan.gpu_handoff_profile | default('', true) }}"{% if gpu_lease is not none %} gpu-lease="{{ gpu_shape }}"{% endif %}/>
   </metadata>
   <memory unit="MiB">{{ guest_resolved_memory_mb }}</memory>
   <currentMemory unit="MiB">{{ guest_resolved_memory_mb }}</currentMemory>
   <vcpu placement="static">{{ guest_plan.vcpus }}</vcpu>
-{% if guest_plan.device_profile == 'vfio' and guest_vfio.cpu_pinning.enabled %}
+{% if guest_plan.device_profile == 'vfio' and guest_vfio.cpu_pinning.enabled and run_has_gpu %}
   <iothreads>1</iothreads>
   <cputune>
 {% for pin in guest_vfio.cpu_pinning.vcpu_pins %}
@@ -57,7 +62,7 @@
     </kvm>
 {% endif %}
   </features>
-{% if guest_plan.device_profile == 'vfio' and guest_vfio.cpu_pinning.enabled %}
+{% if guest_plan.device_profile == 'vfio' and guest_vfio.cpu_pinning.enabled and run_has_gpu %}
   <cpu mode="host-passthrough" check="none" migratable="off">
     <topology sockets="{{ guest_vfio.cpu_pinning.topology.sockets }}" dies="{{ guest_vfio.cpu_pinning.topology.dies }}" cores="{{ guest_vfio.cpu_pinning.topology.cores }}" threads="{{ guest_vfio.cpu_pinning.topology.threads }}"/>
   </cpu>
@@ -81,7 +86,7 @@
   </pm>
   <devices>
     <disk type="file" device="disk">
-      <driver name="qemu" type="qcow2" cache="none" discard="unmap"{% if guest_plan.device_profile == 'vfio' and guest_vfio.cpu_pinning.enabled %} iothread="1"{% endif %}/>
+      <driver name="qemu" type="qcow2" cache="none" discard="unmap"{% if guest_plan.device_profile == 'vfio' and guest_vfio.cpu_pinning.enabled and run_has_gpu %} iothread="1"{% endif %}/>
       <source file="{{ guest_plan.disk_path }}">
         <seclabel model="dac" relabel="no"/>
       </source>
@@ -124,7 +129,7 @@
       <target type="virtio" name="org.qemu.guest_agent.0"/>
     </channel>
 {% endif %}
-{% if guest_plan.device_profile == 'vfio' %}
+{% if guest_plan.device_profile == 'vfio' and run_has_gpu %}
 {% for device in guest_vfio.devices %}
     <hostdev mode="subsystem" type="pci" managed="yes">
       <driver name="vfio"/>
@@ -179,7 +184,7 @@
     <label>+{{ guest_machine_uid }}:+{{ guest_machine_gid }}</label>
   </seclabel>
 {% endif %}
-{% if guest_plan.device_profile == 'vfio' and guest_plan.looking_glass %}
+{% if guest_plan.device_profile == 'vfio' and guest_plan.looking_glass and run_has_gpu %}
   <qemu:commandline>
     <qemu:arg value="-device"/>
     <qemu:arg value="{'driver':'ivshmem-plain','id':'shmem0','memdev':'looking-glass'}"/>

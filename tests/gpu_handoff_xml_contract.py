@@ -20,7 +20,9 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
+sys.path.insert(0, str(ROOT / "tests"))
 
+from gpu_lease_shapes_contract import lease_shapes  # noqa: E402
 from hyperlabctl.machine_factory import (  # noqa: E402
     materialize_machine,
     write_projected_vm_spec,
@@ -213,11 +215,12 @@ def template_domain_xml(directory: Path, transport: dict[str, Any]) -> tuple[str
                       undefined=StrictUndefined, autoescape=False, keep_trailing_newline=True)
     xml = env.get_template("domain.xml.j2").render(guest_plan=plan, guest_resolved_memory_mb=4096,
                                                    guest_vfio={})
-    # Compatibility guard, not a lease shape: ADR 0019's two-shape planner is
-    # unbuilt. The same Machine identity is rendered by the same template with
-    # the VFIO branch and the reviewed Looking Glass block, its transport taken
-    # from the host policy, so the hook's acceptance of the reviewed argv can
-    # never depend on the reference domain's name.
+    # Compatibility guard, not a lease shape: this Template offers no lease, so
+    # its plan has none, and main() takes the two shapes from a lease spec. The
+    # same Machine identity is rendered by the same template with the VFIO
+    # branch and the reviewed Looking Glass block, its transport taken from the
+    # host policy, so the hook's acceptance of the reviewed argv can never
+    # depend on the reference domain's name.
     looking = yaml.safe_load((ROOT / "group_vars/all/looking-glass.yml").read_text())
     vfio = {
         "cpu_pinning": {"enabled": False},
@@ -431,6 +434,26 @@ def main() -> None:
         result = fixture.run(with_gpu, name)
         assert result.returncode == 0, f"product Machine Looking Glass XML refused: {result.stderr}"
         assert (fixture.state / "trust").read_bytes() == b"2\n"
+        managed.unlink()
+        # ADR 0019: the two shapes of one lease plan, mapped to dev. The one
+        # without the GPU keeps the recorded rung, or records none; the GPU
+        # shape of the same Machine then lowers it.
+        name, with_gpu, gpu_less = lease_shapes()
+        managed = fixture.root / "domains.d" / f"{name}.conf"
+        managed.write_text(f"{name} dev\n")
+        fixture.answers(gpu_less, "none\n", domain=name)
+        fixture.answers(with_gpu, "passthrough\n", domain=name)
+        fixture.reset_state(False)
+        result = fixture.run(gpu_less, name)
+        assert result.returncode == 0, f"GPU-less lease shape refused: {result.stderr}"
+        assert not fixture.state.exists(), "the GPU-less lease shape created ladder state"
+        fixture.reset_state(True)
+        result = fixture.run(gpu_less, name)
+        assert result.returncode == 0, f"GPU-less lease shape refused: {result.stderr}"
+        assert (fixture.state / "trust").read_bytes() == b"3\n", "the GPU-less lease shape moved the rung"
+        result = fixture.run(with_gpu, name)
+        assert result.returncode == 0, f"GPU lease shape refused: {result.stderr}"
+        assert (fixture.state / "trust").read_bytes() == b"2\n", "the GPU lease shape did not lower the rung"
         managed.unlink()
         fixture.reset_state(False)
         assert fixture.run("", phase="release").returncode == 0

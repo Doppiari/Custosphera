@@ -345,6 +345,10 @@ proof.
 - [`guest-kvmfr-owner-before-account.md`](guest-kvmfr-owner-before-account.md):
   on a new Machine udev resolved the kvmfr owner before cloud-init created
   the account; the role re-reads the rules when that happened.
+- [`ordinary-ssh-broke-next-start.md`](ordinary-ssh-broke-next-start.md): an
+  ordinary `ssh` added a Machine's other host keys to the operator's
+  `known_hosts`, and the next start refused them; the pins now live in a file
+  only the platform writes.
 - [`guest-host-key-unknown-after-first-boot.md`](guest-host-key-unknown-after-first-boot.md):
   a new Machine's SSH host key is now read through QEMU Guest Agent and
   pinned, never accepted from the network.

@@ -1811,7 +1811,7 @@ def check_existing_case(server: bool, failure: str, *, server_status: str = "L",
         mock(connections, "_runtime_inventory", return_value=base / "guest.ini")
         mock(connections, "_executable", return_value="ansible-inventory")
         key = str(Path.home() / ".ssh/hyperlab_ed25519")
-        hosts = str(Path.home() / ".ssh/known_hosts")
+        hosts = str(Path.home() / ".ssh/hyperlab_known_hosts")
         options = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                    "-o", f"UserKnownHostsFile={hosts}", "-o", "IdentitiesOnly=yes"]
         ssh = ["ssh", "-F", "/dev/null", "-o", "GlobalKnownHostsFile=/dev/null", *options, "-i", key, "test@192.0.2.1"]

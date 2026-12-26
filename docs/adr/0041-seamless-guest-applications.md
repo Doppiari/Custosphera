@@ -1,10 +1,11 @@
 # ADR 0041 - Seamless guest applications
 
 Status: accepted for Linux Machines (option A, the operator's decision of
-2026-12-25); option B, for Windows Machines, stays proposed. Only the filter
-is built (`tools/guest_app_filter.py`), checked against a fake compositor;
-nothing starts it yet. HyperLab does not provide Qubes OS security
-properties, and seamless applications would not either.
+2026-12-25); option B, for Windows Machines, stays proposed. Built so far:
+the filter (`tools/guest_app_filter.py`), checked against a fake compositor,
+and the host's answer for the windows of a registered filter, checked on
+fixtures. Nothing starts or registers a filter yet. HyperLab does not provide
+Qubes OS security properties, and seamless applications would not either.
 
 ## Context
 
@@ -104,7 +105,13 @@ fullscreen application window rests on software checks only.
   process that owns the window. The host registers that PID for the Machine
   when it starts the filter, and the focused-surface resolver answers from
   that registration, as it does for the registered viewers. It is the PID of
-  the filter itself, not of the program that builds its cage. The title, the
+  the filter itself, not of the program that builds its cage. Python runs many
+  programs, so the resolver also wants the filter's exact command line, with
+  the checkout's own script and the Machine's own socket,
+  `$XDG_RUNTIME_DIR/custosphera-apps/<Machine>/wayland-0`. A filter that still
+  runs on a Python replaced by an update no longer passes, and its windows
+  read Unknown until that Machine's applications are closed and opened again.
+  The title, the
   application name and the icon come from the guest and prove nothing.
 
 ## Measured on 2026-12-25

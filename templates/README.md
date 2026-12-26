@@ -20,7 +20,7 @@ carry runtime observations.
 | [`server-debian`](server-debian.yml) | `debian-server` (not built; draft) | permanent or disposable, standard device, dev, services or lab network, SSH only |
 | [`server-fedora`](server-fedora.yml) | `fedora` | permanent or disposable, standard device, dev or lab network, SSH only |
 | [`gaming-clean`](gaming-clean.yml) | `arch` | permanent, VFIO, clean network, GPU class `clean`, Linux Looking Glass, a disk of at least 100 GiB; no game was played on it yet |
-| [`gaming-dirty`](gaming-dirty.yml) | `arch-gaming-dirty` (placeholder; draft) | permanent, VFIO, dirty network, GPU class `dirty`, Linux Looking Glass |
+| [`gaming-dirty`](gaming-dirty.yml) | `arch` | permanent, VFIO, dirty network, GPU class `dirty`, Linux Looking Glass, a disk of at least 100 GiB; no game was played on it yet |
 | [`svc-jellyfin`](svc-jellyfin.yml) | `debian-server` (not built; draft, [ADR 0031](../docs/adr/0031-service-appliance-templates.md)) | permanent, standard device, services network, the appliance of `service-specs/svc-jellyfin.yml` |
 | [`browser-disposable`](browser-disposable.yml) | `arch-browser` (placeholder; draft, [ADR 0030](../docs/adr/0030-disposable-browser-image.md)) | disposable only, standard device, dirty network, no GPU |
 
@@ -35,13 +35,14 @@ Machine from it: [`../docs/first-machine.md`](../docs/first-machine.md).
 workstation and its network list is bound to its receipt, so the desktop is
 installed at the first profile pass instead.
 
-`gaming-clean` uses the upstream `arch` image too: its first profile pass
-installs the desktop, the NVIDIA driver, Steam and Heroic. That image is
-2 GiB, so the Template sets `minimum_disk_gib`, the smallest disk it is useful
+`gaming-clean` and `gaming-dirty` use the upstream `arch` image too: the first
+profile pass installs the desktop, the NVIDIA driver and the programs, Steam
+and Heroic in the first, Lutris and Wine in the second. That image is 2 GiB,
+so both Templates set `minimum_disk_gib`, the smallest disk they are useful
 with. Balanced and Performance give at least that much, and a custom disk
 below it is refused. A Template without the field keeps the sizes its image
-gives. The placeholder `arch-gaming-clean` keeps its id for a Workbench
-capture, which would make a creation faster.
+gives. The placeholders `arch-gaming-clean` and `arch-gaming-dirty` keep their
+ids for a Workbench capture, which would make a creation faster.
 
 The server Templates offer disposable Machines too. Their disk is a libvirt
 transient disk, so every stop throws away what the Machine wrote and every
