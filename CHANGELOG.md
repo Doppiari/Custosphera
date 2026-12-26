@@ -20,6 +20,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   has used the graphics card, clean and dev Machines need a restart of the computer to use
   it. It passes the automated tests, but nobody has played on one yet. See
   [the guide](docs/first-machine.md#mods-and-other-launchers).
+- **Fixed:** connecting to a Machine with an ordinary `ssh` no longer breaks its next
+  start. Custosphera now keeps the Machines' host keys in a file of its own,
+  `~/.ssh/hyperlab_known_hosts`, and neither needs nor changes your `~/.ssh/known_hosts`.
 - **Changed:** when a Machine that may use the GPU received it while already running, and
   the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
   the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if

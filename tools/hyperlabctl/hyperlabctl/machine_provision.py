@@ -656,7 +656,7 @@ def validate_pinned_ssh(hostvars: dict[str, Any], argv: list[str]) -> None:
         raise Unavailable("SSH inventory lacks the Machine account")
     key_dir = Path.home() / ".ssh"
     expected = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                "-o", f"UserKnownHostsFile={key_dir / 'known_hosts'}", "-o", "IdentitiesOnly=yes",
+                "-o", f"UserKnownHostsFile={key_dir / 'hyperlab_known_hosts'}", "-o", "IdentitiesOnly=yes",
                 "-i", str(key_dir / "hyperlab_ed25519"), f"{user}@{host}"]
     if argv != expected:
         raise Unavailable("SSH inventory differs from the managed identity or host-key settings")

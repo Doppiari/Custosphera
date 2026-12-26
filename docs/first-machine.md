@@ -164,8 +164,11 @@ needs an answering agent, the specifically disabled response and a re-read
 host key matching the pin; fixture results are no observation of a Machine.
 
 The inventory step also reads the new Machine's SSH host key through QEMU
-Guest Agent and pins it in `~/.ssh/known_hosts` for its address, so the
-strict SSH check never trusts a key shown on the network.
+Guest Agent and pins it in `~/.ssh/hyperlab_known_hosts` for its address, so
+the strict SSH check never trusts a key shown on the network. Only the
+inventory step writes that file. Your own `~/.ssh/known_hosts` is neither
+used nor changed: when it has entries for the address, the step says so and
+prints the `ssh-keygen -R` command that removes them.
 
 The last command proves what the steps before it should have left, over
 the pinned SSH channel. `sudo -n true` in the guest must be refused with "a
@@ -262,7 +265,7 @@ order, and stops at the first that fails:
 | --- | --- |
 | Domain matches spec | the generated spec is exactly the record's projection and strict XML comparison in `vm-validate.yml` accepts the domain (the operation window asks for the become password) |
 | Publish strict inventory | `vm-guest-inventory.yml` publishes the host-side inventory again |
-| SSH with the pinned key | SSH answers at the published address and account using the managed identity and known-hosts file |
+| SSH with the pinned key | SSH answers at the published address and account using the managed identity and `~/.ssh/hyperlab_known_hosts` |
 | Guest execution disabled | `guest-info` enables exactly the RPCs in `guest_access_close_agent_rpcs` and lists `guest-exec` once as disabled. Only then does the verifier ask the agent to confirm that refusal |
 | Passwordless sudo closed | workstation only: `sudo -n true` asks for a password |
 | Server account sudo policy | `passwd -S` confirms a locked or passwordless account, or confirms a usable password and `sudo -n true` asks for it. An unreadable status fails the check |
@@ -344,8 +347,18 @@ A server account has no password, so the last step restricts the guest
 agent and keeps its passwordless sudo: removing it would leave the Machine
 without administration.
 
-The inventory step pins the new host key, so plain `ssh` to the address it
-wrote works with strict checking too.
+The inventory step pins the new host key. `hyperlabctl open ssh srv-01` opens
+a terminal on the Machine with that pin and strict checking. The same by hand,
+with the account and the address from `/run/user/$UID/srv-01.ini`:
+
+```bash
+ssh -o UserKnownHostsFile=~/.ssh/hyperlab_known_hosts \
+  -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+  -i ~/.ssh/hyperlab_ed25519 ACCOUNT@ADDRESS
+```
+
+A plain `ssh` does not know the pin: it asks you to accept a key shown on the
+network, and keeps it in your own `~/.ssh/known_hosts`.
 
 ## Restarting a disposable server
 
@@ -382,7 +395,7 @@ that no run is active, then remove it with `rmdir`.
 
 All Machines of the same owner also share
 `/run/user/$UID/known-hosts.lock` while the publisher checks and updates
-`~/.ssh/known_hosts`. A concurrent publisher refuses without changing pins
+`~/.ssh/hyperlab_known_hosts`. A concurrent publisher refuses without changing pins
 or publishing inventory, and releases only its own Machine lock. After the
 other publication ends, retry the inventory step for the refused Machine:
 

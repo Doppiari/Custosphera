@@ -11168,3 +11168,36 @@ All twenty-seven were red and the unbroken copy is green in both contracts.
 which the declaration `xmlns:qemu=` does not contain. It now looks for the
 namespace itself. These observations are software verification only: no Machine
 was started without its GPU.
+
+## Machine SSH pins live in a file only the platform writes
+
+The checks are functions of `tests/guest_inventory_contract.py`, which runs the
+real publisher and the real lookup of `playbooks/guest-close-access.yml` in a
+temporary home, and `python tests/host_machine_provision_contract.py` for the
+last row. Run on 2026-12-26, each break in its own copy of the tracked files.
+Run one function with:
+
+```bash
+python -c 'import sys; sys.path.insert(0,"tests"); import guest_inventory_contract as t; t.check_pin_file()'
+```
+
+| Mutation | Break | Focused check | Observed red |
+| --- | --- | --- | --- |
+| `pin-into-known-hosts` | The pin task writes `~/.ssh/known_hosts` again. | `check_operator_known_hosts` | exit 1 at `no known_hosts`, the first publication |
+| `record-names-known-hosts` | The record's `UserKnownHostsFile` is `~/.ssh/known_hosts`. | `check_operator_known_hosts` | `ssh -G` shows `home/.ssh/known_hosts` |
+| `record-updates-host-keys` | The record adds `-o UpdateHostKeys=yes`. | `check_operator_known_hosts` | `an ssh that uses the record may write the pin file` |
+| `no-advice` | The message about the operator's own entries is never printed. | `check_operator_known_hosts` | `plain entries`, with the output that lacks it |
+| `unreadable-refuses` | A failed lookup in `~/.ssh/known_hosts` fails the play. | `check_operator_known_hosts` | exit 1 at `no known_hosts` |
+| `link-followed` | The inspection of the SSH inputs follows links. | `check_pin_file` | `link to a file (): accepted as the pin file` |
+| `not-created-privately` | The new pin file gets mode 0644. | `check_pin_file` | `the new pin file: 0o100644` |
+| `created-before-the-lock` | Inspection, refusal and creation move above the shared pin lock. | `check_pin_file` | `the pin file was created without the shared lock` |
+| `check-mode-refuses` | The search does not allow for a missing pin file in check mode. | `check_pin_file` | `check mode without a pin file` |
+| `missing-key-accepted` | A missing private key passes the refusal, as a missing pin file does. | `check_pin_file` | `no private key` |
+| `close-access-without-f` | The close-access lookup has no `-f`. | `check_close_access_lookup` | `close-access does not find the published pin` |
+| `close-access-reads-known-hosts` | That lookup reads `~/.ssh/known_hosts`. | `check_close_access_lookup` | `close-access does not find the published pin` |
+| `verify-expects-known-hosts` | `validate_pinned_ssh` expects `~/.ssh/known_hosts`. | `host_machine_provision_contract.py` | `sudo: wrong failed check`: Verify stops at the pinned SSH |
+
+All thirteen were red, and the unbroken tree is green in both contracts. The
+duplicate, RSA, ECDSA, `@revoked` and `@cert-authority` refusals above now run
+on the pin file. These observations are software verification only: libvirt's
+answers are stubs and no Machine was reached.
