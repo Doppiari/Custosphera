@@ -270,12 +270,12 @@ and an automatic one can come back smaller.
 
 A managed start, and its `--check` prediction, read the memory available
 while holding the capacity start lock and, for a GPU Machine, the GPU start
-lock: the empty directories `capacity.lock` and `gpu.lock` under
-`/var/lib/libvirt/images/hyperlab/state/locks/`, removed when the run ends.
-So a prediction writes that much host state. A run killed in between leaves
-a lock behind and every later start stops at it. While no start is running,
-remove it with `rmdir`, which refuses anything that is not an empty
-directory.
+lock: the empty directories `capacity.lock` and `gpu.lock` in
+`/run/hyperlab-guest-locks`, removed when the run ends. So a prediction
+writes that much host state. A run killed in between, a prediction included,
+leaves a lock behind that refuses later starts until the next reboot, which
+clears it. To start again before that, while no start is running, remove it
+with `rmdir`, which refuses anything that is not an empty directory.
 
 Disk growth stays a separate irreversible transaction and must run before
 resource reconfiguration when both the checked-in disk size and profile change:

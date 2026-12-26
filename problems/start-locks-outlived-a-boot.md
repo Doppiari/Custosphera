@@ -46,9 +46,13 @@ because `rmdir` is the wrong answer to something nobody here made. Order and
 release are unchanged: the Machine's lock, then GPU, then capacity, given
 back in reverse.
 
-Validation and a dry run (`--check`) take no lock. The check that comes
-before the acquisition, and writes nothing, is what refuses them while
-another operation holds the Machine.
+Validation takes no lock. A dry run (`--check`) does not take the Machine's
+own lock, but a dry run of a start does take the GPU and capacity locks for a
+short time, because it predicts from the same readings as a real start. Killed
+at that point it leaves them behind, as a real start does. The check that
+comes before the acquisition of the Machine's lock, and writes nothing, is
+what refuses validation and a dry run while another operation holds the
+Machine.
 
 The Machine's own lock is now `vm-<machine>.lock`. It was `<machine>.lock`, in
 the same directory as the global ones, so a Machine called `capacity`, or one
@@ -118,8 +122,9 @@ start succeed, with old locks still on the store. It starts Machines with and
 without the GPU, and Machines named like a global lock; it refuses a create
 and a reset beside another one and sees that one's lock untouched; it runs the
 update's own command over an older start's locks. It validates and dry-runs
-a Machine that another operation holds and sees both refused by the lock. It
-also plants links, files, filled directories and writable directories in
-place of the lock and of its directory.
+a Machine that another operation holds and sees both refused by the lock, and
+dry-runs the start of a free one, which holds the GPU and capacity locks while
+it reads the host and leaves none. It also plants links, files, filled
+directories and writable directories in place of the lock and of its directory.
 `tests/guest_order_contract.py` refuses a lifecycle lock taken any other way,
 released by an operation that did not take it, or checked after it is taken.
