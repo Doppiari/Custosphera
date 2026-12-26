@@ -21,13 +21,21 @@ lab    0
 ```
 
 Each GPU-capable domain maps to one handoff profile. On the libvirt `prepare`
-phase the hook compares the domain's level with the level recorded in
-`/run/gpu-handoff/trust` for the current boot:
+phase of a mapped domain whose XML carries passthrough, the hook compares the
+domain's level with the level recorded in `/run/gpu-handoff/trust` for the
+current boot:
 
 - equal or lower: the domain may take the GPU and the recorded level drops to
   its level;
 - higher: refused. Only a host reboot clears the record and raises the ceiling
   again.
+
+The level moves only for real passthrough. A mapped domain that starts without
+a host device is accepted at any recorded level, even a corrupt one, and
+leaves the record as it is: no lock is taken, no level is read or written, no
+refusal is recorded and no state directory is created. Its policy must still be
+valid: a corrupt or empty rotation, or an unknown profile, refuses it like any
+other mapped domain.
 
 `/run` is a tmpfs, so the record never survives a reboot. A missing, redirected,
 corrupt or duplicated policy input is a refusal, never a default.
@@ -49,7 +57,7 @@ in between.
 /run/gpu-handoff/refused.*   a refusal record in progress, never read
 ```
 
-For a mapped domain the hook:
+For a mapped domain whose XML carries passthrough the hook:
 
 1. creates the state directory if needed and refuses one that is a symlink;
 2. creates the lock privately if needed, refuses a lock that is a symlink or
@@ -91,8 +99,8 @@ current boot is never replaced, and the refusal names it, its age and how to
 release it
 ([problem](../problems/start-locks-outlived-a-boot.md)). The hook never takes them and the playbook never takes this one,
 so a managed start whose hook runs inside them cannot wait on itself. The
-managed locks order managed starts; this lock orders every `prepare`, managed
-or not.
+managed locks order managed starts; this lock orders every `prepare` that moves
+the ladder, managed or not.
 
 The ladder is monotonic per boot by design. It does not try to prove that a GPU
 reset removed guest state; it assumes it did not. That is why the decision is a
@@ -129,6 +137,15 @@ XML, a document type, and a missing, duplicated or mismatched domain name
 refuse. This is a structural policy preflight, not a replacement for libvirt's
 complete domain schema validation. Other hook phases retain their immediate
 success without reading XML or policy.
+
+When it accepts, the preflight prints exactly one word on stdout, after every
+check has passed: `passthrough` when the XML contains any `<hostdev>` element,
+of any mode or type (PCI, USB, mediated device), or any
+`<interface type='hostdev'>`; `none` otherwise. A refusal prints nothing there.
+The hook keeps the word to itself and refuses any other answer, for every
+domain and before it creates or reads any state. The reviewed Looking Glass
+arguments below are not passthrough and do not change the answer. A USB device
+moves the ladder too: the reading is conservative on purpose.
 
 A domain absent from both mapping surfaces passes without touching state only
 when its XML has no PCI `<hostdev type='pci'>`, hostdev
@@ -206,9 +223,12 @@ wrapper could add its own arguments; an `<interface type='network'>` is not
 resolved to its network's forward mode, so a network that forwards in
 `hostdev` mode is not seen as passthrough; and a device attached to a running
 domain (`virsh attach-device`) never reaches the hook, because libvirt's qemu
-hook has no phase for a hot-plug.
+hook has no phase for a hot-plug. A mapped domain whose XML shows no other host
+device is answered `none` on the first two routes as well, so the ladder does
+not move for it.
 
-The last route is reported, not refused. `hyperlabctl doctor` reads every
+The last route is reported for a domain outside the policy, not refused.
+`hyperlabctl doctor` reads every
 domain's live XML (`virsh dumpxml` without `--inactive`); a document that is
 not one `<domain>` with exactly one `<name>` matching the domain asked for is
 unreadable. Each domain that is not shut off and holds a PCI hostdev or a
@@ -228,6 +248,12 @@ domain cannot be read from the XML, so it is never called a confirmed holder.
 `domains.unguarded_vfio` uses the same installed membership. The report lasts
 only while the holder runs; nothing records it afterwards
 ([open record](../problems/gpu-held-outside-the-handoff-policy.md)).
+
+A device hot-plugged into a mapped Machine that started without one is neither
+ranked nor reported. The hook left the ladder alone at `prepare` and does not
+see the hot-plug, and the doctor report skips every holder the
+installed policy maps. The recorded level can then be cleaner than the GPU's
+real history until the next reboot.
 
 ## The ceiling rule
 
@@ -272,5 +298,6 @@ would break the existing guest lifecycle without changing what it means.
   that entry being matched at start, and of an unmapped passthrough domain
   being refused, is still open.
 - A boot-scoped GPU lease (a GPU-capable Machine that may also start without
-  the GPU) is decided in [ADR 0019](adr/0019-gpu-lease.md) and not yet
-  implemented.
+  the GPU) is decided in [ADR 0019](adr/0019-gpu-lease.md). Only the hook's
+  part is built: it leaves the ladder alone for a run without passthrough. No
+  managed flow produces such a run of a mapped Machine yet.

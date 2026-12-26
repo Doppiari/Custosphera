@@ -93,16 +93,20 @@ preconditions above is completed by that decision.
 
 ## Implementation status
 
+- Built: the hook's part only (software-verified in `tests/hook.bats` and
+  `tests/gpu_handoff_xml_contract.py`). A mapped domain whose prepare XML
+  carries no host device leaves the ladder untouched; any `<hostdev>`, PCI or
+  not, and any hostdev interface is ranked as before.
 - Not built: no Template offers `gpu_lease`, no planner renders the two
-  reviewed shapes, no managed start selects between them, and the hook
-  does not distinguish a GPU-capable Machine's run without the GPU.
-  Existing VFIO Machines still start with the GPU every time.
-- Activation: none — there is no lease implementation to activate. The
+  reviewed shapes and no managed start selects between them. Existing VFIO
+  Machines still start with the GPU every time.
+- Activation: none — the hook is installed with the GPU handoff policy, but
+  no managed flow defines a mapped Machine without its GPU. The
   selected [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
   remains `draft`, with `standard: true` and `vfio: false`. This decision
   neither promotes it nor makes it runnable in both shapes.
-- After the prerequisites, the planner, managed XML validation, hook and
-  Start changes above need separate reviewed implementation work. The
+- After the prerequisites, the planner, managed XML validation and Start
+  changes above need separate reviewed implementation work. The
   existing trust ladder, ownership checks and fail-closed refusals remain.
 
 ## Consequences

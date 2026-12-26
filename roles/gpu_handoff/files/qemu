@@ -112,14 +112,20 @@ fi
 
 # Inspect every prepare before creating a lock or touching the ladder. The
 # helper and its transport policy are installed root-owned, independent of
-# this checkout. The domain XML stays on stdin; it is never shell code.
+# this checkout. The domain XML stays on stdin; it is never shell code. The
+# helper answers an accepted domain with one word: whether its XML carries
+# passthrough. Any other answer is a refusal, never a default.
 XML_PREFLIGHT=/etc/gpu-handoff/xml-preflight.py
 if [[ ! -f "${XML_PREFLIGHT}" || ! -r "${XML_PREFLIGHT}" || -L "${XML_PREFLIGHT}" ]]; then
     echo "gpu-handoff: XML preflight missing, redirected or unreadable: refusing" >&2
     exit 1
 fi
-if ! /usr/bin/python3 -I "${XML_PREFLIGHT}" "${domain}" "${profile}" /etc/gpu-handoff/looking-glass.json; then
+if ! xml_answer="$(/usr/bin/python3 -I "${XML_PREFLIGHT}" "${domain}" "${profile}" /etc/gpu-handoff/looking-glass.json)"; then
     echo "gpu-handoff: XML preflight failed: refusing" >&2
+    exit 1
+fi
+if [[ "${xml_answer}" != "passthrough" && "${xml_answer}" != "none" ]]; then
+    echo "gpu-handoff: XML preflight gave no valid passthrough answer: refusing" >&2
     exit 1
 fi
 
@@ -164,6 +170,10 @@ if [[ -z "${trust}" ]]; then
     echo "gpu-handoff: domain ${domain} maps to unknown profile ${profile}: refusing" >&2
     exit 1
 fi
+
+# Only real passthrough moves the ladder. A mapped domain whose XML carries no
+# host device does not take the GPU: no lock, no rung, no refusal record.
+[[ "${xml_answer}" == "passthrough" ]] || exit 0
 
 # The read, the comparison and the commit are one transaction under a lock
 # owned by this hook alone. libvirt may run prepare hooks for different

@@ -10,6 +10,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-26
 
+- **Changed:** a Machine that may use the GPU but starts without any host device no
+  longer changes which Machines may use the GPU until the next reboot, and is not refused
+  because of an earlier one. No Machine starts that way yet: this prepares the choice of
+  starting with or without the GPU.
 - **Changed:** a network whose port isolation was changed outside the platform, for
   example with `virsh net-edit`, now counts as drift. While that network is active the
   apply refuses until the maintenance run, as for any other change.

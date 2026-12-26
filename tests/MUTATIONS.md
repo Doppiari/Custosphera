@@ -6120,7 +6120,7 @@ predicted check green (exit 0). No mutation stayed green.
 | Q3 | Inspect only the literal `qemu` prefix | Bats renamed-namespace refusal |
 | Q4 | Match ordered hostdev text with no space around `=` | Bats structural PCI/hostdev interface refusal |
 | Q5 | Reject every command-line block | Real rendered Looking Glass XML refused |
-| Q6 | Ignore helper failure | Bats failed-helper refusal/state preservation |
+| Q6 | Ignore helper failure | Bats helper that fails after a valid answer |
 | Q7 | Treat malformed XML as success | Bats missing/malformed mapped XML refusal |
 | Q8 | Fall back to transport defaults on invalid policy | XML contract invalid/duplicate policy accepted |
 | Q9 | Ignore the opened policy inode's owner | XML contract wrong-owner policy accepted |
@@ -6185,7 +6185,7 @@ mutations = [
     ('Q6-ignore-helper-failure', hook,
      [('    echo "gpu-handoff: XML preflight failed: refusing" >&2\n    exit 1',
        '    echo "gpu-handoff: XML preflight failed: refusing" >&2\n    :')],
-     ['bats', '--filter', 'missing or failed installed', 'tests/hook.bats'], 'not ok 1'),
+     ['bats', '--filter', 'fails after a valid answer', 'tests/hook.bats'], 'not ok 1'),
     ('Q7-ignore-malformed-xml', helper,
      [('        raise Refusal("invalid domain XML: malformed document") from error', '        return')],
      ['bats', '--filter', 'missing or malformed', 'tests/hook.bats'], 'not ok 1'),
@@ -6453,6 +6453,116 @@ with tempfile.TemporaryDirectory(prefix="r2-mutations-") as temporary:
         green = subprocess.run(command, text=True, capture_output=True, check=False, timeout=900)
         assert green.returncode == 0, (name, 'restored check not green')
         print(f"{name}: red; restored green", flush=True)
+PY
+```
+
+### Only real passthrough moves the ladder
+
+The preflight answers an accepted domain with one word and the hook ranks a
+mapped domain only when that word is `passthrough` (ADR 0019, the hook's part;
+[the policy](../docs/gpu-handoff-policy.md)). Run on 2026-12-26. Each break was
+observed red with the reason in the replay, and its restored check green.
+
+| Case | Invariant broken | Observed red check |
+|---|---|---|
+| Q27 | The preflight always answers `passthrough` | Bats: a mapped domain without passthrough moved the rung; XML contract "a run without passthrough moved the rung" |
+| Q28 | Only `type='pci'` host devices count | Bats: the USB device was not ranked; with the USB case left out, the mediated device |
+| Q29 | A hostdev interface does not count | Bats: the hostdev interface was not ranked |
+| Q30 | The hook leaves on `none` before it reads the rotation | Bats: a corrupt rotation accepted |
+| Q31 | Any answer other than `passthrough` is read as `none` | Bats: an empty answer accepted |
+| Q32 | The hook leaves on `none` after taking the lock | Bats: a fresh boot gained a state directory |
+| Q33 | The hook prints the answer | Bats: the accepted start printed output |
+| Q34 | The Looking Glass arguments count as passthrough | XML contract "a run without passthrough moved the rung" |
+| Q35 | A refusal also prints an answer | XML contract "helper answered 'none\n', not ''" |
+
+Q1 to Q26 were replayed the same day. Only Q6 (ignore helper failure) had
+stayed green against its first check: a helper that fails without an answer is
+now refused by the answer check too. Its check is now the helper that fails
+after a valid answer, which is red on that break.
+
+The replay runs each break in its own copy of the tree, four at a time:
+
+```bash
+python - <<'PY'
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+helper = 'roles/gpu_handoff/files/xml-preflight.py'
+hook = 'roles/gpu_handoff/files/qemu'
+contract = ['python', 'tests/gpu_handoff_xml_contract.py']
+
+
+def bats(name):
+    return ['bats', '--filter', name, 'tests/hook.bats']
+
+
+answer = '    print("passthrough" if carries_passthrough(root) else "none")\n'
+early = '[[ "${xml_answer}" == "passthrough" ]] || exit 0\n'
+refuse = '''if [[ "${xml_answer}" != "passthrough" && "${xml_answer}" != "none" ]]; then
+    echo "gpu-handoff: XML preflight gave no valid passthrough answer: refusing" >&2
+    exit 1
+fi
+'''
+rotation = 'trust=""\nrotation_entries=0\n'
+locked = 'if [[ -L "${STATE_FILE}" || ( -e "${STATE_FILE}" && ! -f "${STATE_FILE}" ) ]]; then\n'
+devices = '''    return any(node.tag == "hostdev"
+               or node.tag == "interface" and node.get("type") == "hostdev"
+'''
+mutations = [
+    ('Q27-always-passthrough', helper, [(answer, '    print("passthrough")\n')],
+     bats('leaves any recorded rung'), 'not ok 1'),
+    ('Q27-always-passthrough-contract', helper, [(answer, '    print("passthrough")\n')],
+     contract, 'a run without passthrough moved the rung'),
+    ('Q28-pci-hostdev-only', helper,
+     [(devices, devices.replace('"hostdev"\n', '"hostdev" and node.get("type") == "pci"\n', 1))],
+     bats('every kind of host device'), "device: <hostdev mode='subsystem' type='usb'/>"),
+    ('Q29-ignore-hostdev-interface', helper,
+     [(devices, '    return any(node.tag == "hostdev"\n')],
+     bats('every kind of host device'), 'device: <interface'),
+    ('Q30-exit-before-rotation', hook, [(early, ''), (rotation, early + rotation)],
+     bats('broken rotation or profile'), 'broken: corrupt'),
+    ('Q31-other-answer-is-none', hook, [(refuse, '')],
+     bats('any other answer'), "answer: ''"),
+    ('Q32-exit-after-the-lock', hook, [(early, ''), (locked, early + locked)],
+     bats('no ladder state on a fresh boot'), 'not ok 1'),
+    ('Q33-hook-prints-the-answer', hook, [(refuse, refuse + 'echo "${xml_answer}"\n')],
+     bats('leaves any recorded rung'), 'not ok 1'),
+    ('Q34-looking-glass-is-passthrough', helper,
+     [(answer, answer.replace('carries_passthrough(root)', 'carries_passthrough(root) or b"commandline" in raw'))],
+     contract, 'a run without passthrough moved the rung'),
+    ('Q35-refusal-with-an-answer', helper,
+     [('file=sys.stderr)\n        return 1', 'file=sys.stderr)\n        print("none")\n        return 1')],
+     contract, "helper answered 'none\\n', not ''"),
+]
+
+
+def replay(case):
+    name, path, edits, command, reason = case
+    # Each break lives in its own copy: the working tree is never changed.
+    with tempfile.TemporaryDirectory(prefix='gpu-answer-mutations-') as temporary:
+        tree = Path(temporary) / 'tree'
+        shutil.copytree('.', tree, symlinks=True, ignore=shutil.ignore_patterns('.git'))
+        target = tree / path
+        original = target.read_text()
+        mutated = original
+        for old, new in edits:
+            assert mutated.count(old) == 1, (name, old)
+            mutated = mutated.replace(old, new, 1)
+        target.write_text(mutated)
+        red = subprocess.run(command, cwd=tree, text=True, capture_output=True, check=False, timeout=300)
+        assert red.returncode != 0 and reason in red.stdout + red.stderr, (name, red)
+        target.write_text(original)
+        green = subprocess.run(command, cwd=tree, text=True, capture_output=True, check=False, timeout=300)
+        assert green.returncode == 0, (name, green)
+    return f'{name}: red; restored green'
+
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    for line in pool.map(replay, mutations):
+        print(line)
 PY
 ```
 
