@@ -10654,6 +10654,8 @@ another file.
 | `tile-first-network-only` | `MachineTile.qml` shows the first network. | Showcase: `a card lost one of two networks or its drift warning` |
 
 All nine were red, and the unbroken copy is green in both contracts. These
+observations are software verification only.
+
 ## A NAT Machine does not reach the home network
 
 "Home" is `python tests/lab_isolation_home_network_contract.py`, which renders
