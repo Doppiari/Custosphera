@@ -78,6 +78,7 @@ local submap = "global"
 local bindings = {}
 hl = {
     monitor = inert, env = inert, config = inert, window_rule = inert,
+    animation = inert, curve = inert,
     dsp = {
         exec_cmd = dispatcher("exec"), focus = dispatcher("focus"),
         submap = dispatcher("submap"),
@@ -87,9 +88,17 @@ hl = {
             drag = dispatcher("drag"), resize = dispatcher("resize"),
         },
     },
-    bind = function(chord, action)
+    bind = function(chord, action, options)
         assert(type(chord) == "string" and type(action) == "table")
-        table.insert(bindings, {submap, chord, action.kind, action.command})
+        assert(options == nil or type(options) == "table")
+        local flags = {}
+        for name, value in pairs(options or {}) do
+            assert(type(name) == "string" and value == true)
+            table.insert(flags, name)
+        end
+        table.sort(flags)
+        table.insert(bindings, {submap, chord, action.kind, action.command,
+                                table.concat(flags, ",")})
     end,
     define_submap = function(name, callback)
         local previous = submap
@@ -107,7 +116,7 @@ local function hex(value)
 end
 for _, binding in ipairs(bindings) do
     io.write(hex(binding[1]), "\t", hex(binding[2]), "\t",
-             hex(binding[3]), "\t", hex(binding[4]), "\n")
+             hex(binding[3]), "\t", hex(binding[4]), "\t", hex(binding[5]), "\n")
 end
 """
 
@@ -190,7 +199,9 @@ def check_panic_matcher() -> None:
             fail(f"the panic matcher flagged {command!r}")
 
 
-def check_executed_bindings() -> None:
+def executed_bindings() -> list[tuple[str, ...]]:
+    """Every binding the rendered production Lua makes, as the recorder saw it:
+    submap, chord, kind of action, command of an exec, flags."""
     lua = shutil.which("lua")
     if not lua:
         fail("real Lua is required to execute the production configuration")
@@ -209,21 +220,36 @@ def check_executed_bindings() -> None:
     bindings: list[tuple[str, ...]] = []
     for line in result.stdout.splitlines():
         fields = line.split("\t")
-        if len(fields) != 4:
+        if len(fields) != 5:
             fail(f"invalid Lua binding record: {line!r}")
         bindings.append(tuple(bytes.fromhex(field).decode("utf-8") for field in fields))
-    for submap, chord, kind, command in bindings:
+    return bindings
+
+
+def check_executed_bindings() -> None:
+    bindings = executed_bindings()
+    for submap, chord, kind, command, _ in bindings:
         if kind == "exec" and runs_panic_engage(command):
             fail(f"production Lua binds panic engage in {submap}: {chord}")
-    for chord, command in (
-        ("SUPER + Escape", "/usr/local/bin/privatestack-lock"),
-        ("SUPER + F1", "/usr/bin/qs -c hyperlab ipc call launcher keys"),
-        ("SUPER + SHIFT + V", "/usr/bin/qs -c hyperlab ipc call launcher clipboard"),
+    for chord, command, flags in (
+        ("SUPER + Escape", "/usr/local/bin/privatestack-lock", ""),
+        ("SUPER + F1", "/usr/bin/qs -c hyperlab ipc call launcher keys", ""),
+        ("SUPER + SHIFT + V", "/usr/bin/qs -c hyperlab ipc call launcher clipboard", ""),
+        ("SUPER + Print", "/usr/local/bin/privatestack-screenshot report", ""),
+        # Show networks reaches the host also while a guest viewer holds the
+        # keyboard or inhibits shortcuts.
+        ("SUPER + N", "/usr/local/bin/privatestack-focus-accent show-networks", "dont_inhibit"),
     ):
-        actions = [(kind, value) for submap, key, kind, value in bindings
+        actions = [(kind, value, options) for submap, key, kind, value, options in bindings
                    if submap == "global" and key == chord]
-        if actions != [("exec", command)]:
-            fail(f"production Lua lost {chord} -> {command}: {actions}")
+        if actions != [("exec", command, flags)]:
+            fail(f"production Lua lost {chord} -> {command} ({flags}): {actions}")
+    # A key that passes a guest's grab is one more key the host takes from the
+    # guest: only the one that shows where the keyboard goes.
+    passing = sorted(key for _, key, _, _, options in bindings
+                     if "dont_inhibit" in options.split(","))
+    if passing != ["SUPER + N"]:
+        fail(f"production Lua lets these keys pass a guest's grab: {passing}")
 
 
 def sheet_chords() -> list[dict]:
@@ -236,6 +262,11 @@ def sheet_chords() -> list[dict]:
     rows = [entry for group in groups for entry in group["keys"]]
     if any(set(entry) != {"keys", "does"} or not entry["does"] for entry in rows):
         fail("every row needs exactly a key and what it does")
+    # A row is one line on a card of fixed width, neither wrapped nor cut: more
+    # than this runs out of the card, over the desktop.
+    wide = [entry["keys"] for entry in rows if len(entry["keys"] + entry["does"]) > 80]
+    if wide:
+        fail(f"the sheet has no room for what it says about {wide}")
     return rows
 
 
@@ -279,7 +310,7 @@ def check_parity() -> None:
     unlisted = bound - covered
     if unlisted:
         fail(f"host bindings missing from the sheet: {sorted(unlisted)}")
-    for chord in ("SUPER+Escape", "SUPER+SHIFT+V", "SUPER+F1", "Right CTRL"):
+    for chord in ("SUPER+Escape", "SUPER+SHIFT+V", "SUPER+F1", "SUPER+Print", "Right CTRL"):
         if chord not in listed:
             fail(f"the sheet lost {chord}")
     if any(chord.startswith("ALT+") for chord in listed):
@@ -317,6 +348,16 @@ SCENARIO = """
             }
             check(launcher.results.every(row => row.kind === "section" || row.kind === "key"),
                   "the key sheet offered machines or commands");
+            const header = () => launcher.results.filter(row => row.kind === "section")[0].title;
+            const rows = JSON.stringify(keys);
+            const others = JSON.stringify(launcher.results.slice(1));
+            check(header() === sharedState.productName, "the header of the key sheet is " + header());
+            sharedState.applyFeatures('{"caps_lock_is_super":true}');
+            check(header() === sharedState.productName + " · SUPER (Caps Lock on this computer)",
+                  "the key sheet does not say that Caps Lock is SUPER: " + header());
+            check(JSON.stringify(launcher.results.slice(1)) === others
+                  && JSON.stringify(launcher.results.filter(row => row.kind === "key")) === rows,
+                  "Caps Lock as SUPER changed more than the header of the key sheet");
             launcher.query = "clipboard";
             const found = launcher.results.filter(row => row.kind === "key");
             check(found.length === 1 && found[0].entry.title === "SUPER+SHIFT+V",

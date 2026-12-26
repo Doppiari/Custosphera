@@ -61,6 +61,17 @@ Hyprland restores the selected image
 through its wallpaper service at login. Sway restores it through the session
 startup script. Both use the same controller and compositor adapter.
 
+A saved choice is valid when the settings file holds exactly one of
+`public`, `personal` and `product`, followed by at most one newline, and
+when neither the file nor its `hyperlab` folder is a link. Anything else, a
+second line or a file that cannot be read included, shows the Guardian and
+is left as it is. Only the controller knows where the file is, with
+`XDG_CONFIG_HOME` set or without: the shell runs
+`privatestack-theme mode-get`, which prints the word and changes nothing,
+and shows Unknown when that command refuses. Every change of the wallpaper
+holds one lock from reading the choice to saving it, so a restart of the
+wallpaper service cannot put back an image older than the last choice.
+
 The manifest declares `trust.colours` as `kept` or `replaced`. Trust Model
 uses `kept`. Future user themes are an empty catalogue at install time.
 A future selector must label the two kinds, require explicit confirmation
@@ -307,41 +318,92 @@ It decides no identity:
 - colours come only from the rendered trust-model map
   (`hyperlab-rgb-map.json`), itself pinned to the canonical trust colours.
 
-**Borders.** Every mapped window's border takes the colour of its own answer,
-whether it has focus or not
-([ADR 0077](adr/0077-every-window-wears-its-network.md)): its network, Host
-grey for a Host window, or the theme's `text` tone when the host cannot place
-it. The colour is bound to that one window through the compositor adapter, so
-an identity can never follow focus onto another window. Focus is shown by
-Hyprland's window shadow instead, a soft halo in the theme's neutral
-`active_border` tone (`inactive_border` around the other windows), which the
-compositor moves by itself: changing focus writes no border. Sway can only
-colour whatever is focused, so it reports accents as unsupported and keeps
-its neutral border rather than risk showing one window's identity on the
-next.
+**Borders.** The focused window's border takes the colour of its own answer
+([ADR 0077](adr/0077-every-window-wears-its-network.md), amendment of
+2026-12-18): its network, Host grey for a Host window, or the theme's `text`
+tone when the host cannot place it. It is written for the focused state,
+with the theme's `inactive_border` for the other, so when the focus moves
+the compositor shows the neutral at once and the service then gives the
+border back to the theme. Every window without focus has that one neutral,
+the same for all of them. The colour is bound to that one window through
+the compositor adapter (`focus-accent-set WINDOW ACTIVE STABLE [INACTIVE]`),
+so an identity can never follow focus onto another window. The window
+shadow is off: there is no halo. Sway can only colour whatever is focused,
+so it reports accents as unsupported and keeps its neutral border rather
+than risk showing one window's identity on the next.
+
+"Show networks", Super+N (`privatestack-focus-accent show-networks`, which
+sends `SIGUSR1` to the service's main process and asks the shell for the
+fullscreen ring of the focused window), gives every visible window its own
+answer on both border states for four seconds. A second press keeps them
+visible until the next press. The focus loop continues to supply the
+focused window's answer. The other visible windows start at Unknown and
+are asked again, including windows that return during the show.
 
 The adapter's `windows-watch` lists every window when one opens, closes,
-moves or comes on screen. A painter thread owns all the borders, and one
-resolver process answers for the windows without focus, at the same periods
-as for the focused one: 0.5 s for a Host window, 2 s for one that reaches a
-Machine, 3 s for one the host cannot place. Windows that cannot be on screen
+moves or comes on screen. A painter thread owns all the borders. While the
+networks show, one resolver process answers for the windows without focus,
+at the same periods as for the focused one: 0.5 s for a Host window, 2 s for
+one that reaches a Machine, 3 s for one the host cannot place; otherwise it
+is asked about none of them. Windows that cannot be on screen
 are asked about when they are shown. Host grey goes before its proof is one
 second old. One process renews the proofs in turn; Host windows past what
 fits in a second read Unknown, and the service reports
 `host-border-capacity` once. The focused window's proof comes from the focus
 loop: when it takes long, the loop asks again sooner than after 0.5 s, so that
-the border neither outlives its proof nor alternates. Each border written is a
-line in the service's journal with the identity it shows; a Host window shown
-as Unknown has the state `capacity` (no room to prove it in time) or
-`expired`. Keyboard and bar keep following the focused
-window only.
+the border neither outlives its proof nor alternates.
+
+The service records an `accent` event each time it writes a trust border.
+An initial Unknown border reads `pending`. If a Host proof arrives but
+does not fit, that border needs no further write and the general
+`host-border-capacity` event explains why. When a network colour gives way
+to Unknown for the same reason, the new write records `capacity` with no
+identity. A grey removed because the proof ran out reads `expired`. A Host
+window whose colour went for a late proof waits for its return, 5 s of proofs
+in time or longer: the service says so once as `host-return-waits`, with its
+`seconds`, and a border written meanwhile reads `waiting`.
+Keyboard and bar keep following the focused window only.
+
+The service also says whether the keyboard colour follows the focused window
+in `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`. Schema 2 adds `surface`
+(PID, application ID, window ID and X11 flag, in order), `machine` and
+`network` to `follows`, `reason` and `written_at`. Only a confirmation
+written after the cue began for that exact guest lets the ring go. A
+title change leaves the surface key intact. The service publishes a new
+answer at once, checks a fullscreen guest's colour again after two seconds,
+then renews every ten seconds. It removes the record on exit.
+The shell keeps the fullscreen ring on while that record is missing, old or
+says no: `rgb-mode-off`, `rgb-mode-system-trust`, `theme-not-trust-model`,
+`keyboard-state-unsafe`, `keyboard-unavailable`, `keyboard-unwritable`,
+`keyboard-dark` (brightness 0) or `keyboard-changed` (the live colours are
+not the ones the service wrote). The last two come from reading the broker
+again before each renewal while a network is focused, so a change made
+elsewhere is noticed within ten seconds; the service does not write over it.
+`session-locked` is the reason while the host is locked, and
+`keyboard-behind` while the focused window's colour is wanted and not known to
+be on the keyboard: the broker refused it, for being asked too soon for
+example, or no answer about the window came. The shell also shows this
+reason while waiting for a matching confirmation. It requires `follows`
+with the reason `focus-trust` and takes a record with a field written
+twice, or with a `follows` that its reason contradicts, as unreadable.
+The record cannot say whether the light is lit at this moment.
 
 While the session is locked (`hyprlock` or `swaylock` runs) or every connected
 panel is off, the service renews no Host proof: the grey borders and a grey
 keyboard go with their last proof and come back with the first one after. Only
-a focused window that reaches a Machine is still asked about, because the
-keyboard shows its colour also then. A window that takes the focus meanwhile
+a focused window that reaches a Machine is still asked about: with the panels
+off the keyboard keeps its colour. A window that takes the focus meanwhile
 is asked about once, to find out whether it reaches one.
+
+Locked, with the panels on or off, the keyboard shows the operator's own
+colours in focus-trust within about three seconds, and the focused window's
+network again after the unlock. A broker that does not take them is asked again
+after half a second, then less often, at least every five seconds; until it
+does, the network's colour stays on the real lock. The host's lock screen asks for
+a password and a fullscreen guest can draw the same screen, so a network's
+colour there is a reason not to type one, whoever drew it
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)). In `off` and
+`system-trust` the lock changes nothing.
 
 Borders are coloured only under `trust-model`. Other themes receive their own
 appearance border, never a provenance colour. Cleanup does not read the live
@@ -418,6 +480,11 @@ voids no answer and at most brings the next question forward, never sooner
 than 0.5 s after the last one. A scan that a process starting or ending
 spoiled says nothing about the window, so the shown proof stands for what is
 left of its second and the question is asked again after 0.1 s. When the
+Host colour goes because a proof is late, the keyboard and the border get it
+back together, only after the proofs have come in time for 5 s, and for up to
+40 s when it keeps happening
+([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md), note of
+2026-12-25). When the
 window gains VM access the keyboard takes the network colour at that
 resolution; while an SSH client is still
 connecting it shows the operator's zones and the service keeps asking at that
@@ -479,8 +546,8 @@ Do not remove quarantine merely to resume automatic lighting: current hardware
 colours may still be the previous managed trust colour.
 
 These probes prove the reset limitation and fallback rendering, with one
-coloured window. Colours on every window and the focus halo are
-software-verified only. Nitro physical
+coloured window. The focused window's colour, the neutral of the others and
+Show networks are software-verified only. Nitro physical
 acceptance of the C9.4 focused-provenance interaction is also complete: rapid
 HOST↔DEV focus switching updated the reviewed border/RGB presentation correctly,
 and operator RGB restore passed. Logout/login remains part of broader session and

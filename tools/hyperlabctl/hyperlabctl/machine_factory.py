@@ -34,17 +34,20 @@ GPU_HANDOFF_LADDER = {"clean": 3, "dev": 2, "dirty": 1, "lab": 0}
 # both read this one table.
 _ALL_GPU = frozenset(GPU_HANDOFF_LADDER)
 _BOTH_LIFECYCLES = frozenset({"permanent", "disposable"})
+# The networks every Template may be offered, unless its class has a written
+# reason to stay narrower (operator decision of 2026-12-19, ADR 0029 amendment).
+TEMPLATE_NETWORKS = frozenset({"clean", "dev", "dirty", "services"})
 TEMPLATE_CLASSES = {
-    "server": {"networks": {"dev", "services", "lab"}, "devices": {"standard"},
+    "server": {"networks": TEMPLATE_NETWORKS | {"lab"}, "devices": {"standard"},
                "gpu": frozenset(), "lifecycles": _BOTH_LIFECYCLES, "looking_glass": False},
-    "workstation": {"networks": {"dev"}, "devices": {"standard", "vfio"},
+    "workstation": {"networks": TEMPLATE_NETWORKS, "devices": {"standard", "vfio"},
                     "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": True},
     "gaming": {"networks": {"clean", "dirty", "lab"}, "devices": {"standard", "vfio"},
                "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": True,
                "single_network": True},
     "services": {"networks": {"services"}, "devices": {"standard", "vfio"},
                  "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": False},
-    "disposable": {"networks": {"dirty", "lab"}, "devices": {"standard"},
+    "disposable": {"networks": TEMPLATE_NETWORKS | {"lab"}, "devices": {"standard"},
                    "gpu": frozenset(), "lifecycles": frozenset({"disposable"}),
                    "looking_glass": False},
 }
@@ -83,12 +86,13 @@ def template_class_problems(template: dict[str, Any]) -> list[str]:
         problems.append("a %s Template has exactly one network: store accounts never "
                         "share one with modded or offline games" % kind)
     # The ceiling rule (ADR 0022): a handoff profile may lower the class a
-    # ranked network implies, never raise it. A Template may not offer a
-    # profile that none of its networks allows; which pair a Machine gets is
-    # checked again when the Machine is made. A services network has no
-    # rung, so its GPU profiles are whatever its reviewed Template allows.
+    # ranked network implies, never raise it. A Template that offers a ranked
+    # network may not offer a profile above all of them, even if it also
+    # offers services; which pair a Machine gets is checked again when the
+    # Machine is made. Services has no rung, so a Template that offers only
+    # services keeps its own review of its GPU profiles.
     ranks = [GPU_HANDOFF_LADDER[item] for item in networks if item in GPU_HANDOFF_LADDER]
-    if ranks and "services" not in networks:
+    if ranks:
         problems += ["GPU profile %s is above the class of every network this Template offers" % profile
                      for profile in gpu if GPU_HANDOFF_LADDER[profile] > max(ranks)]
     return problems

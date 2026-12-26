@@ -26,13 +26,15 @@
 
     # --- roles/hardware_probe: profile selection (ADR 0052) -----------------
     - name: "Select a host profile: nitro_auto"
+      vars:
+        host_profile: auto
+        hardware_probe_detected_ids: "{{ ['10de:2520', '10de:228e', '8086:9bc4', '8086:1901'] }}"
+        host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
       block:
         - name: "Run the selection: nitro_auto"
-          ansible.builtin.include_tasks: "{{ repo_root }}/roles/hardware_probe/tasks/select.yml"
-          vars:
-            host_profile: auto
-            hardware_probe_detected_ids: "{{ ['10de:2520', '10de:228e', '8086:9bc4', '8086:1901'] }}"
-            host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
+          ansible.builtin.include_role:
+            name: hardware_probe
+            tasks_from: select.yml
         - name: "Record the selection: nitro_auto"
           ansible.builtin.set_fact:
             render_select_nitro_auto: >-
@@ -43,13 +45,15 @@
           ansible.builtin.set_fact:
             render_select_nitro_auto: "{{ {'ok': false} }}"
     - name: "Select a host profile: nogpu_auto"
+      vars:
+        host_profile: auto
+        hardware_probe_detected_ids: "{{ ['8086:9bc4', '8086:1901', '1af4:1041'] }}"
+        host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
       block:
         - name: "Run the selection: nogpu_auto"
-          ansible.builtin.include_tasks: "{{ repo_root }}/roles/hardware_probe/tasks/select.yml"
-          vars:
-            host_profile: auto
-            hardware_probe_detected_ids: "{{ ['8086:9bc4', '8086:1901', '1af4:1041'] }}"
-            host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
+          ansible.builtin.include_role:
+            name: hardware_probe
+            tasks_from: select.yml
         - name: "Record the selection: nogpu_auto"
           ansible.builtin.set_fact:
             render_select_nogpu_auto: >-
@@ -60,13 +64,15 @@
           ansible.builtin.set_fact:
             render_select_nogpu_auto: "{{ {'ok': false} }}"
     - name: "Select a host profile: nogpu_named"
+      vars:
+        host_profile: no-gpu-passthrough
+        hardware_probe_detected_ids: "{{ ['8086:9bc4', '1af4:1041'] }}"
+        host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
       block:
         - name: "Run the selection: nogpu_named"
-          ansible.builtin.include_tasks: "{{ repo_root }}/roles/hardware_probe/tasks/select.yml"
-          vars:
-            host_profile: no-gpu-passthrough
-            hardware_probe_detected_ids: "{{ ['8086:9bc4', '1af4:1041'] }}"
-            host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
+          ansible.builtin.include_role:
+            name: hardware_probe
+            tasks_from: select.yml
         - name: "Record the selection: nogpu_named"
           ansible.builtin.set_fact:
             render_select_nogpu_named: >-
@@ -77,13 +83,15 @@
           ansible.builtin.set_fact:
             render_select_nogpu_named: "{{ {'ok': false} }}"
     - name: "Select a host profile: nitro_named_absent"
+      vars:
+        host_profile: nitro-3060
+        hardware_probe_detected_ids: "{{ ['8086:9bc4', '1af4:1041'] }}"
+        host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
       block:
         - name: "Run the selection: nitro_named_absent"
-          ansible.builtin.include_tasks: "{{ repo_root }}/roles/hardware_probe/tasks/select.yml"
-          vars:
-            host_profile: nitro-3060
-            hardware_probe_detected_ids: "{{ ['8086:9bc4', '1af4:1041'] }}"
-            host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
+          ansible.builtin.include_role:
+            name: hardware_probe
+            tasks_from: select.yml
         - name: "Record the selection: nitro_named_absent"
           ansible.builtin.set_fact:
             render_select_nitro_named_absent: >-
@@ -94,13 +102,15 @@
           ansible.builtin.set_fact:
             render_select_nitro_named_absent: "{{ {'ok': false} }}"
     - name: "Select a host profile: nogpu_named_on_nitro"
+      vars:
+        host_profile: no-gpu-passthrough
+        hardware_probe_detected_ids: "{{ ['10de:2520', '10de:228e', '8086:9bc4'] }}"
+        host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
       block:
         - name: "Run the selection: nogpu_named_on_nitro"
-          ansible.builtin.include_tasks: "{{ repo_root }}/roles/hardware_probe/tasks/select.yml"
-          vars:
-            host_profile: no-gpu-passthrough
-            hardware_probe_detected_ids: "{{ ['10de:2520', '10de:228e', '8086:9bc4'] }}"
-            host_profiles: "{{ (lookup('file', repo_root ~ '/group_vars/all/hardware.yml') | from_yaml).host_profiles }}"
+          ansible.builtin.include_role:
+            name: hardware_probe
+            tasks_from: select.yml
         - name: "Record the selection: nogpu_named_on_nitro"
           ansible.builtin.set_fact:
             render_select_nogpu_named_on_nitro: >-
@@ -960,6 +970,45 @@
         - hyprland.lua
         - hyperlab_input.lua
         - hyperlab_palette.lua
+
+    # The real input and palette modules stand beside it. A later hl.config
+    # would replace an earlier value, so the last one of misc is what counts.
+    - name: Run the rendered Host Hyprland graph and read its display wake options
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/lua
+          - "-"
+        chdir: "{{ render_host_hypr_ws.path }}"
+        stdin: |
+          local anything
+          anything = setmetatable({}, {
+              __index = function() return anything end,
+              __call = function() return anything end,
+          })
+          local misc = {}
+          hl = setmetatable({
+              config = function(value)
+                  for key, given in pairs(value.misc or {}) do misc[key] = given end
+              end,
+          }, { __index = function() return anything end })
+          package.path = "./?.lua"
+          dofile("hyprland.lua")
+          for _, key in ipairs({ "key_press_enables_dpms", "mouse_move_enables_dpms" }) do
+              print(key, type(misc[key]), tostring(misc[key]))
+          end
+      register: render_host_hypr_wake
+      changed_when: false
+
+    - name: Any key or pointer movement turns the host panel back on
+      ansible.builtin.assert:
+        that:
+          - >-
+            render_host_hypr_wake.stdout_lines | map('split') | list ==
+            [['key_press_enables_dpms', 'boolean', 'true'],
+             ['mouse_move_enables_dpms', 'boolean', 'true']]
+        fail_msg: >-
+          The rendered Host Hyprland configuration no longer turns the panel on
+          at a key or a pointer movement: {{ render_host_hypr_wake.stdout_lines }}
 
     - name: Read the rendered Host Hyprland candidates
       ansible.builtin.slurp:

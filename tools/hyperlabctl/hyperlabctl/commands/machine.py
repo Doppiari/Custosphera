@@ -46,6 +46,7 @@ from ..machine_provision import (
     validate_pinned_ssh,
     verification_lock,
     verify_provisioning,
+    without_domain,
     write_verification,
 )
 from ..machine_registry import (
@@ -60,7 +61,6 @@ from ..machine_registry import (
     withdraw_machine,
     withdraw_published,
 )
-from ..providers.domains import network_identity
 from ..render import DomainSpheres, machine_cards
 from .base import Command
 
@@ -449,14 +449,15 @@ def build_product_inventory(
                     }
                 )
 
-                # A bridge source can identify the observed attachment while
-                # the direct-network runtime check above still reports drift.
-                # Publish only diagnostic facts for an otherwise matching record.
-                attached = runtime.get("attached_networks")
-                if attached and _runtime_metadata_matches(runtime, record) and network_identity(
-                    dict(runtime, networks=attached), {record["network_profile"]}
-                ):
-                    row["networks"] = attached
+                # The attachments libvirt reports are facts even when they are
+                # not the recorded ones. Publish them for an otherwise matching
+                # record, all of them or none; the row stays drifted and
+                # unclassified.
+                attached = runtime.get("attached_networks", runtime.get("networks"))
+                if (isinstance(attached, list) and attached
+                        and all(isinstance(name, str) and name for name in attached)
+                        and _runtime_metadata_matches(runtime, record)):
+                    row["networks"] = list(attached)
                     row["network"] = attached[0]
 
             else:
@@ -500,6 +501,8 @@ def build_product_inventory(
             state_home=state_home,
             repo_root=repo_root,
         )
+        if row["state"] == "not-created":
+            row["provisioning"] = without_domain(row["provisioning"])
 
         if (row.get("projection") == "matching" and row["provisioning"]["step_ids"]
                 and not row["provisioning"]["running"]

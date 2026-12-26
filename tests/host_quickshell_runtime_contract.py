@@ -34,6 +34,7 @@ fixture value ever reaches runtime.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -161,14 +162,35 @@ def adapt_state(source: str) -> str:
                               source, re.M | re.S)
     nitro_deadline = re.search(r"    Timer \{\n        id: nitroDeadline\n.*?^    \}\n",
                                source, re.M | re.S)
-    evidence_clocks = re.findall(r"    Timer \{\n        id: provenance(?:EvidenceClock[AB]|ConnectingClock)"
+    wallpaper_process = re.search(r"    Process \{\n        id: wallpaperModeProcess\n.*?^    \}\n",
+                                  source, re.M | re.S)
+    workspace_process = re.search(r"    Process \{\n        id: workspaceProcess\n.*?^    \}\n",
+                                  source, re.M | re.S)
+    workspace_restart = re.search(r"    Timer \{\n        id: workspaceRestart\n.*?^    \}\n",
+                                  source, re.M | re.S)
+    ring_file = re.search(r"    FileView \{\n        id: fullscreenRingStateFile\n.*?^    \}\n",
+                          source, re.M | re.S)
+    evidence_clocks = re.findall(r"    Timer \{\n        id: (?:provenance(?:EvidenceClock[AB]"
+                                 r"|ConnectingClock)|fullscreenCueClock|networksClock)"
                                  r"\n.*?^    \}\n",
                                  source, re.M | re.S)
+    # One function reads the host's clock, so a scenario can move it. Every
+    # age and deadline goes through clockNow(); only the two values taken
+    # while the shell is created read it directly.
+    wall = "    function wallNow() {\n        return Date.now();\n    }\n"
+    direct = re.findall(r"(?m)^.*Date\.now\(\).*$", source.replace(wall, ""))
+    if (source.count(wall) != 1 or direct != ["    property real observationNow: Date.now()",
+                                              "    readonly property real startedAt: Date.now()"]):
+        raise SystemExit("HyperLab Quickshell runtime contract: ShellState reads the host's clock "
+                         f"outside clockNow(): {direct}")
+    source = source.replace(wall, "    property real wallFixtureShift: 0\n"
+                                  + wall.replace("Date.now()", "Date.now() + state.wallFixtureShift"))
     source = strip_blocks(source, "Process", "FileView", "SystemClock", "Timer")
     # The Host evidence clocks stay real: a scenario reads which request each
     # one times and expires them through provenanceEvidenceExpired(). So does
-    # the clock that ends the fast period of a window that was Host.
-    if len(evidence_clocks) == 3:
+    # the clock that ends the fast period of a window that was Host, and those
+    # of the fullscreen ring's cue and of "Show networks".
+    if len(evidence_clocks) == 5:
         source = source.replace("    id: state\n", "    id: state\n" + "".join(evidence_clocks) + """
     function provenanceFixtureClocks() {
         return [[provenanceEvidenceClockA.running, provenanceEvidenceClockA.request],
@@ -176,6 +198,14 @@ def adapt_state(source: str) -> str:
     }
     readonly property bool provenanceFixtureConnecting: provenanceConnectingClock.running
         && provenanceConnectingClock.interval === state.provenanceConnectingMs
+    QtObject {
+        id: keyboardLightFile
+        property int reads: 0
+        function reload() { reads++; }
+    }
+    readonly property int fixtureKeyboardReads: keyboardLightFile.reads
+    readonly property var fixtureCueClock: fullscreenCueClock
+    readonly property var fixtureNetworksClock: networksClock
 """, 1)
     source = source.replace(
         '    property string productRaw: ""',
@@ -188,8 +218,9 @@ def adapt_state(source: str) -> str:
         "    }\n",
     )
     source = re.sub(r"(?m)^\s+(themeStateFile|keyboardStateFile"
-                    r"|wallpaperModeStateFile|rgbModeStateFile|reducedMotionStateFile"
-                    r"|ambientMotionStateFile|paletteFile)\.reload\(\);\n", "", source)
+                    r"|rgbModeStateFile|reducedMotionStateFile"
+                    r"|ambientMotionStateFile|fullscreenRingStateFile|paletteFile)\.reload\(\);\n",
+                    "", source)
     source = re.sub(
         r"    Component\.onCompleted: \{[^}]*\}\n", "", source
     )
@@ -199,9 +230,38 @@ def adapt_state(source: str) -> str:
         source,
     )
     if (network_process and features_file and network_deadline
-            and nitro_process and nitro_deadline):
+            and nitro_process and nitro_deadline and ring_file and wallpaper_process
+            and workspace_process and workspace_restart):
         process = process_stand_in(network_process[0], "networksProcess")
         nitro = process_stand_in(nitro_process[0], "nitroProcess")
+        wallpaper = process_stand_in(wallpaper_process[0], "wallpaperModeProcess")
+        # Started with the shell, and ending as Quickshell 0.3 reports it: the
+        # output, the exit, then running, which already reads false. The
+        # shell's own handler of that signal stays and records the launches.
+        record = "launches = launches.concat([command.slice()]);"
+        for old, new in ((f"        onRunningChanged: if (running) {record}\n", ""),
+                         ("            if (running)\n                return;\n",
+                          f"            if (running) {{\n                {record}\n                return;\n            }}\n"),
+                         ("        running: true\n", "        Component.onCompleted: running = true\n"),
+                         ("            running = false;\n            exited(code, 0);\n",
+                          "            exited(code, 0);\n            running = false;\n")):
+            if wallpaper.count(old) != 1:
+                raise SystemExit("HyperLab Quickshell runtime contract: the wallpaper reading "
+                                 f"does not start with the shell or lost a handler: {old!r}")
+            wallpaper = wallpaper.replace(old, new)
+        # The workspace watcher runs from the start and gives one line per
+        # snapshot; its handlers and the timer that starts it again are real.
+        workspace = workspace_process[0]
+        for old, new in (("    Process {\n", "    QtObject {\n"),
+                         ("        id: workspaceProcess\n",
+                          "        id: workspaceProcess\n        property var command\n"
+                          "        property QtObject stdout\n"),
+                         ("        running: true\n", "        property bool running: true\n"),
+                         ("SplitParser {\n", "QtObject {\n            signal read(string data)\n")):
+            if workspace.count(old) != 1:
+                raise SystemExit("HyperLab Quickshell runtime contract: the workspace watcher "
+                                 f"does not run from the start or lost a handler: {old!r}")
+            workspace = workspace.replace(old, new)
         features = features_file[0].replace("FileView {", "QtObject {", 1)
         features = features.replace("        id: featuresFile\n", """        id: featuresFile
         property string path
@@ -215,12 +275,41 @@ def adapt_state(source: str) -> str:
         function reload() {}
         function text() { return contents; }
 """)
+        # The fullscreen ring's setting: a write is recorded, never performed,
+        # and what the file then holds comes in through the real handlers.
+        ring = ring_file[0].replace("FileView {", "QtObject {", 1)
+        ring = ring.replace('Quickshell.env("HOME")', '"/home/fixture"')
+        ring = ring.replace("FileViewError.FileNotFound", "2")
+        ring = ring.replace("        id: fullscreenRingStateFile\n", """        id: fullscreenRingStateFile
+        property string path
+        property bool printErrors
+        property bool atomicWrites
+        property string contents: ""
+        property var writes: []
+        signal textChanged()
+        signal loadFailed(int error)
+        function text() { return contents; }
+        function setText(text) { writes = writes.concat([text]); }
+""")
         sources = ""
         for identifier in ("ramProcess", "gpuProcess", "vmProcess",
                            "outsideDomainsProcess", "telemetryProcess"):
             sources += ("    QtObject { id: " + identifier
                         + "; property bool running: false; property real startedAt: 0 }\n")
-        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + features + """
+        source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + wallpaper + features + ring
+                                + workspace + workspace_restart[0] + """
+    readonly property var workspaceFixtureProcess: workspaceProcess
+    readonly property var workspaceFixtureRestart: workspaceRestart
+    readonly property var wallpaperFixtureLaunches: wallpaperModeProcess.launches
+    function wallpaperFixtureComplete(raw, code) { wallpaperModeProcess.complete(raw, code); }
+    function wallpaperFixtureFailedStart() { wallpaperModeProcess.running = false; }
+    readonly property string fullscreenRingFixturePath: fullscreenRingStateFile.path
+    readonly property var fullscreenRingFixtureWrites: fullscreenRingStateFile.writes
+    function fullscreenRingFixtureLoad(raw) {
+        fullscreenRingStateFile.contents = raw;
+        fullscreenRingStateFile.textChanged();
+    }
+    function fullscreenRingFixtureFailed(error) { fullscreenRingStateFile.loadFailed(error); }
     QtObject { id: networksDeadline; function restart() {} function stop() {} }
     // The ambient-motion setting file: a write is recorded, never performed.
     QtObject { id: ambientMotionStateFile; property var writes: []
@@ -260,6 +349,32 @@ def adapt_state(source: str) -> str:
         raise SystemExit("HyperLab Quickshell runtime contract: ShellState "
                          "feature or bridge transport blocks are missing")
     return source
+
+
+def with_receivers(source: str, directory: Path) -> str:
+    """The scenario with the real ShellIpc.qml beside the state, handlers adapted.
+
+    The adaptation is the one the documentation renders use. A command reaches
+    the shell only through these receivers, so a scenario that calls the state
+    itself says nothing about the command.
+    """
+    sys.path.insert(0, str(ROOT / "tools/docs"))
+    import render_demo
+
+    (directory / "ShellIpc.qml").write_text(
+        render_demo.adapt_ipc((QML / "ShellIpc.qml").read_text(encoding="utf-8")),
+        encoding="utf-8")
+    anchor = "ShellState { id: sharedState }"
+    if source.count(anchor) != 1:
+        raise SystemExit("HyperLab Quickshell runtime contract: the harness lost its ShellState")
+    return source.replace(anchor, anchor + """
+    ShellIpc { id: sharedIpc; shellState: sharedState; shellSurfaces: sharedSurfaces; theme: sharedTheme }
+    function ipcTarget(name) {
+        for (const object of sharedIpc.resources)
+            if (object.target === name)
+                return object;
+        return null;
+    }""")
 
 
 def process_stand_in(block: str, identifier: str) -> str:
@@ -601,10 +716,18 @@ Window {
             });
         }
 
+        property var probes: []
+
         function probe(machine, generation) {
             serial += 1;
+            probes = probes.concat([String(machine)]);
             sharedState.beginCapabilityRequest(serial, String(machine), generation);
-            if (capabilityState === "ok")
+            const row = sharedState.machineById(String(machine));
+            // What the bridge answers when libvirt does not list the domain.
+            if (row !== null && row.state === "not-created")
+                sharedState.applyCapabilityAnswer(serial, String(machine), "", 1,
+                    "machine is not uniquely present in live inventory");
+            else if (capabilityState === "ok")
                 sharedState.applyCapabilityAnswer(
                     serial, String(machine), reply(machine), 0, "");
             else
@@ -1104,6 +1227,29 @@ NETWORKS_DISABLED = r"""
                 check(!sharedState.networksViewEnabled, "invalid feature document enabled Networks");
                 check(!sharedSurfaces.openSubpage("networks"), "invalid feature permitted direct navigation");
             }
+            // Whether Caps Lock is a second Super: a third member of the same
+            // document, with the same refusals.
+            check(!sharedState.capsLockIsSuper, "a document without the Caps Lock member claims it");
+            sharedState.networkFixtureLoad(
+                '{"networks_view_enabled": true, "nitro_view_enabled": false, "caps_lock_is_super": true}\n');
+            check(sharedState.capsLockIsSuper && sharedState.networksViewEnabled
+                  && !sharedState.nitroViewEnabled, "the document of a Caps Lock host was not read");
+            sharedState.applyFeatures('{"caps_lock_is_super":false,"networks_view_enabled":true}');
+            check(!sharedState.capsLockIsSuper && sharedState.networksViewEnabled,
+                  "a false Caps Lock member was not read independently");
+            for (const raw of ["", "{}", '{"networks_view_enabled":true}',
+                              '{"caps_lock_is_super":"true"}', '{"caps_lock_is_super":1}',
+                              '{"caps_lock_is_super":true,"extra":false}',
+                              '{"caps_lock_is_super":true,"caps_lock_is_super":true}',
+                              '{"caps_lock_is_super":true,"nitro_view_enabled":true,"caps_lock_is_super":true}',
+                              '{"networks_view_enabled":true,"nitro_view_enabled":true,"caps_lock_is_super":true,"networks_view_enabled":true}',
+                              '{"nitro_view_enabled":true,"nitro_view_enabled":true,"caps_lock_is_super":true}']) {
+                sharedState.applyFeatures('{"caps_lock_is_super":true}');
+                check(sharedState.capsLockIsSuper, "a single Caps Lock member was not read");
+                sharedState.applyFeatures(raw);
+                check(!sharedState.capsLockIsSuper && !sharedState.nitroViewEnabled,
+                      "a document without a valid Caps Lock member claims it: " + raw);
+            }
             sharedState.networkFixtureLoad('{"networks_view_enabled":true}');
             sharedState.networkFixtureUnreadable();
             check(!sharedState.networksViewEnabled, "unreadable feature document kept Networks enabled");
@@ -1117,6 +1263,59 @@ NETWORKS_DISABLED = r"""
             check(sharedSurfaces.subpage === "session", "disabled page opened by workspace navigation");
             check(sharedState.networkFixtureLaunches.length === 0,
                   "invalid features launched network inventory");
+"""
+
+# The host's clock is corrected backwards while the shell runs.
+CLOCK_STEP = """
+            function at(shift) {
+                sharedState.wallFixtureShift = shift;
+                sharedState.observationNow = sharedState.clockNow();
+            }
+            const trusted = () => sharedState.sourceState(sharedState.trustSourceState, sharedState.trustObservedAt);
+            const sealed = () => sharedState.sealSources.some(source => source.fresh);
+            function readings() {
+                return [trusted(), sharedState.sourceState("ok", sharedState.machinesObservedAt),
+                        sharedState.sourceState("ok", sharedState.telemetryObservedAt)];
+            }
+            at(0);
+            check(readings().every(value => value === "ok") && sharedState.gpuOwnership.known,
+                  "fixture readings are not current");
+
+            // Already stale, then the clock goes back by an hour.
+            at(120000);
+            check(readings().every(value => value === "stale") && !sharedState.gpuOwnership.known && !sealed(),
+                  "two minutes without a reading left one current");
+            at(120000 - 3600000);
+            check(readings().every(value => value === "stale") && !sharedState.gpuOwnership.known && !sealed(),
+                  "a clock step back made a stale reading current again");
+            at(150000 - 3600000);
+            check(readings().every(value => value === "stale") && !sharedState.gpuOwnership.known && !sealed(),
+                  "a stale reading became current after a clock step back");
+
+            // Only a new reading restores it, shows the corrected time, and
+            // ages from there like any other, across a second step too.
+            sharedState.applyGpuPayload(JSON.stringify({text: "", known: true, owner: "fixture-000", bound: true}));
+            check(sharedState.gpuOwnership.known, "a fresh reading after a clock step back is not current");
+            check(sharedState.observedText(sharedState.gpuObservedAt)
+                  === Qt.formatDateTime(new Date(sharedState.wallNow()), "HH:mm"),
+                  "a reading after a clock step back shows the time before the correction");
+            at(210000 - 3600000);
+            check(sharedState.gpuOwnership.known, "a reading a minute old is not current");
+            at(210000 - 7200000);
+            check(sharedState.gpuOwnership.known, "a clock step back aged a current reading");
+            at(241000 - 7200000);
+            check(!sharedState.gpuOwnership.known, "a reading taken after a clock step back never ages");
+
+            // A poll that hangs across a step is still stopped at its bound.
+            const poll = {running: false, startedAt: 0};
+            sharedState.startPoll(poll);
+            at(243000 - 7200000);
+            at(243000 - 10800000);
+            sharedState.startPoll(poll);
+            check(poll.running, "a clock step back stopped a young poll");
+            at(290000 - 10800000);
+            sharedState.startPoll(poll);
+            check(!poll.running, "a hung poll outlived its bound after a clock step back");
 """
 
 NETWORKS_LOADING = r"""
@@ -3073,15 +3272,15 @@ PROVENANCE = """
                 const prefix = window.find(rail, "focus-prefix");
                 const words = window.find(rail, "focus-words");
                 check(sharedState.focusedMachine.kind === "unknown"
-                      && badge.kind === "unknown" && badge.unresolved && !badge.resolved
+                      && badge.kind === "unknown" && !badge.resolved
                       && badge.identity === ""
                       && prefix !== null && prefix.visible && prefix.text === "Focus:"
-                      && words !== null && words.visible && words.text === "unrecognised"
-                      && badge.accessibleName === "Focus: unrecognised",
-                      what + ": the rail badge did not say Focus: unrecognised, unresolved");
-                const marker = window.find(rail, "focus-unresolved");
-                check(marker !== null && marker.visible && marker.text === "unresolved",
-                      what + ": the unresolved marker is not drawn");
+                      && words !== null && words.visible && words.text === "Not verified"
+                      && badge.accessibleName === "Focus: Not verified",
+                      what + ": the rail badge did not say Focus: Not verified");
+                // One line: the reason is spoken, not drawn under the pill.
+                check(window.find(rail, "focus-unresolved") === null,
+                      what + ": the pill drew a second line");
             }
 
             // A window the resolver cannot read through: it names nobody,
@@ -3124,8 +3323,7 @@ PROVENANCE = """
                   && sharedState.focusedProvenance.source === "host-native"
                   && sharedState.focusedProvenance.reasonCode === "no-focused-client",
                   "the empty desktop did not present HOST");
-            check(badge.resolved && badge.identity === "host" && badge.kind === "host"
-                  && !badge.unresolved,
+            check(badge.resolved && badge.identity === "host" && badge.kind === "host",
                   "the rail badge did not present HOST on the empty desktop");
 
             // Operator decision of 2026-12-07: a Wayland window the resolver
@@ -3142,7 +3340,7 @@ PROVENANCE = """
                       && sharedState.provenanceHostRequest === request,
                       what + " did not read Host");
                 check(badge.resolved && badge.identity === "host" && badge.kind === "host"
-                      && !badge.unresolved && badge.accessibleName === "Focus: Host",
+                      && badge.accessibleName === "Focus: Host",
                       what + ": the rail badge did not say Focus: Host");
             }
             function expired(code, what) {
@@ -3151,8 +3349,8 @@ PROVENANCE = """
                       && sharedState.focusedProvenance.reason.indexOf("1 s") >= 0
                       && sharedState.focusedMachine.kind === "unknown"
                       && sharedState.provenanceHostRequest === 0
-                      && badge.unresolved && !badge.resolved
-                      && badge.accessibleName === "Focus: unrecognised"
+                      && !badge.resolved
+                      && badge.accessibleName === "Focus: Not verified"
                       && badge.Accessible.description === sharedState.focusedProvenance.reason,
                       what + " kept Host on old evidence, or lost its reason");
             }
@@ -3278,7 +3476,9 @@ PROVENANCE = """
                   && sharedState.focusedProvenance.refusal === "panel-identity-unproven"
                   && sharedState.focusedProvenance.reason.indexOf("panel program") >= 0
                   && sharedState.focusedMachine.kind === "unknown"
-                  && badge.unresolved,
+                  && badge.kind === "unknown" && !badge.resolved
+                  && badge.accessibleName === "Focus: Not verified"
+                  && badge.Accessible.description.indexOf("panel program") >= 0,
                   "a quickshell that is not the installed panel was not explained");
 
             // Every refusal reads Unknown with its reason in plain words, the
@@ -3290,7 +3490,8 @@ PROVENANCE = """
                   && sharedState.focusedProvenance.refusal === "datagram-destination-unproven"
                   && sharedState.focusedProvenance.reason.indexOf("datagram socket") >= 0
                   && sharedState.focusedMachine.reason === sharedState.focusedProvenance.reason
-                  && badge.unresolved && badge.Accessible.description.indexOf("datagram") >= 0,
+                  && badge.kind === "unknown"
+                  && badge.Accessible.description.indexOf("datagram") >= 0,
                   "a browser's datagram refusal was not explained");
             for (const refused of [null, 7, "not-a-refusal", "host-process-no-vm-access"]) {
                 focusWayland(920, "foot", "0x20");
@@ -3434,7 +3635,7 @@ PROVENANCE = """
                   && sharedState.focusedProvenance.reasonCode
                      === "managed-surface-not-registered",
                   "an unregistered managed surface did not fail closed");
-            check(badge.unresolved && !badge.resolved,
+            check(badge.kind === "unknown" && !badge.resolved && badge.surfaceLabel === "Not verified",
                   "the rail badge hid a fail-closed surface");
 
             // Every inconsistent shape is rejected, never presented.
@@ -3849,6 +4050,102 @@ CONTROL_CENTER = """
             check(sharedSurfaces.subpage === "session",
                   "the Control Center did not open on Session");
 """
+
+# The controller alone reads the saved wallpaper choice; the shell asks it.
+WORKSPACE_SOURCE = r"""
+            const watcher = sharedState.workspaceFixtureProcess;
+            const restart = sharedState.workspaceFixtureRestart;
+            const snapshot = JSON.stringify({active: 3, output: "eDP-1", occupied: [3], urgent: []});
+            function at(shift) {
+                sharedState.wallFixtureShift = shift;
+                sharedState.observationNow = sharedState.clockNow();
+            }
+            check(watcher.running && JSON.stringify(watcher.command)
+                  === JSON.stringify([sharedState.compositorAdapter, "workspace-watch"]),
+                  "the workspace watcher does not run from the start");
+            watcher.stdout.read(snapshot);
+            const seen = sharedState.workspaceObservedAt;
+            check(sharedState.workspaceSourceState === "ok" && seen > 0, "a snapshot is not an observation");
+
+            // The adapter gives no snapshot for an answer it cannot read: it ends.
+            at(10000);
+            watcher.running = false;
+            check(sharedState.workspaceSourceState === "unavailable",
+                  "a watcher that ended left the workspace source healthy");
+            check(sharedState.workspaceObservedAt === seen, "the end of the watcher counted as an observation");
+            check(restart.running && restart.interval === 2000, "the watcher is not started again");
+
+            // Starting again proves nothing yet, and neither does half a line.
+            at(20000);
+            restart.triggered();
+            check(watcher.running, "the watcher did not start again");
+            check(sharedState.workspaceSourceState === "unavailable" && sharedState.workspaceObservedAt === seen,
+                  "a new watcher counted as an observation");
+            watcher.stdout.read("{");
+            check(sharedState.workspaceSourceState === "unavailable" && sharedState.workspaceObservedAt === seen,
+                  "a broken line counted as an observation");
+            watcher.stdout.read(snapshot);
+            check(sharedState.workspaceSourceState === "ok" && sharedState.workspaceObservedAt >= seen + 20000,
+                  "a snapshot after the restart did not recover the source");
+"""
+
+WALLPAPER_CHOICE = r"""
+            const launches = () => sharedState.wallpaperFixtureLaunches.length;
+            const label = () => sharedState.wallpaperLabel();
+            check(launches() === 1, "the wallpaper choice was not asked for once at the start");
+            check(JSON.stringify(sharedState.wallpaperFixtureLaunches[0])
+                  === JSON.stringify(["/usr/local/bin/privatestack-theme", "mode-get"]),
+                  "the shell asks for the wallpaper choice another way");
+            check(label() === "Unknown", "a choice was shown before the controller answered");
+            sharedState.wallpaperFixtureComplete("personal\n", 0);
+            check(label() === "Personal", "the controller's answer was not shown");
+            check(launches() === 1, "a reading nobody asked for was started");
+
+            // Two refreshes during a reading are one more reading after it.
+            sharedState.refreshAppearanceState();
+            check(launches() === 2, "a refresh did not ask the controller again");
+            sharedState.refreshAppearanceState();
+            sharedState.refreshAppearanceState();
+            check(launches() === 2, "a refresh started a second reading beside the first");
+            sharedState.wallpaperFixtureComplete("personal\n", 0);
+            check(launches() === 3, "a refresh during a reading was lost");
+            sharedState.wallpaperFixtureComplete("product\n", 0);
+            check(label() === sharedState.productName, "the last reading was not shown");
+            check(launches() === 3, "the readings do not stop");
+
+            // A refusal, words beside a refusal and a program that cannot
+            // start are all unknown, never the previous choice.
+            const known = () => {
+                sharedState.refreshAppearanceState();
+                sharedState.wallpaperFixtureComplete("personal\n", 0);
+                check(label() === "Personal", "a valid answer was not shown");
+                sharedState.refreshAppearanceState();
+            };
+            known();
+            sharedState.wallpaperFixtureComplete("", 1);
+            check(label() === "Unknown", "a refused reading kept the previous choice");
+            known();
+            sharedState.wallpaperFixtureComplete("personal\n", 1);
+            check(label() === "Unknown", "the words of a failed reading were shown");
+            known();
+            sharedState.wallpaperFixtureFailedStart();
+            check(label() === "Unknown", "a reading that never started kept the previous choice");
+
+            for (const pair of [["product", sharedState.productName], ["product\n", sharedState.productName],
+                                ["personal\n", "Personal"], ["public\n", "Trust pool"]]) {
+                sharedState.applyWallpaperMode(pair[0]);
+                check(label() === pair[1], "a valid choice was refused: " + JSON.stringify(pair[0]));
+            }
+            for (const unclear of @@UNCLEAR@@) {
+                sharedState.applyWallpaperMode("personal");
+                sharedState.applyWallpaperMode(unclear);
+                check(label() === "Unknown" && !sharedState.wallpaperState.known
+                      && sharedState.wallpaperState.value === "",
+                      "an unclear choice was read as a mode: " + JSON.stringify(unclear));
+            }
+""".replace("@@UNCLEAR@@", json.dumps([
+    "personal\nproduct\n", "product\npersonal\n", "banana\n", "", "\n", "personal\n\n",
+    " personal\n", "personal \n", "personal\r\n", "\npersonal", "Personal\n"]))
 
 CONTROL_CENTER_APPEARANCE = """
             sharedState.applyKeyboardLayout("it");
@@ -4286,10 +4583,16 @@ FULLSCREEN = """
                   "the ring is not the guest's provenance colour");
             check(ring.border.width === sharedTokens.fullscreenRing, "the ring width is not the token");
 
+            // Without a keyboard light that follows the focused window (none
+            // is described here yet) the ring stays as long as the window is
+            // fullscreen. Unknown wears the tone it wears on the bar and on
+            // a window border, never the warning amber.
+            check(!Qt.colorEqual(sharedTheme.textPrimary, sharedTheme.semanticStatusColor("warn")),
+                  "the Unknown tone is the warning colour");
             function warned(what) {
                 check(fullscreenFrame.visible
-                      && Qt.colorEqual(ring.border.color, sharedTheme.semanticStatusColor("warn")),
-                      what + " did not get the warning ring");
+                      && Qt.colorEqual(ring.border.color, sharedTheme.textPrimary),
+                      what + " did not get the Unknown ring");
                 check(!sharedState.fullscreenFrame.resolved
                       && sharedState.fullscreenFrame.identity === "",
                       what + " gave the ring an identity");
@@ -4436,8 +4739,8 @@ FULLSCREEN = """
             check(fullscreenFrame.visible, "a fullscreen surface still resolving got no ring");
             answer(real.unresolved);
             check(fullscreenFrame.visible
-                  && Qt.colorEqual(ring.border.color, sharedTheme.semanticStatusColor("warn")),
-                  "an unresolved fullscreen surface did not get the warning ring");
+                  && Qt.colorEqual(ring.border.color, sharedTheme.textPrimary),
+                  "an unresolved fullscreen surface did not get the Unknown ring");
 
             // Another output: the ring stays on the focused window's output.
             fullscreenFrame.screen = { "name": "HDMI-A-1" };
@@ -4445,6 +4748,495 @@ FULLSCREEN = """
             check(!fullscreenFrame.visible,
                   "the ring showed on an output that does not hold the focused window");
             fullscreenFrame.screen = { "name": "eDP-1" };
+
+            // The ring by itself: a few seconds with a label when a window
+            // not proven Host becomes fullscreen, gets the focus or changes
+            // its answer, while the keyboard light tells the network.
+            const label = window.find(fullscreenFrame, "fullscreen-frame-label");
+            const words = window.find(fullscreenFrame, "fullscreen-frame-words");
+            check(label !== null && words !== null, "the ring has no label");
+            const cueClock = sharedState.fixtureCueClock;
+            const showClock = sharedState.fixtureNetworksClock;
+            check(cueClock.interval === 3000 && !cueClock.repeat
+                  && showClock.interval === 4000 && !showClock.repeat && !showClock.running,
+                  "the ring and Show networks need one-shot clocks of three and four seconds");
+            // The receivers of ShellIpc.qml, as the key and the lock helper
+            // reach them, over the same state.
+            const networks = ipcTarget("networks");
+            const session = ipcTarget("session");
+            check(networks !== null && typeof networks.show === "function",
+                  "the Show networks key reaches no networks.show receiver");
+            check(session !== null && typeof session.locking === "function",
+                  "the lock helper reaches no session.locking receiver");
+            if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
+            // Deliver the real timers' signals without waiting for wall time.
+            function fire(clock) {
+                check(clock.running, "the expiry clock was never started");
+                clock.stop();
+                clock.triggered();
+            }
+            for (const [refusal, explanation] of [
+                    ["ssh-peer-unproven", "An SSH connection's destination cannot be proven"],
+                    ["x11-pid-unverifiable", "An X11 window names its own process, which proves nothing"]]) {
+                focus(910, "foot", "0x10", true);
+                answer(Object.assign({}, real.windows.foot, { "transport_refusal": refusal }));
+                check(label.visible && words.text === "Not verified · " + explanation,
+                      "the fullscreen label omitted the reviewed refusal: " + words.text);
+            }
+            focus(910, "foot", "0x10", true);
+            answer(Object.assign({}, real.windows.foot, { "transport_refusal": "invented" }));
+            check(label.visible && words.text === "Not verified · the host cannot tell what this window shows",
+                  "the fullscreen label trusted an invalid refusal");
+            focus(920, "foot", "0x20", true, true);
+            answer(real.host);
+            check(!cueClock.running, "the cue clock kept running over a proven Host window");
+            // Simulate the read after the service has had a second to
+            // confirm this focus, without sleeping in the scenario.
+            const now = Date.now() / 1000 + 1;
+            function record(changes) {
+                const f = sharedState.focusPayload;
+                const p = sharedState.focusedProvenance;
+                return Object.assign({
+                    "schema": 2, "follows": true, "reason": "focus-trust",
+                    "written_at": now, "surface": [f.pid, f.app_id, f.window_id, f.xwayland],
+                    "network": p.identity === "host" ? "" : p.identity, "machine": p.domain
+                }, changes);
+            }
+            function readLight(data) {
+                sharedState.applyKeyboardLight(JSON.stringify(data), now);
+            }
+            function light(follows, reason, writtenAt) {
+                const status = follows ? {} : { "surface": null, "machine": "", "network": "" };
+                readLight(record(Object.assign(status, { "follows": follows, "reason": reason,
+                    "written_at": writtenAt === undefined ? now : writtenAt })));
+            }
+            function expire() {
+                const reads = sharedState.fixtureKeyboardReads;
+                fire(cueClock);
+                check(!sharedState.fullscreenCue, "the cue clock did not end its cue");
+                if (sharedState.fullscreenSurface.guest)
+                    check(sharedState.fixtureKeyboardReads === reads + 1,
+                          "the cue ended without reloading the keyboard record");
+            }
+            light(true, "focus-trust");
+            check(sharedState.keyboardLight.follows === true, "a fresh keyboard record was refused");
+            const hostPoll = record();
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            check(!sharedState.keyboardLight.follows,
+                  "the Host poll counted as confirmation of the guest");
+            expire();
+            readLight(hostPoll);
+            check(fullscreenFrame.visible && !label.visible,
+                  "a late Host reading let the guest lose its ring");
+            light(false, "keyboard-behind");
+            check(fullscreenFrame.visible && sharedState.keyboardLightWords().length > 0,
+                  "a refused guest colour let the ring go");
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "the ring stayed after the guest's write succeeded");
+
+            focus(901, "looking-glass-client", "0x21", false);
+            answer(real.dev);
+            check(!fullscreenFrame.visible, "a tiled guest got the ring");
+            focus(901, "looking-glass-client", "0x21", true);
+            check(fullscreenFrame.visible && label.visible
+                  && words.text === "Not verified · still checking this window",
+                  "a window becoming fullscreen did not show the ring with its state: "
+                  + words.text);
+            answer(real.dev);
+            check(fullscreenFrame.visible && label.visible
+                  && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev"))
+                  && words.text === real.dev.domain + " · " + sharedTheme.provenanceLabel("dev"),
+                  "the ring does not name the Machine and its network: " + words.text);
+            expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "entering fullscreen reused the previous guest reading");
+            // A late file load must name the same window and answer and
+            // have been written for this visit, even on a quick return.
+            for (const mismatch of [
+                    { "surface": [902, "looking-glass-client", "0x21", true] },
+                    { "surface": [901, "other|viewer", "0x21", true] },
+                    { "surface": [901, "looking-glass-client", "0x22", true] },
+                    { "surface": [901, "looking-glass-client", "0x21", false] },
+                    { "network": "lab" }, { "machine": "other" },
+                    { "written_at": now - 2 }]) {
+                readLight(record(mismatch));
+                check(fullscreenFrame.visible && sharedState.fullscreenFrame.stays
+                      && sharedState.keyboardLightWords().length > 0,
+                      "the ring trusted a keyboard reading for a different visit or answer");
+            }
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible && !label.visible,
+                  "the ring stayed although the keyboard light follows the focused window");
+            // The same window and answer reported again: nothing to show,
+            // not even while it is asked again.
+            focus(901, "looking-glass-client", "0x21", true);
+            check(!fullscreenFrame.visible, "a guest asked again showed the ring before its answer");
+            answer(real.dev);
+            check(!fullscreenFrame.visible, "a repeated report brought the ring back");
+            // The compositor can reuse an address. Each other part of the
+            // surface key independently ends the old guest's exemption.
+            for (const [pid, app, wayland] of [
+                    [922, "looking-glass-client", false],
+                    [901, 'other|viewer:"id"', false],
+                    [901, "looking-glass-client", true]]) {
+                focus(pid, app, "0x21", true, wayland);
+                warned("a replacement guest at the previous address");
+                check(label.visible && sharedState.fullscreenFrame.pending
+                      && !sharedState.keyboardLight.follows,
+                      "the replacement did not show a pending cue without a keyboard confirmation");
+                const pending = sharedState.fullscreenCueSerial;
+                answer(Object.assign({}, real.dev, { "pid": pid }));
+                check(fullscreenFrame.visible && label.visible
+                      && sharedState.fullscreenCueSerial > pending && sharedState.fullscreenFrame.resolved,
+                      "the replacement did not get its own resolved cue");
+                expire();
+                check(fullscreenFrame.visible, "a replacement inherited a keyboard confirmation");
+                light(true, "focus-trust");
+                check(!fullscreenFrame.visible, "the replacement's own confirmation was ignored");
+                focus(901, "looking-glass-client", "0x21", true);
+                answer(real.dev);
+                light(true, "focus-trust");
+                expire();
+                check(fullscreenFrame.visible, "the ring went before the cue's read came back");
+                light(true, "focus-trust");
+                check(!fullscreenFrame.visible, "the original guest did not regain its colour");
+            }
+            // Another answer brings it back, and it goes again: SSH started
+            // in a fullscreen Host window.
+            focus(920, "foot", "0x20", true, true);
+            answer(real.host);
+            check(!fullscreenFrame.visible, "a proven Host window kept the cue");
+            sharedState.refreshProvenance();
+            answer(Object.assign({}, real.dev, {
+                "pid": 920, "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "surface_kind": "ssh",
+                "domain": "sid", "machines": ["sid"] }));
+            check(fullscreenFrame.visible && label.visible
+                  && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev"))
+                  && words.text === "sid · " + sharedTheme.provenanceLabel("dev"),
+                  "a changed answer did not bring the ring back with the new network");
+            // Another Machine on the same network is another answer, though
+            // the colour stays: the ring comes back and names it.
+            expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "a changed answer inherited the last keyboard confirmation");
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "the ring for SSH to the first Machine did not go");
+            sharedState.refreshProvenance();
+            answer(Object.assign({}, real.dev, {
+                "pid": 920, "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "surface_kind": "ssh",
+                "domain": "sid-two", "machines": ["sid-two"] }));
+            check(fullscreenFrame.visible && label.visible
+                  && words.text === "sid-two · " + sharedTheme.provenanceLabel("dev"),
+                  "another Machine on the same network did not bring the ring back: " + words.text);
+            const lateSerial = sharedState.fullscreenCueSerial;
+            sharedState.fullscreenCueExpired(lateSerial - 1);
+            check(fullscreenFrame.visible, "an earlier cue's clock took the ring away");
+            expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "a changed answer inherited the last keyboard confirmation");
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "the ring for a changed answer did not go");
+            // The same Machine now on another network needs its own confirmation too.
+            sharedState.refreshProvenance();
+            answer(Object.assign({}, real.dev, {
+                "pid": 920, "surface_class": "detected-guest",
+                "reason": "detected-transport-resolved", "surface_kind": "ssh",
+                "domain": "sid-two", "machines": ["sid-two"],
+                "trust": "lab", "presentation_identity": "lab", "network_profile": "lab" }));
+            check(label.visible && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("lab")),
+                  "a new network did not start a labelled cue");
+            expire();
+            readLight(record({ "network": "dev" }));
+            check(fullscreenFrame.visible, "the previous network's colour let the ring go");
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "the new network's colour was ignored");
+            // Another fullscreen window that gets the focus.
+            focus(910, "foot", "0x10", true);
+            check(fullscreenFrame.visible && label.visible,
+                  "a fullscreen window that got the focus showed no ring");
+            answer(real.windows.foot);
+            expire();
+            // The host cannot place it: the keyboard shows the operator's own
+            // colours, not a network, so the ring stays without its label.
+            check(fullscreenFrame.visible && !label.visible && sharedState.fullscreenFrame.stays
+                  && Qt.colorEqual(ring.border.color, sharedTheme.textPrimary),
+                  "the ring around a window the host cannot place went with its cue");
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            expire();
+            check(fullscreenFrame.visible && !label.visible,
+                  "a changed answer inherited the last keyboard confirmation");
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "the cue for the focused guest did not go");
+
+            // After a while without input the keyboard may have gone dark by
+            // itself, whatever the record says: the ring comes back, and goes
+            // with the next input.
+            check(sharedState.inputIdleSeconds > 0 && sharedState.inputIdleSeconds < 30,
+                  "the ring waits longer than the shortest known keyboard timeout");
+            sharedState.inputIdle = true;
+            check(sharedState.keyboardLight.follows === true && fullscreenFrame.visible
+                  && !label.visible && sharedState.fullscreenFrame.stays
+                  && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev")),
+                  "nobody typed for a while and the ring stayed away from a keyboard that may be dark");
+            focus(901, "looking-glass-client", "0x21", true);
+            check(fullscreenFrame.visible, "a guest asked again while nobody types lost the ring");
+            answer(real.dev);
+            sharedState.inputIdle = false;
+            check(!fullscreenFrame.visible, "the ring stayed after the next input");
+
+            // A keyboard light that does not follow the focused window, for
+            // whatever reason, keeps the ring: no label once its seconds are
+            // over, and the setting says why.
+            for (const [follows, reason, age] of [
+                    [false, "rgb-mode-off", 0], [false, "keyboard-unavailable", 0],
+                    [false, "keyboard-unwritable", 0], [false, "rgb-mode-system-trust", 0],
+                    [false, "keyboard-dark", 0], [false, "keyboard-changed", 0],
+                    [false, "session-locked", 0], [false, "keyboard-behind", 0],
+                    [true, "focus-trust", 31], [true, "focus-trust", -31]]) {
+                light(follows, reason, now - age);
+                check(sharedState.keyboardLight.reason === (age ? "keyboard-status-stale" : reason),
+                      "the keyboard reading lost its refusal or age");
+                check(fullscreenFrame.visible && !label.visible
+                      && sharedState.fullscreenFrame.stays
+                      && sharedState.keyboardLightWords().length > 0,
+                      "the ring went although the keyboard light (" + reason + ", " + age
+                      + " s old) does not follow the focused window");
+            }
+            const valid = JSON.stringify(record());
+            const duplicate = field => "{" + field + "," + valid.slice(1);
+            for (const raw of [null, "", "{}", "[]", "not json",
+                    JSON.stringify({ "schema": 1, "follows": true, "reason": "focus-trust",
+                                     "written_at": now }),
+                    ...[{ "schema": 1 }, { "follows": "yes" }, { "extra": 1 },
+                        { "reason": "Focus Trust" }, { "surface": [901] },
+                        { "surface": [901, "foot", "0x21", 1] }, { "machine": null },
+                        { "network": 1 }].map(change => JSON.stringify(record(change))),
+                    // A field written twice: only the last one would count.
+                    duplicate('"follows":false'), duplicate('"reason":"session-locked"'),
+                    duplicate('"schema":1'), duplicate('"written_at":1'),
+                    duplicate('"f\\\\u006fllows":false'), duplicate('"surface":null'),
+                    duplicate('"machine":"other"'), duplicate('"network":"lab"'),
+                    // It follows, for the reason why it does not.
+                    ...["rgb-mode-off", "rgb-mode-system-trust", "theme-not-trust-model",
+                        "keyboard-state-unsafe", "session-locked", "keyboard-unavailable",
+                        "keyboard-unwritable", "keyboard-dark", "keyboard-changed",
+                        "keyboard-behind", ""].map(reason => JSON.stringify(record({ "reason": reason }))),
+                    // And the other way round.
+                    JSON.stringify(record({ "follows": false }))]) {
+                sharedState.applyKeyboardLight(raw, now);
+                check(sharedState.keyboardLight.follows === false && fullscreenFrame.visible,
+                      "the keyboard record " + raw + " let the ring go");
+                check(sharedState.keyboardLight.reason === (raw === null
+                          ? "keyboard-status-missing" : "keyboard-status-unreadable"),
+                      "the keyboard record " + raw + " reads " + sharedState.keyboardLight.reason);
+            }
+            light(true, "focus-trust");
+            check(!fullscreenFrame.visible, "a working keyboard light again did not let the ring go");
+            // The setting, through its real control and its real file
+            // handlers: a press writes the other choice, and nothing changes
+            // until the file is read back.
+            sharedSurfaces.openWorkspacePage("controls", "appearance");
+            const setting = find(workspaceSurface, "controls-fullscreen-ring");
+            check(setting !== null && setting.visible && setting.interactive
+                  && setting.value === "A few seconds" && setting.hint === "a few seconds · always",
+                  "the fullscreen ring control is missing or does not say a few seconds");
+            check(sharedState.fullscreenRingFixturePath
+                  === "/home/fixture/.config/hyperlab/fullscreen-ring",
+                  "the fullscreen ring setting is another file");
+            function wrote(expected, what) {
+                check(JSON.stringify(sharedState.fullscreenRingFixtureWrites) === JSON.stringify(expected),
+                      what + " wrote " + JSON.stringify(sharedState.fullscreenRingFixtureWrites));
+            }
+            function kept(what) {
+                check(fullscreenFrame.visible && !label.visible && sharedState.fullscreenFrame.stays
+                      && setting.value === "Always",
+                      what + " did not keep the ring, or the control reads " + setting.value);
+            }
+            wrote([], "opening the page");
+            setting.activated();
+            wrote(["always\\n"], "choosing Always");
+            check(!fullscreenFrame.visible && setting.value === "A few seconds",
+                  "the control showed a choice before the file was read back");
+            sharedState.fullscreenRingFixtureLoad("always\\n");
+            kept("the setting always");
+            setting.activated();
+            wrote(["always\\n", "brief\\n"], "choosing a few seconds");
+            kept("the setting always, until the file is read back,");
+            sharedState.fullscreenRingFixtureLoad("brief\\n");
+            check(!fullscreenFrame.visible && setting.value === "A few seconds",
+                  "the setting brief kept the ring, or the control reads " + setting.value);
+            // Content the shell cannot read keeps the ring, and so does a
+            // file it may not read. The control then offers a few seconds.
+            for (const raw of ["sometimes", "", "Always", "brief always"]) {
+                sharedState.fullscreenRingFixtureLoad(raw);
+                kept("the setting " + JSON.stringify(raw));
+                sharedState.fullscreenRingFixtureLoad("brief\\n");
+            }
+            sharedState.fullscreenRingFixtureFailed(3);
+            kept("a setting that cannot be read");
+            setting.activated();
+            wrote(["always\\n", "brief\\n", "brief\\n"], "a press over an unreadable setting");
+            sharedState.fullscreenRingFixtureFailed(2);
+            check(!fullscreenFrame.visible && setting.value === "A few seconds",
+                  "without the file the setting is not a few seconds");
+            // Brief while the keyboard does not follow: the control says so.
+            light(false, "rgb-mode-off");
+            check(fullscreenFrame.visible && setting.value === "Always, for now"
+                  && setting.hint === "Keyboard lighting is off",
+                  "the control does not say why the ring stays: " + setting.value + ", " + setting.hint);
+            light(true, "focus-trust");
+            sharedSurfaces.closeWorkspace();
+
+            // A lock and its unlock between two polls, over the same guest.
+            // The lock takes the colour off the keyboard, so nothing read or
+            // written before it lets the ring go when the guest is back.
+            const cueBefore = sharedState.fullscreenCueSerial;
+            const lockedAt = Date.now() / 1000;
+            function lightAt(seconds, changes) {
+                sharedState.applyKeyboardLight(
+                    JSON.stringify(record(Object.assign({ "written_at": lockedAt + seconds }, changes))),
+                    lockedAt + seconds);
+            }
+            function ringed(what) {
+                check(fullscreenFrame.visible && !label.visible && sharedState.fullscreenFrame.stays
+                      && !sharedState.keyboardLight.follows
+                      && sharedState.keyboardLightWords().length > 0,
+                      what + " let the ring go");
+            }
+            sharedState.keyboardSince = lockedAt - 10;  // Its cue is long over.
+            lightAt(-0.5);
+            check(!fullscreenFrame.visible, "the ring is there before the lock");
+            check(session.locking() === "dismissed", "the lock notice was not taken in");
+            ringed("the lock notice");
+            check(sharedState.keyboardLight.reason === "session-locked",
+                  "after the lock notice the keyboard reads " + sharedState.keyboardLight.reason);
+            lightAt(-0.2);
+            ringed("a reading from before the lock that came late");
+            lightAt(2);
+            ringed("a reading from between the notice and the locker");
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            ringed("the same guest reported again");
+            // Unlocked after seven seconds, the first write refused.
+            lightAt(7.1, { "follows": false, "reason": "keyboard-behind",
+                           "surface": null, "machine": "", "network": "" });
+            ringed("a refused colour after the unlock");
+            lightAt(7.2, { "machine": "other" });
+            ringed("another Machine's confirmation after the unlock");
+            lightAt(2);
+            ringed("the reading from before the locker, again,");
+            lightAt(7.5);
+            check(!fullscreenFrame.visible && sharedState.keyboardLight.follows
+                  && sharedState.fullscreenCueSerial === cueBefore,
+                  "a confirmation from after the unlock did not let the ring go");
+            // Tiled too: the page must not call a reading from before current.
+            focus(901, "looking-glass-client", "0x21", false);
+            answer(real.dev);
+            session.locking();
+            lightAt(0);
+            check(!sharedState.keyboardLight.follows,
+                  "behind a lock a tiled guest kept its keyboard reading");
+            sharedState.keyboardLockedUntil = 0;
+
+            // The host's clock corrected backwards. The service dates the
+            // record on that clock: one it stopped renewing must not become
+            // young again, and one it renews still counts.
+            const clockShift = sharedState.wallFixtureShift;
+            const stepAt = Date.now() / 1000;
+            function clockAt(seconds) {
+                sharedState.wallFixtureShift = clockShift + seconds * 1000;
+            }
+            function dated(seconds) {
+                sharedState.applyKeyboardLight(JSON.stringify(record({ "written_at": stepAt + seconds })),
+                                               sharedState.wallNow() / 1000);
+            }
+            function old(what) {
+                check(sharedState.keyboardLight.reason === "keyboard-status-stale" && fullscreenFrame.visible,
+                      what + " let the ring go: " + sharedState.keyboardLight.reason);
+            }
+            function current(what) {
+                check(sharedState.keyboardLight.follows && !fullscreenFrame.visible,
+                      what + " did not let the ring go: " + sharedState.keyboardLight.reason);
+            }
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            expire();
+            sharedState.keyboardSince = stepAt - 1000;  // Its cue is long over.
+            dated(-1);
+            current("a fresh record");
+            clockAt(40);
+            dated(-1);
+            old("a record 41 s old");
+            clockAt(5);
+            dated(-1);
+            old("a clock step back over a record nobody renews");
+            sharedState.applyKeyboardLight(null, sharedState.wallNow() / 1000);
+            dated(-1);
+            old("the same record, missing for one reading,");
+            dated(4);
+            current("a record renewed after the step back");
+            // First read when it was 20 s old: those seconds count too.
+            clockAt(24);
+            dated(3.5);
+            current("a record 20 s old");
+            clockAt(36);
+            sharedState.clockNow();
+            clockAt(26);
+            dated(3.5);
+            old("a clock step back over a record already 20 s old when first read");
+            // The marks a record is compared with are on the clock it is
+            // dated on: a cue and a lock after a step back wait for the next
+            // record, not for the clock to catch up.
+            clockAt(-60);
+            focus(923, "looking-glass-client", "0x23", true);
+            answer(Object.assign({}, real.dev, { "pid": 923 }));
+            expire();
+            clockAt(-58);
+            dated(-58.5);
+            current("the first record of a cue after a clock step back");
+            session.locking();
+            clockAt(-50);
+            dated(-50.5);
+            current("the first record after a lock and a clock step back");
+            clockAt(0);
+            sharedState.keyboardLockedUntil = 0;
+
+            // "Show networks": brief, held until the next press, then off.
+            // A proven Host window shows its grey with the label as well.
+            focus(920, "foot", "0x20", true, true);
+            answer(real.host);
+            check(!fullscreenFrame.visible, "a proven Host window got the ring");
+            check(networks.show() === "brief" && fullscreenFrame.visible && label.visible
+                  && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("host"))
+                  && words.text === "Host",
+                  "Show networks did not show the Host window's grey");
+            fire(showClock);
+            check(sharedState.networksShown === "off" && !fullscreenFrame.visible,
+                  "Show networks did not go by itself");
+            networks.show();
+            const briefSerial = sharedState.networksSerial;
+            check(showClock.running && networks.show() === "held" && !showClock.running,
+                  "a second press did not keep the networks and stop the clock");
+            sharedState.networksExpired(briefSerial);
+            sharedState.networksExpired(sharedState.networksSerial);
+            check(sharedState.networksShown === "held" && fullscreenFrame.visible,
+                  "held networks went by themselves");
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            light(true, "focus-trust");
+            expire();
+            check(fullscreenFrame.visible && label.visible
+                  && Qt.colorEqual(ring.border.color, sharedTheme.provenanceColor("dev")),
+                  "held networks did not show the guest's ring");
+            light(true, "focus-trust");
+            check(networks.show() === "off" && !showClock.running,
+                  "a third press did not end the networks");
+            check(!fullscreenFrame.visible, "the ring stayed after the networks were hidden");
+            sharedState.applyKeyboardLight(null, now);
 
             // A non-boolean fullscreen field makes the focus source unavailable.
             sharedState.applyFocusPayload(JSON.stringify({
@@ -4601,7 +5393,7 @@ MACHINE_VERIFICATION = r"""
             const resumed = find(workspaceSurface, "machine-provisioning-details");
             check(resumed && resumed.visible && resumed.text
                   === "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)\n"
-                  + "cd <checkout> && privatestack-machine-provision fixture-001 --from 3",
+                  + "Start fixture-001, then resume:\ncd <checkout> && privatestack-machine-provision fixture-001 --from 3",
                   "the resume command is missing from Details or names the checkout");
             const offered = find(workspaceSurface, "machine-verify-provisioning");
             check(offered && !offered.visible, "a stopped provisioning run offered verification");
@@ -4611,6 +5403,168 @@ MACHINE_VERIFICATION = r"""
                   === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
                   + "cd <checkout> && privatestack-machine-provision fixture-002 --from 2",
                   "Details exposed the legacy checkout path");
+"""
+
+
+# A live run and a stopped one, in the selected Machine's pane.
+MACHINE_PROVISIONING = r"""
+            const command = "privatestack-machine-provision";
+            function details(name) {
+                sharedSurfaces.selectMachine(name);
+                return find(workspaceSurface, "machine-provisioning-details");
+            }
+            function windowRow() { return find(workspaceSurface, "machine-provisioning-operation"); }
+            function openRows(item) {
+                if (!item || item.visible === false) return [];
+                let rows = item.title === "Open operation window" ? [item] : [];
+                for (const child of item.children || []) rows = rows.concat(openRows(child));
+                return rows;
+            }
+            sharedMachineActions.activeOperations = {
+                "live-01": {id: "a".repeat(32), machine: "live-01", verb: "provision", phase: "running"},
+                "hand-01": {id: "b".repeat(32), machine: "hand-01", verb: "start", phase: "running"}};
+            sharedSurfaces.openWorkspace("machines");
+            const live = details("live-01");
+            check(live && live.visible && live.text
+                  === "Provisioning: step 1 of 3 (Create and start the domain), running now",
+                  "Details do not read a running provisioning as running, or offer a command");
+            check(windowRow() !== null, "Details have no Open operation window row");
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
+            let rows = openRows(workspaceSurface);
+            check(rows.length === 1 && rows[0] === windowRow() && rows[0].enabled,
+                  "a running provisioning does not offer its operation window once");
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
+            rows[0].activate();
+            check(sharedMachineActions.viewed.join(",") === "a".repeat(32),
+                  "Open operation window did not attach to the provisioning");
+            // A domain defined by step 1 is listed while the run goes on.
+            check(details("hand-01").text === "Provisioning: step 3 of 6 (Apply the profile), running now",
+                  "a running provisioning of a listed Machine offers a command");
+            check(windowRow().visible && !windowRow().enabled
+                  && windowRow().disabledReason === "The shell tracks no operation window for this run",
+                  "a run started outside the shell offers a window it does not have");
+            rows = openRows(workspaceSurface);
+            check(rows.length === 2 && rows.some(row => row !== windowRow() && row.enabled),
+                  "another operation of the Machine lost its window");
+            // Stopped: the warning text and the command, no operation window.
+            check(details("dead-01").text === "Provisioning incomplete: step 1 of 3 (Create and start the domain)\n"
+                  + "cd <checkout> && " + command + " dead-01" && openRows(workspaceSurface).length === 0,
+                  "a failed provisioning lost its command or offers a window");
+            // Step 2 on reads the guest through its agent: a Machine that is
+            // shut off must be started first, a running one must not.
+            check(details("off-01").text === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
+                  + "Start off-01, then resume:\ncd <checkout> && " + command + " off-01 --from 2",
+                  "the resume command of a Machine that is shut off does not say to start it");
+            check(details("on-01").text === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
+                  + "cd <checkout> && " + command + " on-01 --from 2",
+                  "a running Machine is told to start before it resumes");
+            check(details("first-01").text === "Provisioning incomplete: step 1 of 3 (Create and start the domain)\n"
+                  + "cd <checkout> && " + command + " first-01",
+                  "a run that starts again at step 1 asks for a started Machine");
+            check(details("check-01").text === "Provisioning incomplete: step 3 of 3 (Guest execution disabled)\n"
+                  + "hyperlabctl machine verify-existing check-01 --asserted-earlier-steps",
+                  "a failed verification is announced as a run to resume");
+"""
+
+
+def provisioning_rows() -> list[dict]:
+    create = "Create and start the domain"
+
+    def row(name: str, state: str, step: int, steps: int, label: str, *, receipt: str = "failed",
+            resume: str | None = None, **extra: object) -> dict:
+        running = receipt == "running"
+        return dict(MACHINE_TEMPLATE, name=name, state=state, product_managed=True, provisioning={
+            "status": "incomplete", "receipt": receipt, "running": running, "step": step, "steps": steps,
+            "label": label, "resume": resume,
+            "text": f"Provisioning incomplete: step {step} of {steps} ({label})"
+                    + (", running now" if running else "")}, **extra)
+
+    provisioner = "privatestack-machine-provision"
+    # The live rows carry a command hyperlabctl never sends with them: the
+    # pane refuses it on its own.
+    return [
+        row("live-01", "not-created", 1, 3, create, receipt="running", projection="matching",
+            create_command=f"{provisioner} live-01"),
+        row("hand-01", "running", 3, 6, "Apply the profile", receipt="running",
+            resume=f"{provisioner} hand-01 --from 3"),
+        row("dead-01", "not-created", 1, 3, create, projection="matching",
+            create_command=f"{provisioner} dead-01"),
+        row("off-01", "shut off", 2, 3, "Inventory", receipt="interrupted",
+            resume=f"{provisioner} off-01 --from 2"),
+        row("on-01", "running", 2, 3, "Inventory", resume=f"{provisioner} on-01 --from 2"),
+        row("first-01", "shut off", 1, 3, create, resume=f"{provisioner} first-01"),
+        row("check-01", "shut off", 3, 3, "Guest execution disabled", receipt="verification-failed",
+            resume="hyperlabctl machine verify-existing check-01 --asserted-earlier-steps"),
+    ]
+
+
+# A Machine without a domain: the bridge has nothing to answer about it.
+MACHINE_NOT_CREATED = r"""
+            function reasons(item) {
+                if (!item) return [];
+                let found = typeof item.disabledReason === "string" && item.interactive === true
+                    && item.visible ? [item] : [];
+                for (const child of item.children || []) found = found.concat(reasons(child));
+                return found;
+            }
+            function says(item, text) {
+                return item && item.visible !== false && (String(item.text || "").indexOf(text) >= 0
+                    || String(item.description || "").indexOf(text) >= 0
+                    || String(item.disabledReason || "").indexOf(text) >= 0
+                    || (item.children || []).some(child => says(child, text)));
+            }
+            sharedSurfaces.openWorkspace("machines");
+            sharedSurfaces.selectMachine("absent-01");
+            const pane = find(workspaceSurface, "machine-power-start").parent.parent;
+            check(sharedMachineActions.probes.length === 0,
+                  "the bridge was asked what a Machine without a domain supports");
+            check(!says(workspaceSurface, "live inventory"), "the pane shows the bridge's refusal");
+            const rows = reasons(pane).filter(row => row.objectName.startsWith("machine-") || row.title === "Force stop");
+            for (const name of ["machine-connect-console", "machine-connect-ssh", "machine-connect-looking-glass",
+                                "machine-power-start", "machine-power-shutdown", "machine-power-reboot",
+                                "machine-collect-diagnostics"])
+                check(rows.some(row => row.objectName === name), "a row of the pane is missing: the check is empty");
+            check(rows.some(row => row.title === "Force stop"), "Force stop is missing: the check is empty");
+            check(rows.every(row => !row.enabled && row.disabledReason === "Not created"),
+                  "a row of a Machine without a domain does not say Not created");
+            check(find(workspaceSurface, "machine-connect-header").description === "Not created",
+                  "Connect does not say Not created");
+            check(find(workspaceSurface, "machine-provisioning-details").text
+                  === "Not created: its domain is gone\ncd <checkout> && privatestack-machine-provision absent-01",
+                  "Details of a Machine whose domain is gone do not say so");
+            find(workspaceSurface, "machine-power-start").activate();
+            check(sharedMachineActions.operations.length === 0, "a row of a Machine without a domain acted");
+            // Another inventory that still has no domain asks nothing either.
+            function update(state) {
+                const changed = sharedState.machines.map(row => row.name === "absent-01"
+                    ? Object.assign({}, row, {state: state, memory_mb: row.memory_mb + 1}) : row);
+                sharedState.applyMachinePayload(JSON.stringify({machines_available: true, machines: changed}));
+            }
+            update("not-created");
+            check(sharedMachineActions.probes.length === 0, "a refreshed inventory asked the bridge again");
+            // Once its domain exists the bridge answers again, and stops
+            // counting the moment the domain is gone.
+            update("running");
+            check(sharedMachineActions.probes.join(",") === "absent-01"
+                  && find(workspaceSurface, "machine-power-shutdown").enabled,
+                  "a created Machine was not asked for its capabilities");
+            update("not-created");
+            check(sharedMachineActions.probes.length === 1
+                  && find(workspaceSurface, "machine-power-shutdown").disabledReason === "Not created",
+                  "a removed domain kept the previous answer or asked the bridge again");
+            // An old inventory proves neither: header and rows give one reason.
+            sharedState.machinesSourceState = "unavailable";
+            check(find(workspaceSurface, "machine-power-start").disabledReason === "The machine inventory is not current"
+                  && find(workspaceSurface, "machine-connect-header").description
+                     === "The machine inventory is not current",
+                  "Connect calls a Machine not created from an inventory that is not current");
+            sharedState.machinesSourceState = "ok";
+            check(find(workspaceSurface, "machine-connect-header").description === "Not created",
+                  "Connect does not follow the inventory once it is current again");
+            sharedSurfaces.selectMachine("fixture-000");
+            check(sharedMachineActions.probes.join(",") === "absent-01,fixture-000"
+                  && find(workspaceSurface, "machine-power-shutdown").enabled,
+                  "another Machine lost its capabilities");
 """
 
 
@@ -4704,7 +5658,11 @@ ROOT_WIRING = (
     "sharedState.applyCapabilityAnswer(",
     "onCapabilitiesCleared: sharedState.clearCapabilities()",
     "sharedSurfaces.settleActionOsd(action, ok, detail);",
-    'if (action === "session-lock")',
+    '''            if (action === "session-lock") {
+                sharedSurfaces.sessionLocking();
+                sharedState.sessionLocking();
+            }
+''',
     "sharedState.applyPanicStatus(raw, exitCode, detail);",
     "onPanicRestoreRequested: sharedState.beginPanicRestore()",
     "sharedState.applyPanicRestore(raw, exitCode, detail);",
@@ -4771,8 +5729,138 @@ def check_root_wiring() -> None:
         )
 
 
+def check_idle_wiring(root: str, state: str) -> None:
+    """The shell root tells the state how long nobody gave any input.
+
+    The fullscreen ring leans on it: a monitor that respects inhibitors never
+    reports idle while a guest viewer is on screen.
+    """
+    root, state = without_comments(root), without_comments(state)
+    blocks = re.findall(r"(?m)^    IdleMonitor \{\n(.*?)^    \}\n", root, re.S)
+    properties = dict(re.findall(r"(?m)^        (\w+): (.+)$", blocks[0])) if blocks else {}
+    held = re.findall(r"(?m)^        inputIdle: (.+)$", root)
+    if (len(blocks) != 1 or properties != {
+            "id": "inputRest", "timeout": "sharedState.inputIdleSeconds",
+            "respectInhibitors": "false"}
+            or held != ["inputRest.isIdle"]
+            or re.findall(r"(?m)^import (Quickshell\.Wayland)$", root) != ["Quickshell.Wayland"]
+            or re.findall(r"\binputIdle\b *[:=](?!=)", state) != ["inputIdle:"]):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell root does not report input "
+            f"idleness past inhibitors: {properties}, inputIdle {held}")
+
+
+def without_comments(source: str) -> str:
+    """The source without its comments; strings stay, their slashes included."""
+    out: list[str] = []
+    index = 0
+    while index < len(source):
+        if source.startswith("//", index):
+            end = source.find("\n", index)
+            index = len(source) if end < 0 else end
+        elif source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            # The lines stay, so that what follows keeps its place.
+            stop = len(source) if end < 0 else end + 2
+            out.append("\n" * source.count("\n", index, stop))
+            index = stop
+        elif source[index] in "\"'`":
+            end = index + 1
+            while end < len(source) and source[end] != source[index]:
+                end += 2 if source[end] == "\\" else 1
+            out.append(source[index:end + 1])
+            index = end + 1
+        else:
+            out.append(source[index])
+            index += 1
+    return "".join(out)
+
+
+def object_properties(source: str, type_name: str, identifier: str) -> list[dict[str, str]]:
+    """The properties of every top-level object of that type with that id."""
+    found = []
+    for block in re.findall(r"(?m)^    " + type_name + r" \{\n(.*?)^    \}\n", source, re.S):
+        parts = [" ".join(part.split()).partition(":")
+                 for part in re.split(r"(?m)^        (?=\w+:)", block) if part.strip()]
+        properties = {name: value.strip() for name, _, value in parts}
+        if properties.get("id") == identifier:
+            # A property written twice would hide one of its two values.
+            found.append(properties if len(properties) == len(parts) else {})
+    return found
+
+
+def check_keyboard_record_wiring(state: str, service: str) -> None:
+    """The shell reads the accent service's keyboard record, and reads it again.
+
+    Nothing else tells it that the keyboard stopped following the focused
+    window: a record read once would let the ring go for the whole session.
+    The scenarios call applyKeyboardLight() by hand, without file or timer.
+    """
+    state = without_comments(state)
+    names = [node.value.value for node in ast.parse(service).body
+             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+             and [getattr(target, "id", "") for target in node.targets] == ["KEYBOARD_STATUS"]]
+    stale = re.findall(r"(?m)^    readonly property int keyboardLightStaleSeconds: (\d+)$", state)
+    files = object_properties(state, "FileView", "keyboardLightFile")
+    polls = object_properties(state, "Timer", "keyboardLightPoll")
+    interval = polls[0].pop("interval", "") if len(polls) == 1 else ""
+    # The record is dated on the host's clock, not on the shell's own.
+    now = "state.wallNow() / 1000)"
+    if (len(names) != 1 or files != [{
+            "id": "keyboardLightFile",
+            "path": f'Quickshell.env("XDG_RUNTIME_DIR") + "/hyperlab/{names[0]}"',
+            "printErrors": "false",
+            "onLoadFailed": "error => { state.applyKeyboardLight( "
+                            f'error === FileViewError.FileNotFound ? null : "", {now}; }}',
+            "onLoaded": f"state.applyKeyboardLight(this.text(), {now}"}]):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell does not take in the keyboard "
+            f"record {names} whatever reading it gives: {files}")
+    if (polls != [{"id": "keyboardLightPoll", "running": "true", "repeat": "true",
+                   "onTriggered": "keyboardLightFile.reload()"}]
+            # Only the poll and the end of a cue reload the file by id.
+            or len(re.findall(r"\bkeyboardLightPoll\b", state)) != 1
+            or len(re.findall(r"\bkeyboardLightFile\b", state)) != 3
+            or len(stale) != 1 or not interval.isdecimal()
+            or not 0 < int(interval) < int(stale[0]) * 1000):
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the shell does not read the keyboard record "
+            f"again before it is {stale} s old: {polls}, every {interval or 'no'} ms")
+
+
+def check_commented_wiring(root: str, state: str, service: str) -> None:
+    """What is commented out is not there, for the two wiring checks themselves."""
+    for source, opening, check in (
+            (state, "    Timer {\n        id: keyboardLightPoll\n",
+             lambda broken: check_keyboard_record_wiring(broken, service)),
+            (state, "    FileView {\n        id: keyboardLightFile\n",
+             lambda broken: check_keyboard_record_wiring(broken, service)),
+            (root, "    IdleMonitor {\n        id: inputRest\n",
+             lambda broken: check_idle_wiring(broken, state))):
+        start = source.find(opening)
+        end = source.find("\n    }\n", start) + len("\n    }\n")
+        if source.count(opening) != 1 or end <= start:
+            raise SystemExit(f"HyperLab Quickshell runtime contract: no single {opening!r}")
+        block = source[start:end]
+        for broken in ("/*\n" + block + "*/\n",
+                       "".join("//" + line for line in block.splitlines(keepends=True))):
+            try:
+                check(source[:start] + broken + source[end:])
+            except SystemExit:
+                continue
+            raise SystemExit("HyperLab Quickshell runtime contract: the wiring check takes "
+                             f"{opening.split()[-1]} for real when it is commented out")
+
+
 def main() -> int:
     check_root_wiring()
+    check_idle_wiring((QML / "shell.qml").read_text(encoding="utf-8"),
+                      (QML / "ShellState.qml").read_text(encoding="utf-8"))
+    check_keyboard_record_wiring((QML / "ShellState.qml").read_text(encoding="utf-8"),
+                                 (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8"))
+    check_commented_wiring((QML / "shell.qml").read_text(encoding="utf-8"),
+                           (QML / "ShellState.qml").read_text(encoding="utf-8"),
+                           (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8"))
     check_host_window_vocabulary()
 
     runner = (
@@ -4853,11 +5941,19 @@ def main() -> int:
              provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
                            "resume": "hyperlabctl machine verify-existing fixture-005 --asserted-earlier-steps"})],
              MACHINE_VERIFICATION),
+            ("machine-provisioning", 1920, 1080, provisioning_rows(), MACHINE_PROVISIONING),
+            ("machine-not-created", 1920, 1080, [*populated, dict(
+                MACHINE_TEMPLATE, name="absent-01", state="not-created", product_managed=True,
+                projection="matching", create_command="privatestack-machine-provision absent-01",
+                provisioning={"status": "finished", "receipt": "finished", "running": False, "resume": None,
+                              "text": "Not created: its domain is gone"})], MACHINE_NOT_CREATED),
             ("machine-diagnostics", 1920, 1080, populated, MACHINE_DIAGNOSTICS),
             ("confirmation", 1920, 1080, populated, CONFIRMATION),
             ("launcher", 1920, 1080, populated, LAUNCHER),
             ("transients", 1920, 1080, populated, TRANSIENTS),
             ("truth", 1920, 1080, populated, TRUTH),
+            ("workspace-source", 1920, 1080, populated, WORKSPACE_SOURCE),
+            ("wallpaper-choice", 1920, 1080, populated, WALLPAPER_CHOICE),
             ("capabilities", 1920, 1080, populated, CAPABILITIES),
             ("shell-outdated", 1920, 1080, populated, SHELL_OUTDATED),
             ("shell-current", 1920, 1080, populated, SHELL_CURRENT),
@@ -4867,6 +5963,7 @@ def main() -> int:
                  json.dumps(backend_trust_payloads()),
              )),
             ("freshness", 1920, 1080, populated, FRESHNESS),
+            ("clock-step", 1920, 1080, populated, CLOCK_STEP),
             ("provenance", 1920, 1080, populated,
              PROVENANCE.replace(
                  "@@PROVENANCE@@",
@@ -4917,7 +6014,8 @@ def main() -> int:
             ("stream-health", 1920, 1080, populated, STREAM_HEALTH),
             ("fullscreen-frame", 1920, 1080, populated,
              FULLSCREEN.replace("@@PROVENANCE@@", json.dumps(resolver_answers()))
-             .replace("@@WINDOWS@@", json.dumps(UNREGISTERED_WINDOWS))),
+             .replace("@@WINDOWS@@", json.dumps(UNREGISTERED_WINDOWS))
+             .replace("@@BASE@@", str(FAILURE_BASE))),
         ]
 
         for name, width, height, inventory, body in cases:
@@ -4925,6 +6023,8 @@ def main() -> int:
             source, messages = scenario_source(
                 width, height, inventory, body, out=out
             )
+            if name == "fullscreen-frame":
+                source = with_receivers(source, directory)
             run(runner, directory, name, source, messages)
 
         # Capabilities the bridge could not read must disable operations and

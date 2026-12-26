@@ -1,0 +1,11 @@
+---
+# The candidate of the disposable browser image (ADR 0030, option A): a VM
+# built from vm-specs/arch-browser.yml, then adopted, sealed, imported and
+# validated through the Workbench (docs/disposable-browser-capture.md).
+# A Machine from the sealed image never runs this playbook: the session is
+# already inside the image.
+- name: Assemble the disposable browser session of an Arch candidate VM
+  hosts: workstations
+  become: true
+  roles:
+    - guest_disposable_browser

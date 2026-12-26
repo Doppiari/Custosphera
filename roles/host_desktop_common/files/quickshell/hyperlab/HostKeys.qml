@@ -10,9 +10,13 @@ import QtQuick
 
 QtObject {
     property string productName: ""
+    // This computer's Caps Lock is a second Super key (its hardware profile).
+    property bool capsLockIsSuper: false
 
     readonly property var groups: bindings.map((group, index) => ({
-        "title": index === 0 ? productName : group.title,
+        "title": index === 0
+            ? productName + (capsLockIsSuper ? " · SUPER (Caps Lock on this computer)" : "")
+            : group.title,
         "keys": group.keys
     }))
 
@@ -42,6 +46,7 @@ QtObject {
             { "keys": "SUPER+F", "does": "Fullscreen" },
             { "keys": "SUPER+SHIFT+SPACE", "does": "Float or tile" },
             { "keys": "SUPER+O", "does": "Window opacity" },
+            { "keys": "SUPER+N", "does": "Show networks: window borders, focused fullscreen ring; again keeps them" },
             { "keys": "SUPER+R", "does": "Resize with H J K L; Return or Escape ends" },
             { "keys": "SUPER+drag", "does": "Move (left button) or resize (right button)" },
             { "keys": "SUPER+SHIFT+Q", "does": "Close the window" }
@@ -57,7 +62,8 @@ QtObject {
             { "keys": "SUPER+CTRL+Space", "does": "Next keyboard layout" },
             { "keys": "Print", "does": "Screenshot of the whole screen" },
             { "keys": "SHIFT+Print", "does": "Screenshot of a region" },
-            { "keys": "CTRL+Print", "does": "Screenshot of a region, choosing where to save it" }
+            { "keys": "CTRL+Print", "does": "Screenshot of a region, choosing where to save it" },
+            { "keys": "SUPER+Print", "does": "Report what looks wrong: kept on this host, 200 at most" }
         ] }
     ]
     // HOST-KEYS-END

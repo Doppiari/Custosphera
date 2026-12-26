@@ -117,6 +117,28 @@ def check_plan(repo: Path, home: Path) -> None:
     require(work["custom"]["disk_gib_min"] == 100, "a workstation disk could be smaller than its image")
     require(work["device_capability"] == "vfio", "workstation device lost")
 
+    # The personal workstation: the upstream Arch image on clean only, without
+    # the GPU, with its own profile playbook and the password step.
+    personal = by_id["workstation-personal"]
+    require(personal["creatable"] and personal["blocked_reason"] == "",
+            f"the personal workstation is not offered: {personal}")
+    require(personal["image"] == "arch" and personal["os"] == "Arch Linux"
+            and personal["device_capability"] == "standard"
+            and personal["looking_glass_mode"] == "disabled",
+            f"the personal workstation is not a standard Machine on the upstream image: {personal}")
+    require(personal["network_profiles"] == ["clean"] and personal["default_network"] == "clean",
+            f"the personal workstation leaves the clean network: {personal['network_profiles']}")
+    require(personal["lifecycles"] == ["permanent"] and personal["default_lifecycle"] == "permanent",
+            f"personal lifecycles: {personal['lifecycles']}")
+    require(personal["resource_profiles"] == ["balanced", "custom"]
+            and personal["default_resource_profile"] == "balanced"
+            and personal["profiles"] == {"balanced": {"memory_mb": "auto", "vcpus": 4, "disk_gib": 20}},
+            f"personal resource profiles: {personal['resource_profiles']} {personal['profiles']}")
+    require(personal["custom"]["disk_gib_min"] == 2, "the personal custom floor is not the image's size")
+    require(personal["provision"] == {"profile_playbook": "playbooks/guest-arch-personal.yml",
+                                      "password": True},
+            f"the personal workstation is not provisioned by its own profile: {personal['provision']}")
+
     blocked = by_id["workstation-unreviewed"]
     require(not blocked["creatable"] and "no reviewed profile playbook" in blocked["blocked_reason"],
             f"an unreviewed workstation Template was offered: {blocked}")
@@ -151,6 +173,30 @@ def check_key_refusals(root: Path, repo: Path) -> None:
     refuses(lambda: guest_key(home), Unavailable, "symbolic link")
 
 
+def inventory_argv(machine: str) -> list[str]:
+    return ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-i", "inventory.ini",
+            "-e", f"guest_spec=vm-specs/.generated/{machine}.yml"]
+
+
+def become_steps(steps: list[dict]) -> list[str]:
+    return [step["id"] for step in steps if "-K" in step["argv"]]
+
+
+def become_values(node: object) -> list[object]:
+    """Every `become` of a playbook, on a play, a block, a task or a handler."""
+    if isinstance(node, dict):
+        return [value for key, value in node.items() if key == "become"] + [
+            found for value in node.values() for found in become_values(value)]
+    return [found for item in node for found in become_values(item)] if isinstance(node, list) else []
+
+
+def check_inventory_never_escalates() -> None:
+    """Why the inventory step may run without a become prompt."""
+    values = become_values(yaml.safe_load((ROOT / "playbooks/vm-guest-inventory.yml").read_text()))
+    require(bool(values) and all(value is False for value in values),
+            f"the inventory step has no become prompt, but its playbook escalates: {values}")
+
+
 def check_steps(repo: Path, home: Path, state: Path) -> None:
     runtime = Path("/run/user/1000")
     create_from_template(repo, state_home=state, template_id="server-arch", machine_id="srv-test",
@@ -171,9 +217,10 @@ def check_steps(repo: Path, home: Path, state: Path) -> None:
             and "guest_start_after_create=true" in create, f"create step: {create}")
     keys = json.loads(create[-1])["guest_cloud_init_ssh_public_keys"]
     require(keys == [f"ssh-ed25519 {KEY_BLOB}"], f"the guest got the wrong key or the comment: {keys}")
-    require(server["steps"][1]["argv"] == ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-K",
-                                           "-e", "guest_spec=vm-specs/.generated/srv-test.yml"],
-            "inventory step differs")
+    require(server["steps"][1]["argv"] == inventory_argv("srv-test"),
+            f"inventory step differs: {server['steps'][1]}")
+    require(become_steps(server["steps"]) == ["create-domain"],
+            f"not the create step alone asks for the host password: {become_steps(server['steps'])}")
 
     create_from_template(repo, state_home=state, template_id="workstation-dev", machine_id="dev-test",
                          owner="sid", created_at="2026-10-04T00:00:00Z",
@@ -187,6 +234,12 @@ def check_steps(repo: Path, home: Path, state: Path) -> None:
                                  "label": "Prove sudo asks for the password and Looking Glass reaches capture",
                                  "argv": ["hyperlabctl", "machine", "verify-provisioning", "dev-test"]},
             f"the last step does not prove the provisioning: {work['steps'][5]}")
+    require(work["steps"][0]["argv"][:3] == ["ansible-playbook", "playbooks/vm-create.yml", "-K"],
+            f"workstation create step: {work['steps'][0]}")
+    require(work["steps"][1]["argv"] == inventory_argv("dev-test"),
+            f"workstation inventory step differs: {work['steps'][1]}")
+    require(become_steps(work["steps"]) == ["create-domain"],
+            f"not the create step alone asks for the host password: {become_steps(work['steps'])}")
     create_from_template(repo, state_home=state, template_id="workstation-dev", machine_id="dev-plain",
                          owner="sid", created_at="2026-10-04T00:00:00Z")
     write_projected_vm_spec(repo, read_machine("dev-plain", state_home=state))
@@ -202,6 +255,32 @@ def check_steps(repo: Path, home: Path, state: Path) -> None:
             and "-K" not in second["argv"], f"profile pass: {second['argv']}")
     require(all("password" not in " ".join(step["argv"]).lower() for step in work["steps"]),
             "a password reached an argument vector")
+
+    # The personal workstation gets the same six steps with its own profile;
+    # it has no GPU, so its last step proves the password alone.
+    create_from_template(repo, state_home=state, template_id="workstation-personal",
+                         machine_id="personal-test", owner="sid", created_at="2026-10-04T00:00:00Z")
+    write_projected_vm_spec(repo, read_machine("personal-test", state_home=state))
+    personal = provision_steps(repo, "personal-test", home=home, runtime_dir=runtime,
+                               state_home=state)["steps"]
+    require([step["id"] for step in personal]
+            == ["create-domain", "inventory", "profile-first", "profile-second", "close-access", "verify"],
+            f"personal steps: {[step['id'] for step in personal]}")
+    profile = ["ansible-playbook", "-i", "inventory.ini", "-i", "/run/user/1000/personal-test.ini",
+               "playbooks/guest-arch-personal.yml"]
+    require(personal[2]["argv"] == [*profile, "-e", "@{access_file}"] and personal[2]["password"] is True,
+            f"the first personal pass does not set the password: {personal[2]}")
+    require(personal[3]["argv"] == profile and personal[3]["password"] is False,
+            f"the second personal pass differs from the first: {personal[3]}")
+    require([step["argv"].count("@{access_file}") for step in personal] == [0, 0, 1, 0, 0, 0]
+            and [step["password"] for step in personal] == [False, False, True, False, False, False],
+            f"the hash file is not the first personal pass's alone: {personal}")
+    require("guest_spec=vm-specs/.generated/personal-test.yml" in personal[0]["argv"],
+            f"personal create step: {personal[0]}")
+    require(personal[5] == {"id": "verify", "password": False,
+                            "label": "Prove sudo asks for the password",
+                            "argv": ["hyperlabctl", "machine", "verify-provisioning", "personal-test"]},
+            f"the personal workstation's last step: {personal[5]}")
 
     refuses(lambda: provision_steps(repo, "../etc", home=home, runtime_dir=runtime, state_home=state),
             ContractError, "invalid Machine id")
@@ -454,6 +533,47 @@ def check_docs(repo: Path, home: Path, state: Path) -> None:
             f"close-access step: {work[4]}")
     require(work[5]["argv"] == [*VERIFY, "dev-01"], f"verify step: {work[5]}")
 
+    # The Machines for the operator's accounts: the section names what it uses
+    # and sends to steps 2 and 3 instead of repeating their commands.
+    title, playbook = "Machines for your accounts", "playbooks/guest-arch-personal.yml"
+    sections = [body for body in re.split(r"^## ", DOC.read_text(encoding="utf-8"), flags=re.MULTILINE)
+                if body.split("\n", 1)[0].strip() == title]
+    require(len(sections) == 1, f"docs/first-machine.md has no single section {title!r}")
+    section = sections[0]
+    require("ansible-playbook" not in section, f"the section {title!r} repeats an ansible-playbook command")
+    fence = r"^```bash\n(.*?)^```"
+    lines = [shlex.split(line)
+             for block in re.findall(fence, section, flags=re.MULTILINE | re.DOTALL)
+             for line in block.replace("\\\n", " ").splitlines()]
+    prose = re.sub(fence, "", section, flags=re.MULTILINE | re.DOTALL)
+    named = {" ".join(span.split()) for span in re.findall(r"`([^`]+)`", prose)}
+    for name in ("workstation-personal", "clean", playbook):
+        require(name in named, f"the section {title!r} does not name {name}")
+
+    # The Template it tells the reader to create is offered, and its own
+    # commands make a Machine. Other Templates may be named as drafts.
+    creates = [argv for argv in lines if argv[:3] == ["hyperlabctl", "machine", "create"]]
+    require([argv[3] for argv in creates] == ["workstation-personal"],
+            f"the section {title!r} creates something else: {creates}")
+    offered = {entry["id"]: entry for entry in creation_plan(repo, home=home, cpu_count=8)["templates"]}
+    require(offered.get("workstation-personal", {}).get("creatable") is True,
+            f"the section {title!r} creates a Template the plan does not offer: workstation-personal")
+    machine = creates[0][4]
+    require(lines == [creates[0], ["hyperlabctl", "machine", "project", machine]],
+            f"the section {title!r} is not one create and its projection: {lines}")
+    for argv in lines:
+        result = subprocess.run([str(CLI), "--repo", str(repo), *argv[1:]],
+                                text=True, capture_output=True, check=False, env=env)
+        require(result.returncode == 0, f"the documented {argv} fails: {result.stderr}{result.stdout}")
+    require(f"hyperlabctl open console {machine}" in named, f"the section {title!r} does not open {machine}")
+
+    # "The same steps with these two names changed" is what the CLI prints.
+    swapped = [[part.replace("dev-01", machine).replace(PROFILE_PLAYBOOKS["workstation-dev"], playbook)
+                for part in argv] for argv in docs]
+    require([step_shape(step["argv"]) for step in steps(machine)]
+            == [documented(argv, machine, runtime, key) for argv in swapped],
+            f"the steps of {machine} are not steps 2 and 3 with its names:\n{steps(machine)}\n{swapped}")
+
 
 def check_cli(repo: Path, home: Path, state: Path) -> None:
     env = {**os.environ, "HOME": str(home), "XDG_STATE_HOME": str(state),
@@ -481,6 +601,7 @@ def main() -> int:
         repo, home, state = prepare(root)
         check_plan(repo, home)
         check_key_refusals(root, repo)
+        check_inventory_never_escalates()
         check_steps(repo, home, state)
         check_projection(root, repo, home, state)
         check_docs(repo, home, state)

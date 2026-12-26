@@ -2,13 +2,15 @@
 """Custosphera's guided installer for the live medium.
 
 Welcome, connection, disk, account and encryption, summary, installation and
-result, one step at a time. Discovery and the plan come from
+result, one step at a time. A computer Custosphera does not support gets one
+page that says why, and none of the steps. Discovery and the plan come from
 installation_plan, execution from installation_run: this module only presents
 them and collects the person's answers.
 """
 
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -23,15 +25,24 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from installation_plan import discover, plan, review_bootstrap, validate_plan  # noqa: E402
+from installation_plan import (  # noqa: E402
+    MIN_DISK_BYTES, MIN_MEMORY_BYTES, WIPEABLE, discover, hardware_support, installable, internal_disk,
+    plan, review_bootstrap, review_target,
+)
 import installation_run as run  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 GUARDIAN = HERE / "assets" / "custosphera.svg"
 PROFILE = "standard-workstation"
 WIDTH = 860
-WIPEABLE = {"contains_layout", "encrypted_observed"}
 STEPS = ("welcome", "network", "disk", "account", "summary", "install")
+# What forget_secrets empties: never kept past a refusal or an attempt.
+SECRETS = ("password", "password2", "root", "root2", "passphrase", "passphrase2")
+# Reasons that say what the installer could not read. A page made only of
+# these does not call the computer unsupported: a supported laptop with a
+# busy disk or a damaged stick shows them too.
+UNREAD = frozenset({"uefi_width", "secure_boot_unknown", "memory_unknown", "layout_unknown", "disk_unknown",
+                    "profiles_unreadable", "pci_incomplete"})
 
 TEXT = {
     "it": {
@@ -47,6 +58,58 @@ TEXT = {
         "check_uefi": "Firmware UEFI", "check_virt": "Virtualizzazione", "check_memory": "Memoria {size}",
         "check_failed": "Questo computer non può ospitare Custosphera: {what}. Controlla le impostazioni del firmware.",
         "no_uefi": "manca l’avvio UEFI", "no_virt": "la virtualizzazione è spenta",
+        "test_line": "Modalità di prova: hardware non supportato",
+        "unsupported_title": "Questo computer non è supportato",
+        "unchecked_title": "Non riesco a controllare questo computer",
+        # Only what this check did: the live session may have opened the
+        # installer again after one that had begun to erase a disk.
+        "unsupported_body": "L’installazione si ferma qui. Durante questo controllo non è stato scritto niente sui dischi.",
+        "unsupported_written": "L’installazione si ferma qui. Il tentativo precedente può aver già scritto sul disco scelto.",
+        "unsupported_why": "Perché", "unsupported_do": "Cosa puoi fare",
+        "unsupported_leave": "Per uscire senza installare premi «Riavvia» e togli la chiavetta.",
+        "unsupported_list": "Custosphera si installa su: {labels}.",
+        "check_again": "Controlla di nuovo",
+        "device": {"gpu": "scheda grafica, {id}", "gpu_audio": "audio della scheda grafica, {id}",
+                   "device": "dispositivo {id}"},
+        # For each problem: the reason, then what to do about it.
+        "unsupported": {
+            "no_uefi": ("Il computer non è partito in modalità UEFI.",
+                        "Nelle impostazioni del firmware scegli l’avvio UEFI e spegni quello «Legacy» o «CSM»."),
+            "uefi_width": ("Non riesco a confermare che il firmware UEFI sia a 64 bit.",
+                           "Controlla che il computer usi UEFI a 64 bit e riavvia dalla chiavetta."),
+            "architecture": ("Il processore non è x86-64.", "Usa un portatile supportato con processore x86-64."),
+            "virtualization": ("La virtualizzazione non è disponibile.",
+                               "Attiva la virtualizzazione nelle impostazioni del firmware e riavvia."),
+            "layout_unknown": ("Non riesco a leggere la dimensione della partizione di avvio.",
+                               "Prepara di nuovo la chiavetta."),
+            "pci_incomplete": ("Non riesco a identificare tutti i dispositivi PCI.",
+                               "Riavvia dalla chiavetta e controlla i dispositivi PCI nel firmware."),
+            "secure_boot_on": ("Secure Boot è acceso: il sistema appena installato non partirebbe.",
+                               "Spegni Secure Boot nelle impostazioni del firmware, poi riparti dalla chiavetta."),
+            "secure_boot_unknown": ("Non riesco a leggere se Secure Boot è acceso o spento.",
+                                    "Controlla nelle impostazioni del firmware che Secure Boot sia spento."),
+            "memory_unknown": ("Non riesco a leggere quanta memoria ha il computer.",
+                               "Riavvia dalla chiavetta e riprova."),
+            "memory_small": ("La memoria utilizzabile è {size}: ne servono almeno {minimum}.",
+                             "Aggiungi memoria, oppure usa un altro computer tra quelli supportati."),
+            "disk_unknown": ("Non trovo un disco interno libero e scrivibile di cui possa verificare il collegamento.",
+                             "Premi «Controlla di nuovo». Se non basta, riavvia dalla chiavetta."),
+            "disk_no_room": ("Non resta spazio per il sistema dopo la partizione di avvio.",
+                             "Usa un disco interno più grande e riprova."),
+            "disk_small": ("Non c’è un disco interno abbastanza grande: servono almeno {minimum}.",
+                           "Monta un disco interno più grande, poi premi «Controlla di nuovo»."),
+            "profiles_unreadable": ("Su questa chiavetta manca l’elenco dei computer supportati, o è rovinato.",
+                                    "Prepara di nuovo la chiavetta."),
+            "unknown_computer": ("Nessun componente corrisponde a un portatile provato con Custosphera.",
+                                 "Usa uno dei computer supportati."),
+            "missing_device": ("Sembra {label}, ma manca un componente: {devices}.",
+                               "Se il firmware ha un’opzione per la scheda grafica dedicata, accendila e riprova. "
+                               "Altrimenti il modello è diverso da quello provato."),
+            "repeated_device": ("Sembra {label}, ma un componente compare più di una volta: {devices}.",
+                                "Scollega le schede grafiche aggiunte e riprova."),
+            "ambiguous_computer": ("Corrisponde a più di un modello: {labels}.",
+                                   "Scollega le schede grafiche aggiunte e riprova."),
+        },
         "network_title": "Connettiti a Internet",
         "network_body": "L’installazione scarica il sistema, circa 1 GB. Collega un cavo di rete oppure scegli una rete Wi‑Fi.",
         "online": "Sei connesso a Internet", "offline": "Non sei ancora connesso",
@@ -70,6 +133,8 @@ TEXT = {
         "disk_in_use": "In uso", "disk_small": "Troppo piccolo", "disk_unknown": "Da verificare",
         "disk_will_erase": "Verrà cancellato",
         "disk_none": "Non trovo dischi interni utilizzabili.",
+        "disk_changed": "Il disco scelto è cambiato: sceglilo di nuovo.",
+        "disk_scan_failed": "Non riesco a leggere i dischi: ricontrollali.",
         "disk_generic": "Disco interno",
         "account_title": "Il tuo account e la cifratura",
         "account_body": "Questi dati servono a ogni avvio: scegli qualcosa che ricordi.",
@@ -100,6 +165,7 @@ TEXT = {
         "summary_confirm": "Ho capito: tutto quello che c'è su {name} verrà cancellato.",
         "summary_offline": "Sei offline: torna a «Connessione».",
         "summary_type": "Spunta la conferma per attivare l’installazione.",
+        "summary_scanning": "Controllo dei dischi in corso…",
         "install_title": "Installazione in corso",
         "install_body": "Non spegnere il computer e non togliere la chiavetta. Ci vogliono circa 10–20 minuti.",
         "phases": {
@@ -126,6 +192,15 @@ TEXT = {
         "failed_title": "L’installazione si è fermata",
         "failed_body": "Si è fermata durante: {phase}. Puoi riprovare: il disco verrà svuotato di nuovo e ti chiederò ancora password e passphrase.",
         "failed_plan": "Il disco non è pronto per l’installazione: {reason}",
+        "failed_support": "Prima di toccare il disco ho ricontrollato il computer, e non è più come prima. {reason} "
+                          "Questo tentativo non ha scritto niente.",
+        "failed_target": "Il disco o il piano di installazione è cambiato o non è più verificabile. "
+                         "Questo tentativo non ha scritto niente. Scegli e conferma di nuovo il disco.",
+        "failed_busy": "L’installazione userebbe /mnt e i volumi «cryptroot» e «cryptvm», ma sono già in uso. "
+                       "Questo tentativo non ha scritto niente. Riavvia dalla chiavetta, oppure liberali da un "
+                       "terminale e riprova: {commands}",
+        "failed_mounts": "Non riesco a controllare se /mnt e i volumi cifrati sono liberi. "
+                         "Questo tentativo non ha scritto niente. Riavvia dalla chiavetta e riprova.",
         "failed_wipe": "Non sono riuscito a svuotare il disco: {reason}",
         "retry": "Riprova",
         "repository_failed": "Il repository della piattaforma non è stato copiato: lo potrai clonare dopo il primo avvio.",
@@ -146,6 +221,55 @@ TEXT = {
         "check_uefi": "UEFI firmware", "check_virt": "Virtualization", "check_memory": "{size} memory",
         "check_failed": "This computer cannot host Custosphera: {what}. Check the firmware settings.",
         "no_uefi": "it did not start in UEFI mode", "no_virt": "virtualization is turned off",
+        "test_line": "Test mode: unsupported hardware",
+        "unsupported_title": "This computer is not supported",
+        "unchecked_title": "This computer could not be checked",
+        "unsupported_body": "The installation stops here. This check wrote nothing to any disk.",
+        "unsupported_written": "The installation stops here. The earlier attempt may already have written to the chosen disk.",
+        "unsupported_why": "Why", "unsupported_do": "What you can do",
+        "unsupported_leave": "To leave without installing, press “Restart” and remove the USB stick.",
+        "unsupported_list": "Custosphera installs on: {labels}.",
+        "check_again": "Check again",
+        "device": {"gpu": "graphics card, {id}", "gpu_audio": "graphics card audio, {id}",
+                   "device": "device {id}"},
+        "unsupported": {
+            "no_uefi": ("The computer did not start in UEFI mode.",
+                        "In the firmware settings choose UEFI boot and turn “Legacy” or “CSM” off."),
+            "uefi_width": ("The firmware could not be verified as 64-bit UEFI.",
+                           "Check that the computer uses 64-bit UEFI and restart from the stick."),
+            "architecture": ("The processor is not x86-64.", "Use a supported laptop with an x86-64 processor."),
+            "virtualization": ("Virtualization is unavailable.",
+                               "Enable virtualization in firmware settings and restart."),
+            "layout_unknown": ("The size of the boot partition could not be read.",
+                               "Prepare the installation stick again."),
+            "pci_incomplete": ("Some PCI devices could not be identified.",
+                               "Restart from the stick and check the PCI devices in the firmware settings."),
+            "secure_boot_on": ("Secure Boot is on: the newly installed system would not start.",
+                               "Turn Secure Boot off in the firmware settings, then start from the stick again."),
+            "secure_boot_unknown": ("Whether Secure Boot is on or off could not be read.",
+                                    "Check in the firmware settings that Secure Boot is off."),
+            "memory_unknown": ("How much memory the computer has could not be read.",
+                               "Restart from the stick and try again."),
+            "memory_small": ("The usable memory is {size}: at least {minimum} are needed.",
+                             "Add memory, or use another of the supported computers."),
+            "disk_unknown": ("No idle, writable internal disk with a verified attachment was found.",
+                             "Press “Check again”. If that is not enough, restart from the stick."),
+            "disk_no_room": ("No space would remain for the system after the boot partition.",
+                             "Use a larger internal disk and try again."),
+            "disk_small": ("No internal disk is large enough: at least {minimum} are needed.",
+                           "Fit a larger internal disk, then press “Check again”."),
+            "profiles_unreadable": ("The list of supported computers on this stick is missing or damaged.",
+                                    "Prepare the stick again."),
+            "unknown_computer": ("No component matches a laptop tested with Custosphera.",
+                                 "Use one of the supported computers."),
+            "missing_device": ("This looks like {label}, but a component is missing: {devices}.",
+                               "If the firmware has an option for the dedicated graphics card, turn it on and try "
+                               "again. Otherwise this model differs from the tested one."),
+            "repeated_device": ("This looks like {label}, but a component appears more than once: {devices}.",
+                                "Disconnect any added graphics card and try again."),
+            "ambiguous_computer": ("It matches more than one model: {labels}.",
+                                   "Disconnect any added graphics card and try again."),
+        },
         "network_title": "Connect to the Internet",
         "network_body": "The installation downloads the system, about 1 GB. Plug in a network cable or choose a Wi‑Fi network.",
         "online": "You are connected to the Internet", "offline": "You are not connected yet",
@@ -169,6 +293,8 @@ TEXT = {
         "disk_in_use": "In use", "disk_small": "Too small", "disk_unknown": "Needs checking",
         "disk_will_erase": "Will be erased",
         "disk_none": "No usable internal disk was found.",
+        "disk_changed": "The chosen disk has changed: choose it again.",
+        "disk_scan_failed": "The disks could not be read: check them again.",
         "disk_generic": "Internal disk",
         "account_title": "Your account and encryption",
         "account_body": "You will need these at every start: choose something you will remember.",
@@ -199,6 +325,7 @@ TEXT = {
         "summary_confirm": "I understand: everything on {name} will be erased.",
         "summary_offline": "You are offline: go back to “Connection”.",
         "summary_type": "Tick the confirmation to enable the installation.",
+        "summary_scanning": "Checking the disks…",
         "install_title": "Installing",
         "install_body": "Keep the computer on and the USB stick in. This takes about 10–20 minutes.",
         "phases": {
@@ -225,6 +352,15 @@ TEXT = {
         "failed_title": "The installation stopped",
         "failed_body": "It stopped during: {phase}. You can try again: the disk is erased again and the passwords are asked once more.",
         "failed_plan": "The disk is not ready for the installation: {reason}",
+        "failed_support": "The computer was checked again before touching the disk, and it has changed. {reason} "
+                          "This attempt wrote nothing.",
+        "failed_target": "The disk or installation plan changed or could no longer be verified. "
+                         "This attempt wrote nothing. Select and confirm the disk again.",
+        "failed_busy": "The installation needs /mnt and the volumes “cryptroot” and “cryptvm”, but they are already in use. "
+                       "This attempt wrote nothing. Restart from the USB stick, or release them from a "
+                       "terminal and try again: {commands}",
+        "failed_mounts": "It could not be checked whether /mnt and the encrypted volumes are free. "
+                         "This attempt wrote nothing. Restart from the USB stick and try again.",
         "failed_wipe": "The disk could not be erased: {reason}",
         "retry": "Try again",
         "repository_failed": "The platform repository was not copied: clone it after the first start.",
@@ -267,6 +403,8 @@ def human_size(size, lang):
     """Disk sizes as vendors print them, in decimal units."""
     if not isinstance(size, int):
         return "?"
+    if size < MIN_DISK_BYTES and round(size / 1e9) == MIN_DISK_BYTES // 10**9:
+        return f"< {MIN_DISK_BYTES // 10**9} GB"
     value, unit = (size / 1e12, "TB") if size >= 1e12 else (size / 1e9, "GB")
     text = f"{value:.1f}".rstrip("0").rstrip(".") if value < 100 else f"{value:.0f}"
     return (text.replace(".", ",") if lang == "it" else text) + f" {unit}"
@@ -340,7 +478,7 @@ def label(text="", *classes, wrap=True, xalign=0.0, chars=None):
 
 class Wizard(Gtk.ApplicationWindow):
     def __init__(self, app, observed, *, wifi_factory=run.Wifi, online=run.online,
-                 installer=run.InstallRun, wipe=run.wipe_disk, rediscover=discover,
+                 installer=run.InstallRun, idle=run.check_target_idle, wipe=run.wipe_disk, rediscover=discover,
                  finalize=run.finalize_target, release=run.release_target,
                  boot_disk=run.boot_medium_disk, describe=disk_label, boot_next=run.set_boot_next,
                  boot_entry=run.register_boot_entry, fullscreen=True):
@@ -350,12 +488,12 @@ class Wizard(Gtk.ApplicationWindow):
         if fullscreen:
             self.set_decorated(False)
             self.fullscreen()
-        self.observed = observed
-        self.deps = {"online": online, "installer": installer, "wipe": wipe, "rediscover": rediscover,
+        self.boot_disk = boot_disk
+        self.observed = self.protect_medium(observed)
+        self.deps = {"online": online, "installer": installer, "idle": idle, "wipe": wipe, "rediscover": rediscover,
                      "finalize": finalize, "release": release, "boot_next": boot_next,
                      "boot_entry": boot_entry}
         self.describe = describe
-        self.boot_disk = boot_disk()
         try:
             self.wifi = wifi_factory()
         except (ImportError, GLib.Error, OSError):
@@ -363,6 +501,21 @@ class Wizard(Gtk.ApplicationWindow):
         self.lang = "it" if os.environ.get("LANG", "it").startswith("it") else "en"
         self.step = 0
         self.disk_path = None
+        # The chosen disk as it was read when chosen: a later reading that
+        # differs in anything asks for the choice again.
+        self.disk_evidence = None
+        self.disk_notice = None
+        # The newest disk scan failed: nothing may be chosen until one succeeds.
+        self.scan_failed = False
+        self.confirmed_plan = None
+        self.wrote = False  # an attempt has started to write to the chosen disk
+        # Disk scans are numbered. Only the newest one is listened to, and
+        # the installation does not start before it has answered.
+        self.scan_wanted = 0
+        self.scan_answered = 0
+        # From the Install press until a failure, and for good after a
+        # success: no reading of the computer may change the page meanwhile.
+        self.installing = False
         self.online = None
         self.wifi_state = None
         self.wifi_signature = None
@@ -371,7 +524,7 @@ class Wizard(Gtk.ApplicationWindow):
         self.iwd_started = False
         self.polls = 0
         self.values = {"user": "sid", "password": "", "password2": "", "same_root": True,
-                       "root": "", "root2": "", "passphrase": "", "passphrase2": "", "confirm": ""}
+                       "root": "", "root2": "", "passphrase": "", "passphrase2": ""}
         self.labels = {}
         self.entries = {}
 
@@ -383,6 +536,9 @@ class Wizard(Gtk.ApplicationWindow):
         main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         main.add_css_class("wz-main")
         root.append(main)
+        # Outside the pages, so that no page can leave it out.
+        self.test_line = label("", "wz-test-line", xalign=0.5)
+        main.append(self.test_line)
         self.stack = Gtk.Stack(vexpand=True, transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
                                transition_duration=260)
         main.append(self.stack)
@@ -416,8 +572,16 @@ class Wizard(Gtk.ApplicationWindow):
     def t(self):
         return TEXT[self.lang]
 
+    @property
+    def refused(self):
+        """Custosphera does not support this computer: no step may be opened."""
+        return not installable(hardware_support(self.observed))
+
     def build(self):
-        """(Re)build the sidebar and every page in the current language."""
+        """(Re)build the sidebar and every page in the current language. A
+        refused computer gets the refusal page alone: the others do not exist."""
+        self.test_line.set_text(self.t["test_line"])
+        self.test_line.set_visible(hardware_support(self.observed)["test_override"])
         while child := self.sidebar.get_first_child():
             self.sidebar.remove(child)
         brand = Gtk.Box(spacing=px(12))
@@ -455,11 +619,11 @@ class Wizard(Gtk.ApplicationWindow):
             power.append(button)
         self.sidebar.append(power)
 
-        for name in STEPS + ("done", "failed"):
+        for name in STEPS + ("done", "failed", "unsupported"):
             old = self.stack.get_child_by_name(name)
             if old is not None:
                 self.stack.remove(old)
-        for name in STEPS[:5]:
+        for name in ("unsupported",) if self.refused else STEPS[:5]:
             self.stack.add_named(getattr(self, f"page_{name}")(), name)
         self.back.set_label(self.t["back"])
 
@@ -485,6 +649,24 @@ class Wizard(Gtk.ApplicationWindow):
         return box
 
     def go(self, index):
+        """Open one step, or the refusal when the computer is not supported."""
+        if self.refused:
+            self.show_refusal()
+        else:
+            self.open_step(index)
+
+    def observe_again(self, observed):
+        """Take a new reading of the computer. When it crosses the line
+        between supported and not, the pages change with it."""
+        before = self.refused
+        self.observed = self.protect_medium(observed)
+        self.test_line.set_visible(self.observed["unsupported_test"])
+        if before or self.refused:
+            self.build()
+            self.go(0)
+            self.poll()
+
+    def open_step(self, index):
         index = max(0, min(index, len(STEPS) - 1))
         if STEPS[index] == "network" and self.step != index:
             self.wifi_signature = None
@@ -513,7 +695,7 @@ class Wizard(Gtk.ApplicationWindow):
 
     def update_actions(self):
         name = STEPS[self.step]
-        self.actions.get_parent().set_visible(name != "install")
+        self.actions.get_parent().set_visible(name != "install" and not self.refused)
         self.back.set_visible(0 < self.step < len(STEPS) - 1)
         self.next.remove_css_class("wz-danger")
         if name == "welcome":
@@ -534,11 +716,17 @@ class Wizard(Gtk.ApplicationWindow):
         if name == "network":
             return None if self.online else True
         if name == "disk":
-            return None if self.disk_path and self.disk_eligible(self.disk_path) else True
+            if self.disk_path and self.disk_eligible(self.disk_path):
+                return None
+            notice = "disk_scan_failed" if self.scan_failed else self.disk_notice
+            return self.t[notice] if notice else True
         if name == "account":
             key = self.answer_problem(confirm=False)
             return None if key is None else (self.t[key] if self.typed() else True)
         if name == "summary":
+            if self.scan_wanted != self.scan_answered:
+                # Its answer may change the disk, or the verdict on the computer.
+                return self.t["summary_scanning"]
             if not self.online:
                 return self.t["summary_offline"]
             if self.answer_problem(confirm=True) is not None:
@@ -553,6 +741,64 @@ class Wizard(Gtk.ApplicationWindow):
             self.begin_install()
         else:
             self.go(self.step + 1)
+
+    # ---- unsupported computer -------------------------------------------------
+
+    def show_refusal(self):
+        if self.stack.get_child_by_name("unsupported") is None:
+            self.build()
+        self.step = 0
+        self.disk_path = None
+        self.disk_evidence = None
+        self.confirmed_plan = None
+        # Nothing typed before the refusal waits behind it for another reading.
+        self.forget_secrets()
+        self.stack.set_visible_child_name("unsupported")
+        self.update_actions()
+
+    def problem_text(self, problem):
+        """The reason and the advice, in the current language."""
+        names = self.t["device"]
+        values = {
+            "label": problem.get("label"), "labels": ", ".join(problem.get("labels", ())),
+            "devices": "; ".join(names[item["kind"]].format(id=item["id"]) for item in problem.get("devices", ())),
+        }
+        if problem["id"] == "memory_small":
+            size = problem["size_bytes"]
+            values["size"] = f"{size // 2**20} MiB" if size % 2**30 else f"{size // 2**30} GiB"
+            values["minimum"] = f"{MIN_MEMORY_BYTES // 2**30} GiB"
+        elif problem["id"] == "disk_small":
+            values["minimum"] = human_size(MIN_DISK_BYTES, self.lang)
+        return tuple(text.format(**values) for text in self.t["unsupported"][problem["id"]])
+
+    def page_unsupported(self):
+        """Why this computer is refused and what to do. Its only action reads
+        the computer again; nothing here may open a step by itself."""
+        scroller, column = self.page(None)
+        column.append(icon("dialog-warning-symbolic", 56, "wz-failed-icon"))
+        problems = hardware_support(self.observed)["problems"]
+        blamed = any(problem["id"] not in UNREAD for problem in problems)
+        column.append(label(self.t["unsupported_title" if blamed else "unchecked_title"], "wz-hero-title", xalign=0.5))
+        column.append(label(self.t["unsupported_written" if self.wrote else "unsupported_body"], "wz-hero-body", xalign=0.5, chars=64))
+        texts = [self.problem_text(problem) for problem in problems]
+        advice = list(dict.fromkeys(text for _reason, text in texts))
+        known = self.observed["host_profile"]
+        if known and known["candidates"]:
+            labels = ", ".join(item["label"] for item in known["candidates"])
+            advice.append(self.t["unsupported_list"].format(labels=labels))
+        if not self.wrote:
+            advice.append(self.t["unsupported_leave"])
+        for title, lines in (("unsupported_why", [reason for reason, _advice in texts]), ("unsupported_do", advice)):
+            card = self.card(self.t[title])
+            for line in lines:
+                card.append(label(line, "wz-row-text", chars=80))
+            column.append(card)
+        again = Gtk.Button(label=self.t["check_again"], halign=Gtk.Align.CENTER)
+        again.add_css_class("wz-secondary")
+        again.connect("clicked", lambda _b: self.refresh_disks(rediscover=True))
+        column.append(again)
+        column.append(self.language_choice())
+        return scroller
 
     # ---- welcome ------------------------------------------------------------
 
@@ -573,17 +819,7 @@ class Wizard(Gtk.ApplicationWindow):
         column.append(label(self.t["welcome_title"], "wz-hero-title", xalign=0.5))
         column.append(label(self.t["tagline"], "wz-hero-tagline", xalign=0.5))
         column.append(label(self.t["welcome_body"], "wz-hero-body", xalign=0.5, chars=64))
-        languages = Gtk.Box(spacing=0, halign=Gtk.Align.CENTER)
-        languages.add_css_class("wz-segmented")
-        group = None
-        for code, name in (("it", "Italiano"), ("en", "English")):
-            button = Gtk.ToggleButton(label=name, active=self.lang == code)
-            if group:
-                button.set_group(group)
-            group = group or button
-            button.connect("toggled", self.choose_language, code)
-            languages.append(button)
-        column.append(languages)
+        column.append(self.language_choice())
         chips = Gtk.Box(spacing=px(10), halign=Gtk.Align.CENTER)
         chips.add_css_class("wz-chips")
         memory = self.observed.get("memory", {}).get("total_bytes")
@@ -603,6 +839,19 @@ class Wizard(Gtk.ApplicationWindow):
             chips.append(chip)
         column.append(chips)
         return scroller
+
+    def language_choice(self):
+        languages = Gtk.Box(spacing=0, halign=Gtk.Align.CENTER)
+        languages.add_css_class("wz-segmented")
+        group = None
+        for code, name in (("it", "Italiano"), ("en", "English")):
+            button = Gtk.ToggleButton(label=name, active=self.lang == code)
+            if group:
+                button.set_group(group)
+            group = group or button
+            button.connect("toggled", self.choose_language, code)
+            languages.append(button)
+        return languages
 
     def choose_language(self, button, code):
         if button.get_active() and code != self.lang:
@@ -677,7 +926,7 @@ class Wizard(Gtk.ApplicationWindow):
     def poll(self):
         """Every few seconds: Internet reachability, and the Wi-Fi state on the
         connection step. The work runs off the interface thread."""
-        if STEPS[self.step] == "install" or self.stack.get_visible_child_name() in {"done", "failed"}:
+        if self.refused or STEPS[self.step] == "install" or self.stack.get_visible_child_name() in {"done", "failed"}:
             return GLib.SOURCE_CONTINUE
         self.polls += 1
         want_wifi = STEPS[self.step] == "network" and self.wifi is not None
@@ -896,13 +1145,17 @@ class Wizard(Gtk.ApplicationWindow):
 
     # ---- disk ---------------------------------------------------------------
 
+    def protect_medium(self, observed: dict) -> dict:
+        """Also exclude the boot disk found by findmnt, even if lsblk missed its mount."""
+        boot = self.boot_disk()
+        if not boot or not observed["storage"]:
+            return observed
+        return {**observed, "storage": [
+            {**disk, "live_medium": True} if disk["path"] == boot else disk for disk in observed["storage"]
+        ]}
+
     def disks(self):
-        result = []
-        for disk in self.observed.get("storage") or []:
-            if disk["removable"] or disk["read_only"] or disk["path"] == self.boot_disk:
-                continue
-            result.append(disk)
-        return result
+        return [disk for disk in self.observed.get("storage") or [] if internal_disk(disk)]
 
     def disk_findings(self, path):
         try:
@@ -912,7 +1165,7 @@ class Wizard(Gtk.ApplicationWindow):
         return set(preview["capabilities"]["storage"]["findings"])
 
     def disk_eligible(self, path):
-        return self.disk_findings(path) <= WIPEABLE
+        return not self.refused and self.disk_findings(path) <= WIPEABLE
 
     def selected_disk(self):
         return next((disk for disk in self.observed.get("storage") or [] if disk["path"] == self.disk_path), None)
@@ -938,10 +1191,18 @@ class Wizard(Gtk.ApplicationWindow):
         self.fill_disks()
         return scroller
 
-    def refresh_disks(self, rediscover=False):
+    def refresh_disks(self, rediscover=False, then=None):
+        """Fill the disk list; with `rediscover`, from a new reading of the
+        computer taken off the interface thread. `then` receives that reading
+        (None when it failed) instead of the usual redraw."""
         if not rediscover:
             self.fill_disks()
             return
+        if self.installing:
+            return
+        self.scan_wanted += 1
+        number = self.scan_wanted
+        self.update_actions()
 
         def work():
             try:
@@ -951,19 +1212,57 @@ class Wizard(Gtk.ApplicationWindow):
             GLib.idle_add(done, observed)
 
         def done(observed):
+            if number != self.scan_wanted:
+                # A newer scan was asked for since: this answer is old.
+                return GLib.SOURCE_REMOVE
+            self.scan_answered = number
+            if self.installing:
+                # The worker reads the computer itself before the wipe: no
+                # answer may replace the progress page or the last one.
+                return GLib.SOURCE_REMOVE
             if observed is not None:
-                self.observed = observed
+                self.scan_failed = False
+                self.observe_again(observed)
+            if then is not None:
+                then(observed)
+                return GLib.SOURCE_REMOVE
+            if self.refused:
+                return GLib.SOURCE_REMOVE
+            if observed is None:
+                # No reading: the last one may no longer be true.
+                self.scan_failed = True
+                self.drop_choice()
+            elif self.disk_path and self.selected_disk() != self.disk_evidence:
+                # Another disk, or the same one changed, at the chosen path.
+                self.disk_notice = "disk_changed"
+                self.drop_choice()
             self.fill_disks()
+            if self.stack.get_visible_child_name() == "summary":
+                # The answer came after the summary opened: its tick no longer
+                # counts, so the page is drawn again from this reading.
+                self.confirmed_plan = None
+                self.open_step(STEPS.index("summary"))
             self.update_actions()
             return GLib.SOURCE_REMOVE
 
         Thread(target=work, daemon=True).start()
+
+    def drop_choice(self):
+        """Forget the chosen disk and its tick; past the disk step, go back to it."""
+        self.disk_path = None
+        self.disk_evidence = None
+        self.confirmed_plan = None
+        if self.step > STEPS.index("disk"):
+            self.open_step(STEPS.index("disk"))
 
     def fill_disks(self):
         if not hasattr(self, "disk_list"):
             return
         while row := self.disk_list.get_first_child():
             self.disk_list.remove(row)
+        if self.scan_failed:
+            self.disk_list.append(self.message_row("dialog-warning-symbolic", self.t["disk_scan_failed"]))
+            return
         disks = self.disks()
         if not disks:
             self.disk_list.append(self.message_row("drive-harddisk-symbolic", self.t["disk_none"]))
@@ -1003,7 +1302,7 @@ class Wizard(Gtk.ApplicationWindow):
         box.append(text)
         if "in_use" in findings:
             tag = ("disk_in_use", "off")
-        elif "insufficient_capacity" in findings:
+        elif {"insufficient_capacity", "below_minimum_capacity"} & findings:
             tag = ("disk_small", "off")
         elif not eligible:
             tag = ("disk_unknown", "off")
@@ -1023,13 +1322,23 @@ class Wizard(Gtk.ApplicationWindow):
     def disk_selected(self, _listbox, row):
         if row is not None and getattr(row, "disk_path", None):
             self.disk_path = row.disk_path
-            self.values["confirm"] = ""
+            self.disk_evidence = deepcopy(self.selected_disk())
+            self.disk_notice = None
+            self.confirmed_plan = None
         self.update_actions()
 
     # ---- account ------------------------------------------------------------
 
     def typed(self):
         return any(self.values[key] for key in ("password", "passphrase"))
+
+    def forget_secrets(self):
+        """Empty every password and passphrase, in the answers and in the fields."""
+        for key in SECRETS:
+            self.values[key] = ""
+            entry = self.entries.get(key)
+            if entry is not None:
+                entry.set_text("")
 
     def answer_problem(self, confirm):
         disk = self.disk_path or ""
@@ -1040,7 +1349,8 @@ class Wizard(Gtk.ApplicationWindow):
                                   v["user"].strip(), v["password"], v["password2"], root, root2)
 
     def confirm_matches(self):
-        return bool(self.disk_path) and self.values["confirm"] == self.disk_path
+        return (self.confirmed_plan is not None
+                and self.confirmed_plan["capabilities"]["storage"]["evidence"]["path"] == self.disk_path)
 
     def field(self, box, caption, key, secret=True):
         box.append(label(caption, "wz-field"))
@@ -1158,12 +1468,14 @@ class Wizard(Gtk.ApplicationWindow):
         warning.append(label(self.t["summary_warning"].format(disk=disk_text), "wz-warning-text"))
         column.append(warning)
         confirm = self.card()
+        # Capture what this page shows, including the attachment and partition tree.
+        preview = plan(self.observed, PROFILE, "iso", self.disk_path) if disk else None
         check = Gtk.CheckButton(label=self.t["summary_confirm"].format(name=disk_text))
         check.add_css_class("wz-confirm")
         check.set_active(self.confirm_matches())
 
         def toggled(button):
-            self.values["confirm"] = self.disk_path if button.get_active() and self.disk_path else ""
+            self.confirmed_plan = preview if button.get_active() else None
             self.update_actions()
 
         check.connect("toggled", toggled)
@@ -1175,13 +1487,22 @@ class Wizard(Gtk.ApplicationWindow):
     # ---- installation -------------------------------------------------------
 
     def begin_install(self):
+        if self.refused:
+            self.show_refusal()
+            return
+        if self.problem("summary") is not None:
+            return
+        confirmed = self.confirmed_plan
+        self.confirmed_plan = None
+        # The summary waited for the newest scan, and none starts from here
+        # on: whatever still answers belongs to an older question.
+        self.installing = True
         v = dict(self.values)
         user = v["user"].strip()
         root = v["password"] if v["same_root"] else v["root"]
-        for key in ("password", "password2", "root", "root2", "passphrase", "passphrase2"):
-            self.values[key] = ""
-        disk = self.selected_disk()
-        needs_wipe = bool(disk and disk["contains_layout"])
+        # A Retry types them again: no field shows what no answer holds.
+        self.forget_secrets()
+        needs_wipe = confirmed["capabilities"]["storage"]["evidence"]["contains_layout"]
         self.install_state = {"started": time.monotonic(), "completed": set(), "current": None,
                               "failed": None, "lines": [], "packages_total": 0, "downloaded": 0,
                               "installed": 0, "wipe": needs_wipe, "warnings": [], "error": None}
@@ -1196,8 +1517,8 @@ class Wizard(Gtk.ApplicationWindow):
         self.step_rows[self.step][0].add_css_class("current")
         self.update_actions()
         GLib.timeout_add(500, self.tick)
-        Thread(target=self.install_worker, args=(self.disk_path, user, v["passphrase"], root, v["password"],
-                                                needs_wipe), daemon=True).start()
+        Thread(target=self.install_worker, args=(confirmed, user, v["passphrase"], root, v["password"]),
+               daemon=True).start()
 
     def page_install(self):
         scroller, column = self.page(self.t["install_title"], self.t["install_body"])
@@ -1340,29 +1661,61 @@ class Wizard(Gtk.ApplicationWindow):
             self.log_view.scroll_to_iter(buffer.get_end_iter(), 0, False, 0, 1)
         return GLib.SOURCE_REMOVE
 
-    def install_worker(self, path, user, passphrase, root, password, needs_wipe):
+    def install_worker(self, confirmed: dict, user: str, passphrase: str, root: str, password: str) -> None:
         deps = self.deps
         state = self.install_state
-        if needs_wipe:
+        # The wipe is the first write. Compare the summary with a fresh scan
+        # while the original partition layout is still available. A reading
+        # that stops the installation goes to the wizard with the failure.
+        observed = None
+        try:
+            observed = self.protect_medium(deps["rediscover"]())
+            support = hardware_support(observed)
+            if not installable(support):
+                reasons = " ".join(self.problem_text(problem)[0] for problem in support["problems"])
+                GLib.idle_add(self.install_failed, self.t["failed_support"].format(reason=reasons), observed)
+                return
+            target = review_target(confirmed, observed, erase_confirmed=True)
+        except (ValueError, OSError):
+            GLib.idle_add(self.install_failed, self.t["failed_target"], observed)
+            return
+        # The bootstrap asks this too, but only after the wipe.
+        try:
+            deps["idle"]()
+        except run.TargetBusy as busy:
+            message = self.t["failed_busy" if busy.commands else "failed_mounts"]
+            GLib.idle_add(self.install_failed, message.format(commands="; ".join(busy.commands)))
+            return
+        path = target["target"]
+        verified = confirmed
+        if state["wipe"]:
             GLib.idle_add(self.set_current, "wipe")
             try:
-                deps["wipe"](path, path)
+                deps["wipe"](path, path, expected=confirmed["capabilities"]["storage"]["evidence"])
+                self.wrote = True
+            except run.TargetChanged:
+                GLib.idle_add(self.install_failed, self.t["failed_target"])
+                return
             except (ValueError, OSError, subprocess.SubprocessError) as error:
+                self.wrote = True  # a failed command may already have written
                 GLib.idle_add(self.install_failed, self.t["failed_wipe"].format(reason=error))
                 return
         try:
-            observed = deps["rediscover"]()
-            preview = plan(observed, PROFILE, "iso", path)
-            verified = validate_plan(preview, observed)
-            review_bootstrap(verified, observed)
+            if state["wipe"]:
+                observed = self.protect_medium(deps["rediscover"]())
+                verified = plan(observed, PROFILE, "iso", path)
+            if review_bootstrap(verified, observed) != target:
+                raise ValueError("The selected disk changed after the wipe.")
         except (ValueError, OSError) as error:
             GLib.idle_add(self.install_failed, self.t["failed_plan"].format(reason=error))
             return
+        self.wrote = True
         GLib.idle_add(self.set_current, "check-privileges")
 
         def on_exit(code):
             if code != 0:
-                deps["release"]()
+                # The bootstrap has released what it recorded as its own.
+                # Anything else still mounted or open is not this run's.
                 GLib.idle_add(self.install_failed, None)
                 return
             GLib.idle_add(self.set_current, "finish")
@@ -1435,7 +1788,12 @@ class Wizard(Gtk.ApplicationWindow):
         self.stack.set_visible_child_name("done")
         return GLib.SOURCE_REMOVE
 
-    def install_failed(self, message):
+    def install_failed(self, message, observed=None):
+        self.installing = False
+        if observed is not None:
+            # What the worker read counts from here on: on a computer it
+            # found unsupported no disk is eligible, whatever was read before.
+            self.observed = observed
         state = self.install_state
         phase = self.current_phase()
         body = message or self.t["failed_body"].format(phase=self.t["phases"].get(phase, phase).lower())
@@ -1450,10 +1808,18 @@ class Wizard(Gtk.ApplicationWindow):
         retry = Gtk.Button(label=self.t["retry"], halign=Gtk.Align.CENTER)
         retry.add_css_class("wz-primary")
 
+        def reopen(observed):
+            if observed is None:
+                retry.set_sensitive(True)
+            else:
+                self.go(STEPS.index("disk"))
+
         def again(_button):
-            self.values["confirm"] = ""
-            self.refresh_disks(rediscover=True)
-            self.go(STEPS.index("account"))
+            # The disk step opens from the new reading, never before it.
+            self.disk_path = None
+            self.confirmed_plan = None
+            retry.set_sensitive(False)
+            self.refresh_disks(rediscover=True, then=reopen)
 
         retry.connect("clicked", again)
         column.append(retry)

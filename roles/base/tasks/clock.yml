@@ -1,0 +1,194 @@
+---
+# One client sets the host's clock (problems/host-clock-was-never-set.md):
+# systemd-timesyncd, unless the host profile says `time_client: other`.
+#
+# This role runs before hardware_probe selects the profile, and
+# playbooks/kvm-host.yml never runs it. So the profile is selected here first,
+# by hardware_probe's own checks: an unknown, ambiguous or absent computer is
+# refused before anything touches the clock.
+- name: Read the PCI identities of this computer
+  ansible.builtin.slurp:
+    src: "{{ base_pci_devices_path }}"
+  register: base_pci_devices
+
+- name: Find whose clock this is
+  block:
+    # The second field of every line is the vendor and device ID, unseparated.
+    - name: Select the host profile
+      ansible.builtin.include_role:
+        name: hardware_probe
+        tasks_from: select
+      vars:
+        hardware_probe_detected_ids: >-
+          {{ (base_pci_devices.content | b64decode).splitlines()
+             | map('split') | map(attribute=1) | map('lower')
+             | map('regex_replace', '^(.{4})(.{4})$', '\1:\2') | unique | sort | list }}
+  rescue:
+    - name: Refuse to set the clock of an unknown computer
+      ansible.builtin.fail:
+        msg: >-
+          The host profile says who sets this clock, and no profile was
+          selected for host_profile={{ host_profile }}:
+          {{ ansible_failed_result.msg | default('see the task above') }}
+          playbooks/preflight.yml records what this computer has.
+
+- name: Read which time client that profile names
+  ansible.builtin.set_fact:
+    base_clock_client: >-
+      {{ host_profiles[hardware_probe_selected_host_profile].time_client
+         | default('systemd-timesyncd') }}
+
+- name: Require a known time client
+  ansible.builtin.assert:
+    that:
+      - base_clock_client in ['systemd-timesyncd', 'other']
+    fail_msg: >-
+      The time_client of a host profile is systemd-timesyncd (the default) or
+      other, not {{ base_clock_client | to_json }}
+      ({{ hardware_probe_selected_host_profile }}).
+    quiet: true
+
+- name: Say that another client owns the clock
+  when: base_clock_client == 'other'
+  ansible.builtin.debug:
+    msg: >-
+      Host profile {{ hardware_probe_selected_host_profile }} says that another time client
+      owns this clock: systemd-timesyncd is left as it is.
+
+# The unit comes with systemd. Only a check mode run may pass over a host
+# without it; a run that changes the host fails on the missing unit.
+- name: Look for the systemd-timesyncd unit
+  ansible.builtin.stat:
+    path: "{{ base_timesyncd_unit_path }}"
+  register: base_timesyncd_unit
+
+- name: Decide whether this run can only describe the time client
+  ansible.builtin.set_fact:
+    base_clock_describe_only: "{{ ansible_check_mode and not base_timesyncd_unit.stat.exists }}"
+
+- name: Say what a check mode run on a host without systemd-timesyncd cannot preview
+  when:
+    - base_clock_client == 'systemd-timesyncd'
+    - base_clock_describe_only | bool
+  ansible.builtin.debug:
+    msg: >-
+      Check mode: systemd-timesyncd is not installed, so it cannot be asked
+      whether it runs. When applied, the role enables it at boot and starts it.
+
+# systemd-timesyncd asks for the time only while systemd-networkd calls the
+# computer online. networkd looks at the links it manages: here the wired
+# ports, not the Wi-Fi, which belongs to iwd. So an empty port meant offline.
+- name: Look for the installer's wired network file
+  ansible.builtin.stat:
+    path: "{{ base_wired_network_path }}"
+    follow: true
+  register: base_wired_network
+
+- name: Let the clock be set without a network cable
+  when:
+    - base_clock_client == 'systemd-timesyncd'
+    - base_wired_network.stat.isreg | default(false)
+  vars:
+    base_wired_dropin_path: "{{ base_wired_network_path }}.d/50-custosphera-online.conf"
+  block:
+    - name: Create the wired file's drop-in directory
+      ansible.builtin.file:
+        path: "{{ base_wired_dropin_path | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # Not a plain `no`: systemd-networkd-wait-online ignores a link that is not
+    # required, and with no other link it waits until its timeout, also with
+    # the cable in. This range leaves its answer as it was.
+    - name: Call an empty wired port online
+      ansible.builtin.copy:
+        content: |
+          [Link]
+          RequiredForOnline=no-carrier:routable
+        dest: "{{ base_wired_dropin_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: base_wired_dropin
+
+    - name: Read which files systemd-networkd uses
+      ansible.builtin.command:
+        argv: [networkctl, list, --json=short]
+      register: base_networkd_files
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Say that systemd-networkd does not answer
+      when: base_networkd_files.rc != 0
+      ansible.builtin.debug:
+        msg: >-
+          systemd-networkd does not answer
+          ({{ base_networkd_files.stderr | default(base_networkd_files.msg, true) | default('', true) | trim }}):
+          it reads the wired drop-in when it next starts.
+
+    # A reload reconfigures only the links whose files changed and keeps their
+    # leases; `networkctl reconfigure` drops the wired address and asks again.
+    # The second condition finds a wired link that still runs without the
+    # drop-in: an apply that stopped before the reload is made good by the next.
+    - name: Have systemd-networkd read the wired drop-in
+      when:
+        - base_networkd_files.rc == 0
+        - base_wired_dropin is changed or base_wired_links_behind | length > 0
+      vars:
+        base_wired_links_behind: >-
+          {{ (base_networkd_files.stdout | from_json).Interfaces
+             | selectattr('NetworkFile', 'defined')
+             | selectattr('NetworkFile', 'equalto', base_wired_network_path)
+             | rejectattr('NetworkFileDropins', 'contains', base_wired_dropin_path) | list }}
+      ansible.builtin.command:
+        argv: [networkctl, reload]
+      changed_when: true
+
+# No timesyncd.conf: the distribution's server pool stays. The client only
+# asks; it never listens (docs/network-flows.md).
+- name: Keep the host clock synchronized
+  when:
+    - base_clock_client == 'systemd-timesyncd'
+    - not base_clock_describe_only | bool
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd.service
+    enabled: true
+    state: started
+
+# Seen, not assumed: networkd's own rule is that one online link makes the
+# computer online, and without one an offline link makes it offline.
+- name: Read what systemd-networkd says of the links
+  when:
+    - base_clock_client == 'systemd-timesyncd'
+    - not base_clock_describe_only | bool
+  ansible.builtin.command:
+    argv: [networkctl, list, --json=short]
+  register: base_networkd_links
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Say that systemd-networkd still calls this computer offline
+  when:
+    - base_networkd_links.rc | default(1) == 0
+    - base_links | selectattr('OnlineState', 'equalto', 'online') | length == 0
+    - base_links_offline | length > 0
+    - base_links_routable | length > 0
+  vars:
+    base_links: >-
+      {{ (base_networkd_links.stdout | from_json).Interfaces
+         | selectattr('OnlineState', 'defined') | list }}
+    base_links_offline: >-
+      {{ base_links | selectattr('OnlineState', 'equalto', 'offline') | map(attribute='Name') | list }}
+    base_links_routable: >-
+      {{ base_links | selectattr('OperationalState', 'equalto', 'routable') | map(attribute='Name') | list }}
+  ansible.builtin.debug:
+    msg: >-
+      systemd-networkd still calls this computer offline, because of
+      {{ base_links_offline | join(', ') }}, although {{ base_links_routable | join(', ') }}
+      has a routable address: systemd-timesyncd does not ask for the time.
+      {{ 'Check mode: nothing was applied, so this is the state before the change.' if ansible_check_mode else
+         'Look for RequiredForOnline= in the files that networkctl status names for it.' }}

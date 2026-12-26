@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -477,6 +478,45 @@ def verify_runtime_filtering(
         and row["runtime_drift"] is True,
         "runtime drift was trusted as product state",
     )
+
+    # Attachments the provider observed are facts of a drifted Machine whose
+    # metadata matches its record; they never make it match.
+    two_networks = {
+        **matching,
+        "networks": ["dev", "lab"],
+        "trust_profile": None,
+        "trust_source": None,
+    }
+
+    for label, domain, expected in (
+        ("two networks", two_networks, ["dev", "lab"]),
+        ("two bridges", {**two_networks, "networks": ["virbr-dev", "virbr-lab"],
+                         "attached_networks": ["dev", "lab"]}, ["dev", "lab"]),
+        ("an unresolved bridge", {**two_networks, "networks": ["virbr-dev", "virbr-nowhere"],
+                                  "attached_networks": None}, None),
+        ("an unnamed network", {**two_networks, "attached_networks": ["dev", None]}, None),
+        ("no interface", {**two_networks, "networks": []}, None),
+        ("another image", {**two_networks, "image_sha256": "f" * 64}, None),
+    ):
+        with patch.object(machine_command.doc, "build", return_value={
+            "domains": [domain],
+            "gpu": {"held_by": None, "bound": True},
+            "problems": [],
+        }):
+            row = machine_command.build_product_inventory(object(), state_home=state)["machines"][0]
+
+        require(
+            row["networks"] == expected
+            and row["network"] == (expected[0] if expected else None),
+            f"a drifted Machine with {label} published {row['networks']}",
+        )
+        require(
+            row["state"] == "configuration-drift"
+            and row["provenance"] == "unclassified"
+            and row["runtime_drift"] is True
+            and row["managed"] is None,
+            f"a drifted Machine with {label} gained trust",
+        )
 
 
 def verify_cli() -> None:

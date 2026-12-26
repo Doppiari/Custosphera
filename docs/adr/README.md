@@ -87,8 +87,9 @@ entered the pipeline.
     Template names a class that bounds its networks, devices, GPU profiles,
     lifecycles and presentation.
 30. [`0030-disposable-browser-image.md`](0030-disposable-browser-image.md)
-    — proposed: the disposable browser image gets its session through a
-    Workbench capture of a reviewed kiosk profile.
+    — accepted: the disposable browser image gets its session, Firefox
+    under cage as a system account, through a Workbench capture of a
+    reviewed profile (operator's decision, 2026-12-21, option A).
 31. [`0031-service-appliance-templates.md`](0031-service-appliance-templates.md)
     — proposed: a services Template names its reviewed service spec, which
     owns the appliance's address, exposure and backups.
@@ -125,7 +126,11 @@ entered the pipeline.
     carries them (2026-12-06, 2026-12-08 and the portal helper of
     2026-12-15) and the freshness and pace design of 2026-12-15
     are proposed, pending acceptance on the Nitro, as is the 2026-12-18
-    identity that makes the platform's own panel Host.
+    identity that makes the platform's own panel Host. The other 2026-12-18
+    one, proposed, shows the ring by itself for a few seconds with a label,
+    in the Unknown tone for a window the host cannot place, and keeps it
+    around such a window and while the keyboard light does not follow the
+    focused window or may have gone out because nobody types.
 40. [`0040-security-plane.md`](0040-security-plane.md) — accepted: auditd
     and AIDE on the host, Suricata on bridge mirrors, a read-only
     correlation shown in Diagnostics, and logs shipped off the host to an
@@ -278,11 +283,25 @@ entered the pipeline.
     repositories are archived with a pointer.
 77. [`0077-every-window-wears-its-network.md`](0077-every-window-wears-its-network.md)
     — proposed: under Hyprland every window's border keeps the colour of its
-    own network, Host grey or Unknown, and a halo marks the focused one.
+    own network, Host grey or Unknown, and a halo marks the focused one; the
+    2026-12-18 amendment, from the operator's decision of 2026-12-17, gives
+    the colour to the focused window only, the others one neutral border,
+    and shows every visible window's network with Super+N (on the ring for a
+    fullscreen one, if it has the focus), also under a guest's
+    keyboard grab.
+78. [`0078-living-guardian-wallpaper.md`](0078-living-guardian-wallpaper.md)
+    — proposed: draw the living Guardian on the Hyprland host desktop from
+    the shader of the committed stills; so far the shell carries it and the
+    compositor adapter can say whether the desktop is bare.
 80. [`0080-border-service-follows-its-own-file.md`](0080-border-service-follows-its-own-file.md)
     — proposed: the border and keyboard service replaces itself with its
     checked file from the checkout the host names, and the apply has no
     task for it.
+81. [`0081-installer-supports-reviewed-laptops-only.md`](0081-installer-supports-reviewed-laptops-only.md)
+    — proposed: the installer accepts only the laptops of the reviewed
+    profile list and internal disks, by the first start's own rule, and its
+    test flag waives compatibility limits and an unreadable Secure Boot
+    state, never another failed reading.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
@@ -368,17 +387,6 @@ remain.
     [`guest_desk_helper_contract.py`](../../tests/guest_desk_helper_contract.py)
   - Prerequisites: the choice between options A, B and C; for B, the shell's
     notification server and a contract that proves the name handover.
-
-- [ADR 0030](0030-disposable-browser-image.md)
-  - Decision: proposed; the operator chooses before the image is built.
-  - Built: none — the `browser-disposable` Template is a draft and the
-    `arch-browser` image manifest says `not-built`; there is no browser
-    profile playbook, account role or capture.
-  - Activation: none — the draft Template is not offered for creation.
-  - Source: none
-  - Prerequisites: the choice between options A and B, and of the browser;
-    the image built, sealed and validated; the download question of
-    milestone 6.
 
 - [ADR 0031](0031-service-appliance-templates.md)
   - Decision: proposed; the operator chooses before a services Template is
@@ -910,17 +918,34 @@ remain.
 - [ADR 0077](0077-every-window-wears-its-network.md)
   - Decision: proposed.
   - Built: built — the list of windows, a painter for every border with its
-    cleanup receipts, the resolver process for windows without focus, and the
-    focus halo.
+    cleanup receipts that colours the focused window alone, the Super+N key
+    that shows every visible window's network, and the resolver process that
+    answers for the windows without focus while it does.
   - Activation: default — under Hyprland with the trust-model theme; Sway
     keeps its neutral borders.
   - Source: [`focus_accent.py`](../../tools/focus_accent.py),
     [`privatestack-compositor-adapter.sh`](../../roles/host_desktop_common/files/privatestack-compositor-adapter.sh),
     [`hyprland.lua.j2`](../../roles/host_desktop_hyprland/templates/hyprland.lua.j2),
     [`focus_provenance_accent_contract.py`](../../tests/focus_provenance_accent_contract.py)
-  - Prerequisites: on Nitro, four tiled windows on two networks keep their
-    colours in every focus order, the halo shows which one has focus, and the
-    processor cost with several Host windows on screen is recorded.
+  - Prerequisites: on Nitro, of four tiled windows on two networks only the
+    focused one is coloured in every focus order, Super+N shows all four, also
+    while a fullscreen guest viewer holds the keyboard, and the processor
+    cost with several Host windows shown is recorded.
+
+- [ADR 0078](0078-living-guardian-wallpaper.md)
+  - Decision: proposed.
+  - Built: partial — the shader of the stills and the component that draws
+    it are in the shell, and the compositor adapter can answer whether the
+    desktop is bare; the desktop uses neither.
+  - Activation: not established — nothing in the shell draws the component
+    or asks the adapter yet.
+  - Source: [`GuardianArtwork.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/GuardianArtwork.qml),
+    [`guardian.frag`](../../roles/host_desktop_common/files/quickshell/hyperlab/shaders/guardian.frag),
+    [`privatestack-compositor-adapter.sh`](../../roles/host_desktop_common/files/privatestack-compositor-adapter.sh),
+    [`render_guardian_stills.py`](../../tools/wallpaper/render_guardian_stills.py),
+    [`guardian_desktop_contract.py`](../../tests/guardian_desktop_contract.py)
+  - Prerequisites: slices 04 to 08 of the living wallpaper, and the
+    operator's acceptance on the Nitro.
 
 - [ADR 0080](0080-border-service-follows-its-own-file.md)
   - Decision: proposed.
@@ -934,5 +959,28 @@ remain.
     [`privatestack-focus-accent.sh`](../../roles/host_desktop_common/files/privatestack-focus-accent.sh),
     [`focus_accent_self_update_contract.py`](../../tests/focus_accent_self_update_contract.py)
   - Prerequisites: the operator's decision; on Nitro, a line added to the
-    deployed file is taken by the same PID and every border returns to its
-    colour within seconds, and a broken file is refused once.
+    deployed file is taken by the same PID and the focused window's border
+    returns to its colour within seconds, and a broken file is refused once.
+
+- [ADR 0081](0081-installer-supports-reviewed-laptops-only.md)
+  - Decision: proposed.
+  - Built: built — the shared matching rule and its strict profile reader,
+    the planner's support verdict and its refusal of a plan without it, the
+    refusal page of the guided installer, the export of rule and profiles
+    to the live medium, the internal-disk filter and the test flag.
+  - Activation: default — the guided installer of the development medium
+    checks every computer before its first step, and `hardware_probe`
+    requires the reviewed list on every `foundation.yml` apply; the flag
+    acts only when the kernel command line carries it.
+  - Source: [`host_profiles.py`](../../roles/hardware_probe/files/host_profiles.py),
+    [`filter_plugins/host_profiles.py`](../../roles/hardware_probe/filter_plugins/host_profiles.py),
+    [`select.yml`](../../roles/hardware_probe/tasks/select.yml),
+    [`installation_plan.py`](../../bootstrap/tools/installation_plan.py),
+    [`installation_wizard.py`](../../bootstrap/tools/installation_wizard.py),
+    [`platform-files.py`](../../bootstrap/iso/live-installer/platform-files.py),
+    [`installer_hardware_contract.py`](../../tests/installer_hardware_contract.py),
+    [`installer_refusal_contract.py`](../../tests/installer_refusal_contract.py)
+  - Prerequisites: the operator's decision; a medium built and started on
+    Nitro, which must go on, and on a computer outside the list, which must
+    stop before any disk page; the bus the Nitro and the Predator report
+    for their internal disks.

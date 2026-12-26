@@ -60,6 +60,7 @@ SERVER_WORKSPACE = "server"
 PROFILE_PLAYBOOKS = {
     "workstation-dev": "playbooks/guest-arch-dev-vfio.yml",
     "workstation-dev-standard": "playbooks/guest-arch-dev.yml",
+    "workstation-personal": "playbooks/guest-arch-personal.yml",
     "gaming-clean": "playbooks/guest-arch-gaming-clean.yml",
     "gaming-dirty": "playbooks/guest-arch-gaming-dirty.yml",
 }
@@ -247,7 +248,8 @@ def provision_steps(repo_root: Path | str, machine_id: str, *, home: Path,
                                    separators=(",", ":"))]},
         {"id": "inventory", "label": STEP_LABELS["inventory"],
          "password": False,
-         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-K",
+         # Runs as the Machine's owner and never escalates: no become prompt.
+         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-i", "inventory.ini",
                   "-e", f"guest_spec={spec}"]},
     ]
     playbook = provision["profile_playbook"]
@@ -617,6 +619,19 @@ def provisioning_status(record: dict[str, Any], *, record_sha256: str, state_hom
     if state == "verification-failed" and reason == ACCESS_OPEN and step["id"] in OPEN_ACCESS_CHECKS:
         status.update(next="close-access", resume=f"hyperlabctl machine close-access {machine_id}")
     return status
+
+
+def without_domain(reading: dict[str, Any]) -> dict[str, Any]:
+    """The same reading for a Machine libvirt does not list. A receipt
+    describes the domain its run left, or the one a verification looked at;
+    without that domain nothing is provisioned, and there is nothing to
+    verify or to close either. A run in progress or stopped half way, and
+    evidence that cannot be read, keep their words."""
+    if reading["receipt"] in ("finished", "verified", "verification-failed"):
+        return dict(reading, text="Not created: its domain is gone", resume=None, next=None)
+    if reading["receipt"] == "missing":
+        return dict(reading, text="Not created", resume=None)
+    return reading
 
 
 # ---------------------------------------------------------- the last step

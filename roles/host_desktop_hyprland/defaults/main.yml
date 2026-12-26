@@ -121,6 +121,11 @@ host_desktop_hyprland_input_defaults:
     natural_scroll: enabled
     tap: enabled
 
+# The XKB options of this computer. The role replaces them with those of the
+# recorded hardware profile; without a recorded or known profile the default
+# above stays. No other input setting comes from the profile here.
+host_desktop_hyprland_keyboard_options: "{{ host_desktop_hyprland_input_defaults.keyboard_options }}"
+
 # Trust semantics are product-level state owned by host_desktop_common
 # through group_vars/all/host-desktop.yml. This role only consumes them.
 

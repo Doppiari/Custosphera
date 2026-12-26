@@ -1,0 +1,10 @@
+---
+# A host poweroff or reboot asks the running system Machines to shut down.
+- name: Shut the Machines down with the host
+  hosts: hypervisor
+  become: true
+  roles:
+    - role: brick_guard
+      vars:
+        brick_guard_brick: host_restart
+    - host_restart

@@ -63,17 +63,17 @@ def environment() -> dict[str, str]:
             "QT_FORCE_STDERR_LOGGING": "1"}
 
 
-def command(parameters: dict[str, str], out: Path) -> list[str]:
+def command(parameters: dict[str, str], out: Path, scene: Path = GUARDIAN / "still.qml") -> list[str]:
     width, height = parameters["width"], parameters["height"]
-    return ["xvfb-run", "-a", "-s", f"-screen 0 {width}x{height}x24", "qml6", str(GUARDIAN / "still.qml"),
+    return ["xvfb-run", "-a", "-s", f"-screen 0 {width}x{height}x24", "qml6", str(scene),
             *(f"--{key}={value}" for key, value in parameters.items()), f"--out={out}"]
 
 
-def render(parameters: dict[str, str]) -> tuple[bytes, str]:
+def render(parameters: dict[str, str], *, scene: Path = GUARDIAN / "still.qml") -> tuple[bytes, str]:
     """One still as a PNG, and the renderer that drew it."""
     with tempfile.TemporaryDirectory() as scratch:
         frame = Path(scratch) / "frame.ppm"
-        result = subprocess.run(command(parameters, frame), capture_output=True, text=True,
+        result = subprocess.run(command(parameters, frame, scene), capture_output=True, text=True,
                                 timeout=600, env=environment(), check=False)
         if result.returncode != 0 or not frame.is_file():
             raise RuntimeError(f"qml6 could not render the Guardian: {result.stderr.strip()[-400:]}")

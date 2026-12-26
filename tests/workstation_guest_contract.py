@@ -103,6 +103,24 @@ def main() -> int:
         assert roles == shared + gpu_roles, f"{name} carries workstation behaviour of its own: {roles}"
         assert set(play.get("vars", {})) <= gpu_vars, f"{name} tunes the shared roles beyond the reviewed set"
 
+    # The personal workstation is the base one with another profile: the stock
+    # kernel, no GPU, no IDE, and no other way in for tasks or variables.
+    plays = yaml.safe_load(text("playbooks/guest-arch-personal.yml"))
+    assert len(plays) == 1, "guest-arch-personal must be one play"
+    personal = plays[0]
+    assert personal["roles"] == base_roles, (
+        f"guest-arch-personal is not the base workstation: {personal['roles']}")
+    assert personal["vars"] == {"guest_desktop_hyprland_profile": "personal"}, (
+        f"guest-arch-personal sets more than its profile: {personal['vars']}")
+    assert set(personal) == {"name", "hosts", "become", "vars", "roles"}, (
+        f"guest-arch-personal carries more than roles: {sorted(personal)}")
+    assert personal["hosts"] == "workstations" and personal["become"] is True
+    # It names no kernel, so the role's default is what keeps it on the stock one.
+    kernel = yaml.safe_load(text("roles/workstation_kernel/defaults/main.yml"))
+    assert kernel["workstation_kernel_profile"] == "none", (
+        "a playbook that names no kernel leaves the stock one: "
+        f"{kernel['workstation_kernel_profile']}")
+
     access = text("roles/workstation_access/tasks/main.yml")
     assert "passwd" in access
     assert "workstation_access_password_hash_pattern" in access

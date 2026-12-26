@@ -5,10 +5,12 @@ from __future__ import annotations
 import ast
 from contextlib import ExitStack, contextmanager
 import configparser
+import grp
 import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import shlex
 import shutil
@@ -31,6 +33,7 @@ HYPRLAND = ROOT / "roles/host_desktop_hyprland"
 SCRIPT = COMMON / "handlers/refresh.py"
 SHELL_NOTICE = "Refresh the running HyperLab shell"
 PLAN_NOTICE = "Predict whether this apply changes the running shell's code"
+COPY_NOTICE = "Install the non-active shared HyperLab Quickshell source"
 PREFLIGHT_NOTICE = "Refuse a shell code change while the shell has busy children"
 CONFIG_ROOT = "{{ host_desktop_common_shell_stage.config_root }}"
 FEATURES = CONFIG_ROOT + "/features.json"
@@ -136,8 +139,6 @@ def deployment_contract() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     pipeline = [*common, *sway, *hyprland, task]
     for role_tasks in (common, sway, hyprland):
         for copy in role_tasks:
-            if copy.get("check_mode") is True:
-                continue  # A prediction writes nothing.
             action = copy.get("ansible.builtin.copy", {})
             for item in copy.get("loop", [{}]):
                 if not isinstance(item, dict):
@@ -167,7 +168,7 @@ def shell_code_copies(common: list[dict[str, Any]]) -> list[dict[str, Any]]:
     copies = []
     for task in common:
         action = task.get("ansible.builtin.copy")
-        if action is None or task.get("check_mode") is True:
+        if action is None:
             continue
         dest = action.get("dest", "")
         if dest == FEATURES:
@@ -178,7 +179,8 @@ def shell_code_copies(common: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def resolved_source(role: Path, source: str) -> str:
-    for prefix, base in (("{{ playbook_dir }}/..", ROOT), ("{{ role_path }}/..", role.parent)):
+    for prefix, base in (("{{ playbook_dir }}/..", ROOT), ("{{ role_path }}/..", role.parent),
+                         ("{{ role_path }}/files", role / "files")):
         if source.startswith(prefix):
             return str(Path(str(base) + source[len(prefix):]).resolve())
     return str((role / "files" / source).resolve())
@@ -207,6 +209,17 @@ def copy_entries(role: Path, task: dict[str, Any]) -> list[tuple[str, str, Any, 
     return entries
 
 
+def plan_entries(plan: dict[str, Any]) -> list[tuple[str, str, Any, Any]]:
+    """The same four values for every entry of the prediction."""
+    entries = []
+    for entry in plan["shell_code_plan"]["entries"]:
+        require({"src", "dest", "mode"} <= set(entry) <= {"src", "dest", "mode", "directory_mode"},
+                "a predicted entry has other fields: " + json.dumps(entry))
+        entries.append((resolved_source(COMMON, entry["src"]), entry["dest"], entry["mode"],
+                        entry.get("directory_mode")))
+    return entries
+
+
 def foreign_shell_code_entries(common: list[dict[str, Any]], sway: list[dict[str, Any]],
                                hyprland: list[dict[str, Any]]) -> set[tuple[str, str, Any, Any]]:
     """Copies other roles make of executables the running shell runs.
@@ -221,7 +234,7 @@ def foreign_shell_code_entries(common: list[dict[str, Any]], sway: list[dict[str
     entries = set()
     for role, tasks in ((SWAY, sway), (HYPRLAND, hyprland)):
         for task in tasks:
-            if "ansible.builtin.copy" not in task or task.get("check_mode") is True:
+            if "ansible.builtin.copy" not in task:
                 continue
             for entry in copy_entries(role, task):
                 require(not (entry[1].startswith(BRIDGES) and "{{" in entry[1]),
@@ -243,19 +256,17 @@ def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, 
     require(len(plans) == 1 and len(checks) == 1,
             "the role needs one shell-code prediction and one busy-shell preflight")
     plan, check = plans[0], checks[0]
-    require(plan.get("check_mode") is True and plan.get("diff") is False and "when" not in plan
-            and not any(key in plan for key in ("ignore_errors", "failed_when", "changed_when")),
-            "the shell-code prediction must be an unconditional check-mode copy")
-    require(plan.get("ansible.builtin.copy") == {
-        "src": "{{ item.src }}", "dest": "{{ item.dest }}", "owner": "root", "group": "root",
-        "mode": "{{ item.mode }}", "directory_mode": "{{ item.directory_mode | default(omit) }}"},
-        "the prediction must compare exactly what the copies install")
+    require(set(plan) == {"name", "tags", "shell_code_plan", "register"},
+            "the shell-code prediction must be one unconditional call of the role's module")
+    arguments = plan["shell_code_plan"]
+    require(set(arguments) == {"owner", "group", "entries"} and arguments["owner"] == "root"
+            and arguments["group"] == "root", "the prediction must compare exactly what the copies install")
     copies = shell_code_copies(common)
     # The role's own shell-code copies, and every copy a later role makes of
     # an executable the shell runs (the Sway role's status bridge).
     expected = sorted({entry for task in copies for entry in copy_entries(COMMON, task)}
                       | foreign_shell_code_entries(common, sway, hyprland), key=str)
-    predicted = sorted(copy_entries(COMMON, plan), key=str)
+    predicted = sorted(plan_entries(plan), key=str)
     require(predicted == expected, "the prediction does not cover exactly the shell-code copies: "
             + json.dumps({"missing": [e for e in expected if e not in predicted],
                           "extra": [p for p in predicted if p not in expected]}))
@@ -265,6 +276,11 @@ def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, 
             "a shell-code copy is not root-owned like the prediction")
     plan_result = plan.get("register")
     require(isinstance(plan_result, str), "the prediction must be registered")
+    # Only the directory copy is worth skipping; without an answer it fails.
+    for task in copies:
+        condition = ("(host_desktop_common_shell_stage.config_root ~ '/') in " + plan_result + ".differs"
+                     if task["name"] == COPY_NOTICE else None)
+        require(task.get("when") == condition, "a shell-code copy has another condition: " + task["name"])
     require(check.get("become") is True and check.get("become_user") == "{{ admin_user }}",
             "the preflight must inspect the configured desktop user's shell")
     argv = shlex.split(check["ansible.builtin.script"]["cmd"].replace("{{ role_path }}", str(COMMON)))
@@ -425,6 +441,38 @@ def outdated_record_contract(module: Any, directory: Path) -> None:
                     patch.object(module, "replace_shell", side_effect=lambda *_: pid[0] + 1):
                 require(module.refresh_quickshell(case_env)["changed"] is True, "refresh did not run")
             require(not case_record.exists(), f"{case}: a successful refresh left the outdated record")
+    # The refused replacement had already ended the older resident: nobody is
+    # left to tell, and the refusal itself must remain the reported error.
+    for gone in (FileNotFoundError(2, "gone"), ProcessLookupError(3, "gone")):
+        gone_runtime = directory / ("outdated-gone-" + str(gone.errno))
+        gone_runtime.mkdir(mode=0o700)
+        gone_env = {"XDG_RUNTIME_DIR": str(gone_runtime)}
+        refusal = RuntimeError("Shell did not restart with a new resident identity")
+        exited = [False]
+
+        def resident_ticks(_: int, gone: OSError = gone, exited: list[bool] = exited) -> int:
+            if exited[0]:
+                raise gone
+            return 50
+
+        def end_resident(*_: Any, refusal: RuntimeError = refusal, exited: list[bool] = exited) -> int:
+            exited[0] = True
+            raise refusal
+
+        with patch.object(module, "boot_ticks", return_value=200), \
+                patch.object(module, "process_ticks", side_effect=resident_ticks), \
+                patch.object(module, "shell_properties", return_value=shell), \
+                patch.object(module, "source_generation", return_value="b" * 64), \
+                patch.object(module, "replace_shell", side_effect=end_resident):
+            with module.checkpoint(gone_env, "quickshell") as saved:
+                saved.record("a" * 64, 40, 41)
+            try:
+                module.refresh_quickshell(gone_env)
+            except (RuntimeError, OSError) as exc:
+                require(exc is refusal, f"an exited resident hid the refusal: {exc!r}")
+            else:
+                raise AssertionError("a refused refresh succeeded")
+        require(not (gone_runtime / record.name).exists(), "an exited resident was recorded as outdated")
 
 
 def load_refresh() -> Any:
@@ -975,9 +1023,12 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
     (shell / "IsolationGlyph.qml").write_text("symbol one")
     manager = next(item for item in tasks[1]["loop"] if item["src"] == "privatestack-hyperlab-domains.py")
     helper = next(item for item in tasks[1]["loop"] if item["src"] != manager["src"])
-    status = next(item for item in tasks[1]["loop"]
-                  if item["dest"] == Path(load_refresh().STATUS_BRIDGE).name)
-    for item in (manager, helper, status):
+    # The observers the Sway role installs: the status bridge, the controller.
+    names = {Path(command[0]).name for command in load_refresh().RESIDENT_OBSERVERS}
+    read = [item for item in tasks[1]["loop"] if item["dest"] in names]
+    require({item["dest"] for item in read} == {"privatestack-hyperlab", "privatestack-theme"},
+            "the Sway role installs other observers than the fixture expects")
+    for item in (manager, helper, *read):
         (source / item["src"]).write_text(item["src"] + " one")
     (source / UNIT).write_text("unit one")
     for task in tasks[3:]:
@@ -1033,7 +1084,7 @@ def ansible_contract(tasks: list[dict[str, Any]], reconcilers: list[dict[str, An
     copies = [
         {"name": tasks[0]["name"],
          "ansible.builtin.copy": {"src": str(shell) + "/", "dest": str(installed / "shell") + "/", "mode": "0644"}},
-        {"name": tasks[1]["name"], "loop": [manager, helper, status],
+        {"name": tasks[1]["name"], "loop": [manager, helper, *read],
          "ansible.builtin.copy": {"src": str(source) + "/{{ item.src }}",
                                   "dest": str(installed) + "/{{ item.dest }}", "mode": "0755"}},
         {"name": tasks[2]["name"],
@@ -1144,7 +1195,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
     """The role's own prediction, preflight and copies, in role order.
 
     The role's shell directory task is kept too, and the Sway role's copy of
-    the status bridge runs after it as a second role. Only destinations move into a
+    the bridges the shell reads runs after it as a second role. Only destinations move into a
     temporary tree, ownership is dropped and the preflight's script transport
     becomes a local command. The source tree holds every real bridge and three
     real QML files: copying all QML once per apply would only add minutes.
@@ -1163,6 +1214,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                     BRIDGES: str(bins) + "/"}
     role = root / "roles/common_fixture"
     (role / "tasks").mkdir(parents=True)
+    shutil.copytree(COMMON / "library", role / "library")
     files = role / "files"
     shell_sources = files / "quickshell/hyperlab"
     shell_sources.mkdir(parents=True)
@@ -1172,16 +1224,19 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
         source = task["ansible.builtin.copy"]["src"]
         if not source.startswith(("{{", "quickshell/")):
             shutil.copy(COMMON / "files" / source, files / source)
-    # The Sway role runs after this one and installs the status bridge the
-    # shell reads: its own copy task, reduced to that item, as a later role.
+    # The Sway role runs after this one and installs the status bridge and the
+    # theme controller the shell reads: its own copy task, reduced to those
+    # two items, as a later role.
     helpers = next(task for task in read_tasks(SWAY) if task.get("name") == "Deploy the cockpit helpers")
-    status = [item for item in helpers["loop"] if item["dest"] == "privatestack-hyperlab"]
-    require(len(status) == 1, "the Sway role no longer installs the status bridge")
+    read = {item["dest"]: item for item in helpers["loop"]
+            if item["dest"] in ("privatestack-hyperlab", "privatestack-theme")}
+    require(len(read) == 2, "the Sway role no longer installs the status bridge and the theme controller")
     sway_role = root / "roles/host_desktop_sway"
     (sway_role / "tasks").mkdir(parents=True)
     (sway_role / "files").mkdir()
-    shutil.copy(SWAY / "files" / status[0]["src"], sway_role / "files" / status[0]["src"])
-    (sway_role / "tasks/main.yml").write_text(yaml.safe_dump([rewrite(dict(helpers, loop=status), replacements)]))
+    for item in read.values():
+        shutil.copy(SWAY / "files" / item["src"], sway_role / "files" / item["src"])
+    (sway_role / "tasks/main.yml").write_text(yaml.safe_dump([rewrite(dict(helpers, loop=list(read.values())), replacements)]))
     child = subprocess.Popen(["sleep", "300"])
     try:
         probe = root / "probe.py"
@@ -1203,55 +1258,77 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                            if key not in ("ansible.builtin.script", "become", "become_user")}
                 fixture["ansible.builtin.command"] = {"argv": [sys.executable, str(probe), argv[-1]]}
                 tasks.append(fixture)
-            elif (task is plan or any(task is copy for copy in copies)
+            elif task is plan:
+                fixture = rewrite(task, replacements)
+                fixture["shell_code_plan"].update(owner=pwd.getpwuid(os.geteuid()).pw_name,
+                                                  group=grp.getgrgid(os.getegid()).gr_name)
+                tasks.append(fixture)
+            elif (any(task is copy for copy in copies)
                   or task.get("ansible.builtin.file", {}).get("path") == CONFIG_ROOT):
                 tasks.append(rewrite(task, replacements))
         (role / "tasks/main.yml").write_text(yaml.safe_dump(tasks))
         playbook = root / "apply.yml"
         playbook.write_text(yaml.safe_dump([{"name": "Isolated shell-code apply", "hosts": "localhost",
                                              "gather_facts": False, "become": False,
+                                             "vars": {"host_desktop_common_shell_stage":
+                                                      {"config_root": str(installed / "shell")}},
                                              "roles": ["common_fixture", "host_desktop_sway"]}]))
         env = dict(os.environ, ANSIBLE_LOCAL_TEMP=str(root / "local"), ANSIBLE_REMOTE_TEMP=str(root / "remote"),
-                   ANSIBLE_NOCOLOR="1", ANSIBLE_ROLES_PATH=str(root / "roles"))
+                   ANSIBLE_NOCOLOR="1", ANSIBLE_ROLES_PATH=str(root / "roles"), ANSIBLE_PIPELINING="1")
 
-        def apply(busy: bool) -> tuple[bool, str]:
+        def apply(busy: bool, *options: str) -> tuple[bool, str]:
             members = [os.getpid(), child.pid] if busy else [os.getpid()]
             (cgroup / "cgroup.procs").write_text("".join(f"{pid}\n" for pid in members))
-            result = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
-                                    env=env, capture_output=True, text=True, check=False, timeout=300)
+            result = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", *options,
+                                     str(playbook)], env=env, capture_output=True, text=True, check=False, timeout=300)
             return result.returncode == 0, result.stdout + result.stderr
+
+        def outcome(output: str, notice: str) -> str:
+            """The status word of a task's first result line, such as "ok" or "skipping"."""
+            require(output.count(f" : {notice}]") == 1, "a task ran not exactly once: " + notice + output)
+            return output.split(f" : {notice}]", 1)[1].splitlines()[1].split(":", 1)[0]
 
         # A fresh install with an idle shell copies everything.
         succeeded, output = apply(busy=False)
         require(succeeded, "isolated fresh shell-code apply failed: " + output)
         shipped = tree_hashes(installed)
         require({"shell/ShellState.qml", "shell/product.yml", "bin/privatestack-machine-actions",
-                 "bin/privatestack-hyperlab"} <= set(shipped),
+                 "bin/privatestack-hyperlab", "bin/privatestack-theme"} <= set(shipped),
                 "the fixture installed no shell code")
-        # Nothing would change: an open connection does not block the apply.
-        succeeded, output = apply(busy=True)
-        require(succeeded and PREFLIGHT_NOTICE in output
-                and "skipping" in output.split(PREFLIGHT_NOTICE, 1)[1].split("TASK", 1)[0],
-                "an unchanged apply inspected the busy shell: " + output)
         # One stale file of each kind; the refusal must come before any copy.
-        # The first two are put back by hand, product.yml by the idle apply.
+        # Each one is put back before the next, keeping its installed mode, so
+        # that only the file under test differs. The last one stays stale.
         stale = {"bin/privatestack-machine-actions": files / "privatestack-machine-actions.py",
-                 "bin/privatestack-hyperlab": sway_role / "files" / status[0]["src"],
-                 "shell/ShellState.qml": shell_sources / "ShellState.qml", "shell/product.yml": None}
+                 **{"bin/" + dest: sway_role / "files" / item["src"] for dest, item in read.items()},
+                 "shell/product.yml": ROOT / "tools/product.yml",
+                 "shell/ShellState.qml": None}
         for name, source in stale.items():
             (installed / name).write_text("previous release\n")
             before = tree_hashes(installed)
-            succeeded, output = apply(busy=True)
-            require(tree_hashes(installed) == before, "a refused apply replaced shell code before refusing: " + name)
-            require(not succeeded and f"Shell refresh refused: shell children [{child.pid} sleep] are not "
-                    "read-only observers" in output,
-                    "the busy preflight did not refuse with the refresh's words: " + output)
+            for options in ((), ("--tags", "hyperlab_provenance")):
+                succeeded, output = apply(True, *options)
+                require(tree_hashes(installed) == before,
+                        "a refused apply replaced shell code before refusing: " + name)
+                require(not succeeded and f"Shell refresh refused: shell children [{child.pid} sleep] are not "
+                        "read-only observers" in output,
+                        "the busy preflight did not refuse with the refresh's words: " + output)
             if source is not None:
-                shutil.copy(source, installed / name)
-        # The same stale state with an idle shell is brought up to date.
+                (installed / name).write_bytes(source.read_bytes())
+                require(tree_hashes(installed) == shipped, "the fixture did not put back " + name)
+        # The same state with an idle shell is brought up to date: one stale
+        # file of the directory is enough to start the directory's copy.
         succeeded, output = apply(busy=False)
         require(succeeded and tree_hashes(installed) == shipped,
                 "an idle shell did not receive the new shell code: " + output)
+        require(outcome(output, COPY_NOTICE) == "changed",
+                "a different file did not start the directory copy: " + output)
+        # The second pass changes nothing, starts no directory copy, and an
+        # open connection does not block it.
+        succeeded, output = apply(busy=True)
+        require(succeeded and outcome(output, PREFLIGHT_NOTICE) == "skipping",
+                "an unchanged apply inspected the busy shell: " + output)
+        require(outcome(output, COPY_NOTICE) == "skipping" and " changed=0 " in output,
+                "an unchanged apply copied the shell directory: " + output)
     finally:
         child.kill()
         child.wait()
@@ -1704,6 +1781,87 @@ def inert_replacement_contract(module: Any, directory: Path) -> None:
             shell.wait(timeout=5)
 
 
+def restart_wait_contract(module: Any) -> None:
+    """systemd may still name the killed shell after its process is gone."""
+    env = {"XDG_RUNTIME_DIR": "/private"}
+    program = [sys.executable, "-c", "import time; time.sleep(30)"]
+    # Real processes: the second answer still names the killed shell, which is
+    # reaped before its identity can be read. The third names the new shell.
+    with subprocess.Popen(program) as shell, subprocess.Popen(program) as replacement:
+        try:
+            answers = []
+
+            def answer(_: Any) -> dict[str, str]:
+                answers.append(len(answers))
+                if len(answers) == 2:
+                    require(shell.wait(timeout=5) == -signal.SIGKILL, "the old shell was not killed")
+                    require(not Path(f"/proc/{shell.pid}").exists(), "the old shell was not reaped")
+                return properties(MainPID=str(shell.pid if len(answers) <= 2 else replacement.pid))
+
+            with patch.object(module, "shell_properties", side_effect=answer), \
+                    patch.object(module, "busy_members", return_value=[]), \
+                    patch.object(module.subprocess, "run"):
+                result = module.replace_shell(env, properties(MainPID=str(shell.pid)))
+            require(result == replacement.pid and len(answers) == 3,
+                    "an exited shell process was taken for the new one")
+            require(replacement.poll() is None, "the new shell was signalled")
+        finally:
+            for process in (shell, replacement):
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=5)
+
+    def wait(ticks: Any) -> tuple[int | None, BaseException | None, float]:
+        clock = [0.0]
+        reads = [0]
+
+        def read(pid: int) -> int:
+            reads[0] += 1
+            require(reads[0] <= 1000, "the wait for the new shell has no deadline")
+            return 50 if reads[0] == 1 else ticks(reads[0])
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+
+        with patch.object(module, "shell_properties", return_value=properties()), \
+                patch.object(module, "paused_shell"), patch.object(module, "require_idle_cgroup"), \
+                patch.object(module, "busy_members", return_value=[]), \
+                patch.object(module, "process_ticks", side_effect=read), \
+                patch.object(module.subprocess, "run"), \
+                patch.object(module.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(module.time, "sleep", side_effect=sleep):
+            try:
+                return module.replace_shell(env, properties()), None, clock[0]
+            except (RuntimeError, OSError) as exc:
+                return None, exc, clock[0]
+
+    # The process can also go between opening its stat file and reading it.
+    for gone in (FileNotFoundError(2, "gone"), ProcessLookupError(3, "gone")):
+        def exits_once(read: int, gone: OSError = gone) -> int:
+            if read == 2:
+                raise gone
+            return 60
+
+        result, error, _ = wait(exits_once)
+        require(result == 41 and error is None, f"one exited process ended the wait: {error!r}")
+
+        def always_gone(read: int, gone: OSError = gone) -> int:
+            raise gone
+
+        result, error, waited = wait(always_gone)
+        require(result is None and str(error) == "Shell did not restart with a new resident identity"
+                and abs(waited - 30) < 0.2, f"a shell that never returns is not its own refusal: {error!r}")
+    # Only an exited process is asked for again; any other failure is final.
+    for failure in (RuntimeError("Resident process is redirected or belongs to another user"),
+                    PermissionError(13, "denied")):
+        def unreadable(read: int, failure: Exception = failure) -> int:
+            raise failure
+
+        result, error, waited = wait(unreadable)
+        require(result is None and error is failure and waited == 0,
+                f"an unsafe process identity was asked for again: {error!r}")
+
+
 def delayed_stop_contract(module: Any, directory: Path) -> None:
     """Signal submission need not stop a real process before its next sample."""
     send = module.signal.pidfd_send_signal
@@ -1790,6 +1948,7 @@ def main() -> int:
         replacement_contract(module, directory)
         inert_pause_retry_contract()
         inert_replacement_contract(module, directory)
+        restart_wait_contract(module)
         delayed = directory / "delayed-stop"
         delayed.mkdir()
         delayed_stop_contract(module, delayed)

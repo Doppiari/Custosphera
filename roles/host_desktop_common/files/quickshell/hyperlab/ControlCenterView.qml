@@ -419,7 +419,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.power
+                        glyph: view.icons.lock
                         title: "Lock"
                         value: "Screen"
                         hint: "immediate"
@@ -432,7 +432,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.power
+                        glyph: view.icons.suspend
                         title: "Suspend"
                         value: "Host"
                         hint: "immediate"
@@ -452,7 +452,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.session
+                        glyph: view.icons.logout
                         title: "Log out"
                         value: "Session"
                         hint: "confirmation required"
@@ -466,7 +466,7 @@ Item {
                         width: parent.width
                         tokens: view.tokens
                         theme: view.theme
-                        glyph: view.icons.power
+                        glyph: view.icons.restart
                         title: "Reboot"
                         value: "Host"
                         hint: "confirmation required"
@@ -810,6 +810,34 @@ Item {
                                 ""
                             );
                         }
+                    }
+
+                    // How long the fullscreen ring stays. Brief needs the
+                    // keyboard light to follow the focused window; while it
+                    // does not, the ring stays and the row says why.
+                    PanelRow {
+                        objectName: "controls-fullscreen-ring"
+                        width: parent.width
+                        tokens: view.tokens
+                        theme: view.theme
+                        glyph: view.icons.controlCenter
+                        title: "Fullscreen ring"
+                        value:
+                            view.shellState.fullscreenRingState.known
+                            && view.shellState.fullscreenRingState.value === "brief"
+                            ? (view.shellState.keyboardLight.follows === true
+                               ? "A few seconds" : "Always, for now")
+                            : "Always"
+                        hint:
+                            view.shellState.keyboardLight.follows === true
+                            || !view.shellState.fullscreenRingState.known
+                            || view.shellState.fullscreenRingState.value === "always"
+                            ? "a few seconds · always"
+                            : view.shellState.keyboardLightWords()
+                        interactive: true
+                        onActivated: view.shellState.setFullscreenRing(
+                            view.shellState.fullscreenRingState.known
+                            && view.shellState.fullscreenRingState.value === "brief")
                     }
 
                     ShellDivider {

@@ -31,6 +31,14 @@ GUEST_QML = ROOT / "roles/guest_desktop_hyprland/files/quickshell/hyperlab-works
 PRODUCT = ROOT / "tools/product.yml"
 HISTORY = "The product was called HyperLab before 2026-11."
 OLD = re.compile(r"HyperLab|Hyperlab|HYPERLAB")
+# Sfere is the networks view, not the product. These are the only QML strings
+# that may say it; each one names the view.
+VIEW = "Sfere"
+VIEW_STRINGS = {
+    "WorkspaceSurface.qml": ["Sfere", " · Sfere"],
+    "IdentityMark.qml": ["Open the Sfere map"],
+    "SfereView.qml": ["Sfere"],
+}
 # Tokenize comments separately: internal component identifiers and input
 # parsing regexes are not presentation strings. Include nested JS strings.
 TOKENS = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`', re.S)
@@ -146,10 +154,12 @@ def require(condition: bool, message: str) -> None:
 def qml_strings() -> None:
     deferred = {GUEST_QML / "DesktopLayer.qml": ["HYPERLAB WORKSTATION"]}
     product_name = json.loads(PRODUCT.read_text(encoding="utf-8"))["name"]
-    require(QML.is_dir() and GUEST_QML.is_dir() and all(path.is_file() for path in deferred),
+    views = {QML / filename: values for filename, values in VIEW_STRINGS.items()}
+    require(QML.is_dir() and GUEST_QML.is_dir() and all(path.is_file() for path in [*deferred, *views]),
             "host/guest QML presentation input missing")
     for path in sorted([*QML.rglob("*.qml"), *GUEST_QML.rglob("*.qml")]):
         pending = list(deferred.get(path, []))
+        pending_view = list(views.get(path, []))
         source = path.read_text(encoding="utf-8")
         for token in TOKENS.finditer(source):
             value = token.group()
@@ -160,9 +170,13 @@ def qml_strings() -> None:
             if OLD.search(value):
                 require(value in pending, f"{path.relative_to(ROOT)}: old product display string {value}")
                 pending.remove(value)
-            require(product_name not in value and "Sfere" not in value,
+            require(product_name not in value,
                     f"{path.name}: product name duplicated outside shared input")
+            if VIEW in value:
+                require(value in pending_view, f"{path.name}: Sfere outside the networks view: {value}")
+                pending_view.remove(value)
         require(not pending, f"{path.name}: deferred QML label changed without updating inventory")
+        require(not pending_view, f"{path.name}: networks view label changed without updating its inventory")
 
 
 def cli_contract() -> str:
@@ -260,14 +274,15 @@ def docs_contract(name: str) -> None:
     for filename in ("README.md", "docs/hyperlab-shell.md"):
         source = (ROOT / filename).read_text()
         require(name in source.splitlines()[0], f"{filename}: product heading missing")
-        require(source.count(HISTORY) == 1, f"{filename}: history line missing or duplicated")
-        if filename == "README.md":
-            sessions = f"the {name} Hyprland and {name} Sway sessions in Ly's private catalog"
-            require(source.count(sessions) == 1, "README does not name the installed greeter sessions")
+        history = 0 if filename == "README.md" else 1
+        require(source.count(HISTORY) == history, f"{filename}: history line missing, duplicated or on the front page")
         # Code identifiers such as HYPERLAB_REQUIRE_QML_RUNTIME keep their
         # spelling; a product word in prose or a diagram does not.
         require(not re.search(r"\b(?:HyperLab|Hyperlab|HYPERLAB)\b", source.replace(HISTORY, "")),
                 f"{filename}: old product prose")
+    sessions = f"the {name} Hyprland and {name} Sway sessions in Ly's private catalog"
+    require((ROOT / "docs/playbooks.md").read_text().count(sessions) == 1,
+            "the playbook map does not name the installed greeter sessions")
 
 
 def desktop_surface_contract(name: str) -> None:
@@ -555,7 +570,8 @@ def operation_contract() -> None:
                 f"notification failure changed layout success: {result.returncode}: {result.stdout}{result.stderr}")
         theme = (SWAY_FILES / "privatestack-theme.sh").read_text().replace(DEPLOYED_PRODUCT, str(product))
         functions = "\n".join(bash_function(theme, name) for name in (
-            "notify", "set_theme", "set_mode", "set_rgb_mode", "next_wallpaper"))
+            "notify", "with_wallpaper_lock", "restore_wallpaper", "set_theme", "change_mode",
+            "announce_mode", "set_mode", "set_rgb_mode", "advance_wallpaper", "next_wallpaper"))
         if "product_name() {" in theme:
             functions = bash_function(theme, "product_name") + "\n" + functions
         # Retain the complete operation bodies; replace only their external
@@ -586,6 +602,8 @@ personal_wallpaper_count() { printf '0'; }
                      f"wallpaper_mode_file={shlex_quote(str(state))}\n"
                      f"rgb_mode_file={shlex_quote(str(state))}\n"
                      f"desktop_index_file={shlex_quote(str(directory / 'index'))}\n"
+                     f"config_dir={shlex_quote(str(directory / 'config'))}\n"
+                     f"wallpaper_lock={shlex_quote(str(directory / 'wallpaper.lock'))}\n"
                      f"compositor_adapter={shlex_quote(str(directory / 'adapter'))}\n")
             result = subprocess.run(["bash", "-c", prelude + setup + functions + "\n" + call],
                                     env=env, capture_output=True, text=True, check=False)
@@ -702,18 +720,27 @@ SCENARIO = r'''
             check(texts(rail).includes(expected), "bar does not display shared product name");
             check(texts(desktop).includes(expected), "desktop does not display shared product name");
             check(texts(desktop).includes(@@BYLINE@@), "desktop byline missing");
+            // Sfere names the networks view; the bar says it only as the map's action.
+            check(!texts(desktop).some(text => text.includes("Sfere")), "desktop names the view as the product");
+            const viewWords = texts(rail).filter(text => text.includes("Sfere"));
+            check(viewWords.length > 0 && viewWords.every(text => text === "Open the Sfere map"),
+                  "bar does not say Sfere only as the map action");
             sharedSurfaces.openLauncher("");
             for (const surface of [rail, desktop, launcher]) {
                 check(!texts(surface).some(text => /HyperLab|Hyperlab|HYPERLAB/.test(text)),
                       "bar, desktop or launcher renders an old product display string");
             }
             sharedSurfaces.closeLauncher();
-            for (const destination of ["machines", "controls", "diagnostics", "workbench", "devices"]) {
+            for (const destination of ["sfere", "machines", "controls", "diagnostics", "workbench", "devices"]) {
                 sharedSurfaces.openWorkspace(destination);
                 check(workspaceSurface.title.startsWith(expected + " · "), "window title drift");
                 check(!texts(workspaceSurface).some(text => /HyperLab|Hyperlab|HYPERLAB/.test(text)),
                       "workspace renders an old product display string");
             }
+            sharedSurfaces.openWorkspace("sfere");
+            check(workspaceSurface.title === expected + " · Sfere", "networks view title drift");
+            check(workspaceSurface.destinations[0].label === "Sfere", "networks view tab is not named Sfere");
+            check(find(workspaceSurface, "sfere-title").text === "Sfere", "networks view heading is not Sfere");
             check(launcher.hostKeys.productName === expected, "key-sheet name binding missing");
             check(launcher.hostKeys.groups[0].title === expected, "key-sheet product title drift");
             for (const raw of ["", "{}", '{"name":"A","name":"B","byline":"by C"}', '{"name":null,"byline":"by B"}',

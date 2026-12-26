@@ -483,5 +483,66 @@
       "gpu_owner": "",
       "stale": "machines"
     }
-  ]
+  ],
+  "small_window": {
+    "id": "small-window",
+    "machines": [
+      {
+        "name": "clean-desk",
+        "domain": "clean",
+        "state": "shut off",
+        "disposable": false,
+        "networks": [
+          "clean"
+        ]
+      },
+      {
+        "name": "dev-desk",
+        "domain": "dev",
+        "state": "running",
+        "disposable": false,
+        "networks": [
+          "dev"
+        ]
+      },
+      {
+        "name": "dev-build",
+        "domain": "dev",
+        "state": "shut off",
+        "disposable": false,
+        "networks": [
+          "dev"
+        ]
+      },
+      {
+        "name": "service-desk",
+        "domain": "services",
+        "state": "running",
+        "disposable": false,
+        "networks": [
+          "services"
+        ]
+      },
+      {
+        "name": "dirty-web",
+        "domain": "dirty",
+        "state": "running",
+        "disposable": false,
+        "networks": [
+          "dirty"
+        ]
+      },
+      {
+        "name": "lab-target",
+        "domain": "lab",
+        "state": "shut off",
+        "disposable": false,
+        "networks": [
+          "lab"
+        ]
+      }
+    ],
+    "external": [],
+    "gpu_owner": ""
+  }
 }

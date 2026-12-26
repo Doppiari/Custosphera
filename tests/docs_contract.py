@@ -20,8 +20,10 @@ four V1 sections, the preserved Sfere gates and a structured qualification
 receipt. The nontechnical-user walkthrough requires an observation receipt.
 The v1 host target, playbooks/v1-host.yml, is what README's first run and
 fast path, the playbook map and the release host-convergence runbook use
-for check/diff, first apply and second apply. Their bash blocks are parsed
-into command argv; a comment or prose naming a playbook is not a command.
+for check/diff, first apply and second apply. The bash blocks of the last
+two are parsed into command argv; a comment or prose naming a playbook is
+not a command. Those of README are run with stand-ins, because what the
+shell makes of them decides the checkout and the account.
 lab.yml and the component playbooks stay documented as narrower targets.
 ADRs 0017, 0018 and 0022 carry one recognized Status line right below
 their title, and their index entries open with the same status. This
@@ -41,9 +43,19 @@ observation.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import shlex
 import shutil
+import struct
+import subprocess
+import sys
+import time
+import zlib
+from datetime import date
+from itertools import combinations
+from operator import ne
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
@@ -52,7 +64,27 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 DOCS = ROOT / "docs"
-MARKDOWN = [README, *sorted(DOCS.rglob("*.md")), ROOT / "tools/hyperlabctl/README.md"]
+MARKDOWN = [README, ROOT / "CHANGELOG.md", *sorted(DOCS.rglob("*.md")), ROOT / "tools/hyperlabctl/README.md"]
+
+# GitHub shows the images at every visit: each stays under 600 KB.
+MEDIA_LIMIT = 600_000
+TOUR_PAGES = 4
+# The text of the only changelog heading that is not a day.
+EARLIER_WORK = " Before 2026-12-07"
+EARLIER_LINES = 60
+# What the page before the first day, and the lines that continue an entry, may
+# not open: a heading, list, quote, HTML block or table would read as something
+# the checks do not see.
+MARKDOWN_BLOCK = re.compile(r"#|[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|[<>|]")
+CHANGE = re.compile(r"- \*\*(?:Added|Changed|Fixed|Removed)(?::\*\*|\*\*:?) \S")
+ACCOUNT_STEP = "evidence/SETUP.md#2b-set-the-account-password-transfer-ownership-log-in-anew"
+# What a new host needs before its first Machine, in order.
+FIRST_MACHINE_ROUTE = (
+    "evidence/SETUP.md#3-check-the-trust-domains",
+    "evidence/SETUP.md#4-prepare-and-seal-images",
+    "evidence/SETUP.md#5-exercise-explicit-vm-lifecycle",
+    "docs/first-machine.md#a-server-machine",
+)
 
 UNPUBLISHED = "operator-observed, unpublished"
 HARDWARE_CLAIM = re.compile(
@@ -95,9 +127,95 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+# Comments, code and preformatted HTML: text that shows no link or image.
+HIDDEN = re.compile(
+    r"^ {0,3}(?P<fence>`{3,}|~{3,}).*?(?:^ {0,3}(?P=fence)[`~]*[ \t]*$|\Z)"
+    r"|<!--.*?(?:-->|\Z)"
+    r"|<(?P<raw>pre|script|style|textarea|template)\b.*?(?:</(?P=raw)\s*>|\Z)"
+    r"|(?P<code>(?<![`\\])(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`))"
+    r"|(?<=\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|\Z))+",
+    re.DOTALL | re.MULTILINE | re.IGNORECASE,
+)
+# A block that opens with an HTML tag, up to the next empty line: GitHub shows
+# its <img>, and prints a Markdown link in it as plain text.
+HTML_BLOCK = re.compile(r"^ {0,3}</?[a-z][a-z0-9-]*(?=[\s/>])(?:[^\n]*\S[^\n]*(?:\n|\Z))+", re.MULTILINE | re.IGNORECASE)
+IMG = re.compile(r'<img\b[^>]*\bsrc="([^"]+)"')
+# The label of a link: no bracket, unless it is escaped.
+LABEL = r"(?:\\.|[^\[\]\\])"
+
+
+def visible_targets(text: str) -> tuple[list[str], list[str]]:
+    """(links, images) a reader of the page sees: none in a comment or in code.
+
+    Inline code leaves a mark where it was. It can be the text of a link, and
+    it keeps the two halves of a link apart when it stands between them.
+    """
+    shown = HIDDEN.sub(lambda match: "\N{REPLACEMENT CHARACTER}" if match["code"] else "\n\n", text)
+    images = IMG.findall(shown)
+    prose = HTML_BLOCK.sub("\n", shown)
+    links = re.findall(rf"(?<![!\\])\[(?=\s*[^\]\s]){LABEL}+\]\(([^()\s]+)\)", prose)
+    return links, re.findall(rf"(?<!\\)!\[{LABEL}*\]\(([^()\s]+)\)", prose) + images
+
+
+def check_visible_targets() -> None:
+    link, image = "[a](b.md)", "![a](b.png)"
+    for text, expected in (
+        (f"{link} and {image}", (["b.md"], ["b.png"])),
+        (f"<!-- {link}\n\n{image} --> {link}", (["b.md"], [])),
+        (f"<!-- {link}", ([], [])),
+        (f"```text\n{link}\n```\n{image}", ([], ["b.png"])),
+        (f"~~~\n{link}\n\n{image}", ([], [])),
+        (f"`{link}` ``{image}`` {link}", (["b.md"], [])),
+        (f"text\n\n    {link}\n\n{image}", ([], ["b.png"])),
+        (f"[](b.md) \\{link} \\{image}", ([], [])),
+        (f"a ` tick\n\n{link} ` b", (["b.md"], [])),
+        # Code is the text of a link, or it stands between its two halves.
+        ("[`a/`](b.md) | [`c`](d.md) e", (["b.md", "d.md"], [])),
+        ("[a]`code`(b.md) ![a]`code`(b.png)", ([], [])),
+        ("[a`](b.md)`", ([], [])),
+        (f"\\`{link}\\`", (["b.md"], [])),
+        ("[a\\](b.md) [a\\]](c.md)", (["c.md"], [])),
+        # Preformatted HTML, and Markdown inside a block of HTML.
+        (f"<pre>\n{link}\n\n{image}\n</pre>\n\n{link}", (["b.md"], [])),
+        (f"text <PRE class='x'>{link}</PRE>", ([], [])),
+        (f"<pre>{link}", ([], [])),
+        (f"<div>\n{link}\n</div>\n\n{link}", (["b.md"], [])),
+        (f'<img src="c.png" alt="c">\n\n{link}', (["b.md"], ["c.png"])),
+        (f'<pre><img src="c.png"></pre>\n\n`<img src="d.png">` {link}', (["b.md"], [])),
+        (f"<https://example.org> {link}", (["b.md"], [])),
+    ):
+        require(visible_targets(text) == expected,
+                f"visible links and images of {text!r}: {visible_targets(text)!r}")
+
+
+def check_index_link(text: str) -> None:
+    """The project page links the documentation index where a reader sees it."""
+    require("docs/README.md" in visible_targets(text)[0], "documentation index is not linked from README")
+
+
+def check_index_link_is_visible(readme: str) -> None:
+    """The table's link alone is enough; a hidden one never is."""
+    table = "[`docs/`](docs/README.md)"
+    plain = "[Documentation](docs/README.md)"
+    require(readme.count(table) == 1 and readme.count(plain) == 1 and readme.count("(docs/README.md)") == 2,
+            "README does not link the documentation index twice, at the top and in the table")
+    check_index_link(readme.replace(plain, "Documentation"))
+    check_index_link(readme.replace(table, "`docs/`"))
+    bare = readme.replace(plain, "Documentation").replace(table, "`docs/`")
+    for hidden in ("", f"<!-- {plain} -->", f"<pre>\n{plain}\n</pre>", f"<pre>{plain}</pre>",
+                   "[Documentation]`code`(docs/README.md)", f"`{plain}`", f"```\n{plain}\n```",
+                   f"<div>\n{plain}\n</div>", f"\\{plain}"):
+        try:
+            check_index_link(bare.replace("## Find your way around", f"{hidden}\n\n## Find your way around"))
+        except AssertionError:
+            continue
+        raise AssertionError(f"a documentation index linked only as {hidden!r} was accepted")
+
+
 def local_links(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
-    return [match.group(1).strip() for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", text)]
+    links = [match.group(1).strip() for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", text)]
+    return links + re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', text)
 
 
 def roadmap_prose(text: str) -> list[str]:
@@ -562,6 +680,8 @@ def check_adr_status(root: Path) -> None:
 
 
 V1_HOST = "playbooks/v1-host.yml"
+GRAPHICAL_UPDATE = "#### Installed with the graphical installer"
+TERMINAL_UPDATE = "#### Installed from the terminal"
 CONVERGENCE = [
     ["ansible-playbook", "-K", V1_HOST, "--check", "--diff"],
     ["ansible-playbook", "-K", V1_HOST],
@@ -651,14 +771,13 @@ def section_commands(path: Path, heading: str) -> list[list[str]]:
 
 
 def check_v1_host_commands(root: Path) -> None:
-    """Check/diff, first and second apply all name the v1 host target."""
-    readme = root / "README.md"
+    """Check/diff, first and second apply all name the v1 host target.
+
+    The commands of README.md are run, not read: check_readme_routes().
+    """
     playbook_map = root / "docs" / "playbooks.md"
     release = root / "docs" / "release-evidence.md"
-    preflight = ["ansible-playbook", "-K", "playbooks/preflight.yml"]
     for path, heading, expected in (
-        (readme, "## Start here", [preflight, *CONVERGENCE]),
-        (readme, "### Fast path after the first boot", [preflight, *CONVERGENCE]),
         (playbook_map, "### `playbooks/v1-host.yml`", CONVERGENCE),
         (release, "## 5. Host convergence", CONVERGENCE),
     ):
@@ -704,7 +823,6 @@ def check_v1_host_command_parsing() -> None:
             f"{apply}   # must end with changed=0\n"
             "```\n"
         )
-        start = "```bash\nansible-playbook -K playbooks/preflight.yml\n" + block[8:]
         lab = block.replace(V1_HOST, "playbooks/lab.yml")
         narrow = "".join(
             f"- `{name}` — component.\n"
@@ -717,10 +835,6 @@ def check_v1_host_command_parsing() -> None:
         )
         release = (
             "## 5. Host convergence\n\nchanged=0, failed=0 and unreachable=0.\n\n" + block
-        )
-        (root / "README.md").write_text(
-            f"## Start here\n\n{start}\n### Fast path after the first boot\n\n{start}",
-            encoding="utf-8",
         )
         (root / "docs" / "playbooks.md").write_text(
             f"### `playbooks/v1-host.yml`\n\n{block}\n### `playbooks/lab.yml`\n\n{lab}\n"
@@ -1418,7 +1532,559 @@ def check_v3_release_runbook(root: Path) -> None:
         require(not list(Path(td).glob("*/receipt*.json")), "failed rehearsal wrote receipts")
 
 
+def check_changelog_days(text: str) -> None:
+    """Every level-two heading is a real day with entries, but for the one that
+    closes the list; nothing on the page can hide or imitate a day."""
+    headings = re.findall(r"^ {0,3}##(?!#)(.*)$", text, re.MULTILINE)
+    require(headings[-1:] == [EARLIER_WORK], f"the changelog does not end with '##{EARLIER_WORK}'")
+    days = headings[:-1]
+    for day in days:
+        try:
+            valid = day == f" {date.fromisoformat(day[1:]).isoformat()}"
+        except ValueError:
+            valid = False
+        require(valid, f"changelog heading is not a day: {day!r}")
+    require(bool(days) and days == sorted(set(days), reverse=True),
+            "changelog days are missing, repeated or not newest first")
+    for number, line in enumerate(text.splitlines(), start=1):
+        require(re.match(r"\s*(?:=+|-+)\s*$", line) is None,
+                f"changelog line {number} underlines a heading; write it with ##")
+        require("<!--" not in line and re.match(r"\s*(?:`{3}|~{3})", line) is None,
+                f"changelog line {number} hides text in a comment or a code block")
+    # The union merge of .gitattributes can paste lines a page no longer has.
+    daily, earlier = text.split(f"\n##{EARLIER_WORK}\n")
+    intro, *sections = re.split(r"^## .*\n", daily, flags=re.MULTILINE)
+    for line in intro.splitlines()[1:]:
+        require(MARKDOWN_BLOCK.match(line.lstrip()) is None,
+                f"the changelog's introduction holds more than paragraphs: {line!r}")
+    for day, section in zip(days, sections, strict=True):
+        entries = 0
+        for line in section.splitlines():
+            if line.startswith("- "):
+                require(CHANGE.match(line) is not None,
+                        f"changelog entry does not say what kind of change it is: {line!r}")
+                entries += 1
+            elif line.strip():
+                require(entries > 0 and re.match(r"  \S", line) is not None
+                        and MARKDOWN_BLOCK.match(line.strip()) is None,
+                        f"changelog line under{day} is not part of an entry: {line!r}")
+        require(entries > 0, f"changelog day{day} has no entry")
+    require(len(earlier.splitlines()) <= EARLIER_LINES,
+            f"the changelog's earlier work is over {EARLIER_LINES} lines")
+
+
+def require_anchor(target: str) -> None:
+    """The page has a heading that GitHub gives this anchor."""
+    page, anchor = target.split("#")
+    titles = re.findall(r"^#+ (.+)$", (ROOT / page).read_text(encoding="utf-8"), re.MULTILINE)
+    slugs = [re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-") for title in titles]
+    require(anchor in slugs, f"{page} lost the step {anchor}")
+
+
+def check_first_run_account() -> None:
+    """The terminal commands need the account and the settings file that the
+    setup guide creates first."""
+    section = markdown_section(README, "## Start here")
+    start = "\n".join(section).split("```bash", 1)[0]
+    require(ACCOUNT_STEP in visible_targets(start)[0],
+            "README commands do not name the account step they need")
+    require_anchor(ACCOUNT_STEP)
+
+
+LOCAL_IDENTITY = "group_vars/all/zz-local-identity.yml"
+# What each route of README.md works in, and whose settings it must use.
+README_ROUTES = (
+    ("## Start here", "hyperlab-ansible", ".config/hyperlab/host.yml", False),
+    (GRAPHICAL_UPDATE, "Custosphera", f"Custosphera/{LOCAL_IDENTITY}", True),
+    (TERMINAL_UPDATE, "hyperlab-ansible", ".config/hyperlab/host.yml", True),
+)
+# Stands in for git and ansible-playbook. It records what it was really given,
+# the settings that decide the account included, and fails at the named step.
+RECORDER = r"""
+import json, os, sys
+from pathlib import Path
+
+program, argv = Path(sys.argv[0]).name, sys.argv[1:]
+extra = [argv[i + 1] for i, word in enumerate(argv[:-1]) if word == "-e"]
+settings = Path(extra[-1][1:]) if extra else Path("%(identity)s")
+playbook = next((Path(word) for word in argv if word.startswith("playbooks/")), None)
+if program == "git":
+    step = "pull" if argv[:1] == ["pull"] else "git"
+elif playbook is None or not playbook.is_file():
+    step = "no playbook"
+else:
+    step = {"preflight.yml": "preflight"}.get(playbook.name, "preview" if "--check" in argv else "apply")
+with open(os.environ["RECORD"], "a", encoding="utf-8") as record:
+    json.dump({"step": step, "argv": [program, *argv], "folder": os.getcwd(),
+               "settings": settings.read_text() if program != "git" and settings.is_file() else None}, record)
+    record.write("\n")
+sys.exit(step == os.environ["FAIL"] or step == "no playbook" or bool(extra) and not settings.is_file())
+""" % {"identity": LOCAL_IDENTITY}
+
+
+def run_route(blocks: list[str], folder: str, *, missing: str = "", fail: str = "") -> tuple[int, list[dict]]:
+    """Run blocks in one bash, as pasted into a terminal opened in another checkout.
+
+    The home has both checkouts and both settings files, each with its own
+    content, so a wrong one is seen. Nothing but the stand-ins and ls is in PATH.
+    """
+    with TemporaryDirectory() as directory:
+        home = Path(directory).resolve() / "home"
+        for checkout in ("elsewhere", "hyperlab-ansible", "Custosphera"):
+            for name in ("playbooks/preflight.yml", "playbooks/v1-host.yml", LOCAL_IDENTITY):
+                path = home / checkout / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"from {checkout}/{name}", encoding="utf-8")
+        for name in (".config/hyperlab/host.yml", "other.yml"):
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"from {name}", encoding="utf-8")
+        if missing:
+            path = home / missing
+            path.rename(path.with_name("moved-away"))
+        programs = home.parent / "bin"
+        programs.mkdir()
+        for name in ("git", "ansible-playbook"):
+            (programs / name).write_text(f"#!{sys.executable} -I\n{RECORDER}", encoding="utf-8")
+            (programs / name).chmod(0o755)
+        listing = shutil.which("ls")
+        require(listing is not None, "ls is needed to run the README commands")
+        (programs / "ls").symlink_to(listing)
+        record = home.parent / "record"
+        record.touch()
+        bash = shutil.which("bash")
+        require(bash is not None, "bash is needed to run the README commands")
+        result = subprocess.run(
+            [bash, "--noprofile", "--norc", "-s"], input="\n".join([*blocks, ""]), text=True,
+            cwd=home / "elsewhere", capture_output=True, check=False, timeout=60,
+            env={"HOME": str(home), "PATH": str(programs), "RECORD": str(record), "FAIL": fail,
+                 "LAB_VARS": str(home / "other.yml"), "LC_ALL": "C"})
+        events = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
+        for event in events:
+            event["folder"] = event["folder"].removeprefix(f"{home}/")
+            event["argv"] = [word.replace(f"@{home}/", "@~/") for word in event["argv"]]
+        return result.returncode, events
+
+
+def check_readme_route(readme: Path, heading: str, folder: str, settings: str, pulls: bool) -> None:
+    """Each route previews, stops for the reader, then applies twice; what runs
+    is the right checkout with the right settings, and a failure ends it."""
+    section = markdown_section(readme, heading)
+    if heading == "## Start here":
+        section = section[:next(i for i, line in enumerate(section) if line.startswith("### "))]
+    blocks = bash_blocks(section)
+    require(len(blocks) == 2, f"README {heading!r} needs a preview and an apply, in two blocks")
+    between = "\n".join(section).split("```")[2]
+    require(re.search(r"\bstop\b", between, re.IGNORECASE) is not None,
+            f"README {heading!r} does not ask the reader to check the preview before the apply")
+    extra = ["-e", f"@~/{settings}"] if settings.startswith(".config") else []
+
+    def step(name: str, *argv: str, loaded: bool = True) -> dict:
+        return {"step": name, "argv": list(argv), "folder": folder,
+                "settings": f"from {settings}" if loaded else None}
+
+    pull = [step("pull", "git", "pull", "--ff-only", "origin", "main", loaded=False)] if pulls else []
+    preflight = step("preflight", "ansible-playbook", "-K", "playbooks/preflight.yml", *extra)
+    preview = step("preview", *CONVERGENCE[0], *extra)
+    apply = step("apply", *CONVERGENCE[1], *extra)
+    for name, block, expected in (
+        ("preview", blocks[0], [*pull, preflight, preview]),
+        ("apply", blocks[1], [preflight, apply, apply]),
+    ):
+        status, events = run_route([block], folder)
+        require((status, events) == (0, expected),
+                f"README {heading!r}: the {name} runs {events!r} (status {status}), not {expected!r}")
+    # Both blocks pasted at once: what the apply needs, it checks itself.
+    for missing, fail, expected in (
+        (folder, "", []),
+        (settings, "", None),
+        ("", "preflight", [*pull, preflight, preflight]),
+    ):
+        status, events = run_route(blocks, folder, missing=missing, fail=fail)
+        require(status != 0 and all(event["step"] != "apply" for event in events)
+                and expected in (None, events),
+                f"README {heading!r} without {missing or fail}: runs {events!r} (status {status})")
+    # The preview block fails where its step fails, and the reader stops there.
+    for fail, expected in (*((("pull", pull),) if pulls else ()), ("preview", [*pull, preflight, preview])):
+        status, events = run_route(blocks[:1], folder, fail=fail)
+        require(status != 0 and events == expected,
+                f"README {heading!r} with a failed {fail}: runs {events!r} (status {status})")
+    status, events = run_route(blocks[1:], folder, fail="apply")
+    require(status != 0 and events == [preflight, apply],
+            f"README {heading!r} with a failed first apply: runs {events!r} (status {status})")
+
+
+def check_readme_routes(readme: Path) -> None:
+    for route in README_ROUTES:
+        check_readme_route(readme, *route)
+    # A block with another label, or outside the routes, would run unchecked.
+    fences = [line for line in readme.read_text(encoding="utf-8").splitlines() if TASK_FENCE.match(line)]
+    require(fences == ["```bash", "```"] * (2 * len(README_ROUTES)),
+            f"README has a code block that is not one of its routes' bash blocks: {fences!r}")
+
+
+def check_readme_route_mutations() -> None:
+    """Changes that read almost the same, and do something else, are seen."""
+    text = README.read_text(encoding="utf-8")
+    with TemporaryDirectory() as directory:
+        page = Path(directory) / "README.md"
+        export = 'export LAB_VARS="$HOME/.config/hyperlab/host.yml" &&\n'
+        for name, old, new in (
+            ("a literal file name", '"@$LAB_VARS"', "'@$LAB_VARS'"),
+            ("the other checkout", "cd ~/Custosphera &&", "cd ~/hyperlab-ansible &&"),
+            ("a second settings file", export, export + '  export LAB_VARS="$HOME/other.yml" &&\n'),
+            ("a folder that is not required", "cd ~/hyperlab-ansible &&", "cd ~/hyperlab-ansible"),
+            ("a preflight that is not required", 'playbooks/preflight.yml -e "@$LAB_VARS" &&',
+             'playbooks/preflight.yml -e "@$LAB_VARS"'),
+            ("an account file that is not required", f"{LOCAL_IDENTITY} &&", f"{LOCAL_IDENTITY}"),
+        ):
+            for count in range(text.count(old)):
+                parts = text.split(old)
+                before = old.join(parts[:count + 1])
+                if before.count("```") % 2 == 0:
+                    continue  # In the prose, not in a command.
+                page.write_text(before + new + old.join(parts[count + 1:]), encoding="utf-8")
+                try:
+                    check_readme_routes(page)
+                except AssertionError:
+                    continue
+                raise AssertionError(f"README commands with {name} ({count + 1}) were accepted")
+            require(old in text, f"README commands no longer hold {old!r}")
+        apply = "ansible-playbook -K playbooks/v1-host.yml"
+        for name, opening, closing in (
+            ("sh", "```sh", "```"), ("console", "```console", "```"), ("unlabelled", "```", "```"),
+            ("tilde", "~~~bash", "~~~"), ("indented", "  ```bash", "  ```"),
+        ):
+            for heading in (GRAPHICAL_UPDATE, "## Find your way around"):
+                # At the end of the section before this heading.
+                extra = f"{opening}\n{apply}\n{closing}\n\n{heading}\n"
+                page.write_text(text.replace(f"{heading}\n", extra, 1), encoding="utf-8")
+                try:
+                    check_readme_routes(page)
+                except AssertionError:
+                    continue
+                raise AssertionError(f"README with an unchecked {name} block before {heading!r} was accepted")
+
+
+def check_first_machine_route() -> None:
+    """Isolation check, an image, the SSH key, then a Machine whose image is public."""
+    links = visible_targets("\n".join(markdown_section(README, "## Start here")))[0]
+    route = [link for link in links if link in FIRST_MACHINE_ROUTE or link.startswith("docs/first-machine.md")]
+    require(route == list(FIRST_MACHINE_ROUTE),
+            f"README leads to the first Machine through {route}, not {list(FIRST_MACHINE_ROUTE)}")
+    for target in FIRST_MACHINE_ROUTE:
+        require_anchor(target)
+
+
+def png_size(data: bytes) -> tuple[int, int]:
+    """Width and height of one complete RGB PNG; anything else is refused."""
+    require(data.startswith(b"\x89PNG\r\n\x1a\n"), "is not a PNG")
+    position, chunks = 8, []
+    while position < len(data):
+        head = data[position:position + 8]
+        require(len(head) == 8, "ends inside a chunk")
+        length, kind = struct.unpack(">I4s", head)
+        body, check = data[position + 8:position + 8 + length], data[position + 8 + length:position + 12 + length]
+        require(len(check) == 4 and zlib.crc32(kind + body) == int.from_bytes(check), "has a damaged chunk")
+        chunks.append((kind, body))
+        position += 12 + length
+    kinds = [kind for kind, _ in chunks]
+    require(kinds[:1] == [b"IHDR"] and kinds[-1:] == [b"IEND"], "is not a complete PNG")
+    width, height, *layout = struct.unpack(">II5B", chunks[0][1])
+    require(layout == [8, 2, 0, 0, 0], "is not a plain 8-bit RGB PNG")
+    try:
+        pixels = zlib.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"))
+    except zlib.error as error:
+        raise AssertionError(f"has damaged pixels: {error}") from error
+    require(len(pixels) == height * (1 + 3 * width), "does not hold all its pixels")
+    return width, height
+
+
+def gif_pixels(data: bytes, code_size: int, count: int) -> bytes:
+    """The palette indexes of one GIF frame (LZW, codes of growing width)."""
+    clear, end = 1 << code_size, (1 << code_size) + 1
+    roots = [bytes([value]) for value in range(clear)] + [b"", b""]
+    table, width, previous = list(roots), code_size + 1, b""
+    pixels: list[bytes] = []
+    bits = held = 0
+    for byte in data:
+        bits |= byte << held
+        held += 8
+        while held >= width:
+            code = bits & ((1 << width) - 1)
+            bits >>= width
+            held -= width
+            if code == end:
+                found = b"".join(pixels)
+                require(len(found) == count, "does not hold all the pixels of a frame")
+                return found
+            if code == clear:
+                table, width, previous = list(roots), code_size + 1, b""
+                continue
+            require(code < len(table) or (code == len(table) and previous != b""), "has a damaged frame")
+            entry = table[code] if code < len(table) else previous + previous[:1]
+            pixels.append(entry)
+            if previous and len(table) < 4096:
+                table.append(previous + entry[:1])
+                if len(table) == 1 << width and width < 12:
+                    width += 1
+            previous = entry
+    raise AssertionError("ends inside a frame")
+
+
+def gif_pages(data: bytes) -> tuple[tuple[int, int], list[bytes]]:
+    """The size of a complete GIF and what it shows after each frame."""
+    require(data[:6] == b"GIF89a" and len(data) > 13, "is not a GIF")
+    width, height, flags = struct.unpack("<HHB", data[6:11])
+    require(bool(flags & 0x80), "has no palette")
+    position = 13 + 3 * (2 << (flags & 7))
+    canvas, transparent, pages = bytearray(width * height), -1, []
+
+    def blocks() -> bytes:
+        nonlocal position
+        found = []
+        while size := data[position]:
+            found.append(data[position + 1:position + 1 + size])
+            position += 1 + size
+        position += 1
+        return b"".join(found)
+
+    try:
+        while (mark := data[position]) != 0x3B:
+            if mark == 0x21:
+                label, position = data[position + 1], position + 2
+                body = blocks()
+                if label == 0xF9:
+                    require(body[0] >> 2 & 7 in (0, 1), "does not keep a page under the next one")
+                    transparent = body[3] if body[0] & 1 else -1
+                continue
+            require(mark == 0x2C, "has a damaged block")
+            left, top, columns, rows, flags = struct.unpack("<4HB", data[position + 1:position + 10])
+            require(flags & 0xC0 == 0, "has an interlaced frame or a second palette")
+            require(left + columns <= width and top + rows <= height, "has a frame outside the picture")
+            code_size, position = data[position + 10], position + 11
+            pixels = gif_pixels(blocks(), code_size, columns * rows)
+            for row in range(rows):
+                start = (top + row) * width + left
+                drawn = pixels[row * columns:(row + 1) * columns]
+                canvas[start:start + columns] = bytes(
+                    old if new == transparent else new
+                    for new, old in zip(drawn, canvas[start:start + columns], strict=True))
+            pages.append(bytes(canvas))
+            transparent = -1
+    except (IndexError, struct.error) as error:
+        raise AssertionError("ends before its last block") from error
+    require(position == len(data) - 1, "has bytes after its end")
+    return (width, height), pages
+
+
+def check_image(name: str, data: bytes) -> None:
+    """machines.png is one whole page; tour.gif shows four different ones."""
+    require(0 < len(data) < MEDIA_LIMIT, f"docs/media/{name} is empty or not under 600 KB")
+    try:
+        if name == "machines.png":
+            require(png_size(data) == (1920, 1080), "is not 1920x1080")
+            return
+        size, pages = gif_pages(data)
+        require(size == (1280, 720), "is not 1280x720")
+        require(len(pages) == TOUR_PAGES, f"shows {len(pages)} pages, not {TOUR_PAGES}")
+        for first, second in combinations(pages, 2):
+            # Two pages share the bar and the background, never nearly all.
+            changed = sum(map(ne, first, second))
+            require(changed * 20 >= len(first), "shows the same page twice")
+    except AssertionError as error:
+        raise AssertionError(f"docs/media/{name} {error}") from error
+
+
+def check_media(root: Path) -> None:
+    """Every image in docs/media is whole, small and shown on one of the two index pages."""
+    media = sorted((root / "docs/media").iterdir())
+    require([path.name for path in media] == ["machines.png", "tour.gif"],
+            "docs/media holds other files than tools/docs/refresh-media writes")
+    shown = {
+        (page.parent / target).resolve()
+        for page in (root / "README.md", root / "docs/README.md")
+        for target in visible_targets(page.read_text(encoding="utf-8"))[1]
+    }
+    for path in media:
+        data = path.read_bytes()
+        check_image(path.name, data)
+        for broken in (b"", data[:1], data[:-1], data[: len(data) // 2], data.ljust(MEDIA_LIMIT, b"\0")):
+            try:
+                check_image(path.name, broken)
+            except AssertionError:
+                continue
+            raise AssertionError(f"docs/media/{path.name} cut or filled to {len(broken)} bytes was accepted")
+        require(path.resolve() in shown, f"docs/media/{path.name} is on neither index page")
+
+
+class MediaCheckout:
+    """A copy of refresh-media with stand-ins for the renderer and ffmpeg.
+
+    The renderer writes each page's name as its image. The encoder takes only
+    the four pages in the order of the tour, and writes SIZE bytes of FILL.
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self.root = directory / "checkout"
+        self.media = self.root / "docs/media"
+        self.programs = directory / "bin"
+        for path in (self.root / "tools/docs", self.media, self.programs, directory / "outside"):
+            path.mkdir(parents=True)
+        shutil.copy2(ROOT / "tools/docs/refresh-media", self.root / "tools/docs/refresh-media")
+        self.program(self.root / "tools/docs/capture-shell", (
+            '[[ $1 == --demo ]] || exit 2\n'
+            "for page in sfere machines create workbench; do\n"
+            '    printf "%s%s" "${page}" "${RUN-}" >"$2/demo-${page}-1920x1080.png" || exit 1\n'
+            "done\n"))
+        self.program(self.programs / "ffmpeg", (
+            'while [[ $1 != -i ]]; do shift || exit 2; done\n'
+            "index=0\n"
+            "for page in sfere machines create workbench; do\n"
+            "    index=$((index + 1))\n"
+            '    [[ $(<"${2/\\%d/${index}}") == "${page}${RUN-}" ]] || { echo "frame ${index} is not ${page}" >&2; exit 1; }\n'
+            "done\n"
+            '[[ ! -e ${2/\\%d/5} ]] || { echo "a fifth frame" >&2; exit 1; }\n'
+            'head -c "${SIZE}" /dev/zero | tr "\\0" "${FILL}" >"${!#}"\n'))
+        for name in ("machines.png", "tour.gif"):
+            (self.media / name).write_text(f"old {name}", encoding="utf-8")
+
+    @staticmethod
+    def program(path: Path, body: str) -> None:
+        path.write_text(f"#!/bin/bash\n{body}", encoding="utf-8")
+        path.chmod(0o755)
+
+    def start(self, size: int = 10, fill: str = "a", run: str = "") -> subprocess.Popen[str]:
+        return subprocess.Popen(
+            [str(self.root / "tools/docs/refresh-media")], text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=dict(os.environ, PATH=f"{self.programs}:{os.environ['PATH']}",
+                     SIZE=str(size), FILL=fill, RUN=run))
+
+    def files(self) -> dict[str, str | bytes]:
+        """Everything in docs/media and beside the checkout; a link is its target."""
+        return {
+            str(path.relative_to(self.directory)): (
+                f"-> {os.readlink(path)}" if path.is_symlink()
+                else path.read_bytes() if path.is_file() else "folder")
+            for folder in (self.media, self.directory / "outside")
+            for path in sorted(folder.rglob("*"))
+        }
+
+
+def check_refresh_media() -> None:
+    """refresh-media replaces both images, or neither, and nothing else.
+
+    The renderer, ffmpeg and the failing install and mv are stand-ins: the
+    real renders are proven by tests/documentation_capture_contract.py.
+    """
+    for case, size, replaced in (
+        ("good images", MEDIA_LIMIT - 1, True),
+        ("empty images", 0, False),
+        (f"{MEDIA_LIMIT} bytes", MEDIA_LIMIT, False),
+        ("a failed second install", 10, False),
+        ("a failed second mv", 10, False),
+        ("a stop at the second mv", 10, False),
+        ("a redirected docs/media", 10, False),
+        ("a redirected docs", 10, False),
+        ("a redirected image", 10, False),
+        ("a missing image", 10, False),
+        ("an image redirected during the render", 10, False),
+        ("files of somebody else", 10, True),
+        ("files of somebody else and a failed second mv", 10, False),
+        ("a failed first cp into docs/media", 10, False),
+    ):
+        with TemporaryDirectory() as directory:
+            checkout = MediaCheckout(Path(directory))
+            media, outside = checkout.media, checkout.directory / "outside"
+            if " second " in case:
+                tool = case.rsplit(" ", 1)[1]
+                fault = "exit 1" if "failed" in case else "{ kill -TERM $PPID; exit 1; }"
+                calls = checkout.directory / "calls"
+                checkout.program(checkout.programs / tool, (
+                    f'printf x >>"{calls}"\n'
+                    f'[[ $(stat -c %s "{calls}") != 2 ]] || {fault}\n'
+                    f'exec {shutil.which(tool)} "$@"\n'))
+            if case.startswith("a failed first cp"):
+                # The four frames and machines.png are copied before it.
+                checkout.program(checkout.programs / "cp", (
+                    '[[ ${!#} != */old/* ]] || exit 1\n'
+                    f'exec {shutil.which("cp")} "$@"\n'))
+            if case.startswith("a redirected"):
+                link = {"docs/media": media, "docs": media.parent, "image": media / "tour.gif"}[case.split()[-1]]
+                shutil.move(link, outside / link.name)
+                link.symlink_to(outside / link.name)
+            elif case == "a missing image":
+                (media / "tour.gif").unlink()
+            if case.endswith("during the render"):
+                # The first look at the destination has already passed.
+                (outside / "tour.gif").write_text("outside", encoding="utf-8")
+                renderer = checkout.root / "tools/docs/capture-shell"
+                checkout.program(renderer, renderer.read_text(encoding="utf-8").split("\n", 1)[1]
+                                 + f'ln -sfn "{outside}/tour.gif" "{media}/tour.gif"\n')
+            if "somebody else" in case or "first cp" in case:
+                # What an older version, or another program, may have left.
+                (media / ".machines.png.new").write_text("not ours", encoding="utf-8")
+                (media / ".tour.gif.new").symlink_to(outside)
+                (media / ".refresh.mine").mkdir()
+                (media / ".refresh.mine/notes").write_text("not ours", encoding="utf-8")
+                (outside / "tour.gif").write_text("outside", encoding="utf-8")
+            before = checkout.files()
+            process = checkout.start(size)
+            _, errors = process.communicate(timeout=60)
+            require((process.returncode == 0) is replaced, f"refresh-media with {case}: {errors}")
+            expected = dict(before)
+            if case.endswith("during the render"):
+                expected["checkout/docs/media/tour.gif"] = f"-> {outside}/tour.gif"
+            if replaced:
+                expected |= {"checkout/docs/media/machines.png": b"machines",
+                             "checkout/docs/media/tour.gif": b"a" * size}
+            require(checkout.files() == expected, f"refresh-media with {case} left the wrong files")
+
+
+def check_overlapping_refreshes() -> None:
+    """A refresh that meets another one waits: the pair is always one run's."""
+    with TemporaryDirectory() as directory:
+        checkout = MediaCheckout(Path(directory))
+        paused, resume = checkout.directory / "paused", checkout.directory / "resume"
+        # Only the first run stops, between its two replacements.
+        checkout.program(checkout.programs / "mv", (
+            f'if [[ ${{RUN-}} == 1 && ${{!#}} == *tour.gif ]]; then\n    : >"{paused}"\n'
+            f'    for (( wait = 0; wait < 600; wait++ )); do [[ -e "{resume}" ]] && break; sleep 0.1; done\nfi\n'
+            f'exec {shutil.which("mv")} "$@"\n'))
+        first = checkout.start(fill="a", run="1")
+        second = None
+        try:
+            for _ in range(600):
+                if paused.exists() or first.poll() is not None:
+                    break
+                time.sleep(0.05)
+            require(paused.exists(), "the first refresh never replaced an image")
+            second = checkout.start(fill="b", run="2")
+            try:
+                second.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                raise AssertionError("a second refresh replaced images in the middle of the first")
+            resume.touch()
+            for process in (first, second):
+                _, errors = process.communicate(timeout=60)
+                require(process.returncode == 0, f"overlapping refreshes: {errors}")
+        finally:
+            resume.touch()
+            for process in (first, second):
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait()
+        require(checkout.files() == {"checkout/docs/media/machines.png": b"machines2",
+                                     "checkout/docs/media/tour.gif": b"b" * 10},
+                "overlapping refreshes left the images of two runs, or other files")
+
+
 def main() -> int:
+    check_visible_targets()
     check_unique_entry_fixtures()
     check_checkbox_fence_boundaries()
     check_roadmap_evidence(ROOT)
@@ -1479,7 +2145,19 @@ def main() -> int:
 
     readme = README.read_text(encoding="utf-8")
     require("### Fast path after the first boot" in readme, "README fast path missing")
-    require("docs/desktop.md" in readme, "desktop guide is not linked from README")
+    check_index_link(readme)
+    check_index_link_is_visible(readme)
+    guides = visible_targets((DOCS / "README.md").read_text(encoding="utf-8"))[0]
+    require("desktop.md" in guides, "desktop guide is not linked from the documentation index")
+    require("../DEVELOPMENT.md" in guides, "development guide is not linked from the documentation index")
+    check_changelog_days((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    check_first_run_account()
+    check_readme_routes(README)
+    check_readme_route_mutations()
+    check_first_machine_route()
+    check_media(ROOT)
+    check_refresh_media()
+    check_overlapping_refreshes()
     require(
         "ansible-playbook -K playbooks/v1-host.yml   # must end with changed=0" in readme,
         "fast path does not state the idempotence gate",

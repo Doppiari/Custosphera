@@ -35,18 +35,24 @@ FEATURE_DEFAULTS = {
     "host_desktop_common_networks_view_enabled": True,
     "host_desktop_common_nitro_view_enabled": False,
 }
+# Whether Caps Lock is a second Super key comes from the recorded profile.
+CAPS_MEMBER = "caps_lock_is_super"
+READ_REPORT = "Read the recorded hardware profile, when this host has one"
 SHELL_DOC = "docs/hyperlab-shell.md"
 NETWORKS_SECTION = "### Declared networks (on by default)"
 
 
-def feature_bytes(values: dict) -> bytes:
+def feature_bytes(values: dict, caps: bool = False) -> bytes:
     """The exact document the shell parses (host_quickshell_runtime_contract)."""
-    return ('{"networks_view_enabled": %s, "nitro_view_enabled": %s}\n' % tuple(
-        json.dumps(values[flag]) for flag in FEATURE_FLAGS)).encode()
+    return ('{"networks_view_enabled": %s, "nitro_view_enabled": %s, "caps_lock_is_super": %s}\n' % (
+        *(json.dumps(values[flag]) for flag in FEATURE_FLAGS), json.dumps(caps))).encode()
 
 
 def feature_tasks() -> tuple[list[dict], dict]:
-    """The role's flag assertions and its feature document copy."""
+    """The role's flag assertions and the task that copies its feature document.
+
+    The task that reads the recorded hardware profile comes last of the first.
+    """
     tasks = yaml.safe_load(text("roles/host_desktop_common/tasks/main.yml"))
     first_install = next(i for i, task in enumerate(tasks)
                          if "community.general.pacman" in task)
@@ -65,23 +71,36 @@ def feature_tasks() -> tuple[list[dict], dict]:
     require(copy["dest"] == "{{ host_desktop_common_shell_stage.config_root }}/features.json"
             and copy["owner"] == "root" and copy["group"] == "root"
             and copy["mode"] == "0644", "feature document deployment changed")
-    return assertions, copy
+    reports = [task for task in tasks if task.get("name") == READ_REPORT]
+    require(len(reports) == 1 and tasks.index(reports[0]) < tasks.index(copies[0]),
+            "the recorded profile is not read once, before the feature document")
+    return [*assertions, reports[0]], copies[0]
 
 
-def stage_feature_play(directory: Path, assertions: list[dict], copy: dict) -> tuple[Path, Path]:
-    """A disposable local play running the actual assertions and copy content.
+def stage_feature_play(directory: Path, before: list[dict], install: dict) -> tuple[Path, Path]:
+    """A disposable local play running the actual tasks before the copy, and it.
 
-    Only destination and ownership are adapted; no role is applied.
+    Only destination, ownership and the place of the recorded profile are
+    adapted; no role is applied. Without a report.yml there, the host has none.
     """
     output = directory / "features.json"
+    copy = install["ansible.builtin.copy"]
     task_copy = {key: value for key, value in copy.items()
                  if key not in ("owner", "group")}
     task_copy["dest"] = str(output)
+    group_vars = directory / "group_vars" / "all"
+    group_vars.mkdir(parents=True)
+    hardware = yaml.safe_load(text("group_vars/all/hardware.yml"))
+    hardware["host_profile_report_path"] = str(directory / "report.yml")
+    for name, options in (("list", "ctrl:nocaps,caps:super"), ("near", "caps:super_r")):
+        hardware["host_profiles"][name] = {"desktop": {"keyboard_options": options}}
+    hardware["host_profiles"]["bare"] = {"label": "No desktop settings"}
+    (group_vars / "hardware.yml").write_text(yaml.safe_dump(hardware))
     play = directory / "features.yml"
     play.write_text(yaml.safe_dump([{
         "name": "Check feature document", "hosts": "localhost",
-        "gather_facts": False, "tasks": [*assertions, {
-            "name": "Stage feature JSON", "ansible.builtin.copy": task_copy}]
+        "gather_facts": False, "tasks": [*before, {
+            **install, "ansible.builtin.copy": task_copy}]
     }]))
     return play, output
 
@@ -104,10 +123,8 @@ def shipped_features() -> str:
     with tempfile.TemporaryDirectory(prefix="hyperlab-features-default-") as raw:
         directory = Path(raw)
         play, output = stage_feature_play(directory, assertions, copy)
-        group_vars = directory / "group_vars" / "all"
-        group_vars.mkdir(parents=True)
         shutil.copyfile(ROOT / "group_vars/all/host-desktop.yml",
-                        group_vars / "host-desktop.yml")
+                        directory / "group_vars/all/host-desktop.yml")
         result = run_feature_play(play, None)
         require(result.returncode == 0 and output.is_file(),
                 f"the shipped defaults did not render: {result.stdout}")
@@ -138,6 +155,7 @@ def check_feature_deployment(shared: dict) -> None:
                         f"{label} boolean did not render: {value}: {result.stdout}")
                 document = json.loads(output.read_text())
                 expected = {key: values[flag] for flag, (key, _) in FEATURE_FLAGS.items()}
+                expected[CAPS_MEMBER] = False
                 require(document == expected
                         and all(type(item) is bool for item in document.values())
                         and output.stat().st_mode & 0o777 == 0o644,
@@ -154,6 +172,17 @@ def check_feature_deployment(shared: dict) -> None:
                 require(failure.get("assertion") == varied + " is boolean"
                         and failure.get("evaluated_to") is False,
                         f"{label} refusal failed for an unrelated reason: {failure}")
+        # The recorded profile alone says whether Caps Lock is a second Super.
+        for profile, caps in (("predator-3070", True), ("nitro-3060", False),
+                              ("no-gpu-passthrough", False), ("unknown", False),
+                              ("list", True), ("near", False), ("bare", False)):
+            (Path(raw) / "report.yml").write_text(f"host_profile: {profile}\n")
+            output.unlink(missing_ok=True)
+            result = run_feature_play(play, FEATURE_DEFAULTS)
+            require(result.returncode == 0 and output.is_file(),
+                    f"the document of {profile} did not render: {result.stdout}")
+            require(output.read_bytes() == feature_bytes(FEATURE_DEFAULTS, caps),
+                    f"{profile}: written bytes differ: {output.read_bytes()!r}")
     shipped = shipped_features()
     require(shipped.encode() == feature_bytes(FEATURE_DEFAULTS),
             f"the shipped defaults render a different document: {shipped!r}")

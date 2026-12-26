@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -142,6 +143,7 @@ def main() -> int:
             "GpuBadge.qml",
             "SystemCluster.qml",
             "ControlEntry.qml",
+            "GuardianArtwork.qml",
             "HyperLabDesktop.qml",
             "WorkspaceSurface.qml",
             "InteractiveMapSurface.qml",
@@ -186,6 +188,8 @@ def main() -> int:
             "workspace",
             "navigate",
             "bar",
+            "networks",
+            "session",
         ],
         "summoned_surfaces": [
             "launcher",
@@ -245,6 +249,19 @@ def main() -> int:
     state = text(
         "roles/host_desktop_common/files/"
         "quickshell/hyperlab/ShellState.qml"
+    )
+    # The declared list is the shell's whole surface for outside callers.
+    receivers = re.findall(
+        r'(?m)^    IpcHandler \{\n        target: "([a-z]+)"$',
+        text(
+            "roles/host_desktop_common/files/"
+            "quickshell/hyperlab/ShellIpc.qml"
+        ),
+    )
+    require(
+        sorted(receivers) == sorted(stage["ipc_targets"]),
+        f"declared IPC targets {stage['ipc_targets']} differ from the "
+        f"receivers {receivers}",
     )
     identity = text(
         "roles/host_desktop_common/files/"

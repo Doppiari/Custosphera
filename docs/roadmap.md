@@ -184,6 +184,7 @@ until then the VM specs below are the reviewed definitions.
 | `arch-dev` | arch | dev | none | permanent | Nitro lifecycle gate passed; shared workstation roles | capture as `arch-dev-standard` for `workstation-dev-standard` |
 | `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
 | `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
+| `arch-browser` | arch | dirty | none | permanent (candidate) | profile, playbook, spec (software) | capture as `arch-browser` for `browser-disposable` |
 | `debian-dev` | debian-server (not built) | dev | none | permanent | spec only | capture `debian-server`, first boot on the shared roles |
 | `fedora-dev` | fedora (sealed upstream base) | dev | none | permanent | spec only | first boot on the shared roles |
 | `parrot-disposable` | parrot (not built) | lab | none | disposable | spec only | prepare and seal the Parrot image, prove reset |
@@ -317,6 +318,7 @@ profiles it allows; the ceiling rule applies.
 | Template | Network | GPU | Purpose |
 |---|---|---|---|
 | `workstation-dev` | dev | dev | everyday development, the Workspace Shell |
+| `workstation-personal` | clean | none | the operator's own accounts (bank, SPID, mail, password manager) |
 | `gaming-clean` | clean | clean | official stores with real accounts: Steam, Epic, GOG; nothing else installed |
 | `gaming-dirty` | dirty | dirty | modded games and third-party launchers; never the store accounts |
 | `gaming-offline` | lab (no internet) | lab | untrusted or cracked software, offline |
@@ -329,7 +331,7 @@ Machine. Every Template still pins one sealed image:
 | Kind | Arch | Debian | Fedora | GPU | Desktop |
 |---|---|---|---|---|---|
 | server (SSH only) | `server-arch` | `server-debian` | `server-fedora` | no | no |
-| workstation | `workstation-dev`, `workstation-dev-standard` | later | later | yes / no | Workspace Shell |
+| workstation | `workstation-dev`, `workstation-dev-standard`, `workstation-personal` | later | later | yes / no | Workspace Shell |
 | gaming | `gaming-clean`, `gaming-dirty` | | | yes | Workspace Shell |
 | services | `svc-*` | `svc-*` | | per Template | no |
 | disposable | `browser-disposable` | | | no | minimal |
@@ -395,6 +397,11 @@ The initial lease choice in [ADR 0019](adr/0019-gpu-lease.md) keeps
 Its capture, sealing and readiness remain open; acceptance of a future
 optional lease does not make the Template runnable with the GPU.
 
+- [x] `workstation-personal`, the Template for the operator's own accounts:
+      clean network, standard device, no GPU, on the upstream `arch` image,
+      with its `personal` profile and `playbooks/guest-arch-personal.yml`
+      (software-verified)
+- [ ] a Machine from `workstation-personal` created and used on Nitro
 - [x] Linux `gaming-clean` and `gaming-dirty` draft Templates, with the
       placeholder manifests that reserve their Workbench captures and their
       reviewed profile playbooks (software-verified)
@@ -407,6 +414,18 @@ optional lease does not make the Template runnable with the GPU.
 - [ ] `browser-disposable` ready: its image built as
       [ADR 0030](adr/0030-disposable-browser-image.md) decides, sealed, and a
       Machine reset on shutdown proven on Nitro
+  - [x] its recipe ([ADR 0030](adr/0030-disposable-browser-image.md)
+        accepted 2026-12-21: Workbench capture, Firefox): the candidate VM
+        spec `arch-browser`, `playbooks/guest-arch-browser.yml` with a
+        system account `browser` on a memory-only home, greetd starting
+        cage with Firefox, no clipboard agent, the Firefox policies, and
+        the [capture session](disposable-browser-capture.md)
+        (software-verified)
+  - [ ] the capture: built, tried, sealed, imported and validated, then
+        the Template ready on the sealed digest
+  - [ ] provisioning for a Template whose session is already in the image:
+        today the shell refuses `browser-disposable`, ready or not, because
+        it has no profile playbook
 - [ ] Debian, Fedora and Parrot images prepared and sealed; `debian-dev`,
       `fedora-dev` and `parrot-disposable` proven from them
 - [ ] Windows masters sealed through the workshop; `win11clean` and
@@ -767,6 +786,17 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       fresh-archive refusal and five-second failed-start settlement; the installed
       Nitro observation is still pending)
 
+- [x] the host keeps its clock right: the base role enables and starts
+      `systemd-timesyncd`, a client only, unless the host profile says that
+      another client owns the clock, and refuses a computer it cannot
+      identify; a clock stepped back neither blocks operations, nor confirms
+      one from an old reading, nor makes a stale reading current
+      ([problem](../problems/host-clock-was-never-set.md);
+      `tests/host_clock_sync_contract.py`,
+      `tests/host_operation_lifecycle_contract.py`,
+      `tests/host_operation_qml_contract.py`,
+      `tests/host_quickshell_runtime_contract.py`, software-verified)
+
 ### 9. Network security topology
 
 See the [dynamic Spheres requirements](#dynamic-spheres-and-network-policy)
@@ -889,7 +919,7 @@ for owner-managed networks and explicit link permissions.
       reference renders
 - [x] the host bar's core follows focus: the domain colour of the Machine
       that owns the focused window, grey for the empty host desktop, hollow with
-      `Focus: unrecognised` when focus cannot be placed; the labelled segment
+      `Focus: Not verified` when focus cannot be placed; the labelled segment
       shows `Focus: Host` or the Machine name and network (`Focus: dev-01 · Dev`),
       with a matching sphere, border and wash; mapping from
       host provenance only, never a title; an incomplete domain palette
@@ -903,7 +933,7 @@ for owner-managed networks and explicit link permissions.
       Sway and Hyprland fixtures)
 - [ ] the bar core accepted on Nitro under both compositors: focus host →
       Machine A → Machine B → host with two domains, and an unplaceable
-      window reads `Focus: unrecognised`
+      window reads `Focus: Not verified`
 - [ ] the bar core while a guest is fullscreen
       ([open record](../problems/bar-core-hidden-under-fullscreen-guest.md))
 
@@ -938,7 +968,11 @@ for owner-managed networks and explicit link permissions.
       ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md): a host
       ring on the overlay layer while a guest is fullscreen, software-verified)
 - [x] the host frame visible around a Looking Glass window at all times
-      (same ADR, software-verified)
+      (same ADR, software-verified). **Superseded** by the ADR's amendment
+      of 2026-12-18: the ring shows for a few seconds, with Super+N, and for
+      as long as the keyboard light cannot tell the network or the setting
+      says Always; the entry on the focused window's colour below has the
+      current rule
 - [ ] the fullscreen ring accepted on Nitro over Looking Glass and the SPICE
       console
 - [x] a host window whose processes the host reads and that reaches no
@@ -948,7 +982,7 @@ for owner-managed networks and explicit link permissions.
       fixtures cover Machines, the become-password prompt, a plain
       terminal and a browser with accounted channels; evidence aged past
       the bound reads Unknown with its reason. An SSH started in a Host
-      window takes its network, or Unknown with the warning ring, within
+      window takes its network, or Not verified with the ring, within
       one second; in focus-trust the keyboard shows the same Host grey and
       follows within the same second (operator rule of 2026-12-15). Every
       Unknown names its reason; an indeterminate datagram, the observed
@@ -965,7 +999,10 @@ for owner-managed networks and explicit link permissions.
       and, in focus-trust, on the keyboard (grey on the plain terminal,
       never the colours it had before), and the fullscreen checks in
       group 12. Replay on Predator.
-- [x] under Hyprland every open window's border keeps the colour of its own
+- [x] **superseded** by the amendment of 2026-12-18 to ADR 0077: only the
+      focused window wears a colour and there is no halo, as the entry on
+      the focused window's colour below says. Was: under Hyprland every open
+      window's border keeps the colour of its own
       answer, focused or not: its network, Host grey on a proof less than one
       second old, or the neutral text tone for Unknown; a halo marks the
       focused window; a closed window, a restart or another theme leaves no
@@ -992,11 +1029,35 @@ for owner-managed networks and explicit link permissions.
       its own network (operator rule of 2026-11-25, ADR 0039 amendment of
       2026-12-18, proposed). Software-verified by the panel identity, Quickshell
       runtime and focus accent contracts.
+- [x] only the focused window wears its answer's colour, every other window
+      one neutral border, and no window without focus is proven while nothing
+      shows its answer; Super+N shows every visible window's own answer for
+      four seconds, or until pressed again, also while a guest viewer holds
+      the keyboard (on the border, or on the ring of a fullscreen window that
+      has the focus; a fullscreen one without it, on a second output, shows
+      neither); the fullscreen ring shows by itself for three seconds with
+      the Machine and its network or Not verified and a reason, in the
+      Unknown tone for Unknown, and stays around a window the host cannot
+      place, while a fresh keyboard confirmation for that surface, Machine
+      and network is missing or when the setting says Always. It comes back
+      after 20 seconds without input. The bar's focus item keeps one line.
+      While the host is locked a working focus-trust keyboard shows no
+      window's network, so a network's colour at a lock screen is a reason
+      not to type a password (operator decision of 2026-12-17, ADR 0077 and
+      ADR 0039, amendments of 2026-12-18, proposed). A lock and unlock over
+      the same guest leaves the ring on until its colour is confirmed again
+      (2026-12-22). Software-verified by the focus
+      accent, key sheet, Quickshell runtime and bar contracts and the
+      fixture that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and
-      an SSH session on another and a plain terminal tiled, every border keeps
-      its colour in every focus order, the halo tells the focused window, and
-      an SSH started in the plain terminal turns its border within one second,
-      also without focus. Record the processor cost. Replay on Predator.
+      an SSH session on another and a plain terminal tiled, only the focused
+      border is coloured in every focus order and the others share one
+      neutral; Super+N shows all of them, also with Looking Glass fullscreen
+      and holding the keyboard, and an SSH started in the plain terminal turns
+      its border within one second while they show. The ring over a
+      fullscreen Looking Glass window comes for three seconds with its label
+      and stays with keyboard lighting off. Record the processor cost. Replay
+      on Predator.
 - [x] the border and keyboard service runs the code that is in the checkout:
       when its own file changes it checks the new one and replaces itself with
       it within seconds, in the same process and without a new login; every
@@ -1012,7 +1073,7 @@ for owner-managed networks and explicit link permissions.
       the real service process over a fake host.
 - [ ] on Nitro, after one restart of the border service, a line added to
       `tools/focus_accent.py` in the deployed checkout: the same PID, one
-      `code-update` line, every border back in its colour within seconds and
+      `code-update` line, the focused border back in its colour within seconds and
       the keyboard as before; a file that does not parse is refused once and
       the focus still moves the keyboard colour. Replay on Predator.
 - [ ] study: Looking Glass as the everyday window for Linux Machines without
@@ -1279,6 +1340,17 @@ Fabrisphera as a separately distributed, optional onboarding component.
       bootstrap and copies the repository to the new user's home. In
       disposable UEFI it completed installation, unlocked with the Italian
       layout and ran platform setup after an explicit VM profile override.
+      On a computer that is not a supported laptop it now stops on a page that
+      gives the reasons, before any disk page (software-verified); a virtual
+      machine needs `custosphera.unsupported=test` on the kernel command line.
+      Software checks also cover 64-bit UEFI, incomplete PCI scans and
+      refusal before erasure if the confirmed disk or its layout changes; a
+      disk that a later scan reads differently, or a scan that fails, asks
+      for the disk again (software-verified).
+      The test flag leaves these checks in force. What the installer accepts
+      is recorded in
+      [ADR 0081](adr/0081-installer-supports-reviewed-laptops-only.md)
+      (proposed).
       The latest owner observation and pending installed-desktop checks are
       in the [owner acceptance rows](#naming-sessions-and-appearance).
 - [ ] **Secure Boot Installation Workflow.** Test firmware prerequisite

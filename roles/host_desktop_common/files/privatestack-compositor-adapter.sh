@@ -122,7 +122,7 @@ usage:
   privatestack-compositor-adapter opacity-set VALUE
   privatestack-compositor-adapter window-identities-json
   privatestack-compositor-adapter windows-watch
-  privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID
+  privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter focus-accent-clear WINDOW_ID #ACTIVE STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter dpms enable|disable
   privatestack-compositor-adapter native-bar show|hide|toggle
@@ -393,13 +393,113 @@ focused_watch_sway() {
 # The compositor's event lines, one per line, until the socket closes. Only
 # for a process substitution: it replaces that subshell, so no shell stays
 # behind between a watcher and its reader.
+#
+# With the command socket's path as a second argument it also answers whether
+# the desktop is bare, and where the pointer is: requests come on descriptor 3
+# and answers go to descriptor 4, which the caller must have opened. Without
+# it nothing reads or writes them.
 hyprland_events() {
-    local socket_path=$1
-
-    exec python3 - "${socket_path}" <<'PY_INNER'
+    exec python3 - "$@" <<'PY_INNER'
+import json
 import os
+import re
 import socket
 import sys
+import threading
+import time
+
+
+def guardian_observation(selected: str, slot: int, lock: object, monitors: object,
+                         workspace: object, cursor: object = None) -> dict:
+    if not isinstance(lock, dict) or lock.get("locked") is not False or not isinstance(monitors, list):
+        return {}
+    seen = set()
+    focused = []
+    for monitor in monitors:
+        if not isinstance(monitor, dict):
+            return {}
+        name = monitor.get("name")
+        special = monitor.get("specialWorkspace")
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name)
+                or name in seen or not isinstance(special, dict) or type(special.get("id")) is not int
+                or any(type(monitor.get(key)) is not bool for key in ("focused", "dpmsStatus", "disabled"))):
+            return {}
+        seen.add(name)
+        if monitor["focused"]:
+            focused.append(monitor)
+    if len(focused) != 1 or focused[0]["name"] != selected:
+        return {}
+    active = focused[0]
+    if not active["dpmsStatus"] or active["disabled"] or active["specialWorkspace"]["id"] != 0:
+        return {}
+    # A connector can stay focused across workspace changes. Even when
+    # an event was missed, require the same empty slot in this batch.
+    current = active.get("activeWorkspace")
+    if (not isinstance(current, dict) or type(current.get("id")) is not int or current["id"] != slot
+            or not isinstance(workspace, dict) or workspace.get("monitor") != selected
+            or type(workspace.get("id")) is not int or workspace["id"] != slot
+            or type(workspace.get("windows")) is not int or workspace["windows"] != 0
+            or workspace.get("hasfullscreen") is not False):
+        return {}
+    result = {"output": selected}
+    if isinstance(cursor, dict) and all(type(cursor.get(key)) is int and abs(cursor[key]) < 2**31
+                                        for key in ("x", "y")):
+        result.update(x=cursor["x"], y=cursor["y"])
+    return result
+
+
+def unique_fields(pairs: list) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate observation field")
+        result[key] = value
+    return result
+
+
+def sample_desktop(path: str, selected: str, slot: int, with_cursor: bool) -> dict:
+    request = b"[[BATCH]]j/locked;j/monitors;j/activeworkspace" + (b";j/cursorpos" if with_cursor else b"")
+    deadline = time.monotonic() + 0.4
+    data = bytearray()
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(0.4)
+            client.connect(path)
+            client.sendall(request)
+            while len(data) <= 65536:
+                client.settimeout(deadline - time.monotonic())
+                chunk = client.recv(4096)
+                if not chunk:
+                    break
+                data.extend(chunk)
+        replies = re.split(rb"\n{3,}", data.strip())
+        if len(data) <= 65536 and len(replies) == (4 if with_cursor else 3):
+            values = [json.loads(reply, object_pairs_hook=unique_fields) for reply in replies]
+            return guardian_observation(selected, slot, *values)
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def observe_desktop(path: str) -> None:
+    # The shell sends only a sequence, connector, slot and pointer opt-in.
+    # A prior positive sample on that workspace is also required.
+    previous = None
+    with os.fdopen(3, "rb") as requests:
+        while line := requests.readline(96):
+            request = re.fullmatch(rb"([1-9][0-9]{0,9}) ([A-Za-z0-9._-]{1,64}) ([1-9]) ([01])\n", line)
+            if not request:
+                return
+            selected = request[2].decode("ascii")
+            slot = int(request[3])
+            with_cursor = previous == (selected, slot) and request[4] == b"1"
+            report = sample_desktop(path, selected, slot, with_cursor)
+            previous = (selected, slot) if report else None
+            # One atomic line on the workspace stream, separate from its
+            # event reader. A slow desktop reply cannot delay a heartbeat.
+            message = {"guardian_request": int(request[1]), "observation": report}
+            os.write(4, (json.dumps(message, separators=(",", ":")) + "\n").encode())
+
 
 # This script arrived on the heredoc pipe, now spent. A pipe left open with
 # no writer is a channel the surface provenance proof cannot account for, so
@@ -415,6 +515,9 @@ connection = socket.socket(
     socket.SOCK_STREAM,
 )
 connection.connect(path)
+
+if len(sys.argv) > 2:
+    threading.Thread(target=observe_desktop, args=(sys.argv[2],), daemon=True).start()
 
 buffer = ""
 
@@ -675,11 +778,38 @@ workspace_snapshot_hyprland() {
         "${active}" \
         "${clients}" <<'PY_INNER'
 import json
+import os
 import re
 import sys
 
+
+def unique_fields(pairs: list) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate workspace field")
+    return fields
+
+
+def observed_guardian_output(workspace: dict[str, object], output: str) -> str:
+    if (
+        output
+        and type(workspace.get("id")) is int
+        and 1 <= workspace["id"] <= 9
+        and type(workspace.get("windows")) is int
+        and workspace["windows"] == 0
+        and workspace.get("hasfullscreen") is False
+    ):
+        return output
+    return ""
+
+
 workspaces = json.loads(sys.argv[1])
-active_workspace = json.loads(sys.argv[2])
+# An answer that cannot be decoded, or that says two things, is a failure:
+# the shell then reads the source as unavailable. A workspace outside the
+# nine slots is a valid answer.
+active_workspace = json.loads(sys.argv[2], object_pairs_hook=unique_fields)
+if not isinstance(active_workspace, dict):
+    raise SystemExit("the active workspace is not an object")
 clients = json.loads(sys.argv[3])
 
 active = active_workspace.get("id", 0)
@@ -727,6 +857,10 @@ for client in clients:
     ):
         urgent.add(number)
 
+guardian = {}
+if os.environ.get("CUSTOSPHERA_GUARDIAN_MOTION") in ("subtle", "full"):
+    guardian["guardian_output"] = observed_guardian_output(active_workspace, output)
+
 print(
     json.dumps(
         {
@@ -734,6 +868,7 @@ print(
             "output": output,
             "occupied": sorted(occupied),
             "urgent": sorted(urgent),
+            **guardian,
         },
         separators=(",", ":"),
     )
@@ -775,11 +910,20 @@ workspace_publish_hyprland() {
     workspace_snapshot_hyprland
 }
 
+# The living wallpaper asks for observations only with one of these settings.
+guardian_motion() {
+    [[ ${CUSTOSPHERA_GUARDIAN_MOTION:-} == subtle || ${CUSTOSPHERA_GUARDIAN_MOTION:-} == full ]]
+}
+
 workspace_watch_hyprland() {
     local runtime_dir socket_path status
+    local -a sockets
 
     workspace_publish_hyprland
 
+    [[ ${HYPRLAND_INSTANCE_SIGNATURE:-} =~ ^[A-Za-z0-9._-]+$ &&
+       ${HYPRLAND_INSTANCE_SIGNATURE} != . && ${HYPRLAND_INSTANCE_SIGNATURE} != .. &&
+       ${XDG_RUNTIME_DIR:-/run/user} == /* ]] || return 4
     runtime_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
     socket_path="${runtime_dir}/hypr/${HYPRLAND_INSTANCE_SIGNATURE}/.socket2.sock"
 
@@ -790,6 +934,11 @@ workspace_watch_hyprland() {
             >&2
         return 4
     }
+
+    sockets=("${socket_path}")
+    if guardian_motion; then
+        sockets+=("${socket_path%/*}/.socket.sock")
+    fi
 
     while true; do
         status=0
@@ -815,11 +964,12 @@ workspace_watch_hyprland() {
             movewindowv2\>\>*|\
             openwindow\>\>*|\
             closewindow\>\>*|\
+            fullscreen\>\>*|\
             urgent\>\>*)
                 workspace_publish_hyprland
                 ;;
         esac
-    done < <(hyprland_events "${socket_path}")
+    done < <(hyprland_events "${sockets[@]}")
 }
 
 workspace_watch() {
@@ -828,7 +978,14 @@ workspace_watch() {
             workspace_watch_sway
             ;;
         hyprland)
-            workspace_watch_hyprland
+            # The shell's pipes must outlive the event reader's process
+            # substitution and heredoc. With no motion no process gets a
+            # second copy of them.
+            if guardian_motion; then
+                workspace_watch_hyprland 3<&0 4>&1
+            else
+                workspace_watch_hyprland
+            fi
             ;;
     esac
 }
@@ -1174,20 +1331,17 @@ print(json.dumps({"windows": windows}, separators=(",", ":")))
 
     focus-accent-set|focus-accent-clear)
         # Caller supplies presentation values; this bridge only translates IPC.
-        # A trust colour is the window's own, focused or not: both border
-        # states take it. Clearing gives back the theme's two.
+        # The colour for the focused state, then, when it differs, the one
+        # for the unfocused state: the focused window's trust colour leaves
+        # with the focus, while "Show networks" gives both states one colour.
+        # Clearing gives back the theme's two.
         window=${2:-}
         active=${3:-}
         stable=${4:-}
         # An accent service from before this adapter runs until the session
-        # ends and clears with one tone: refusing it would leave its colour.
-        inactive=${active}
-        most=4
-        if [[ ${operation} == focus-accent-clear ]]; then
-            inactive=${5-${active}}
-            most=5
-        fi
-        [[ $# -ge 4 && $# -le ${most} && ${window} =~ ^0x[0-9a-f]{1,16}$ &&
+        # ends and writes one tone: refusing it would leave its colour.
+        inactive=${5-${active}}
+        [[ $# -ge 4 && $# -le 5 && ${window} =~ ^0x[0-9a-f]{1,16}$ &&
            ${stable} =~ ^[0-9a-f]{1,16}$ ]] || {
             printf 'window address and stable id required\n' >&2
             exit 2

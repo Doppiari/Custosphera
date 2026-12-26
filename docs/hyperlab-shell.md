@@ -22,10 +22,10 @@ installed service unit, every executable in `RESIDENT_OBSERVERS`, and the
 validated checkout pointer and its `tools/surface_provenance.py` resolver.
 `features.json` already has a live observer and is excluded. The common
 check follows its last observer copy; the final v1 check also follows the
-Sway status bridge and checkout pointer copies. An observer-only update
-refreshes its resident readers with the shell. The recovery generation
-hashes its Python executable. Checkpoints bind a successful generation to
-the kernel boot ID and boot-relative
+Sway status bridge, theme controller and checkout pointer copies. An
+observer-only update refreshes its resident readers with the shell. The
+recovery generation hashes its Python executable. Checkpoints bind a
+successful generation to the kernel boot ID and boot-relative
 process identity, without file-date or wall-clock comparisons. Clock steps
 cannot hide a new generation. A resident without a checkpoint gets one
 conservative refresh even if it already runs the installed code. These
@@ -97,16 +97,17 @@ changes do not retire it. The GTK task does not inspect its children.
 
 A refusal must not leave new code under the old shell
 ([ADR 0074](adr/0074-refuse-before-shell-code-changes.md)). Before its first
-package, directory or file task, `host_desktop_common` predicts in check
-mode whether any of its shell-code copies would change: the shell tree,
-`product.yml`, every bridge it installs under `/usr/local/bin` and the
-status bridge `privatestack-hyperlab` that `host_desktop_sway` installs
-later. If one would, the refresh script's `quickshell-preflight` runs the
-same busy test and wait as the refresh and fails the apply with the same
-refusal before anything is copied. An unchanged apply does not inspect the
-shell, check mode runs no preflight, and an inactive shell or absent
-session passes. Both tasks are tagged `always`, so no tag selection skips
-them while untagged bridge copies run.
+package, directory or file task, `host_desktop_common` predicts, writing
+nothing, whether any of its shell-code copies would change: the shell tree,
+`product.yml`, every bridge it installs under `/usr/local/bin`, and the
+status bridge `privatestack-hyperlab` and the theme controller
+`privatestack-theme` that `host_desktop_sway` installs later. If one would,
+the refresh script's `quickshell-preflight` runs the same busy test and wait
+as the refresh and fails the apply with the same refusal before anything is
+copied. An unchanged apply does not inspect the shell and skips the copy of
+the shell tree, check mode runs no preflight, and an inactive shell or
+absent session passes. Both tasks are tagged `always`, so no tag selection
+skips them while untagged bridge copies run.
 
 The refresh after the copies still refuses a child that appeared later.
 When it refuses the exact resident its checkpoint recorded for an older
@@ -204,6 +205,11 @@ A stop that arrives after the first step, a logout for example, does not cut
 the others short: the service finishes giving the colours back and ends
 there, without starting the new file.
 
+The Show networks key (Super+N) reaches the service as a signal. From the
+moment the old code stops listening until the new code listens, the signal is
+ignored, across the exec too, so a press at that moment does nothing to the
+borders and never ends the service.
+
 The PID stays the same: systemd goes on supervising that process and no
 restart job is sent. The new code starts from the receipts on disk, as after
 any restart: the windows touched before, and the operator's saved keyboard
@@ -236,6 +242,11 @@ What follows from that choice:
   directions. No check enforces that rule: the check of a new file does not
   ask the installed adapter anything. A pulled file that needs a verb the
   installed adapter lacks passes the check and then fails while running.
+  The colour for the focused state alone is the one case handled and tested:
+  an adapter from before refuses that call, the service says
+  `accent-one-tone` once and writes the form the old one reads, until the
+  apply replaces the adapter. Meanwhile a window that loses the focus goes
+  back to the theme with a write of its own, a moment after the focus moved.
 - A service started from a checkout older than 2026-12-18 runs code that does
   not look at its own file: the one that was running when this change
   arrived, and one started after the checkout was moved back to an older
@@ -245,11 +256,14 @@ What follows from that choice:
   launcher two seconds later.
 - Every update gives the borders back to the theme, and in focus-trust the
   keyboard back to the operator's colours, for a moment before the new code
-  paints them again.
-- The resolver process for the windows without focus is started from the
-  same file. While the file in the checkout does not load, a resolver process
-  that ended cannot be started again, and those windows read Unknown until
-  the file is repaired. The focused window and the keyboard are answered
+  paints them again. Networks held on by Super+N are no longer shown on the
+  borders after it, while the shell keeps its ring until the next press. The
+  service removes its record of the keyboard light with the rest, so the ring
+  around a fullscreen window can come back until the shell reads the new one.
+- The resolver process for the windows without focus, asked only while the
+  networks are shown, is started from the same file. While the file in the
+  checkout does not load, a resolver process that ended cannot be started
+  again, and those windows read Unknown when shown until the file is repaired. The focused window and the keyboard are answered
   inside the service and are not affected.
 - A file that loads and then fails while running is not caught by the check:
   the process ends, the borders are on the theme, and the unit's restart
@@ -383,10 +397,9 @@ readouts fit.
   **Focus: Host** appear for the empty desktop and for a Host window whose
   evidence is at most one second old. An unverified window, a Host window
   whose evidence has aged past one second or an unresolved managed surface
-  reads **Focus: unrecognised** with a hollow core and sphere and a second
-  line reading `unresolved`. Pending re-validation and stale-source answers
-  read **Focus: unrecognised** without that marker. The accessible
-  description gives the reason in plain words, always. Activating the segment opens Diagnostics with the
+  reads **Focus: Not verified** with a hollow core and sphere, on one line
+  like every other state. The accessible description gives the reason in
+  plain words, always. Activating the segment opens Diagnostics with the
   resolver's own answer. Context and focus never merge: Looking Glass can
   appear in the context field while the focus segment names the Machine
   whose viewer it is.
@@ -484,6 +497,33 @@ panel says the Machines are unknown), and a
 network inventory that is off, failing or stale draws no network and says
 why.
 
+From a window of about 1280x720, or half of a 1920x1080 screen, no label of
+the host or of a network is drawn over another; the selected network's
+details scroll to their end at every size. The words engraved on the floor
+are part of the drawing, not labels: a label may stand over them. The seal
+keeps its own proportions while its words have room. When two lines at the
+same height would meet, the words give way in this order, each step only
+when the one before is not enough: the drawing spreads sideways, as far as
+the words need and the window allows; "isolated · sealed" takes a line of
+its own; the host's "every path passes here" leaves the drawing (the hidden
+list keeps it). The freshness line always stays, no text gets smaller and
+none is shortened. The panel has up to 36 % of the page, and more only out
+of the height the drawing leaves empty. When the details still do not fit
+they scroll, by wheel, drag, Page Up and Page Down, and a thin line beside
+them says that there is more; another network starts from the top, a refresh
+of the same one does not move them. Their column is as wide as the widest
+row of any network, so an address stays on one line, and the facts go one
+under the other when a card would not fit beside two.
+
+Smaller windows have limits. In one lower than about 640 pixels the smallest
+drawing does not fit, and the nearest network's words are cut at the bottom;
+a step that would cut more of them is not taken, so there the host's sentence
+may go while "isolated · sealed" keeps its line. In one that is also narrower
+than about 640 pixels, or when a network stands straight behind the host (an
+even number of networks), some words still meet: the drawing whose lines miss
+the least room sideways is kept. A card that does not fit beside the details
+is reached by dragging the cards sideways.
+
 The host's core beats once for every successful refresh of the network
 inventory, the Machine inventory or GPU ownership. When any of them is older
 than twice the 30-second poll, failed or off, the core stops and dims and
@@ -503,9 +543,10 @@ Machine, or once 30 frames in a row miss 50 ms.
 
 Run `python tests/sfere_view_contract.py --renders DIR` to keep the five
 1920x1080 fixture captures: no Machines, five networks, thirty Machines,
-lab entered, and a stale Machine inventory. The contract executes the real
-QML with inert transports over the real net list formatter and the role's
-libvirt network template. `python tests/sfere_live_layer_contract.py
+lab entered, and a stale Machine inventory, and one capture for each small
+window it checks, 1280x720, 1366x768 and 945x1037 among them. The contract
+executes the real QML with inert transports over the real net list
+formatter and the role's libvirt network template. `python tests/sfere_live_layer_contract.py
 --renders DIR` does the same for the live layer over two inventory samples
 per fixture: no Machines, five networks with focus on dev, thirty Machines
 with twelve running, lab entered, and `declared-rule`, which declares a rule
@@ -612,8 +653,9 @@ facts. The context header uses the same small mark. Unknown values are
 labelled. An observed empty interface list reads **none**. An interface
 backed by a bridge uses the network whose libvirt definition names that
 bridge. An unreadable or ambiguous mapping leaves the attachment unknown.
-A bridge observation can place a Machine whose runtime shows configuration
-drift. Its card retains the drift warning and its action checks still apply.
+The observed interfaces also place a Machine whose runtime shows configuration
+drift, on every network they name, when the rest of its metadata matches its
+record. Its card retains the drift warning and its action checks still apply.
 The discard-at-shutdown footer requires a matching disposable runtime.
 Otherwise the footer describes the configured lifecycle and says discard
 is unknown.
@@ -668,7 +710,10 @@ Operations are grouped by the decision being made — **Connect**, **Power**,
 from the live libvirt inventory, the checked Sfere spec, the strict
 runtime SSH inventory and the reviewed action registry. A disabled control
 shows the bridge's own reason: *"Looking Glass is disabled by the machine
-spec"*, *"runtime SSH inventory has the wrong mode"*.
+spec"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
+inventory reads as not created the shell asks nothing, because the bridge
+answers only for a live domain: every operation is disabled with *"Not
+created"*.
 
 The Machine pane's Connect header and every disabled action show that cause,
 never a generic sentence in its place. Capability failures preserve a
@@ -891,13 +936,17 @@ root:root with mode 0644, beneath the existing root-owned config directory.
 With the shipped defaults it reads:
 
 ```json
-{"networks_view_enabled": true, "nitro_view_enabled": false}
+{"networks_view_enabled": true, "nitro_view_enabled": false, "caps_lock_is_super": false}
 ```
 
-This small document contains only the two view booleans, each at most once;
+This small document contains only these three booleans, each at most once;
 `nitro_view_enabled` is described [below](#nitro-hardware-readbacks-opt-in).
-Unreadable, malformed, duplicate-key, extra-key or nonboolean content
-disables both views; a missing member disables only its own view. The
+`caps_lock_is_super` is no setting of its own: it is `true` where the recorded
+[hardware profile](hardware-profiles.md#caps-lock-as-super-on-the-predator)
+makes Caps Lock a second Super key, and only adds that to the header of the
+key sheet. Unreadable, malformed, duplicate-key, extra-key or nonboolean
+content disables both views and that note; a missing member disables only its
+own. The
 running shell watches it: disabling withdraws the tab and returns an open
 Networks page to Session, invalidating pending observations. Installation
 starts or restarts no shell. The existing stage and recovery contracts still
@@ -1187,14 +1236,58 @@ disappears exactly when a guest could imitate the host. While the focused
 window is fullscreen, the shell draws a ring around that window's output on
 the overlay layer, above every window
 ([ADR 0039](adr/0039-host-frame-around-fullscreen-guests.md)): in the
-provenance colour of a verified guest viewer, or in the warning colour for
-a surface still resolving, unresolved or unavailable. A Host window gets
-no ring while its evidence is at most one second old, and the warning ring
-once it is older (ADR 0039, amendment of 2026-12-08). A report of the same
-window, such as a new title or the 30-second heartbeat, does not bring the
-ring back by itself. The ring
-takes no input and reserves no space; a guest cannot draw over it or turn it
-off.
+network colour of a verified guest viewer, or in the Unknown tone (the
+theme's `text`, as on the bar and on a window border) for a surface still
+resolving, unresolved or unavailable. A Host window gets no ring while its
+evidence is at most one second old, and the Unknown ring once it is older
+(ADR 0039, amendment of 2026-12-08).
+
+The ring shows by itself for three seconds, with a label at the top of the
+output ("dev-01 · Dev", or "Not verified" and a plain reason), when a
+window not proven Host becomes fullscreen, gets the focus while fullscreen
+or changes its answer (amendment of 2026-12-18). The reason comes from
+the host's list of explanations, such as an SSH destination it cannot
+prove. An invalid or unavailable answer gets a generic explanation.
+A new title or the 30-second heartbeat leaves the cue alone when the
+answer stays the same. A change of process, application ID, window ID or
+X11 flag starts a new check with the Unknown ring.
+
+After three seconds the label goes. The ring stays until the host can
+place the guest and the keyboard confirms its colour. At that point the
+shell needs a reading for this window, Machine and network written after
+the cue began. It reads `$XDG_RUNTIME_DIR/hyperlab/keyboard-light.json`
+when the cue ends and every fifteen seconds, so a confirmation that comes
+later than the cue's end leaves the ring on for up to fifteen seconds more.
+The accent service checks a new fullscreen colour again after two seconds,
+then every ten seconds. The ring stays if the record is missing, unreadable or older
+than 30 seconds. If the service dies without removing its record, the
+ring returns within about 45 seconds. A correction of the host's clock
+backwards does not make a record that nobody renews young again: the shell
+measures its age on its own clock. After such a correction the ring may stay
+longer, by at most the size of the correction.
+
+Before each renewal the service reads the keyboard again. The ring stays
+at brightness 0, when another program has changed the colours or while
+the broker has yet to confirm a write. A record that contradicts itself
+or repeats a field counts as unreadable. A keyboard can also go dark by
+itself when nobody types, and nothing reports that, so the ring comes
+back after 20 seconds without any input, also while a viewer inhibits idling,
+and goes with the next input. Pointer movement counts as input, though it may
+not wake the light: with only the mouse in use, neither may show. While the
+host is locked the keyboard does not follow either, and the lock notice ends
+the confirmation the shell holds, so the ring is there after the unlock, also
+of a short lock. It can stay for up to about 15 seconds, or half a minute
+after a lock of only a few seconds. Control Center, Appearance, "Fullscreen ring" sets a few seconds
+(the default) or Always (`~/.config/hyperlab/fullscreen-ring`), and says
+why the ring stays when the keyboard cannot let it go.
+
+"Show networks", Super+N (`qs -c hyperlab ipc call networks show`, through
+`privatestack-focus-accent show-networks`), shows the ring and its label
+for four seconds, a Host window's in Host grey; pressed again while they
+show, until the next press. The same key shows every visible window's network
+on the borders; a fullscreen window without the focus, on a second output, has
+neither border nor ring. The ring and its label take no input and reserve no space; a
+guest cannot draw over them or turn them off.
 
 ## Durable machine operations
 
@@ -1221,6 +1314,11 @@ Managed start, shutdown, reboot, force stop, power cycle and reset run through
   presentation after execution succeeds because both start and finish in
   Running; a future typed backend transition receipt may strengthen that
   status without making QML a lifecycle authority.
+- A state is fresh when its reading came after the shell saw the operation
+  end, and it counts for a minute of elapsed time. The order is the one the
+  shell saw, not the dates, because the host's clock may be corrected
+  backwards meanwhile. An end first seen with a date in the future is
+  `unverified`.
 - The shell polls `operations` every 2 s. A shell restart rehydrates from the
   records, and a record-less active unit refuses new lifecycle requests.
 
@@ -1253,7 +1351,7 @@ window title never leaves the adapter.
   [The panel's own windows](#the-panels-own-windows).
   The shell checks that the answer belongs to that Wayland PID.
   On Sway a focused empty workspace reported by node ID still reads
-  `Focus: unrecognised`.
+  `Focus: Not verified`.
 - Every unresolved answer carries its reason in plain words: the
   resolver's refusal (`transport_refusal`) selects a sentence from
   `ShellState.provenanceRefusals`, and an unlisted refusal invalidates the
@@ -1318,9 +1416,9 @@ boundary for this behavior.
 A window with neither a verified registration, an attributable transport
 nor a fresh Host proof (see
 [Host windows and bounded freshness](#host-windows-and-bounded-freshness))
-has no live focus identity. The bar reads `Focus: unrecognised` with
-`unresolved` and the reason. The warning ring appears when fullscreen and
-focus-trust restores the operator's colours.
+has no live focus identity. The bar reads `Focus: Not verified`, with the
+reason in its accessible description. The Unknown ring appears when
+fullscreen and focus-trust restores the operator's colours.
 The surface provenance, live binding, Quickshell runtime, bar,
 presentation coordinator and focus accent contracts exercise these
 states. Nitro and Predator acceptance remains pending.
@@ -1341,11 +1439,11 @@ libvirt PID record on a path only root may rename entries in, and, for a
 viewer, the accepted display socket in that domain's own QEMU descriptor
 table. With libvirt's layout (`/run/libvirt/qemu` owned by the QEMU user,
 QEMU descriptors unreadable by the operator) neither is available, so on
-such a host an unregistered viewer or Looking Glass client reads `Focus: unrecognised`
+such a host an unregistered viewer or Looking Glass client reads `Focus: Not verified`
 today and only the registered `hyperlabctl open` path colours them. A
 background SSH query with all its streams redirected is left out, so it
 does not hide the foreground session. A viewer still waiting, or detached, reads
-`Focus: unrecognised`. An unregistered `virsh console` also reads `Focus: unrecognised`: its stream
+`Focus: Not verified`. An unregistered `virsh console` also reads `Focus: Not verified`: its stream
 travels inside the libvirt daemon's socket, which says nothing the host
 can read about the domain. A proven transport answers
 `surface_class: detected-guest` with reason `detected-transport-resolved`;
@@ -1355,7 +1453,7 @@ own reason and transport kinds (`ssh`, `spice-console`, `looking-glass`;
 it), so the bar core, the focus item, the window border, the
 fullscreen ring and `focus-trust` keyboard RGB show that network. Several
 Machines in one window read the least trusted network; anything unproven
-reads `Focus: unrecognised` as before, with a `transport_refusal` diagnostic in the
+reads `Focus: Not verified` as before, with a `transport_refusal` diagnostic in the
 resolver answer (for example `destination-unmatched`, `ssh-peer-unproven`,
 `multiplexer-client`, `relayed-session`, `session-outside-window`,
 `descendant-not-inspectable`, `shared-process`). Finding no transport is
@@ -1390,38 +1488,53 @@ meanwhile.
 `tests/fixtures/surface_exit_latency.py` starts a fresh SSH session in
 an already focused fullscreen terminal that reads Host after an earlier
 session exits. It holds the next answer back for 1.2 s and requires the
-bar to leave Host and the warning ring to return within one second of the
+bar to leave Host and the Unknown ring to return within one second of the
 request that proved Host, before the answer paints dev. The accent service
 turns the keyboard and that window's border Host grey, then paints both dev
 within one second of SSH starting. A second pass asks
 while the SSH client is still connecting and requires all three to show dev
 within one second of the connection.
 
-### The border of every window
+### The border of the focused window, and Show networks
 
-Operator rule of 2026-11-25
-([ADR 0077](adr/0077-every-window-wears-its-network.md)): under Hyprland with
-the trust-model theme every open window wears the colour of its own answer,
-focused or not. A window that reaches a Machine shows that network, a Host
-window Host grey, any other the neutral text tone the bar uses for
-`Focus: unrecognised`. A halo around the border in the theme's neutral focus
-tone marks the focused window. Moving focus writes no border.
+Operator decision of 2026-12-17
+([ADR 0077](adr/0077-every-window-wears-its-network.md), amendment of
+2026-12-18): under Hyprland with the trust-model theme the focused window
+wears the colour of its own answer. A window that reaches a Machine shows
+that network, a Host window Host grey, any other the neutral text tone the
+bar uses for `Focus: Not verified`. Every other window has the theme's
+inactive border, one quiet neutral for all of them; the colour is written
+for the focused state only, so the compositor takes it off as soon as the
+focus moves. No window has a halo.
 
-`focus_accent.py` paints them, not the shell. It asks about a window without
-focus when it opens, comes on screen or changes, and then at the periods
-above; a Host border loses its grey before its proof is one second old, as
-the bar does. Several Host windows on screen share one resolver process: when
-their proofs take longer than a second altogether, some read Unknown. A
-window on a hidden workspace is not asked about until it is shown. The bar
-core, the focus item, the fullscreen ring and the keyboard keep following the
-focused window only. Other themes and Sway keep their neutral borders. See
+"Show networks", Super+N, puts every visible window's own answer on both
+border states for four seconds. Press again to keep them visible until the
+next press. The key leaves the focused window's regular checks running.
+Its answer stays in place. The other visible windows read Unknown until
+each gets a fresh answer. Hyprland takes the key even while a guest viewer
+holds the keyboard or inhibits shortcuts (`dont_inhibit`). No other host
+key does. A fullscreen window shows the ring only if it has the focus.
+Sway does not bind this shortcut.
+
+`focus_accent.py` paints them, not the shell. While the networks show, it
+asks about a window without focus when it opens, comes on screen or
+changes, and then at the periods above; otherwise it asks about none of
+them, and its resolver process waits. A Host border loses its grey before
+its proof is one second old, as the bar does. Several Host windows on screen
+share one resolver process: when their proofs take longer than a second
+altogether, some read Unknown. A window on a hidden workspace is not asked
+about until it is shown. The bar core, the focus item, the fullscreen ring
+and the keyboard keep following the focused window only. Other themes and
+Sway keep their neutral borders. See
 [theme-system.md](theme-system.md#focus-provenance-accents-and-keyboard-rgb).
 
 A title decides nothing, so a window that keeps renaming itself keeps its
 colour: the accent service asks about it no more often than every half second
 and voids no answer. While the session is locked or every panel is off it
 renews no Host proof, because no window can be seen; a window that takes the
-focus then is asked about once. The shell keeps its own pace then.
+focus then is asked about once. Locked, it also gives the operator's own
+keyboard colours back in focus-trust, so that a network's colour at a lock
+screen is a reason not to type a password there. The shell keeps its own pace then.
 
 ### Host windows and bounded freshness
 
@@ -1429,7 +1542,7 @@ Operator rule of 2026-11-25 ([ADR 0039](adr/0039-host-frame-around-fullscreen-gu
 amendment of 2026-12-06): a host window that reaches no VM reads Host, in
 grey, the product's own windows included. On 2026-11-25 the Machines panel,
 the reviewed-operation terminal asking for the become password, a plain
-Foot and Firefox all read `Focus: unrecognised`, so the bar said Unknown
+Foot and Firefox all read `Focus: Not verified`, so the bar said Unknown
 while the operator typed a password into the product's own terminal.
 
 The resolver answers `surface_class: host-native`, reason
@@ -1502,8 +1615,8 @@ Host rests on evidence at most one second old.
   answer when that comes later. Answers that take up to about 0.4 s keep a
   Host window steady; slower ones leave gaps in which it reads Unknown. The
   Host answer is shown only while its own request's clock runs; when it runs
-  out first the window reads `Focus: unrecognised` (`host-evidence-expired`)
-  with the warning ring in fullscreen, until a fresh answer arrives. An
+  out first the window reads `Focus: Not verified` (`host-evidence-expired`)
+  with the Unknown ring in fullscreen, until a fresh answer arrives. An
   answer that arrives after its clock ran out is never shown as Host. A new
   report of the same window asks again and leaves both the answer and its
   clock alone.
@@ -1559,7 +1672,7 @@ read again for every answer:
   unit's `QS_DISABLE_FILE_WATCHER=1`), no `~/.config/quickshell/hyperlab` and
   no Quickshell `manifest.conf` choose what it loads.
 
-Anything missing reads `Focus: unrecognised` with the refusal
+Anything missing reads `Focus: Not verified` with the refusal
 `panel-identity-unproven`. A console the panel opens keeps its own answer,
 and no window reads Host because of its class or title; another program
 showing the panel's class, and another Quickshell, read Unknown. One answer costs a few file reads and one call to the user
@@ -1588,10 +1701,66 @@ summoning output and closes the panel, without maintaining another list.
 mode ([ADR 0020](adr/0020-host-to-guest-clipboard.md)): only running
 Machines, each with its host-resolved provenance, no destinations and no
 commands, and no default target. Return sends once to the highlighted
-Machine; Escape sends nothing. The shell only names the Machine:
+Machine; Escape sends nothing. No row is highlighted until the operator
+chooses one, the choice is that Machine and not its place in the list, and it
+is sent to only while it still runs, as the shell last read it, on the network
+its row showed when it was chosen. That reading can be about 30 seconds old.
+The shell only names the Machine:
 `MachineActions` asks the bridge's `clipboard` verb, which reads the host
 clipboard and pipes it over the pinned SSH channel. The OSD shows *Sending…*
-and then *Sent to* the Machine, or the reason it failed, never the text.
+and then *Sent to* the Machine and its network, or that it failed, never the
+text.
+
+`SUPER + Print` keeps a **report of what looks wrong**, for a fault that is
+gone by the time it is described: a colour that keeps changing, a rail that
+says Host, then Unknown, then Host. `privatestack-screenshot report`:
+
+1. photographs the screen, before anything of its own is on it;
+2. reads the state of that moment: the open page
+   (`qs -c hyperlab ipc call navigate current`), whose the focused window is
+   as the rail says it (`qs -c hyperlab ipc call networks focus`), the last
+   20 journal lines of `hyperlab-focus-accent.service`, and the commit of the
+   checkout that `/etc/hyperlabctl/checkout` names;
+3. only then asks one line, **What looks wrong?**, in the Rofi prompt that
+   `CTRL + Print` uses. The prompt takes the focus, so read any later the
+   focused window would be the prompt. An empty line is a report. Escape
+   drops it, and so does a prompt that could not open: nothing is left
+   behind, not even an empty directory.
+
+Each report is one directory, named after its time, under
+`${XDG_STATE_HOME:-~/.local/state}/hyperlab/reports/`, mode 0700, with two
+files of mode 0600 (an `XDG_STATE_HOME` that is not an absolute path is
+ignored, as that rule asks):
+
+- `screen.png`, the photograph;
+- `report.json`: `time`, `line`, `page` (`workspace`, `form`, `transient`,
+  as `navigate current` names them), `revision`, `focus` (`kind`,
+  `identity`, `machine`, `state`, `reason`, `refusal`) and
+  `colour_service`, the journal lines without the host's name.
+
+Whatever could not be read is the word `unknown` in its place: a session
+without the shell, or with one that does not answer within two seconds,
+still saves the photograph, the line and the rest. A program that does not
+stop when its two seconds are over is killed a second later, and an answer
+far longer than the read it should be is cut before it is looked at, so it
+is `unknown` too: neither can cost a report whose line is already typed.
+`revision` is the commit
+the checkout is at, which is what the tools that run from it execute; files
+that an apply copies, the shell's among them, are as new as the last apply.
+
+`networks focus` answers with the six fields above and nothing else: the
+kind is `host`, `machine` or `unknown`, the state and the reason are the
+resolver's reviewed words. The window's title, application, id and process
+are not in it, and the helper keeps only fields it knows, each in its fixed
+shape, so a title cannot reach `report.json` through an answer that grew.
+The photograph shows what the screen showed, titles included: that is what
+it is for, and it is why a report is never copied to the clipboard and
+never sent anywhere. It stays in that directory until the operator removes
+it.
+
+At most 200 reports are kept. With 200 there, the key says so, photographs
+nothing and deletes nothing: which ones to remove is the operator's choice.
+Once a report is in place the OSD says *Report saved*.
 
 Host applications come from a **reviewed catalogue**: `APPLICATIONS` in
 `privatestack-shell-actions` lists desktop entry ids (today `foot` and
@@ -1701,7 +1870,10 @@ between them invents a margin, a radius or a hue.
 - **Radius** card 6, control 8, window 10, surface 12.
 - **Type** Adwaita Sans for names, navigation and prose; JetBrains Mono for
   identifiers, values and shortcuts. 12 / 13 / 14 / 16 / 18 / 20 / 24.
-  Nothing essential renders below 13.
+  Nothing essential renders below 13. Every label except the bar's workspace
+  message is a whole number of pixels high: a text of one line stands in the
+  middle of its height, and a text that may wrap has lines 1.3 times the
+  font's own.
 - **Motion** hover 100, workspace 140, entry 160, exit 120, expand 180 ms,
   OutCubic. Reduced motion is a real host setting read from
   `~/.config/hyperlab/reduced-motion`, and every duration collapses to zero
@@ -1712,6 +1884,18 @@ between them invents a margin, a radius or a hue.
   off), and the shell reads it back like reduced motion. An absent file
   means on; `0` or `false` off, `1` or `true` on; any other content, or a
   file that cannot be read, off.
+- **Motion of the compositor** the host's Hyprland configuration uses the
+  same lengths and the same curve, written as a bezier: windows, panels and
+  everything not named here 160 ms (`global`), a closing window or panel 120
+  (`windowsOut`, `layersOut`, `fadeOut`), a workspace slide 140
+  (`workspaces`). Without them Hyprland's built-in 800 ms applied. Four
+  leaves are off, because each blends one colour into another around a
+  window: `border`, `borderangle`, `fadeShadow` and, where Hyprland has it,
+  `fadeGlow`. The border therefore takes the colour of the newly focused
+  window's network in one frame. Hyprland does not follow the
+  reduced-motion setting yet.
+  `tests/host_trust_colour_animation_contract.py` runs the configuration and
+  compares its lengths with `Tokens.qml`.
 - **Breakpoints** are capacities, not monitor models: ≥1600 full, 1100–1599
   compact navigation, 760–1099 one region at a time, <760 single column.
 
@@ -1768,6 +1952,12 @@ constants, checked by `tests/product_symbol_geometry_contract.py`.
 "Custosphera" is the wordmark and "by Doppiari" the byline; neither is a trust
 claim. There is no second logo. Software verification does not close physical
 Nitro acceptance under both compositors or Predator replay.
+
+### Icons
+
+One drawing means one thing: Lock, Suspend, Reboot, Log out and Power off each
+have their own glyph, the same one wherever the action appears, and the power
+sign is left for power off, start and the state "off".
 
 ### Machines
 
@@ -1916,10 +2106,10 @@ present one of three answers:
 | --- | --- | --- | --- |
 | host | the resolver named the empty desktop, or a window whose processes it read and which reaches no Machine, on evidence less than a second old; both host-native | filled, HOST grey | host sphere, `Focus: Host` |
 | machine | the resolver named one reviewed guest identity from the host-owned VM spec of a registered viewer | filled, the domain colour | the Machine's sphere, `Focus: dev-01 · Dev` |
-| unknown | a window the resolver cannot read through (no PID, X11, a process it cannot read, an unattributed transport), loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: unrecognised` |
+| unknown | a window the resolver cannot read through (no PID, X11, a process it cannot read, an unattributed transport), loading, resolving, unresolved, unavailable, a stale focus source, an inventory that names the Machine in another domain, or an incomplete domain palette | hollow outline in the text tone | neutral outline, `Focus: Not verified` |
 
 The segment uses the same palette identity as the glyph core. Its border
-uses the tone at 50% opacity and its wash at 10%. For unrecognised focus
+uses the tone at 50% opacity and its wash at 10%. For focus not verified
 both use the neutral text tone. Keyboard focus retains the control's focus
 ring. The accessible name gives the full sentence, for example
 `Focus: dev-01 on network Dev`, even when the visible name elides.
@@ -1928,22 +2118,24 @@ The mapping is the one the window borders use: the resolver
 (`tools/surface_provenance.py`) answers for the focused PID, app id and
 window id, verified against the per-user viewer registry and the reviewed
 spec; the title, clipboard and guest-agent data never enter. Every focus
-snapshot resets the segment to `Focus: unrecognised` until the resolver
+snapshot resets the segment to `Focus: Not verified` until the resolver
 answers again, except that a Host window reported again keeps `Focus: Host`
 until its evidence is one second old. That includes re-validation of the same
 window on the adapter's 30-second heartbeat (counted from the last focus
 snapshot, never postponed by events the Hyprland watcher ignores) and Sway
 window events such as title changes. The duration of the hollow core and the change in segment width
 depend on resolver latency. A Machine never stays on the window that
-replaced it. Unresolved provenance adds the second line `unresolved`; a
-pending request shows `Focus: unrecognised` alone.
+replaced it. Every state takes one line (a rail narrower than 1280 pixels
+may put the answer under its key): a pending request and an unresolved
+answer both read `Focus: Not verified`, and the accessible description says
+which.
 
 Inventory confirms the Machine's state. If the inventory is stale or the
 Machine is unlisted, the proven network stays visible, the sphere becomes
-a neutral outline and a second line reads `state not confirmed`. A reported
-state outside the sphere's vocabulary, such as `crashed`, appears on that
-line. Inventory updates alone can clear or change it. If the inventory
-places the Machine in another domain, the bar shows `Focus: unrecognised`.
+a neutral outline and `state not confirmed` follows the network on the
+same line (under it on a rail narrower than 1280 pixels). A reported state
+outside the sphere's vocabulary, such as `crashed`, appears there instead. Inventory updates alone can clear or change it. If the inventory
+places the Machine in another domain, the bar shows `Focus: Not verified`.
 A missing `dom_*` palette key gives the same presentation for both Machine
 and host focus. Restoring the complete palette restores the current answer;
 this presentation check leaves the resolver's answer intact in Diagnostics.
@@ -1965,11 +2157,14 @@ neutral sphere, a visible state word and the retained domain core. A
 the contract reads the domain label's actual truncation and painted bounds.
 It checks for foreground text pixels inside the Machine name in each capture
 and requires short fixture names to fit in full.
-Every case also renders at 800 pixels and checks the focus item, clock,
-identity, workspaces, GPU, system readouts and settings for containment and
-overlap. After every source goes stale, the fixture refreshes only focus and
-provenance for Host, the 31-character Machine and a refused viewer. The
-unresolved marker is absent while each request is pending.
+Every case also renders at 800, 1280 and 1920 pixels and checks the focus
+item, clock, identity, workspaces, GPU, system readouts and settings for
+containment and overlap, and that the focus item keeps one line from 1280
+pixels up (at 800 the answer may go under its key, or the state under the
+answer). The clock
+leaves the centre when half of it would overlap the wider side. After every
+source goes stale, the fixture refreshes only focus and provenance for Host,
+the 31-character Machine and a refused viewer.
 Software-verified; Nitro acceptance under both
 compositors stays open.
 

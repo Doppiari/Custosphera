@@ -27,6 +27,8 @@ readonly personal_pool_file=${config_dir}/personal-wallpaper-pool
 readonly rgb_mode_file=${config_dir}/rgb-mode
 readonly desktop_index_file=${state_dir}/wallpaper-index
 readonly desktop_path_file=${state_dir}/desktop-wallpaper
+# Held for every wallpaper change, from reading the choice to saving it.
+readonly wallpaper_lock=${state_dir}/wallpaper.lock
 readonly compositor_session=${HYPRLAND_INSTANCE_SIGNATURE:-${SWAYSOCK:-${WAYLAND_DISPLAY:-wayland}}}
 readonly daemon_key=${compositor_session//\//_}
 readonly daemon_lock=${XDG_RUNTIME_DIR:-${state_dir}}/hyperlab-wallpaper-${daemon_key:-wayland}.lock
@@ -37,7 +39,10 @@ readonly rotation_seconds=${HYPERLAB_WALLPAPER_INTERVAL:-60}
 readonly themes=(trust-model)
 readonly compositor_adapter=${HYPERLAB_COMPOSITOR_ADAPTER:-/usr/local/bin/privatestack-compositor-adapter}
 
-mkdir -p "${config_dir}" "${state_dir}" "${personal_wallpaper_root}"
+# The shell asks for the saved choice at any moment: that read writes nothing.
+if [[ ${1:-} != mode-get ]]; then
+    mkdir -p "${config_dir}" "${state_dir}" "${personal_wallpaper_root}"
+fi
 
 product_name() {
     local LC_ALL=C
@@ -96,15 +101,47 @@ current_theme() {
     printf '%s\n' "${value}"
 }
 
-# A new install shows the Guardian: absent or unreadable state is the product
-# wallpaper, never a pool the user did not choose.
-current_mode() {
-    local value=product
-    if [[ -r ${wallpaper_mode_file} ]]; then
-        IFS= read -r value <"${wallpaper_mode_file}" || true
+# The one reading of the saved wallpaper choice: exactly one mode and at most
+# one newline, in a regular file reached without a link. Anything else is no
+# choice at all, and this fails.
+saved_mode() {
+    local value permissions
+    [[ ! -L ${config_dir} && ! -L ${wallpaper_mode_file} ]] || return 1
+    [[ -f ${wallpaper_mode_file} && -r ${wallpaper_mode_file} ]] || return 1
+    # A file nobody may read is no choice for root either.
+    permissions=$(stat -c %a -- "${wallpaper_mode_file}") || return 1
+    (( (8#${permissions} & 0444) != 0 )) || return 1
+    # NUL ends this read successfully and is refused. The end of the file
+    # keeps every newline, so a second line cannot pass for the first.
+    if IFS= read -r -d '' value <"${wallpaper_mode_file}"; then
+        return 1
     fi
-    valid_mode "${value}" || value=product
+    value=${value%$'\n'}
+    valid_mode "${value}" || return 1
     printf '%s\n' "${value}"
+}
+
+# A new install shows the Guardian: an absent, unreadable or unclear choice is
+# the product wallpaper, never a pool the user did not choose.
+current_mode() {
+    local value=product saved
+    if saved=$(saved_mode); then
+        value=${saved}
+    fi
+    printf '%s\n' "${value}"
+}
+
+# Runs one wallpaper change while no other one runs. The change and all it
+# starts get no copy of the descriptor: a compositor request that outlives its
+# controller must not keep the lock.
+with_wallpaper_lock() {
+    {
+        flock -w 30 8 || {
+            printf 'Another wallpaper change is still running.\n' >&2
+            return 1
+        }
+        "$@" 8>&-
+    } 8>>"${wallpaper_lock}"
 }
 
 write_atomic() {
@@ -229,19 +266,27 @@ migrate_theme() {
     local stored
     stored=$(saved_theme)
     if removed_theme "${stored}"; then
-        write_atomic "${personal_pool_file}" "${stored}"
-        write_atomic "${theme_file}" trust-model
+        write_atomic "${personal_pool_file}" "${stored}" || return
+        write_atomic "${theme_file}" trust-model || return
     fi
 }
 
+# With the lock held: shows the saved choice at its saved index.
+restore_wallpaper() {
+    local mode index count
+    migrate_theme || return
+    mode=$(current_mode) || return
+    count=$(active_wallpaper_count "${mode}") || return
+    index=$(read_index "${count}") || return
+    set_desktop_wallpaper "${mode}" "${index}"
+}
+
+# Every try takes the lock and reads the choice again: one made between two
+# tries wins.
 wallpaper_start() {
-    local mode index count attempt
-    migrate_theme
-    mode=$(current_mode)
-    count=$(active_wallpaper_count "${mode}")
-    index=$(read_index "${count}")
+    local attempt
     for attempt in {1..10}; do
-        if set_desktop_wallpaper "${mode}" "${index}"; then
+        if with_wallpaper_lock restore_wallpaper; then
             return 0
         fi
         [[ ${attempt} == 10 ]] || sleep 0.2
@@ -260,14 +305,12 @@ session_start() {
 }
 
 set_theme() {
-    local theme=$1 mode count
+    local theme=$1
     valid_theme "${theme}" || { printf 'usage: %s set %s\n' "$0" "${themes[*]}" >&2; return 2; }
     migrate_theme
     write_atomic "${theme_file}" "${theme}"
-    mode=$(current_mode)
-    count=$(active_wallpaper_count "${mode}")
     install_active_palette "${theme}"
-    set_desktop_wallpaper "${mode}" "$(read_index "${count}")"
+    with_wallpaper_lock restore_wallpaper
     reload_palette_consumers
     signal_quickshell_appearance
     signal_wallpaper_mode
@@ -298,12 +341,23 @@ cycle_theme() {
     set_theme "${next}"
 }
 
-set_mode() {
-    local mode=$1 count
-    valid_mode "${mode}" || { printf 'usage: %s mode-set public|personal|product\n' "$0" >&2; return 2; }
-    count=$(active_wallpaper_count "${mode}")
-    set_desktop_wallpaper "${mode}" "$(read_index "${count}")" || return
+# With the lock held: shows the mode and saves it as the choice.
+change_mode() {
+    local mode=$1 index count
+    # The choice could not be read back from there.
+    [[ ! -L ${config_dir} ]] || {
+        printf 'The settings folder is a link: %s\n' "${config_dir}" >&2
+        return 1
+    }
+    count=$(active_wallpaper_count "${mode}") || return
+    index=$(read_index "${count}") || return
+    set_desktop_wallpaper "${mode}" "${index}" || return
     write_atomic "${wallpaper_mode_file}" "${mode}"
+}
+
+# After the lock is released: tells the shell, the bar and the user.
+announce_mode() {
+    local mode=$1
     signal_quickshell_appearance
     signal_wallpaper_mode
     signal_controls
@@ -316,18 +370,35 @@ set_mode() {
     fi
 }
 
-toggle_mode() {
-    case $(current_mode) in
+set_mode() {
+    local mode=$1
+    valid_mode "${mode}" || { printf 'usage: %s mode-set public|personal|product\n' "$0" >&2; return 2; }
+    with_wallpaper_lock change_mode "${mode}" || return
+    announce_mode "${mode}"
+}
+
+# With the lock held: chooses the source after the saved one, and leaves it in
+# the caller's next_mode.
+change_to_next_mode() {
+    local mode
+    mode=$(current_mode) || return
+    case ${mode} in
         public)
+            next_mode=product
             if (( $(personal_wallpaper_count) > 0 )); then
-                set_mode personal
-            else
-                set_mode product
+                next_mode=personal
             fi
             ;;
-        personal) set_mode product ;;
-        *) set_mode public ;;
+        personal) next_mode=product ;;
+        *) next_mode=public ;;
     esac
+    change_mode "${next_mode}"
+}
+
+toggle_mode() {
+    local next_mode=''
+    with_wallpaper_lock change_to_next_mode || return
+    announce_mode "${next_mode}"
 }
 
 mode_json() {
@@ -381,12 +452,19 @@ toggle_rgb_mode() {
     esac
 }
 
-next_wallpaper() {
-    local quiet=${1:-} mode index count
-    mode=$(current_mode)
-    count=$(active_wallpaper_count "${mode}")
-    index=$(( ($(read_index "${count}") + 1) % count ))
+# With the lock held: shows the next image of the saved choice, and leaves
+# what it showed in the caller's mode, index and count.
+advance_wallpaper() {
+    mode=$(current_mode) || return
+    count=$(active_wallpaper_count "${mode}") || return
+    index=$(read_index "${count}") || return
+    index=$(( (index + 1) % count ))
     set_desktop_wallpaper "${mode}" "${index}"
+}
+
+next_wallpaper() {
+    local quiet=${1:-} mode='' index=0 count=1
+    with_wallpaper_lock advance_wallpaper || return
     [[ ${quiet} == --quiet ]] ||
         notify "Wallpaper ${mode^^} $(( index + 1 ))/${count}" ||
             printf 'notification withheld: product name unavailable or delivery failed\n' >&2
@@ -407,7 +485,8 @@ run_daemon() {
             delay=${trust_rotation_seconds}
         fi
         sleep "${delay}"
-        next_wallpaper --quiet || exit 0
+        # A change that fails leaves the image; the next rotation tries again.
+        next_wallpaper --quiet || continue
     done
 }
 
@@ -420,6 +499,7 @@ case ${1:-status} in
     next) next_wallpaper ;;
     lock-image) lock_image ;;
     mode) current_mode ;;
+    mode-get) saved_mode ;;
     mode-set) set_mode "${2:-}" ;;
     mode-toggle) toggle_mode ;;
     mode-json) mode_json ;;
@@ -427,5 +507,5 @@ case ${1:-status} in
     rgb-mode-set) set_rgb_mode "${2:-}" ;;
     rgb-mode-toggle) toggle_rgb_mode ;;
     daemon) run_daemon ;;
-    *) printf 'usage: %s {status|session-start|wallpaper-start|set THEME|cycle|next|lock-image|mode|mode-set MODE|mode-toggle|mode-json|rgb-mode|rgb-mode-set MODE|rgb-mode-toggle|daemon}\n' "$0" >&2; exit 2 ;;
+    *) printf 'usage: %s {status|session-start|wallpaper-start|set THEME|cycle|next|lock-image|mode|mode-get|mode-set MODE|mode-toggle|mode-json|rgb-mode|rgb-mode-set MODE|rgb-mode-toggle|daemon}\n' "$0" >&2; exit 2 ;;
 esac

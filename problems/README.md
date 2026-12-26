@@ -4,12 +4,56 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`guardian-workspace-evidence.md`](guardian-workspace-evidence.md): a repeated
+  field could make a covered workspace look bare, and a first repair read a
+  broken answer as an empty workspace, so the shell called the source healthy;
+  such an answer is now a failure.
+- [`guardian-compositor-observations.md`](guardian-compositor-observations.md):
+  two outputs could claim the focus, and the shared shell opened the
+  compositor's socket itself; the adapter now checks the whole reply, and its
+  contract answers with raw bytes.
+- [`guardian-renderer-identity-fields.md`](guardian-renderer-identity-fields.md):
+  a second driver field, or a value that only ended in `i915`, could pass for
+  the integrated graphics; each descriptor must now give one whole driver and
+  one whole address.
+- [`guardian-gpu-proof-in-compositor-adapter.md`](guardian-gpu-proof-in-compositor-adapter.md):
+  the check of the graphics device first read sysfs from the compositor
+  adapter; it now belongs to the host telemetry bridge.
+- [`guardian-socket-monitor-array-conversion.md`](guardian-socket-monitor-array-conversion.md):
+  Qt 6.12 converted the list of monitors as it crossed a signal, so the living
+  wallpaper never started; no such list reaches the shell now.
+- [`shader-rebuild-fixture-assumed-one-source.md`](shader-rebuild-fixture-assumed-one-source.md):
+  the test's fake compiler returned the sphere's package for every source,
+  so a second shader turned a good rebuild red; it now follows its input.
+- [`launcher-choice-moved-by-itself.md`](launcher-choice-moved-by-itself.md):
+  a refresh, a scroll or the list opening under a still pointer moved the
+  highlight, so the clipboard could go to a Machine nobody chose; the choice is
+  now the Machine itself, checked again when Enter is pressed.
+- [`focus-colours-on-return.md`](focus-colours-on-return.md): a lost reply
+  could leave Host grey on the keyboard when focus returned to a guest. A
+  window returning with focus could also show an old answer on its border.
+- [`networks-view-named-by-the-product.md`](networks-view-named-by-the-product.md):
+  the networks view read its tab, heading and map action from the product
+  name, so renaming the product to Custosphera renamed the view; Sfere is now
+  the view's own literal and the product name comes only from shared input.
 - [`machine-start-memory.md`](machine-start-memory.md) explains why the
   kernel killed a GPU Machine at first boot and how managed starts now
   account for the RAM used by programs on the host.
 - [`domain-xml-guard-missed-second-disk.md`](domain-xml-guard-missed-second-disk.md):
   the domain XML guard compared only the first disk, so a second one could
   pass as managed and come back from a failed memory reduction.
+- [`guest-autostart-was-never-read.md`](guest-autostart-was-never-read.md):
+  the role looked for a word virsh never prints for a domain, so a Machine
+  that libvirt would start by itself passed; an answer that cannot be read
+  is now a refusal, and so is a one-time autostart.
+- [`label-space-only-below-the-line.md`](label-space-only-below-the-line.md):
+  the space of a line height went only below the text, so the words of a
+  button stood too high, and it made every height a fraction, so a card cut
+  the bottom edge off its first buttons.
+- [`browser-image-memory-home-could-swap.md`](browser-image-memory-home-could-swap.md):
+  the memory-only home of the disposable browser could still reach the image
+  through the base's swap file, and a crash through a core dump; the session
+  is now kept out of both.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.
@@ -21,6 +65,13 @@ proof.
   a VM of the user session that stopped made the desktop ask for a password,
   because the sleep guard hook stopped its unit for every domain and for any
   account; it now acts only as root, and only on a unit that runs.
+- [`host-window-changed-during-a-rescan.md`](host-window-changed-during-a-rescan.md)
+  explains why checking a fresh process table against an old window tree
+  could also miss a background connection to a Machine.
+- [`host-clock-was-never-set.md`](host-clock-was-never-set.md): the host ran
+  about a minute late because nothing set its clock; the base role now runs
+  one time client, and operation records, their verification and the age of
+  what the shell shows survive a clock stepped back.
 - [`host-answer-painted-before-admission.md`](host-answer-painted-before-admission.md):
   a window that had just turned Host could wear Unknown first, journalled as
   `capacity`, when its answer came in while another border was written; the
@@ -37,6 +88,10 @@ proof.
   the Machines band read "Host name unknown" on every host because the words
   were a literal and no read carried the name; the telemetry bridge now
   reports the kernel's host name and the band shows it, or "Host" alone.
+- [`looking-glass-apply-needed-github.md`](looking-glass-apply-needed-github.md):
+  an apply with nothing to change failed because the network was away: the
+  Looking Glass checkout was fetched on every run; the role now asks the
+  origin only when the checkout on disk differs from the pin.
 - [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
   a CI release download was answered with status 618, which
   `curl --retry` does not count as transient, and the toolchain step stopped;
@@ -88,6 +143,11 @@ proof.
   Machines finished by hand then read "Not verified yet" with one Verify
   action that records the earlier steps as set up by hand, and open access
   offers the reviewed close-access step next.
+- [`running-provisioning-read-as-stopped.md`](running-provisioning-read-as-stopped.md):
+  the card dropped the only words that told a live provisioning from a failed
+  one, and a receipt was read without asking whether its domain still exists;
+  a live run now reads as work in progress and a Machine without a domain as
+  not created.
 - [`hyprland-watch-heartbeat-postponed-by-ignored-events.md`](hyprland-watch-heartbeat-postponed-by-ignored-events.md):
   title changes and other ignored Hyprland events restarted the watchers'
   heartbeat, so a busy session read "Workspaces unavailable"; the heartbeat
@@ -132,6 +192,8 @@ proof.
 - [`product-wallpaper-material-and-resolution.md`](product-wallpaper-material-and-resolution.md):
   product relief lacked the preferred stone and sphere materials; native
   product rendering now shares v3, while the engine pins pool resolution.
+  A 4K render also ran out of time on a busy machine; it no longer works
+  out layers that draw nothing.
 - [`product-reader-edge-divergence.md`](product-reader-edge-divergence.md):
   newline translation, locale ranges and symlink following made product
   identity readers disagree on the same input.
@@ -613,6 +675,10 @@ proof.
 - [`shell-refresh-refused-on-first-incomplete-stop.md`](shell-refresh-refused-on-first-incomplete-stop.md):
   the installed shell refresh failed the host apply on one incomplete
   SIGSTOP sample; it now resumes the shell and retries for ten seconds.
+- [`shell-refresh-read-the-shell-it-had-ended.md`](shell-refresh-read-the-shell-it-had-ended.md):
+  systemd still named the killed shell while it was being reaped, and the
+  refresh failed the host apply on its missing `/proc` entry; an exited
+  process is now asked for again within the same 30 seconds.
 - [`shell-connections-held-host-applies.md`](shell-connections-held-host-applies.md):
   Machine connections and applications opened from the shell were in its
   control group, so every apply that changed shell code waited for them to
@@ -687,6 +753,29 @@ proof.
 - [`qml-identifier-reserved-by-older-qt.md`](qml-identifier-reserved-by-older-qt.md):
   a navigation route answer named a local `transient`, which CI's Qt 6.10.2
   reserves and Arch's Qt 6.11.2 accepts; every QML file is now checked for
-  the words the older parser reserves.
+  the words the older parser reserves, and so is the QML that the Python
+  contracts and tools hold as text, where `long` came back.
+- [`lock-screen-under-a-guest-colour.md`](lock-screen-under-a-guest-colour.md):
+  the keyboard kept a guest's network colour under the host's own lock
+  screen, so a lock screen drawn by a fullscreen guest looked the same; a
+  locked host now shows the operator's own keyboard colours.
+- [`installer-fixture-disks-unread-by-a-confined-lsblk.md`](installer-fixture-disks-unread-by-a-confined-lsblk.md):
+  on Ubuntu 26.04 the installed `lsblk` may read only the real `/sys`, so it
+  listed no disk from the installer tests' own trees and still exited 0; the
+  tests now run a copy of the program, and name what was listed when a disk
+  is missing.
+- [`ci-timeout-kills-only-the-direct-child.md`](ci-timeout-kills-only-the-direct-child.md):
+  Ubuntu 26.04's `timeout` kills only the program it started, so the child of
+  a test's stand-in kept a pipe open and the report contract gave up; the
+  stand-ins are now one process, and the contract runs with such a `timeout`.
+- [`wallpaper-choice-replaced-by-an-older-start.md`](wallpaper-choice-replaced-by-an-older-start.md):
+  a wallpaper service that restarted during a choice could put the older
+  image back, a personal photo included, and the controller and the shell
+  read an unclear saved choice in two ways; changes now hold one lock and
+  only the controller reads the choice.
+- [`panel-stayed-off-after-a-short-idle-inhibit.md`](panel-stayed-off-after-a-short-idle-inhibit.md):
+  a program that inhibited idle for a moment while the panel was off started
+  the idle rules again, so the one that turns the panel on had nothing to
+  resume; the compositor now does it at any key or pointer movement.
 
 Author: [importriri](https://github.com/importriri).

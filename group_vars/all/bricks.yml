@@ -36,6 +36,7 @@ brick_requires:
   host_integrity: [base]
   measured_boot: [vfio_boot]
   host_sleep_guard: [kvm_host]
+  host_restart: [kvm_host]
   host_vault: [kvm_host]
   guest_desktop_hyprland: [workstation_kernel, workstation_access]
   guest_visual_assets: [guest_desktop_hyprland]
@@ -45,6 +46,7 @@ brick_requires:
   dev_ide: [guest_desktop_hyprland]
   guest_vault_client: []
   guest_safe_documents: []
+  guest_disposable_browser: []
   looking_glass: [host_desktop_sway, kvm_host]
   host_gaming_mode: [hardware_probe, kvm_host]
   nitro_sense: [base, hardware_probe]
@@ -79,6 +81,7 @@ brick_playbooks:
   host_integrity: playbooks/host-security-plane.yml
   measured_boot: playbooks/measured-boot.yml
   host_sleep_guard: playbooks/host-sleep-guard.yml
+  host_restart: playbooks/host-restart.yml
   host_vault: playbooks/host-vault.yml
   guest_desktop_hyprland: playbooks/guest-arch-hyprland.yml
   guest_visual_assets: playbooks/guest-visual-assets.yml
@@ -88,6 +91,7 @@ brick_playbooks:
   dev_ide: playbooks/guest-arch-dev.yml
   guest_vault_client: playbooks/guest-vault-client.yml
   guest_safe_documents: playbooks/guest-safe-documents.yml
+  guest_disposable_browser: playbooks/guest-arch-browser.yml
   looking_glass: playbooks/looking-glass.yml
   host_gaming_mode: playbooks/host-gaming-mode.yml
   nitro_sense: playbooks/nitro-sense.yml

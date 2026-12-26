@@ -43,6 +43,9 @@ ShellCard {
     readonly property bool setUpByHand: tile.machine.product_managed === true
         && tile.machine.state !== "not-created"
         && tile.provisioning?.status === "verified" && tile.provisioning?.asserted === true
+    // A run that still holds its lock is work in progress, not a warning.
+    readonly property bool provisioningRunning: tile.machine.product_managed === true
+        && tile.provisioning?.status === "incomplete" && tile.provisioning?.running === true
     readonly property string provisioningText: {
         if (tile.machine.product_managed !== true) return "";
         const absent = tile.machine.state === "not-created";
@@ -53,7 +56,9 @@ ShellCard {
         if (reading?.status === "incomplete" && typeof reading.text === "string"
             && reading.text.startsWith("Provisioning incomplete: step ")
             && !/[\r\n/]|\bcd\s/.test(reading.text))
-            return reading.text.replace(/, running now$/, "");
+            return tile.provisioningRunning
+                ? reading.text.replace("Provisioning incomplete: ", "Provisioning: ").replace(/, running now$/, "")
+                : reading.text;
         return absent ? "" : "Provisioning unknown";
     }
     readonly property color wash: tile.theme.knownProvenance(tile.machine.provenance)
@@ -176,7 +181,8 @@ ShellCard {
             elide: Text.ElideRight
             maximumLineCount: 1
             text: tile.provisioningText
-            color: tile.setUpByHand ? tile.theme.textSecondary : tile.theme.semanticStatusColor("warn")
+            color: tile.setUpByHand || (tile.provisioningRunning && tile.provisioningText.startsWith("Provisioning: "))
+                ? tile.theme.textSecondary : tile.theme.semanticStatusColor("warn")
         }
     }
 

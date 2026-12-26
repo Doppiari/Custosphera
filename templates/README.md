@@ -15,6 +15,7 @@ carry runtime observations.
 | --- | --- | --- |
 | [`workstation-dev`](workstation-dev.yml) | `arch-dev-20261003` | permanent, VFIO, dev network, GPU class `dev`, Linux Looking Glass |
 | [`workstation-dev-standard`](workstation-dev-standard.yml) | `arch-dev-standard` (placeholder; draft) | permanent, standard device, dev network, no GPU |
+| [`workstation-personal`](workstation-personal.yml) | `arch` | permanent, standard device, clean network, no GPU, the personal profile |
 | [`server-arch`](server-arch.yml) | `arch` | permanent or disposable, standard device, dev, services or lab network, SSH only |
 | [`server-debian`](server-debian.yml) | `debian-server` (not built; draft) | permanent or disposable, standard device, dev, services or lab network, SSH only |
 | [`server-fedora`](server-fedora.yml) | `fedora` | permanent or disposable, standard device, dev or lab network, SSH only |
@@ -28,6 +29,11 @@ NVIDIA-only session of the workstation it was captured from. It offers no
 disposable Machines: its account and rice are applied after the first boot
 and a disposable Machine discards everything at every stop. Creating a
 Machine from it: [`../docs/first-machine.md`](../docs/first-machine.md).
+
+`workstation-personal` uses the upstream `arch` image and not
+`arch-dev-20261003`: that image carries the NVIDIA-only session of a VFIO
+workstation and its network list is bound to its receipt, so the desktop is
+installed at the first profile pass instead.
 
 The server Templates offer disposable Machines too. Their disk is a libvirt
 transient disk, so every stop throws away what the Machine wrote and every

@@ -221,20 +221,28 @@ Item {
         return name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : name;
     }
 
-    // The words under a sphere: its Machines, then what isolates it.
-    function stateWords(network) {
+    // The words under a sphere: its Machines, then what isolates it. With
+    // `apart`, what isolates a network with Machines is a line of its own.
+    function stateWords(network, apart) {
+        const isolation = "isolated · sealed";
         let words;
+        let line = "";
 
         if (!view.inventoryAvailable)
             words = "machines unknown";
         else if (network.machines.length === 0)
-            words = network.isolated ? "isolated · sealed" : "empty";
-        else
+            words = network.isolated ? isolation : "empty";
+        else {
             words = network.machines.length
                 + (network.machines.length === 1 ? " machine · " : " machines · ")
                 + (network.lit ? "lit: " + network.runningCount + " running"
-                   : network.runningCount + " running")
-                + (network.isolated ? " · isolated · sealed" : "");
+                   : network.runningCount + " running");
+
+            if (network.isolated && apart)
+                line = "\n" + isolation;
+            else if (network.isolated)
+                words += " · " + isolation;
+        }
 
         if (view.inventoryAvailable && !view.machinesCurrent && network.machines.length > 0)
             words += " · last observed";
@@ -244,7 +252,7 @@ Item {
         else if (network.state === "missing")
             words += " · not defined in libvirt";
 
-        return words;
+        return words + line;
     }
 
     // Every listed network, in the source's order, which is the seal's.
@@ -296,7 +304,8 @@ Item {
                     : [])
             };
 
-            network.words = view.stateWords(network);
+            network.words = view.stateWords(network, false);
+            network.wordsApart = view.stateWords(network, true);
             out.push(network);
         }
 
@@ -528,7 +537,7 @@ Item {
     onReducedChanged: view.aim()
 
     function tick() {
-        const now = Date.now();
+        const now = view.shellState.clockNow();
         const step = view.lastTick > 0 ? (now - view.lastTick) : 0;
 
         if (step > 0 && step < 1000) {
@@ -604,12 +613,29 @@ Item {
     // ---------------------------------------------------------- geometry
 
     readonly property int headerHeight: view.tokens.spaceSection + view.tokens.spaceLg
-    readonly property int panelHeight: Math.ceil(Math.min(view.height * 0.36,
-        Math.max(view.tokens.cardHeight + view.tokens.spaceLg * 2,
-                 panel.neededHeight + view.tokens.spaceSm)))
+    // The panel's share of the page, and the height that leaves to the
+    // drawing. The panel then takes the height the drawing cannot use, never
+    // more: nothing here may read the stage's own height.
+    readonly property int panelShare: Math.ceil(Math.min(view.height * 0.36,
+        Math.max(view.tokens.cardHeight + view.tokens.spaceLg * 2, view.panelNeed)))
+    readonly property real panelNeed: panel.neededHeight + view.tokens.spaceSm
+    readonly property real drawingRoom:
+        view.height - view.headerHeight - view.panelShare - view.tokens.spaceLg
+    readonly property int panelHeight: view.panelShare + Math.max(0, Math.floor(Math.min(
+        view.panelNeed - view.panelShare, view.drawingRoom - view.drawing.height - view.cornerRoom)))
 
     readonly property real stageWidth: stage.width
     readonly property real stageHeight: stage.height
+
+    // The height the panel leaves for the words in the stage's lower corners,
+    // on a page too narrow for them beside the nearest network's: twice
+    // theirs, because the drawing stands in the middle of what is left.
+    readonly property real cornerRoom: {
+        const near = Math.max(0, ...view.drawing.rows.filter(row => row.near).map(row => row.half));
+
+        return Math.max(hint.width, outsideList.width) + view.tokens.workspacePadding + view.tokens.spaceSm
+            > view.stageWidth / 2 - near ? 2 * (Math.max(hint.height, outsideList.height) + view.tokens.spaceSm) : 0;
+    }
 
     // The seal on the floor, seen at a tilt, and the host above its centre.
     // `depthSpan` is the seal's half height on screen: the largest that
@@ -617,8 +643,6 @@ Item {
     // the near networks' words under the engraving on the stage, measured
     // with the labels' real heights.
     readonly property real tilt: 0.36
-    readonly property real networkWordsHeight: wordsProbe.height
-    readonly property real hostWordsHeight: hostWords.height
     readonly property real minDepth: view.tokens.spaceSection
     readonly property real maxDepth: Math.max(view.minDepth, view.stageWidth * 0.33 * view.tilt)
 
@@ -631,10 +655,26 @@ Item {
             54, view.stageWidth / 26, (depth * 0.3 + view.tokens.spaceXl) / 1.62 / 0.944));
     }
 
+    // The words of a network as they are drawn, and the height of a
+    // network's words and of the host's.
+    function wordsOf(network, apart) {
+        return apart ? network.wordsApart : network.words;
+    }
+
+    function wordsHeight(network, apart) {
+        const lines = view.wordsOf(network, apart).split("\n").length;
+
+        return wordsProbe.height + (lines - 1) * stateProbe.spacedLine;
+    }
+
+    function hostWordsHeight(sentence) {
+        return sectionProbe.height + (sentence ? 2 : 1) * (wordsProbe.spacing + monoProbe.height);
+    }
+
     // The seal at a depth, with the host's centre at 0: each network's place
     // on the floor and its sphere lifted above it, larger toward the front,
     // and how far up and down the drawing and its words reach.
-    function sealAt(depth) {
+    function sealAt(depth, apart, sentence) {
         const count = view.networks.length;
         const lift = depth * 0.5;
         const floorOffset = lift * 1.6;
@@ -642,7 +682,7 @@ Item {
         const base = view.sphereBaseFor(depth);
         const wordsLine = floorOffset + depth * 1.13 + view.tokens.spaceLg;
         const spots = [];
-        let top = -hostRadius * 1.18 - view.hostWordsHeight;
+        let top = -hostRadius * 1.18 - view.hostWordsHeight(sentence);
         let bottom = floorOffset + depth * 1.15;
 
         for (let index = 0; index < count; index++) {
@@ -654,6 +694,8 @@ Item {
             const radius = base * scale * 1.12;
             const below = near > 0.75;
             const reach = radius * 1.62;
+            const words = view.wordsHeight(view.networks[index], apart);
+            const drop = below ? Math.max(reach + view.tokens.spaceXs, wordsLine - y) : 0;
 
             spots.push({
                 "angle": angle,
@@ -662,13 +704,11 @@ Item {
                 "y": y,
                 "radius": radius,
                 "below": below,
-                "drop": below ? Math.max(reach + view.tokens.spaceXs, wordsLine - y) : 0
+                "drop": drop,
+                "wordsTop": below ? y + drop : y - reach - view.tokens.spaceXs - words
             });
-            top = Math.min(top, y - reach
-                - (below ? 0 : view.tokens.spaceXs + view.networkWordsHeight));
-            bottom = Math.max(bottom, below
-                ? y + Math.max(reach + view.tokens.spaceXs, wordsLine - y) + view.networkWordsHeight
-                : y + reach);
+            top = Math.min(top, y - reach - (below ? 0 : view.tokens.spaceXs + words));
+            bottom = Math.max(bottom, below ? y + drop + words : y + reach);
         }
 
         return {
@@ -681,11 +721,12 @@ Item {
         };
     }
 
-    readonly property real depthSpan: {
+    // The largest depth whose drawing and words fit the height.
+    function depthFor(apart, sentence) {
         const fits = depth => {
-            const seal = view.sealAt(depth);
+            const seal = view.sealAt(depth, apart, sentence);
 
-            return seal.bottom - seal.top <= view.stageHeight - view.tokens.spaceXs * 2;
+            return seal.bottom - seal.top <= view.drawingRoom - view.tokens.spaceXs * 2;
         };
         let low = view.minDepth;
         let high = view.maxDepth;
@@ -704,8 +745,126 @@ Item {
 
         return low;
     }
-    readonly property var seal: view.sealAt(view.depthSpan)
-    readonly property real sealRadius: view.depthSpan / view.tilt
+
+    // Every line of words on the seal: whose it is, where it stands (`along`
+    // is its place sideways, as a share of the seal's radius), half its
+    // width and its height on screen.
+    function wordRows(seal, apart, sentence) {
+        const gap = wordsProbe.spacing;
+        const rows = [];
+        const add = (owner, along, near, words, metrics, top, height) => rows.push({
+            "owner": owner, "along": along, "near": near, "top": top, "bottom": top + height,
+            "half": Math.max(0, ...words.split("\n").map(line => metrics.advanceWidth(line))) / 2
+        });
+        let top = -seal.hostRadius * 1.18 - view.hostWordsHeight(sentence);
+
+        add(-1, 0, false, view.hostTitle, sectionMetrics, top, sectionProbe.height);
+        top += sectionProbe.height + gap;
+
+        if (sentence) {
+            add(-1, 0, false, view.hostSentence, monoMetrics, top, monoProbe.height);
+            top += monoProbe.height + gap;
+        }
+
+        add(-1, 0, false, view.freshnessLine, monoMetrics, top, monoProbe.height);
+
+        seal.spots.forEach((spot, index) => {
+            const network = view.networks[index];
+            const along = Math.cos(spot.angle);
+            const state = spot.wordsTop + sectionProbe.height + gap;
+
+            add(index, along, spot.below, network.title, sectionMetrics, spot.wordsTop, sectionProbe.height);
+            add(index, along, spot.below, view.wordsOf(network, apart), stateMetrics, state,
+                spot.wordsTop + view.wordsHeight(network, apart) - state);
+        });
+
+        return rows;
+    }
+
+    // The drawing with one choice of words. It keeps the seal's own
+    // proportions unless two lines at the same height would meet: then it
+    // spreads sideways, as far as they need and the stage has room.
+    function arrange(apart, sentence) {
+        const depth = view.depthFor(apart, sentence);
+        const seal = view.sealAt(depth, apart, sentence);
+        const rows = view.wordRows(seal, apart, sentence);
+        const own = depth / view.tilt;
+        const edge = view.stageWidth / 2 - view.tokens.spaceSm;
+        const pairs = [];
+        let asked = own;
+        let most = Infinity;
+
+        for (let index = 0; index < rows.length; index++) {
+            const row = rows[index];
+            const side = Math.abs(row.along);
+            const reach = row.owner < 0 ? 0 : seal.spots[row.owner].radius * 1.62;
+
+            if (side > 0.01)
+                most = Math.min(most, (edge - Math.max(row.half, reach)) / side);
+
+            for (const other of rows.slice(index + 1)) {
+                if (other.owner === row.owner || other.top >= row.bottom || row.top >= other.bottom)
+                    continue;
+
+                const pair = { "apart": Math.abs(row.along - other.along),
+                               "clear": row.half + other.half + view.tokens.spaceSm };
+
+                pairs.push(pair);
+
+                if (pair.apart > 0.01)
+                    asked = Math.max(asked, pair.clear / pair.apart);
+            }
+        }
+
+        const radius = Math.max(own, Math.min(asked, most));
+        // How many pixels are still missing: between two lines, and between
+        // a line and the side of the stage.
+        const missing = pairs.map(pair => pair.clear - pair.apart * radius)
+            .concat(rows.map(row => Math.abs(row.along) * radius + row.half - edge));
+        const height = seal.bottom - seal.top + view.tokens.spaceXs * 2;
+
+        return {
+            "apart": apart,
+            "sentence": sentence,
+            "depth": depth,
+            "seal": seal,
+            "rows": rows,
+            "radius": radius,
+            "height": height,
+            // On a page too low for the smallest drawing, what the stage
+            // cuts off under it.
+            "cut": Math.max(0, height - view.drawingRoom),
+            "missing": missing.filter(pixels => pixels > 0.01).reduce((sum, pixels) => sum + pixels, 0)
+        };
+    }
+
+    // The words give way in this order, each step only when the one before
+    // leaves words over words: the drawing spreads, what isolates a network
+    // takes its own line, the host's sentence is left out of the drawing (the
+    // hidden list keeps it). The freshness line always stays. A step that
+    // would cut more off under the drawing is not taken: on a low page the
+    // sentence goes and the isolation keeps its line. When nothing is enough,
+    // the drawing whose lines miss the least room sideways is kept.
+    readonly property var drawing: {
+        let best = view.arrange(false, true);
+
+        for (const [apart, sentence] of [[true, true], [true, false], [false, false]]) {
+            if (best.missing === 0)
+                break;
+
+            const next = view.arrange(apart, sentence);
+
+            if (next.missing < best.missing && next.cut <= best.cut + 0.01)
+                best = next;
+        }
+
+        return best;
+    }
+    readonly property real depthSpan: view.drawing.depth
+    readonly property var seal: view.drawing.seal
+    readonly property real sealRadius: view.drawing.radius
+    // The floor's tilt on screen: flatter where the drawing is spread.
+    readonly property real floorTilt: view.depthSpan / view.sealRadius
     readonly property real sphereBase: view.seal.base
     readonly property real hostRadius: view.seal.hostRadius
     readonly property real centreX: view.stageWidth / 2
@@ -873,6 +1032,9 @@ Item {
 
     // ------------------------------------------------------------- words
 
+    readonly property string hostTitle: "Host"
+    readonly property string hostSentence: "every path passes here"
+
     readonly property string summaryLine: {
         const managedCount = view.managed.length;
         const runningCount = view.managed.filter(view.running).length;
@@ -938,30 +1100,36 @@ Item {
         return "The outbound rule of this mode is not known.";
     }
 
-    readonly property var detail: view.selected === null ? null : ({
-        "title": view.selected.title,
-        "colour": view.selected.colour,
-        "subnet": view.selected.subnet || "subnet unknown",
-        "summary": !view.inventoryAvailable ? "Machines unknown"
-            : view.selected.machines.length === 0 ? "No machines"
-            : view.selected.machines.length
-              + (view.selected.machines.length === 1 ? " machine · " : " machines · ")
-              + view.selected.runningCount + " running",
-        "facts": [
-            ["Gateway", view.gatewayWords(view.selected.gateway)],
-            ["Mode", view.modeWord(view.selected.forward)],
-            ["DHCP", view.dhcpWords(view.selected.dhcp)],
-            ["GPU level", view.levelWords(view.selected.name)],
-            ["Traffic", view.rateWords(view.selected.traffic)]
-        ],
-        "rule": view.ruleWords(view.selected.forward),
-        // An unreadable inventory never reads as an empty network.
-        "empty": !view.inventoryAvailable
-            ? "Machines unknown: the Machine inventory cannot be read."
-            : view.selected.isolated
-            ? "This network is sealed and empty: no route out and no route to any other network."
-            : "No Machines in this network."
-    })
+    function detailOf(network) {
+        return {
+            "name": network.name,
+            "title": network.title,
+            "colour": network.colour,
+            "subnet": network.subnet || "subnet unknown",
+            "summary": !view.inventoryAvailable ? "Machines unknown"
+                : network.machines.length === 0 ? "No machines"
+                : network.machines.length
+                  + (network.machines.length === 1 ? " machine · " : " machines · ")
+                  + network.runningCount + " running",
+            "facts": [
+                ["Gateway", view.gatewayWords(network.gateway)],
+                ["Mode", view.modeWord(network.forward)],
+                ["DHCP", view.dhcpWords(network.dhcp)],
+                ["GPU level", view.levelWords(network.name)],
+                ["Traffic", view.rateWords(network.traffic)]
+            ],
+            "rule": view.ruleWords(network.forward),
+            // An unreadable inventory never reads as an empty network.
+            "empty": !view.inventoryAvailable
+                ? "Machines unknown: the Machine inventory cannot be read."
+                : network.isolated
+                ? "This network is sealed and empty: no route out and no route to any other network."
+                : "No Machines in this network."
+        };
+    }
+
+    readonly property var details: view.networks.map(view.detailOf)
+    readonly property var detail: view.selectedIndex >= 0 ? view.details[view.selectedIndex] : null
 
     function networkLine(network) {
         return network.title + ", " + network.words + ", " + view.modeWord(network.forward)
@@ -1042,7 +1210,7 @@ Item {
                 objectName: "sfere-title"
                 tokens: view.tokens
                 role: "display"
-                text: view.zoomed ? view.networks[view.entered].title : view.shellState.productName
+                text: view.zoomed ? view.networks[view.entered].title : "Sfere"
                 color: view.theme.textPrimary
             }
 
@@ -1121,7 +1289,7 @@ Item {
                 centreX: view.centreX
                 floorY: view.floorY
                 radius: view.sealRadius
-                tilt: view.tilt
+                tilt: view.floorTilt
                 places: view.floorPlaces
             }
 
@@ -1135,7 +1303,7 @@ Item {
                 centreX: view.centreX
                 floorY: view.floorY
                 radius: view.sealRadius
-                tilt: view.tilt
+                tilt: view.floorTilt
                 hostX: view.hostX
                 hostY: view.hostY
                 hostRadius: view.hostRadius
@@ -1202,15 +1370,17 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     tokens: view.tokens
                     role: "section"
-                    text: "Host"
+                    text: view.hostTitle
                     color: view.theme.textPrimary
                 }
 
                 ShellLabel {
+                    objectName: "sfere-host-sentence"
                     anchors.horizontalCenter: parent.horizontalCenter
+                    visible: view.drawing.sentence
                     tokens: view.tokens
                     role: "mono"
-                    text: "every path passes here"
+                    text: view.hostSentence
                     color: view.theme.textQuiet
                 }
 
@@ -1271,6 +1441,7 @@ Item {
                                 tokens: view.tokens
                                 theme: view.theme
                                 network: slot.network
+                                words: view.wordsOf(slot.network, view.drawing.apart)
                                 place: slot.index
                                 radius: slot.modelData.radius
                                 time: view.coreTime
@@ -1445,6 +1616,8 @@ Item {
 
         // External and unplaced Machines, outside the seal, bottom left.
         Column {
+            id: outsideList
+
             objectName: "sfere-outside"
             x: view.tokens.workspacePadding
             y: stage.height - height - view.tokens.spaceSm
@@ -1500,6 +1673,9 @@ Item {
         }
 
         ShellLabel {
+            id: hint
+
+            objectName: "sfere-hint"
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: view.tokens.spaceSm
@@ -1553,6 +1729,7 @@ Item {
         theme: view.theme
         icons: view.icons
         detail: view.detail
+        details: view.details
         // With no network to show, every managed Machine is still one card
         // away: the panel lists them all.
         machines: view.selected ? view.selected.machines : (view.networksReady ? [] : view.managed)
@@ -1566,7 +1743,22 @@ Item {
         onCreateRequested: view.createRequested()
     }
 
-    // A network's two lines of words, never shown: the layout measures them.
+    // Page Up and Page Down read the details wherever the keyboard is on the
+    // page; a dialog over it disables the view, and these with it.
+    Shortcut {
+        sequences: [StandardKey.MoveToPreviousPage]
+        enabled: view.shown && view.enabled && panel.scrolls
+        onActivated: panel.page(-1)
+    }
+
+    Shortcut {
+        sequences: [StandardKey.MoveToNextPage]
+        enabled: view.shown && view.enabled && panel.scrolls
+        onActivated: panel.page(1)
+    }
+
+    // A network's two lines of words and one of the host's, never shown: the
+    // layout measures them.
     Column {
         id: wordsProbe
 
@@ -1576,16 +1768,49 @@ Item {
         Accessible.ignored: true
 
         ShellLabel {
+            id: sectionProbe
+
             tokens: view.tokens
             role: "section"
             text: "Network"
         }
 
         ShellLabel {
+            id: stateProbe
+
             tokens: view.tokens
             role: "meta"
             text: "machines"
         }
+    }
+
+    ShellLabel {
+        id: monoProbe
+
+        opacity: 0
+        enabled: false
+        Accessible.ignored: true
+        tokens: view.tokens
+        role: "mono"
+        text: "data"
+    }
+
+    FontMetrics {
+        id: sectionMetrics
+
+        font: sectionProbe.font
+    }
+
+    FontMetrics {
+        id: stateMetrics
+
+        font: stateProbe.font
+    }
+
+    FontMetrics {
+        id: monoMetrics
+
+        font: monoProbe.font
     }
 
     // The same content as a list, for a screen reader. It draws nothing.

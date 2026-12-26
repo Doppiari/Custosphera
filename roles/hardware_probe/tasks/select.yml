@@ -4,29 +4,18 @@
 # or hardware. ADR 0052: `auto` considers only profiles that pass a GPU
 # through; a profile without VFIO IDs must say gpu_passthrough: false, or
 # it would match every computer.
-- name: Refuse a profile without VFIO IDs that claims GPU passthrough
+- name: Require the reviewed profiles and their original unique keys
   ansible.builtin.assert:
     that:
-      - >-
-        host_profiles | dict2items
-        | selectattr('value.vfio_ids', 'equalto', [])
-        | rejectattr('value.gpu_passthrough', 'defined') | list | length == 0
-      - >-
-        host_profiles | dict2items
-        | selectattr('value.gpu_passthrough', 'defined')
-        | selectattr('value.gpu_passthrough', 'equalto', false)
-        | rejectattr('value.vfio_ids', 'equalto', []) | list | length == 0
-    fail_msg: >-
-      Every host profile names its VFIO IDs, or says gpu_passthrough: false
-      and names none.
+      - host_profiles | reviewed_host_profiles(role_path)
+    fail_msg: The loaded host profiles differ from the hardware policy.
 
+# The rule is files/host_profiles.py, which filter_plugins/host_profiles.py
+# reads without following a link and runs: the installer runs the same file
+# before it erases a disk, so both always accept the same computers.
 - name: Match the profiles that pass a GPU through
   ansible.builtin.set_fact:
-    hardware_probe_matches: >-
-      {{ host_profiles | dict2items
-         | rejectattr('value.gpu_passthrough', 'defined')
-         | selectattr('value.vfio_ids', 'subset', hardware_probe_detected_ids)
-         | map(attribute='key') | list }}
+    hardware_probe_matches: "{{ host_profiles | matching_host_profiles(hardware_probe_detected_ids) }}"
 
 - name: Require one unambiguous automatic profile match
   when: host_profile == 'auto'

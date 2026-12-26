@@ -14,9 +14,17 @@ QtObject {
     // against that reading, never against any Machine (ADR 0038).
     property var usb: []
     property real usbObservedAt: 0
+    // The host's clock, which may be corrected backwards at any time. Only
+    // its forward movement counts as time passed; a step back counts as none.
     property real now: Date.now()
+    property real lastNow: 0
+    property real elapsed: 0
+    property int arrivals: 0
     property bool known: false
     readonly property int settlingMs: 60000
+    // How far ahead of `now` a just finished operation may be dated: `now`
+    // ticks every two seconds.
+    readonly property int datingMs: 5000
     readonly property var actionVerbs: ({
         "vm.managed-start": "start", "vm.managed-shutdown": "shutdown",
         "vm.managed-reboot": "reboot", "vm.force-stop": "force-stop",
@@ -77,9 +85,18 @@ QtObject {
             : phase === "verifying" ? "Execution finished — verifying machine state"
             : phase === "failed" ? "Operation failed (exit " + record.rc + ")"
             : "Operation interrupted — its unit stopped before finishing";
+        // What verification compares is what this shell saw, in the order it
+        // saw it, never two dates: the readings at hand now are older than
+        // this transition whatever the clock said when they came. A finish
+        // first seen here and dated in the future was written before the
+        // clock was corrected, so nothing says how long ago that was.
         tracker.publish({id: record.operation_id, machine: record.machine,
             verb: tracker.actionVerbs[record.action_id], phase: phase,
-            updated: record.updated_at * 1000, created: record.created_at * 1000,
+            updated: record.updated_at * 1000,
+            order: old ? old.order : ++tracker.arrivals, since: tracker.elapsed,
+            undated: !old && record.updated_at * 1000 > tracker.now + tracker.datingMs,
+            readings: {inventory: tracker.inventoryObservedAt,
+                workbench: tracker.workbenchObservedAt, usb: tracker.usbObservedAt},
             rc: record.rc, detail: detail});
         tracker.refreshRequested();
         if (!deferReconcile)
@@ -115,20 +132,32 @@ QtObject {
         tracker.reconcile();
         return true;
     }
+    // A reading that came after the operation was seen to finish.
+    function fresh(record, source, observedAt) {
+        return observedAt > 0 && observedAt !== record.readings[source];
+    }
+    function late(record) {
+        return record.undated || tracker.elapsed - record.since >= tracker.settlingMs
+            || tracker.now - record.updated >= tracker.settlingMs;
+    }
     function reconcile() {
         if (!tracker.known) return;
         for (const original of tracker.records) {
             if (original.phase !== "verifying") continue;
             const record = Object.assign({}, original);
-            const newer = tracker.records.some(r => r.machine === record.machine
-                && r.created > record.created);
+            // Verified only before its deadline and only while it is the last
+            // operation seen on that Machine.
+            const settle = tracker.late(record) || tracker.records.some(
+                r => r.machine === record.machine && r.order > record.order);
             const candidate = tracker.workbench.find(c => c.domain === record.machine);
             const machine = tracker.inventory.find(m => m.name === record.machine);
             // A Workbench candidate is not in the product inventory; its
             // power state comes from the Workbench reading instead.
             const observed = machine ? String(machine.state).toLowerCase()
                 : candidate ? String(candidate.runtime).toLowerCase() : "";
-            const observedAt = machine ? tracker.inventoryObservedAt : tracker.workbenchObservedAt;
+            const observedFresh = machine
+                ? tracker.fresh(record, "inventory", tracker.inventoryObservedAt)
+                : tracker.fresh(record, "workbench", tracker.workbenchObservedAt);
             const needsTransitionProof =
                 ["reboot", "power-cycle"].indexOf(record.verb) >= 0;
             // Provisioning creates and starts the domain, so it ends Running.
@@ -149,13 +178,12 @@ QtObject {
                 const identity = parts.length === 5 ? parts[3] + ":" + parts[4] : "";
                 const device = tracker.usb.find(d => d.port === port
                     && d.vendor_id + ":" + d.product_id === identity);
-                if (!newer && device
-                    && tracker.usbObservedAt >= record.updated
-                    && tracker.usbObservedAt <= record.updated + tracker.settlingMs
+                if (!settle && device
+                    && tracker.fresh(record, "usb", tracker.usbObservedAt)
                     && device.authorized === 1) {
                     record.phase = "completed";
                     record.detail = "Execution succeeded; the device is allowed";
-                } else if (newer || tracker.now - record.updated >= tracker.settlingMs) {
+                } else if (settle) {
                     record.phase = "unverified";
                     record.detail = "Execution succeeded; the USB list did not show the device allowed";
                 } else {
@@ -164,13 +192,12 @@ QtObject {
             } else if (record.verb === "seal") {
                 // A seal leaves the domain shut off; only the Workbench
                 // registry, read after it finished, shows the capture.
-                if (!newer && candidate
-                    && tracker.workbenchObservedAt >= record.updated
-                    && tracker.workbenchObservedAt <= record.updated + tracker.settlingMs
+                if (!settle && candidate
+                    && tracker.fresh(record, "workbench", tracker.workbenchObservedAt)
                     && candidate.state === "captured") {
                     record.phase = "completed";
                     record.detail = "Execution succeeded; the Workbench shows the capture";
-                } else if (newer || tracker.now - record.updated >= tracker.settlingMs) {
+                } else if (settle) {
                     record.phase = "unverified";
                     record.detail = "Execution succeeded; the Workbench did not show the capture";
                 } else {
@@ -180,11 +207,11 @@ QtObject {
                 // A verification leaves the power state as it was; only an
                 // inventory reading taken after it ended, showing the
                 // verified receipt, verifies it.
-                if (!newer && observedAt >= record.updated && observedAt <= record.updated + tracker.settlingMs
+                if (!settle && observedFresh
                     && machine?.provisioning?.status === "verified") {
                     record.phase = "completed";
                     record.detail = "Execution succeeded; the inventory shows the verified receipt";
-                } else if (newer || tracker.now - record.updated >= tracker.settlingMs) {
+                } else if (settle) {
                     record.phase = "unverified";
                     record.detail = "Execution succeeded; the inventory did not show a verified receipt";
                 } else {
@@ -199,14 +226,11 @@ QtObject {
                 record.phase = "unverified";
                 record.detail =
                     "Execution succeeded; lifecycle transition was not independently verified";
-            } else if (!newer && observed.length
-                && observedAt >= record.updated
-                && observedAt <= record.updated + tracker.settlingMs
-                && observed === wanted) {
+            } else if (!settle && observedFresh && observed === wanted) {
                 record.phase = "completed";
                 record.detail =
                     "Execution succeeded; backend state verified: " + wanted;
-            } else if (newer || tracker.now - record.updated >= tracker.settlingMs) {
+            } else if (settle) {
                 record.phase = "unverified";
                 record.detail =
                     "Execution succeeded; expected machine state was not verified";
@@ -220,5 +244,13 @@ QtObject {
     onInventoryObservedAtChanged: tracker.reconcile()
     onWorkbenchObservedAtChanged: tracker.reconcile()
     onUsbObservedAtChanged: tracker.reconcile()
-    onNowChanged: tracker.reconcile()
+    onNowChanged: {
+        tracker.elapsed += Math.max(0, tracker.now - tracker.lastNow);
+        tracker.lastNow = tracker.now;
+        tracker.reconcile();
+    }
+    Component.onCompleted: {
+        tracker.lastNow = tracker.now;
+        tracker.elapsed = 0;
+    }
 }
