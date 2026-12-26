@@ -5,6 +5,10 @@ Whatever the comparison says, two domains are refused: one whose display
 server listens anywhere but a UNIX socket or loopback (graphics_exposure), and
 one with an interface that turns off its network's port isolation
 (port_isolation_override).
+
+A Machine that leases the GPU has two reviewed definitions (ADR 0019). With
+--alternative the actual domain may match the expected file or the
+alternative, exactly, and the answer says which one it was.
 """
 from __future__ import annotations
 
@@ -362,22 +366,41 @@ def signature(path: Path) -> dict[str, Any]:
     }
 
 
+def drift(expected: dict[str, Any], actual: dict[str, Any], legacy: tuple[bool, ...] = (False,)) -> list[str]:
+    """Every managed field on which the actual domain differs; no older contract is taken by default."""
+    return [
+        f"{key}: expected {expected[key]!r}, got {actual[key]!r}"
+        for key in expected
+        if not contract_value_matches(key, expected, actual, *legacy)
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--expected", required=True)
     parser.add_argument("--actual", required=True)
+    parser.add_argument("--alternative", help="a second reviewed definition the actual one may match instead")
     parser.add_argument("--allow-legacy-missing-dac-relabel", action="store_true")
     parser.add_argument("--allow-legacy-missing-spice-sound", action="store_true")
     parser.add_argument("--allow-legacy-duplex-codec", action="store_true")
     parser.add_argument("--allow-legacy-shared-identity", action="store_true")
     args = parser.parse_args()
+    legacy = (
+        args.allow_legacy_missing_dac_relabel,
+        args.allow_legacy_missing_spice_sound,
+        args.allow_legacy_duplex_codec,
+        args.allow_legacy_shared_identity,
+    )
+    # An older contract is recognised against one definition only: with two,
+    # the answer would no longer say what the domain is.
+    if args.alternative is not None and any(legacy):
+        parser.error("--alternative cannot be used with an --allow-legacy option")
+    paths = [("expected", args.expected), ("actual", args.actual)]
+    if args.alternative is not None:
+        paths.append(("alternative", args.alternative))
     try:
-        expected = signature(Path(args.expected))
-        actual = signature(Path(args.actual))
-        roots = [
-            (label, ET.parse(path).getroot())
-            for label, path in (("expected", args.expected), ("actual", args.actual))
-        ]
+        signatures = {label: signature(Path(path)) for label, path in paths}
+        roots = [(label, ET.parse(path).getroot()) for label, path in paths]
     except (OSError, ET.ParseError, ValueError) as exc:
         print(f"domain XML contract cannot be read: {exc}", file=sys.stderr)
         return 2
@@ -394,25 +417,19 @@ def main() -> int:
                 print(f"- {problem}", file=sys.stderr)
     if refused:
         return 1
-    errors = [
-        f"{key}: expected {expected[key]!r}, got {actual[key]!r}"
-        for key in expected
-        if not contract_value_matches(
-            key,
-            expected,
-            actual,
-            args.allow_legacy_missing_dac_relabel,
-            args.allow_legacy_missing_spice_sound,
-            args.allow_legacy_duplex_codec,
-            args.allow_legacy_shared_identity,
-        )
-    ]
-    if errors:
-        print("domain XML contract drift:", file=sys.stderr)
-        for error in errors:
-            print(f"- {error}", file=sys.stderr)
+    reports = [("domain XML contract drift:", drift(signatures["expected"], signatures["actual"], legacy))]
+    matched = None if reports[0][1] else "expected"
+    if matched is None and args.alternative is not None:
+        reports.append(("domain XML contract drift from the alternative:",
+                        drift(signatures["alternative"], signatures["actual"])))
+        matched = None if reports[1][1] else "alternative"
+    if matched is None:
+        for headline, errors in reports:
+            print(headline, file=sys.stderr)
+            for error in errors:
+                print(f"- {error}", file=sys.stderr)
         return 1
-    print("domain XML contract: OK")
+    print("domain XML contract: OK" + ("" if args.alternative is None else f" ({matched})"))
     return 0
 
 

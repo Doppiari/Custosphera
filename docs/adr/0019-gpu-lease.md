@@ -101,8 +101,8 @@ preconditions above is completed by that decision.
   (software-verified in `tests/gpu_lease_shapes_contract.py`). A VM spec may
   say `gpu_lease: optional`; the planner accepts it only for a `vfio` spec on
   a Linux image that supports both devices. The domain template then renders
-  the shape named by `guest_gpu_render`, `with` unless told otherwise, and
-  the metadata says which in `gpu-lease`:
+  the shape named by `guest_gpu_render`, or else the one validation found the
+  Machine in, or else `with`; the metadata says which in `gpu-lease`:
   - `with` is the VFIO shape of today;
   - `without` is the same Machine without the GPU functions, without the
     Looking Glass command line and without the CPU pinning. The pinning goes
@@ -111,18 +111,26 @@ preconditions above is completed by that decision.
     scheduler may still place the unpinned run on them. Everything else
     stays as reviewed for this Machine: the inputs, the SPICE socket, the
     emulated VGA, the memory and the absent balloon.
-- Not built: managed XML validation still accepts only the GPU shape, nothing
-  chooses a shape at start, and no Template offers `gpu_lease`. Every VFIO
-  Machine, one with the lease in a hand-written spec included, is still
-  created and started with the GPU every time.
+- Built: managed XML validation (software-verified in
+  `tests/gpu_lease_validation_contract.py`). Every lifecycle operation
+  compares a GPU-capable Machine with both reviewed shapes, accepts only an
+  exact match with one of them and names the one it holds; anything else is
+  refused. Contracts older than the current one (the DAC pin, the SPICE
+  sound, the playback-only codec, the Machine's own QEMU identity) are
+  recognised only in the shape with the GPU. Whatever redefines the Machine
+  afterwards (a reconfiguration, the smaller allocation of a start, a reset)
+  keeps the shape it holds; a new Machine is created with the GPU.
+- Not built: nothing chooses a shape at start, and no Template offers
+  `gpu_lease`. Every VFIO Machine, one with the lease in a hand-written spec
+  included, is still created and started with the GPU every time.
 - Activation: none — the hook is installed with the GPU handoff policy, but
   no managed flow defines a mapped Machine without its GPU. The
   selected [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
   remains `draft`, with `standard: true` and `vfio: false`. This decision
   neither promotes it nor makes it runnable in both shapes.
-- After the prerequisites, the managed XML validation and Start changes
-  above need separate reviewed implementation work. The
-  existing trust ladder, ownership checks and fail-closed refusals remain.
+- After the prerequisites, the Start change above needs separate reviewed
+  implementation work. The existing trust ladder, ownership checks and
+  fail-closed refusals remain.
 
 ## Consequences
 

@@ -226,8 +226,17 @@
       deferred until shut off because offline image tools must not inspect a
       disk being modified by QEMU.
 
+# A Machine that leases the GPU has two reviewed definitions (ADR 0019), with
+# the GPU and without it, and may hold either. The comparison says which, in
+# guest_domain_gpu_run, and later renders keep that shape. A fact outranks a
+# task's own variables, so the shape one render asks for (guest_gpu_render) is
+# never set as a fact.
 - name: Verify the managed domain contract in a transient directory
   block:
+    - name: Forget the GPU shape an earlier validation observed
+      ansible.builtin.set_fact:
+        guest_domain_gpu_run: null
+
     - name: Create a private transient XML workspace
       ansible.builtin.tempfile:
         state: directory
@@ -244,6 +253,8 @@
         owner: root
         group: root
         mode: "0600"
+      vars:
+        guest_gpu_render: with
       changed_when: false
       check_mode: false
 
@@ -252,6 +263,28 @@
         argv:
           - "{{ guest_virt_xml_validate_bin }}"
           - "{{ guest_xml_workspace.path }}/desired.xml"
+      changed_when: false
+      check_mode: false
+
+    - name: Render the reviewed definition of a leased Machine without the GPU
+      when: guest_plan.gpu_lease | default(none) is not none
+      ansible.builtin.template:
+        src: domain.xml.j2
+        dest: "{{ guest_xml_workspace.path }}/desired-without-gpu.xml"
+        owner: root
+        group: root
+        mode: "0600"
+      vars:
+        guest_gpu_render: without
+      changed_when: false
+      check_mode: false
+
+    - name: Validate the definition without the GPU against libvirt schemas
+      when: guest_plan.gpu_lease | default(none) is not none
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_virt_xml_validate_bin }}"
+          - "{{ guest_xml_workspace.path }}/desired-without-gpu.xml"
       changed_when: false
       check_mode: false
 
@@ -278,18 +311,19 @@
 
     - name: Compare only the domain fields owned by the guest brick
       ansible.builtin.command:
-        argv:
-          - "{{ guest_python_bin }}"
-          - "{{ guest_xml_contract_tool }}"
-          - --expected
-          - "{{ guest_xml_workspace.path }}/desired.xml"
-          - --actual
-          - "{{ guest_xml_workspace.path }}/actual.xml"
+        argv: >-
+          {{ [guest_python_bin, guest_xml_contract_tool,
+              '--expected', guest_xml_workspace.path ~ '/desired.xml',
+              '--actual', guest_xml_workspace.path ~ '/actual.xml'] +
+             (['--alternative', guest_xml_workspace.path ~ '/desired-without-gpu.xml']
+              if guest_plan.gpu_lease | default(none) is not none else []) }}
       register: guest_xml_contract_strict
       changed_when: false
       failed_when: false
       check_mode: false
 
+    # The comparisons below recognise older contracts, and only in the shape
+    # with the GPU: no leased Machine predates them.
     - name: Recognize only the pre-DAC-pin managed domain contract
       when: guest_xml_contract_strict.rc != 0
       ansible.builtin.command:
@@ -425,6 +459,25 @@
           predates the DAC relabel pin or the managed ICH9 SPICE sound device.
           Resource reconfiguration may absorb only the latter. Strict comparison reported:
           {{ guest_xml_contract_strict.stderr | trim }}
+
+    # An answer that names neither shape has no entry in the table, and the
+    # validation stops. A refused comparison gets here only when an older
+    # contract was recognised, and that is the shape with the GPU.
+    - name: Record which GPU shape a leased Machine holds
+      when: guest_plan.gpu_lease | default(none) is not none
+      vars:
+        guest_gpu_run_answers:
+          "domain XML contract: OK (expected)": with
+          "domain XML contract: OK (alternative)": without
+      ansible.builtin.set_fact:
+        guest_domain_gpu_run: >-
+          {{ guest_gpu_run_answers[guest_xml_contract_strict.stdout | trim]
+             if guest_xml_contract_strict.rc == 0 else 'with' }}
+
+    - name: Say which GPU shape a leased Machine holds
+      when: guest_plan.gpu_lease | default(none) is not none
+      ansible.builtin.debug:
+        msg: "{{ guest_plan.name }} is defined {{ guest_domain_gpu_run }} the GPU."
 
     - name: Predict the exact legacy managed XML migration
       when:

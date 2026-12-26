@@ -18,6 +18,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   disposable Machine keeps an open guest agent and an old SSH key after a restart. Managed
   Start and Power Cycle already close the agent again and record the new key; this passes
   the automated tests, but no disposable Machine has been tried on a laptop yet.
+- **Added:** a Machine whose specification says `gpu_lease: optional` is now recognised in
+  both of its forms, with the GPU and without it, and every operation says which one it
+  holds. Any other difference is still refused. Nothing starts such a Machine without the
+  GPU yet.
 - **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
