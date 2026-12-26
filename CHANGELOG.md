@@ -14,6 +14,12 @@ mean each one has been checked on a laptop. Hardware results are kept
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
   profile is applied again.
+- **Added:** New Machine offers **Gaming (dirty)**: a Machine with the graphics card for
+  mods and third-party launchers, with Lutris and Wine installed and a disk of at least
+  100 GiB in every size. Never sign in there with an account that owns purchases. After it
+  has used the graphics card, clean and dev Machines need a restart of the computer to use
+  it. It passes the automated tests, but nobody has played on one yet. See
+  [the guide](docs/first-machine.md#mods-and-other-launchers).
 - **Changed:** when a Machine that may use the GPU received it while already running, and
   the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
   the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if

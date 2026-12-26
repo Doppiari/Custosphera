@@ -2,16 +2,24 @@
 schema_version: 1
 id: gaming-dirty
 display_name: Gaming (dirty)
-version: "1.0"
-# Draft until arch-gaming-dirty is captured and sealed through the Workbench.
-status: draft
+version: "1.1"
+status: ready
 class: gaming
-image: arch-gaming-dirty
+# The upstream Arch image: the first profile pass installs the desktop, the
+# driver and the launchers. arch-gaming-dirty stays reserved for a Workbench
+# capture, which would only make a creation faster.
+image: arch
+# The image is 2 GiB and the ready sizes alone would give 20 or 40: one game
+# of today does not fit.
+minimum_disk_gib: 100
 description: >-
-  Arch gaming on the dirty network with the dedicated GPU: modded games and third-party launchers, never the store accounts.
-  The account comes from cloud-init and the rice from the gaming-dirty profile
-  playbook.
+  Arch gaming on the dirty network with the dedicated graphics card, for mods
+  and third-party launchers. Lutris and Wine are installed. Never sign in here
+  with an account that owns purchases. After it has used the graphics card,
+  clean and dev Machines need a restart of the computer to use it.
 
+# Permanent only: the desktop and the games are written after the first boot
+# and a disposable Machine would lose them at every stop.
 lifecycles:
   permanent: true
   disposable: false
@@ -28,6 +36,7 @@ gpu_handoff_profiles:
 
 network_allowlist: [dirty]
 
+# No minimum: it would give 2 vCPUs and 2 GiB of memory, too little for games.
 resource_profiles:
   minimum: false
   balanced: true

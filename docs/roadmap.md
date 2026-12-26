@@ -183,7 +183,7 @@ until then the VM specs below are the reviewed definitions.
 | `arch-dev-vfio` | arch (sealed upstream base) | dev | dev | permanent | NVIDIA, kvmfr, Looking Glass, Workspace Shell accepted on Nitro | pre-login and input gate, audio proof, seal as `workstation-dev` |
 | `arch-dev` | arch | dev | none | permanent | Nitro lifecycle gate passed; shared workstation roles | capture as `arch-dev-standard` for `workstation-dev-standard` |
 | `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software); the `gaming-clean` Template makes the same Machine from the upstream image, not played on yet | create one on Nitro and play; a capture later, for a faster creation |
-| `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
+| `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software); the `gaming-dirty` Template makes the same Machine from the upstream image, not played on yet | create one on Nitro and play; a capture later, for a faster creation |
 | `arch-browser` | arch | dirty | none | permanent (candidate) | profile, playbook, spec (software) | capture as `arch-browser` for `browser-disposable` |
 | `debian-dev` | debian-server (not built) | dev | none | permanent | spec only | capture `debian-server`, first boot on the shared roles |
 | `fedora-dev` | fedora (sealed upstream base) | dev | none | permanent | spec only | first boot on the shared roles |
@@ -336,9 +336,9 @@ Machine. Every Template still pins one sealed image:
 | services | `svc-*` | `svc-*` | | per Template | no |
 | disposable | `browser-disposable` | | | no | minimal |
 
-`server-arch`, `server-fedora`, `workstation-personal` and `gaming-clean`
-need no Workbench capture: they use the sealed upstream cloud images with
-cloud-init. `server-debian` does: the
+`server-arch`, `server-fedora`, `workstation-personal`, `gaming-clean` and
+`gaming-dirty` need no Workbench capture: they use the sealed upstream cloud
+images with cloud-init. `server-debian` does: the
 upstream Debian image has no QEMU Guest Agent, so it waits, as a draft, for
 the `debian-server` capture. At creation the operator chooses name, network
 and resources (profile or custom RAM, vCPUs and disk) within what the
@@ -411,7 +411,10 @@ optional lease does not make the Template runnable with the GPU.
       was not played on yet (software-verified)
 - [ ] a Machine from `gaming-clean` created on Nitro and played on; the memory
       it gets on the 16 GB laptop written down
-- [ ] `gaming-dirty` ready the same way, after that
+- [x] `gaming-dirty` ready the same way, on `dirty` only; it can be created
+      and was not played on yet (software-verified)
+- [ ] a Machine from `gaming-dirty` created on Nitro and played on, after the
+      clean one or after a restart of the computer
 - [ ] sealed captures of `arch-gaming-clean` and `arch-gaming-dirty`, for a
       faster creation
 - [ ] `gaming-offline` (needs its own rice profile) and the Windows gaming

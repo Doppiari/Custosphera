@@ -270,24 +270,24 @@ def check_workstation_standard() -> None:
     assert (ROOT / PROFILE_PLAYBOOKS["workstation-dev-standard"]).is_file()
 
 
-def check_gaming_clean() -> None:
-    """The games Machine: the upstream image, clean only, with the graphics card."""
+def check_gaming(network: str, trust_level: int, machine: str, described_as: tuple[str, ...]) -> None:
+    """A games Machine: the upstream image, its own network alone, with the graphics card."""
+    games = f"gaming-{network}"
     from hyperlabctl.machine_provision import PROFILE_PLAYBOOKS
-    template = yaml.safe_load((ROOT / "templates/gaming-clean.yml").read_text())
+    template = yaml.safe_load((ROOT / f"templates/{games}.yml").read_text())
     image = yaml.safe_load((ROOT / "images/arch.yml").read_text())
-    entry = {entry["id"]: entry for entry in template_catalog(ROOT)}["gaming-clean"]
+    entry = {entry["id"]: entry for entry in template_catalog(ROOT)}[games]
     assert entry["ready"] is True and entry["blocked_reason"] is None, entry
     assert image["status"] == "sealed" and image["source_type"] == "official-cloud"
     assert entry["image"] == {"id": "arch", "sha256": image["sha256"]}, entry["image"]
 
     described = template.pop("description")
-    for said in ("Steam and Heroic are installed", "sign in by yourself",
-                 "only one Machine at a time has the graphics card"):
+    for said in described_as:
         assert said in described, (said, described)
     expected = {
         "schema_version": 1,
-        "id": "gaming-clean",
-        "display_name": "Gaming (clean)",
+        "id": games,
+        "display_name": f"Gaming ({network})",
         "version": "1.1",
         "status": "ready",
         "class": "gaming",
@@ -299,34 +299,33 @@ def check_gaming_clean() -> None:
         "lifecycles": {"permanent": True, "disposable": False},
         "device_capabilities": {"standard": False, "vfio": True},
         # The card at exactly the class of its own network (ADR 0023).
-        "gpu_handoff_profiles": {"clean": True, "dev": False, "dirty": False, "lab": False},
-        "network_allowlist": ["clean"],
+        "gpu_handoff_profiles": {profile: profile == network for profile in ("clean", "dev", "dirty", "lab")},
+        "network_allowlist": [network],
         "resource_profiles": {"minimum": False, "balanced": True, "performance": True, "custom": True},
         "presentation": {"looking_glass_mode": "linux-experimental", "recovery_console": True,
-                         "workspace_profile": "gaming-clean"},
+                         "workspace_profile": games},
         "defaults": {"lifecycle": "permanent", "device_capability": "vfio",
-                     "gpu_handoff_profile": "clean", "network_profile": "clean",
+                     "gpu_handoff_profile": network, "network_profile": network,
                      "resource_profile": "balanced"},
     }
     for field in sorted(set(expected) | set(template)):
         assert field in expected and template.get(field) == expected[field], \
-            f"gaming-clean {field}: {template.get(field)!r}"
-    assert PROFILE_PLAYBOOKS["gaming-clean"] == "playbooks/guest-arch-gaming-clean.yml"
-    assert (ROOT / PROFILE_PLAYBOOKS["gaming-clean"]).is_file()
+            f"{games} {field}: {template.get(field)!r}"
+    assert PROFILE_PLAYBOOKS[games] == f"playbooks/guest-arch-{games}.yml", PROFILE_PLAYBOOKS[games]
+    assert (ROOT / PROFILE_PLAYBOOKS[games]).is_file()
 
-    games = "gaming-clean"
-    for network in ("dev", "dirty", "lab", "services"):
-        refused(f"does not permit network {network}", template=games, network_profile=network)
+    for other in sorted({"clean", "dev", "dirty", "lab", "services"} - {network}):
+        refused(f"does not permit network {other}", template=games, network_profile=other)
     refused("does not permit device capability standard", template=games, device_capability="standard")
     refused("does not permit lifecycle disposable", template=games, lifecycle="disposable")
-    for profile in ("dev", "dirty", "lab"):
+    for profile in sorted({"clean", "dev", "dirty", "lab"} - {network}):
         refused(f"does not permit GPU handoff profile {profile}", template=games, gpu_handoff_profile=profile)
     refused("does not permit resource profile minimum", template=games, resource_profile="minimum")
     refused("differs from Template capability", template=games, looking_glass_mode="windows")
     refused("disk_gib must be at least 100", template=games, resource_profile="custom",
             memory_mb=8192, vcpus=4, disk_gib=99)
 
-    record = materialize_machine(ROOT, template_id=games, machine_id="games-01", owner="sid",
+    record = materialize_machine(ROOT, template_id=games, machine_id=machine, owner="sid",
                                  created_at=CREATED_AT, looking_glass_mode="linux-experimental")
     assert record["template"] == {"id": games, "version": "1.1"}
     assert record["image"] == {"id": "arch", "sha256": image["sha256"]}
@@ -339,10 +338,10 @@ def check_gaming_clean() -> None:
         for name in ("images", "templates", "vm-specs", "group_vars", "schemas"):
             shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns(".generated"))
         path = write_projected_vm_spec(root, record)
-        assert path == "vm-specs/.generated/games-01.yml", path
+        assert path == f"vm-specs/.generated/{machine}.yml", path
         spec = yaml.safe_load((root / path).read_text())
-        assert spec["network_profile"] == "clean" and spec["device_profile"] == "vfio", spec
-        assert spec["gpu_handoff_profile"] == "clean", spec
+        assert spec["network_profile"] == network and spec["device_profile"] == "vfio", spec
+        assert spec["gpu_handoff_profile"] == network, spec
         assert spec["resources"] == {"memory_mb": "auto", "vcpus": 4, "disk_gib": 100}, spec
         assert spec["clipboard"] is False and spec["shared_folders"] is False, spec
         assert spec["image"] == "arch" and spec["image_sha256"] == image["sha256"], spec
@@ -362,27 +361,13 @@ def check_gaming_clean() -> None:
                 plan, report, laptops, projection.TRUST_LEVELS,
                 "B7-263-g0140a3f6fb", "/dev/kvmfr0", 64, "127.0.0.1", 5900)
             assert result["host_profile"] == laptop, result
-            assert result["network_profile"] == "clean", result
-            assert result["gpu_handoff_profile"] == "clean" and result["trust_level"] == 3, result
+            assert result["network_profile"] == network, result
+            assert result["gpu_handoff_profile"] == network and result["trust_level"] == trust_level, result
             assert result["looking_glass_mode"] == "linux-experimental", result
 
 
 def check_gaming_captures() -> None:
-    """gaming-dirty waits, as a draft; both captures keep their reserved ids."""
-    from hyperlabctl.machine_provision import PROFILE_PLAYBOOKS
-    entries = {entry["id"]: entry for entry in template_catalog(ROOT)}
-    template = yaml.safe_load((ROOT / "templates/gaming-dirty.yml").read_text())
-    assert template["status"] == "draft" and template["class"] == "gaming"
-    assert template["image"] == "arch-gaming-dirty" and template["network_allowlist"] == ["dirty"]
-    assert template["device_capabilities"] == {"standard": False, "vfio": True}
-    assert [name for name, on in template["gpu_handoff_profiles"].items() if on] == ["dirty"], \
-        "a gaming Template brings the GPU exactly its own network's class"
-    assert template["lifecycles"]["disposable"] is False, "the rice would be lost at every stop"
-    assert entries["gaming-dirty"]["ready"] is False
-    refused("Template gaming-dirty is not ready", template="gaming-dirty")
-    assert PROFILE_PLAYBOOKS["gaming-dirty"] == "playbooks/guest-arch-gaming-dirty.yml"
-    assert (ROOT / PROFILE_PLAYBOOKS["gaming-dirty"]).is_file()
-    # A capture is still the way to a faster creation, later.
+    """Both captures keep their reserved ids: still the way to a faster creation, later."""
     for profile, network in (("gaming-clean", "clean"), ("gaming-dirty", "dirty")):
         image = yaml.safe_load((ROOT / f"images/arch-{profile}.yml").read_text())
         assert image["status"] == "not-built" and image["sha256"] is None and image["source_sha256"] is None
@@ -421,7 +406,12 @@ def main() -> int:
     check_server_arch()
     check_workstation_personal()
     check_workstation_standard()
-    check_gaming_clean()
+    check_gaming("clean", 3, "games-01", (
+        "Steam and Heroic are installed", "sign in by yourself",
+        "only one Machine at a time has the graphics card"))
+    check_gaming("dirty", 1, "mods-01", (
+        "Lutris and Wine are installed", "Never sign in here with an account that owns purchases",
+        "clean and dev Machines need a restart of the computer"))
     check_gaming_captures()
     check_browser_draft()
     check_services_draft()

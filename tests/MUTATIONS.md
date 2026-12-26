@@ -10957,7 +10957,7 @@ factory" is `machine_factory.py`; "the field" is `minimum_disk_gib`.
 | `plan-ignores-the-field` | `creation_plan` passes 1 for the Template's value. | Plan, agreement: `gaming-clean sizes:` with 20 and 40 |
 | `factory-ignores-the-field` | `materialize_machine` passes 1 for it. | Plan, published, schema, agreement: `accepted what must be refused (disk_gib must be at least 100)` |
 | `applied-to-every-template` | A Template without the field gets 100. | Plan, published, schema: `custom limits do not come from the image:` with 100 for 2 |
-| `gaming-dirty-ready` | `gaming-dirty` is ready on the `arch` image. | Plan, published: `gaming-dirty is a draft and was offered` |
+| `gaming-dirty-ready` | `gaming-dirty` is ready on the `arch` image. No longer a break: it is ready since the change in the next section. | Plan, published: `gaming-dirty is a draft and was offered` |
 | `gaming-clean-back-to-draft` | `gaming-clean` is a draft. | Plan, published: `gaming-clean is not offered` |
 | `gaming-clean-loses-its-disk` | Its field is removed. | Plan, published: `gaming-clean sizes:` with 20 and 40 |
 | `gaming-clean-standard` | It also offers the standard device. | Published: `gaming-clean device_capabilities:` |
@@ -11094,3 +11094,33 @@ each break restored before the next.
 
 All eight were red, and the unbroken tree is green. These observations are
 software verification only: no package was installed.
+## New Machine offers Gaming (dirty)
+
+"Plan" and "published" are the contracts of the section above. Run on
+2026-12-26, each break in its own copy of the tree, both contracts each time.
+The column names every contract that was red and the diagnostic of the first
+one. "The template" is `templates/gaming-dirty.yml`; "the guide" is the section
+"Mods and other launchers" of `docs/first-machine.md`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `gaming-dirty-back-to-draft` | The template is a draft. | Plan, published: `gaming-dirty is not offered` |
+| `gaming-dirty-on-clean-too` | The template lists `clean` beside `dirty`. | Plan, published: `a gaming Template has exactly one network`: the catalogue refuses the Template before the contract reads its networks |
+| `gaming-dirty-wears-the-clean-profile` | Its `workspace_profile` is `gaming-clean`. | Plan, published: `mods-test records another profile than its playbook applies`. The playbook comes from the Template's id, so the steps alone would not change |
+| `gaming-dirty-loses-its-disk` | `minimum_disk_gib` is removed. | Plan, published: `gaming-dirty sizes:` with 20 and 40 |
+| `gaming-dirty-standard` | It also offers the standard device. | Published: `gaming-dirty device_capabilities:` |
+| `gaming-dirty-disposable` | It also offers disposable Machines. | Plan, published: `offers something else than a permanent Machine with the card on dirty` |
+| `gaming-dirty-takes-the-lab-class` | It also allows the GPU class `lab`. | Published: `gaming-dirty gpu_handoff_profiles:` |
+| `gaming-dirty-takes-the-clean-class` | It also allows the GPU class `clean`. | Plan, published: `GPU profile clean is above the class of every network this Template offers` |
+| `gaming-dirty-loses-the-account-warning` | The description no longer says never to sign in with an account that owns purchases. | Published: that sentence, beside the description |
+| `mods-run-the-clean-profile` | hyperlabctl's table gives it the playbook of `gaming-clean`. | Plan, published: `gaming-dirty is not provisioned by its own profile` |
+| `mods-section-creates-the-clean-one` | The guide creates `gaming-clean`. | Plan: `the section 'Mods and other launchers' creates something else` |
+| `mods-section-loses-looking-glass` | Its command has no `--looking-glass-mode`. | Plan: `makes mods with another Looking Glass mode than the shell` |
+| `mods-section-loses-playbook` | It says "the mods playbook". | Plan: `does not name playbooks/guest-arch-gaming-dirty.yml` |
+| `mods-section-loses-network` | Neither of its two sentences on the network names `dirty`. | Plan: `does not name dirty` |
+
+All fourteen were red and the unbroken copy is green in both contracts. The
+last one stayed green while only the first of the two sentences was broken: the
+contract asks that the section names the network, not how many times. These
+observations are software verification only: no Machine was created and no game
+was played.

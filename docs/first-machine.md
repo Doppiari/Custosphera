@@ -466,6 +466,9 @@ folders are off, as for every Machine: what you copy inside it stays inside it.
 
 ## A Machine for games
 
+Choose Gaming (clean) for the games you buy in an official store, and
+[Gaming (dirty)](#mods-and-other-launchers) for mods and every other launcher.
+
 The Template `gaming-clean` makes a Machine for the official stores, on the
 `clean` network, with the graphics card. Steam and Heroic, which opens Epic
 and GOG, are installed for you. It can be created, and the automated tests
@@ -511,8 +514,43 @@ in Steam under **Settings → Compatibility**. To choose a Proton version for
 one game, right-click it in the library and open **Properties →
 Compatibility**.
 
-Modded games and other launchers do not belong here: their Template,
-`gaming-dirty`, is still a draft.
+Modded games and other launchers do not belong here: they have a Machine of
+their own.
+
+### Mods and other launchers
+
+The Template `gaming-dirty` makes a Machine for modded games and third-party
+launchers, on the `dirty` network, with the graphics card. Lutris, Wine and
+winetricks are installed for you. It can be created, and the automated tests
+cover its creation, but nobody has played on one yet.
+
+Never sign in here with an account that owns purchases: a mod runs with your
+rights in this Machine and can read what you sign in to. Lutris offers to log
+in to game stores, under **Sources** in its sidebar: leave that alone.
+
+What to check before you create it is the same as above, but for the graphics
+card the order is one way:
+
+- After this Machine has used it, `clean` and `dev` Machines that need the
+  card are refused until you restart the computer. Play on Gaming (clean)
+  first, or restart in between.
+- This Machine is refused only if a `lab` Machine has used the card since the
+  computer started.
+
+In the shell: **Machines → New Machine**, Gaming (dirty), network `dirty`, with
+the same sizes as Gaming (clean). By hand:
+
+```bash
+hyperlabctl machine create gaming-dirty mods --display-name "Mods" \
+  --looking-glass-mode linux-experimental
+hyperlabctl machine project mods
+```
+
+Then follow [2. The domain](#2-the-domain) and [3. The rice](#3-the-rice) with
+`mods` in place of `dev-01` and `playbooks/guest-arch-gaming-dirty.yml` in
+place of `playbooks/guest-arch-dev-vfio.yml`. The first profile pass takes as
+long as the one of Gaming (clean), for the same reasons. Open the Machine with
+`hyperlabctl open looking-glass mods`.
 
 ## 4. Looking at it
 

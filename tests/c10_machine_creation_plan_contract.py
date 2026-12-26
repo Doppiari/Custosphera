@@ -56,6 +56,8 @@ PERFORMANCE = {"memory_mb": "auto", "vcpus": 6}
 SIZES = {
     "gaming-clean": ({"balanced": {**BALANCED, "disk_gib": 100},
                       "performance": {**PERFORMANCE, "disk_gib": 100}}, 100),
+    "gaming-dirty": ({"balanced": {**BALANCED, "disk_gib": 100},
+                      "performance": {**PERFORMANCE, "disk_gib": 100}}, 100),
     "server-arch": ({"balanced": {**BALANCED, "disk_gib": 20}}, 2),
     "server-fedora": ({"balanced": {**BALANCED, "disk_gib": 20}}, 5),
     "workstation-dev": ({"balanced": {**BALANCED, "disk_gib": 100},
@@ -155,25 +157,27 @@ def check_plan(repo: Path, home: Path) -> None:
                                       "password": True},
             f"the personal workstation is not provisioned by its own profile: {personal['provision']}")
 
-    # The games Machine: the upstream Arch image, clean only, with the graphics
-    # card, and a disk that holds games although the image is 2 GiB.
-    require("gaming-clean" in by_id, "gaming-clean is not offered")
-    games = by_id["gaming-clean"]
-    require(games["creatable"] and games["blocked_reason"] == "", f"gaming-clean is not creatable: {games}")
-    require(games["display_name"] == "Gaming (clean)" and games["version"] == "1.1"
-            and games["image"] == "arch" and games["os"] == "Arch Linux",
-            f"gaming-clean is not the reviewed Template on the upstream image: {games}")
-    require(games["device_capability"] == "vfio" and games["looking_glass_mode"] == "linux-experimental"
-            and games["network_profiles"] == ["clean"] and games["default_network"] == "clean"
-            and games["lifecycles"] == ["permanent"],
-            f"gaming-clean offers something else than a permanent Machine with the card on clean: {games}")
-    require(games["resource_profiles"] == ["balanced", "performance", "custom"]
-            and games["default_resource_profile"] == "balanced",
-            f"gaming-clean sizes: {games['resource_profiles']}")
-    require(games["provision"] == {"profile_playbook": "playbooks/guest-arch-gaming-clean.yml",
-                                   "password": True},
-            f"gaming-clean is not provisioned by its own profile: {games['provision']}")
-    require("gaming-dirty" not in by_id, "gaming-dirty is a draft and was offered")
+    # The two games Machines: the upstream Arch image, each on its own network
+    # alone, with the graphics card, and a disk that holds games although the
+    # image is 2 GiB.
+    for network in ("clean", "dirty"):
+        name = f"gaming-{network}"
+        require(name in by_id, f"{name} is not offered")
+        games = by_id[name]
+        require(games["creatable"] and games["blocked_reason"] == "", f"{name} is not creatable: {games}")
+        require(games["display_name"] == f"Gaming ({network})" and games["version"] == "1.1"
+                and games["image"] == "arch" and games["os"] == "Arch Linux",
+                f"{name} is not the reviewed Template on the upstream image: {games}")
+        require(games["device_capability"] == "vfio" and games["looking_glass_mode"] == "linux-experimental"
+                and games["network_profiles"] == [network] and games["default_network"] == network
+                and games["lifecycles"] == ["permanent"],
+                f"{name} offers something else than a permanent Machine with the card on {network}: {games}")
+        require(games["resource_profiles"] == ["balanced", "performance", "custom"]
+                and games["default_resource_profile"] == "balanced",
+                f"{name} sizes: {games['resource_profiles']}")
+        require(games["provision"] == {"profile_playbook": f"playbooks/guest-arch-{name}.yml",
+                                       "password": True},
+                f"{name} is not provisioned by its own profile: {games['provision']}")
 
     sizes = {name: (entry["profiles"], entry["custom"]["disk_gib_min"]) for name, entry in by_id.items()
              if name != "workstation-unreviewed"}
@@ -190,17 +194,17 @@ def check_plan(repo: Path, home: Path) -> None:
     refuses(lambda: creation_plan(repo, home=home, cpu_count=0), Unavailable, "CPU count")
 
 
-def check_games_disk(repo: Path, state: Path) -> None:
+def check_games_disk(repo: Path, state: Path, template: str, prefix: str) -> None:
     """The factory holds a games Machine to the disk the plan shows."""
     def create(name: str, disk: int) -> None:
-        create_from_template(repo, state_home=state, template_id="gaming-clean", machine_id=name,
+        create_from_template(repo, state_home=state, template_id=template, machine_id=name,
                              owner="sid", created_at="2026-10-04T00:00:00Z",
                              looking_glass_mode="linux-experimental", resource_profile="custom",
                              memory_mb=8192, vcpus=4, disk_gib=disk)
 
-    refuses(lambda: create("games-small", 99), ContractError, "disk_gib must be at least 100")
-    require(not (state / "hyperlab/machines/games-small.yml").exists(), "a refused disk left a record")
-    for name, disk in (("games-exact", 100), ("games-large", 250)):
+    refuses(lambda: create(f"{prefix}-small", 99), ContractError, "disk_gib must be at least 100")
+    require(not (state / f"hyperlab/machines/{prefix}-small.yml").exists(), "a refused disk left a record")
+    for name, disk in ((f"{prefix}-exact", 100), (f"{prefix}-large", 250)):
         create(name, disk)
         require(read_machine(name, state_home=state)["resources"]
                 == {"memory_mb": 8192, "vcpus": 4, "disk_gib": disk}, f"{name} did not get {disk} GiB")
@@ -340,23 +344,29 @@ def check_steps(repo: Path, home: Path, state: Path) -> None:
                             "argv": ["hyperlabctl", "machine", "verify-provisioning", "personal-test"]},
             f"the personal workstation's last step: {personal[5]}")
 
-    # The games Machine takes the same road, with its own profile twice.
-    create_from_template(repo, state_home=state, template_id="gaming-clean", machine_id="games-test",
-                         owner="sid", created_at="2026-10-04T00:00:00Z",
-                         looking_glass_mode="linux-experimental")
-    write_projected_vm_spec(repo, read_machine("games-test", state_home=state))
-    games = provision_steps(repo, "games-test", home=home, runtime_dir=runtime, state_home=state)["steps"]
-    profile = ["ansible-playbook", "-i", "inventory.ini", "-i", "/run/user/1000/games-test.ini",
-               "playbooks/guest-arch-gaming-clean.yml"]
-    require([step["id"] for step in games]
-            == ["create-domain", "inventory", "profile-first", "profile-second", "close-access", "verify"],
-            f"games steps: {[step['id'] for step in games]}")
-    require(games[2]["argv"] == [*profile, "-e", "@{access_file}"] and games[3]["argv"] == profile,
-            f"the games profile does not run twice: {games[2]} {games[3]}")
-    require([step["password"] for step in games] == [False, False, True, False, False, False],
-            f"the hash file is not the first games pass's alone: {games}")
-    require(games[5]["label"] == "Prove sudo asks for the password and Looking Glass reaches capture",
-            f"the last step does not prove the picture of the games Machine: {games[5]}")
+    # The games Machines take the same road, each with its own profile twice.
+    # The playbook comes from the Template's id and the record carries the
+    # profile's name: both must say the same one.
+    for template, machine in (("gaming-clean", "games-test"), ("gaming-dirty", "mods-test")):
+        create_from_template(repo, state_home=state, template_id=template, machine_id=machine,
+                             owner="sid", created_at="2026-10-04T00:00:00Z",
+                             looking_glass_mode="linux-experimental")
+        record = read_machine(machine, state_home=state)
+        require(record["presentation"]["workspace_profile"] == template,
+                f"{machine} records another profile than its playbook applies: {record['presentation']}")
+        write_projected_vm_spec(repo, record)
+        games = provision_steps(repo, machine, home=home, runtime_dir=runtime, state_home=state)["steps"]
+        profile = ["ansible-playbook", "-i", "inventory.ini", "-i", f"/run/user/1000/{machine}.ini",
+                   f"playbooks/guest-arch-{template}.yml"]
+        require([step["id"] for step in games]
+                == ["create-domain", "inventory", "profile-first", "profile-second", "close-access", "verify"],
+                f"{machine} steps: {[step['id'] for step in games]}")
+        require(games[2]["argv"] == [*profile, "-e", "@{access_file}"] and games[3]["argv"] == profile,
+                f"the profile of {machine} does not run twice: {games[2]} {games[3]}")
+        require([step["password"] for step in games] == [False, False, True, False, False, False],
+                f"the hash file is not the first pass's alone: {games}")
+        require(games[5]["label"] == "Prove sudo asks for the password and Looking Glass reaches capture",
+                f"the last step does not prove the picture of {machine}: {games[5]}")
 
     refuses(lambda: provision_steps(repo, "../etc", home=home, runtime_dir=runtime, state_home=state),
             ContractError, "invalid Machine id")
@@ -612,10 +622,15 @@ def check_docs(repo: Path, home: Path, state: Path) -> None:
     # The Machines that take the same road from another Template: each section
     # names what it uses and sends to steps 2 and 3 instead of repeating them.
     offered = {entry["id"]: entry for entry in creation_plan(repo, home=home, cpu_count=8)["templates"]}
-    for title, template, playbook, viewer in (
-            ("Machines for your accounts", "workstation-personal", "playbooks/guest-arch-personal.yml", "console"),
-            ("A Machine for games", "gaming-clean", "playbooks/guest-arch-gaming-clean.yml", "looking-glass")):
-        sections = [body for body in re.split(r"^## ", DOC.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    for title, template, network, playbook, viewer in (
+            ("Machines for your accounts", "workstation-personal", "clean",
+             "playbooks/guest-arch-personal.yml", "console"),
+            ("A Machine for games", "gaming-clean", "clean",
+             "playbooks/guest-arch-gaming-clean.yml", "looking-glass"),
+            ("Mods and other launchers", "gaming-dirty", "dirty",
+             "playbooks/guest-arch-gaming-dirty.yml", "looking-glass")):
+        # A subsection is held on its own, not as a part of the one above it.
+        sections = [body for body in re.split(r"^###? ", DOC.read_text(encoding="utf-8"), flags=re.MULTILINE)
                     if body.split("\n", 1)[0].strip() == title]
         require(len(sections) == 1, f"docs/first-machine.md has no single section {title!r}")
         section = sections[0]
@@ -626,11 +641,11 @@ def check_docs(repo: Path, home: Path, state: Path) -> None:
                  for line in block.replace("\\\n", " ").splitlines()]
         prose = re.sub(fence, "", section, flags=re.MULTILINE | re.DOTALL)
         named = {" ".join(span.split()) for span in re.findall(r"`([^`]+)`", prose)}
-        for name in (template, "clean", playbook):
+        for name in (template, network, playbook):
             require(name in named, f"the section {title!r} does not name {name}")
 
         # The Template it tells the reader to create is offered, and its own
-        # commands make a Machine. Other Templates may be named as drafts.
+        # commands make a Machine. Other Templates may be named beside it.
         creates = [argv for argv in lines if argv[:3] == ["hyperlabctl", "machine", "create"]]
         require([argv[3] for argv in creates] == [template],
                 f"the section {title!r} creates something else: {creates}")
@@ -683,7 +698,8 @@ def main() -> int:
         root = Path(temporary)
         repo, home, state = prepare(root)
         check_plan(repo, home)
-        check_games_disk(repo, state)
+        check_games_disk(repo, state, "gaming-clean", "games")
+        check_games_disk(repo, state, "gaming-dirty", "mods")
         check_key_refusals(root, repo)
         check_inventory_never_escalates()
         check_steps(repo, home, state)
