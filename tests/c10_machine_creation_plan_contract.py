@@ -173,6 +173,30 @@ def check_key_refusals(root: Path, repo: Path) -> None:
     refuses(lambda: guest_key(home), Unavailable, "symbolic link")
 
 
+def inventory_argv(machine: str) -> list[str]:
+    return ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-i", "inventory.ini",
+            "-e", f"guest_spec=vm-specs/.generated/{machine}.yml"]
+
+
+def become_steps(steps: list[dict]) -> list[str]:
+    return [step["id"] for step in steps if "-K" in step["argv"]]
+
+
+def become_values(node: object) -> list[object]:
+    """Every `become` of a playbook, on a play, a block, a task or a handler."""
+    if isinstance(node, dict):
+        return [value for key, value in node.items() if key == "become"] + [
+            found for value in node.values() for found in become_values(value)]
+    return [found for item in node for found in become_values(item)] if isinstance(node, list) else []
+
+
+def check_inventory_never_escalates() -> None:
+    """Why the inventory step may run without a become prompt."""
+    values = become_values(yaml.safe_load((ROOT / "playbooks/vm-guest-inventory.yml").read_text()))
+    require(bool(values) and all(value is False for value in values),
+            f"the inventory step has no become prompt, but its playbook escalates: {values}")
+
+
 def check_steps(repo: Path, home: Path, state: Path) -> None:
     runtime = Path("/run/user/1000")
     create_from_template(repo, state_home=state, template_id="server-arch", machine_id="srv-test",
@@ -193,9 +217,10 @@ def check_steps(repo: Path, home: Path, state: Path) -> None:
             and "guest_start_after_create=true" in create, f"create step: {create}")
     keys = json.loads(create[-1])["guest_cloud_init_ssh_public_keys"]
     require(keys == [f"ssh-ed25519 {KEY_BLOB}"], f"the guest got the wrong key or the comment: {keys}")
-    require(server["steps"][1]["argv"] == ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-K",
-                                           "-e", "guest_spec=vm-specs/.generated/srv-test.yml"],
-            "inventory step differs")
+    require(server["steps"][1]["argv"] == inventory_argv("srv-test"),
+            f"inventory step differs: {server['steps'][1]}")
+    require(become_steps(server["steps"]) == ["create-domain"],
+            f"not the create step alone asks for the host password: {become_steps(server['steps'])}")
 
     create_from_template(repo, state_home=state, template_id="workstation-dev", machine_id="dev-test",
                          owner="sid", created_at="2026-10-04T00:00:00Z",
@@ -209,6 +234,12 @@ def check_steps(repo: Path, home: Path, state: Path) -> None:
                                  "label": "Prove sudo asks for the password and Looking Glass reaches capture",
                                  "argv": ["hyperlabctl", "machine", "verify-provisioning", "dev-test"]},
             f"the last step does not prove the provisioning: {work['steps'][5]}")
+    require(work["steps"][0]["argv"][:3] == ["ansible-playbook", "playbooks/vm-create.yml", "-K"],
+            f"workstation create step: {work['steps'][0]}")
+    require(work["steps"][1]["argv"] == inventory_argv("dev-test"),
+            f"workstation inventory step differs: {work['steps'][1]}")
+    require(become_steps(work["steps"]) == ["create-domain"],
+            f"not the create step alone asks for the host password: {become_steps(work['steps'])}")
     create_from_template(repo, state_home=state, template_id="workstation-dev", machine_id="dev-plain",
                          owner="sid", created_at="2026-10-04T00:00:00Z")
     write_projected_vm_spec(repo, read_machine("dev-plain", state_home=state))
@@ -570,6 +601,7 @@ def main() -> int:
         repo, home, state = prepare(root)
         check_plan(repo, home)
         check_key_refusals(root, repo)
+        check_inventory_never_escalates()
         check_steps(repo, home, state)
         check_projection(root, repo, home, state)
         check_docs(repo, home, state)

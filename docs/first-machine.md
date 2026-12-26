@@ -103,7 +103,7 @@ first pass takes it as a SHA-512 hash from a file that lives only in memory
 and is deleted after the run:
 
 ```bash
-ansible-playbook -K playbooks/vm-guest-inventory.yml \
+ansible-playbook -i inventory.ini playbooks/vm-guest-inventory.yml \
   -e guest_spec=vm-specs/.generated/dev-01.yml
 umask 077
 H=$(openssl passwd -6) && printf "workstation_access_password_hash: '%s'\n" "$H" \
@@ -313,7 +313,7 @@ ansible-playbook -K playbooks/vm-create.yml \
   -e guest_spec=vm-specs/.generated/srv-01.yml \
   -e guest_start_after_create=true \
   -e "{\"guest_cloud_init_ssh_public_keys\":[\"$(command cat ~/.ssh/hyperlab_ed25519.pub)\"]}"
-ansible-playbook -K playbooks/vm-guest-inventory.yml \
+ansible-playbook -i inventory.ini playbooks/vm-guest-inventory.yml \
   -e guest_spec=vm-specs/.generated/srv-01.yml
 ansible srv-01 -i inventory.ini -i /run/user/$UID/srv-01.ini -m ping
 ansible-playbook -i inventory.ini -i /run/user/$UID/srv-01.ini \

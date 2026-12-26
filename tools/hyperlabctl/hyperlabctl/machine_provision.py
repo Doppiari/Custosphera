@@ -248,7 +248,8 @@ def provision_steps(repo_root: Path | str, machine_id: str, *, home: Path,
                                    separators=(",", ":"))]},
         {"id": "inventory", "label": STEP_LABELS["inventory"],
          "password": False,
-         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-K",
+         # Runs as the Machine's owner and never escalates: no become prompt.
+         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-i", "inventory.ini",
                   "-e", f"guest_spec={spec}"]},
     ]
     playbook = provision["profile_playbook"]

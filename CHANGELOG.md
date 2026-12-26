@@ -13,6 +13,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** a network whose port isolation was changed outside the platform, for
   example with `virsh net-edit`, now counts as drift. While that network is active the
   apply refuses until the maintenance run, as for any other change.
+- **Changed:** creating a Machine asks for the host password once, not twice. Publishing
+  the new Machine's inventory runs as you and never needed it. Apply the host
+  configuration before you create the next Machine: until then the creation stops before
+  its first step.
 
 ## 2026-12-25
 

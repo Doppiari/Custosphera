@@ -10675,3 +10675,23 @@ break apart, shown for `clean`.
 
 All four were red, and the restored file is green. These observations are
 software verification only.
+## One become prompt for a creation
+
+Only `vm-create.yml` asks for the host password when a Machine is created; the
+inventory step runs as the operator, and the provisioner refuses a plan that
+gives it `-K`. "Plan" is `python tests/c10_machine_creation_plan_contract.py`;
+"provisioner" is `python tests/host_machine_provision_contract.py`. "Alone"
+calls one check of that file, because an earlier one is red first and would
+hide it. Run on 2026-12-26: each file was copied first and restored from the
+copy.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `inventory-prompt-planned` | `provision_steps()` gives the inventory step `-K` again. | Plan: `inventory step differs`; provisioner: `a projected server was not provisioned over the real CLI: refused: the inventory step is not the reviewed command` |
+| `inventory-prompt-in-both` | `provision_steps()` and `reviewed_argv()` both have it again. | Plan: `inventory step differs`; `check_docs` alone: `server steps differ from docs/first-machine.md`; provisioner: `server provisioning failed: refused`; `check_real_cli` alone: `a server's inventory call differs` |
+| `inventory-prompt-tolerated` | `valid_step()` accepts the inventory step with or without `-K`. | Provisioner: `tampered steps (inventory become prompt) ran or asked` |
+| `create-prompt-dropped` | `reviewed_argv()` has no `-K` for the create step. | Provisioner: `server provisioning failed: refused: the create-domain step is not the reviewed command`; `check_plan_refusals` alone: `tampered steps (become prompt) ran or asked` |
+| `inventory-task-escalates` | One task of `vm-guest-inventory.yml` has `become: true`. | Plan: `the inventory step has no become prompt, but its playbook escalates: [False, True]` |
+
+All five were red, and the restored files are green. These observations are
+software verification only: no real `ansible-playbook` ran the inventory step.

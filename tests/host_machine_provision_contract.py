@@ -88,7 +88,8 @@ def steps(machine: str, workstation: bool, runtime: Path) -> dict:
          "argv": ["ansible-playbook", "playbooks/vm-create.yml", "-K", "-e", f"guest_spec={spec}",
                   "-e", "guest_start_after_create=true", "-e", key]},
         {"id": "inventory", "label": "Inventory", "password": False,
-         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-K", "-e", f"guest_spec={spec}"]},
+         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-i", "inventory.ini",
+                  "-e", f"guest_spec={spec}"]},
     ]
     if workstation:
         profile = ["ansible-playbook", "-i", "inventory.ini", "-i", inventory,
@@ -409,6 +410,7 @@ def check_plan_refusals(module) -> None:
         "unreviewed playbook": tampered(lambda p, r: argv(1)(p).__setitem__(1, "playbooks/lab.yml")),
         "variables file": tampered(lambda p, r: argv(0)(p).extend(["-e", "@/etc/shadow"])),
         "become prompt": tampered(lambda p, r: argv(0)(p).remove("-K")),
+        "inventory become prompt": tampered(lambda p, r: argv(1)(p).insert(2, "-K")),
         "host privilege": tampered(lambda p, r: argv(3)(p).append("-K")),
         "order": tampered(lambda p, r: p["steps"].reverse()),
         "close-access early": tampered(lambda p, r: p["steps"].insert(2, p["steps"].pop())),
@@ -620,6 +622,10 @@ def check_real_cli(module) -> None:
                                     env={**os.environ, **env})
             require(result.returncode == 0, f"hyperlabctl {args}: {result.stderr}")
 
+        def inventory_call(machine: str) -> list[str]:
+            return ["playbooks/vm-guest-inventory.yml", "-i", "inventory.ini",
+                    "-e", f"guest_spec=vm-specs/.generated/{machine}.yml"]
+
         factory("machine", "create", "server-arch", "srv-01", "--resource-profile", "custom",
                 "--memory-mb", "2048", "--vcpus", "2", "--disk-gib", "16", "--project")
         rc, calls, prompts, _ = run(module, fixture, ["srv-01"])
@@ -627,6 +633,8 @@ def check_real_cli(module) -> None:
                 == ["playbooks/vm-create.yml", "playbooks/vm-guest-inventory.yml", "-i"]
                 and calls[2]["argv"][-1] == "playbooks/guest-close-access.yml" and not prompts,
                 f"a projected server was not provisioned over the real CLI: {rc} {argvs(calls)}")
+        require(calls[1]["argv"] == inventory_call("srv-01"),
+                f"a server's inventory call differs: {calls[1]['argv']}")
         (base / "calls.jsonl").unlink()
 
         factory("machine", "create", "workstation-dev", "dev-01", "--looking-glass-mode",
@@ -635,6 +643,8 @@ def check_real_cli(module) -> None:
         require(rc == 0 and len(calls) == 5 and calls[2]["argv"][3] == str(fixture.runtime / "dev-01.ini")
                 and len(prompts) == 2 and not list(fixture.private.iterdir()),
                 f"a projected workstation was not provisioned over the real CLI: {rc} {argvs(calls)}")
+        require(calls[1]["argv"] == inventory_call("dev-01"),
+                f"a workstation's inventory call differs: {calls[1]['argv']}")
         (base / "calls.jsonl").unlink()
 
         # One vCPU, where `vcpus: true` is equal in Python and wrong in YAML.
