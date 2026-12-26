@@ -10680,8 +10680,23 @@ All nine were red, and the restored tree is green. For the breaks of the
 template and the defaults except `ipv6-set-not-flushed`, where they were not
 run, `tests/network_flow_matrix_contract.py` and
 `tests/lab_isolation_fail_closed_contract.py` stayed green, as they should: they
-read only the `forward` and `input` chains, which no break touched. These
-observations are software verification only.
+read only the `forward` and `input` chains, which no break touched.
+
+The render suite was run apart, `tests/render.yml` with `--skip-tags privileged`
+in one copy of the tree for each break. Every row was red in "Matrix invariants",
+and a copy with no break was green.
+
+| Break | Observed red assert |
+| --- | --- |
+| The chain is renamed. | `chain home_network` |
+| The established/related accept is deleted. | The count of accepted replies |
+| The `ip daddr` drop is deleted. | The count of `ip daddr @nonpublic_v4 counter drop` |
+| The `ip6 daddr` drop loses its `counter`. | The count of `ip6 daddr @nonpublic_v6 counter drop` |
+| Both `flush set` lines are deleted. | `flush set inet lab_isolation nonpublic_v4` |
+| Only the `flush set` line of `nonpublic_v6` is deleted. | `flush set inet lab_isolation nonpublic_v6` |
+
+Home stays green when a drop loses its `counter`: it judges verdicts, and the
+packet is still dropped. These observations are software verification only.
 
 ## A network's port isolation is compared
 
@@ -10744,3 +10759,4 @@ and a copy with no break was green.
 
 Home stays green when a drop loses its `counter`: it judges verdicts, and the
 packet is still dropped. These observations are software verification only.
+software verification only.
