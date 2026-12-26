@@ -11094,3 +11094,29 @@ each break restored before the next.
 
 All eight were red, and the unbroken tree is green. These observations are
 software verification only: no package was installed.
+## The answer beside the row that asked
+
+`python tests/machine_pane_answer_contract.py` runs the real Machine pane at
+1920x1080, 1280x720 and 945x1037. Run on 2026-12-26, each break alone in
+`MachineContextPane.qml` unless the row names another file, which was copied
+first and restored from the copy. The contract stops at the first size that
+fails, in that order.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `strip-in-the-list` | The strip is the last thing in the scrolled list. | 1920x1080, `contract 1: the answer or the pressed row is not whole on the screen` |
+| `row-not-revealed` | The list does not scroll to the row that asked. | 1920x1080, `contract 2: the longer answer covers the pressed row` |
+| `reveal-only-the-first-time` | The list scrolls when the strip appears, not when it grows. | The same |
+| `strip-over-the-list` | The list keeps the height of the pane, under the strip. | The same; with the verdicts before contract 4 set aside, `contract 5: the strip covers the end of the list` |
+| `scrolled-away-pulled-back` | The row is shown again also when the user had scrolled away from it. | 1280x720, `the answer pulled the list back to a row the user had left` |
+| `row-of-another-machine` | The row that asked is remembered when another Machine is selected. | 1280x720, `contract 6: a row pressed on another Machine moved the list` |
+| `strip-ends-with-the-operation` | The strip shows nothing for a completed operation. | 1920x1080, `contract 3: the next phase did not replace the answer in the strip` |
+| `no-line-limit` | The strip sets no number of lines. | 1920x1080, `contract 4: a long refusal does not take two lines in the strip` |
+| `limit-in-activity-too` | `ActionFeedback.qml`: two lines are the default. | 1920x1080, `contract 4: Activity does not hold the whole refusal` |
+| `newest-of-any-machine` | The pane reads the newest operation of any Machine. | 1920x1080, `contract 6: a Machine without an operation shows the answer of another` |
+| `diagnostics-in-the-strip` | The strip also opens for a diagnostics collection. | 1920x1080, `contract 6: private diagnostics reached the strip` |
+
+All eleven were red, and the restored files are green. The first form of
+`reveal-only-the-first-time` was green: its threshold was above the height of
+the first strip, so it changed nothing. These observations are software
+verification only: no Machine was asked for anything.
