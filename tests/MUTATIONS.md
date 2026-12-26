@@ -10655,3 +10655,23 @@ another file.
 
 All nine were red, and the unbroken copy is green in both contracts. These
 observations are software verification only.
+
+## A network's port isolation is compared
+
+The contract is `python tests/network_port_isolation_contract.py`, which runs
+the comparator on every declared network against a copy shaped like libvirt's
+own output. Each break is in `spec()` of
+`roles/network_domains/files/network_xml_equivalent.py`. Run on 2026-12-26, one
+break at a time; the file was copied first and restored from the copy. The
+contract prints every wrong answer; the table names the ones that tell the
+break apart, shown for `clean`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `field-left-out` | `port_isolated` is not in the returned fields. | `clean: desired yes, current absent: exit 0, not 1`, and the same for the other three differing pairs |
+| `any-depth` | `root.find(".//port")` instead of the direct child. | `clean: yes on both sides: exit 1, not 0`: the NAT port range is read first. `lab`, which has no NAT, stays green |
+| `any-port-is-isolation` | `"yes"` when `root.find(".//port")` finds an element. | `clean: no isolation, only the live NAT port range: exit 1, not 0` |
+| `absent-is-no` | An absent element is read as `"no"`. | `clean: desired absent, current no: exit 0, not 1`, and `clean: the drift report shows port_isolated as ['yes', 'no']` |
+
+All four were red, and the restored file is green. These observations are
+software verification only.
