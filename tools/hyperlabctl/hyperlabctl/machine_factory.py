@@ -404,6 +404,37 @@ def _networks(
     return result
 
 
+# The most a Template may ask for as its smallest disk, as in
+# schemas/template.v1.yml.
+MINIMUM_DISK_LIMIT_GIB = 2048
+
+
+def _minimum_disk_gib(
+    template: dict[str, Any],
+) -> int:
+    """The smallest disk this Template is useful with; 1 when it names none.
+
+    Only an absent field means none: any other value outside the schema's
+    range is refused, never read as no minimum.
+    """
+    if "minimum_disk_gib" not in template:
+        return 1
+
+    value = template["minimum_disk_gib"]
+
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not 1 <= value <= MINIMUM_DISK_LIMIT_GIB
+    ):
+        raise ContractError(
+            "Template minimum_disk_gib must be an integer "
+            f"between 1 and {MINIMUM_DISK_LIMIT_GIB}"
+        )
+
+    return value
+
+
 def _validate_template(
     template: dict[str, Any],
     image: dict[str, Any],
@@ -452,6 +483,10 @@ def _validate_template(
         raise ContractError(
             class_problems[0]
         )
+
+    _minimum_disk_gib(
+        template
+    )
 
     if image.get(
         "contains_personal_data"
@@ -789,6 +824,9 @@ def template_catalog(
                     ),
                     "Template resource_profiles",
                 ),
+                "minimum_disk_gib": _minimum_disk_gib(
+                    template
+                ),
                 "presentation": dict(
                     template["presentation"]
                 ),
@@ -820,7 +858,8 @@ def template_entry(
 
 
 # Every resource request is held to these; a custom one also to its image's
-# memory floor and sealed size (custom_limits).
+# memory floor and sealed size, and to its Template's smallest disk
+# (custom_limits).
 MEMORY_FLOOR_MB = 512
 VCPU_LIMIT = 256
 
@@ -874,6 +913,7 @@ def _image_sizes(
 def custom_limits(
     image: dict[str, Any],
     *,
+    minimum_disk_gib: int,
     cpu_count: int | None = None,
 ) -> dict[str, int]:
     """The bounds a custom resource request is held to.
@@ -897,7 +937,10 @@ def custom_limits(
                 cpu_count,
             )
         ),
-        "disk_gib_min": virtual,
+        "disk_gib_min": max(
+            virtual,
+            minimum_disk_gib,
+        ),
     }
 
 
@@ -908,9 +951,15 @@ def _resource_values(
     memory_mb: int | str | None,
     vcpus: int | None,
     disk_gib: int | None,
+    minimum_disk_gib: int,
 ) -> dict[str, Any]:
     virtual, minimum, memory_floor = _image_sizes(
         image
+    )
+
+    limits = custom_limits(
+        image,
+        minimum_disk_gib=minimum_disk_gib,
     )
 
     if profile == "custom":
@@ -926,6 +975,7 @@ def _resource_values(
             "disk_gib": max(
                 virtual,
                 minimum,
+                minimum_disk_gib,
             ),
         }
     elif profile == "performance":
@@ -934,6 +984,7 @@ def _resource_values(
             "vcpus": 6,
             "disk_gib": max(
                 virtual,
+                minimum_disk_gib,
                 96
                 if image.get("os_family")
                 == "windows"
@@ -946,6 +997,7 @@ def _resource_values(
             "vcpus": 4,
             "disk_gib": max(
                 virtual,
+                minimum_disk_gib,
                 64
                 if image.get("os_family")
                 == "windows"
@@ -974,12 +1026,12 @@ def _resource_values(
     if (
         profile == "custom"
         and memory != "auto"
-        and memory
-        < custom_limits(image)["memory_mb_min"]
+        and memory < limits["memory_mb_min"]
     ):
         raise ContractError(
             "memory_mb must be at least "
-            f"the image min_memory_mb {memory_floor}"
+            "the image min_memory_mb "
+            f"{limits['memory_mb_min']}"
         )
 
     cpu_count = resources[
@@ -1008,6 +1060,13 @@ def _resource_values(
         raise ContractError(
             "disk_gib must cover "
             "the sealed image virtual size"
+        )
+
+    if disk < limits["disk_gib_min"]:
+        raise ContractError(
+            "disk_gib must be at least "
+            f"{limits['disk_gib_min']}, the smallest "
+            "disk this Template is useful with"
         )
 
     return resources
@@ -1216,6 +1275,9 @@ def materialize_machine(
         memory_mb=memory_mb,
         vcpus=vcpus,
         disk_gib=disk_gib,
+        minimum_disk_gib=_minimum_disk_gib(
+            template
+        ),
     )
 
     record: dict[str, Any] = {

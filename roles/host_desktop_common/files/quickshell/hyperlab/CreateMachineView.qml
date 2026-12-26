@@ -577,7 +577,7 @@ Item {
                             role: "meta"
                             color: view.theme.textQuiet
                             text: view.template !== null && view.template.custom !== null
-                                ? "at least " + view.template.custom.diskMin + ", the sealed image" : ""
+                                ? "at least " + view.template.custom.diskMin : ""
                         }
 
                         Rectangle {

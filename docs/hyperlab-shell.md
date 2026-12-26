@@ -853,7 +853,8 @@ only what the Machine factory allows: the ready Templates, the lifecycles
 [ADR 0018](adr/0018-disposable-discards-on-stop.md)) and networks of the
 chosen Template, its resource profiles with what each resolves to, and
 for custom resources the limits they are checked against (memory floor of
-the image, vCPUs up to the host's, disk at least the sealed image). A
+the image, vCPUs up to the host's, disk at least the sealed image, or the
+smallest disk the Template asks for when that is larger). A
 Template that cannot be created stays visible, disabled, with the reason.
 
 `ShellState` validates the plan and turns the form into positional values;

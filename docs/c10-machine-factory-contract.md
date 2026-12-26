@@ -91,7 +91,8 @@ The resources a record receives come from one factory function. The creation
 plan reports what each profile resolves to and the custom limits through the
 same code (`custom_limits`), and the factory holds every custom request to
 those limits itself: memory at least the image's `min_memory_mb`, disk at
-least the sealed image, vCPUs within the factory's ceiling (the plan narrows
+least the sealed image and at least the Template's optional
+`minimum_disk_gib`, which the ready sizes obey too, vCPUs within the factory's ceiling (the plan narrows
 it to the host's).
 
 `machine create --project` records and projects a Machine as one staged

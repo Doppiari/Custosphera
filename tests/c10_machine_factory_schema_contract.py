@@ -14,7 +14,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 
-import schema_validate
+import schema_validate  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
+
+from hyperlabctl.errors import ContractError  # noqa: E402
+from hyperlabctl.machine_factory import materialize_machine, template_catalog  # noqa: E402
 
 
 def write_yaml(path: Path, payload: dict) -> None:
@@ -27,6 +32,101 @@ def write_yaml(path: Path, payload: dict) -> None:
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
+
+
+def verify_minimum_disk(
+    validator: schema_validate.RepositoryValidator,
+    schema: dict,
+    template: dict,
+    arch: dict,
+) -> None:
+    """The smallest useful disk: a whole number from 1 to 2048, or absent.
+
+    The schema and the factory's catalogue answer alike, so a value the
+    committed schema refuses is not taken for a default at run time.
+    """
+
+    absent = object()
+    cases = [
+        (absent, True), (1, True), (100, True), (2048, True),
+        (0, False), (-1, False), (2049, False), (True, False),
+        (100.0, False), ("100", False), (None, False), ([100], False),
+    ]
+
+    for value, accepted in cases:
+        document = copy.deepcopy(template)
+        if value is not absent:
+            document["minimum_disk_gib"] = value
+        label = "no value" if value is absent else repr(value)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("images", "templates"):
+                (root / name).mkdir()
+            path = root / "templates/development-workstation.yml"
+            write_yaml(root / "images/arch.yml", arch)
+            write_yaml(path, document)
+
+            validator.result.errors.clear()
+            validator.check_document(path, document, schema)
+            require(
+                (not validator.result.errors) is accepted,
+                f"the schema's answer to minimum_disk_gib {label} is wrong: "
+                + repr(validator.result.errors),
+            )
+
+            try:
+                entry, reason = template_catalog(root)[0], ""
+            except ContractError as exc:
+                entry, reason = None, str(exc)
+            require(
+                (entry is not None) is accepted
+                and (accepted or "minimum_disk_gib" in reason),
+                f"the factory's answer to minimum_disk_gib {label} is wrong: {reason or entry}",
+            )
+
+    validator.result.errors.clear()
+
+
+def verify_ready_sizes(template: dict, arch: dict) -> None:
+    """Every ready size, on the 2 GiB image, without and with the field.
+
+    The fixture offers `minimum` too, which no ready Template does.
+    """
+
+    today = {
+        "minimum": {"memory_mb": 2048, "vcpus": 2, "disk_gib": 2},
+        "balanced": {"memory_mb": "auto", "vcpus": 4, "disk_gib": 20},
+        "performance": {"memory_mb": "auto", "vcpus": 6, "disk_gib": 40},
+    }
+
+    for asked in (None, 1, 30, 100):
+        document = copy.deepcopy(template)
+        if asked is not None:
+            document["minimum_disk_gib"] = asked
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("images", "templates"):
+                (root / name).mkdir()
+            write_yaml(root / "images/arch.yml", arch)
+            write_yaml(root / "templates/development-workstation.yml", document)
+
+            for profile, values in today.items():
+                expected = {**values, "disk_gib": max(values["disk_gib"], asked or 0)}
+                record = materialize_machine(
+                    root,
+                    template_id="development-workstation",
+                    machine_id="sizes-01",
+                    owner="tester",
+                    created_at="2026-09-30T20:00:00Z",
+                    resource_profile=profile,
+                )
+                require(
+                    record["resources"] == expected,
+                    f"{profile} with minimum_disk_gib {asked}: "
+                    f"{record['resources']}, not {expected}",
+                )
 
 
 def main() -> int:
@@ -149,6 +249,9 @@ def main() -> int:
             "valid Template rejected: "
             + repr(validator.result.errors),
         )
+
+        verify_minimum_disk(validator, template_schema, template, arch)
+        verify_ready_sizes(template, arch)
 
         validator.result.errors.clear()
         validator.check_document(
