@@ -1,5 +1,10 @@
 #!/usr/bin/python3
-"""Validate prepare XML and the one reviewed Looking Glass argv extension."""
+"""Validate prepare XML and the one reviewed Looking Glass argv extension.
+
+An accepted domain is answered with one word on stdout: ``passthrough`` when
+its XML hands it a host device, ``none`` otherwise. A refusal prints nothing
+there and exits 1.
+"""
 from __future__ import annotations
 
 import json
@@ -62,7 +67,15 @@ def read_policy(path: Path) -> tuple[str, int]:
     return device, size
 
 
-def validate_xml(raw: bytes, domain: str, mapped: bool, device: str, size: int) -> None:
+def carries_passthrough(root: ET.Element) -> bool:
+    # Any host device counts, not only PCI: a kind this does not know must
+    # move the ladder rather than slip past it.
+    return any(node.tag == "hostdev"
+               or node.tag == "interface" and node.get("type") == "hostdev"
+               for node in root.iter())
+
+
+def validate_xml(raw: bytes, domain: str, mapped: bool, device: str, size: int) -> ET.Element:
     require(0 < len(raw) <= MAX_XML_BYTES, "invalid domain XML: missing or too large")
     try:
         root = ET.fromstring(raw, parser=ET.XMLParser(target=DomainTree()))
@@ -79,9 +92,9 @@ def validate_xml(raw: bytes, domain: str, mapped: bool, device: str, size: int) 
                         or node.tag == "interface" and node.get("type") == "hostdev"
                         for node in root.iter()),
                 "PCI passthrough without a reviewed GPU handoff policy")
-        return
+        return root
     if not extensions:
-        return
+        return root
 
     blocks = root.findall(f"./{{{QEMU}}}commandline")
     require(len(blocks) == 1, "unreviewed QEMU command-line: expected one block")
@@ -105,6 +118,7 @@ def validate_xml(raw: bytes, domain: str, mapped: bool, device: str, size: int) 
     ]
     require([node.get("value") for node in args] == expected,
             "unreviewed QEMU command-line: Looking Glass arguments differ")
+    return root
 
 
 def main() -> int:
@@ -118,10 +132,11 @@ def main() -> int:
         except (UnicodeError, ValueError) as error:
             raise Refusal(f"invalid Looking Glass policy: {error}") from error
         raw = sys.stdin.buffer.read(MAX_XML_BYTES + 1)
-        validate_xml(raw, domain, bool(profile), device, size)
+        root = validate_xml(raw, domain, bool(profile), device, size)
     except (OSError, ValueError) as error:
         print(f"gpu-handoff: XML preflight refused: {error}", file=sys.stderr)
         return 1
+    print("passthrough" if carries_passthrough(root) else "none")
     return 0
 
 

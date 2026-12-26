@@ -77,6 +77,13 @@ class HookFixture:
         return subprocess.run([str(self.hook), domain, phase], input=xml, text=True,
                               capture_output=True, check=False, timeout=10, env=self.env)
 
+    def answers(self, xml: str, expected: str, profile: str = "dev", domain: str = "arch-dev-vfio") -> None:
+        """Ask the helper itself: the hook never shows what it answered."""
+        result = subprocess.run(["/usr/bin/python3", "-I", str(self.helper), domain, profile, str(self.policy)],
+                                input=xml, text=True, capture_output=True, check=False, timeout=10)
+        assert result.stdout == expected, f"helper answered {result.stdout!r}, not {expected!r}"
+        assert (result.returncode == 0) == bool(expected), f"helper exit {result.returncode}: {result.stderr}"
+
     def reset_state(self, seeded: bool) -> None:
         if self.state.exists():
             shutil.rmtree(self.state)
@@ -158,6 +165,17 @@ def reviewed_xml() -> str:
     return ET.tostring(root, encoding="unicode")
 
 
+def without_hostdev(xml: str) -> str:
+    root = ET.fromstring(xml)
+    devices = root.find("./devices")
+    assert devices is not None
+    found = devices.findall("./hostdev")
+    assert found, "the XML has no hostdev to remove"
+    for hostdev in found:
+        devices.remove(hostdev)
+    return ET.tostring(root, encoding="unicode")
+
+
 def template_domain_xml(directory: Path, transport: dict[str, Any]) -> tuple[str, str, str]:
     """Render a workstation-dev-standard Machine through the product path.
 
@@ -225,6 +243,26 @@ def main() -> None:
             result = fixture.run(valid)
             assert result.returncode == 0, f"reviewed XML refused: {result.stderr}"
             assert (fixture.state / "trust").read_bytes() == b"2\n"
+        # The reviewed Looking Glass arguments are not passthrough: without its
+        # hostdev the same domain keeps the rung, with it the rung drops to 2.
+        gpu_less = without_hostdev(xml)
+        assert QEMU in gpu_less, "the GPU-less XML lost its Looking Glass arguments"
+        fixture.reset_state(True)
+        result = fixture.run(gpu_less)
+        assert result.returncode == 0 and not result.stdout, f"GPU-less reviewed XML refused: {result.stderr}"
+        assert (fixture.state / "trust").read_bytes() == b"3\n", "a run without passthrough moved the rung"
+        assert sorted(p.name for p in fixture.state.iterdir()) == ["trust"], "GPU-less run touched ladder state"
+        result = fixture.run(xml)
+        assert result.returncode == 0 and not result.stdout, f"reviewed XML refused: {result.stderr}"
+        assert (fixture.state / "trust").read_bytes() == b"2\n"
+        # One word when it accepts, nothing on stdout when it refuses.
+        fixture.answers(xml, "passthrough\n")
+        fixture.answers(gpu_less, "none\n")
+        fixture.answers(PLAIN, "none\n", "", "ordinary")
+        fixture.answers(VFIO, "", "")
+        fixture.answers(xml.replace("ivshmem-plain", "vfio-pci"), "")
+        fixture.answers(gpu_less.replace("ivshmem-plain", "vfio-pci"), "")
+        fixture.answers("<domain>", "")
         fixture.policy.write_text('{"device":"/dev/kvmfr1","size_bytes":134217728}\n')
         configured_xml = xml.replace("/dev/kvmfr0", "/dev/kvmfr1").replace("67108864", "134217728")
         fixture.reset_state(False)

@@ -820,6 +820,148 @@ XML
     done
 }
 
+# --- Real passthrough: only a run that receives a device moves the ladder ---
+
+# mapped_xml <domain> [device XML]: a mapped domain with those devices only.
+mapped_xml() {
+    printf "<domain type='kvm'><name>%s</name><devices>\n" "$1"
+    printf "<disk type='file' device='disk'/><interface type='network'/>\n"
+    printf '%s</devices></domain>\n' "${2:-}"
+}
+
+# The seeded rung is byte-identical and nothing else was created beside it.
+only_seeded_rung() {
+    cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+    [ "$(ls -A "${GPU_HANDOFF_STATE_DIR}")" = "trust" ]
+}
+
+@test "a mapped domain without passthrough leaves any recorded rung untouched" {
+    local rung
+    mapped_xml win11clean-valley > "${TESTDIR}/without.xml"
+    # 1 would refuse this domain's level and garbage refuses every ranked start.
+    for rung in 3 1 0 garbage; do
+        rm -rf "${GPU_HANDOFF_STATE_DIR}"
+        seed_state "${rung}"
+        run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/without.xml"
+        [ "$status" -eq 0 ]
+        [ -z "$output" ]
+        only_seeded_rung
+    done
+    # A dirtier domain does not lower the rung either.
+    mapped_xml win11lab-test > "${TESTDIR}/without.xml"
+    rm -rf "${GPU_HANDOFF_STATE_DIR}"
+    seed_state 3
+    run "${HOOK}" win11lab-test prepare < "${TESTDIR}/without.xml"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    only_seeded_rung
+}
+
+@test "a mapped domain without passthrough creates no ladder state on a fresh boot" {
+    mapped_xml win11clean-valley > "${TESTDIR}/without.xml"
+    run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/without.xml"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ ! -e "${GPU_HANDOFF_STATE_DIR}" ]
+}
+
+@test "every kind of host device on a mapped domain is ranked or refused" {
+    local device
+    for device in "<hostdev mode='subsystem' type='pci' managed='yes'/>" \
+                  "<hostdev mode='subsystem' type='usb'/>" \
+                  "<hostdev mode='subsystem' type='mdev' model='vfio-pci'/>" \
+                  "<hostdev mode='capabilities' type='misc'/>" \
+                  "<hostdev/>" \
+                  '<interface managed="yes" type = "hostdev"/>'; do
+        echo "device: ${device}"
+        mapped_xml arch-dev-vfio "${device}" > "${TESTDIR}/with.xml"
+        rm -rf "${GPU_HANDOFF_STATE_DIR}"
+        run "${HOOK}" arch-dev-vfio prepare < "${TESTDIR}/with.xml"
+        [ "$status" -eq 0 ]
+        [ -z "$output" ]
+        [ "$(state)" = "2" ]
+
+        rm -rf "${GPU_HANDOFF_STATE_DIR}"
+        seed_state 1
+        run "${HOOK}" arch-dev-vfio prepare < "${TESTDIR}/with.xml"
+        [ "$status" -eq 1 ]
+        [[ "$output" == *REFUSING* ]]
+        cmp "${TESTDIR}/trust.before" "${GPU_HANDOFF_STATE_DIR}/trust"
+        [ -f "${GPU_HANDOFF_STATE_DIR}/refused" ]
+    done
+}
+
+@test "a mapped domain without passthrough is still refused by a broken rotation or profile" {
+    local broken reason
+    mapped_xml win11clean-valley > "${TESTDIR}/without.xml"
+    cp "${GPU_HANDOFF_ROTATION}" "${TESTDIR}/rotation.good"
+    seed_state 3
+    for broken in corrupt duplicate empty unknown; do
+        echo "broken: ${broken}"
+        cp "${TESTDIR}/rotation.good" "${GPU_HANDOFF_ROTATION}"
+        case "${broken}" in
+            corrupt) echo "lab banana" >> "${GPU_HANDOFF_ROTATION}"; reason="corrupt rotation line" ;;
+            duplicate) echo "clean 3" >> "${GPU_HANDOFF_ROTATION}"; reason="duplicate handoff profile" ;;
+            empty) : > "${GPU_HANDOFF_ROTATION}"; reason="no valid entries" ;;
+            unknown) echo "win11clean-valley unknown" > "${GPU_HANDOFF_DOMAINS}"; reason="unknown profile" ;;
+        esac
+        run "${HOOK}" win11clean-valley prepare < "${TESTDIR}/without.xml"
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"${reason}"* ]]
+        only_seeded_rung
+    done
+}
+
+# answer_with <exit status> <text>: a helper that prints exactly that text.
+answer_with() {
+    python3 -I - "$1" "$2" > "${XML_HELPER}" <<'PYTHON'
+import sys
+print(f"import sys\nsys.stdout.write({sys.argv[2]!r})\nraise SystemExit({int(sys.argv[1])})")
+PYTHON
+}
+
+@test "an XML helper that succeeds with any other answer refuses before the ladder" {
+    local answer domain
+    # The two real answers work through the same substitution.
+    seed_state 3
+    answer_with 0 $'none\n'
+    run "${HOOK}" arch-dev-vfio prepare < "${TESTDIR}/arch-dev-vfio.xml"
+    [ "$status" -eq 0 ]
+    only_seeded_rung
+    answer_with 0 $'passthrough\n'
+    run "${HOOK}" arch-dev-vfio prepare < "${TESTDIR}/arch-dev-vfio.xml"
+    [ "$status" -eq 0 ]
+    [ "$(state)" = "2" ]
+
+    for answer in '' $'\n' $'None\n' $'none passthrough\n' $'passthrough yes\n' \
+                  $'none \n' $' none\n' $'none\nnone\n' $'passthrough\nnone\n' $'*\n'; do
+        for domain in arch-dev-vfio svc-jellyfin; do
+            printf 'domain: %s answer: %q\n' "${domain}" "${answer}"
+            answer_with 0 "${answer}"
+            rm -rf "${GPU_HANDOFF_STATE_DIR}"
+            run "${HOOK}" "${domain}" prepare < "${TESTDIR}/${domain}.xml"
+            [ "$status" -eq 1 ]
+            [[ "$output" == *"XML preflight gave no valid passthrough answer"* ]]
+            [ ! -e "${GPU_HANDOFF_STATE_DIR}" ]
+        done
+        seed_state 3
+        run "${HOOK}" arch-dev-vfio prepare < "${TESTDIR}/arch-dev-vfio.xml"
+        [ "$status" -eq 1 ]
+        only_seeded_rung
+    done
+}
+
+@test "an XML helper that fails after a valid answer still refuses before the ladder" {
+    local answer
+    for answer in $'none\n' $'passthrough\n'; do
+        answer_with 9 "${answer}"
+        run "${HOOK}" arch-dev-vfio prepare < "${TESTDIR}/arch-dev-vfio.xml"
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"XML preflight failed"* ]]
+        [ ! -e "${GPU_HANDOFF_STATE_DIR}" ]
+    done
+}
+
 # --- The refusal record: what the desktop reads about a refused start -------
 
 refusal() {
