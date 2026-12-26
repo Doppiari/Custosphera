@@ -93,18 +93,20 @@ start remain unbuilt ([ADR 0018](adr/0018-disposable-discards-on-stop.md)).
   other Machine's disk
   ([`../problems/qemu-processes-share-one-identity.md`](../problems/qemu-processes-share-one-identity.md),
   [ADR 0037](adr/0037-qemu-process-confinement.md), accepted: a shared
-  AppArmor profile is built, per-Machine identities are next, neither is
-  proved yet). An escape
+  AppArmor profile is built, per-Machine identities are built behind a
+  switch that is off, neither is proved yet). An escape
   into the host kernel or KVM defeats everything here.
 - **A flaw in what will read a guest's application windows** (not built
   yet). [ADR 0041](adr/0041-seamless-guest-applications.md) is accepted for
   Linux Machines: a Machine's applications would open as windows on the host.
   That adds one more reader of guest data in the operator's session: Waypipe
-  in a cage, then a filter that passes only an allowlist to the compositor
-  and keeps the clipboard inside the Machine. The cage limits a flaw in
-  Waypipe; a flaw in the filter or in the compositor would reach the session,
-  and so every Machine. It was chosen before QEMU confinement (ADR 0037) is
-  in force and before the host frame (ADR 0039) is accepted on hardware.
+  in a cage, then a filter in a cage of its own, which passes only an
+  allowlist to the compositor and keeps the clipboard inside the Machine. The
+  cages limit a flaw and do not remove it: a guest that took over the filter
+  would still hold the compositor's socket, and a flaw in the compositor would
+  reach the session, and so every Machine. It was chosen before QEMU
+  confinement (ADR 0037) is in force and before the host frame (ADR 0039) is
+  accepted on hardware.
 - **Hardware side channels** between Machines sharing the CPU, caches and
   memory: HyperLab pins vCPUs for performance, not as a side-channel
   defence.

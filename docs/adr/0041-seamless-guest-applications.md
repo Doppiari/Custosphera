@@ -24,8 +24,8 @@ Machines' windows. Three rules decide the shape:
 **A. Waypipe over the pinned SSH channel, behind a host filter (chosen for
 Linux Machines).** Waypipe carries the Wayland protocol of a guest's
 applications to the host, over the SSH channel HyperLab already trusts. Its
-host side runs in a cage, and a small filter between it and the compositor
-decides what a guest's window may ask for.
+host side runs in a cage, and a small filter between it and the compositor,
+in a cage of its own, decides what a guest's window may ask for.
 
 **B. RDP RemoteApp for Windows Machines (proposed).** FreeRDP's RAIL mode
 shows single Windows applications; the same rules apply: clipboard, drives
@@ -60,10 +60,12 @@ Going first has a plain price: **one more reader of guest data in the
 operator's session.** Today the viewers read a guest's picture there. With
 this decision Waypipe and the filter also read a protocol stream that the
 guest writes, and the compositor handles the requests and pictures the
-filter lets through. A flaw in the filter or in the compositor is reached
-from inside the operator's session, which controls every Machine. The cage
-limits what a flaw in Waypipe reaches; it does not remove the risk. ADR 0037
-would not help here even when finished, since it confines QEMU and not these
+filter lets through. Both programs run in cages, which limit what a flaw
+reaches and do not remove the risk. A guest that took over the filter would
+still hold the compositor's socket, and could ask it for what the allowlist
+refuses, the host clipboard included. A flaw in the compositor is reached
+inside the operator's session, which controls every Machine. ADR 0037 would
+not help here even when finished, since it confines QEMU and not these
 programs. Until ADR 0039 is accepted on hardware, the frame around a
 fullscreen application window rests on software checks only.
 
@@ -91,10 +93,17 @@ fullscreen application window rests on software checks only.
   namespace unshared. Only two sockets reach inside: the one towards the SSH
   channel and the one towards the filter. It never sees the compositor's
   socket.
+- **The filter in a cage of its own.** It reads what the guest writes and
+  holds the compositor's socket, so it is confined too: every namespace
+  unshared, and only the compositor's socket and the one towards Waypipe
+  inside. It has no home, no session bus, no network and nothing else of the
+  runtime directory. What the trial recorded covers Waypipe's cage only, so
+  this one is still to be tried.
 - **Origin from the filter's PID.** The compositor sees the filter as the
   process that owns the window. The host registers that PID for the Machine
   when it starts the filter, and the focused-surface resolver answers from
-  that registration, as it does for the registered viewers. The title, the
+  that registration, as it does for the registered viewers. It is the PID of
+  the filter itself, not of the program that builds its cage. The title, the
   application name and the icon come from the guest and prove nothing.
 
 ## Measured on 2026-12-25
@@ -136,6 +145,9 @@ opens this way:
   host nor another Machine, also after a reconnection;
 - Waypipe's cage holds its two sockets and nothing else of the operator's
   session;
+- the filter does not run outside its cage, and that cage holds its two
+  sockets and nothing else: the test fails when a home, a runtime directory
+  or a bus is added to it, or when the confinement is removed;
 - a window names its Machine from the registered PID, whatever title or
   application name the guest chose, and a filter that nobody registered
   reads Unknown.
