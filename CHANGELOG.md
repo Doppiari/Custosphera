@@ -8,6 +8,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-26
+
+- **Changed:** a network whose port isolation was changed outside the platform, for
+  example with `virsh net-edit`, now counts as drift. While that network is active the
+  apply refuses until the maintenance run, as for any other change.
+
 ## 2026-12-25
 
 - **Fixed:** applying the host configuration no longer fails now and then while the
