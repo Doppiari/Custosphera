@@ -11369,3 +11369,43 @@ All eleven were red, and the restored files are green. The first form of
 `reveal-only-the-first-time` was green: its threshold was above the height of
 the first strip, so it changed nothing. These observations are software
 verification only: no Machine was asked for anything.
+## A start runs a leased Machine with or without the GPU
+
+[ADR 0019](../docs/adr/0019-gpu-lease.md), Implementation status. The tests are
+parts of `python tests/gpu_lease_start_contract.py` unless the row names
+another file. Run on 2026-12-26, each break in its own copy of the tree, with
+the checks the row names. `S` is `roles/guest/tasks/start.yml` and `C` is
+`roles/guest/tasks/reconfigure.yml`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `ownership-checked-for-every-run` | `S`: the ownership check runs for a start without the GPU too. | `test_without_while_another_machine_has_the_gpu`: the start fails, in check mode too |
+| `ownership-unchecked-for-a-lease` | `S`: it runs for no leased Machine. | `test_with_while_another_machine_has_the_gpu`: no failure |
+| `running-shape-not-refused` | `S`: a running Machine's shape is not compared with the choice. | `test_a_running_machine_keeps_its_shape`: `['', '', '']` |
+| `defined-before-the-gpu-lock` | `S`: the shape is chosen and defined before the GPU lock. | `guest_order_contract.py`: `the chosen GPU shape is defined out of order`; `test_a_shape_change_keeps_the_receipt`: `'guest_capacity_lock_acquire' is undefined` |
+| `defined-after-the-ownership-check` | `S`: the same two tasks stand after the ownership check. | `guest_order_contract.py`, the same message; `test_with_while_another_machine_has_the_gpu`: the holder is not noticed |
+| `shape-not-chosen` | `S`: the transaction is entered with the observed shape. | `test_a_shape_change_keeps_the_receipt`: the transaction refuses |
+| `shape-as-an-include-variable` | `S`: the shape is given to the include as variables, `guest_gpu_render` among them, and not as a fact. | `gpu_lease_validation_contract.py`, `test_who_sets_the_shape` |
+| `any-word-is-a-choice` | `S`: the value is not checked. | `test_a_choice_that_cannot_be_honoured`: `starting it yes the GPU` |
+| `choice-without-a-lease` | `S`: the lease is not checked. | The same test: another failure than `dev-01 has no GPU lease` |
+| `choice-for-a-power-cycle` | `S`: any operation may choose. | The same test: the refusal comes from the transaction, or there is none |
+| `prediction-names-no-shape` | `S`: the prediction does not name the shape. | `test_without_while_another_machine_has_the_gpu`, in check mode |
+| `reduction-counts-as-a-shape-change` | `S`: the smaller allocation is given as a shape change. | `test_a_smaller_allocation_keeps_the_chosen_shape`: the reduction is rolled back |
+| `request-from-the-plan` | `C`: a shape change takes `memory_request` from the plan. | `test_a_shape_change_keeps_the_receipt`: `'auto'` where the receipt said 8192, and where it said nothing |
+| `receipt-message-needs-a-request` | `C`: the message about the receipt read back needs `memory_request`. | The same test: a receipt that never recorded one is rolled back |
+| `pending-expansion-ignored` | `C`: a shape change ignores a pending disk expansion. | `test_a_pending_expansion_refuses_the_change` |
+| `admitted-without-saying-so` | `C`: the entry does not ask whether this is a shape change. | `test_the_transaction_admits_only_a_start_that_chose` [not a shape change] |
+| `admitted-for-any-operation` | `C`: nor that the operation is a start. | [power cycle], [create] |
+| `admitted-without-a-lease` | `C`: nor for the lease. | [no lease] |
+| `admitted-for-another-shape` | `C`: nor that the shape is the one chosen. | [no choice], [another shape than the one chosen] |
+| `admitted-without-the-gpu-lock` | `C`: nor for the GPU lock. | [no GPU lock] |
+| `admitted-without-the-capacity-lock` | `C`: nor for the capacity lock. | [no capacity lock] |
+| `admitted-with-another-size` | `C`: nor that the size is the recorded one. | [another size] |
+| `admitted-with-another-profile` | `C`: nor for the resource profile. | [other profile] |
+| `admitted-with-other-vcpus` | `C`: nor for the vCPUs. | [other vcpus] |
+
+All twenty-four were red in the checks named. `shape-as-an-include-variable`
+stayed green in `test_a_shape_change_keeps_the_receipt`: each render of the
+validation names its shape on the task itself, and there that wins over an
+include's variable. Only the check on who sets the shape sees that break. This
+is software verification only: no Machine changed shape on hardware.
