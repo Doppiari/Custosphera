@@ -311,7 +311,10 @@ BATCH_DESCRIPTORS = 28
 
 MAX_CLIENTS = 48
 MAX_DESCRIPTORS = 64  # held for one client, in both directions
-MAX_UNREAD_DESCRIPTORS = 16  # sent to a client that has not read them
+# Sent to an end that has not read them. The kernel counts these for the whole user,
+# so a client past it is closed, and for the compositor the next ones wait here.
+MAX_UNREAD_DESCRIPTORS = 16
+RETRY_SECONDS = 0.01  # nothing says when the compositor has read them
 MAX_OBJECTS = 16384
 MAX_SOURCES = 64
 MAX_DEVICES = 8
@@ -434,9 +437,12 @@ def close_all(descriptors: list[int] | deque[int]) -> None:
 class Wire:
     """One socket: whole messages in, whole messages out, each with its descriptors."""
 
-    def __init__(self, sock: socket.socket) -> None:
+    def __init__(self, sock: socket.socket, patient: bool = False) -> None:
         sock.setblocking(False)
         self.sock = sock
+        # Whether descriptors wait here until the other end has read the earlier ones.
+        self.patient = patient
+        self.waiting = False
         self.input = bytearray()
         self.descriptors: deque[int] = deque()
         # Pieces to write. Only a piece that is one message carries descriptors.
@@ -503,11 +509,16 @@ class Wire:
         return fcntl.ioctl(self.sock, termios.TIOCOUTQ, bytes(4)) == bytes(4)
 
     def flush(self) -> None:
+        # Asked before anything is written: right after a write the answer is always no.
+        if self.unread and self.read_by_peer():
+            self.unread = 0
+        self.waiting = False
         while self.output:
             data, descriptors = self.output[0]
+            if descriptors and self.patient and self.unread + len(descriptors) > MAX_UNREAD_DESCRIPTORS:
+                self.waiting = True
+                return
             extra = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", descriptors))] if descriptors else []
-            if descriptors and self.read_by_peer():
-                self.unread = 0
             try:
                 sent = self.sock.sendmsg([data], extra)
             except BlockingIOError:
@@ -532,6 +543,7 @@ class Wire:
             close_all(descriptors)
         self.output.clear()
         self.queued = self.sending = 0
+        self.waiting = False
 
     def close(self) -> None:
         self.discard()
@@ -873,20 +885,27 @@ class Filter:
             guest, _address = self.listener.accept()
         except (BlockingIOError, ConnectionAbortedError):
             return
+        except OSError as error:
+            # The system has nothing left to give. The client waits; do not spin meanwhile.
+            self.note(f"a client cannot be accepted: {error.strerror}")
+            time.sleep(RETRY_SECONDS)
+            return
         if len(self.clients) >= MAX_CLIENTS:
             guest.close()
             self.note("a client was refused: there are too many")
             return
-        host = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        host.setblocking(False)
+        host = None
         try:
+            host = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            host.setblocking(False)
             host.connect(self.compositor)
         except OSError as error:
             guest.close()
-            host.close()
+            if host is not None:
+                host.close()
             self.note(f"a client was refused: no connection to the compositor: {error.strerror}")
             return
-        self.clients.append(Client(self, Wire(guest), Wire(host)))
+        self.clients.append(Client(self, Wire(guest), Wire(host, patient=True)))
 
     def drop(self, client: Client) -> None:
         self.clients.remove(client)
@@ -930,12 +949,15 @@ class Filter:
             # A compositor that is behind holds its client back; nothing is lost.
             held = client.host.queued > HOLD_QUEUE or client.host.sending
             self.watch(client, client.guest, (0 if held else READ) | (WRITE if client.guest.output else 0))
-            self.watch(client, client.host, READ | (WRITE if client.host.output else 0))
+            writes = client.host.output and not client.host.waiting
+            self.watch(client, client.host, READ | (WRITE if writes else 0))
 
     def run(self) -> None:
         deadline = time.monotonic() + FIRST_CLIENT_SECONDS
         while True:
             wait = None if self.clients else max(0.0, deadline - time.monotonic())
+            if any(client.host.waiting for client in self.clients):
+                wait = RETRY_SECONDS
             served = bool(self.clients)
             ready = self.selector.select(wait)
             for key, events in ready:
@@ -998,8 +1020,12 @@ def listen(path: str) -> socket.socket:
 
 
 def allow_descriptors() -> None:
-    """Make room for every client at its bound, so that none can take another's."""
-    needed = 64 + MAX_CLIENTS * (MAX_DESCRIPTORS + 2)
+    """Make room for every client at its bound, so that none can take another's.
+
+    The bound is judged when a turn ends. Until then each of a client's two sockets
+    can bring one batch more.
+    """
+    needed = 64 + MAX_CLIENTS * (MAX_DESCRIPTORS + 2 * BATCH_DESCRIPTORS + 2)
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     if hard != resource.RLIM_INFINITY and hard < needed:
         raise StartError(f"the limit of open files is {hard}; {needed} are needed")

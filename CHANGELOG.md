@@ -22,6 +22,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   type on the host, and nothing else: what is copied in a Machine can be pasted in its
   other windows, and never on the host or in another Machine. No command uses it yet, so a
   Machine still opens as a whole desktop.
+- **Changed:** when a Machine that may use the GPU received it while already running, and
+  the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
+  the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
+  it were still right.
 - **Changed:** a Machine that may use the GPU but starts without any host device no
   longer changes which Machines may use the GPU until the next reboot, and is not refused
   because of an earlier one. No Machine starts that way yet: this prepares the choice of

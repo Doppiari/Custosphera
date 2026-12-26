@@ -11021,6 +11021,15 @@ case> does not close the client`.
 | `sources-unbounded`, `devices-unbounded`, `objects-unbounded` | No bound on that kind of object. | Never closed: `copies without end`, `data devices without end`, `objects without end` |
 | `queue-unbounded` | No bound on what waits for a client. | `contract 7: a client that does not read is never closed` |
 | `unread-descriptors-unbounded` | No bound on descriptors a client leaves unread. | `contract 7: descriptors without end wait for a client` |
+| `prompt-client-counted-as-late` | What a client has read stays counted as unread. | `a client that broke no rule was closed`, with the filter's reason `it does not read what it is sent` |
+| `prompt-compositor-counted-as-late` | The same for the compositor. | `a round trip: not within 10 s` |
+| `reading-asked-after-a-write` | Whether the other end has read is asked between two writes, not before the first. | `a round trip: not within 10 s` |
+| `descriptors-pile-up-at-the-compositor` | Descriptors are written to a compositor that has not read the earlier ones. | `contract 7: 278 descriptors wait at a compositor that does not read` |
+| `waiting-descriptors-forgotten` | Nothing looks again whether the compositor has read. | `a round trip: not within 10 s` |
+| `waiting-for-the-compositor-spins` | The filter asks to write while it has to wait. | `contract 7: the filter spins while the compositor is behind` |
+| `room-without-the-turn` | The limit of open files leaves no room for what one turn brings before the bound is judged. | `a client that broke no rule was closed`, with the filter's reason `too many descriptors at once` |
+| `accept-failure-ends-the-process`, `host-socket-failure-ends-the-process` | An error for want of descriptors is not caught at that call. | `contract 7: a client is accepted without a descriptor left`, with the traceback |
+| `accept-failure-spins` | The filter tries again at once. | `contract 7: the filter spins when no descriptor is left` |
 | `clients-unbounded` | No bound on clients. | `contract 7: a client above the limit is not closed` |
 | `offers-unbounded` | Offers are made to a client that destroys none. | `contract 7: 527 offers wait for one client` |
 | `pastes-unbounded` | Every paste is passed to an owner that does not answer. | `the filter closed a client that broke no rule`: the owner |
@@ -11037,7 +11046,8 @@ case> does not close the client`.
 | `shared-directory`, `linked-directory` | The directory's mode, or a link in its place, is accepted. | `the filter starts with a directory others can enter`, `... behind a link` |
 | `table-of-another-event` | One event in the table has an argument more. | `the events of wl_keyboard are not those of the installed Wayland files` |
 
-All were red, and the unbroken copy is green. `any-alignment` was green at
+All were red, and the unbroken copy is green. The numbers in "278 descriptors"
+and "527 offers" depend on the computer. `any-alignment` was green at
 first: the case sent the whole message, and its wrong length was refused later
 by another rule. It now sends only the header. Without the Wayland files of the
 desktop the last row cannot be seen; the contract then says that it compared 0

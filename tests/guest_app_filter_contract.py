@@ -33,6 +33,7 @@ import ast
 import contextlib
 import importlib.util
 import os
+import resource
 import select
 import signal
 import socket
@@ -71,6 +72,10 @@ HIDDEN = {
     31: ("wl_shell", 1), 32: ("wp_security_context_manager_v1", 1),
     35: ("ext_session_lock_manager_v1", 1), 36: ("wl_fixes", 1),
 }
+# Loads the filter as the module m, for a start that differs from the real one.
+LOAD = ("import importlib.util as u\n"
+        f"s = u.spec_from_file_location('guest_app_filter', {str(FILTER)!r})\n"
+        "m = u.module_from_spec(s); sys.modules[s.name] = m; s.loader.exec_module(m)\n")
 NUMBER = {interface: number for number, (interface, _version) in SHOWN.items()}
 
 
@@ -897,6 +902,82 @@ def check_neighbours(module: ModuleType) -> None:
         require(0 < len(busy.events(last, 1)) < 200, "contract 7: every paste waits at the owner")
 
 
+def check_prompt_reader() -> None:
+    """A client that reads everything never uses up the bound on unread descriptors."""
+    with world() as here:
+        guest = here.desktop()
+        keymap = temporary_file(b"keymap")
+        for _ in range(40):
+            guest.host.send(message(guest.keyboard, 5, 25, 600) + message(guest.keyboard, 0, 1, 6), [keymap])
+            here.sync(guest)
+        os.close(keymap)
+        require(len(guest.events(guest.keyboard, 0)) == 40, "contract 7: a keymap is lost")
+
+
+def check_descriptor_room(module: ModuleType) -> None:
+    """Clients at their bound leave room for the others, also when all send at once."""
+    # The descriptors on their way count against this process's own limit.
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft != hard:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
+    prelude = LOAD + "import resource as r\nr.setrlimit(r.RLIMIT_NOFILE, (256, r.getrlimit(r.RLIMIT_NOFILE)[1]))\n"
+    with world(prelude + "sys.exit(m.main())") as here:
+        witness = here.client()
+        shm, pool = witness.bind("wl_shm"), witness.new()
+        here.sync(witness)
+        crowd = [here.client() for _ in range(module.MAX_CLIENTS - 2)]
+        full = here.descriptors() + len(crowd) * module.MAX_DESCRIPTORS
+        spare = temporary_file(b"spare")
+        for count in (28, 28, module.MAX_DESCRIPTORS - 56):
+            before = here.descriptors()
+            for guest in crowd:
+                guest.send(b"\1", [spare] * count)
+            here.until(lambda before=before, count=count: here.descriptors() == before + count * len(crowd),
+                       "contract 7: clients at their bound do not all keep their descriptors")
+        require(here.descriptors() == full, "contract 7: the clients are not at their bound")
+        # Stopped, the filter finds all of this in one turn.
+        here.process.send_signal(signal.SIGSTOP)
+        try:
+            for guest in crowd:
+                guest.send(b"\1", [spare] * 28)
+            witness.send(message(shm, 0, pool, 4096), [spare])
+            late = here.connect()
+        finally:
+            here.process.send_signal(signal.SIGCONT)
+        os.close(spare)
+        here.sync(witness)
+        require(len(witness.host.calls("wl_shm", 0)) == 1, "contract 7: a neighbour's descriptor is lost")
+        late.send(message(DISPLAY, 1, REGISTRY))
+        here.until(lambda: late.globals() or late.closed, "contract 7: a new client gets no answer")
+        require(bool(late.globals()), "contract 7: a new client is refused because others are at their bound")
+
+
+def check_no_descriptor_left() -> None:
+    """When the system has no descriptor to give, a new client waits or is refused; nobody else is touched."""
+    # An odd and an even limit: once the client's socket is the one too many, once the compositor's.
+    for limit in (16, 17):
+        prelude = LOAD + ("import resource as r\nm.allow_descriptors = lambda: r.setrlimit("
+                          f"r.RLIMIT_NOFILE, ({limit}, r.getrlimit(r.RLIMIT_NOFILE)[1]))\nsys.exit(m.main())")
+        with world(prelude) as here:
+            clients = [here.client() for _ in range((limit - here.descriptors()) // 2)]
+            require(len(clients) > 1, "the limit of this case is too low")
+            extra = here.connect()
+            here.until(lambda: "a client " in here.notes(), "contract 7: a client is accepted without a descriptor left")
+            spent = cpu_seconds(here)
+            time.sleep(0.5)
+            require(cpu_seconds(here) - spent < 0.25, "contract 7: the filter spins when no descriptor is left")
+            for guest in clients:
+                here.sync(guest)
+            gone = clients.pop()
+            gone.close()
+            here.guests.remove(gone)
+            here.until(lambda gone=gone: gone.host.closed, "a client that left")
+            if extra.closed:
+                extra = here.connect()
+            extra.send(message(DISPLAY, 1, REGISTRY))
+            here.until(extra.globals, "contract 7: a client is not served when there is room again")
+
+
 def check_departed_owners() -> None:
     """An offer that a client keeps does not keep the whole client that made it."""
     with world() as here:
@@ -939,6 +1020,47 @@ def check_slow_compositor() -> None:
         here.until(lambda: len(guest.host.calls("wl_surface", 7)) >= whole // 12, "the held requests", 30)
         got = [words(item.body)[0] for item in guest.host.calls("wl_surface", 7)]
         require(got == [number % 1000 for number in range(len(got))], "requests are lost or out of order")
+
+
+def check_slow_compositor_descriptors(module: ModuleType) -> None:
+    """The kernel counts what waits unread for the whole user, so little waits at the compositor."""
+    with world() as here:
+        guest = here.client()
+        shm = guest.bind("wl_shm")
+        here.sync(guest)
+        guest.host.paused = True
+        sent: list[int] = []
+        while len(sent) < 500 and select.select([], [guest.sock], [], 0.5)[1]:
+            pool = guest.new()
+            fd = temporary_file(b"pool %d" % pool)
+            guest.send(message(shm, 0, pool, 4096), [fd])
+            os.close(fd)
+            sent.append(pool)
+            here.turn(0)
+        here.process.send_signal(signal.SIGSTOP)
+        try:
+            while select.select([guest.host.sock], [], [], 0)[0]:
+                for received in guest.host.pump():
+                    guest.host.answer(received, here.shown)
+            waiting = sum(len(fds) for end, fds in guest.host.arrivals)
+        finally:
+            here.process.send_signal(signal.SIGCONT)
+        require(0 < waiting <= module.MAX_UNREAD_DESCRIPTORS,
+                f"contract 7: {waiting} descriptors wait at a compositor that does not read")
+        spent = cpu_seconds(here)
+        time.sleep(0.5)
+        require(cpu_seconds(here) - spent < 0.25, "contract 7: the filter spins while the compositor is behind")
+        guest.host.paused = False
+        here.until(lambda: len(guest.host.calls("wl_shm", 0)) == len(sent), "the held pools", 30)
+        for received, pool in zip(guest.host.calls("wl_shm", 0), sent):
+            require(words(received.body)[0] == pool
+                    and [content(fd) for fd in guest.host.own(received)] == [b"pool %d" % pool],
+                    "contract 6: a held descriptor does not arrive with its own message")
+
+
+def cpu_seconds(here: World) -> float:
+    fields = Path(f"/proc/{here.process.pid}/stat").read_text().rpartition(")")[2].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
 def check_compositor_end() -> None:
@@ -988,11 +1110,7 @@ def check_life() -> None:
         require(here.process.stdout.read() == b"", "the filter says more than ready")
 
     # A filter that nobody ever uses does not stay for ever; the wait is shortened here.
-    prelude = ("import importlib.util as u\n"
-               f"s = u.spec_from_file_location('guest_app_filter', {str(FILTER)!r})\n"
-               "m = u.module_from_spec(s); sys.modules[s.name] = m; s.loader.exec_module(m)\n"
-               "m.FIRST_CLIENT_SECONDS = 1\nsys.exit(m.main())")
-    with world(prelude) as here:
+    with world(LOAD + "m.FIRST_CLIENT_SECONDS = 1\nsys.exit(m.main())") as here:
         require(here.ended(20) == 0 and not here.path.exists(), "a filter that nobody uses stays")
 
     # Another file at that path is not the filter's to remove.
@@ -1101,8 +1219,12 @@ def main() -> int:
     check_malformed(module)
     check_floods(module)
     check_neighbours(module)
+    check_prompt_reader()
+    check_descriptor_room(module)
+    check_no_descriptor_left()
     check_departed_owners()
     check_slow_compositor()
+    check_slow_compositor_descriptors(module)
     check_compositor_end()
     check_life()
     print(f"guest application filter contract: OK ({compared})")

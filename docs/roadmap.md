@@ -1574,7 +1574,8 @@ The [sys-usb gate in milestone 10](#sys-usb-gate) remains in force.
 - **M13 — seamless guest applications:** future work, and never described as
   providing Qubes OS security properties; its shape is
   [ADR 0041](adr/0041-seamless-guest-applications.md), accepted for Linux
-  Machines and not built; Windows Machines stay proposed.
+  Machines; only its filter is built, and nothing starts it. Windows Machines
+  stay proposed.
 - Sway native parity acceptance (Sway remains the recovery session)
 
 ## Owner requirements and acceptance evidence
@@ -1783,7 +1784,7 @@ sequence substitutes for the other.
 | R1. Looking Glass B8-rc1 for no-GPU Windows | [Milestone 11](#11-visual-provenance-and-trust-model); **missing reference** for this release candidate | Research | Pin Sender, Client and transport versions, test real Windows video and verify opt-in/disabled LGMP or fallback file and clipboard paths. Linux needs its own proof. |
 | R2. mkosi for a Fedora Server Image Factory pilot | **Missing reference**; [Image Factory](adr/0021-product-lifecycle.md) | Research | Reproduce and inspect the sealed Fedora Server Image Factory image and verify boot, SSH and provenance. |
 | R3. VirtIO-Win | [Windows workshop](windows-image-workshop.md) | Research candidate for the selected guided configuration | Verify revision, signatures, redistribution terms and boot with approved drivers. |
-| R4. Waypipe | [ADR 0041](adr/0041-seamless-guest-applications.md) | Accepted for Linux Machines; not built, proof open | Isolated Linux single-window trial with restricted client and explicit proof of disabled implicit transfers. |
+| R4. Waypipe | [ADR 0041](adr/0041-seamless-guest-applications.md) | Accepted for Linux Machines; only the filter is built and nothing starts it, proof open | Isolated Linux single-window trial with restricted client and explicit proof of disabled implicit transfers. |
 | R5. WSLg | **Missing reference**; [ADR 0041](adr/0041-seamless-guest-applications.md) | Research | Check applicability to the actual guest/backend and evaluate app, origin and crossing boundaries. |
 | R6. WinApps / FreeRDP | [ADR 0041](adr/0041-seamless-guest-applications.md) for RemoteApp; **missing reference** for WinApps | Research | Prove compatible single-app Windows output, host-owned origin, confinement and disabled implicit redirection. |
 | R7. qrexec as a policy reference | **Missing reference**; [security rules](#security-rules-every-milestone-keeps) | Research | Compare request, explicit authorization, destination binding, refusal and revocation without importing privileges. |
