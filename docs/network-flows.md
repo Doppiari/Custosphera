@@ -32,10 +32,11 @@ exposure forwards one LAN port to one service Machine
 
 ## Guests to the home network
 
+For the four product NAT networks (`clean`, `dirty`, `dev` and `services`),
 "yes, NAT" above means the internet, not the network the host itself is
-connected to. From `clean`, `dirty`, `dev` and `services` the host drops every
-new connection to these addresses, so the home router, phones and printers are
-not reachable:
+connected to. From them the host drops every new connection to these addresses,
+so the home router, phones and printers are not reachable at their private
+addresses:
 
 | Dropped | IPv4 | IPv6 |
 |---|---|---|

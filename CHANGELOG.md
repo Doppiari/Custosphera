@@ -18,8 +18,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   configuration before you create the next Machine: until then the creation stops before
   its first step.
 - **Changed:** a Machine on clean, dirty, dev or services reaches the internet but no
-  longer the home network: the router, phones, printers and any other private address. A
-  service published to the home network still answers.
+  longer the home network: the router, phones, printers and anything else at a private
+  address. A service published to the home network still answers.
 
 ## 2026-12-25
 
