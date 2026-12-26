@@ -9,8 +9,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 PCI_RE = re.compile(
     r"^(?:(?P<domain>[0-9a-fA-F]{4}):)?"
     r"(?P<bus>[0-9a-fA-F]{2}):(?P<slot>[0-9a-fA-F]{2})\."
@@ -28,12 +26,15 @@ def require(condition: bool, message: str) -> None:
 
 
 def load_mapping(path: Path, label: str) -> dict[str, Any]:
+    """The report says which devices are passed through: a file that is not a link, each key once."""
+    # The memory resolver's strict reader of the same report. Imported here
+    # because only the command reads the file; callers of the module do not.
+    from guest_memory import BudgetError, read_yaml_once
+
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise VfioError(f"{label} does not exist: {path}") from exc
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise VfioError(f"{label} cannot be read as YAML: {exc}") from exc
+        data = read_yaml_once(str(path), label)
+    except BudgetError as exc:
+        raise VfioError(str(exc)) from exc
     if not isinstance(data, dict):
         raise VfioError(f"{label} root must be a mapping")
     return data
@@ -329,7 +330,7 @@ def main() -> int:
         plan = json.load(sys.stdin)
         if not isinstance(plan, dict):
             raise VfioError("guest plan JSON root must be a mapping")
-        report = load_mapping(Path(args.report), "hardware profile report")
+        report = load_mapping(Path(args.report), "the hardware profile report")
         profiles = parse_json(args.profiles_json, "host profiles")
         trust_levels = parse_json(args.trust_levels_json, "GPU trust levels")
         result = build_vfio_plan(

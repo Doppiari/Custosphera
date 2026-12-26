@@ -19,6 +19,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   `playbooks/vm-start.yml`. The start without it works while another Machine uses the GPU. A
   running Machine is never changed, and a start that asks for nothing keeps the last form.
   No Template offers this yet, and it has not been tried on a laptop.
+- **Fixed:** a hardware report that names the host or its graphics card twice is now
+  refused before any operation on a Machine with the graphics card. Before, the last of the
+  two answers was used without a word.
 - **Fixed:** the laptop's volume, mute and brightness keys now change the host's sound and
   screen also while a Machine's window has the keyboard. Before, they went to the Machine
   and nothing happened. A Linux Machine still gets its own volume with Alt and the volume
