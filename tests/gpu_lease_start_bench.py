@@ -106,7 +106,11 @@ class ChoiceBench(LeaseBench):
 
     def disposable(self) -> None:
         self.lease_plan(lifecycle="disposable")
-        self.plan.update(lock_path=str(self.lock), owner=getpass.getuser())
+        # A start looks beside the disk for what the last boot left: nothing, here.
+        (self.root / "disposable").mkdir(exist_ok=True)
+        self.plan.update(lock_path=str(self.lock), owner=getpass.getuser(),
+                         disk_path=str(self.root / "disposable/dev-01.qcow2"))
+        (self.root / "disposable-leftover.yml").write_bytes((ROLE / "tasks/disposable-leftover.yml").read_bytes())
         mkdir = self.root / "mkdir"
         mkdir.write_text(MKDIR.replace("{python}", sys.executable))
         mkdir.chmod(0o700)

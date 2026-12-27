@@ -115,7 +115,7 @@ def entry_playbook(name: str, tmp: Path) -> list[dict[str, Any]]:
     main = yaml.safe_load((ROOT / "roles/guest/tasks/main.yml").read_text(encoding="utf-8"))
     names = [task.get("name") for task in main]
     guest_contract.write_yaml(task_dir / "locked.yml", main[names.index(LOCKED_FIRST):names.index(LOCKED_LAST) + 1])
-    for filename in ("start.yml", "power-cycle.yml", "receipt.yml"):
+    for filename in ("start.yml", "power-cycle.yml", "receipt.yml", "disposable-leftover.yml"):
         shutil.copy(ROOT / "roles/guest/tasks" / filename, task_dir / filename)
     guest_contract.write_yaml(task_dir / "validate.yml", [{
         "name": "Use the validated fixture domain", "ansible.builtin.assert": {
@@ -195,9 +195,12 @@ class Lab:
         plan = {"name": machine, "os_family": "linux", "cloud_init": True, "qemu_guest_agent": True,
                 "lifecycle": "disposable", "network_profile": "lab", "owner": self.user, "mac": MAC,
                 "device_profile": "standard", "capacity_lock_path": str(tmp / "capacity.lock"),
+                # A start looks beside the disk for what the last boot left: nothing, here.
+                "requires_uefi": False, "disk_path": str(tmp / "disposable" / f"{machine}.qcow2"),
                 "lock_path": str(tmp / f"{machine}.lock"),
                 # No receipt exists in this fixture: the read under the lock must find none either.
                 "state_path": str(tmp / f"{machine}.yml")}
+        (tmp / "disposable").mkdir(exist_ok=True)
         (tmp / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
         self.plan_tool = tmp / "plan_tool.py"
         self.plan_tool.write_text("import pathlib, sys\nsys.stdout.write((pathlib.Path(__file__).parent"

@@ -116,6 +116,15 @@
           changed it in between. Nothing was changed; run start again.
         quiet: true
 
+    # ADR 0018: a disposable Machine that turned itself off had nobody on the
+    # host watching, and a Power Cycle arrives here right after its stop. The
+    # Machine is off, so a temporary overlay still beside its disk is what the
+    # last boot wrote: the start is refused before anything is sized, defined
+    # or launched, and the file is left where it is.
+    - name: Refuse to start a disposable Machine over what its last boot left
+      when: guest_plan.lifecycle == 'disposable'
+      ansible.builtin.include_tasks: disposable-leftover.yml
+
     # Several HyperLab domains may define the same GPU, and only a running one
     # has it (ADR 0016). A domain HyperLab does not manage never shares it, not
     # even shut off: no definition may be written over that one.
@@ -250,12 +259,18 @@
           changed_when: false
           failed_when: false
 
+        # ADR 0018: the firmware keeps its variables in a file of the
+        # Machine that a boot can write. A disposable Machine starts with a
+        # new copy of the template, so one boot leaves nothing there for the
+        # next; a permanent Machine keeps its own.
         - name: Start the managed domain
           ansible.builtin.command:
-            argv:
-              - "{{ guest_virsh_bin }}"
-              - start
-              - "{{ guest_plan.name }}"
+            argv: >-
+              {{ [guest_virsh_bin, 'start']
+                 + (['--reset-nvram']
+                    if guest_plan.lifecycle == 'disposable' and guest_plan.requires_uefi | bool
+                    else [])
+                 + [guest_plan.name] }}
           changed_when: true
 
         - name: Wait for the domain to report running

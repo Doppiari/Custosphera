@@ -11671,6 +11671,50 @@ red again. The Machine whose runtime is not the
 recorded one is the row `build_product_inventory` writes for it, with the
 registry and libvirt replaced by fixed answers. These observations are
 software verification only: no Machine was stopped.
+## A stopped disposable Machine leaves nothing behind, and the host checks it
+
+[ADR 0018](../docs/adr/0018-disposable-discards-on-stop.md), Consequences. The
+check is `python tests/guest_disposable_leftover_contract.py`; it runs every
+part, so one break can show several contracts. `S` is
+`roles/guest/tasks/start.yml`, `L` is
+`roles/guest/tasks/disposable-leftover.yml`, and the two stops are
+`shutdown.yml` and `stop.yml` beside them. Run on 2026-12-27, one break at a
+time, each file restored from a copy before the next.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `reset-for-every-machine` | `S`: every start has `--reset-nvram`. | `contract 1: bios-start: started with [['start', '--reset-nvram', 'bios-start']]` |
+| `reset-for-no-machine` | `S`: no start has it. | `contract 1: uefi-start: started with [['start', 'uefi-start']]`, and the starts of contracts 3 and 4 |
+| `reset-without-asking-for-uefi` | `S`: a disposable Machine without UEFI gets it too. | `contract 1: bios-start: started with ...` |
+| `reset-for-permanent-too` | `S`: every Machine with UEFI gets it. | `contract 1: kept-start: started with [['start', '--reset-nvram', 'kept-start']]` |
+| `failure-is-a-warning` | `L`: the refusal is a `debug` with the same words. | `contract 2: shut-stays: the operation passed over shut-stays.qcow2.TRANSIENT-shut-stays`, `contract 2: the look is made of ...` and `contract 4: start-left: the operation passed over ...` |
+| `failure-ignored` | `L`: the refusal has `ignore_errors`. | The same two operations, and `contract 2: Refuse a disposable Machine whose last boot is still on the host has ignore_errors` |
+| `pattern-is-the-name` | `L`: the look takes every entry that begins with the Machine's name. | `contract 3: web: refused: ...web-2.qcow2, ...web-2.qcow2.TRANSIENT-web-2, ...web.qcow2`, and the Machine's own disk refuses the starts and stops of contracts 1, 2 and 4 |
+| `pattern-name-star-transient` | `L`: the name up to its first dot, then any `.TRANSIENT-`. | `contract 3: web: refused: ...web-2.qcow2.TRANSIENT-web-2` and `contract 2: the look does more than list a folder` |
+| `no-look-before-start` | `S`: the look is removed. | `contract 4: start-left: the operation passed over start-left.qcow2.TRANSIENT-start-left` |
+| `look-after-the-capacity-gate` | `S`: the look stands after the memory check. | `contract 4: start-left: the refusal came after the capacity gate` |
+| `look-after-the-gpu-shape` | `S`: the look stands after the task that defines the GPU shape a start chose. | `contract 4: the look is not between the state and the gates: [3, 7, 4, 6, 8, 9, 10, 15]` |
+| `look-outside-the-locks` | `S`: the look stands before the block that holds the locks. | `contract 4: start-left: libvirt was asked for more than the state: []` (the state was not read again before the refusal) |
+| `start-says-the-sentence` | `S`: the start asks for the sentence. | `contract 4: uefi-start: a start says that everything is gone` |
+| `no-wait` | `L`: the look lasts 0 seconds. | `contract 2: shut-slow: refused: ...`, `contract 2: the look lasts {'guest_disposable_leftover_seconds': 0}` and `contract 4: cycle-slow: a start right after the stop did not wait for libvirt` |
+| `no-look-after-shutdown` | `shutdown.yml`: the look is removed. | `contract 2: shut-slow: a clean stop does not say that everything is gone` and `contract 5: shutdown.yml looks 0 times, or not as its last task` |
+| `no-look-after-stop` | `stop.yml`: the look is removed. | The same for `stop-slow` and `stop.yml` |
+| `shutdown-looks-in-a-dry-run` | `shutdown.yml`: the look also follows a dry run that stopped nothing. | `contract 2: shut-dry: shut-dry is shut off, but the file ... is still on the host` and `contract 5: shutdown.yml looks when ["guest_plan.lifecycle == 'disposable'"]` |
+| `stop-looks-in-a-dry-run` | `stop.yml`: the same. | The same for `stop-dry` and `stop.yml` |
+| `shutdown-looks-at-permanent` | `shutdown.yml`: the look follows the stop of any Machine. | `contract 5: kept-shut: a permanent Machine was refused: ...permanent/kept-shut.qcow2.TRANSIENT-kept-shut` |
+| `sentence-without-being-asked` | `L`: the sentence has no `when`. | `contract 2: the sentence is said when None` and `contract 4: uefi-start: a start says that everything is gone` |
+| `look-removes-the-file` | `L`: the look unlinks what it finds. | `contract 2: shut-stays: the operation passed over ...`, `contract 2: the look does more than list a folder: [..., 'unlink']` and the same for `start-left` |
+| `look-skipped-in-a-dry-run` | `L`: the look loses `check_mode: false`. | `contract 2: the look is skipped in a dry run, or reports a change`; the dry runs of contracts 1, 2 and 4 fail on the answer that is not there |
+
+All twenty-two were red, and the unbroken tree is green.
+`look-after-the-gpu-shape` was green until the order in contract 4 named the
+two tasks with which a start defines a chosen GPU shape
+([ADR 0019](../docs/adr/0019-gpu-lease.md)); the others were run again on that
+tree. The first form of `failure-is-a-warning` kept `quiet` on the `debug`,
+which Ansible refuses, so every operation failed for that reason; the row above
+is the form without it. This is software verification only: libvirt is a
+stand-in that writes and removes the file as libvirt names it. No Machine was
+started with `--reset-nvram`, and no real overlay was seen to go or to stay.
 ## A host that never sleeps
 
 `python tests/host_sleep_guard_contract.py`. `F` is

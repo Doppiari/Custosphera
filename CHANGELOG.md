@@ -22,6 +22,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   pane. It still asks for the name to be written again.
 - **Changed:** when an action on a Machine is not available, the reason is in plain words,
   such as "Start the Machine first" or "This Machine has no fast screen: use the console".
+- **Changed:** a disposable Machine now starts with a fresh copy of its firmware settings,
+  so nothing a program stored there in one boot is found at the next. After it is shut down
+  or stopped, the host checks that its temporary disk is really gone and says so; while one
+  is still there, the stop fails and the next start is refused, with what to do. This passes
+  the automated tests; no real Machine has been started this way yet.
 - **Fixed:** a start asked to give a Machine the GPU could save that form before noticing
   that the host's hardware settings gave two answers about the graphics card. The reviewed
   graphics card and CPU settings are now read strictly before anything is saved, and two
