@@ -29,3 +29,14 @@
   ansible.builtin.debug:
     msg: "CHECK MODE: would force-stop {{ guest_plan.name }}."
   changed_when: true
+
+# ADR 0018: the Machine is off, so libvirt has deleted the temporary overlay
+# that held what this boot wrote, or it will not. A dry run stops nothing, and
+# the overlay of a Machine it leaves running belongs there.
+- name: Check that the stopped disposable Machine left nothing on the host
+  when:
+    - guest_plan.lifecycle == 'disposable'
+    - guest_domain_state == 'shut off' or not ansible_check_mode
+  ansible.builtin.include_tasks: disposable-leftover.yml
+  vars:
+    guest_disposable_leftover_stopped: true

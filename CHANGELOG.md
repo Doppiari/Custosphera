@@ -8,6 +8,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-27
+
+- **Changed:** a disposable Machine now starts with a fresh copy of its firmware settings,
+  so nothing a program stored there in one boot is found at the next. After it is shut down
+  or stopped, the host checks that its temporary disk is really gone and says so; while one
+  is still there, the stop fails and the next start is refused, with what to do. This passes
+  the automated tests; no real Machine has been started this way yet.
+
 ## 2026-12-26
 
 - **Added:** the host now offers virtual machine firmware with Secure Boot on and Microsoft's

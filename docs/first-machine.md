@@ -431,6 +431,46 @@ Fedora acceptance must prove strict SSH with each refreshed pin, disabled
 exec, marker loss and transient-overlay cleanup after both normal shutdown
 and forced stop. Those physical checks remain open.
 
+### What a stop leaves behind
+
+When `vm-shutdown.yml` or `vm-stop.yml` leaves a disposable Machine shut off,
+the host looks for the temporary file that held what the Machine wrote,
+`disposable/srv-01.qcow2.TRANSIENT-srv-01` in the store, for up to ten
+seconds. libvirt deletes it when the Machine stops, and the operation then
+says:
+
+```text
+Everything written in srv-01 since its start is gone.
+```
+
+If the file is still there, the operation fails and names it. So does the next
+Start or Power Cycle, before it starts anything: a Machine that powered itself
+off had nobody on the host watching, and its next start is the first look.
+Nothing removes the file for you, because a file a QEMU process still uses is
+worse removed than left. Check that no such process is left, remove the file
+as root by the path the message gives, and repeat the operation:
+
+```bash
+pgrep -af 'guest=srv-01,'    # prints nothing when no QEMU of srv-01 is left
+sudo rm /var/lib/libvirt/images/hyperlab/disposable/srv-01.qcow2.TRANSIENT-srv-01
+```
+
+What is gone, and what is not:
+
+| | After a stop |
+| --- | --- |
+| Everything written to the disk | gone |
+| What the firmware stored (UEFI variables) | replaced by a new copy at the next start; until then the old file is still in the store, and no boot reads it |
+| The Machine itself: its definition, its seed, its sealed image | kept, and a boot cannot write any of them |
+| libvirt's log of the Machine | kept: when it started and stopped, nothing of what it wrote |
+| The TPM state of a Machine whose image requires a TPM | kept until a reset |
+
+A deleted file is not overwritten: the encrypted disk of the host is what
+protects the blocks it used. A permanent Machine keeps its disk and its
+firmware variables, and gets neither the look nor the sentence. This passes
+the automated tests against a stand-in for libvirt; it has not been tried on
+a real Machine yet.
+
 ## Machines for your accounts
 
 Your own accounts do not belong in `dev-01`, where code from everywhere runs.
