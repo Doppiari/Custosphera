@@ -10,6 +10,11 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-27
 
+- **Changed:** a Machine that can use the graphics card, when it is set up or running
+  without it, is now recognised as the same Machine. It keeps its place in Machines, the
+  health check verifies its graphics card policy instead of asking to remove it, and its
+  diagnostics can be collected. No Template offers that choice yet, so the Machines of
+  today read as before.
 - **Fixed:** a start asked to give a Machine the GPU could save that form before noticing
   that the host's hardware settings gave two answers about the graphics card. The reviewed
   graphics card and CPU settings are now read strictly before anything is saved, and two

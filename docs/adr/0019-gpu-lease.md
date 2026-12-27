@@ -154,6 +154,26 @@ preconditions above is completed by that decision.
     last ran or was last asked for. Power Cycle, the start after a creation
     and every other operation always do this. A choice given to one of them is
     refused before it writes, locks or stops anything.
+- Built: how the inventory reads the Machine (software-verified in
+  `tests/c10_gpu_policy_observability_contract.py`,
+  `tests/c10_machine_cli_product_inventory_contract.py` and
+  `tests/host_machine_actions_bridge_contract.py`). `hyperlabctl` reads
+  `gpu-lease` from the live metadata and publishes it as `gpu_lease` in
+  `vm list --json`: `with`, `without`, or null for any other value and for a
+  domain it could not read. A product Machine whose metadata says `vfio` and
+  `without`, and that holds no PCI host device, has its root-owned policy
+  compared as a Machine with the GPU has:
+  - with the policy it asked for it is `verified`, so the product inventory
+    shows it as its record's Machine and its diagnostics can be collected;
+  - with no policy or another one, the doctor reports the policy as
+    unverified and the inventory shows drift, as for a run with the GPU;
+  - without that word, a policy beside a Machine that holds no host device
+    is still a leftover the doctor asks to remove, and diagnostics refuse a
+    GPU-capable Machine without its GPU.
+
+  Not compared: the lease of the record with the one in the metadata, since
+  no record carries one yet. A Machine without a host device is not a GPU
+  holder, so the ladder and the memory budget count it as any other.
 - Not built: no Template offers `gpu_lease`, and neither the command line nor
   the shell offers the choice. Every VFIO Machine, one with the lease in a
   hand-written spec included, is still created with the GPU.

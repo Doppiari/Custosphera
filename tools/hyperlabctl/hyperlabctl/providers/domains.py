@@ -372,6 +372,23 @@ def observe_pci_holders(ctx):
     return result
 
 
+def answers_to_gpu_policy(domain):
+    """Whether a product Machine's root-owned GPU policy is checked.
+
+    A Machine that holds a PCI host device, and a leased Machine defined
+    without the GPU (ADR 0019): its metadata still says `vfio` and says
+    `without`, and its start installed the same policy. Either word alone
+    is not enough, so a standard Machine keeps no policy. Read from the
+    parsed domain and from the row built from it, which carry the same keys.
+    """
+    if domain.get("vfio"):
+        return True
+    return (
+        domain.get("device_profile") == "vfio"
+        and domain.get("gpu_lease") == "without"
+    )
+
+
 class DomainProvider(Provider):
     key = "domains"
     order = 60
@@ -446,7 +463,7 @@ class DomainProvider(Provider):
 
                 observed_handoff = dynamic_handoff
 
-                if domain["vfio"]:
+                if answers_to_gpu_policy(domain):
                     if managed_policy_surface != "ok":
                         gpu_policy_state = managed_policy_surface
                     elif requested_handoff is None:
@@ -497,6 +514,9 @@ class DomainProvider(Provider):
                 "vfio": domain["vfio"],
                 "managed": domain.get("managed"),
                 "device_profile": domain.get("device_profile"),
+                # with | without for a leased Machine, as its metadata says;
+                # None for every other domain.
+                "gpu_lease": domain.get("gpu_lease"),
                 "lifecycle": domain.get("lifecycle"),
                 "network_profile": domain.get("network_profile"),
                 "image": domain.get("image"),
@@ -530,8 +550,10 @@ class DomainProvider(Provider):
             )
 
             if product_managed:
+                policy_checked = answers_to_gpu_policy(domain)
+
                 if (
-                    domain["vfio"]
+                    policy_checked
                     and policy_state != "verified"
                 ):
                     found.append({
@@ -550,7 +572,7 @@ class DomainProvider(Provider):
                     })
 
                 if (
-                    not domain["vfio"]
+                    not policy_checked
                     and policy_state == "unexpected"
                 ):
                     found.append({

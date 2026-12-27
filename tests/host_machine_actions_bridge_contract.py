@@ -919,6 +919,65 @@ def diagnostics_cases() -> None:
                       "execution recheck allowed a stale capability for " + label)
                 inventories[key] = old
 
+            # A GPU-capable Machine is itself with the GPU, and without it
+            # only when its own live row says it is defined without (ADR 0019).
+            capable = {
+                "live": {**live, "device_profile": "vfio", "gpu_handoff_profile": "dev",
+                         "gpu_trust_profile": "dev", "gpu_policy_state": "verified"},
+                "product": {**product, "device_capability": "vfio", "gpu_handoff_profile": "dev"},
+                "spec": {**spec, "spec": {**spec["spec"], "device_profile": "vfio",
+                                          "gpu_handoff_profile": "dev"}},
+            }
+            standard = dict(inventories)
+            for label, accepted, facts in (
+                ("holding the GPU", True, {"vfio": True, "gpu_lease": None}),
+                ("leased and holding the GPU", True, {"vfio": True, "gpu_lease": "with"}),
+                ("leased and defined without the GPU", True, {"vfio": False, "gpu_lease": "without"}),
+                ("without the GPU and no row key", False, {"vfio": False}),
+                ("without the GPU and no lease", False, {"vfio": False, "gpu_lease": None}),
+                ("said to hold the GPU without a host device", False,
+                 {"vfio": False, "gpu_lease": "with"}),
+                ("without the GPU and an unknown lease word", False,
+                 {"vfio": False, "gpu_lease": "optional"}),
+                ("without the GPU and a truthy lease", False, {"vfio": False, "gpu_lease": True}),
+                ("leased with unreadable host devices", False, {"vfio": None, "gpu_lease": "without"}),
+                ("leased without the GPU and no policy", False,
+                 {"vfio": False, "gpu_lease": "without", "gpu_policy_state": "missing",
+                  "gpu_trust_profile": None}),
+                ("leased without the GPU and a leftover policy", False,
+                 {"vfio": False, "gpu_lease": "without", "gpu_policy_state": "unexpected"}),
+                ("leased without the GPU and another policy", False,
+                 {"vfio": False, "gpu_lease": "without", "gpu_trust_profile": "dirty"}),
+            ):
+                inventories.update({key: [row] for key, row in capable.items()})
+                inventories["live"] = [{**capable["live"], **facts}]
+                before = len(launches)
+                try:
+                    try:
+                        available = offered()["available"]
+                    except bridge.Refused:
+                        available = False
+                    check(available is accepted,
+                          "a GPU-capable Machine %s was %s diagnostics"
+                          % (label, "refused" if accepted else "offered"))
+                    result = execute()
+                    check((result is not None and len(launches) == before + 1) if accepted
+                          else (result is None and len(launches) == before),
+                          "the execution recheck %s a GPU-capable Machine %s"
+                          % ("refused" if accepted else "allowed", label))
+                finally:
+                    inventories.update(standard)
+            # The lease's word gives a standard Machine no host device.
+            inventories["live"] = [{**live, "vfio": True, "gpu_lease": "without"}]
+            before = len(launches)
+            try:
+                check(not offered()["available"], "a standard Machine holding a host device was offered diagnostics")
+            except bridge.Refused:
+                pass
+            check(execute() is None and len(launches) == before,
+                  "the execution recheck allowed a standard Machine holding a host device")
+            inventories.update(standard)
+
             # A state change after capability is read selects host-only at execution.
             check(offered()["available"], "fixture capability not ready")
             live["state"] = product["state"] = "shut off"

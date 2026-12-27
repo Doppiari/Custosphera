@@ -71,6 +71,18 @@ def _managed_metadata(root):
     return matches[0] if matches else None
 
 
+GPU_LEASES = ("with", "without")
+
+
+def _gpu_lease(metadata):
+    """Which of its two reviewed shapes a leased Machine is defined in
+    (ADR 0019): exactly one of the two words, or nothing was said."""
+    if metadata is None:
+        return None
+    lease = metadata.get("gpu-lease")
+    return lease if lease in GPU_LEASES else None
+
+
 def parse_domain(xml_text):
     try:
         root = ET.fromstring(xml_text)
@@ -144,4 +156,5 @@ def parse_domain(xml_text):
             if metadata is None
             else metadata.get("gpu-handoff-profile") or None
         ),
+        "gpu_lease": _gpu_lease(metadata),
     }

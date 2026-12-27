@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,6 +23,12 @@ sys.path.insert(
     str(ROOT / "tools/hyperlabctl"),
 )
 
+sys.path.insert(
+    0,
+    str(ROOT / "tools/hyperlabctl/tests"),
+)
+
+import world
 from hyperlabctl.commands import REGISTRY
 from hyperlabctl.commands import machine as machine_command
 
@@ -519,6 +526,143 @@ def verify_runtime_filtering(
         )
 
 
+def leased_host(
+    record: dict,
+    lease: str | None,
+    *,
+    hostdev: bool = False,
+    policy: bool = True,
+    state: str = "shut off",
+):
+    """A fake host whose libvirt holds this vfio Machine, read by the real
+    providers: its metadata, its host device and its root-owned policy."""
+    metadata = ET.fromstring(
+        world.managed_metadata(
+            record["network_profile"],
+            record["device_capability"],
+            product_machine=True,
+            gpu_handoff_profile=record["gpu_handoff_profile"],
+            image_sha256=record["image"]["sha256"],
+        )
+    )
+
+    if lease is not None:
+        metadata[0].set("gpu-lease", lease)
+
+    return world.build(
+        domains=[
+            {
+                "name": record["id"],
+                "state": state,
+                "memory_mb": 1024,
+                "vfio": hostdev,
+                "network": record["network_profile"],
+                "metadata": ET.tostring(metadata, encoding="unicode"),
+            }
+        ],
+        installed_managed=(
+            {record["id"]: record["gpu_handoff_profile"]}
+            if policy
+            else {}
+        ),
+    )
+
+
+def verify_machine_without_the_gpu(
+    repo: Path,
+    state: Path,
+) -> None:
+    """A leased Machine defined without the GPU is still its record's Machine."""
+    record = run_cli(
+        repo,
+        state,
+        "create",
+        "development-workstation",
+        "development-02",
+        "--display-name",
+        "Development 02",
+        "--owner",
+        "tester",
+        "--device-capability",
+        "vfio",
+        "--gpu-handoff-profile",
+        "dev",
+    )["machine"]
+
+    require(
+        record["device_capability"] == "vfio"
+        and record["gpu_handoff_profile"] == "dev"
+        and record["network_profile"] == "dev"
+        and record["image"]["id"] == "arch",
+        "the GPU-capable Machine fixture changed",
+    )
+
+    def row_on(host) -> dict:
+        rows = [
+            row
+            for row in machine_command.build_product_inventory(
+                host,
+                state_home=state,
+            )["machines"]
+            if row["name"] == "development-02"
+        ]
+
+        require(
+            len(rows) == 1,
+            "the GPU-capable Machine is not listed once",
+        )
+
+        return rows[0]
+
+    for label, host, power, holds in (
+        ("shut off without the GPU", leased_host(record, "without"), "shut off", False),
+        ("running without the GPU",
+         leased_host(record, "without", state="running"), "running", False),
+        ("shut off with the GPU",
+         leased_host(record, "with", hostdev=True), "shut off", True),
+        ("with the GPU and no lease",
+         leased_host(record, None, hostdev=True), "shut off", True),
+    ):
+        row = row_on(host)
+
+        require(
+            row["state"] == power
+            and row["provenance"] == "dev"
+            and row["networks"] == ["dev"]
+            and row["runtime_present"] is True
+            and row["runtime_drift"] is False
+            and row["managed"] is True
+            and row["vfio"] is holds
+            and row["device_capability"] == "vfio"
+            and row["gpu_handoff_profile"] == "dev",
+            f"a GPU-capable Machine {label} is not its record's Machine: "
+            f"{row['state']!r}, drift {row['runtime_drift']!r}",
+        )
+
+    for label, host in (
+        ("without the GPU and without the lease's word",
+         leased_host(record, None)),
+        ("said to hold the GPU without a host device",
+         leased_host(record, "with")),
+        ("with an unknown lease word",
+         leased_host(record, "optional")),
+        ("without the GPU and without its policy",
+         leased_host(record, "without", policy=False)),
+    ):
+        row = row_on(host)
+
+        require(
+            row["state"] == "configuration-drift"
+            and row["provenance"] == "unclassified"
+            and row["runtime_present"] is True
+            and row["runtime_drift"] is True
+            and row["managed"] is None
+            and row["vfio"] is None,
+            f"a GPU-capable Machine {label} was trusted as product state: "
+            f"{row['state']!r}",
+        )
+
+
 def verify_cli() -> None:
     with tempfile.TemporaryDirectory(
         prefix="hyperlab-c10-machine-cli-"
@@ -652,6 +796,11 @@ def verify_cli() -> None:
 
         verify_runtime_filtering(
             state
+        )
+
+        verify_machine_without_the_gpu(
+            repo,
+            state,
         )
 
         projected = run_cli(

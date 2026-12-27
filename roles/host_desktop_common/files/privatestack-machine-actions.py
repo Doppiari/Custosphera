@@ -452,7 +452,10 @@ def diagnostics_action(
     if any(machine.get(key) != value for key, value in live_identity.items()):
         raise Refused("the live and registered Machine identity disagree")
     vfio = identity["device_profile"] == "vfio"
-    if (machine.get("vfio") is not vfio
+    # A leased Machine defined without the GPU holds no host device and is
+    # still this Machine: only its own live row can say so (ADR 0019).
+    without_gpu = machine.get("vfio") is False and machine.get("gpu_lease") == "without"
+    if ((machine.get("vfio") is not vfio and not without_gpu)
             or machine.get("gpu_policy_state") != ("verified" if vfio else "not-required")
             or (vfio and machine.get("gpu_trust_profile") != identity["gpu_handoff_profile"])):
         raise Refused("the live Machine device identity disagrees")

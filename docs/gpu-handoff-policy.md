@@ -317,5 +317,8 @@ would break the existing guest lifecycle without changing what it means.
   the GPU) is decided in [ADR 0019](adr/0019-gpu-lease.md). The hook leaves
   the ladder alone for a run without passthrough, and a VM spec with
   `gpu_lease: optional` can be started with the GPU or without it
-  (`guest_start_gpu` of `playbooks/vm-start.yml`). No Template offers the lease
-  yet, and no such run has been tried on hardware.
+  (`guest_start_gpu` of `playbooks/vm-start.yml`). Defined without the GPU,
+  the Machine keeps its `domains.d` entry, and `gpu_policy_state` compares it
+  as for a run with the GPU: `unexpected` is only for a policy beside a
+  Machine whose metadata does not say `gpu-lease="without"`. No Template
+  offers the lease yet, and no such run has been tried on hardware.
