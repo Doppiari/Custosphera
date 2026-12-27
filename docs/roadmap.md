@@ -780,8 +780,13 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       keys, lid) for each running domain with a PCI hostdev
       (`roles/host_sleep_guard`, `tests/host_sleep_guard_contract.py`,
       software-verified)
-- [ ] the same seen on Nitro: Suspend from the shell refused while `dev-01`
-      holds the GPU, accepted after it stops
+- [x] a Custosphera host never sleeps: suspend, hibernation, hybrid sleep
+      and suspend-then-hibernate are switched off by a file the repository
+      writes, and every apply reads logind's refusal back
+      (`roles/host_sleep_guard`, `tests/host_sleep_guard_contract.py`,
+      software-verified)
+- [ ] the same seen on Nitro: Suspend from the shell refused, with and
+      without `dev-01` running
 - [x] "collect diagnostics": one private archive of a Machine's host and
       guest logs, redacted (keys, passwords, hashes, tokens, emails), with a
       manifest of what was and was not collected (`hyperlabctl diagnostics

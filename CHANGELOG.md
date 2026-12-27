@@ -35,6 +35,12 @@ mean each one has been checked on a laptop. Hardware results are kept
   for a restart. Restart, then apply again." Before, any build of the module counted, and
   the apply failed later, at loading it, without naming the cause. This passes the
   automated tests; no kernel update has gone through it on a laptop yet.
+- **Changed:** a Custosphera host no longer goes to sleep. Setting up the host now switches
+  off suspend, hibernation and their two combined forms, then asks the system whether it
+  would still sleep and stops with the answer if it would. Before, only the first laptop had
+  this, set by hand, and a fresh install could suspend. Suspend in the Control Center is
+  still shown, and the system refuses it. This passes the automated tests; the new setup has
+  not been applied to a laptop yet.
 
 ## 2026-12-26
 

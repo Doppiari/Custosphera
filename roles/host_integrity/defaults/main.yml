@@ -14,6 +14,7 @@ host_integrity_paths:
   - /etc/sudoers
   - /etc/sudoers.d
   - /etc/polkit-1/rules.d
+  - /etc/systemd/sleep.conf.d
   - /etc/nftables.conf
   - /etc/nftables.d
   - /etc/usbguard

@@ -11671,3 +11671,52 @@ red again. The Machine whose runtime is not the
 recorded one is the row `build_product_inventory` writes for it, with the
 registry and libvirt replaced by fixed answers. These observations are
 software verification only: no Machine was stopped.
+## A host that never sleeps
+
+`python tests/host_sleep_guard_contract.py`. `F` is
+`roles/host_sleep_guard/files/sleep-always-on.conf`, `T` is
+`roles/host_sleep_guard/tasks/main.yml` and `I` is
+`roles/host_integrity/defaults/main.yml`. Run on 2026-12-27, each break alone
+with the file restored from a copy after it; the untouched files were green
+before the first and after the last.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `suspend-allowed` | `F`: `AllowSuspend=yes`. | `the sleep policy does not switch off exactly suspend, hibernation, hybrid sleep and suspend-then-hibernate: {'Sleep': [('AllowSuspend', 'yes'), ...` |
+| `kind-missing` | `F`: no `AllowHybridSleep` line. | the same message, with three keys |
+| `another-key` | `F`: `SuspendState=mem` added. | the same message, with five keys |
+| `key-twice` | `F`: `AllowSuspend=yes` after `AllowSuspend=no`. | the same message, with both lines |
+| `no-section` | `F`: no `[Sleep]` line. | `line 3 of the sleep policy is not a comment, a section or an assignment: 'AllowSuspend=no'` |
+| `other-name` | `T`: the file is written as `50-hyperlab-always-on.conf`. | `the role has 0 tasks that write the sleep policy` |
+| `policy-writable` | `T`: the file has mode `0666`. | `the sleep policy is not written as /etc/systemd/sleep.conf.d/90-hyperlab-always-on.conf, root:root 0644, on every run` |
+| `directory-for-root-only` | `T`: the directory has mode `0700`. | `the sleep configuration directory is not created as root's, with mode 0755, on every run` |
+| `policy-not-previewed` | `T`: the copy has `when: not ansible_check_mode`. | `the sleep policy is not written as ..., on every run` |
+| `challenge-accepted` | `T`: the assertion also accepts `s "challenge"`. | `CanSleep answered 's "challenge"' and the refusal named []` |
+| `answer-contains-no` | `T`: the assertion looks for `no` or `na` anywhere in the answer. | `CanSleep answered 'no' and the refusal named []` |
+| `readback-dropped` | `T`: neither the questions nor the refusal. | `the role has 0 tasks that ask logind` |
+| `refusal-dropped` | `T`: the questions without the refusal. | `the role has 0 tasks that judge logind's answers` |
+| `judged-as-a-condition` | `T`: the answer is compared in `when`, and the assertion is `true`. | `the refusal is not one assertion per answer, skipped only in check mode` |
+| `method-dropped` | `T`: `CanSleep` is not asked. | `logind is not asked the five questions, once each and outside check mode` |
+| `failure-ignored` | `T`: `failed_when: false` on the questions. | the same message |
+| `asked-in-check-mode` | `T`: the questions have `check_mode: false` and no `when`. | the same message |
+| `policy-after-a-handler` | `T`: the four tasks follow the inhibitor unit's task. | `the order is not directory, policy, questions, refusal and only then a task with a handler: [2, 3, 4, 5] before [1]` |
+| `asked-before-the-policy` | `T`: the questions and the refusal precede the copy. | `the order is ...: [0, 3, 1, 2] before [5]` |
+| `not-watched` | `I`: no `/etc/systemd/sleep.conf.d`. | `the integrity check does not watch /etc/systemd/sleep.conf.d/90-hyperlab-always-on.conf` |
+
+All twenty were red. The reading of the tasks stops each of these before
+Ansible runs them, so five were given again, in memory, to the part of the
+contract that runs the four tasks with Ansible on a throwaway directory and a
+recording `busctl`: an assertion that accepts `s "yes"` (`a host that can still
+hibernate: exit 0`), `failure-ignored` (`a logind that does not answer: exit
+2`, with a refusal that names an empty answer), `asked-in-check-mode` (`check
+mode on a host without sleep.conf.d`, with five calls), `policy-not-previewed`
+(the same, `changed=1`) and questions without `changed_when: false` (`the first
+apply: ... changed=3`). All five were red there too.
+
+One break planned at first was green and showed a wrong assumption: the copy
+had `when: not (ansible_check_mode and <the directory> is changed)`, as
+`roles/kvm_host` skips a copy into a directory that check mode only announced.
+Without that line the check mode run on a host without the directory still
+ended with exit 0 and showed the file's diff. The line was removed, and the
+contract now expects that run to announce both changes and write nothing.
+No host was applied and logind was not asked for this table.
