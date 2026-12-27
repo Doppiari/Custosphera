@@ -14,7 +14,7 @@ was `kvmfr/0.0.12, 7.2.5-hardened1-1-hardened, x86_64: installed`.
 What it would have looked like: a kernel upgrade in which kvmfr does not
 compile, as happened to the fan driver on Linux 7.2
 ([`linuwu-sense-linux-7.2-strncpy-removal.md`](linuwu-sense-linux-7.2-strncpy-removal.md)),
-then a restart, then an apply. The role skips the build and stops some thirty
+then a restart, then an apply. The role skips the build and stops seventeen
 tasks later at "Load kvmfr now", where modprobe can only say that it does not
 find the module. Nothing there names dkms or the kernel.
 
