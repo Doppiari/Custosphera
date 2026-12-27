@@ -13,9 +13,9 @@ This contract holds roles/kvm_host to the pattern of host_usbguard:
      before its use;
   2. describe-only holds only in check mode without that unit, and then
      the run says what it could not preview and what an apply does;
-  3. only the steps that need the packages (the sockets and the libvirt
-     group) skip, and only then; KVM, the packages and the brick stamp do
-     not.
+  3. only the steps that need the packages (the sockets, the libvirt group
+     and the Secure Boot firmware) skip, and only then; KVM, the packages and
+     the brick stamp do not.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / "roles/kvm_host/tasks/main.yml"
 UNIT = "/usr/lib/systemd/system/libvirtd.socket"
-NEEDS_PACKAGES = ("Enable socket activation", "Let the admin drive virsh")
+NEEDS_PACKAGES = ("Enable socket activation", "Let the admin drive virsh", "Offer Secure Boot with Microsoft's keys")
 
 
 def require(condition: bool, message: str) -> None:
@@ -63,7 +63,7 @@ def main() -> int:
     say = tasks[names.index("Say what a check mode run on a host without libvirt cannot preview")]
     message = say["ansible.builtin.debug"]["msg"]
     require(when(say) == ["kvm_host_describe_only | bool"] and "cannot be" in message
-            and "libvirtd.socket" in message and "libvirt group" in message,
+            and "libvirtd.socket" in message and "libvirt group" in message and "Secure Boot firmware" in message,
             "a check mode run without libvirt does not say what it could not preview")
 
     for name in ("Refuse to continue without KVM", "Install the headless KVM stack",

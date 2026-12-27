@@ -13,3 +13,28 @@ kvm_host_packages:
   - iptables-nft
   - dnsmasq
   - edk2-ovmf
+  # virt-fw-vars, which puts Microsoft's Secure Boot keys into a variable store.
+  - virt-firmware
+
+# Secure Boot with Microsoft's keys, which every Windows Machine asks for.
+# edk2-ovmf ships its Secure Boot firmware with an empty variable store. The
+# role makes a store with keys from that empty one, with the virt-fw-vars
+# options below, and installs it only when it has the reviewed digest:
+# tools/build_microsoft_vars.py lists the certificates such a store holds.
+# files/51-custosphera-ovmf-microsoft-keys.json names the firmware and the
+# store: change them together. Number 51 comes after Arch's
+# 50-edk2-ovmf-x86_64-secure-4m: libvirt takes the first descriptor that fits,
+# so a Machine that does not ask for enrolled keys keeps the firmware it has.
+kvm_host_ovmf_code: /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+kvm_host_ovmf_empty_store: /usr/share/edk2/x64/OVMF_VARS.4m.fd
+kvm_host_ovmf_empty_store_sha256: 5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e
+kvm_host_ovmf_enrol_options:
+  - --enroll-microsoft
+  - --microsoft-kek
+  - all
+  - --microsoft-db
+  - all
+  - --secure-boot
+kvm_host_ovmf_microsoft_store: /usr/local/share/custosphera/firmware/OVMF_VARS.microsoft.4m.fd
+kvm_host_ovmf_microsoft_store_sha256: e531530459a56f1d95492cffdda1089a726fee24d6706c5da82c42d1cba7954c
+kvm_host_ovmf_descriptor_directory: /etc/qemu/firmware

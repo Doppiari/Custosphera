@@ -288,7 +288,8 @@ version. Arch Linux is a rolling distribution: an apply installs whatever the
 enabled mirrors serve that day. The versions below are those of the official
 package records (`core`, `extra`, `multilib`) on 2026-10-27, read from the
 JSON search API (`https://archlinux.org/packages/search/json/?name=<name>`);
-`bubblewrap` and `waypipe` were added later and read there on 2026-12-26.
+`bubblewrap`, `virt-firmware` and `waypipe` were added later and read there on
+2026-12-26.
 The licence column copies the record; the record names the package's own
 licence and does not inventory everything it embeds. The dependency closure
 of these packages was not resolved: it is an explicit requirement of any
@@ -408,6 +409,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [ttf-dejavu](https://archlinux.org/packages/extra/any/ttf-dejavu/) | extra 2.37+18+g9b5d1b2f-8 | custom | H | looking_glass |
 | [ttf-jetbrains-mono-nerd](https://archlinux.org/packages/extra/any/ttf-jetbrains-mono-nerd/) | extra 3.5.1-2 | OFL-1.1-no-RFN | HG | host_desktop_sway, guest_desktop_hyprland |
 | [udisks2](https://archlinux.org/packages/extra/x86_64/udisks2/) | extra 2.11.2-1 | GPL-2.0-or-later; LGPL-2.0-or-later | H | host_desktop_sway |
+| [virt-firmware](https://archlinux.org/packages/extra/any/virt-firmware/) | extra 26.12.1-1 | GPL-2.0-or-later | H | kvm_host |
 | [virt-viewer](https://archlinux.org/packages/extra/x86_64/virt-viewer/) | extra 11.0-4 | GPL | H | host_desktop_sway |
 | [vulkan-intel](https://archlinux.org/packages/extra/x86_64/vulkan-intel/) | extra 26.2.5-1 | MIT AND BSD-3-Clause AND SGI-B-2.0 | H | host_desktop_sway |
 | [vulkan-tools](https://archlinux.org/packages/extra/x86_64/vulkan-tools/) | extra 1.4.363.0-1 | Apache-2.0 | H | host_desktop_sway |
@@ -492,6 +494,15 @@ packages (`host_desktop_sway_removed_packages`,
 `iptables-nft` in `kvm_host_packages` has no package record of that name:
 core `iptables` 1.8.13-1 provides and replaces it. This is a package-name
 finding, not a licence one ([section 11](#11-findings-outside-licensing)).
+
+`kvm_host` uses `virt-firmware` on the host to put Microsoft's Secure Boot keys
+into a copy of the empty variable store of `edk2-ovmf`. The certificates come
+with that package; on 2026-12-26 each one was byte for byte the file Microsoft
+publishes in
+[microsoft/secureboot_objects](https://github.com/microsoft/secureboot_objects)
+at `81b51ff1a4bcbba9f61464df6c2d9413b86f687d` (BSD-2-Clause-Patent). Neither the
+store nor a certificate is in this repository; an image that carried the store
+would redistribute both.
 
 ### Debian conditional default
 

@@ -11427,6 +11427,50 @@ case changes only the chain type and catches it.
 | `clear-early` | Move marker removal ahead of the restart handler. | Guard: `the retry ignored a running domain or lost the failed restart` |
 | `never-clear` | Leave the marker in place after a successful restart. | Guard: `a run with the hook in place did something` |
 
+## Secure Boot with Microsoft's keys for the Machines that ask
+
+`python tests/windows_secure_boot_firmware_contract.py`, and for the last two
+rows `python tests/kvm_host_check_mode_contract.py`. `D` is
+`roles/kvm_host/files/51-custosphera-ovmf-microsoft-keys.json`, `T` is
+`roles/kvm_host/tasks/main.yml`, `F` is `roles/kvm_host/defaults/main.yml` and
+`B` is `tools/build_microsoft_vars.py`. Run on 2026-12-26, each break alone in
+its own copy of the files the check reads; the untouched copies were green, with
+and without `virt-fw-vars` 26.12.1. Three rows need that command: without it the
+contract says that no store was built and cannot see them.
+
+| Mutation | Break | Observed diagnostic |
+| --- | --- | --- |
+| `enrolled-keys-on-the-empty-store` | `D` pairs the firmware with Arch's empty store. | `contract 1: ...OVMF_VARS.4m.fd does not give Secure Boot with Microsoft's keys: there is no platform key...` |
+| `fewer-certificates` | `F`: `--microsoft-db win23` (with virt-fw-vars). | `contract 1: the role builds a store without Microsoft's Secure Boot: db does not hold 'Microsoft Windows Production PCA 2011'...` |
+| `secure-boot-not-turned-on` | `F`: no `--secure-boot` (with virt-fw-vars). | `contract 1: ... Secure Boot is not on` |
+| `digest-not-recorded` | `F` records another digest (with virt-fw-vars). | `contract 1: the store the role builds is not the one its defaults record` |
+| `reader-ignores-secure-boot` | `B` accepts any `SecureBootEnable`. | `contract 1: the reader accepts Secure Boot off` |
+| `reader-ignores-extra-entries` | `B` does not name an entry that was not reviewed. | **Green.** The reader also compares the number of entries, and that refuses the same store. |
+| `descriptor-before-arch` | The descriptor is numbered 49. | `contract 2: with Arch's descriptors, a Linux Machine would now start 49-custosphera-...` |
+| `keys-not-declared` | `D` has no `enrolled-keys`. | `contract 1: the descriptor does not declare secure-boot, enrolled-keys and requires-smm` |
+| `every-pc` | `D` also takes `pc-i440fx-*`. | `contract 2: ... {'machine': 'pc-i440fx-11.1', ...} now finds 51-custosphera-...` |
+| `windows-stops-asking` | The domain template does not ask for `enrolled-keys`. | `contract 2: a managed Windows domain no longer asks for enrolled keys` |
+| `package-not-installed` | `F`: `virt-firmware` is not in the packages. | `contract 3: the role does not install what it builds the store with` |
+| `builds-in-check-mode` | `T`: the build does not look at check mode. | `contract 3: with a store that is missing and check mode True, the role does {'build': True, ...}` |
+| `builds-every-time` | `T`: the build does not look at the installed store. | `contract 3: with a store that is reviewed and check mode False, the role does {'build': True, ...}` |
+| `check-mode-copies-anyway` | `T`: the descriptor is copied without its `when`. | `contract 3: the descriptor is wrong when check mode is True and its directory is new` |
+| `store-writable-by-all` | `T`: the store has mode `0666`. | `contract 3: ... lets another user change the firmware` |
+| `build-directory-left` | `T`: the private directory is not removed. | `contract 3: the private directory of the build is not removed` |
+| `built-store-not-compared` | `T`: the digest of the built store is not compared. | `contract 4: kvm_host_ovmf_built is different, and the role says None` |
+| `installs-another-file` | `T`: Arch's empty store is installed. | `contract 3: the store that is installed is not the one that was judged` |
+| `empty-store-not-compared` | `T`: the digest of Arch's empty store is not compared. | `contract 4: kvm_host_ovmf_empty is different, and the role says None` |
+| `firmware-may-be-missing` | `T`: Arch's firmware may be absent. | `contract 4: kvm_host_ovmf_firmware is missing, and the role says None` |
+| `profile-without-the-store` | The AppArmor profile does not name the directory. | `contract 5: QEMU may not read /usr/local/share/custosphera/firmware/...` |
+| `qemu-writes-the-store` | The AppArmor profile grants `rw` there. | `contract 5: QEMU may write /usr/local/share/custosphera/firmware/...` |
+| `workshop-without-keys` | The workshop's `<os>` does not ask for `enrolled-keys`. | `contract 6: the workshop domain asks for ...` |
+| `firmware-in-describe-only` | `T`: the block has no `when`. | `"Offer Secure Boot with Microsoft's keys" runs in a check mode that has no libvirt to run against` |
+| `firmware-not-announced` | `T`: the check mode message does not name the Secure Boot firmware. | `a check mode run without libvirt does not say what it could not preview` |
+
+Twenty-four of the twenty-five were red. Contract 2 is a model of the selection
+in libvirt 12.7.0's `src/qemu/qemu_firmware.c`, and contracts 3 and 4 read the
+tasks without running them: no domain was defined, no guest was started and no
+role was applied for this table.
+
 ## A start runs a leased Machine with or without the GPU
 
 [ADR 0019](../docs/adr/0019-gpu-lease.md), Implementation status. The tests are

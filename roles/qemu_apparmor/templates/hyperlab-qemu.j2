@@ -17,6 +17,8 @@ profile {{ qemu_apparmor_profile_name }} {{ qemu_apparmor_binary }} flags=({{ qe
   /usr/share/qemu/** r,
   /usr/share/edk2/** rk,
   /usr/share/edk2-ovmf/** rk,
+  # The variable store with Microsoft's keys (roles/kvm_host).
+  /usr/local/share/custosphera/firmware/** r,
   / r,
 
   # Virtualization and the devices a Machine may be given.

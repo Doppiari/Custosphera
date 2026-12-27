@@ -20,6 +20,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-26
 
+- **Added:** the host now offers virtual machine firmware with Secure Boot on and Microsoft's
+  keys in it, which every Windows Machine asks for. Before, no installed firmware had those
+  keys, so a Windows Machine could not be created. Linux Machines keep the firmware they
+  have. This passes the automated tests; no Windows Machine has started with it yet.
 - **Fixed:** the host now loads updated firewall rules even when a running
   Machine prevents installation of the start guard. If libvirt could not
   restart to load the guard, the next apply retries once all Machines stop.
