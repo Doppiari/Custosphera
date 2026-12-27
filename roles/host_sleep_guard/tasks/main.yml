@@ -1,4 +1,57 @@
 ---
+# A Custosphera host never sleeps. Nothing is reloaded after the file is
+# written: the questions that follow show whether logind already obeys it.
+# These tasks come first: a refusal after the hook and its unit would lose
+# their handlers.
+- name: Create the sleep configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/sleep.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Switch off every kind of host sleep
+  ansible.builtin.copy:
+    src: sleep-always-on.conf
+    dest: /etc/systemd/sleep.conf.d/90-hyperlab-always-on.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Ask logind which kinds of sleep it still allows
+  when: not ansible_check_mode
+  ansible.builtin.command:
+    argv:
+      - busctl
+      - call
+      - org.freedesktop.login1
+      - /org/freedesktop/login1
+      - org.freedesktop.login1.Manager
+      - "{{ item }}"
+  loop:
+    - CanSleep
+    - CanSuspend
+    - CanHibernate
+    - CanHybridSleep
+    - CanSuspendThenHibernate
+  register: host_sleep_guard_logind
+  changed_when: false
+
+# "na" is a kind of sleep this computer cannot do, "no" one that is switched
+# off. Any other answer means that logind does not obey the file above.
+- name: Refuse a host that logind would still let sleep
+  when: not ansible_check_mode
+  ansible.builtin.assert:
+    that: item.stdout in ['s "na"', 's "no"']
+    fail_msg: >-
+      logind would still allow {{ item.item }} ({{ item.stdout }}): another
+      sleep.conf file wins
+    quiet: true
+  loop: "{{ host_sleep_guard_logind.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
 - name: Create the libvirt hook directory
   ansible.builtin.file:
     path: "{{ item }}"

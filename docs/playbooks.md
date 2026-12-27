@@ -114,8 +114,13 @@ remain explicit transactions.
 - `host-desktop-hyprland.yml` — reconcile the side-by-side Hyprland
   configuration alone. Run by itself it leaves the managed session lifecycle
   off; `v1-host.yml` is the target that stages it.
-- `host-sleep-guard.yml` — reconcile only the VFIO sleep inhibitor unit and
-  its libvirt hook.
+- `host-sleep-guard.yml` — write the policy that this host never sleeps
+  (`/etc/systemd/sleep.conf.d/90-hyperlab-always-on.conf` switches off
+  suspend, hibernation, hybrid sleep and suspend-then-hibernate), then ask
+  logind whether it would still sleep, suspend or hibernate and stop unless
+  every answer is `na` or `no`: another `sleep.conf` file that sorts later
+  would win. A check mode run asks nothing. It then reconciles the VFIO
+  sleep inhibitor unit and its libvirt hook.
 - `host-restart.yml` — write one block into `/etc/libvirt/qemu.conf`, so that
   libvirt asks the running system Machines to shut down when the host powers
   off or reboots, and forces off what still runs after
