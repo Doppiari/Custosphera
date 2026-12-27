@@ -1190,9 +1190,8 @@ Measured with the complete security plane active.
       drawer tooltip in `waybar.jsonc`; the native Sway bar brand in
       `privatestack-swaybar-status.py`; wallpaper product tooltips in
       `privatestack-theme.sh`; rofi's title, entries and matching dispatch in
-      `privatestack-controls.sh`; machine spec refusal reasons in
-      `privatestack-machine-actions.py` shown by the native Machines pane,
-      plus its checkout refusal and command-line refusal prefix;
+      `privatestack-controls.sh`; the checkout refusal and command-line
+      refusal prefix of `privatestack-machine-actions.py`;
       the operation terminal title, transcript header and completion text in
       `privatestack-operation.py`; the vault confirmation dialog title in
       `hyperlab-vault-confirm.py`; guest clipboard notification application name

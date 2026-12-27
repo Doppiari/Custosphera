@@ -17,6 +17,11 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** on its card and in its details, a Machine whose setup was never checked
   reads "Setup not checked" instead of "Not verified yet", and one checked after a setup
   by hand reads "Setup checked · done by hand".
+- **Changed:** **Force stop** is offered for every running Machine Custosphera manages,
+  also one without the graphics card, so a Machine that hangs can be stopped from its
+  pane. It still asks for the name to be written again.
+- **Changed:** when an action on a Machine is not available, the reason is in plain words,
+  such as "Start the Machine first" or "This Machine has no fast screen: use the console".
 
 ## 2026-12-26
 

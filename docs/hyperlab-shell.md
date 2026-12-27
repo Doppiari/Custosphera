@@ -713,11 +713,32 @@ Operations are grouped by the decision being made — **Connect**, **Power**,
 `privatestack-machine-actions capabilities NAME`, which re-derives the answer
 from the live libvirt inventory, the checked Sfere spec, the strict
 runtime SSH inventory and the reviewed action registry. A disabled control
-shows the bridge's own reason: *"Looking Glass is disabled by the machine
-spec"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
+shows the bridge's own reason: *"Looking Glass is turned off for this
+Machine"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
 inventory reads as not created the shell asks nothing, because the bridge
 answers only for a live domain: every operation is disabled with *"Not
 created"*.
+
+The bridge's reasons are written for the person at the pane, one sentence
+for one cause under every operation:
+
+| Reason | Cause |
+| --- | --- |
+| *Start the Machine first* | Console, SSH, Looking Glass, Verify or Close access on a Machine that does not run |
+| *The Machine is not running* | Shut down, Reboot guest, Restart capture or Force stop on a Machine that does not run |
+| *Custosphera does not manage this Machine* | an operation that needs the Machine's spec, on an external domain |
+| *This Machine has no fast screen: use the console* | Looking Glass or Restart capture on a Machine without a passed-through GPU |
+| *Looking Glass is turned off for this Machine* | the spec has `looking_glass` off |
+| *This Machine was not created from a Template* | Verify or Close access on a Machine that is not a product Machine with its generated spec |
+
+What a Machine is comes before whether it runs, so an external domain that
+is shut off reads *Custosphera does not manage this Machine* and is never
+told to start first. No reason of the bridge, and no text of the pane or of
+a Machine card, says "VFIO", "managed", "spec" or "transport". The
+identifiers do not change: the verbs, the action ids and
+`operation-in-progress` are the same. The product is named in that one
+sentence as `tools/product.yml` names it, and the bridge contract holds the
+two equal.
 
 The Machine pane's Connect header and every disabled action show that cause,
 never a generic sentence in its place. Capability failures preserve a
@@ -790,6 +811,16 @@ becomes available and every 15 s while the pane is shown, and accepted only
 for the outstanding request. Restart capture stops the sender, restarts the
 guest's screen-cast portals and starts the sender again; the guest keeps
 running and the Looking Glass window reconnects by itself.
+
+**Force stop** is offered for every running Machine Custosphera manages,
+with a passed-through GPU or without: the stop behind it
+(`playbooks/vm-stop.yml`) is the same for both, and no decision or problem
+note gave a reason for the earlier limit to Machines with the GPU. It is
+refused for a Machine that does not run, for an external domain, and for a
+Machine whose spec is missing or belongs to another domain. A Machine that
+is paused or stuck in shutdown is not *running* and is still not offered it.
+For a running Machine without the GPU each capability probe now resolves
+this action too, one more registry read bounded at 15 seconds.
 
 What a press loses is said before it is sent, in the shared confirmation:
 
