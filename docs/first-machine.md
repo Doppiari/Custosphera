@@ -211,26 +211,27 @@ read the receipt:
 | Receipt | Reads |
 | --- | --- |
 | `finished`, for this record and its Template's steps | `Provisioned` |
-| `verified` with the earlier steps asserted, for this record and all its verification checks | `Verified · set up by hand` (card and Details) |
+| `verified` with the earlier steps asserted, for this record and all its verification checks | `Setup checked · done by hand` (card and Details); `hyperlabctl` writes `Verified · set up by hand` |
 | `verified`, for this record and all its verification checks | `Provisioning verified YYYY-MM-DD` (Details; nothing on the card) |
 | `verification-failed` at check N | `Provisioning incomplete: step N of M (label)` |
 | `failed` at step N | `Provisioning incomplete: step N of M (label)` |
 | `interrupted` (Ctrl-C, a stopped operation, a closed terminal) | the same, at the step that was cut short |
 | `running`, while its lock is held | `Provisioning: step N of M (label)` on the card, in the neutral colour of work in progress; Details add `running now` and **Open operation window**, with no resume command. A run started in a terminal has no such window: the row is disabled and says so. `hyperlabctl` writes `Provisioning incomplete: step N of M (label), running now` |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
-| missing | `Not verified yet` |
+| missing | `Setup not checked` (card and Details); `hyperlabctl` writes `Not verified yet` |
 | `finished`, `verified` or `verification-failed`, but libvirt lists no domain | `Not created: its domain is gone` (Details and `machine inventory`) |
 | missing, and libvirt lists no domain | `Not created` |
-| unreadable, linked, of another record or other steps | `Provisioning unknown` |
+| unreadable, linked, of another record or other steps | `Setup unknown` (card and Details); `hyperlabctl` writes `Provisioning unknown` |
 
 `machine show` reads the registry and the receipt, never libvirt, so it
 cannot tell that a domain is gone.
 
-The card shows one status line and never a command: `Not verified yet`,
-`Provisioning unknown`, `Provisioning: step N of M (label)` while a run goes
+The card shows one status line and never a command: `Setup not checked`,
+`Setup unknown`, `Provisioning: step N of M (label)` while a run goes
 on, `Provisioning incomplete: step N of M (label)` when it stopped,
-`Verified · set up by hand`, `Not created`, or nothing for a finished or
-verified Machine. The command that goes on lives
+`Setup checked · done by hand`, `Not created`, or nothing for a finished or
+verified Machine. The shell never calls a setup "not verified": there those
+words mean a window whose owner is unknown. The command that goes on lives
 in the pane's Details and in `machine show`. A stopped run is resumed in the
 checkout, which Details writes as `<checkout>` rather than printing its
 path:
@@ -255,8 +256,8 @@ select **Verify** in its pane or run the same check by hand:
 hyperlabctl machine verify-existing dev-01 --asserted-earlier-steps
 ```
 
-Start and Looking Glass stay available on a Machine that is not verified;
-their rows only say `not verified yet`.
+Start and Looking Glass stay available on a Machine whose setup was not
+checked; their rows only say `setup not checked`.
 
 It runs only the read-only checks a provisioning run ends with, in this
 order, and stops at the first that fails:
@@ -275,7 +276,7 @@ A server has five checks, ending with its account sudo policy. Verification neve
 step that changes the guest and never writes `finished`: all checks green write a `verified` receipt.
 With `--asserted-earlier-steps` (the pane's Verify) that receipt also
 records the earlier provisioning steps as `operator-asserted`, set up by
-hand, and the card reads `Verified · set up by hand`; without it the pane
+hand, and the card reads `Setup checked · done by hand`; without it the pane
 reads `Provisioning verified YYYY-MM-DD`. A red check writes
 `verification-failed` at that check and records no assertion, and the card
 reads `Provisioning incomplete: step N of M (label)`. After correcting it,

@@ -38,7 +38,8 @@ ShellCard {
     // one that is not hyperlabctl's, it is unknown, never provisioned. A
     // Machine with no receipt at all has one action, Verify, in its pane; one
     // verified with the operator's assertion says it was set up by hand,
-    // never that the factory provisioned it (ADR 0073).
+    // never that the factory provisioned it (ADR 0073). The words are about
+    // the setup: "Not verified" is left to a window whose owner is unknown.
     readonly property var provisioning: tile.machine.provisioning
     readonly property bool setUpByHand: tile.machine.product_managed === true
         && tile.machine.state !== "not-created"
@@ -50,16 +51,16 @@ ShellCard {
         if (tile.machine.product_managed !== true) return "";
         const absent = tile.machine.state === "not-created";
         const reading = tile.provisioning;
-        if (tile.setUpByHand) return "Verified · set up by hand";
+        if (tile.setUpByHand) return "Setup checked · done by hand";
         if (!absent && (reading?.status === "finished" || reading?.status === "verified")) return "";
-        if (!absent && reading?.status === "unknown" && reading?.receipt === "missing") return "Not verified yet";
+        if (!absent && reading?.status === "unknown" && reading?.receipt === "missing") return "Setup not checked";
         if (reading?.status === "incomplete" && typeof reading.text === "string"
             && reading.text.startsWith("Provisioning incomplete: step ")
             && !/[\r\n/]|\bcd\s/.test(reading.text))
             return tile.provisioningRunning
                 ? reading.text.replace("Provisioning incomplete: ", "Provisioning: ").replace(/, running now$/, "")
                 : reading.text;
-        return absent ? "" : "Provisioning unknown";
+        return absent ? "" : "Setup unknown";
     }
     readonly property color wash: tile.theme.knownProvenance(tile.machine.provenance)
         ? tile.theme.mix(tile.theme.provenanceColor(tile.machine.provenance), tile.theme.raised, 0.07)

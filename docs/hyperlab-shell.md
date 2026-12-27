@@ -629,7 +629,7 @@ generated spec is missing. With a matching spec and an idle provisioner,
 the command starts at domain creation, even if a previous receipt recorded
 that step as complete. An unsafe provisioning directory or lock suppresses
 the creation command. A conflicting or unreadable spec shows
-**Check generated spec**.
+**Check the definition file of this Machine**.
 Sfere keeps the Machine outside the seal until an attachment is observed.
 
 A current card uses its network-coloured outline whenever it has no core.
@@ -791,9 +791,31 @@ for the outstanding request. Restart capture stops the sender, restarts the
 guest's screen-cast portals and starts the sender again; the guest keeps
 running and the Looking Glass window reconnects by itself.
 
-Destructive operations stop at the shared confirmation and require the exact
-machine name. That is an interaction safeguard, not a privilege boundary: the
-reviewed backend remains the enforcement layer.
+What a press loses is said before it is sent, in the shared confirmation:
+
+| Press | Question | Name typed again |
+| --- | --- | --- |
+| **Shut down** on a disposable Machine | *Shut down NAME? It is a throwaway Machine: everything in it is deleted.* | no |
+| **Shut down** on a permanent Machine | none: it is sent at once | |
+| **Reboot guest** | none: the guest restarts inside the same QEMU process, so a disposable disk is kept ([ADR 0018](adr/0018-disposable-discards-on-stop.md)) | |
+| **Force stop** | *Force stop this machine?* Unsaved guest data is lost; with a passed-through GPU, its devices may need to be attached again; on a disposable Machine, the throwaway sentence too | yes |
+| **Close access** | what the step changes in the guest | no |
+
+*is deleted* is said only when the runtime matches the Machine's record, the
+same condition as the card's *discarded at shutdown* footer. Otherwise the
+words are *may be deleted*. Cancel sends nothing. The typed name is an
+interaction safeguard, not a privilege boundary: the reviewed backend
+remains the enforcement layer.
+
+The setup check has its own words on the card and in Details: **Setup not
+checked** for a Machine with no receipt, **Setup checked · done by hand**
+after a Verify that recorded the earlier steps as set up by hand, and
+**Setup unknown** for evidence that cannot be read. Start and Looking Glass
+on such a Machine only say *setup not checked*. "Not verified" is left to
+the focus segment, where it means a window whose owner is unknown.
+`hyperlabctl machine show` and `machine inventory` keep their own text
+(`Not verified yet`, `Verified · set up by hand`, `Provisioning unknown`);
+the shell reads the receipt's state, not that text.
 
 **Collect diagnostics**, under **Private diagnostics**, explicitly collects
 one local archive for the selected product Machine. Selection, inventory
@@ -890,6 +912,9 @@ One reusable dialog, owned by `ShellSurfaces`, living inside the workspace.
 - The record is captured whole when the dialog opens and is the record
   executed. Selecting a different machine while it is open cannot redirect
   the operation.
+- A question about a Machine shows the Machine's network beside its name,
+  with the same mark and word as its card. A name that fills the line
+  leaves the network the line below; a question about the host shows none.
 - Cancel is default and holds focus. Escape cancels. Opening executes
   nothing.
 - It is modal: while it is open the whole workspace behind it is disabled,

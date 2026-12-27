@@ -8,6 +8,16 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-27
+
+- **Changed:** in Machines, **Shut down** on a throwaway (disposable) Machine now asks
+  first and says that everything in it is deleted, or may be deleted when the host cannot
+  tell. A permanent Machine is shut down at once, as before. Every question about a
+  Machine also shows its network beside its name.
+- **Changed:** on its card and in its details, a Machine whose setup was never checked
+  reads "Setup not checked" instead of "Not verified yet", and one checked after a setup
+  by hand reads "Setup checked · done by hand".
+
 ## 2026-12-26
 
 - **Fixed:** the host now loads updated firewall rules even when a running

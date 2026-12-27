@@ -170,12 +170,14 @@ included where required
 ([ADR 0073](adr/0073-existing-machine-verification.md)); it never writes
 `finished`. The pane's **Verify** adds `--asserted-earlier-steps`: when
 every check passes, the receipt also records the earlier steps as
-`operator-asserted`, read "Verified · set up by hand". A check that finds the
+`operator-asserted`, read "Verified · set up by hand" ("Setup checked · done
+by hand" in the shell). A check that finds the
 access open names `machine close-access ID` (the pane's **Close access**)
 as the next action. A failed run or check reads "Provisioning incomplete:
 step N of M (label)"; a run in progress reads "Provisioning: step N of M
 (label)" on the card and in the pane, not as a warning; a missing receipt
-reads "Not verified yet" and unreadable evidence "Provisioning unknown". In
+reads "Not verified yet" and unreadable evidence "Provisioning unknown"
+("Setup not checked" and "Setup unknown" in the shell). In
 the inventory, a Machine without a domain reads "Not created", or "Not
 created: its domain is gone" when its receipt is `finished`, `verified` or
 `verification-failed`.
