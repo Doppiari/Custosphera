@@ -463,6 +463,8 @@ def check_start(ran: dict[str, Outcome]) -> None:
     require(look.get("when") == "guest_plan.lifecycle == 'disposable'" and "vars" not in look,
             f"contract 4: the look before a start runs when {look.get('when')} with {look.get('vars')}")
     order = [names.index("Refuse a domain that is no longer shut off"), names.index(look["name"]),
+             names.index("Refuse a GPU that a domain outside HyperLab already defines"),
+             names.index("Define the chosen GPU shape"),
              names.index("Recheck exclusive PCI and SPICE ownership under the GPU lock"),
              names.index("Recheck live memory while holding the capacity lock"),
              names.index("Reduce an automatic allocation that no longer fits"),

@@ -11573,6 +11573,7 @@ time, each file restored from a copy before the next.
 | `pattern-name-star-transient` | `L`: the name up to its first dot, then any `.TRANSIENT-`. | `contract 3: web: refused: ...web-2.qcow2.TRANSIENT-web-2` and `contract 2: the look does more than list a folder` |
 | `no-look-before-start` | `S`: the look is removed. | `contract 4: start-left: the operation passed over start-left.qcow2.TRANSIENT-start-left` |
 | `look-after-the-capacity-gate` | `S`: the look stands after the memory check. | `contract 4: start-left: the refusal came after the capacity gate` |
+| `look-after-the-gpu-shape` | `S`: the look stands after the task that defines the GPU shape a start chose. | `contract 4: the look is not between the state and the gates: [3, 7, 4, 6, 8, 9, 10, 15]` |
 | `look-outside-the-locks` | `S`: the look stands before the block that holds the locks. | `contract 4: start-left: libvirt was asked for more than the state: []` (the state was not read again before the refusal) |
 | `start-says-the-sentence` | `S`: the start asks for the sentence. | `contract 4: uefi-start: a start says that everything is gone` |
 | `no-wait` | `L`: the look lasts 0 seconds. | `contract 2: shut-slow: refused: ...`, `contract 2: the look lasts {'guest_disposable_leftover_seconds': 0}` and `contract 4: cycle-slow: a start right after the stop did not wait for libvirt` |
@@ -11585,9 +11586,12 @@ time, each file restored from a copy before the next.
 | `look-removes-the-file` | `L`: the look unlinks what it finds. | `contract 2: shut-stays: the operation passed over ...`, `contract 2: the look does more than list a folder: [..., 'unlink']` and the same for `start-left` |
 | `look-skipped-in-a-dry-run` | `L`: the look loses `check_mode: false`. | `contract 2: the look is skipped in a dry run, or reports a change`; the dry runs of contracts 1, 2 and 4 fail on the answer that is not there |
 
-All twenty-one were red, and the unbroken tree is green. The first form of
-`failure-is-a-warning` kept `quiet` on the `debug`, which Ansible refuses, so
-every operation failed for that reason; the row above is the form without it.
-This is software verification only: libvirt is a stand-in that writes and
-removes the file as libvirt names it. No Machine was started with
-`--reset-nvram`, and no real overlay was seen to go or to stay.
+All twenty-two were red, and the unbroken tree is green.
+`look-after-the-gpu-shape` was green until the order in contract 4 named the
+two tasks with which a start defines a chosen GPU shape
+([ADR 0019](../docs/adr/0019-gpu-lease.md)); the others were run again on that
+tree. The first form of `failure-is-a-warning` kept `quiet` on the `debug`,
+which Ansible refuses, so every operation failed for that reason; the row above
+is the form without it. This is software verification only: libvirt is a
+stand-in that writes and removes the file as libvirt names it. No Machine was
+started with `--reset-nvram`, and no real overlay was seen to go or to stay.
