@@ -22,6 +22,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   commands each accepts instead of a shell, and how the connection is seen and closed.
   Nothing is built and no computer listens for SSH; the decision waits for the operator's
   answers.
+- **Fixed:** a source archive of the repository now contains the installer's avatar. Only
+  the headless ISO leaves it out.
 
 ## 2026-12-27
 

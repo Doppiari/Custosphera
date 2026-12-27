@@ -786,18 +786,36 @@ def tracked_files(root: Path) -> list[str]:
     return found
 
 
-def planner_artwork_is_excluded(root: Path) -> bool:
-    tracked = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--error-unmatch", "--", PLANNER_ARTWORK],
-        capture_output=True, check=False,
+def planner_artwork_is_excluded(root: Path, commit: str | None = None) -> bool:
+    """True when the planner's avatar is a regular file marked `iso-export-ignore`.
+
+    Without a commit the index answers; with one, that commit alone, so that
+    nothing staged or edited afterwards changes what its build embeds.
+    """
+    if commit is None:
+        listing = ["ls-files", "--stage", "-z", "--", PLANNER_ARTWORK]
+        source = ["--cached"]
+    else:
+        listing = ["ls-tree", "-z", commit, "--", PLANNER_ARTWORK]
+        source = ["--source", commit]
+    listed = subprocess.run(
+        ["git", "-C", str(root), *listing], capture_output=True, check=False
     )
-    if tracked.returncode:
+    if listed.returncode:
+        return False
+    entries = [entry for entry in listed.stdout.decode().split("\0") if entry]
+    if len(entries) != 1:
+        return False
+    # "MODE OBJECT STAGE<TAB>PATH" from the index, "MODE TYPE OBJECT<TAB>PATH"
+    # from a tree; the path is relative to root in both.
+    fields, _, name = entries[0].partition("\t")
+    if name != PLANNER_ARTWORK or fields.split()[0] not in ("100644", "100755"):
         return False
     result = subprocess.run(
-        ["git", "-C", str(root), "check-attr", "--cached", "export-ignore", "--", PLANNER_ARTWORK],
+        ["git", "-C", str(root), "check-attr", *source, "iso-export-ignore", "--", PLANNER_ARTWORK],
         capture_output=True, check=False, text=True,
     )
-    return result.returncode == 0 and result.stdout.strip() == f"{PLANNER_ARTWORK}: export-ignore: set"
+    return result.returncode == 0 and result.stdout.strip() == f"{PLANNER_ARTWORK}: iso-export-ignore: set"
 
 
 def check_profile(root: Path) -> list[str]:
@@ -1243,6 +1261,9 @@ def archive_tree(root: Path, commit: str, dest: Path) -> None:
     archive = subprocess.run(command, capture_output=True, check=False)
     if archive.returncode != 0:
         raise Refusal(f"git archive {commit} failed")
+    # Git knows nothing of `iso-export-ignore`: its archive is the whole
+    # source, and the one file that commit marks is left out here.
+    marked = planner_artwork_is_excluded(root, commit)
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
         members = []
         for member in tar.getmembers():
@@ -1251,6 +1272,8 @@ def archive_tree(root: Path, commit: str, dest: Path) -> None:
             if not member.name.startswith(prefix):
                 raise Refusal(f"archive includes a member outside {prefix}")
             name = member.name[len(prefix):]
+            if name == PLANNER_ARTWORK and member.isfile() and marked:
+                continue
             if ARTWORK.search(name):
                 raise Refusal("the embedded headless source archive contains artwork")
             members.append(member.replace(name=name))
