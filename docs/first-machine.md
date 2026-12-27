@@ -256,11 +256,15 @@ select **Verify** in its pane or run the same check by hand:
 hyperlabctl machine verify-existing dev-01 --asserted-earlier-steps
 ```
 
-Start and Looking Glass stay available on a Machine whose setup was not
-checked; their rows only say `setup not checked`.
+Start and Looking Glass stay available on a Machine whose setup is neither
+finished nor verified; their rows only say so: `setup not checked` when
+there is no receipt, `setup not complete` when a run stopped half way or a
+check failed, `setup unknown` when the evidence cannot be read.
 
 It runs only the read-only checks a provisioning run ends with, in this
-order, and stops at the first that fails:
+order, and stops at the first that fails. The labels are the ones
+`hyperlabctl` writes; the pane and the card call the first one `Machine
+matches its definition`:
 
 | Check | Passes when |
 | --- | --- |

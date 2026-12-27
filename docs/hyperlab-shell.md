@@ -735,8 +735,12 @@ What a Machine is comes before whether it runs, so an external domain that
 is shut off reads *Custosphera does not manage this Machine* and is never
 told to start first. *Start the Machine first* is an instruction, so it is
 said only where **Start** is offered: a paused Machine is not told to do
-what its own Start row refuses. No reason of the bridge, and no text of the pane or of
-a Machine card, says "VFIO", "managed", "spec" or "transport". The
+what its own Start row refuses. No reason of the bridge, and no text of the
+pane or of a Machine card, says "VFIO", "managed", "spec" or "transport".
+That holds for what they show, not only for what they write: `hyperlabctl`
+names one check of a verification `Domain matches spec`, and the pane and
+the card read that label and say *Machine matches its definition*, in the
+list under **Verify** and in the line of a check that failed. The
 identifiers do not change: the verbs, the action ids and
 `operation-in-progress` are the same. The product is named in that one
 sentence as `tools/product.yml` names it, and the bridge contract holds the
@@ -831,12 +835,15 @@ What a press loses is said before it is sent, in the shared confirmation:
 | **Shut down** on a disposable Machine | *Shut down NAME? It is a throwaway Machine: everything in it is deleted.* | no |
 | **Shut down** on a permanent Machine | none: it is sent at once | |
 | **Reboot guest** | none: the guest restarts inside the same QEMU process, so a disposable disk is kept ([ADR 0018](adr/0018-disposable-discards-on-stop.md)) | |
-| **Force stop** | *Force stop this machine?* Unsaved guest data is lost; with a passed-through GPU, its devices may need to be attached again; on a disposable Machine, the throwaway sentence too | yes |
+| **Force stop** | *Force stop this machine?* Unsaved guest data is lost; with a passed-through GPU, its devices may need to be attached again; when the inventory could not say whether it has one, *If it has the graphics card, its devices may need to be attached again*; on a disposable Machine, the throwaway sentence too | yes |
 | **Close access** | what the step changes in the guest | no |
 
 *is deleted* is said only when the runtime matches the Machine's record, the
 same condition as the card's *discarded at shutdown* footer. Otherwise the
-words are *may be deleted*. Cancel sends nothing. The typed name is an
+words are *may be deleted*. The graphics card is treated the same way: a
+Machine whose runtime is not the recorded one is listed from its record,
+without what libvirt says of its card, so the question names the devices as
+a possibility instead of passing them over. Cancel sends nothing. The typed name is an
 interaction safeguard, not a privilege boundary: the reviewed backend
 remains the enforcement layer.
 
@@ -844,8 +851,12 @@ The setup check has its own words on the card and in Details: **Setup not
 checked** for a Machine with no receipt, **Setup checked · done by hand**
 after a Verify that recorded the earlier steps as set up by hand, and
 **Setup unknown** for evidence that cannot be read. Start and Looking Glass
-on such a Machine only say *setup not checked*. "Not verified" is left to
-the focus segment, where it means a window whose owner is unknown.
+stay available on a Machine whose setup is neither finished nor verified,
+and their rows say which of three it is: *setup not checked* only when
+there is no receipt, *setup not complete* when a run stopped half way or a
+check ran and failed, and *setup unknown* when the evidence cannot be read.
+"Not verified" is left to the focus segment, where it means a window whose
+owner is unknown.
 `hyperlabctl machine show` and `machine inventory` keep their own text
 (`Not verified yet`, `Verified · set up by hand`, `Provisioning unknown`);
 the shell reads the receipt's state, not that text.

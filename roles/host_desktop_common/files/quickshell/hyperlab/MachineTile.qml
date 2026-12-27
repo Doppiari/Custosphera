@@ -47,6 +47,14 @@ ShellCard {
     // A run that still holds its lock is work in progress, not a warning.
     readonly property bool provisioningRunning: tile.machine.product_managed === true
         && tile.provisioning?.status === "incomplete" && tile.provisioning?.running === true
+    // hyperlabctl names one check of a verification for the code; the card
+    // says it in the words of the Machine's pane.
+    readonly property var checkWords: ({ "Domain matches spec": "Machine matches its definition" })
+    function plainWords(text) {
+        let plain = String(text);
+        for (const written in tile.checkWords) plain = plain.split(written).join(tile.checkWords[written]);
+        return plain;
+    }
     readonly property string provisioningText: {
         if (tile.machine.product_managed !== true) return "";
         const absent = tile.machine.state === "not-created";
@@ -57,9 +65,9 @@ ShellCard {
         if (reading?.status === "incomplete" && typeof reading.text === "string"
             && reading.text.startsWith("Provisioning incomplete: step ")
             && !/[\r\n/]|\bcd\s/.test(reading.text))
-            return tile.provisioningRunning
+            return tile.plainWords(tile.provisioningRunning
                 ? reading.text.replace("Provisioning incomplete: ", "Provisioning: ").replace(/, running now$/, "")
-                : reading.text;
+                : reading.text);
         return absent ? "" : "Setup unknown";
     }
     readonly property color wash: tile.theme.knownProvenance(tile.machine.provenance)

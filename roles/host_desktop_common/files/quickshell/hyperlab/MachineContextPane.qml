@@ -88,12 +88,27 @@ Item {
     }
 
     // Provisioning as hyperlabctl read it (ADR 0073). A product Machine
-    // whose setup was not checked still starts and opens Looking Glass: the
-    // pane only says so.
+    // whose setup is neither finished nor verified still starts and opens
+    // Looking Glass: the pane only says so.
     readonly property var provisioning: pane.present ? pane.machine.provisioning : null
     readonly property bool unverified: pane.present && pane.machine.product_managed === true
         && pane.machine.state !== "not-created"
         && pane.provisioning?.status !== "finished" && pane.provisioning?.status !== "verified"
+
+    // What the rows that still work say about such a setup. "Not checked"
+    // is one cause only, a Machine with no receipt: a run that stopped half
+    // way and a check that ran and failed are not complete, and evidence
+    // that cannot be read is unknown.
+    readonly property string setupNote: {
+        if (!pane.unverified)
+            return "";
+
+        if (pane.provisioning?.status === "incomplete")
+            return "setup not complete";
+
+        return pane.provisioning?.status === "unknown" && pane.provisioning.receipt === "missing"
+            ? "setup not checked" : "setup unknown";
+    }
     readonly property bool verifiable: pane.present && pane.machine.state !== "not-created"
         && ["missing", "verification-failed"].includes(pane.provisioning?.receipt)
     // A run that still holds its lock. Its window is the shell's only when
@@ -104,6 +119,21 @@ Item {
         && pane.machineActions.activeOperationFor(pane.identifier)?.verb === "provision"
     readonly property bool accessOpen: pane.verifiable
         && pane.provisioning.receipt === "verification-failed" && pane.provisioning.next === "close-access"
+
+    // hyperlabctl names one check of a verification for the code. The pane
+    // reads that label, in a failed check and in the list under Verify, and
+    // says the same check in its own words, which are the tile's. Every
+    // other label is shown as it is written.
+    readonly property var checkWords: ({ "Domain matches spec": "Machine matches its definition" })
+
+    function plainWords(text) {
+        let plain = String(text);
+
+        for (const written in pane.checkWords)
+            plain = plain.split(written).join(pane.checkWords[written]);
+
+        return plain;
+    }
 
     // The setup check in the shell's words, which are the tile's. The
     // reading calls a check that never ran "not verified": the shell keeps
@@ -129,7 +159,7 @@ Item {
         if (!absent && reading.status === "verified" && reading.asserted === true)
             return "Setup checked · done by hand";
 
-        return typeof reading.text === "string" ? reading.text : "";
+        return typeof reading.text === "string" ? pane.plainWords(reading.text) : "";
     }
 
     // A disposable Machine keeps nothing of what is in it once it stops
@@ -141,8 +171,12 @@ Item {
     readonly property string throwawayLoss: "It is a throwaway Machine: everything in it "
         + (pane.discards ? "is deleted." : "may be deleted.")
 
-    // The graphics card, as the inventory read it. Unread is not a card.
+    // The graphics card, as the inventory read it. Unread is neither a card
+    // nor its absence: a Machine whose runtime is not the recorded one is
+    // such a row, and may well hold the card.
     readonly property bool hasCard: pane.present && pane.machine.vfio === true
+    readonly property bool cardUnread: pane.present && pane.machine.vfio !== true
+        && pane.machine.vfio !== false
 
     // What the shared question says for this verb on this Machine, or
     // undefined for a verb that is sent at once. A guest reboot is one: it
@@ -164,7 +198,10 @@ Item {
                 "title": "Force stop this machine?",
                 "consequence": "Force stop cuts power to the guest without asking it to "
                     + "shut down. Unsaved guest data is lost"
-                    + (pane.hasCard ? ", and its devices may need to be attached again." : ".")
+                    + (pane.hasCard ? ", and its devices may need to be attached again."
+                        : pane.cardUnread
+                        ? ". If it has the graphics card, its devices may need to be attached again."
+                        : ".")
                     + (pane.throwaway ? " " + pane.throwawayLoss : ""),
                 "requiresName": true
             };
@@ -562,7 +599,7 @@ Item {
                                 : "boot and login · desktop is on Looking Glass or the GPU output")
                             : (connected ? "open now"
                                 : modelData === "looking-glass" && pane.unverified
-                                ? "setup not checked" : "open")
+                                ? pane.setupNote : "open")
 
                         onActivated: pane.request(modelData, connectRow)
                     }
@@ -673,7 +710,7 @@ Item {
                         enabled: entry.available
                         busy: pane.machineActions.busyFor(pane.identifier)
                         disabledReason: entry.reason
-                        hint: modelData === "start" && pane.unverified ? "setup not checked" : "run"
+                        hint: modelData === "start" && pane.unverified ? pane.setupNote : "run"
 
                         onActivated: pane.request(modelData, powerRow)
                     }
@@ -843,7 +880,7 @@ Item {
                 readonly property string condition: pane.present && pane.machine.state === "shut off"
                     && / --from ([2-9]|[1-9][0-9]+)$/.test(command) ? "Start " + pane.identifier + ", then resume:" : ""
                 readonly property string summary: pane.provisioningRunning
-                    ? String(reading.text).replace("Provisioning incomplete: ", "Provisioning: ")
+                    ? pane.plainWords(reading.text).replace("Provisioning incomplete: ", "Provisioning: ")
                     : pane.setupWords
                 text: [summary, guidance, condition, command].filter(Boolean).join("\n")
                 visible: text.length > 0
@@ -926,7 +963,7 @@ Item {
                 readonly property var checks: pane.provisioning?.checks
                 readonly property bool listed: Array.isArray(checks) && checks.length > 0
                     && checks.every(check => typeof check === "string" && check.length > 0 && !/[\r\n]/.test(check))
-                text: (listed ? "Verify checks: " + checks.join(", ") + ". "
+                text: (listed ? "Verify checks: " + checks.map(pane.plainWords).join(", ") + ". "
                        : "Verify runs the read-only checks a provisioning ends with. ")
                     + "When every check passes, it records the earlier steps as set up by hand. "
                     + "It asks for the administrator password."
