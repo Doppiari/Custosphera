@@ -11542,10 +11542,10 @@ All were red, and the restored files are green. `product-name-by-hand` was
 green in the product name contract at first: it read only the sentences
 written inside a refusal, not those held in a named constant. It now reads
 both. The three rows from `start-first-for-every-state` and the thirteen
-from `list-as-written` were added later the same day, when a card that was
-not read stopped passing for no card: `devices-without-card`,
-`unread-card-is-a-card` and `pane-shows-the-reading` were broken again on
-the changed lines and were red again. The Machine whose runtime is not the
+from `list-as-written` were added later the same day, with the changes
+they break. `devices-without-card`, `unread-card-is-a-card` and
+`pane-shows-the-reading` were broken again on the changed lines and were
+red again. The Machine whose runtime is not the
 recorded one is the row `build_product_inventory` writes for it, with the
 registry and libvirt replaced by fixed answers. These observations are
 software verification only: no Machine was stopped.
