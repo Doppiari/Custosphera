@@ -2,6 +2,20 @@
 - name: Validate the managed guest before start
   ansible.builtin.include_tasks: validate.yml
 
+# A matching running choice takes no lock. Another operation can change
+# the shape between the preflight and this validation without changing a
+# byte of the receipt, so the latest observation must match too.
+- name: Require the running Machine to still have the requested GPU shape
+  when:
+    - guest_start_gpu != ''
+    - guest_domain_state == 'running'
+  ansible.builtin.assert:
+    that:
+      - guest_start_gpu == guest_domain_gpu_run
+    fail_msg: >-
+      {{ guest_plan.name }} is running {{ guest_domain_gpu_run }} the GPU; shut
+      it down before starting it {{ guest_start_gpu }} the GPU.
+
 - name: Refuse to start a domain in an unexpected state
   ansible.builtin.assert:
     that:

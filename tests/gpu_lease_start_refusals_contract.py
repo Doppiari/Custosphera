@@ -81,6 +81,29 @@ class Choice(ChoiceBench):
                 self.assertNotIn("started dev-01", self.output)
                 self.kept(shape)
 
+    def test_a_running_disposable_machine_needs_no_publication_lock(self) -> None:
+        self.disposable()
+        self.variables["guest_domain_state"] = "running"
+        self.assertEqual(self.ask("without", "without"), "", self.output)
+        self.assertEqual(self.locks(self.calls, "acquire"), [])
+        self.assertEqual(self.commands(), ["dumpxml", "dumpxml"])
+        self.kept("without")
+
+    def test_a_running_choice_must_still_match(self) -> None:
+        """Only the second validation sees the new shape. The receipt bytes never change."""
+        self.disposable()
+        self.variables["guest_domain_state"] = "running"
+        for choice, check in (("without", False), ("with", True)):
+            with self.subTest(choice=choice, check=check):
+                other = OTHER[choice]
+                (self.root / "second.xml").write_text(self.shape(other, 8192))
+                failure = self.ask(choice, choice, check=check)
+                self.assertEqual(self.commands(), ["dumpxml", "dumpxml"])
+                self.assertEqual(self.locks(self.calls, "acquire"), [])
+                self.kept(choice)
+                self.assertEqual(failure, f"dev-01 is running {other} the GPU; "
+                                          f"shut it down before starting it {choice} the GPU.")
+
     def test_with_while_another_machine_has_the_gpu(self) -> None:
         (self.root / "holder-runs").touch()
         for check in (True, False):

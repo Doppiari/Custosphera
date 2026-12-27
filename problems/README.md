@@ -785,5 +785,8 @@ proof.
   the device plan read the hardware report with a loader that keeps the last of
   two equal keys, so an ambiguous report could reach a definition; it now uses
   the memory resolver's strict reader.
+- [A running Machine changed GPU shape between checks](running-gpu-choice.md).
+  Start now compares the requested shape with both observations, even when
+  the receipt stays the same.
 
 Author: [importriri](https://github.com/importriri).

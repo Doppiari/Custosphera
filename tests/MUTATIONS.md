@@ -11423,3 +11423,13 @@ stayed green in `test_a_shape_change_keeps_the_receipt`: each render of the
 validation names its shape on the task itself, and there that wins over an
 include's variable. Only the check on who sets the shape sees that break. This
 is software verification only: no Machine changed shape on hardware.
+
+### The second observation of a running Machine (2026-12-27)
+
+In `tests/gpu_lease_start_refusals_contract.py`, run the named method of
+`Choice`. Each break was made alone and the same test passed after restoration.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `running-choice-first-read-only` | Remove the comparison just after validation in `start.yml`. | `test_a_running_choice_must_still_match` gets success after the second definition contradicts the request, in both modes. |
+| `running-choice-publishes` | In `main.yml`, request the publication lock for any explicit disposable Start, even when running. | `test_a_running_disposable_machine_needs_no_publication_lock` records `dev-01.inventory.lock`. |

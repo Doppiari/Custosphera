@@ -4,8 +4,10 @@ Not a contract and never run by itself: it holds no test.
 """
 from __future__ import annotations
 
+import getpass
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -51,6 +53,8 @@ if args[0] == "list":
     answer("\n".join(["dev-01", "{holder}"] if "--all" in args else running) + "\n")
 if args == ["dumpxml", "--inactive", "{holder}"]:
     answer((here / "holder.xml").read_text())
+if args == ["dumpxml", "--inactive", "dev-01"] and (here / "second.xml").exists() and (here / "dumps").exists():
+    answer((here / "second.xml").read_text())
 if args[0] == "define" and not ((here / "gpu.lock").is_dir() and (here / "capacity.lock").is_dir()):
     sys.exit("error: defined outside the locks of a start")
 if args[0] == "define" and (here / "misdefines").exists():
@@ -63,6 +67,20 @@ if args[0] == "destroy":
     (here / "stopped").touch()
     answer("Domain 'dev-01' destroyed\n")
 os.execv(here / "domain", [str(here / "domain"), *args])
+"""
+
+# The owner's publication lock uses mkdir directly, outside the Python lock tool.
+MKDIR = r"""#!{python} -I
+import json
+import os
+import sys
+from pathlib import Path
+
+here = Path(__file__).parent
+with (here / "calls").open("a") as out:
+    print(json.dumps(["mkdir", *sys.argv[1:]]), file=out)
+assert sys.argv[1:] == [str(here / "dev-01.inventory.lock")]
+os.mkdir(sys.argv[1])
 """
 
 
@@ -85,6 +103,14 @@ class ChoiceBench(LeaseBench):
             *(task for task in main if task["name"] in PREFLIGHT),
             *main[names.index(LOCKED_FIRST):names.index(LOCKED_LAST) + 1]])
         (self.root / "power-cycle.yml").write_bytes((ROLE / "tasks/power-cycle.yml").read_bytes())
+
+    def disposable(self) -> None:
+        self.lease_plan(lifecycle="disposable")
+        self.plan.update(lock_path=str(self.lock), owner=getpass.getuser())
+        mkdir = self.root / "mkdir"
+        mkdir.write_text(MKDIR.replace("{python}", sys.executable))
+        mkdir.chmod(0o700)
+        self.variables.update(guest_identity_lock_root=str(self.root), guest_mkdir_bin=str(mkdir))
 
     def ask(self, choice: Any, defined: str | None, *, size: int = 8192, **options: Any) -> str:
         """A start asked for `choice` of a Machine defined in the `defined` shape; its failure, or nothing."""
@@ -137,4 +163,5 @@ class ChoiceBench(LeaseBench):
 
     def locks(self, calls: list[list[str]], verb: str) -> list[str]:
         """The locks these calls checked or acquired."""
-        return [call[4].rsplit("/", 1)[1] for call in calls if call[:3] == ["python", str(LOCK_TOOL), verb]]
+        return [Path(call[-1]).name for call in calls if call[:3] == ["python", str(LOCK_TOOL), verb]
+                or (verb == "acquire" and call[0] == "mkdir")]

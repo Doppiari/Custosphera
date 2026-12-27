@@ -8,6 +8,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-27
+
+- **Fixed** a start that could report success when a running Machine changed between
+  the two checks. If its latest GPU setting differs from the one requested, Start
+  now refuses and says which setting it found.
+
 ## 2026-12-26
 
 - **Fixed:** in Machines, the answer to **Start**, **Shut down**, **Reboot guest** and
@@ -37,8 +43,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Added:** a Machine whose specification says `gpu_lease: optional` is now recognised in
   both of its forms, with the GPU and without it, and every operation says which one it
   holds. A difference from both in anything Custosphera checks is refused, a host device or
-  CPU pinning left in the form without the GPU included. A start keeps the form it finds,
-  and nothing in Custosphera creates the one without the GPU yet.
+  CPU pinning left in the form without the GPU included. A start without an explicit
+  choice keeps the form it finds.
 - **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop

@@ -21,7 +21,6 @@ recorded.
 """
 from __future__ import annotations
 
-import getpass
 import unittest
 
 import yaml
@@ -114,11 +113,12 @@ class Choice(ChoiceBench):
 
     def test_an_unproved_disposable_boot_never_started(self) -> None:
         """Its agent never answers: the boot is stopped, and nothing says that it started."""
-        self.lease_plan(lifecycle="disposable")
-        self.plan.update(lock_path=str(self.lock), owner=getpass.getuser())
-        self.variables.update(guest_identity_lock_root=str(self.root), guest_qga_timeout_seconds=1,
-                              guest_disposable_agent_poll_seconds=1)
+        self.disposable()
+        self.variables.update(guest_qga_timeout_seconds=1, guest_disposable_agent_poll_seconds=1)
         failure = self.ask("without", "with")
+        self.assertEqual(self.locks(self.calls, "acquire"),
+                         ["machine.lock", "dev-01.inventory.lock", "gpu.lock", "capacity.lock"])
+        self.assertFalse((self.root / "dev-01.inventory.lock").exists())
         self.assertIn("did not prove its QEMU Guest Agent closed", " ".join(failure.split()))
         self.assertIn("It has been stopped.", failure)
         self.assertEqual((self.commands().count("start"), self.commands().count("destroy")), (1, 1))
