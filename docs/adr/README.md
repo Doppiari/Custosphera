@@ -309,6 +309,11 @@ entered the pipeline.
     profile list and internal disks, by the first start's own rule, and its
     test flag waives compatibility limits and an unreadable Secure Boot
     state, never another failed reading.
+82. [`0082-laboratory-host-reached-from-the-first-host.md`](0082-laboratory-host-reached-from-the-first-host.md)
+    — proposed: a second laptop may accept SSH from the operator's first
+    host only, with one dedicated key and a forced list of verbs, closed
+    off from the copies and Machines it keeps; nothing is built and no host
+    listens.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
@@ -982,3 +987,14 @@ remain.
     Nitro, which must go on, and on a computer outside the list, which must
     stop before any disk page; the bus the Nitro and the Predator report
     for their internal disks.
+
+- [ADR 0082](0082-laboratory-host-reached-from-the-first-host.md)
+  - Decision: proposed.
+  - Built: none — a decision record; no profile key, account, server,
+    firewall rule or key exists, and no host listens for SSH.
+  - Activation: none — there is nothing to activate.
+  - Source: none
+  - Prerequisites: the operator's decision on the questions the record
+    leaves to them; then the record's steps in order, with Machines kept
+    off the home network on both hosts before the door opens, and the
+    hardware checks of each step on the Nitro and the Predator.
