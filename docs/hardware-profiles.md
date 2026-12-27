@@ -39,6 +39,25 @@ computer. The boundary is unchanged: `SUPER` is the host's modifier and `ALT`
 the guests' ([keybinding security](keybinding-security.md)). The other profiles
 set no option, and a computer without a recorded profile gets none.
 
+## The laboratory role (proposed)
+
+[ADR 0082](adr/0082-laboratory-host-reached-from-the-first-host.md) proposes
+one more thing a profile may say: that the laptop may be a laboratory host, a
+second computer that accepts SSH from the operator's first host so that
+published platform code is checked there. None of it is built:
+`hardware.yml` has no such key and no host listens for SSH.
+
+As proposed, the key is `laboratory_host: true`. It is absent by default and
+refused with any other value. It is proposed for `predator-3070` and never
+appears in `nitro-3060`: the daily host does not listen. The key permits and
+opens nothing by itself. The operator opens the door at that laptop's
+keyboard, and the first host's address is a local value that is never in this
+repository.
+
+What a laptop gives up with the role: a computer that accepts SSH is no
+longer one that nothing reaches from outside; everything on it then depends
+on the SSH server having no flaw and on a key kept on another computer.
+
 ## Nitro VFIO CPU isolation
 
 The reviewed i5-10300H topology has four physical cores with sibling pairs
