@@ -207,8 +207,7 @@ profile must disable passthrough with a boolean and name no IDs.
 `tests/installer_hardware_contract.py` at the repository root changes the
 profiles and checks that the probe, the planner in a checkout and the planner
 on the medium all follow. `tests/installer_refusal_contract.py` beside it
-runs the installer's own tests with the platform's checks, apart from the
-two that need the artwork an export leaves out.
+runs the installer's own tests with the platform's checks.
 
 ### The test flag
 

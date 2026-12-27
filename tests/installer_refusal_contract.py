@@ -9,9 +9,10 @@ would stay green with the refusal page's guard removed, so this contract
 runs them from the repository root too, without a display and without
 privilege.
 
-They are discovered the way `bootstrap/verify.sh` discovers them. The few
-left to that script alone need something a tree exported with `git archive`
-does not carry, and are named below with what they need.
+They are discovered the way `bootstrap/verify.sh` discovers them. A test may
+be left to that script alone only when it needs something a tree exported
+with `git archive` does not carry, and is then named below with what it
+needs. None is: such a tree carries everything the tests read.
 """
 from __future__ import annotations
 
@@ -23,12 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "bootstrap"
 PATTERN = "test_installation_*.py"
-LEFT_TO_THE_INSTALLER = {
-    # Both copy the installer's artwork, which bootstrap/.gitattributes keeps
-    # out of every export.
-    "test_installation_run.FirstBoot.test_the_first_start_is_left_enabled_with_its_settings",
-    "test_installation_support.Medium.test_the_image_carries_the_platform_files",
-}
+LEFT_TO_THE_INSTALLER: set[str] = set()
 # The promises, by the test that carries each. A renamed or deleted test must
 # not leave this contract green on whatever is left.
 REQUIRED = {
@@ -40,6 +36,10 @@ REQUIRED = {
     "test_installation_refusal.Busy.test_a_target_the_bootstrap_would_refuse_is_never_erased",
     "test_installation_refusal.Allowed.test_the_flag_goes_on_with_the_warning_on_every_page",
     "test_installation_run.RealListing.test_the_real_listing_of_a_partitioned_disk_reaches_the_wipe",
+    # Both copy the installer's avatar from the tree. They were once left to
+    # the installer's script, while every export lacked that file.
+    "test_installation_run.FirstBoot.test_the_first_start_is_left_enabled_with_its_settings",
+    "test_installation_support.Medium.test_the_image_carries_the_platform_files",
 }
 RUNNER = """
 import json, sys, unittest

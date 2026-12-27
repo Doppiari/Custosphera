@@ -539,9 +539,6 @@ class Medium(Computer):
                         ignore=shutil.ignore_patterns("__pycache__"))
         for name in ("bootstrap", "installer"):
             shutil.copyfile(BOOTSTRAP / name, source / "bootstrap" / name)
-        # A Git export omits the artwork: the copy has its own.
-        (source / "bootstrap/tools/assets").mkdir(exist_ok=True)
-        (source / "bootstrap/tools/assets/custosphera.svg").touch()
         return source
 
     def image_inputs(self, repo: Path, tag: str = ""):

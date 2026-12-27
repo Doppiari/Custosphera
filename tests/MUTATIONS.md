@@ -11892,3 +11892,29 @@ break is red.
 
 No host was applied, and neither logind nor systemd was asked or reloaded
 for these tables: `busctl` and `systemctl` are stand-ins.
+## A source archive carries the installer's avatar
+
+`python tests/brand_identity_contract.py` and
+`python tests/installer_refusal_contract.py` no longer accept a tree without
+the installer's copy of the avatar. See
+[the problem note](../bootstrap/problems/planner-avatar-missing-from-source-archives.md);
+the installer's own catalogue,
+[`bootstrap/tests/MUTATIONS.md`](../bootstrap/tests/MUTATIONS.md), has the
+breaks of the ISO builder (P40 to P50).
+
+Run on 2026-12-28: each break is one edit in the working tree, then the
+saved file back; both contracts were green before the first break and after
+the last.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `general-attribute` | `bootstrap/.gitattributes` marks the avatar with `export-ignore` again. | brand: `export-ignore keeps bootstrap/tools/assets/custosphera.svg out of every source archive (set on bootstrap/tools/assets/custosphera.svg)` |
+| `directory-attribute` | `bootstrap/.gitattributes` gains `/tools/assets export-ignore`. | brand: the same refusal, `(set on bootstrap/tools/assets/)` |
+| `parent-directory-attribute` | The root `.gitattributes` gains `bootstrap/tools/ export-ignore`. | brand: the same refusal, `(set on bootstrap/tools/)` |
+| `source-attribute` | The root `.gitattributes` gains `/tools/brand/custosphera.svg export-ignore`. | brand: `export-ignore keeps tools/brand/custosphera.svg out of every source archive ...` |
+| `copy-deleted` | `bootstrap/tools/assets/custosphera.svg` is deleted. | brand: `bootstrap/tools/assets/custosphera.svg is missing or is not a regular file`. installer: `the installer's tests failed`, with the two tests once left out in error and three image tests failing |
+| `left-out-again` | `test_installation_support.Medium.test_the_image_carries_the_platform_files` goes back into `LEFT_TO_THE_INSTALLER`. | installer: `a required test did not run to a pass: ['test_installation_support.Medium.test_the_image_carries_the_platform_files']` |
+
+All six were red. Before this change `copy-deleted` was green in the brand
+contract wherever a `.gitattributes` export-ignored the copy, and the
+installer contract did not run the two tests at all.
