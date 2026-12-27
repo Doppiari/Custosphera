@@ -59,6 +59,10 @@ or privilege. Signature tests create disposable keyrings; they do not use
 an existing signing identity. [The mutation catalogue](../tests/MUTATIONS.md)
 names the controls and the checks that detect their removal.
 
+`--check-profile` needs a Git checkout. It reads the avatar's
+`iso-export-ignore` mark from the index, so in a source archive unpacked
+without its history it refuses the avatar as artwork.
+
 ## Explicit development gate
 
 Prepare two separate disposable Arch VMs with no host devices, passthrough or
