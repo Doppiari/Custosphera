@@ -11426,3 +11426,60 @@ case changes only the chain type and catches it.
 | `no-retry` | Notify only when the hook copy changes. | Guard: `the run after a late refusal forgot the restart` |
 | `clear-early` | Move marker removal ahead of the restart handler. | Guard: `the retry ignored a running domain or lost the failed restart` |
 | `never-clear` | Leave the marker in place after a successful restart. | Guard: `a run with the hook in place did something` |
+
+## The Machine pane says what a press costs
+
+"Bridge" is `python tests/host_machine_actions_bridge_contract.py`,
+"Integration" is `python tests/host_operation_integration_contract.py`,
+"Questions" is the `machine-questions` scenario of
+`python tests/host_quickshell_runtime_contract.py`, which runs the real pane
+and the shared question at 1920x1080 and at 800x600, "Verification" is its
+`machine-verification` scenario, "Words" is the reading of the strings of the
+pane and of the tile in the same contract, and "Card" is the provisioning
+card of `python tests/host_machine_provision_contract.py`. Run on 2026-12-27,
+each break alone, the file copied first and restored from the copy.
+
+In `roles/host_desktop_common/files/privatestack-machine-actions.py`:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `card-condition-back` | Force stop is refused again without the graphics card. | Bridge: `a running Machine without the card lost force stop`, `a running Machine whose card could not be read lost force stop`; Integration: `Refused: This Machine has no fast screen: use the console` |
+| `identity-check-removed` | Force stop no longer asks who manages the Machine. | Bridge: `managed domain without a spec was offered force-stop`, `force stop was offered to a Machine that is external`; Integration: `force stop reached the runner for a Machine that is external` |
+| `running-check-removed` | Force stop no longer asks whether the Machine runs. | Bridge: `force stop was offered to a Machine that is off`, the same for `paused` and `in an unknown state`; Integration: `force stop reached the runner for a Machine that is off` |
+| `old-refusal-back` | SSH on a stopped Machine is refused with `SSH requires a running managed machine`. | Bridge: `a refusal is written for programmers (line 363)`, `ssh on a Machine that is off says 'SSH requires a running managed machine'`; `python tests/clipboard_crossing_contract.py`: `AssertionError: SSH requires a running managed machine` |
+| `old-constant-back` | The sentence for a Machine without the card is `Looking Glass requires VFIO`. | Bridge: `a refusal is written for programmers (line 375)`, `looking-glass on a running Machine without the card says 'Looking Glass requires VFIO'` |
+| `start-first-before-not-ours` | SSH asks whether the Machine runs before asking whose it is. | Bridge: `ssh on a shut off Machine that is not ours says 'Start the Machine first'` |
+| `two-sentences-one-cause` | Reboot has its own sentence for a Machine that is not ours. | Bridge: `reboot on a running Machine that is not ours says 'Reboot needs a Machine of this platform'` |
+| `product-name-by-hand` | The sentence for a Machine that is not ours carries the old product name. | Bridge: `the refusal for a Machine that is not ours does not name the product`; `python tests/product_display_name_contract.py`: `new old-name bridge refusal outside inventory` |
+
+In `MachineContextPane.qml` unless the row names another file:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `no-question-for-throwaway` | Shut down has no question on any Machine. | Questions: `Shut down on a throwaway Machine was sent before the question was answered` |
+| `permanent-asks` | Shut down asks on every Machine. | Questions: `Shut down on a permanent Machine was not sent at once` |
+| `always-certain` | Every throwaway Machine is said to be deleted. | Questions: `an unknown discard is promised or passed over in silence` |
+| `drift-ignored` | A runtime that drifts from its record still promises the discard. | The same |
+| `never-certain` | The loss is always "may be deleted". | Questions: `Shut down on a throwaway Machine does not say what is deleted` |
+| `title-without-name` | The title of the question does not name the Machine. | The same |
+| `name-asked-for-shutdown` | Shut down asks for the name to be written again. | Questions: `Shut down on a throwaway Machine asks for its name to be written again` |
+| `reboot-asks` | Reboot guest shares the question of Force stop. | Questions: `Reboot guest on a throwaway Machine asked a question about a loss it does not cause` |
+| `devices-without-card` | The devices are named for every Machine. | Questions: `the question for force stop names the wrong loss for` the Machine without the card |
+| `unread-card-is-a-card` | A card that could not be read counts as a card. | The same, for the Machine whose card is unknown |
+| `no-throwaway-on-force-stop` | Force stop on a throwaway Machine does not say that everything is deleted. | The same, for the throwaway Machine |
+| `name-not-asked-for-force-stop` | Force stop does not ask for the name. | Questions: `Force stop does not ask with the name to write again` |
+| `network-not-carried` | The pane does not give the question the Machine's network. | Questions: `the question does not show the Machine's network beside its name` |
+| `network-dropped-by-the-request` | `ShellSurfaces.qml`: the request does not keep the network. | The same |
+| `network-hidden` | `ConfirmationSurface.qml`: the network is never visible. | The same |
+| `network-for-any-target` | `ConfirmationSurface.qml`: the network is shown whatever the target is. | Questions: `a question about the host shows a Machine's network` |
+| `title-word-wrap` | `ConfirmationSurface.qml`: the title breaks only between words. | Questions: `a long name takes the title of the question out of its card` |
+| `pane-shows-the-reading` | Details shows the words of the reading. | Verification: `a Machine without a receipt does not read Setup not checked with its command` |
+| `jargon-in-pane` | Connect is described as `Transports this machine currently supports`. | Words: `a text of the Machine pane or tile is written for programmers (MachineContextPane.qml:507)` |
+| `tile-old-words` | `MachineTile.qml`: a Machine never checked reads `Not verified yet`. | Words: `a Machine's setup is called not verified (MachineTile.qml:56)`; Card: `a Machine without a receipt does not read Setup not checked` |
+| `tile-unknown-old-words` | `MachineTile.qml`: an unreadable setup reads `Provisioning unknown`. | Card: `a product Machine without a reading is not unknown` |
+
+All were red, and the restored files are green. `product-name-by-hand` was
+green in the product name contract at first: it read only the sentences
+written inside a refusal, not those held in a named constant. It now reads
+both. These observations are software verification only: no Machine was
+stopped.
