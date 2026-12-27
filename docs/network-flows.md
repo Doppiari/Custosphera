@@ -41,11 +41,47 @@ Everything else a guest sends to the host is dropped, IPv4 and IPv6 alike:
 host services listening on every address (LLMNR, mDNS and the like) are
 not reachable from any guest.
 
-Both chains fail closed. A `virbr*` bridge that is not one of the declared
-networks reaches nothing on the host, not even DHCP, and no packet is routed
-from any guest bridge to another
-([`../problems/guest-isolation-skipped-unknown-bridges.md`](../problems/guest-isolation-skipped-unknown-bridges.md)). The host itself reaches guests as it decides
-(SSH over the pinned channel, the guest agent over its virtio port).
+The host itself reaches guests as it decides (SSH over the pinned channel, the
+guest agent over its virtio port).
+
+### What fail closed covers
+
+Two things, and no more:
+
+1. **A bridge nobody declared.** While the table is loaded, a `virbr*` bridge
+   that is not one of the declared networks reaches nothing on the host, not
+   even DHCP, and no packet is routed from any guest bridge to another
+   ([`../problems/guest-isolation-skipped-unknown-bridges.md`](../problems/guest-isolation-skipped-unknown-bridges.md)).
+2. **A table that is not there when a Machine starts.** Both chains accept by
+   policy and drop what this page forbids, so without the table every guest
+   reaches the host. Before each start, a libvirt hook
+   (`/etc/libvirt/hooks/qemu.d/10-hyperlab-lab-isolation`) asks the kernel for
+   `inet lab_isolation` and its two base chains, `forward` and `input`. If one
+   is missing, if the table is dormant, or if `nft` fails or does not answer,
+   the start is refused with one line that says why
+   ([`../problems/guests-started-without-the-isolation-table.md`](../problems/guests-started-without-the-isolation-table.md)).
+
+The start check takes effect once libvirt has loaded the hook. If a domain
+starts during installation and prevents the restart, or the restart fails,
+stop all domains and apply the configuration again before starting another
+Machine. The next apply in the same boot retries the pending restart even
+if the hook file is unchanged.
+
+To load the table again, run `sudo nft -f /etc/nftables.conf`. It replaces only
+this table and leaves the rules libvirt keeps for NAT.
+
+What it does not cover:
+
+- a Machine that already runs when the table goes away keeps running, and
+  nothing filters it until the table is back;
+- the hook asks for the table and its chains. It does not read the rules in
+  them, so a chain emptied by hand passes;
+- the VMs of a user session (`qemu:///session`): their libvirt runs without
+  privilege and cannot ask the kernel. They are not Machines and the platform
+  gives them none of these networks;
+- libvirt runs every hook even after one refuses, and the GPU hook comes
+  first. A start refused here can therefore still have lowered the GPU's
+  class until the next reboot, as a start that went through would have.
 
 ## The host to the internet
 

@@ -4,6 +4,9 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`guests-started-without-the-isolation-table.md`](guests-started-without-the-isolation-table.md):
+  the isolation chains accept by policy, so without their table every guest
+  reached the host and nothing noticed; a libvirt hook now refuses the start.
 - [`guardian-workspace-evidence.md`](guardian-workspace-evidence.md): a repeated
   field could make a covered workspace look bare, and a first repair read a
   broken answer as an empty workspace, so the shell called the source healthy;

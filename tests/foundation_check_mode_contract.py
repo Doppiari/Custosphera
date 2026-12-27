@@ -17,7 +17,8 @@ playbooks/foundation.yml to the same pattern:
      skips every task that asks libvirt;
   3. lab_isolation: without the nftables unit, a check mode run renders the
      ruleset, says so, and skips enabling, asking and reloading nftables,
-     the reload handler included;
+     the reload handler included; without virsh it also skips asking for
+     running domains and restarting libvirt for the start guard;
   4. image_store: when the only missing identities are QEMU's and swtpm's
      and libvirt is not installed, a check mode run says so, previews the
      administrator's directories and skips the rest; any other missing
@@ -144,6 +145,23 @@ def check_lab_isolation() -> None:
     reload = next(handler for handler in handlers if handler["name"] == "Reload nftables")
     require(any("lab_isolation_describe_only" in c for c in when(reload)),
             "the reload handler runs in a check mode that has no nftables")
+
+    # The start guard asks and restarts libvirt, which kvm_host installs.
+    require("Decide whether this run can only describe the start guard" in names,
+            "lab_isolation asks virsh in a check mode that has no libvirt")
+    expression = decided_in_check_mode_only(
+        tasks[names.index("Decide whether this run can only describe the start guard")],
+        "lab_isolation_guard_describe_only")
+    require("lab_isolation_virsh.stat.exists" in expression, "the start guard's describe-only does not depend on virsh")
+    require(tasks[names.index("Look for virsh")]["ansible.builtin.stat"]["path"] == "/usr/bin/virsh",
+            "lab_isolation does not look for virsh")
+    asks = [task for task in tasks + handlers
+            if (task.get("ansible.builtin.command") or {}) and "virsh" in str(task["ansible.builtin.command"])]
+    restarts = [handler for handler in handlers if handler["name"] == "Restart libvirt for the start guard"]
+    require(len(asks) == 2 and len(restarts) == 1, "the start guard does not ask virsh twice and restart libvirt once")
+    for task in asks + restarts:
+        require(any("lab_isolation_guard_describe_only" in c for c in when(task)),
+                f"{task['name']!r} needs libvirt in a check mode that has none")
 
 
 def check_image_store() -> None:
