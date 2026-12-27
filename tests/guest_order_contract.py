@@ -37,12 +37,12 @@ def check_locks() -> None:
             # The owner's publication lock has another account and its own contract.
             elif argv[0] == "{{ guest_mkdir_bin }}":
                 assert argv[1:] == ["{{ guest_identity_lock_path }}"], f"{path.name}: {name} takes a lock by hand"
-    # Only the operation that took a lock gives it back. The Machine's own lock
-    # is taken before the block, so whoever reaches its release holds it.
+    # Only the operation that took a lock gives it back.
     for filename, name, register in (
         ("start.yml", "Release the global start-capacity lock", "guest_capacity_lock_acquire"),
         ("start.yml", "Release the global GPU start lock", "guest_gpu_lock_acquire"),
         ("main.yml", "Release the global guest registry lock owned by this operation", "guest_registry_lock_acquire"),
+        ("main.yml", "Release the per-VM operation lock", "guest_operation_lock_acquire"),
     ):
         tasks = yaml.safe_load((TASKS / filename).read_text(encoding="utf-8"))
         release = [task for outer in tasks for task in outer.get("always", []) if task["name"] == name]
@@ -68,8 +68,63 @@ def check_locks() -> None:
     assert sorted(released) == sorted([*plan_locks, "{{ guest_identity_lock_path }}"]), released
 
 
+def check_gpu_choice() -> None:
+    """A start defines the shape it was asked for under both locks, before anything is checked against it."""
+    tasks = yaml.safe_load((TASKS / "start.yml").read_text(encoding="utf-8"))
+    names = [task["name"] for task in tasks]
+    gate = names.index("Gate and start the shut-off domain atomically against other starts")
+    # What a choice alone can be refused for is refused before a store is
+    # looked at, and what needs the running Machine before its lock is.
+    main = [task["name"] for task in yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))]
+    preflight = [
+        "Publish the deterministic guest plan",
+        "Refuse a GPU choice this operation cannot honour",
+        "Verify managed store paths before inspecting guest-owned artefacts",
+        "Load existing managed state when present",
+        "Rebuild the live VFIO contract for hardware-sensitive operations",
+        "Validate a running Machine that is asked for a GPU shape",
+        "Refuse to change the GPU of a running Machine",
+        "Check whether the operation lock already exists",
+        "Acquire the per-VM operation lock",
+    ]
+    assert [name for name in main if name in preflight] == preflight, f"main.yml: a GPU choice is judged late: {main}"
+    block = tasks[gate]["block"]
+    order = [task["name"] for task in block]
+    wanted = [
+        "Acquire the global GPU start lock",
+        "Acquire the global start-capacity lock",
+        "Read the domain power state again under the locks",
+        "Refuse a domain that is no longer shut off",
+        "Refuse a GPU that a domain outside HyperLab already defines",
+        "Choose the GPU shape this start defines",
+        "Define the chosen GPU shape",
+        "Recheck exclusive PCI and SPICE ownership under the GPU lock",
+        "Recheck live memory while holding the capacity lock",
+        "Reduce an automatic allocation that no longer fits",
+        "Start QEMU and verify that it stayed up",
+    ]
+    assert [name for name in order if name in wanted] == wanted, (
+        f"start.yml: the chosen GPU shape is defined out of order: {order}")
+    define = block[order.index("Define the chosen GPU shape")]
+    assert define["ansible.builtin.include_tasks"] == "reconfigure.yml", define
+    assert define["vars"] == {"guest_reconfigure_gpu_shape_only": True}, define
+    # The transaction has two doors in a start and no third one anywhere in it.
+    included = [name for task in tasks for name in includes(task, "reconfigure.yml")]
+    assert included == ["Define the chosen GPU shape", "Reduce an automatic allocation that no longer fits"], included
+
+
+def includes(task: dict[str, Any], filename: str) -> Iterator[str]:
+    """The names of the tasks that include a file, nested blocks included, in order."""
+    if task.get("ansible.builtin.include_tasks") == filename:
+        yield task["name"]
+    for section in ("block", "rescue", "always"):
+        for inner in task.get(section, []):
+            yield from includes(inner, filename)
+
+
 def main() -> int:
     check_locks()
+    check_gpu_choice()
     main_text = (TASKS / "main.yml").read_text(encoding="utf-8")
 
     plan = main_text.index("- name: Build the deterministic guest plan without side effects")

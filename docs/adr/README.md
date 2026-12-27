@@ -54,10 +54,10 @@ entered the pipeline.
     Machine chooses at each start whether this run owns the GPU; initially
     `workstation-dev-standard` only, default without the dedicated NVIDIA
     GPU (operator's decision, 2026-11-05; unpublished source in the record).
-    Only the qemu hook's part, the spec key, the two rendered shapes and
-    their validation are built, and nothing chooses a shape; image
-    readiness, Create acceptance and the physical GPU → no-GPU → GPU test
-    remain open (see the record's preconditions).
+    The qemu hook's part, the spec key, the two rendered shapes, their
+    validation and the choice at start are built, and no Template offers the
+    lease; image readiness, Create acceptance and the physical GPU → no-GPU
+    → GPU test remain open (see the record's preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —
     host-to-guest clipboard is one host action aimed at one Machine, over
     the pinned SSH channel to a fixed receiver.
@@ -353,7 +353,7 @@ remain.
   - Built: built — the two fields, the ladder in the qemu hook, the ceiling
     rule in the factory, the guest planner and the root policy tool, and
     GPU-capable services through a reviewed handoff profile. The per-run
-    lease it refers to is ADR 0019 and is not built.
+    lease it refers to is ADR 0019 and is not finished.
   - Activation: default — `playbooks/foundation.yml` installs the hook and
     its rotation through `gpu_handoff` on a host profile that passes a GPU
     through; the factory and the planner apply the ceiling rule to every

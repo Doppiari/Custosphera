@@ -2,6 +2,20 @@
 - name: Validate the managed guest before start
   ansible.builtin.include_tasks: validate.yml
 
+# A matching running choice takes no lock. Another operation can change
+# the shape between the preflight and this validation without changing a
+# byte of the receipt, so the latest observation must match too.
+- name: Require the running Machine to still have the requested GPU shape
+  when:
+    - guest_start_gpu != ''
+    - guest_domain_state == 'running'
+  ansible.builtin.assert:
+    that:
+      - guest_start_gpu == guest_domain_gpu_run
+    fail_msg: >-
+      {{ guest_plan.name }} is running {{ guest_domain_gpu_run }} the GPU; shut
+      it down before starting it {{ guest_start_gpu }} the GPU.
+
 - name: Refuse to start a domain in an unexpected state
   ansible.builtin.assert:
     that:
@@ -9,6 +23,19 @@
     fail_msg: >-
       {{ guest_plan.name }} is {{ guest_domain_state }}. Start accepts only a
       managed shut-off domain or an already-running idempotent target.
+
+# ADR 0019: guest_start_gpu chooses whether this start runs a Machine that
+# leases the GPU with it or without it. Power Cycle, the start after a
+# creation, the cockpit and every other caller choose nothing: they start the
+# defined shape, the one the Machine last ran or was last asked for. main.yml
+# has refused a choice this operation or this Machine cannot take, and the
+# other shape for a running one. Decided once, from what validation observed:
+# the start below replaces that observation with the shape it was asked for.
+- name: Decide whether this start changes the defined GPU shape
+  ansible.builtin.set_fact:
+    guest_start_gpu_change: >-
+      {{ guest_domain_state == 'shut off'
+         and guest_start_gpu not in ['', guest_domain_gpu_run | default(none)] }}
 
 # ADR 0018: starting a shut-off disposable Machine is a first boot from its
 # sealed base, without the agent restriction and the SSH host keys of the last
@@ -89,11 +116,45 @@
           changed it in between. Nothing was changed; run start again.
         quiet: true
 
+    # Several HyperLab domains may define the same GPU, and only a running one
+    # has it (ADR 0016). A domain HyperLab does not manage never shares it, not
+    # even shut off: no definition may be written over that one.
+    - name: Refuse a GPU that a domain outside HyperLab already defines
+      when:
+        - guest_start_gpu_change | bool
+        - guest_start_gpu == 'with'
+      ansible.builtin.include_tasks: vfio-registry.yml
+      vars:
+        guest_vfio_registry_mode: define
+
+    # The offline transaction renders guest_domain_gpu_run, and its own
+    # validation then sets it from the definition it finds. It comes before the
+    # ownership check, which reads the Machine's Looking Glass device from that
+    # definition. A check that refuses later leaves the shape asked for.
+    - name: Choose the GPU shape this start defines
+      when: guest_start_gpu_change | bool
+      ansible.builtin.set_fact:
+        guest_domain_gpu_run: "{{ guest_start_gpu }}"
+
+    - name: Define the chosen GPU shape
+      when: guest_start_gpu_change | bool
+      ansible.builtin.include_tasks: reconfigure.yml
+      vars:
+        guest_reconfigure_gpu_shape_only: true
+
+    # A run without the GPU takes none of what this check protects, and must
+    # start while another Machine holds it. A prediction has defined nothing,
+    # so it hands over the definition the real start would have made.
     - name: Recheck exclusive PCI and SPICE ownership under the GPU lock
-      when: guest_plan.device_profile == 'vfio'
+      when:
+        - guest_plan.device_profile == 'vfio'
+        - guest_plan.gpu_lease | default(none) is none or guest_domain_gpu_run != 'without'
       ansible.builtin.include_tasks: vfio-registry.yml
       vars:
         guest_vfio_registry_mode: start
+        guest_vfio_registry_planned_xml: >-
+          {{ guest_reconfigure_predicted.content | b64decode
+             if ansible_check_mode and guest_start_gpu_change | bool else '' }}
 
     - name: Recheck live memory while holding the capacity lock
       ansible.builtin.include_tasks: memory.yml
@@ -115,7 +176,8 @@
       when: ansible_check_mode
       ansible.builtin.debug:
         msg: >-
-          CHECK MODE: would start {{ guest_plan.name }} with
+          CHECK MODE: would start {{ guest_plan.name }}
+          {{- '' if guest_plan.gpu_lease | default(none) is none else ' ' ~ guest_domain_gpu_run ~ ' the GPU,' }} with
           {{ guest_resolved_memory_mb }} MiB after the live capacity check
           {{- (', reduced from ' ~ guest_existing_state.memory_mb ~ ' MiB and kept at later starts')
               if guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int else '' }}.
@@ -480,3 +542,13 @@
               as disabled. {{ guest_start_unproved_outcome }} A seed made before
               the boot restriction existed never closes the agent: recreate the
               Machine through the normal flow.
+
+# Last, so that it is said only of a run whose readiness and, for a new
+# disposable boot, whose closed agent were seen.
+- name: Say which GPU shape a leased Machine was started in
+  when:
+    - guest_start_needed
+    - not ansible_check_mode
+    - guest_plan.gpu_lease | default(none) is not none
+  ansible.builtin.debug:
+    msg: "started {{ guest_plan.name }} {{ guest_domain_gpu_run }} the GPU"
