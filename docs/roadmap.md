@@ -106,10 +106,11 @@ or work that is not on `main` does not raise it.
 - **GPU lease (5b):** [ADR 0019](adr/0019-gpu-lease.md) accepted by the
   operator on 2026-11-05: initially `workstation-dev-standard` only, default
   without the dedicated NVIDIA GPU. The record names the unpublished
-  decision source. The lease is not built; image readiness, Create hardware
-  acceptance and the physical GPU → no-GPU → GPU test remain open. What it
-  builds on, the shared definition, the ladder and GPU-capable services, is
-  software-verified.
+  decision source. The two shapes, their validation and the choice at start
+  are software-verified, as is what they build on: the shared definition, the
+  ladder and GPU-capable services. No Template offers the lease and the shell
+  does not show it; image readiness, Create hardware acceptance and the
+  physical GPU → no-GPU → GPU test remain open.
 - **Showcase:** the storyboard is written and the read-only demo script is
   software-verified; the lease shot waits for ADR 0019's prerequisites and
   implementation, and the recording and its privacy review are open.
@@ -552,10 +553,10 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       The image must have a working session on both shapes, and the
       physical GPU → no-GPU → GPU define-then-start test must show Looking
       Glass, SPICE and the ladder level after each run. All remain open;
-      the hook's part, the planner, the two rendered shapes and their
-      validation are software-verified, while Start requires separate
-      reviewed work. Future workstation and services Templates remain
-      outside the initial rollout.
+      the hook's part, the planner, the two rendered shapes, their
+      validation and the choice at start are software-verified, while no
+      Template offers the lease and the shell does not show it. Future
+      workstation and services Templates remain outside the initial rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff
       profile; the static rule that excludes them is replaced: a service spec
       names `gpu_handoff_profile` (null by default) and its VM spec must match

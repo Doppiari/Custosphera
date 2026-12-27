@@ -784,5 +784,12 @@ proof.
   a program that inhibited idle for a moment while the panel was off started
   the idle rules again, so the one that turns the panel on had nothing to
   resume; the compositor now does it at any key or pointer movement.
+- [`hardware-report-last-answer-won.md`](hardware-report-last-answer-won.md):
+  the device plan could accept the last of two answers from the hardware
+  report or host profile. It now reads both files with the memory
+  resolver's strict reader before a definition can change.
+- [A running Machine changed GPU shape between checks](running-gpu-choice.md).
+  Start now compares the requested shape with both observations, even when
+  the receipt stays the same.
 
 Author: [importriri](https://github.com/importriri).

@@ -11471,6 +11471,86 @@ in libvirt 12.7.0's `src/qemu/qemu_firmware.c`, and contracts 3 and 4 read the
 tasks without running them: no domain was defined, no guest was started and no
 role was applied for this table.
 
+## A start runs a leased Machine with or without the GPU
+
+[ADR 0019](../docs/adr/0019-gpu-lease.md), Implementation status. The tests are
+parts of `tests/gpu_lease_start_contract.py` and
+`tests/gpu_lease_start_refusals_contract.py`, run one by one as
+`python tests/<file> Choice.<test>`, unless the row names another file. Run on
+2026-12-26, each break in its own copy of the tree, with the checks the row
+names. `M` is `roles/guest/tasks/main.yml`, `S` is
+`roles/guest/tasks/start.yml` and `C` is `roles/guest/tasks/reconfigure.yml`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `choice-refused-under-the-lock` | `M`: a choice is judged after the check of the Machine's lock. | `guest_order_contract.py`: `the lock is taken before it is checked`; `test_a_choice_that_cannot_be_honoured`: the held lock is reported instead |
+| `running-shape-refused-under-the-lock` | `M`: a running Machine's shape is judged after its lock is taken. | `guest_order_contract.py`: `a GPU choice is judged late`; `test_a_running_machine_keeps_its_shape`: the refused start looked at the lock |
+| `running-choice-takes-the-lock` | `M`: a running Machine asked for its own shape is locked. | `test_a_running_machine_keeps_its_shape` |
+| `lock-given-back-by-whoever-ran` | `M`: the Machine's lock is released without asking who took it. | `guest_order_contract.py`: `runs for a lock it did not take`; `test_a_running_machine_keeps_its_shape`: the release fails |
+| `shape-read-back-unchecked` | `C`: the shape found after the commit is not compared with the one defined. | `test_a_definition_that_kept_the_other_shape`: the Machine starts with the GPU, at both sizes |
+| `unmanaged-domain-seen-too-late` | `S`: no ownership check comes before the definition. | `guest_order_contract.py`; `test_a_function_of_an_unmanaged_domain`: the GPU is defined, then refused |
+| `prediction-checks-the-old-definition` | `S`: a prediction hands over no definition. | `test_only_the_looking_glass_device_is_taken`, in check mode: a start is promised |
+| `report-read-by-the-plain-loader` | `tools/vfio_plan.py` reads the report with `yaml.safe_load`. | `test_a_hardware_report_with_two_answers`: the shape is defined first |
+| `started-before-the-proof` | `S`: the start is reported inside the locks. | `test_an_unproved_disposable_boot_never_started`: `started dev-01` |
+| `shape-change-on-windows-only` | `S`: the shape changes only for a Windows Machine, which may not have the lease. | `test_a_shape_change_keeps_the_receipt` |
+| `policy-skipped-without-the-gpu` | `S`: a start without the GPU skips the Machine's GPU policy. | `test_without_while_another_machine_has_the_gpu` |
+| `ownership-checked-for-every-run` | `S`: the ownership check runs for a start without the GPU too. | `test_without_while_another_machine_has_the_gpu`: the start fails, in check mode too |
+| `ownership-unchecked-for-a-lease` | `S`: it runs for no leased Machine. | `test_with_while_another_machine_has_the_gpu`: no failure |
+| `running-shape-not-refused` | `M`: a running Machine's shape is not compared with the choice. | `test_a_running_machine_keeps_its_shape`: `['', '', '']` |
+| `defined-before-the-gpu-lock` | `S`: the shape is checked, chosen and defined before the GPU lock. | `guest_order_contract.py`: `the chosen GPU shape is defined out of order`; `test_a_shape_change_keeps_the_receipt`: `'guest_capacity_lock_acquire' is undefined` |
+| `defined-after-the-ownership-check` | `S`: the same tasks stand after the ownership check. | `guest_order_contract.py`, the same message; `test_with_while_another_machine_has_the_gpu`: the holder is not noticed |
+| `shape-not-chosen` | `S`: the transaction is entered with the observed shape. | `test_a_shape_change_keeps_the_receipt`: the transaction refuses |
+| `shape-as-an-include-variable` | `S`: the shape is given to the include as variables, `guest_gpu_render` among them, and not as a fact. | `gpu_lease_validation_contract.py`, `test_who_sets_the_shape` |
+| `any-word-is-a-choice` | `M`: the value is not checked. | `test_a_choice_that_cannot_be_honoured`, for each of those words: the held lock is reported instead |
+| `choice-without-a-lease` | `M`: the lease is not checked. | The same test, for a Machine without the lease |
+| `choice-for-a-power-cycle` | `M`: any operation may choose. | The same test, for a power cycle and a creation |
+| `compared-without-a-choice` | `M`: a running Machine's shape is compared when nothing was chosen too. | `test_a_running_machine_keeps_its_shape`: a start without a choice is refused |
+| `prediction-names-no-shape` | `S`: the prediction does not name the shape. | `test_without_while_another_machine_has_the_gpu`, in check mode |
+| `reduction-counts-as-a-shape-change` | `S`: the smaller allocation is given as a shape change. | `test_a_smaller_allocation_keeps_the_chosen_shape`: the reduction is rolled back |
+| `request-from-the-plan` | `C`: a shape change takes `memory_request` from the plan. | `test_a_shape_change_keeps_the_receipt`: `'auto'` where the receipt said 8192, and where it said nothing |
+| `receipt-message-needs-a-request` | `C`: the message about the receipt read back needs `memory_request`. | The same test: a receipt that never recorded one is rolled back |
+| `pending-expansion-ignored` | `C`: a shape change ignores a pending disk expansion. | `test_a_pending_expansion_refuses_the_change` |
+| `admitted-without-saying-so` | `C`: the entry does not ask whether this is a shape change. | `test_the_transaction_admits_only_a_start_that_chose` [not a shape change] |
+| `admitted-for-any-operation` | `C`: nor that the operation is a start. | [power cycle], [create] |
+| `admitted-without-a-lease` | `C`: nor for the lease. | [no lease] |
+| `admitted-for-another-shape` | `C`: nor that the shape is the one chosen. | [no choice], [another shape than the one chosen] |
+| `admitted-without-the-gpu-lock` | `C`: nor for the GPU lock. | [no GPU lock] |
+| `admitted-without-the-capacity-lock` | `C`: nor for the capacity lock. | [no capacity lock] |
+| `admitted-with-another-size` | `C`: nor that the size is the recorded one. | [another size] |
+| `admitted-with-another-profile` | `C`: nor for the resource profile. | [other profile] |
+| `admitted-with-other-vcpus` | `C`: nor for the vCPUs. | [other vcpus] |
+
+All thirty-six were red in the checks named. `shape-as-an-include-variable`
+stayed green in `test_a_shape_change_keeps_the_receipt`: each render of the
+validation names its shape on the task itself, and there that wins over an
+include's variable. Only the check on who sets the shape sees that break. This
+is software verification only: no Machine changed shape on hardware.
+
+### The second observation of a running Machine (2026-12-27)
+
+In `tests/gpu_lease_start_refusals_contract.py`, run the named method of
+`Choice`. Each break was made alone and the same test passed after restoration.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `running-choice-first-read-only` | Remove the comparison just after validation in `start.yml`. | `test_a_running_choice_must_still_match` gets success after the second definition contradicts the request, in both modes. |
+| `running-choice-publishes` | In `main.yml`, request the publication lock for any explicit disposable Start, even when running. | `test_a_running_disposable_machine_needs_no_publication_lock` records `dev-01.inventory.lock`. |
+
+### The reviewed device policy before a GPU definition (2026-12-27)
+
+Each change to `tools/vfio_plan.py` was made alone. The named method of
+`Choice` in `tests/gpu_lease_start_refusals_contract.py` passed again after
+each restoration.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `device-policy-last-key` | Read the reviewed profiles with `yaml.safe_load`. | `test_a_device_policy_with_two_answers` sees a definition both with and without a running holder. In check mode the holder hides the duplicate. |
+| `device-policy-disagreement` | Skip the comparison with the profile supplied by the play. | `test_the_device_policy_must_agree` gets a later PCI refusal for different IDs and a successful prediction for different pinning. |
+| `device-policy-link` | Resolve the profile path before opening it. | `test_the_device_policy_must_agree` reaches libvirt through a link. |
+| `device-policy-repeated-file` | Remove the single-use check on `--profiles-file`. | `test_device_policy_inputs_are_required_once` gets a plan with two file arguments. |
+| `device-policy-repeated-json-key` | Parse JSON without checking duplicate keys. | The same test gets a plan with two profiles of the same name. |
+| `device-policy-boolean-cpu` | Compare the fields with Python equality alone. | The same test gets a plan when one source says `false` for CPU 0. |
+
 ## A stopped disposable Machine leaves nothing behind, and the host checks it
 
 [ADR 0018](../docs/adr/0018-disposable-discards-on-stop.md), Consequences. The

@@ -107,6 +107,24 @@
   ansible.builtin.set_fact:
     guest_plan: "{{ guest_plan_command.stdout | from_json }}"
 
+# ADR 0019: only a Start chooses the GPU, for a Machine that leases it. Any
+# other operation would read the choice after it had already changed or stopped
+# something, so it is refused here, before anything is written, locked or asked
+# of the Machine.
+- name: Refuse a GPU choice this operation cannot honour
+  ansible.builtin.assert:
+    that:
+      - guest_start_gpu in ['', 'with', 'without']
+      - guest_start_gpu == '' or guest_operation == 'start'
+      - guest_start_gpu == '' or guest_plan.gpu_lease | default(none) is not none
+    fail_msg: >-
+      {% if guest_start_gpu not in ['', 'with', 'without'] -%}
+      guest_start_gpu must be with, without or empty, not {{ guest_start_gpu | to_json }}.{%- elif guest_operation != 'start' -%}
+      guest_start_gpu chooses the GPU for one Start, and only a Start takes it:
+      nothing was done to {{ guest_plan.name }}. Run {{ guest_operation }} without it.{%- else -%}
+      {{ guest_plan.name }} has no GPU lease: it cannot choose to run
+      {{ guest_start_gpu }} the GPU.{%- endif %}
+
 # ADR 0037 part 2: in per-machine mode the Machine's own identity owns its
 # disk, seed and NVRAM, and its domain carries that identity as a static DAC
 # label. The identity is created only by the create operation.
@@ -340,6 +358,27 @@
   changed_when: false
   check_mode: false
 
+# HyperLab never redefines a running domain, so the shape validation observes
+# in its inactive definition is the one it runs in. Asked for that one, a start
+# has nothing to change and takes no lock; the other one is refused before any
+# lock is looked at.
+- name: Validate a running Machine that is asked for a GPU shape
+  when:
+    - guest_start_gpu != ''
+    - guest_domain_state == 'running'
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Refuse to change the GPU of a running Machine
+  when:
+    - guest_start_gpu != ''
+    - guest_domain_state == 'running'
+  ansible.builtin.assert:
+    that:
+      - guest_start_gpu == guest_domain_gpu_run
+    fail_msg: >-
+      {{ guest_plan.name }} is running {{ guest_domain_gpu_run }} the GPU; shut
+      it down before starting it {{ guest_start_gpu }} the GPU.
+
 - name: Check whether the operation lock already exists
   ansible.builtin.command:
     argv:
@@ -365,6 +404,7 @@
   when:
     - guest_operation != 'validate'
     - not ansible_check_mode
+    - guest_start_gpu == '' or guest_domain_state != 'running'
   ansible.builtin.command:
     argv:
       - "{{ guest_python_bin }}"
@@ -372,6 +412,7 @@
       - acquire
       - --lock
       - "{{ guest_plan.lock_path }}"
+  register: guest_operation_lock_acquire
   changed_when: true
 
 # ADR 0018: a Start or Power Cycle of a disposable Machine makes a new boot
@@ -533,8 +574,8 @@
 
     - name: Release the per-VM operation lock
       when:
-        - guest_operation != 'validate'
-        - not ansible_check_mode
+        - guest_operation_lock_acquire is not skipped
+        - guest_operation_lock_acquire.rc == 0
       ansible.builtin.command:
         argv:
           - "{{ guest_rmdir_bin }}"

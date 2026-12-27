@@ -15,6 +15,13 @@ mean each one has been checked on a laptop. Hardware results are kept
   or stopped, the host checks that its temporary disk is really gone and says so; while one
   is still there, the stop fails and the next start is refused, with what to do. This passes
   the automated tests; no real Machine has been started this way yet.
+- **Fixed:** a start asked to give a Machine the GPU could save that form before noticing
+  that the host's hardware settings gave two answers about the graphics card. The reviewed
+  graphics card and CPU settings are now read strictly before anything is saved, and two
+  answers are refused.
+- **Fixed:** a start could report success when a running Machine changed between its two
+  checks. If the latest GPU setting differs from the one requested, the start now refuses
+  and says which one it found.
 
 ## 2026-12-26
 
@@ -29,6 +36,14 @@ mean each one has been checked on a laptop. Hardware results are kept
   **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
   and follows the operation until it ends or fails. It stood only at the end of the list,
   out of sight. The whole detail is still there, under Activity.
+- **Added:** a Machine whose specification says `gpu_lease: optional` can now be started
+  with or without the GPU: add `-e guest_start_gpu=with` or `without` to
+  `playbooks/vm-start.yml`. The start without it works while another Machine uses the GPU. A
+  running Machine is never changed, and a start that asks for nothing keeps the last form.
+  No Template offers this yet, and it has not been tried on a laptop.
+- **Fixed:** a hardware report that names the host or its graphics card twice is now
+  refused by Create, Reset, Start, Power Cycle and Validate, when they check the host's
+  graphics card. Before, the last of the two answers was used without a word.
 - **Fixed:** the laptop's volume, mute and brightness keys now change the host's sound and
   screen also while a Machine's window has the keyboard. Before, they went to the Machine
   and nothing happened. A Linux Machine still gets its own volume with Alt and the volume
@@ -44,8 +59,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Added:** a Machine whose specification says `gpu_lease: optional` is now recognised in
   both of its forms, with the GPU and without it, and every operation says which one it
   holds. A difference from both in anything Custosphera checks is refused, a host device or
-  CPU pinning left in the form without the GPU included. A start keeps the form it finds,
-  and nothing in Custosphera creates the one without the GPU yet.
+  CPU pinning left in the form without the GPU included. A start without an explicit
+  choice keeps the form it finds.
 - **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
   the host also installs bubblewrap, to prepare for a Machine's applications as windows on
   the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop

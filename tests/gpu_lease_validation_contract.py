@@ -11,7 +11,7 @@
   3. An older contract of a lease Machine is recognised only in the GPU shape.
   4. A plan without the lease is compared as before and observes no shape.
   5. A later render keeps the shape validation observed; a new Machine has the
-     GPU. A start runs the shape it finds and defines nothing.
+     GPU. A start asked for no shape runs the one it finds and defines nothing.
   6. guest_gpu_render is only ever a template task's own variable.
 
 The tasks are the role's own, run on the guest memory bench: a recording
@@ -31,7 +31,7 @@ from typing import Any
 import yaml
 
 import guest_contract as guest
-from gpu_lease_shapes_contract import lease_shapes
+from gpu_lease_shapes_contract import host_view, lease_shapes, planned
 from guest_memory_bench import ROLE, Bench
 
 TOOL = guest.XML_CONTRACT
@@ -42,6 +42,8 @@ OBSERVED = "guest_domain_gpu_run"
 RENDER = "guest_gpu_render"
 REFUSED = "The inactive domain differs from the managed contract."
 PLAYBACK, DUPLEX = '<codec type="output"/>', '<codec type="duplex"/>'
+# What the recorded GPU policy step of a managed Machine leaves among the calls.
+POLICY = ["python", "-c", "pass", "policy", "ensure"]
 DAC = '        <seclabel model="dac" relabel="no"/>\n'
 HOSTDEV = ('    <hostdev mode="subsystem" type="pci" managed="yes">\n      <source>\n'
            '        <address domain="0x0000" bus="0x01" slot="0x00" function="0x0"/>\n'
@@ -171,12 +173,16 @@ class Tool(unittest.TestCase):
                                  (0, "domain XML contract: OK\n", ""))
 
 
-class Validation(Bench):
-    """Contracts 2 to 5: the role's own comparison block and its renders."""
+class LeaseBench(Bench):
+    """dev-01 with the lease, validated by the role's own comparison block. It holds no test.
+
+    Its plan is one the planner gives: a managed Machine on a Linux image, the
+    only kind that may have the lease.
+    """
 
     def setUp(self) -> None:
         super().setUp()
-        self.plan["gpu_lease"] = "optional"
+        self.lease_plan()
         checker = self.root / "schema-check"
         checker.write_text(f"#!/bin/sh\nprintf '%s\\n' \"${{1##*/}}\" >>'{self.root}/schema'\ntest -f \"$1\"\n")
         checker.chmod(0o700)
@@ -190,6 +196,20 @@ class Validation(Bench):
                 task.get(module, {}).pop("owner", None)
                 task.get(module, {}).pop("group", None)
         (self.root / "validate.yml").write_text(yaml.safe_dump([binding, block], sort_keys=False))
+        guest.write_yaml(self.root / "vfio-policy.yml", [{
+            "name": "Record the GPU policy step", "check_mode": False, "changed_when": False,
+            "ansible.builtin.command": {"argv": ["{{ guest_python_bin }}", *POLICY[1:-1],
+                                                 "{{ guest_gpu_handoff_policy_action }}"]}}])
+
+    def lease_plan(self, **spec: Any) -> None:
+        """Plan dev-01 from a lease spec, on the paths of this bench."""
+        plan = planned(spec_changes={"resources": {"memory_mb": "auto", "vcpus": 4, "disk_gib": None},
+                                     "tags": ["managed-machine"], "gpu_handoff_profile": "dev", **spec})
+        kept = {key: self.plan[key] for key in ("name", "image_min_memory_mb", "gpu_lock_path", "capacity_lock_path",
+                                                "state_path", "xml_path")}
+        self.plan.clear()
+        self.plan.update(plan, **kept)
+        self.variables["guest_vfio"] = host_view(plan)
 
     def shape(self, name: str | None = None, size: int = 16384, **variables: Any) -> str:
         """What the role's template renders for this plan, with a shape asked for or not.
@@ -202,6 +222,10 @@ class Validation(Bench):
         return env.get_template("domain.xml.j2").render(**{
             **self.variables, "guest_resolved_memory_mb": size,
             **({} if name is None else {RENDER: name}), **variables})
+
+
+class Validation(LeaseBench):
+    """Contracts 2 to 5: the role's own comparison block and its renders."""
 
     def validate(self, defined: str, *, before: list[dict[str, Any]] | None = None,
                  after: list[dict[str, Any]] | None = None, check: bool = False) -> str:
@@ -337,17 +361,22 @@ class Variables(unittest.TestCase):
 
     def test_who_sets_the_shape(self) -> None:
         given: list[tuple[str, str, Any]] = []
+        observed: list[tuple[str, str]] = []
         for path in sorted((ROLE / "tasks").glob("*.yml")):
             for task in guest.walk_tasks(yaml.safe_load(path.read_text()) or []):
                 facts = {**task.get("ansible.builtin.set_fact", {}), **task.get("set_fact", {})}
                 self.assertNotIn(RENDER, facts, f"{path.name}: {task.get('name')}")
                 self.assertNotEqual(task.get("register"), RENDER, f"{path.name}: {task.get('name')}")
                 if OBSERVED in facts:
-                    self.assertEqual(path.name, "validate.yml", task.get("name"))
+                    observed.append((path.name, facts[OBSERVED]))
                 if RENDER in (task.get("vars") or {}):
                     module = task.get("ansible.builtin.template", {})
                     self.assertEqual(module.get("src"), "domain.xml.j2", f"{path.name}: {task.get('name')}")
                     given.append((path.name, module["dest"].rsplit("/", 1)[1], task["vars"][RENDER]))
+        # Only a start chooses, once; the transaction it enters validates again
+        # and says what it found (gpu_lease_start_contract.py).
+        self.assertEqual([(name, value if name == "start.yml" else "") for name, value in observed],
+                         [("start.yml", "{{ guest_start_gpu }}"), ("validate.yml", ""), ("validate.yml", "")])
         self.assertEqual(given, [("validate.yml", "desired.xml", "with"),
                                  ("validate.yml", "desired-without-gpu.xml", "without")])
         for directory in ("defaults", "vars"):

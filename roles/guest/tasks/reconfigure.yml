@@ -1,4 +1,7 @@
 ---
+# A start enters here for two reasons and no other: to make an automatic
+# allocation smaller (ADR 0007), or to define the GPU shape it was asked for
+# (ADR 0019, guest_reconfigure_gpu_shape_only). The second changes nothing else.
 - name: Require a complete shut-off managed guest before reconfiguration
   ansible.builtin.assert:
     that:
@@ -11,6 +14,15 @@
          guest_plan.memory_request == 'auto' and
          guest_existing_state.memory_request | default('unrecorded') == 'auto' and
          guest_resolved_memory_mb | int < guest_existing_state.memory_mb | int and
+         guest_plan.resource_profile == guest_existing_state.resource_profile and
+         guest_plan.vcpus | int == guest_existing_state.vcpus | int) or
+        (guest_reconfigure_gpu_shape_only | default(false) | bool and
+         guest_operation == 'start' and
+         guest_plan.gpu_lease | default(none) is not none and
+         guest_domain_gpu_run == guest_start_gpu and
+         guest_gpu_lock_acquire.rc == 0 and
+         guest_capacity_lock_acquire.rc == 0 and
+         guest_resolved_memory_mb | int == guest_existing_state.memory_mb | int and
          guest_plan.resource_profile == guest_existing_state.resource_profile and
          guest_plan.vcpus | int == guest_existing_state.vcpus | int)
       - guest_existing_state is mapping
@@ -80,6 +92,12 @@
 
 - name: Build and apply the reversible offline reconfiguration
   block:
+    # Validation overwrites guest_domain_gpu_run with what it finds, and either
+    # reviewed shape is valid. This is the one the transaction renders.
+    - name: Bind the GPU shape this transaction defines
+      ansible.builtin.set_fact:
+        guest_reconfigure_gpu_run: "{{ guest_domain_gpu_run | default(none) }}"
+
     - name: Preserve the committed source domain XML transiently
       ansible.builtin.copy:
         src: "{{ guest_plan.xml_path }}"
@@ -169,10 +187,21 @@
       changed_when: false
       check_mode: false
 
+    - name: Keep the predicted definition for the ownership check of a start
+      when: ansible_check_mode
+      ansible.builtin.slurp:
+        src: "{{ guest_reconfigure_workspace.path }}/target.xml"
+      register: guest_reconfigure_predicted
+
+    # The receipt does not record the GPU shape: the definition does. A shape
+    # change commits the receipt it found, so it never takes from today's plan
+    # a memory request this Machine was not given.
     - name: Build the target committed state
       ansible.builtin.set_fact:
         guest_reconfigure_target_state: >-
-          {{ guest_reconfigure_original_state |
+          {{ guest_reconfigure_original_state
+             if guest_reconfigure_gpu_shape_only | default(false) | bool
+             else guest_reconfigure_original_state |
              combine({
                'resource_profile': guest_reconfigure_target_plan.resource_profile,
                'memory_mb': guest_resolved_memory_mb | int,
@@ -184,7 +213,8 @@
       when: ansible_check_mode
       ansible.builtin.debug:
         msg: >-
-          CHECK MODE: would redefine {{ guest_plan.name }} with
+          CHECK MODE: would redefine {{ guest_plan.name }}
+          {{- '' if guest_plan.gpu_lease | default(none) is none else ' ' ~ guest_domain_gpu_run ~ ' the GPU,' }} with
           resource_profile={{ guest_reconfigure_target_plan.resource_profile }},
           memory_mb={{ guest_resolved_memory_mb }},
           vcpus={{ guest_reconfigure_target_plan.vcpus }}, and the current
@@ -251,11 +281,21 @@
               {{ guest_plan.name }}'s receipt does not record what this
               {{ guest_operation }} committed (memory_mb
               {{ guest_reconfigure_target_state.memory_mb }}, memory_request
-              {{ guest_reconfigure_target_state.memory_request }}).
+              {{ guest_reconfigure_target_state.memory_request | default('unrecorded') }}).
             quiet: true
 
         - name: Validate the complete reconfigured transaction
           ansible.builtin.include_tasks: validate.yml
+
+        - name: Require the GPU shape this transaction defined
+          ansible.builtin.assert:
+            that:
+              - guest_domain_gpu_run | default(none) == guest_reconfigure_gpu_run
+            fail_msg: >-
+              {{ guest_plan.name }} is defined {{ guest_domain_gpu_run | default(none) }}
+              the GPU after this {{ guest_operation }} defined it
+              {{ guest_reconfigure_gpu_run }}.
+            quiet: true
 
       rescue:
         # Libvirt gets back the document it held, not the managed file: the
