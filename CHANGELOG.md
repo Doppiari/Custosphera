@@ -10,9 +10,13 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-27
 
-- **Fixed** a start that could report success when a running Machine changed between
-  the two checks. If its latest GPU setting differs from the one requested, Start
-  now refuses and says which setting it found.
+- **Fixed:** a start asked to give a Machine the GPU could save that form before noticing
+  that the host's hardware settings gave two answers about the graphics card. The reviewed
+  graphics card and CPU settings are now read strictly before anything is saved, and two
+  answers are refused.
+- **Fixed:** a start could report success when a running Machine changed between its two
+  checks. If the latest GPU setting differs from the one requested, the start now refuses
+  and says which one it found.
 
 ## 2026-12-26
 
@@ -26,8 +30,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   running Machine is never changed, and a start that asks for nothing keeps the last form.
   No Template offers this yet, and it has not been tried on a laptop.
 - **Fixed:** a hardware report that names the host or its graphics card twice is now
-  refused before any operation on a Machine with the graphics card. Before, the last of the
-  two answers was used without a word.
+  refused by Create, Reset, Start, Power Cycle and Validate, when they check the host's
+  graphics card. Before, the last of the two answers was used without a word.
 - **Fixed:** the laptop's volume, mute and brightness keys now change the host's sound and
   screen also while a Machine's window has the keyboard. Before, they went to the Machine
   and nothing happened. A Linux Machine still gets its own volume with Alt and the volume

@@ -26,9 +26,7 @@ def require(condition: bool, message: str) -> None:
 
 
 def load_mapping(path: Path, label: str) -> dict[str, Any]:
-    """The report says which devices are passed through: a file that is not a link, each key once."""
-    # The memory resolver's strict reader of the same report. Imported here
-    # because only the command reads the file; callers of the module do not.
+    """Read the report and the reviewed profiles as strictly as the memory resolver does."""
     from guest_memory import BudgetError, read_yaml_once
 
     try:
@@ -41,13 +39,36 @@ def load_mapping(path: Path, label: str) -> dict[str, Any]:
 
 
 def parse_json(value: str, label: str) -> dict[str, Any]:
+    from guest_memory import BudgetError, unique_object
+
     try:
-        data = json.loads(value)
-    except json.JSONDecodeError as exc:
+        data = json.loads(value, object_pairs_hook=unique_object)
+    except (BudgetError, json.JSONDecodeError) as exc:
         raise VfioError(f"{label} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise VfioError(f"{label} root must be a mapping")
     return data
+
+
+def reviewed_profiles(path: Path, name: Any, supplied: dict[str, Any]) -> dict[str, Any]:
+    """Check the selected device policy before a start can write a new definition.
+
+    Ansible may already have collapsed repeated keys in the supplied profiles.
+    Read the file itself and compare the two fields used by the VFIO plan.
+    """
+    profiles = load_mapping(path, "the reviewed host profile file").get("host_profiles")
+    require(isinstance(name, str) and isinstance(profiles, dict) and isinstance(profiles.get(name), dict),
+            "hardware report names an unknown reviewed host profile")
+    require(isinstance(supplied.get(name), dict), f"no host profile supplied for {name}")
+    for field in ("vfio_ids", "cpu_pinning"):
+        # A boolean and a CPU number can compare equal in Python.
+        try:
+            reviewed = json.dumps(profiles[name].get(field), sort_keys=True)
+        except TypeError as exc:
+            raise VfioError(f"invalid reviewed {field} for {name}") from exc
+        require(json.dumps(supplied[name].get(field), sort_keys=True) == reviewed,
+                f"{field} for {name} differs from the reviewed host profile file")
+    return profiles
 
 
 def parse_bdf(value: Any, label: str) -> dict[str, Any]:
@@ -312,9 +333,12 @@ def build_vfio_plan(
 
 
 def parse_args() -> argparse.Namespace:
+    from guest_memory import Once
+
     parser = argparse.ArgumentParser()
-    parser.add_argument("--report", required=True)
-    parser.add_argument("--profiles-json", required=True)
+    parser.add_argument("--report", required=True, action=Once)
+    parser.add_argument("--profiles-file", required=True, action=Once, type=Path)
+    parser.add_argument("--profiles-json", required=True, action=Once)
     parser.add_argument("--trust-levels-json", required=True)
     parser.add_argument("--looking-glass-build", required=True)
     parser.add_argument("--looking-glass-device", required=True)
@@ -331,7 +355,8 @@ def main() -> int:
         if not isinstance(plan, dict):
             raise VfioError("guest plan JSON root must be a mapping")
         report = load_mapping(Path(args.report), "the hardware profile report")
-        profiles = parse_json(args.profiles_json, "host profiles")
+        profiles = reviewed_profiles(args.profiles_file, report.get("host_profile"),
+                                     parse_json(args.profiles_json, "host profiles"))
         trust_levels = parse_json(args.trust_levels_json, "GPU trust levels")
         result = build_vfio_plan(
             plan,

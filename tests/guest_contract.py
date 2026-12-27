@@ -229,6 +229,7 @@ def build_vfio_plan(plan: dict[str, Any], report: Path, profiles: dict[str, Any]
         sys.executable,
         str(VFIO_PLAN),
         "--report", str(report),
+        "--profiles-file", str(ROOT / "group_vars/all/hardware.yml"),
         "--profiles-json", json.dumps(profiles),
         "--trust-levels-json", json.dumps(trust),
         "--looking-glass-build", build,

@@ -9,8 +9,8 @@
   3. Asked for the GPU while another Machine holds it, or only its Looking
      Glass device: the shape is defined, then the ownership check refuses and
      names the holder. A prediction refuses the same.
-  4. A GPU function in a domain HyperLab does not manage, a hardware report
-     with two answers and a pending disk expansion: nothing is defined.
+  4. A GPU function in a domain HyperLab does not manage, an ambiguous hardware
+     report or device policy and a pending disk expansion: nothing is defined.
   5. The offline transaction admits a shape change only from a start that
      chose it, under both locks, with the recorded size, profile and vCPUs.
 
@@ -22,6 +22,7 @@ recorded.
 """
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 import unittest
@@ -33,7 +34,7 @@ import yaml
 import guest_contract as guest
 from gpu_lease_start_bench import ENTRY, HOLDER, IN_USE, OTHER, PLANNING, REGISTRY_TOOL, ChoiceBench
 from gpu_lease_validation_contract import HOSTDEV
-from guest_memory_bench import PENDING, ROLE
+from guest_memory_bench import HARDWARE, PENDING, ROLE
 
 
 class Choice(ChoiceBench):
@@ -154,18 +155,21 @@ class Choice(ChoiceBench):
                 else:
                     self.now("with")
 
-    def test_a_hardware_report_with_two_answers(self) -> None:
-        """Whichever comes last is not an answer, even when it is the right one."""
+    def planned_start(self) -> list[dict[str, Any]]:
+        """Rebuild the live device plan before the lifecycle locks, as the role does."""
         tasks = yaml.safe_load((ROLE / "tasks/vfio.yml").read_text())
         planning = [task for task in tasks if task["name"] in PLANNING]
         self.assertEqual(len(planning), 2)
         with tempfile.TemporaryDirectory() as td:
-            _, _, _, profiles, trust = guest.vfio_fixture(Path(td))
-        entry = [{"vars": {"host_profiles": profiles, "gpu_trust_levels": trust,
-                           "hyperlab_looking_glass_build": guest.LG_BUILD,
-                           "hyperlab_looking_glass_device": "/dev/kvmfr0", "hyperlab_looking_glass_shm_mb": 64,
-                           "hyperlab_looking_glass_spice_host": "127.0.0.1", "hyperlab_looking_glass_spice_port": 5900},
-                  "block": planning}, {"ansible.builtin.include_tasks": "lifecycle.yml"}]
+            _, _, _, _, trust = guest.vfio_fixture(Path(td))
+        self.variables.update(gpu_trust_levels=trust, hyperlab_looking_glass_build=guest.LG_BUILD,
+                              hyperlab_looking_glass_device="/dev/kvmfr0", hyperlab_looking_glass_shm_mb=64,
+                              hyperlab_looking_glass_spice_host="127.0.0.1", hyperlab_looking_glass_spice_port=5900)
+        return [*planning, {"ansible.builtin.include_tasks": "lifecycle.yml"}]
+
+    def test_a_hardware_report_with_two_answers(self) -> None:
+        """Whichever comes last is not an answer, even when it is the right one."""
+        entry = self.planned_start()
         report = Path(self.variables["guest_host_profile_report_path"])
         raw, nitro = report.read_text(), "host_profile: nitro-3060\n"
         self.assertEqual(raw.count(nitro), 1)
@@ -176,6 +180,78 @@ class Choice(ChoiceBench):
         self.kept("with")
         report.write_text(raw)
         self.assertEqual(self.ask("without", "with", entry=entry, check=True), "", self.output)
+
+    def test_a_device_policy_with_two_answers(self) -> None:
+        """The last answer agrees with the receipt, even when another Machine holds the GPU."""
+        entry = self.planned_start()
+        profiles = self.root / "hardware.yml"
+        self.variables["guest_host_profiles_file"] = str(profiles)
+        raw, key = HARDWARE.read_text(), "    vfio_ids:\n"
+        profiles.write_text(raw.replace(key, "    vfio_ids: []\n" + key, 1))
+        self.assertEqual(yaml.safe_load(profiles.read_text())["host_profiles"], self.variables["host_profiles"])
+        for held, check in ((False, False), (True, False), (True, True)):
+            with self.subTest(held=held, check=check):
+                if held:
+                    (self.root / "holder-runs").touch()
+                failure = self.ask("with", "without", entry=entry, check=check,
+                                   recorded={"vfio": self.variables["guest_vfio"]})
+                self.kept("without")
+                self.assertNotEqual(failure, "")
+                self.assertIn("duplicate mapping key: vfio_ids", self.output)
+                self.assertEqual(self.commands(), [])
+                self.assertEqual(self.locks(self.calls, "acquire"), [])
+
+    def test_the_device_policy_must_agree(self) -> None:
+        entry = self.planned_start()
+        profiles = self.root / "hardware.yml"
+        self.variables["guest_host_profiles_file"] = str(profiles)
+        for field in ("vfio_ids", "cpu_pinning"):
+            with self.subTest(field):
+                reviewed = yaml.safe_load(HARDWARE.read_text())
+                profile = reviewed["host_profiles"]["nitro-3060"]
+                if field == "vfio_ids":
+                    profile[field].reverse()
+                else:
+                    profile[field]["plans"]["4"]["vcpu_pins"].reverse()
+                guest.write_yaml(profiles, reviewed)
+                self.assertNotEqual(self.ask("with", "without", entry=entry, check=True), "")
+                self.assertIn(f"{field} for nitro-3060 differs from the reviewed host profile file", self.output)
+                self.assertEqual(self.commands(), [])
+                self.kept("without")
+        profiles.unlink()
+        profiles.symlink_to(HARDWARE)
+        self.assertNotEqual(self.ask("with", "without", entry=entry), "")
+        self.assertIn("the reviewed host profile file cannot be opened", self.output)
+        self.assertEqual(self.commands(), [])
+        self.kept("without")
+
+    def test_device_policy_inputs_are_required_once(self) -> None:
+        """A missing file or a second answer on the command line cannot bypass the comparison."""
+        with tempfile.TemporaryDirectory() as td:
+            _, _, report, profiles, trust = guest.vfio_fixture(Path(td))
+            result = guest.build_vfio_plan(self.plan, report, profiles, trust)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            argv = list(result.args)
+            self.assertIn("--profiles-file", argv)
+            for flag in ("--report", "--profiles-file", "--profiles-json"):
+                index = argv.index(flag)
+                for copies in (0, 2):
+                    with self.subTest(flag=flag, copies=copies):
+                        changed = argv[:index] + argv[index:index + 2] * copies + argv[index + 2:]
+                        result = guest.run(*changed, stdin=json.dumps(self.plan))
+                        self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                        self.assertIn(flag, result.stderr)
+            index = argv.index("--profiles-json") + 1
+            argv[index] = '{"nitro-3060": {}, ' + argv[index][1:]
+            result = guest.run(*argv, stdin=json.dumps(self.plan))
+            self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+            self.assertIn("duplicate JSON key: nitro-3060", result.stderr)
+            # False compares equal to CPU 0 under ordinary Python mapping equality.
+            profiles["nitro-3060"]["cpu_pinning"]["plans"]["4"]["emulator_cpus"][0] = False
+            argv[index] = json.dumps(profiles)
+            result = guest.run(*argv, stdin=json.dumps(self.plan))
+            self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+            self.assertIn("cpu_pinning for nitro-3060 differs", result.stderr)
 
     def test_a_pending_expansion_refuses_the_change(self) -> None:
         """In a prediction too, which would otherwise promise a start."""

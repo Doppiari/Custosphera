@@ -130,6 +130,10 @@ preconditions above is completed by that decision.
   `tests/gpu_lease_start_refusals_contract.py` and the task order in
   `tests/guest_order_contract.py`). `playbooks/vm-start.yml` takes
   `guest_start_gpu`, `with` or `without`:
+  - before either shape can be defined, the device planner reads the
+    hardware report and the reviewed host profiles, refusing duplicate
+    keys and links. The selected profile's PCI IDs and CPU pinning must
+    agree with the values supplied by the play;
   - on a shut-off Machine in the other shape, the start holds the GPU lock and
     the capacity lock, reads the power state again and defines the chosen
     shape through the reviewed offline reconfiguration. That transaction
@@ -145,7 +149,7 @@ preconditions above is completed by that decision.
   - a running Machine is never changed. An explicit choice must match both
     the shape seen before any lock check and the one Start observes when
     it validates again. Neither case acquires a lock, including the lock
-    for publishing a disposable Machine's new SSH identity.
+    for publishing a disposable Machine's new SSH identity;
   - without a choice the start runs the defined shape: the one the Machine
     last ran or was last asked for. Power Cycle, the start after a creation
     and every other operation always do this. A choice given to one of them is

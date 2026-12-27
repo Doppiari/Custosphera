@@ -11433,3 +11433,18 @@ In `tests/gpu_lease_start_refusals_contract.py`, run the named method of
 | --- | --- | --- |
 | `running-choice-first-read-only` | Remove the comparison just after validation in `start.yml`. | `test_a_running_choice_must_still_match` gets success after the second definition contradicts the request, in both modes. |
 | `running-choice-publishes` | In `main.yml`, request the publication lock for any explicit disposable Start, even when running. | `test_a_running_disposable_machine_needs_no_publication_lock` records `dev-01.inventory.lock`. |
+
+### The reviewed device policy before a GPU definition (2026-12-27)
+
+Each change to `tools/vfio_plan.py` was made alone. The named method of
+`Choice` in `tests/gpu_lease_start_refusals_contract.py` passed again after
+each restoration.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `device-policy-last-key` | Read the reviewed profiles with `yaml.safe_load`. | `test_a_device_policy_with_two_answers` sees a definition both with and without a running holder. In check mode the holder hides the duplicate. |
+| `device-policy-disagreement` | Skip the comparison with the profile supplied by the play. | `test_the_device_policy_must_agree` gets a later PCI refusal for different IDs and a successful prediction for different pinning. |
+| `device-policy-link` | Resolve the profile path before opening it. | `test_the_device_policy_must_agree` reaches libvirt through a link. |
+| `device-policy-repeated-file` | Remove the single-use check on `--profiles-file`. | `test_device_policy_inputs_are_required_once` gets a plan with two file arguments. |
+| `device-policy-repeated-json-key` | Parse JSON without checking duplicate keys. | The same test gets a plan with two profiles of the same name. |
+| `device-policy-boolean-cpu` | Compare the fields with Python equality alone. | The same test gets a plan when one source says `false` for CPU 0. |

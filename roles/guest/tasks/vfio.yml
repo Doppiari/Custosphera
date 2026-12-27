@@ -23,6 +23,8 @@
       - "{{ guest_vfio_plan_tool }}"
       - --report
       - "{{ guest_host_profile_report_path }}"
+      - --profiles-file
+      - "{{ guest_host_profiles_file }}"
       - --profiles-json
       - "{{ host_profiles | to_json }}"
       - --trust-levels-json

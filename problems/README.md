@@ -782,9 +782,9 @@ proof.
   the idle rules again, so the one that turns the panel on had nothing to
   resume; the compositor now does it at any key or pointer movement.
 - [`hardware-report-last-answer-won.md`](hardware-report-last-answer-won.md):
-  the device plan read the hardware report with a loader that keeps the last of
-  two equal keys, so an ambiguous report could reach a definition; it now uses
-  the memory resolver's strict reader.
+  the device plan could accept the last of two answers from the hardware
+  report or host profile. It now reads both files with the memory
+  resolver's strict reader before a definition can change.
 - [A running Machine changed GPU shape between checks](running-gpu-choice.md).
   Start now compares the requested shape with both observations, even when
   the receipt stays the same.
