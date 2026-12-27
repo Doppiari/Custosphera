@@ -20,6 +20,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-26
 
+- **Fixed:** the host now loads updated firewall rules even when a running
+  Machine prevents installation of the start guard. If libvirt could not
+  restart to load the guard, the next apply retries once all Machines stop.
 - **Fixed:** in Machines, the answer to **Start**, **Shut down**, **Reboot guest** and
   **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
   and follows the operation until it ends or fails. It stood only at the end of the list,
@@ -122,6 +125,9 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** applying the host configuration no longer fails now and then while the
   desktop shell restarts. If the shell does not come back within 30 seconds, the apply
   says that, instead of an error about a missing process.
+- **Added:** a Machine does not start while the firewall rules that isolate the guests
+  are not loaded: the start is refused with one line that says how to load them.
+  Installing this restarts libvirt, so stop every Machine before the next apply.
 - **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
   Super key and no longer toggles capitals. The lock screen and the key sheet say so
   there; every other computer keeps its keys.

@@ -4,3 +4,40 @@
   ansible.builtin.systemd_service:
     name: nftables
     state: reloaded
+
+# libvirt looks for hook scripts when it starts, so it restarts for the first
+# one. It is restarted only with no domain running.
+- name: Read active domains before the start guard reload
+  listen: Restart libvirt for the start guard
+  when: not (lab_isolation_guard_describe_only | default(false) | bool)
+  ansible.builtin.command:
+    argv: [virsh, --connect, qemu:///system, list, --name]
+  register: lab_isolation_active_domains
+  changed_when: false
+  check_mode: false
+
+- name: Refuse a libvirt restart while any domain is active
+  listen: Restart libvirt for the start guard
+  when: not (lab_isolation_guard_describe_only | default(false) | bool)
+  ansible.builtin.assert:
+    that:
+      - lab_isolation_active_domains.stdout_lines | reject('equalto', '') | list | length == 0
+    fail_msg: >-
+      A domain is active. The hook file is in place, but libvirt was not
+      restarted and may not run it yet. Stop every domain and run this
+      play again. For immediate recovery with all domains stopped, run
+      sudo systemctl restart {{ lab_isolation_libvirt_service }}.
+      The next apply will still retry the restart.
+
+- name: Restart libvirt for the start guard
+  when: not (lab_isolation_guard_describe_only | default(false) | bool)
+  ansible.builtin.systemd_service:
+    name: "{{ lab_isolation_libvirt_service }}"
+    state: restarted
+
+- name: Clear the pending restart after libvirt has loaded the hook
+  listen: Restart libvirt for the start guard
+  when: not (lab_isolation_guard_describe_only | default(false) | bool)
+  ansible.builtin.file:
+    path: "{{ lab_isolation_guard_pending }}"
+    state: absent
