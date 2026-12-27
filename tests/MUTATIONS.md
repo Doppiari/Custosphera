@@ -11641,3 +11641,37 @@ Without that line the check mode run on a host without the directory still
 ended with exit 0 and showed the file's diff. The line was removed, and the
 contract now expects that run to announce both changes and write nothing.
 No host was applied and logind was not asked for this table.
+
+## A leased Machine defined without the GPU keeps its verified identity
+
+[ADR 0019](../docs/adr/0019-gpu-lease.md), Implementation status. Run on
+2026-12-27. `X` is `tools/hyperlabctl/hyperlabctl/domainxml.py`, `I` is
+`tools/hyperlabctl/hyperlabctl/inventory.py`, `D` is
+`tools/hyperlabctl/hyperlabctl/providers/domains.py` and `B` is
+`roles/host_desktop_common/files/privatestack-machine-actions.py`. The checks
+are `python tests/c10_gpu_policy_observability_contract.py` (policy),
+`python tests/c10_machine_cli_product_inventory_contract.py` (inventory) and
+`python tests/host_machine_actions_bridge_contract.py` (bridge). Each break
+was made alone in the file, the three checks run, the saved copy restored and
+the three checks run green again.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `exception-on-device-profile-alone` | `D`: `answers_to_gpu_policy` no longer asks for `gpu_lease` `without`. | policy: `a Machine with no lease and a policy reads 'verified' / 'dev', not 'unexpected' / 'dev'`; inventory: `without the GPU and without the lease's word was trusted as product state` |
+| `exception-on-the-lease-alone` | `D`: it no longer asks for `device_profile` `vfio`. | policy: `a Machine with the standard profile and the lease's word reads 'metadata-missing' / 'dev', not 'unexpected' / 'dev'` |
+| `either-lease-word-counts` | `D`: `with` is accepted as well as `without`. | policy: `a lease said to hold the GPU and no host device reads 'verified'`; inventory: `said to hold the GPU without a host device was trusted as product state` |
+| `policy-compared-only-with-a-host-device` | `D`: `collect` compares the policy only when the domain holds a host device, as before. | policy: `a Machine with a matching policy reads 'unexpected' / 'dev', not 'verified' / 'dev'`; inventory: `shut off without the GPU is not its record's Machine: 'configuration-drift'` |
+| `doctor-keyed-on-the-host-device` | `D`: `problems` judges by the host device alone. | policy: `a Machine with no policy raised [], not ['domains.gpu_policy_unverified']` |
+| `rows-without-the-lease` | `D`: the rows do not carry `gpu_lease`. | policy: `vm list --json does not carry gpu-lease 'without': 'no key'` |
+| `any-word-is-a-lease` | `X`: the attribute's value is returned unchecked. | policy: `gpu-lease 'optional' parsed to 'optional' with vfio True` |
+| `lease-read-outside-the-managed-metadata` | `X`: the lease is inferred from the host devices. | policy: `gpu-lease None parsed to 'with' with vfio True`; inventory: `without the GPU and without the lease's word was trusted as product state` |
+| `fallback-without-the-lease` | `I`: the row of an unreadable domain has no `gpu_lease`. | policy: `an unreadable domain does not carry gpu_lease: None (domains)` |
+| `diagnostics-accept-any-live-vfio` | `B`: the live `vfio` is not compared with the capability. | bridge: `without the GPU and no row key was offered diagnostics`, the same with no lease, and their execution rechecks |
+| `diagnostics-without-the-lease-word` | `B`: a missing host device is enough, whatever `gpu_lease` says. | bridge: the same four messages |
+| `diagnostics-any-lease-word` | `B`: any true `gpu_lease` is enough. | bridge: `said to hold the GPU without a host device was offered diagnostics`, `without the GPU and an unknown lease word was offered diagnostics`, and their execution rechecks |
+| `diagnostics-unknown-host-devices` | `B`: `vfio` only has to differ from true. | bridge: `leased with unreadable host devices was offered diagnostics` and its execution recheck |
+| `diagnostics-lease-without-a-verified-policy` | `B`: the policy state is not asked of a Machine without the GPU. | bridge: `leased without the GPU and a leftover policy was offered diagnostics` and its execution recheck |
+
+All fourteen were red in the checks named; for each break, the checks its row
+does not name stayed green. This is software verification only: no Machine
+with the lease exists yet, and none was read on hardware.
