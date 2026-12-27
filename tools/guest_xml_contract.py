@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
 """Compare the managed contract fields of two libvirt domain XML files.
 
-Whatever the comparison says, a domain whose display server listens anywhere
-but a UNIX socket or loopback is refused (graphics_exposure).
+Whatever the comparison says, two domains are refused: one whose display
+server listens anywhere but a UNIX socket or loopback (graphics_exposure), and
+one with an interface that turns off its network's port isolation
+(port_isolation_override).
+
+A Machine that leases the GPU has two reviewed definitions (ADR 0019). With
+--alternative the actual domain may match the expected file or the
+alternative, in every field compared, and the answer says which one it was.
+Definitions that carry gpu-lease are also compared on every kind of host
+device and on whether they have CPU pinning.
 """
 from __future__ import annotations
 
@@ -89,6 +97,22 @@ def graphics_exposure(root: ET.Element) -> list[str]:
     return problems
 
 
+def port_isolation_override(root: ET.Element) -> list[str]:
+    """No interface may set a port isolation of its own other than "yes".
+
+    libvirt keeps isolated interfaces apart only from each other, and a value
+    on the interface wins over the network's: one Machine that says "no" is
+    reachable by every neighbour. "yes" repeats what the network decides.
+    """
+    problems = []
+    for position, interface in enumerate(root.findall("./devices/interface"), start=1):
+        for port in interface.findall("./port"):
+            isolated = port.get("isolated")
+            if isolated != "yes":
+                problems.append(f"interface {position} sets its port isolation to {isolated!r}")
+    return problems
+
+
 def hostdev_bdfs(root: ET.Element) -> list[str]:
     result: list[str] = []
     for hostdev in root.findall("./devices/hostdev[@type='pci']"):
@@ -106,6 +130,30 @@ def hostdev_bdfs(root: ET.Element) -> list[str]:
             continue
         result.append(f"{domain:04x}:{bus:02x}:{slot:02x}.{function:x}")
     return sorted(result)
+
+
+def other_hostdevs(root: ET.Element) -> list[tuple[str, str]]:
+    """Every host device that hostdev_bdfs does not read, because it is not PCI."""
+    return sorted((node.get("mode") or "", node.get("type") or "")
+                  for node in root.findall("./devices/hostdev") if node.get("type") != "pci")
+
+
+def cpu_pinning(root: ET.Element) -> list[str]:
+    """Which parts of the reviewed CPU pinning a definition has.
+
+    Whether they are there, not which cores they name: libvirt writes CPU
+    lists and the topology back in its own form.
+    """
+    vcpu = root.find("./vcpu")
+    parts = {
+        "cputune": root.find("./cputune") is not None,
+        "disk iothread": any(node.get("iothread") is not None
+                             for node in root.findall("./devices/disk/driver")),
+        "iothreads": root.find("./iothreads") is not None,
+        "topology": root.find("./cpu/topology") is not None,
+        "vcpu cpuset": vcpu is not None and vcpu.get("cpuset") is not None,
+    }
+    return [name for name, there in parts.items() if there]
 
 
 def disk_inventory(root: ET.Element) -> list[tuple[str, ...]]:
@@ -257,6 +305,8 @@ def signature(path: Path) -> dict[str, Any]:
     boot = root.find("./os/boot")
     bdfs = hostdev_bdfs(root)
     qemu_commandline = qemu_args(root)
+    # Only the two shapes of a lease promise no host device and no pinning.
+    is_lease = "gpu-lease" in metadata_attrs
     is_vfio = metadata_attrs.get("device-profile") == "vfio" or bool(bdfs) or bool(qemu_commandline)
     return {
         "name": text(root, "./name"),
@@ -338,56 +388,78 @@ def signature(path: Path) -> dict[str, Any]:
         "on_reboot": text(root, "./on_reboot"),
         "on_crash": text(root, "./on_crash"),
         "hostdev_bdfs": bdfs,
+        "other_hostdevs": other_hostdevs(root) if is_lease else None,
+        "cpu_pinning": cpu_pinning(root) if is_lease else None,
         "qemu_args": qemu_commandline,
         "filesystem_count": len(root.findall("./devices/filesystem")),
         "metadata": metadata_attrs or None,
     }
 
 
+def drift(expected: dict[str, Any], actual: dict[str, Any], legacy: tuple[bool, ...] = (False,)) -> list[str]:
+    """Every managed field on which the actual domain differs; no older contract is taken by default."""
+    return [
+        f"{key}: expected {expected[key]!r}, got {actual[key]!r}"
+        for key in expected
+        if not contract_value_matches(key, expected, actual, *legacy)
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--expected", required=True)
     parser.add_argument("--actual", required=True)
+    parser.add_argument("--alternative", help="a second reviewed definition the actual one may match instead")
     parser.add_argument("--allow-legacy-missing-dac-relabel", action="store_true")
     parser.add_argument("--allow-legacy-missing-spice-sound", action="store_true")
     parser.add_argument("--allow-legacy-duplex-codec", action="store_true")
     parser.add_argument("--allow-legacy-shared-identity", action="store_true")
     args = parser.parse_args()
+    legacy = (
+        args.allow_legacy_missing_dac_relabel,
+        args.allow_legacy_missing_spice_sound,
+        args.allow_legacy_duplex_codec,
+        args.allow_legacy_shared_identity,
+    )
+    # An older contract is recognised against one definition only: with two,
+    # the answer would no longer say what the domain is.
+    if args.alternative is not None and any(legacy):
+        parser.error("--alternative cannot be used with an --allow-legacy option")
+    paths = [("expected", args.expected), ("actual", args.actual)]
+    if args.alternative is not None:
+        paths.append(("alternative", args.alternative))
     try:
-        expected = signature(Path(args.expected))
-        actual = signature(Path(args.actual))
-        exposed = [
-            f"{label}: {problem}"
-            for label, path in (("expected", args.expected), ("actual", args.actual))
-            for problem in graphics_exposure(ET.parse(path).getroot())
-        ]
+        signatures = {label: signature(Path(path)) for label, path in paths}
+        roots = [(label, ET.parse(path).getroot()) for label, path in paths]
     except (OSError, ET.ParseError, ValueError) as exc:
         print(f"domain XML contract cannot be read: {exc}", file=sys.stderr)
         return 2
-    if exposed:
-        print("domain XML exposes a display server beyond loopback:", file=sys.stderr)
-        for problem in exposed:
-            print(f"- {problem}", file=sys.stderr)
+    refused = False
+    for headline, check in (
+        ("domain XML exposes a display server beyond loopback:", graphics_exposure),
+        ("domain XML lets a Machine turn off its network's port isolation:", port_isolation_override),
+    ):
+        problems = [f"{label}: {problem}" for label, root in roots for problem in check(root)]
+        if problems:
+            refused = True
+            print(headline, file=sys.stderr)
+            for problem in problems:
+                print(f"- {problem}", file=sys.stderr)
+    if refused:
         return 1
-    errors = [
-        f"{key}: expected {expected[key]!r}, got {actual[key]!r}"
-        for key in expected
-        if not contract_value_matches(
-            key,
-            expected,
-            actual,
-            args.allow_legacy_missing_dac_relabel,
-            args.allow_legacy_missing_spice_sound,
-            args.allow_legacy_duplex_codec,
-            args.allow_legacy_shared_identity,
-        )
-    ]
-    if errors:
-        print("domain XML contract drift:", file=sys.stderr)
-        for error in errors:
-            print(f"- {error}", file=sys.stderr)
+    reports = [("domain XML contract drift:", drift(signatures["expected"], signatures["actual"], legacy))]
+    matched = None if reports[0][1] else "expected"
+    if matched is None and args.alternative is not None:
+        reports.append(("domain XML contract drift from the alternative:",
+                        drift(signatures["alternative"], signatures["actual"])))
+        matched = None if reports[1][1] else "alternative"
+    if matched is None:
+        for headline, errors in reports:
+            print(headline, file=sys.stderr)
+            for error in errors:
+                print(f"- {error}", file=sys.stderr)
         return 1
-    print("domain XML contract: OK")
+    print("domain XML contract: OK" + ("" if args.alternative is None else f" ({matched})"))
     return 0
 
 

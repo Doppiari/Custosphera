@@ -1,0 +1,5 @@
+# Managed by hyperlab-ansible (ADR 0018). Boot only, before libvirt runs:
+# remove the temporary overlay a disposable Machine left when the host lost
+# power or QEMU was killed. Never run with --boot --remove on a running
+# host: that would remove a running Machine's overlay.
+r! {{ hyperlab_root }}/disposable/*.qcow2.TRANSIENT-*

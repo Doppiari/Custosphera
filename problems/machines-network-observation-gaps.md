@@ -67,6 +67,17 @@ unreadable definition or duplicate owner leaves the mapping unknown.
 A matching set of product metadata can establish the observed attachment
 while the existing runtime check still reports configuration drift.
 
+## Two networks
+
+The inventory published the attachment of a drifted Machine only when every
+interface was on the recorded network, and only for bridge sources. A Dev
+Machine with a second interface on Lab therefore read **unknown**, although
+both networks had been observed. The question "does this runtime prove the
+recorded identity" had also decided what could be shown. The inventory now
+publishes every observed network when the rest of the metadata matches. The
+row still reports configuration drift, stays unclassified and gains no
+action. One interface that cannot be placed keeps the whole list unknown.
+
 ## When the observed facts disagree
 
 The disposable footer previously used the registry lifecycle even on a

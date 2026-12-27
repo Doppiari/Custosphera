@@ -1090,7 +1090,7 @@ turns the named contract red with the message shown.
   the plan differs from the record create writes".
 - Break: in `_resource_values()` of `machine_factory.py`, compare a custom
   memory request with `MEMORY_FLOOR_MB` instead of
-  `custom_limits(image)["memory_mb_min"]`.
+  `limits["memory_mb_min"]`, which comes from `custom_limits`.
   Red: `tests/c10_machine_create_plan_contract.py`, "server-arch: the
   factory accepted memory_mb=2047, below the plan's limit".
 - Break: in `create()` of
@@ -6120,7 +6120,7 @@ predicted check green (exit 0). No mutation stayed green.
 | Q3 | Inspect only the literal `qemu` prefix | Bats renamed-namespace refusal |
 | Q4 | Match ordered hostdev text with no space around `=` | Bats structural PCI/hostdev interface refusal |
 | Q5 | Reject every command-line block | Real rendered Looking Glass XML refused |
-| Q6 | Ignore helper failure | Bats failed-helper refusal/state preservation |
+| Q6 | Ignore helper failure | Bats helper that fails after a valid answer |
 | Q7 | Treat malformed XML as success | Bats missing/malformed mapped XML refusal |
 | Q8 | Fall back to transport defaults on invalid policy | XML contract invalid/duplicate policy accepted |
 | Q9 | Ignore the opened policy inode's owner | XML contract wrong-owner policy accepted |
@@ -6185,7 +6185,7 @@ mutations = [
     ('Q6-ignore-helper-failure', hook,
      [('    echo "gpu-handoff: XML preflight failed: refusing" >&2\n    exit 1',
        '    echo "gpu-handoff: XML preflight failed: refusing" >&2\n    :')],
-     ['bats', '--filter', 'missing or failed installed', 'tests/hook.bats'], 'not ok 1'),
+     ['bats', '--filter', 'fails after a valid answer', 'tests/hook.bats'], 'not ok 1'),
     ('Q7-ignore-malformed-xml', helper,
      [('        raise Refusal("invalid domain XML: malformed document") from error', '        return')],
      ['bats', '--filter', 'missing or malformed', 'tests/hook.bats'], 'not ok 1'),
@@ -6453,6 +6453,116 @@ with tempfile.TemporaryDirectory(prefix="r2-mutations-") as temporary:
         green = subprocess.run(command, text=True, capture_output=True, check=False, timeout=900)
         assert green.returncode == 0, (name, 'restored check not green')
         print(f"{name}: red; restored green", flush=True)
+PY
+```
+
+### Only real passthrough moves the ladder
+
+The preflight answers an accepted domain with one word and the hook ranks a
+mapped domain only when that word is `passthrough` (ADR 0019, the hook's part;
+[the policy](../docs/gpu-handoff-policy.md)). Run on 2026-12-26. Each break was
+observed red with the reason in the replay, and its restored check green.
+
+| Case | Invariant broken | Observed red check |
+|---|---|---|
+| Q27 | The preflight always answers `passthrough` | Bats: a mapped domain without passthrough moved the rung; XML contract "a run without passthrough moved the rung" |
+| Q28 | Only `type='pci'` host devices count | Bats: the USB device was not ranked; with the USB case left out, the mediated device |
+| Q29 | A hostdev interface does not count | Bats: the hostdev interface was not ranked |
+| Q30 | The hook leaves on `none` before it reads the rotation | Bats: a corrupt rotation accepted |
+| Q31 | Any answer other than `passthrough` is read as `none` | Bats: an empty answer accepted |
+| Q32 | The hook leaves on `none` after taking the lock | Bats: a fresh boot gained a state directory |
+| Q33 | The hook prints the answer | Bats: the accepted start printed output |
+| Q34 | The Looking Glass arguments count as passthrough | XML contract "a run without passthrough moved the rung" |
+| Q35 | A refusal also prints an answer | XML contract "helper answered 'none\n', not ''" |
+
+Q1 to Q26 were replayed the same day. Only Q6 (ignore helper failure) had
+stayed green against its first check: a helper that fails without an answer is
+now refused by the answer check too. Its check is now the helper that fails
+after a valid answer, which is red on that break.
+
+The replay runs each break in its own copy of the tree, four at a time:
+
+```bash
+python - <<'PY'
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+helper = 'roles/gpu_handoff/files/xml-preflight.py'
+hook = 'roles/gpu_handoff/files/qemu'
+contract = ['python', 'tests/gpu_handoff_xml_contract.py']
+
+
+def bats(name):
+    return ['bats', '--filter', name, 'tests/hook.bats']
+
+
+answer = '    print("passthrough" if carries_passthrough(root) else "none")\n'
+early = '[[ "${xml_answer}" == "passthrough" ]] || exit 0\n'
+refuse = '''if [[ "${xml_answer}" != "passthrough" && "${xml_answer}" != "none" ]]; then
+    echo "gpu-handoff: XML preflight gave no valid passthrough answer: refusing" >&2
+    exit 1
+fi
+'''
+rotation = 'trust=""\nrotation_entries=0\n'
+locked = 'if [[ -L "${STATE_FILE}" || ( -e "${STATE_FILE}" && ! -f "${STATE_FILE}" ) ]]; then\n'
+devices = '''    return any(node.tag == "hostdev"
+               or node.tag == "interface" and node.get("type") == "hostdev"
+'''
+mutations = [
+    ('Q27-always-passthrough', helper, [(answer, '    print("passthrough")\n')],
+     bats('leaves any recorded rung'), 'not ok 1'),
+    ('Q27-always-passthrough-contract', helper, [(answer, '    print("passthrough")\n')],
+     contract, 'a run without passthrough moved the rung'),
+    ('Q28-pci-hostdev-only', helper,
+     [(devices, devices.replace('"hostdev"\n', '"hostdev" and node.get("type") == "pci"\n', 1))],
+     bats('every kind of host device'), "device: <hostdev mode='subsystem' type='usb'/>"),
+    ('Q29-ignore-hostdev-interface', helper,
+     [(devices, '    return any(node.tag == "hostdev"\n')],
+     bats('every kind of host device'), 'device: <interface'),
+    ('Q30-exit-before-rotation', hook, [(early, ''), (rotation, early + rotation)],
+     bats('broken rotation or profile'), 'broken: corrupt'),
+    ('Q31-other-answer-is-none', hook, [(refuse, '')],
+     bats('any other answer'), "answer: ''"),
+    ('Q32-exit-after-the-lock', hook, [(early, ''), (locked, early + locked)],
+     bats('no ladder state on a fresh boot'), 'not ok 1'),
+    ('Q33-hook-prints-the-answer', hook, [(refuse, refuse + 'echo "${xml_answer}"\n')],
+     bats('leaves any recorded rung'), 'not ok 1'),
+    ('Q34-looking-glass-is-passthrough', helper,
+     [(answer, answer.replace('carries_passthrough(root)', 'carries_passthrough(root) or b"commandline" in raw'))],
+     contract, 'a run without passthrough moved the rung'),
+    ('Q35-refusal-with-an-answer', helper,
+     [('file=sys.stderr)\n        return 1', 'file=sys.stderr)\n        print("none")\n        return 1')],
+     contract, "helper answered 'none\\n', not ''"),
+]
+
+
+def replay(case):
+    name, path, edits, command, reason = case
+    # Each break lives in its own copy: the working tree is never changed.
+    with tempfile.TemporaryDirectory(prefix='gpu-answer-mutations-') as temporary:
+        tree = Path(temporary) / 'tree'
+        shutil.copytree('.', tree, symlinks=True, ignore=shutil.ignore_patterns('.git'))
+        target = tree / path
+        original = target.read_text()
+        mutated = original
+        for old, new in edits:
+            assert mutated.count(old) == 1, (name, old)
+            mutated = mutated.replace(old, new, 1)
+        target.write_text(mutated)
+        red = subprocess.run(command, cwd=tree, text=True, capture_output=True, check=False, timeout=300)
+        assert red.returncode != 0 and reason in red.stdout + red.stderr, (name, red)
+        target.write_text(original)
+        green = subprocess.run(command, cwd=tree, text=True, capture_output=True, check=False, timeout=300)
+        assert green.returncode == 0, (name, green)
+    return f'{name}: red; restored green'
+
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    for line in pool.map(replay, mutations):
+        print(line)
 PY
 ```
 
@@ -8547,7 +8657,7 @@ scenario of `python tests/host_quickshell_runtime_contract.py`; Bar is
 | `bridge-stops-at-first-failure` | The same: a service that cannot be told keeps the shell from being told. | Accent (`check_static`) | `show-networks with SYSTEMCTL failing: 1 ['/usr/bin/systemctl --user kill --kill-whom=main ...']` |
 | `bridge-dies-on-early-key` | The same: the actuator starts without ignoring the key. | Accent (`check_static`) | `the actuator starts without ignoring the key: 0 0000000000000000` |
 | `show-networks-blocked-by-grab` | `hyprland.lua.j2`: Super+N loses `dont_inhibit`. | Keys | `production Lua lost SUPER + N -> ... (dont_inhibit): [('exec', ..., '')]` |
-| `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O']` |
+| `another-key-passes-grab` | Super+O gains `dont_inhibit`. | Keys | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O', ...]`; since 2026-12-26 the list also names the five hardware keys below |
 | `ring-goes-without-keyboard-light` | `ShellState.qml`: the ring goes after its cue whatever the keyboard light says. | Ring | `the ring went although the keyboard light (...) does not follow the focused window` |
 | `keyboard-record-never-old` | `applyKeyboardLight()` accepts a record of any age. | Ring | the same |
 | `unplaced-ring-goes-with-cue` | `ShellState.qml`: `fullscreenFrame` lets the ring go after its cue around any window not proven Host, a window the host cannot place included. | Ring | `the ring around a window the host cannot place went with its cue` |
@@ -10405,6 +10515,42 @@ snapshot and the batch decode by themselves, so each has its own row.
 Seventeen were red and `no-size-limit` was green for the reason in its row.
 These observations are software verification only.
 
+## The telemetry bridge answers which graphics draw the shell (ADR 0078)
+
+"Guardian" is `python tests/guardian_desktop_contract.py --section adapter` and
+"telemetry" `python tests/host_quickshell_telemetry_contract.py`. Run on
+2026-12-25, each break by itself in a copy of the tree; the unbroken copy is
+green in both. The code is
+`roles/host_desktop_common/files/privatestack-telemetry.py` unless the row
+names another file. The devices and descriptors are made-up files: no row
+proves what a real shell has open.
+
+| Mutation | Break | Check | Observed diagnostic |
+| --- | --- | --- | --- |
+| `nvidia-ignored` | `integrated_only` does not refuse `/dev/nvidia*`. | Guardian | `/dev/nvidia0 was accepted beside the integrated graphics` |
+| `kfd-ignored` | It does not refuse `/dev/kfd`. | Guardian | `/dev/kfd was accepted beside the integrated graphics` |
+| `repeated-field-accepted` | A repeated `drm-driver` or `drm-pdev` line replaces the first. | Guardian | `ambiguous descriptor accepted`, with `drm-driver` twice |
+| `driver-last-word` | Only the last word of a value is kept. | Guardian | `ambiguous descriptor accepted`, with `nvidia i915` |
+| `driver-unchecked` | Any driver will do, if the field is there. | Guardian | `ambiguous descriptor accepted`, with an empty driver |
+| `second-device-accepted` | The address may differ from the one before. | Guardian | `a second device was accepted` |
+| `fdinfo-link-followed` | A linked `fdinfo` entry is read. | Guardian | `a linked fdinfo entry was accepted` |
+| `bridge-link-followed` | The device's path may go through a link. | Guardian | `a link to a device behind a bridge was accepted` |
+| `boot-vga-unchecked` | `boot_vga` is not read. | Guardian | `unverified boot_vga was accepted` |
+| `vendor-unchecked` | `vendor` is not read. | Guardian | `unverified vendor was accepted` |
+| `attribute-link-followed` | `vendor` and `boot_vga` may be links. | Guardian | `linked vendor was accepted` |
+| `closed-descriptor-refuses` | A descriptor that closes during the scan answers false. | Guardian | `a descriptor that closed during the scan was not ignored` |
+| `read-error-accepted` | A read error answers true. | Guardian | `an undecodable descriptor was accepted` |
+| `no-descriptor-accepted` | No DRM descriptor at all answers true. | Guardian | `a process with no DRM descriptor was accepted` |
+| `gpu-always` | `snapshot()` adds `guardian_gpu` with the variable unset. | telemetry | `unexpected None telemetry schema` |
+| `gpu-any-value` | It adds it for any value that is not empty. | telemetry | `unexpected off telemetry schema` |
+| `probe-own-descriptors` | `os.getpid()` in the place of `os.getppid()`. | telemetry | `motion subtle must probe` the parent's folder |
+| `gpu-as-number` | The answer is wrapped in `int()`. | telemetry | `subtle renderer observation must be the bridge boolean` |
+| `motion-subtle-only` | `group_vars` declares `motion: [subtle]`. | telemetry | `conditional telemetry declaration differs from the renderer observation` |
+| `role-assert-dropped` | The role loses the assert of the declaration. | telemetry | `the role asserts host_desktop_common_shell_stage.telemetry_conditional_fields 0 times, not once` |
+| `role-assert-subtle-only` | That assert expects `['subtle']`. | telemetry | `the role's assert answers False` for the reviewed declaration |
+
+All twenty-one were red. These observations are software verification only.
+
 ## Custosphera on every visible surface
 
 Custosphera is the product and Sfere its networks view
@@ -10552,6 +10698,677 @@ is in the host's `hyprland.lua.j2`.
 All twelve were red, and the restored tree is green in both checks. Render was
 also red with both options missing, before the change. These observations are
 software verification only.
+
+## Sfere in a small window
+
+`python tests/sfere_view_contract.py` opens the page at each size of `SIZES`,
+with the `small_window` machines of its fixture. Files are under
+`roles/host_desktop_common/files/quickshell/hyperlab/`. Run on 2026-12-25,
+each break alone in its own copy of the tree, with these scenes and those
+without Machines and with a network the palette does not know; the message is
+the one of the scene named, and other sizes were often red with it. The
+previous shell is red in all eleven of these scenes: "the details under the
+seal do not scroll".
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `details-do-not-scroll` | `SealPanel.qml`: the details' `interactive` is `false`. | 1280x720: "the line that says there is more of the details is wrong" |
+| `facts-without-a-width` | `SealPanel.qml`: `factsWidth` is the panel's `share` alone. | 945x1037: "a text of the details passes the dividing line or is cut" |
+| `room-from-the-heights-only` | `SfereView.qml`: `arrange` compares no pair of lines. | 1280x720: "words on the seal are drawn over other words" |
+| `freshness-out-with-the-sentence` | `SfereView.qml`: the freshness line is visible only with the host's sentence. | 700x1000: "the freshness line is not on the seal" (first red as a wrong count of words; the check now comes before the count) |
+| `spread-at-every-size` | `SfereView.qml`: the radius is always the most the stage allows. | no-machines: "at 1920x1080 the drawing is not the one of a full page" |
+| `sentence-out-first` | `SfereView.qml`: the first step after the spread leaves the sentence out and keeps the isolation on the same line. | 760x900: "the words on the seal are not all there" |
+| `height-not-looked-at` | `SfereView.qml`: a step is taken for its width alone, whatever it cuts off under the drawing. | 800x640 and 720x680: "the stage cuts more off the nearest network's words than before" |
+| `no-step-for-a-low-page` | `SfereView.qml`: the sentence never goes without the isolation's own line. | 800x640 and 720x680: "the words on the seal are not all there" |
+| `panel-takes-the-drawing` | `SfereView.qml`: the panel takes what it needs, whatever the drawing leaves. | 1280x720: "the stage cuts more off the nearest network's words than before" |
+| `corner-words-forgotten` | `SfereView.qml`: the panel does not leave `cornerRoom`. | 620x1000: "words on the seal are drawn over other words" |
+| `corner-room-from-the-hint` | `SfereView.qml`: `cornerRoom` measures the hint and not the Machines outside the seal. | 620x1000: "words on the seal are drawn over other words" |
+| `cards-only-as-wide-as-the-room` | `SealPanel.qml`: the cards' `contentWidth` is their `width`. | 620x1000: "a card beside the details is cut and cannot be reached" |
+| `floor-keeps-its-tilt` | `SfereView.qml`: the floor takes `tilt`, not `floorTilt`. | 1280x720: "a sphere does not stand on the floor's ring" |
+| `list-loses-the-sentence` | `SfereView.qml`: `hostLine` says the sentence only while it is drawn. | 700x1000: "the list for a screen reader lost the host's sentence" |
+| `page-keys-off` | `SfereView.qml`: the Page Down shortcut is off. | 1280x720: "Page Down does not reach every text of the details" |
+| `page-keys-under-a-dialog` | `SfereView.qml`: the Page Down shortcut does not look at `view.enabled`. | 1280x720: "Page Down moves the details under a dialog" |
+| `page-keys-on-another-tab` | `SfereView.qml`: the Page Down shortcut does not look at `view.shown`. | 1280x720: "Page Down moves the details of a hidden page" |
+| `another-network-keeps-its-place` | `SealPanel.qml`: another network does not reset `contentY`. | 1280x720: "another network does not start from the top of its details" |
+| `top-on-every-poll` | `SealPanel.qml`: `onDetailChanged` instead of `onShownNetworkChanged`. | 1280x720: "a poll moved the details" (green until the poll of the contract brought a change: the shell redraws nothing for the same rows) |
+| `more-always-said` | `SealPanel.qml`: the thin line ignores `interactive`. | 945x1037: "the line that says there is more of the details is wrong" |
+| `space-counted-as-more` | `SealPanel.qml`: the space under the rule's last line counts as text. | 1920x1080: the same message |
+| `address-wraps` | `SealPanel.qml`: a fact's value is at most 120 pixels wide and wraps. | 1280x720: "an address is broken" |
+| `one-row-whatever-the-width` | `SealPanel.qml`: `paired` is always true. | 700x1000: "the details leave no room for a card" |
+| `width-of-the-shown-network` | `SealPanel.qml`: `widest` reads the shown network only. | 945x1037: "the details change width with the network" |
+
+All twenty-four were red. These observations are software verification only.
+
+## Observed networks of a drifted Machine
+
+A registered Machine whose runtime does not match its record shows the networks
+libvirt reports, when the rest of its metadata matches, and nothing else about
+it changes. "Inventory" is
+`python tests/c10_machine_cli_product_inventory_contract.py`; "showcase" is
+`python tests/machine_showcase_contract.py`, whose `two_network_rows()` go
+through the recorded provider. Run on 2026-12-25, each break in its own copy of
+the tree; of the showcase only the row checks and the attachment scene ran. The
+break is in the drift branch of `build_product_inventory()` unless the row names
+another file.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `identity-asked-again` | The branch asks `network_identity()` again. | Inventory: `a drifted Machine with two networks published None`; showcase: `two network interfaces read None, not both networks` |
+| `unresolved-falls-back` | Without resolved bridges the raw names are published. | Inventory: `a drifted Machine with an unresolved bridge published ['virbr-dev', 'virbr-nowhere']`; showcase: `an unresolved bridge published ['virbr-dev', 'virbr-nowhere']` |
+| `names-not-checked` | A list is published whatever it holds. | Inventory: `a drifted Machine with an unnamed network published ['dev', None]`. Showcase stays green: the provider already withholds such a list. |
+| `provider-keeps-unresolved` | `providers/domains.py` drops the bridge it cannot place and keeps the rest. | Showcase: `an unresolved bridge published ['dev']`. Inventory stays green: it does not run the provider. |
+| `metadata-not-asked` | The branch does not ask `_runtime_metadata_matches()`. | Inventory: `a drifted Machine with another image published ['dev', 'lab']`. Showcase stays green: its record always matches. |
+| `provenance-from-network` | The branch sets `provenance` from the first network. | Inventory: `a drifted Machine with two networks gained trust`; showcase: `two network interfaces gained trust or runtime agreement` |
+| `first-network-only` | Only the first network is published. | Inventory: `a drifted Machine with two networks published ['dev']`; showcase: `two network interfaces read ['dev'], not both networks` |
+| `view-first-group-only` | `MachineStage.qml` groups a Machine under its first network. | Showcase: `two networks must show one Machine, once in each group` |
+| `tile-first-network-only` | `MachineTile.qml` shows the first network. | Showcase: `a card lost one of two networks or its drift warning` |
+
+All nine were red, and the unbroken copy is green in both contracts. These
+observations are software verification only.
+
+## A network's port isolation is compared
+
+The contract is `python tests/network_port_isolation_contract.py`, which runs
+the comparator on every declared network against a copy shaped like libvirt's
+own output. Each break is in `spec()` of
+`roles/network_domains/files/network_xml_equivalent.py`. Run on 2026-12-26, one
+break at a time; the file was copied first and restored from the copy. The
+contract prints every wrong answer; the table names the ones that tell the
+break apart, shown for `clean`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `field-left-out` | `port_isolated` is not in the returned fields. | `clean: desired yes, current absent: exit 0, not 1`, and the same for the other three differing pairs |
+| `any-depth` | `root.find(".//port")` instead of the direct child. | `clean: yes on both sides: exit 1, not 0`: the NAT port range is read first. `lab`, which has no NAT, stays green |
+| `any-port-is-isolation` | `"yes"` when `root.find(".//port")` finds an element. | `clean: no isolation, only the live NAT port range: exit 1, not 0` |
+| `absent-is-no` | An absent element is read as `"no"`. | `clean: desired absent, current no: exit 0, not 1`, and `clean: the drift report shows port_isolated as ['yes', 'no']` |
+
+All four were red, and the restored file is green. These observations are
+software verification only.
+## One become prompt for a creation
+
+Only `vm-create.yml` asks for the host password when a Machine is created; the
+inventory step runs as the operator, and the provisioner refuses a plan that
+gives it `-K`. "Plan" is `python tests/c10_machine_creation_plan_contract.py`;
+"provisioner" is `python tests/host_machine_provision_contract.py`. "Alone"
+calls one check of that file, because an earlier one is red first and would
+hide it. Run on 2026-12-26: each file was copied first and restored from the
+copy.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `inventory-prompt-planned` | `provision_steps()` gives the inventory step `-K` again. | Plan: `inventory step differs`; provisioner: `a projected server was not provisioned over the real CLI: refused: the inventory step is not the reviewed command` |
+| `inventory-prompt-in-both` | `provision_steps()` and `reviewed_argv()` both have it again. | Plan: `inventory step differs`; `check_docs` alone: `server steps differ from docs/first-machine.md`; provisioner: `server provisioning failed: refused`; `check_real_cli` alone: `a server's inventory call differs` |
+| `inventory-prompt-tolerated` | `valid_step()` accepts the inventory step with or without `-K`. | Provisioner: `tampered steps (inventory become prompt) ran or asked` |
+| `create-prompt-dropped` | `reviewed_argv()` has no `-K` for the create step. | Provisioner: `server provisioning failed: refused: the create-domain step is not the reviewed command`; `check_plan_refusals` alone: `tampered steps (become prompt) ran or asked` |
+| `inventory-task-escalates` | One task of `vm-guest-inventory.yml` has `become: true`. | Plan: `the inventory step has no become prompt, but its playbook escalates: [False, True]` |
+
+All five were red, and the restored files are green. These observations are
+software verification only: no real `ansible-playbook` ran the inventory step.
+
+## A Machine's interface cannot turn port isolation off
+
+The contract is `python tests/interface_port_isolation_contract.py`, which runs
+the domain XML guard on the rendered domains with a `<port>` added to an
+interface and compares its exit code and its exact lines. Each break is in
+`tools/guest_xml_contract.py`. Run on 2026-12-26, one break at a time; the file
+was copied first and restored from the copy. The table names the cases that
+tell the break apart.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `first-interface-only` | `port_isolation_override()` looks only at the first interface. | `isolated='no' on a second interface`: the guard reports `interface_count: expected 1, got 2` instead |
+| `actual-only` | `main()` runs the check on the actual XML only. | `isolated='no' on the expected side: exit 0, not 1` |
+| `any-port-refused` | Any `<port>` is a problem. | `isolated='yes': exit 1, not 0` |
+| `only-literal-no` | Only the value `"no"` is a problem. | `a <port> without the attribute: exit 0, not 1` |
+| `printed-not-refused` | The problems are printed and the comparison goes on. | `isolated='no': exit 0, not 1`, and the same for the expected side and for `<port/>` |
+| `skipped-with-a-legacy-flag` | The check is skipped when `--allow-legacy-shared-identity` is given. | `isolated='no' with every legacy flag`: the guard reports field drift and not the refusal. The exit code stays 1, so only the lines show it |
+| `first-port-only` | Only the first `<port>` of an interface is read. | `a second <port> that says no: exit 0, not 1` |
+
+All seven were red, and the restored file is green. These observations are
+software verification only.
+
+## The guest lifecycle's locks end with the boot
+
+A lock on the image store outlived the power loss that stranded it
+([problem](../problems/start-locks-outlived-a-boot.md)). Run on 2026-12-20,
+each break in its own copy of the tree, with `test_start_locks`,
+`test_lock_names`, `test_registry_lock`, `test_update_from_store_locks` and
+`test_lock_tool` of `tests/guest_contract.py` (Start, Names, Registry, Update,
+Tool) and `tests/guest_order_contract.py` (Order); all pass on the unbroken
+tree.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `lock-on-the-store` | `guest_plan.py` puts the locks back in `store/state/locks`. | Start: `a lock of another boot refused the start`; `test_standard_plan`: `a lifecycle lock left /run` |
+| `lock-always-replaced` | `acquire()` removes a held lock and takes it again. | Start: `other-01: gpu_lock_path: a second start ran in the same boot: ['domstate', 'start', 'domstate']`; Tool: `acquire accepted a held lock` |
+| `check-always-passes` | `check()` returns at once. | Start: `validation ran on a Machine another operation holds`; Tool: `check accepted a held lock` |
+| `lock-made-if-missing-only` | The atomic `mkdir` becomes a look, then, 0.1 s later, a `mkdir` that tolerates an existing lock. | Tool: `one lock, taken by many at once: [0, 0, 0, 0, ...]` |
+| `refusal-without-path` | The refusal says "The lock". | Start: `the refusal does not name the lock` |
+| `refusal-without-age` | The refusal has no age. | Start: `no age` |
+| `refusal-without-remedy` | The refusal has no `rmdir` command. | Start: `the refusal does not say what to do` |
+| `capacity-before-gpu` | The two acquisitions of `start.yml` swap. | Start: `gpu_lock_path: the refusal does not name the lock`; Order: the list of locks taken |
+| `capacity-not-released` | `start.yml` loses the capacity release. | Start: `a start left ['capacity_lock_path'] behind`; Order: `Release the global start-capacity lock is not in an always section` |
+| `lock-by-hand` | The capacity lock is taken with `mkdir` again. | Order: `start.yml: Acquire the global start-capacity lock takes a lock by hand` |
+| `registry-lock-on-the-store` | `main.yml` takes `registry.lock` in the store. | Order: the list of locks taken |
+| `machine-lock-named-like-a-global` | The Machine's own lock is `<name>.lock` again. | Names: `Machine capacity shares a lock path`; `test_standard_plan` |
+| `capacity-only-for-vfio` | Both capacity tasks run only for a GPU Machine. | Start: `plain-01: capacity_lock_path: a second start ran in the same boot: ['domstate', 'start', 'domstate']`; Names: the memory gate without `capacity.lock` |
+| `capacity-release-only-for-vfio` | Only the release is restricted. | Names: `capacity: start left [.../capacity.lock] behind` |
+| `capacity-release-without-ownership` | The release loses `guest_capacity_lock_acquire.rc == 0`. | Start: `a refused start changed [...]`; Order: `runs for a lock it did not take` |
+| `gpu-release-without-ownership` | The same for the GPU release. | Start: `a refused start changed [...]`; Order: `runs for a lock it did not take` |
+| `registry-release-without-ownership` | The same for the registry release of `main.yml`. | Registry: `a refused create removed the registry lock of another operation: []`; Order: `runs for a lock it did not take` |
+| `registry-not-taken-for-reset` | Reset no longer takes `registry.lock`. | Registry: `reset ran beside another one` |
+| `update-lists-only-gpu-locks` | The update's command lists only `gpu.lock`. | Update: `the procedure does not show the older start: ['gpu.lock']` |
+| `linked-directory-followed` | The locks' directory is opened without `O_NOFOLLOW`. | Tool: `link: check: ... returncode=0` |
+| `writable-directory-used` | Its mode is not checked. | Tool: `group-writable: check: ... returncode=0` |
+| `foreign-directory-used` | Its owner is not checked. | Tool: `check used another account's directory` |
+| `planted-file-called-a-lock` | A lock that is not a directory is reported as held. | Tool: `link to a directory: guest lock refused: [Errno 20] Not a directory: 'gpu.lock'` |
+| `planted-link-called-a-lock` | The planted link is followed when it is reported. | Tool: `link to a directory: guest lock refused: [Errno 20] Not a directory: 'gpu.lock'` |
+| `unnormalized-path` | A path with `..` is accepted. | Tool: `.../locks/../gpu.lock was accepted as a lock path` |
+
+All twenty-five were red. `unnormalized-path` was green at first: the case ran
+when the directory was missing, so the path failed for another reason; it now
+runs while the directory exists.
+
+Added on 2026-12-21, run the same way. A filled directory in place of a lock
+is not one, and the check before the acquisition is the only refusal for
+validation and for a dry run while another operation holds the Machine:
+neither takes the Machine's own lock.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `filled-directory-called-a-lock` | A directory that holds something is reported as a held lock. | Tool: `filled directory: ... was taken 0 s ago ... sudo rmdir` |
+| `precheck-removed` | `main.yml` loses the check of the Machine's lock and its assertion. | Order: `main.yml: no check of the lock`; Start cannot cut its tasks (`ValueError`, the first task it runs is gone) |
+| `precheck-not-enforced` | Only the assertion is removed. | Start: `validation ran on a Machine another operation holds`; Order: `the check of the lock is not enforced at once` |
+| `precheck-not-in-a-dry-run` | The check loses `check_mode: false`. | Start: `a dry run ran on a Machine another operation holds`; Order: `the check of the lock skips an operation or a dry run` |
+| `precheck-not-for-validation` | The check and its assertion skip `validate`. | Start: `validation ran on a Machine another operation holds`; Order: `the check of the lock skips an operation or a dry run` |
+| `precheck-after-the-acquisition` | The check and its assertion move below the acquisition. | Order: `the lock is taken before it is checked`; Start: the first start fails |
+
+All six were red. The twenty-five above were run again on this tree and were
+red too; the two planted ones now stop at the open that reads the directory,
+which follows no link, before the report they break.
+
+Added on 2026-12-26, run the same way. A start now reads the receipt and the
+power state again under its locks, so a completed one calls `domstate`,
+`start`, `domstate`. A dry run of a start takes the GPU and capacity locks for
+a short time and gives them back; it never takes the Machine's own.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `dry-run-takes-no-start-lock` | The four GPU and capacity tasks of `start.yml` lose `check_mode: false`. | Start: `the locks a dry run held at its gates: [['vfio-registry', []], ['memory', []]]` |
+| `dry-run-keeps-its-locks` | Only the two releases lose it. | Start: `a dry run left ['capacity_lock_path', 'gpu_lock_path'] behind` |
+| `dry-run-takes-the-machine-lock` | The Machine's lock is acquired in a dry run too. | Start: `the locks a dry run held at its gates: [['vfio-registry', ['vm-debian-test.lock', 'capacity.lock', 'gpu.lock']], ...]` |
+| `page-names-the-store` | `docs/playbooks.md` gives the store's directory for the start locks. | Update: `docs/playbooks.md names ['/var/lib/libvirt/images/hyperlab/state/locks/'] for the start locks` |
+
+All four were red. The thirty-one above were run again on this tree: thirty
+were red, and `lock-made-if-missing-only` was green in that run, with 0.01 s
+between its look and its `mkdir`. The test sees that break only when two of
+its twelve processes fall into the gap: of six runs each, none was red with no
+added delay, four with 0.01 s and all six with 0.1 s, which the row now names.
+## A profile restarts a Machine only while it is being created
+
+"Restart" is `python tests/guest_profile_restart_contract.py`, which runs the
+two roles through Ansible against a simulated guest; "workstation" is
+`python tests/workstation_guest_contract.py`. Run on 2026-12-26, each break in
+its own copy of the tree. `restart-into-zen.yml`, `arch-zen.yml` and the
+defaults are those of `workstation_kernel`; "the driver role" is
+`roles/guest_gpu_nvidia/tasks/main.yml`. Workstation stays green unless the row
+names it.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `kernel-sudo-rule-ignored` | `restart-into-zen.yml` does not refuse when cloud-init's sudo rule is gone. | Restart: `contract 3, used-stock: a Machine in use is restarted` |
+| `driver-sudo-rule-ignored` | The same in the driver role. | Restart: `contract 3: a Machine in use is restarted for its driver` |
+| `sudo-rule-link-accepted` | In `restart-into-zen.yml` a link at that path counts as the rule. | Restart: `contract 3, used-linked: a Machine in use is restarted` |
+| `driver-sudo-rule-link-accepted` | The same in the driver role. | Restart: `contract 3: a link in place of the sudo rule restarts the guest for its driver` |
+| `sudo-rule-renamed` | The default names another file than the one `guest_access_close` removes. | Restart: `the simulated guest does not know` the path, reported as `the simulation is incomplete` |
+| `facts-not-read-again` | The kernel fact is not read after the restart. | Restart: `contract 1, a first creation with playbooks/guest-arch-gaming-clean.yml: the profile stops` |
+| `only-the-word-zen` | The build tree is not part of the condition. | Restart: `contract 2, a newer Zen replaced the running one: the profile stops` |
+| `only-the-headers` | The word `-zen` is not part of the condition. | Restart: `contract 5, stock: 0 restarts, not one` |
+| `driver-restart-after-alias` | The driver's restart comes after the checks of the DRM alias. | Restart: `contract 4, nouveau: the DRM alias is judged before the restart` |
+| `driver-restart-before-handlers` | It comes before the initramfs is rebuilt. | Restart: `contract 4, a card with nouveau: the profile stops` |
+| `kernel-proof-dropped` | Nothing requires Zen with its headers after the restart. | Restart: `contract 5, stock: the run does not say 'guest-01 restarted but runs 7.2.5-arch1-1'` |
+| `driver-proof-dropped` | Nothing requires the driver after the restart. | Restart: `contract 5, nouveau: the profile goes on` |
+| `condition-on-each-task` | The condition is on a block in `restart-into-zen.yml`, not on its include, so it is read again after the restart. | Restart: `contract 5, old-zen: the run does not say 'guest-01 restarted but runs 7.2.4-zen1-1-zen'` |
+| `personal-default-zen` | The default kernel profile is `arch-zen`. | Workstation: `a playbook that names no kernel leaves the stock one: arch-zen`; restart: `guest-arch-personal: the simulation is incomplete` |
+| `check-run-silent` | A check run does not say that it would restart. | Restart: `contract 7: a check run does not say that it would restart` |
+| `check-run-judges` | A check run judges the restart it did not do. | Restart: `contract 7: a check run judges a restart it did not do` |
+| `longer-restart` | The restart into Zen may take 15 minutes. | Restart: `a guest gets another time than 5 minutes to come back` |
+| `wrong-fact-filter` | The facts read again are filtered to `ansible_kernel_version`. | Restart: `the role's setup arguments do not read the running kernel` |
+| `restart-before-grub` | The restart comes before GRUB has its Zen entry. | Workstation: the order assertion. Restart stays green: the simulated guest boots Zen as soon as it is installed. |
+
+All nineteen were red, and the unbroken copy is green in both contracts. These
+observations are software verification only: no guest was restarted.
+## New Machine offers Gaming (clean), with a disk that holds games
+
+"Plan" is `python tests/c10_machine_creation_plan_contract.py`, "published" is
+`python tests/c10_published_template_contract.py`, "schema" is
+`python tests/c10_machine_factory_schema_contract.py` and "agreement" is
+`python tests/c10_machine_create_plan_contract.py`. Run on 2026-12-26, each
+break in its own copy of the tree, all four contracts each time. The column
+names every contract that was red and the diagnostic of the first one. "The
+factory" is `machine_factory.py`; "the field" is `minimum_disk_gib`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `ready-sizes-ignore-the-field` | Balanced and Performance leave the field out of their `max`. | Plan, published, schema, agreement: `disk_gib must be at least 100`: the final check refuses the size the factory chose |
+| `custom-ignores-the-field` | `custom_limits` reports the image's size as the floor. | Plan, published: `gaming-clean sizes:` with 2 for 100 |
+| `custom-floor-not-enforced` | `_resource_values` compares the disk with the image alone. | Plan, published, agreement: `accepted what must be refused (disk_gib must be at least 100)` |
+| `plan-ignores-the-field` | `creation_plan` passes 1 for the Template's value. | Plan, agreement: `gaming-clean sizes:` with 20 and 40 |
+| `factory-ignores-the-field` | `materialize_machine` passes 1 for it. | Plan, published, schema, agreement: `accepted what must be refused (disk_gib must be at least 100)` |
+| `applied-to-every-template` | A Template without the field gets 100. | Plan, published, schema: `custom limits do not come from the image:` with 100 for 2 |
+| `gaming-dirty-ready` | `gaming-dirty` is ready on the `arch` image. No longer a break: it is ready since the change in the next section. | Plan, published: `gaming-dirty is a draft and was offered` |
+| `gaming-clean-back-to-draft` | `gaming-clean` is a draft. | Plan, published: `gaming-clean is not offered` |
+| `gaming-clean-loses-its-disk` | Its field is removed. | Plan, published: `gaming-clean sizes:` with 20 and 40 |
+| `gaming-clean-standard` | It also offers the standard device. | Published: `gaming-clean device_capabilities:` |
+| `gaming-clean-disposable` | It also offers disposable Machines. | Plan, published: `offers something else than a permanent Machine with the card on clean` |
+| `gaming-clean-on-dirty` | Its network and GPU class are `dirty`. | Plan, published: the same line |
+| `gaming-runs-the-dirty-profile` | hyperlabctl's table gives it the playbook of `gaming-dirty`. | Plan, published: `gaming-clean is not provisioned by its own profile` |
+| `schema-without-maximum` | The schema drops `max: 2048`. | Schema: `the schema's answer to minimum_disk_gib 2049 is wrong` |
+| `schema-without-minimum` | The schema drops `min: 1`. | Schema: `the schema's answer to minimum_disk_gib 0 is wrong` |
+| `factory-takes-any-integer` | The factory drops the range. | Schema: `the factory's answer to minimum_disk_gib 0 is wrong` |
+| `factory-takes-a-boolean` | The factory drops the boolean check. | Schema: `the factory's answer to minimum_disk_gib True is wrong` |
+| `null-is-no-minimum` | The factory reads `null` as no field. | Schema: `the factory's answer to minimum_disk_gib None is wrong` |
+| `minimum-ignores-the-field` | The `minimum` size leaves the field out of its `max`. | Schema: `disk_gib must be at least 30`. The other three stay green: no ready Template offers `minimum` |
+| `minimum-size-broken` | `_resource_values` names the image's memory floor otherwise than its `minimum` size does. | Schema: `NameError: name 'memory_floor' is not defined`. The other three stay green, for the same reason |
+| `games-section-creates-the-draft` | The guide's section creates `gaming-dirty`. | Plan: `the section 'A Machine for games' creates something else` |
+| `games-section-loses-looking-glass` | Its command has no `--looking-glass-mode`. | Plan: `makes games with another Looking Glass mode than the shell` |
+| `games-section-loses-playbook` | It says "the games playbook". | Plan: `does not name playbooks/guest-arch-gaming-clean.yml` |
+
+All twenty-three were red and the unbroken copy is green in the four contracts.
+These observations are software verification only: no Machine was created and
+no game was played.
+
+## A Machine's windows reach the host through one filter
+
+The check is `python tests/guest_app_filter_contract.py`: the real
+`tools/guest_app_filter.py` between raw clients and a fake compositor, on
+sockets in a temporary directory. Run on 2026-12-26, each break in its own copy
+of the two files. "Never closed" stands for the diagnostic `contract 7: <the
+case> does not close the client`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `every-interface-announced` | `announce` does not look at the allowlist. | `contract 1: a client sees` the primary selection and the other hidden interfaces |
+| `version-not-capped` | The compositor's version is announced as it is. | `contract 1: a version the filter does not know is announced` |
+| `hidden-end-announced` | The end of every global is announced. | `contract 1: the end of a hidden global is announced, or a shown one's is not` |
+| `bind-trusts-the-number` | `bind` does not compare the interface's name. | `contract 2: a bind to a shown number with a hidden interface does not close the client` |
+| `bind-trusts-the-version` | `bind` does not compare the version. | `contract 2: a bind to a version above the announced one does not close the client` |
+| `removed-number-still-trusted` | A number keeps its old interface when a hidden one gets it. | `contract 2: a bind to a number that went to a hidden interface does not close the client` |
+| `host-clipboard-forwarded` | The events of `wl_data_device` and `wl_data_offer` pass. | `contract 3: the guest hears of the host's clipboard` |
+| `host-offer-kept` | The compositor's offer is not destroyed. | `contract 3: the host's offer is not destroyed exactly once each time` |
+| `set-selection-forwarded` | `set_selection` passes. | `contract 4: set_selection reaches the compositor` |
+| `types-forwarded` | The types of a copy pass. | `contract 4: the compositor hears what was copied` |
+| `drag-forwarded` | `start_drag` passes. | `contract 4: start_drag reaches the compositor` |
+| `drag-not-cancelled` | The client of a refused drag hears nothing. | `contract 4: a refused drag is not cancelled for its client` |
+| `source-kept-local` | A copy is not created at the compositor, so the numbers have a gap there. | `contract 4: a source's number is never given back` |
+| `title-changed` | A title is cut to four bytes. | `a title or an application name is changed on the way` |
+| `owner-leaves-silently` | The selection of a client that left is dropped without telling the others. | `contract 5: nobody says that the owner left` |
+| `copy-outlives-its-owner` | The copies of a closed client stay alive. | `the pasted text never ends` |
+| `offer-numbers-never-reused` | The number of a destroyed offer is not used again. | `contract 5: the offer does not come before the keyboard focus`, with number 0xff000002 in place of the first |
+| `focus-without-offer` | The keyboard focus comes without a new offer. | `contract 5: the offer does not come before the keyboard focus` |
+| `descriptors-with-the-first-message` | Descriptors go out with the first message in the buffer. | `contract 6, joined: the descriptor does not arrive with its own message` |
+| `missing-descriptor-accepted` | A message may lack its descriptor. | Never closed: `a pool without its descriptor` |
+| `any-size` | No largest message. | Never closed: `a message above the limit` |
+| `any-alignment` | A size need not be a multiple of four. | Never closed: `a misaligned message` |
+| `number-reused` | A number in use may be taken again. | Never closed: `a number in use` |
+| `object-kind-unchecked` | The objects in a request are not looked at. | Never closed: `an object argument that does not exist` |
+| `dead-object-used` | A destroyed object still takes requests. | Never closed: `a request on a destroyed object` |
+| `version-of-a-request-ignored` | A request of a later version than the object is accepted. | Never closed: `a request of a later version` |
+| `truncated-descriptors-ignored` | Descriptors the kernel dropped are not noticed. | Never closed: `250 descriptors at once` |
+| `held-descriptors-unbounded` | No bound on descriptors without a message. | Never closed: `descriptors without a message, a few at a time` |
+| `types-unbounded`, `type-length-unbounded` | No bound on the types of a copy, or on their length. | Never closed: `too many types`, `a type that is too long` |
+| `sources-unbounded`, `devices-unbounded`, `objects-unbounded` | No bound on that kind of object. | Never closed: `copies without end`, `data devices without end`, `objects without end` |
+| `queue-unbounded` | No bound on what waits for a client. | `contract 7: a client that does not read is never closed` |
+| `unread-descriptors-unbounded` | No bound on descriptors a client leaves unread. | `contract 7: descriptors without end wait for a client` |
+| `prompt-client-counted-as-late` | What a client has read stays counted as unread. | `a client that broke no rule was closed`, with the filter's reason `it does not read what it is sent` |
+| `prompt-compositor-counted-as-late` | The same for the compositor. | `a round trip: not within 10 s` |
+| `reading-asked-after-a-write` | Whether the other end has read is asked between two writes, not before the first. | `a round trip: not within 10 s` |
+| `descriptors-pile-up-at-the-compositor` | Descriptors are written to a compositor that has not read the earlier ones. | `contract 7: 278 descriptors wait at a compositor that does not read` |
+| `waiting-descriptors-forgotten` | Nothing looks again whether the compositor has read. | `a round trip: not within 10 s` |
+| `waiting-for-the-compositor-spins` | The filter asks to write while it has to wait. | `contract 7: the filter spins while the compositor is behind` |
+| `room-without-the-turn` | The limit of open files leaves no room for what one turn brings before the bound is judged. | `a client that broke no rule was closed`, with the filter's reason `too many descriptors at once` |
+| `accept-failure-ends-the-process`, `host-socket-failure-ends-the-process` | An error for want of descriptors is not caught at that call. | `contract 7: a client is accepted without a descriptor left`, with the traceback |
+| `accept-failure-spins` | The filter tries again at once. | `contract 7: the filter spins when no descriptor is left` |
+| `clients-unbounded` | No bound on clients. | `contract 7: a client above the limit is not closed` |
+| `offers-unbounded` | Offers are made to a client that destroys none. | `contract 7: 527 offers wait for one client` |
+| `pastes-unbounded` | Every paste is passed to an owner that does not answer. | `the filter closed a client that broke no rule`: the owner |
+| `slow-compositor-not-held` | The client is read while the compositor is behind. | `contract 7: a slow compositor costs a client its connection` |
+| `closed-client-keeps-descriptors` | A closed connection does not close the descriptors it held. | `the pasted text never ends` |
+| `closed-client-kept` | What the filter knew of a closed client stays with an offer that another client keeps. | `contract 7: clients that left still take 20 MiB` |
+| `last-error-lost` | The compositor's last error is not written to the client. | `the compositor's error is lost` |
+| `never-idle` | The process stays for an hour after its last client. | `contract 8: the filter does not end by itself` |
+| `idle-not-restarted` | A second client does not start the ten seconds again. | `contract 8: the filter ends 0.0 s after the last client` |
+| `unused-filter-stays` | A filter that no client ever uses stays for an hour. | `a filter that nobody uses stays` |
+| `socket-left` | The socket is not removed. | `a stopped filter leaves its socket` |
+| `any-file-removed` | Whatever is at the path is removed. | `the filter removes a file it did not make` |
+| `socket-open-to-others` | The socket is made with mode 0666. | `the socket is srw-rw-rw-` |
+| `shared-directory`, `linked-directory` | The directory's mode, or a link in its place, is accepted. | `the filter starts with a directory others can enter`, `... behind a link` |
+| `table-of-another-event` | One event in the table has an argument more. | `the events of wl_keyboard are not those of the installed Wayland files` |
+
+All were red, and the unbroken copy is green. The numbers in "278 descriptors"
+and "527 offers" depend on the computer. `any-alignment` was green at
+first: the case sent the whole message, and its wrong length was refused later
+by another rule. It now sends only the header. Without the Wayland files of the
+desktop the last row cannot be seen; the contract then says that it compared 0
+interfaces. These observations are software verification only: no compositor, no
+Waypipe and no Machine took part.
+## A Machine cannot put itself to sleep
+
+The domain template turns off both sleep states of a guest, and a Machine
+defined before that still validates. Run on 2026-12-26 with
+`test_domain_templates` of `tests/guest_contract.py`, each break alone in
+`roles/guest/templates/domain.xml.j2` unless the row names another file, which
+was copied first and restored from the copy.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `pm-removed` | The template has no `<pm>`. | `the domain has 0 <pm> elements, not one` |
+| `memory-sleep-on` | `suspend-to-mem` is `enabled="yes"`. | `the guest can put itself to sleep: [..., ('suspend-to-mem', [('enabled', 'yes')])]` |
+| `disk-sleep-on` | `suspend-to-disk` is `enabled="yes"`. | `the guest can put itself to sleep: [('suspend-to-disk', [('enabled', 'yes')]), ...]` |
+| `memory-sleep-left-to-qemu` | `<pm>` has no `suspend-to-mem`. | `the guest can put itself to sleep: [('suspend-to-disk', [('enabled', 'no')])]` |
+| `disk-sleep-left-to-qemu` | `<pm>` has no `suspend-to-disk`. | `the guest can put itself to sleep: [('suspend-to-mem', [('enabled', 'no')])]` |
+| `standard-only` | `<pm>` is left out of a VFIO Machine. | `the domain has 0 <pm> elements, not one`, on the VFIO render |
+| `vfio-only` | `<pm>` is left out of a standard Machine. | The same, on the standard render |
+| `not-for-permanent-standard` | `<pm>` is left out of a permanent Machine without a GPU. | The same, on the permanent standard render only |
+| `older-machine-refused` | `tools/guest_xml_contract.py` compares whether `<pm>` is there. | `a Machine defined before <pm> is refused: ... pm: expected True, got False` |
+
+All nine were red, and the restored files are green. These observations are
+software verification only: no guest was started.
+## Waypipe on both desktops
+
+`python tests/m11_control_center_contract.py` reads the package lists of the two
+desktop roles and the rows of `docs/third-party-licences.md`. Run on 2026-12-26,
+each break restored before the next.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `host-without-waypipe` | `waypipe` leaves the host list. | `host_desktop_sway installs waypipe 0 times, not once` |
+| `host-without-bubblewrap` | `bubblewrap` leaves the host list. | `host_desktop_sway installs bubblewrap 0 times, not once` |
+| `host-waypipe-commented` | The host entry is only a comment. | `host_desktop_sway installs waypipe 0 times, not once` |
+| `host-waypipe-removed-list` | The entry moves to `host_desktop_sway_removed_packages`. | `host_desktop_sway installs waypipe 0 times, not once` |
+| `host-bubblewrap-twice` | The host list names `bubblewrap` a second time. | `host_desktop_sway installs bubblewrap 2 times, not once` |
+| `guest-without-waypipe` | `waypipe` leaves the guest list. | `guest_desktop_hyprland installs waypipe 0 times, not once` |
+| `licence-row-missing` | The table loses the `bubblewrap` row. | `the licence table records bubblewrap as installed by []` |
+| `licence-row-host-only` | The `waypipe` row names only the host role. | `the licence table records waypipe as installed by ['host_desktop_sway']` |
+
+All eight were red, and the unbroken tree is green. These observations are
+software verification only: no package was installed.
+## New Machine offers Gaming (dirty)
+
+"Plan" and "published" are the contracts of the section above. Run on
+2026-12-26, each break in its own copy of the tree, both contracts each time.
+The column names every contract that was red and the diagnostic of the first
+one. "The template" is `templates/gaming-dirty.yml`; "the guide" is the section
+"Mods and other launchers" of `docs/first-machine.md`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `gaming-dirty-back-to-draft` | The template is a draft. | Plan, published: `gaming-dirty is not offered` |
+| `gaming-dirty-on-clean-too` | The template lists `clean` beside `dirty`. | Plan, published: `a gaming Template has exactly one network`: the catalogue refuses the Template before the contract reads its networks |
+| `gaming-dirty-wears-the-clean-profile` | Its `workspace_profile` is `gaming-clean`. | Plan, published: `mods-test records another profile than its playbook applies`. The playbook comes from the Template's id, so the steps alone would not change |
+| `gaming-dirty-loses-its-disk` | `minimum_disk_gib` is removed. | Plan, published: `gaming-dirty sizes:` with 20 and 40 |
+| `gaming-dirty-standard` | It also offers the standard device. | Published: `gaming-dirty device_capabilities:` |
+| `gaming-dirty-disposable` | It also offers disposable Machines. | Plan, published: `offers something else than a permanent Machine with the card on dirty` |
+| `gaming-dirty-takes-the-lab-class` | It also allows the GPU class `lab`. | Published: `gaming-dirty gpu_handoff_profiles:` |
+| `gaming-dirty-takes-the-clean-class` | It also allows the GPU class `clean`. | Plan, published: `GPU profile clean is above the class of every network this Template offers` |
+| `gaming-dirty-loses-the-account-warning` | The description no longer says never to sign in with an account that owns purchases. | Published: that sentence, beside the description |
+| `mods-run-the-clean-profile` | hyperlabctl's table gives it the playbook of `gaming-clean`. | Plan, published: `gaming-dirty is not provisioned by its own profile` |
+| `mods-section-creates-the-clean-one` | The guide creates `gaming-clean`. | Plan: `the section 'Mods and other launchers' creates something else` |
+| `mods-section-loses-looking-glass` | Its command has no `--looking-glass-mode`. | Plan: `makes mods with another Looking Glass mode than the shell` |
+| `mods-section-loses-playbook` | It says "the mods playbook". | Plan: `does not name playbooks/guest-arch-gaming-dirty.yml` |
+| `mods-section-loses-network` | Neither of its two sentences on the network names `dirty`. | Plan: `does not name dirty` |
+
+All fourteen were red and the unbroken copy is green in both contracts. The
+last one stayed green while only the first of the two sentences was broken: the
+contract asks that the section names the network, not how many times. These
+observations are software verification only: no Machine was created and no game
+was played.
+## A lease plan has two reviewed shapes, and no other plan changes
+
+"Shapes" is `python tests/gpu_lease_shapes_contract.py` and "hook" is
+`python tests/gpu_handoff_xml_contract.py`. Run on 2026-12-26, each break in
+its own copy of the tree, both contracts each time. The first nineteen breaks
+are in `roles/guest/templates/domain.xml.j2`, the next six in
+`tools/guest_plan.py`, the last two in `schemas/vm-spec.v1.yml`. The hook stays
+green unless the row names it.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `gpu-functions-left-in` | The GPU functions are rendered in the GPU-less shape too. | Shapes: `contract 2: the shapes differ in something else than the GPU, Looking Glass and the pinning`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `command-line-left-in` | So is the Looking Glass command line. | Shapes: the XML does not parse, `unbound prefix`; hook: `helper answered '', not 'none\n'` |
+| `namespace-left-in` | So is its namespace, alone. | Shapes: `contract 2: the GPU-less shape still names the qemu namespace` |
+| `cputune-left-in` | So are `iothreads` and `cputune`. | Shapes: `contract 2: the shapes differ in something else` than the reviewed parts |
+| `topology-left-in` | So is the pinned topology. | Shapes: the same line |
+| `disk-iothread-left-in` | So is the disk's `iothread`. | Shapes: the same line |
+| `balloon-returns` | The GPU-less shape gets the balloon of a standard Machine. | Shapes: the same line |
+| `attribute-dropped` | Neither shape carries `gpu-lease`. | Shapes: `contract 2: the GPU-less shape does not say gpu-lease=without` |
+| `attribute-only-with-gpu` | Only the GPU shape carries it. | Shapes: the same line |
+| `attribute-only-without-gpu` | Only the GPU-less shape carries it. | Shapes: `contract 2: the GPU shape does not say gpu-lease=with` |
+| `without-means-with` | The table of shapes answers `with` for `without`. | Shapes: `contract 2: the GPU-less shape still names the qemu namespace`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `attribute-for-every-plan` | A plan without the lease carries the attribute. | Shapes: `contract 3: a VFIO plan without the lease carries gpu-lease` |
+| `shape-obeyed-without-lease` | A plan without the lease follows `guest_gpu_render`. | Shapes: `contract 3: a VFIO plan without the lease follows the shape without` |
+| `preamble-adds-a-line` | The last `set` line keeps its newline. | Shapes: `contract 3: a VFIO render gained text around its domain` |
+| `plan-key-required` | The template reads `gpu_lease` without a default. | Shapes: `contract 3: a VFIO plan without the lease follows the shape None`: a plan built by hand renders otherwise |
+| `default-without` | The default shape is `without`. | Shapes: `contract 5: a lease plan does not render the GPU shape by itself` |
+| `no-default` | The shape has no default. | Both: `'guest_gpu_render' is undefined` |
+| `empty-shape-is-the-default` | An empty shape counts as none. | Shapes: `contract 5: the shape '' rendered a domain` |
+| `unknown-shape-accepted` | The shape is not looked up in the table. | Shapes: `contract 5: the shape 'Without' rendered a domain` |
+| `windows-accepted` | The planner does not ask for a Linux image. | Shapes: `contract 1: the lease on a Windows image is not refused` |
+| `standard-device-accepted` | It does not ask for the vfio device. | Shapes: `contract 1: the lease on a standard device is not refused` |
+| `no-standard-support-accepted` | It does not ask for an image with `standard` support. | Shapes: `contract 1: the lease on an image without standard support is not refused` |
+| `any-value-accepted` | It takes any value. | Shapes: `contract 1: the lease on the value 'required' is not refused` |
+| `null-is-no-lease` | It reads an explicit `null` as no key. | Shapes: `contract 1: the lease on the value None is not refused` |
+| `plan-key-missing` | The plan has no `gpu_lease`. | Shapes: `KeyError: 'gpu_lease'`; hook: `helper answered 'passthrough\n', not 'none\n'` |
+| `schema-any-text` | The schema takes any text. | Shapes: `contract 1: the schema's answer to 'required'` |
+| `schema-without-the-key` | The schema does not know the key. | Shapes: `contract 1: the schema refuses a lease spec` |
+
+All twenty-seven were red and the unbroken copy is green in both contracts.
+`namespace-left-in` was green in a first run: the contract looked for `qemu:`,
+which the declaration `xmlns:qemu=` does not contain. It now looks for the
+namespace itself. These observations are software verification only: no Machine
+was started without its GPU.
+
+## Machine SSH pins live in a file only the platform writes
+
+The checks are functions of `tests/guest_inventory_contract.py`, which runs the
+real publisher and the real lookup of `playbooks/guest-close-access.yml` in a
+temporary home, and `python tests/host_machine_provision_contract.py` for the
+last row. Run on 2026-12-26, each break in its own copy of the tracked files.
+Run one function with:
+
+```bash
+python -c 'import sys; sys.path.insert(0,"tests"); import guest_inventory_contract as t; t.check_pin_file()'
+```
+
+| Mutation | Break | Focused check | Observed red |
+| --- | --- | --- | --- |
+| `pin-into-known-hosts` | The pin task writes `~/.ssh/known_hosts` again. | `check_operator_known_hosts` | exit 1 at `no known_hosts`, the first publication |
+| `record-names-known-hosts` | The record's `UserKnownHostsFile` is `~/.ssh/known_hosts`. | `check_operator_known_hosts` | `ssh -G` shows `home/.ssh/known_hosts` |
+| `record-updates-host-keys` | The record adds `-o UpdateHostKeys=yes`. | `check_operator_known_hosts` | `an ssh that uses the record may write the pin file` |
+| `no-advice` | The message about the operator's own entries is never printed. | `check_operator_known_hosts` | `plain entries`, with the output that lacks it |
+| `unreadable-refuses` | A failed lookup in `~/.ssh/known_hosts` fails the play. | `check_operator_known_hosts` | exit 1 at `no known_hosts` |
+| `link-followed` | The inspection of the SSH inputs follows links. | `check_pin_file` | `link to a file (): accepted as the pin file` |
+| `not-created-privately` | The new pin file gets mode 0644. | `check_pin_file` | `the new pin file: 0o100644` |
+| `created-before-the-lock` | Inspection, refusal and creation move above the shared pin lock. | `check_pin_file` | `the pin file was created without the shared lock` |
+| `check-mode-refuses` | The search does not allow for a missing pin file in check mode. | `check_pin_file` | `check mode without a pin file` |
+| `missing-key-accepted` | A missing private key passes the refusal, as a missing pin file does. | `check_pin_file` | `no private key` |
+| `close-access-without-f` | The close-access lookup has no `-f`. | `check_close_access_lookup` | `close-access does not find the published pin` |
+| `close-access-reads-known-hosts` | That lookup reads `~/.ssh/known_hosts`. | `check_close_access_lookup` | `close-access does not find the published pin` |
+| `verify-expects-known-hosts` | `validate_pinned_ssh` expects `~/.ssh/known_hosts`. | `host_machine_provision_contract.py` | `sudo: wrong failed check`: Verify stops at the pinned SSH |
+
+All thirteen were red, and the unbroken tree is green in both contracts. The
+duplicate, RSA, ECDSA, `@revoked` and `@cert-authority` refusals above now run
+on the pin file. These observations are software verification only: libvirt's
+answers are stubs and no Machine was reached.
+## An application window names its Machine by the host's evidence
+
+The check is `python tests/guest_app_surface_provenance_contract.py`. Resolver
+is `tools/surface_provenance.py`, Registry is
+`tools/hyperlabctl/hyperlabctl/surface_registry.py`, Shell is
+`ShellState.qml`. Run on 2026-12-26; after each break the file was copied back.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `arguments-unchecked` | Resolver: the command line is not compared. | `contract 2: another Machine's socket is shown as a Machine's` |
+| `script-alone-checked` | Resolver: only the part up to the script is compared. | The same line |
+| `extra-arguments-pass` | Resolver: what follows the socket is not compared. | `contract 2: an argument more is shown as a Machine's` |
+| `start-time-unchecked` | Resolver: the registered start time is not compared. | `contract 2: another start time is shown as a Machine's` |
+| `registry-names-the-executable` | Resolver: a filter's executable is compared with its registry entry only. | `contract 2: an executable that only the registry names is shown as a Machine's` |
+| `request-names-the-executable` | Registry: any executable is accepted in a request for this kind. | `contract 2: the registry takes the executable` of the installed version `from a request` |
+| `machine-from-the-class` | Resolver: a class that is a Machine's name replaces the registered Machine. | `contract 1: the filter's window that calls itself 'srv-tz-01'` ... `does not read sid on dev` |
+| `entry-names-the-link` | Registry: the entry records `/usr/bin/python3` and not the file it leads to. | `contract 1: the filter's window that calls itself 'kitty'` ... `does not read sid on dev` |
+| `filter-names-itself` | Resolver: an unregistered filter takes the Machine its command line names. | `contract 3: a filter nobody registered is shown as a Machine's` |
+| `one-python-version` | Resolver: the executable is `python3.14`. | `contract 4: a filter on the new Python does not read srv-tz-01 on services` |
+| `python-found-once` | Resolver: the installed Python is looked up once per process. | The same line |
+| `old-python-refuses-the-registry` | Resolver: an entry with another Python makes the whole registry invalid. | `the resolver answers nothing at all` |
+| `any-kind-any-executable` | Resolver: the registry may name any executable for every kind. | `contract 5: the registry may name another executable for a fixed kind` |
+| `arguments-of-every-kind` | Resolver: the filter's checks run for the three other kinds too. | `contract 5: a registered terminal is refused` |
+| `kind-detected-too` | Shell: `guest-app` is also a kind of `detected-guest`. | `contract 6: the shell accepts` both |
+| `kind-unknown-to-the-shell` | Shell: `managed-guest` loses the kind. | `contract 6: the shell accepts` the three old kinds |
+| `reason-unknown-to-the-shell` | Shell: `registered-arguments-mismatch` has no words. | `python tests/surface_provenance_live_binding_contract.py`: `shell and resolver reason vocabularies differ: ['registered-arguments-mismatch']` |
+
+All seventeen were red, and the restored files are green. One case runs the real
+filter and reads the real process table; the others use fixtures. These
+observations are software verification only: no compositor, no cage and no
+Machine took part.
+
+## The laptop's volume and brightness keys pass a guest's grab
+
+[ADR 0077](../docs/adr/0077-every-window-wears-its-network.md), point 3 of the
+amendment. The check is `python tests/host_key_sheet_contract.py`, which runs
+the rendered production Lua against a recorder. Every break is in
+`roles/host_desktop_hyprland/templates/hyprland.lua.j2`. Run on 2026-12-26,
+each break in its own copy of the tracked files.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `volume-up-stops-at-grab` | `XF86AudioRaiseVolume` loses `dont_inhibit`. | `production Lua lost XF86AudioRaiseVolume -> ... (dont_inhibit,locked,repeating): [('exec', ..., 'locked,repeating')]` |
+| `volume-down-stops-at-grab` | `XF86AudioLowerVolume` loses it. | the same for `XF86AudioLowerVolume` |
+| `mute-stops-at-grab` | `XF86AudioMute` loses it. | `production Lua lost XF86AudioMute -> ... (dont_inhibit,locked): [('exec', ..., 'locked')]` |
+| `brightness-up-stops-at-grab` | `XF86MonBrightnessUp` loses it. | the same as volume up, for `XF86MonBrightnessUp` |
+| `brightness-down-stops-at-grab` | `XF86MonBrightnessDown` loses it. | the same for `XF86MonBrightnessDown` |
+| `volume-not-on-the-lock-screen` | `XF86AudioRaiseVolume` loses `locked`. | `production Lua lost XF86AudioRaiseVolume -> ...: [('exec', ..., 'dont_inhibit,repeating')]` |
+| `volume-bound-twice` | A second binding of `XF86AudioRaiseVolume` runs `true`. | the same, with both bindings in the list |
+| `another-key-beside-the-five` | Super+O gains `dont_inhibit`. | `production Lua lets these keys pass a guest's grab: ['SUPER + N', 'SUPER + O', 'XF86AudioLowerVolume', ...]` |
+
+All eight were red and the unbroken copy is green. The recorder reads the flags
+the configuration asks for; that the compositor takes the physical keys from a
+guest viewer is a check on the laptop.
+## The QEMU profile and libvirt's transient overlay
+
+libvirt keeps the writes of a running disposable Machine in
+`<disk>.TRANSIENT-<domain name>`, beside the disk. The contract now asks for
+that name; it asked for `srv-fed-01.qcow2.TRANSIENT-vda`, a file libvirt never
+makes. The second row is about the page that describes those Machines: the
+threat model may cite only tests that exist. Run on 2026-12-26 with
+`python tests/qemu_apparmor_contract.py` and
+`python tests/threat_model_contract.py`.
+
+| Mutation | Break | Observed red diagnostic | After restoration |
+| --- | --- | --- | --- |
+| `overlay-named-after-the-target` | In `roles/qemu_apparmor/templates/hyperlab-qemu.j2`, `disposable/* rwk` becomes two rules, `disposable/*.qcow2 rwk` and `disposable/*.qcow2.TRANSIENT-vda rwk`. | `a Machine's QEMU is refused rw on [...]/disposable/srv-fed-01.qcow2.TRANSIENT-srv-fed-01` | green |
+| `cites-a-missing-test` | The threat model's paragraph on disposable boots cites `tests/guest_repin_contract.py` instead of `tests/guest_inventory_contract.py`. | `the threat model cites tests/guest_repin_contract.py, which does not exist` | green |
+
+With the old name in the contract the first break stayed green. This is
+software verification only: the profile was not compiled or loaded, and no
+Machine was started.
+## Validation names the reviewed shape a leased Machine holds
+
+Each test is a part of `python tests/gpu_lease_validation_contract.py`. Run on
+2026-12-26, each break in its own copy of the tree, with the tests the row
+names. The first ten breaks are in `tools/guest_xml_contract.py`, the last two
+in `roles/guest/templates/domain.xml.j2`, the others in
+`roles/guest/tasks/validate.yml`.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `legacy-beside-the-alternative` | The legacy flags are accepted with `--alternative`. | `test_no_legacy_flag_beside_an_alternative`: `(0, 'domain XML contract: OK (expected)\n') != (2, '')` |
+| `always-the-expected-one` | A match with the alternative is called `expected`. | `test_either_shape_is_named`; `test_the_observed_shape_is_the_tools_answer`: `'with' != 'without'` |
+| `alternative-exposure-unchecked` | The display and port isolation checks skip the alternative. | `test_the_alternative_is_checked_like_the_others`: it answers OK |
+| `alternative-takes-an-old-codec` | The alternative also matches the duplex codec. | `test_neither_shape_is_refused`, in the tool's own cases: `OK (alternative)` |
+| `answer-changed-without-alternative` | The success line names a shape without `--alternative` too. | `test_without_an_alternative_nothing_changed`: `OK (expected)` is not `OK` |
+| `other-host-devices-unseen` | A host device that is not PCI is not read. | `test_neither_shape_is_refused`, in the tool's own cases, with a USB and with an mdev device: `OK (alternative)` |
+| `only-usb-devices-seen` | Of those, only USB devices are read. | The same test, with an mdev device |
+| `kept-pinning-unseen` | CPU pinning is not read. | The same test, with each part of the pinning left in the GPU-less shape and the topology taken out of the other |
+| `vcpu-cores-unseen` | The cores named on `<vcpu>` itself are not read. | The same test, with that part |
+| `compared-for-every-machine` | Both are read for a Machine without the lease too. | `test_other_machines_are_read_as_before`: it is refused |
+| `shape-from-the-plan` | `guest_domain_gpu_run` comes from the plan, not from the tool's answer. | `test_the_observed_shape_is_the_tools_answer`: `'with' != 'without'` |
+| `unknown-answer-is-the-gpu` | An answer that names no shape counts as the GPU shape. | `test_an_answer_nobody_knows_is_a_failure`: the validation passes |
+| `old-contract-holds-no-shape` | After an accepted older contract no shape is recorded. | `test_older_contracts_only_in_the_gpu_shape`: `None != 'with'` |
+| `earlier-shape-kept` | The shape an earlier validation observed is not forgotten. | `test_a_plan_without_the_lease_is_compared_as_before`: `'without' is not None` |
+| `second-shape-not-checked` | The definition without the GPU skips the schema check. | `test_the_observed_shape_is_the_tools_answer`: the list of checked files |
+| `both-files-with-the-gpu` | Both files are rendered with the GPU. | The same test: a Machine without the GPU is refused; `test_who_sets_the_shape` |
+| `first-file-by-default` | The first file is rendered without naming its shape. | `test_who_sets_the_shape`: the list of renders that name one |
+| `old-codec-in-the-other-shape` | The duplex codec is looked for in the GPU-less file. | `test_older_contracts_never_see_the_alternative`: the Machine is accepted |
+| `old-codec-in-either-shape` | That comparison also gets `--alternative`. | The same test: the option is not a legacy flag |
+| `start-refuses-the-other-shape` | No plan is compared with `--alternative`. | `test_a_start_runs_the_shape_it_finds`: the start is refused |
+| `alternative-for-every-plan` | A plan without the lease is compared with `--alternative` too. | `test_a_plan_without_the_lease_is_compared_as_before`: the comparison's argv |
+| `shape-set-as-a-fact` | `guest_gpu_render` is set with `set_fact`. | `test_who_sets_the_shape`; `test_the_observed_shape_is_the_tools_answer`: the fact outranks both renders and the Machine is refused |
+| `observed-shape-ignored` | The template's default is always the GPU shape. | `test_the_default_shape`; `test_a_smaller_allocation_keeps_the_shape`: the Machine is redefined with the GPU |
+| `new-machine-without-the-gpu` | With nothing observed the default is `without`. | `test_a_new_machine_has_the_gpu` |
+
+All twenty-four were red and the unbroken copy is green. These observations are
+software verification only: no Machine was started without its GPU.
+
+## A boot removes the disposable overlays a power loss left
+
+[ADR 0018](../docs/adr/0018-disposable-discards-on-stop.md), Consequences. The
+check is `python tests/disposable_overlay_sweep_contract.py`; it runs every
+part, so one break can show several diagnostics. `T` is
+`roles/image_store/templates/hyperlab-disposable-overlays.conf.j2` and `M` is
+`roles/image_store/tasks/main.yml`. Run on 2026-12-26 with systemd 261, each
+file restored from a copy and green again after each break.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `removal-without-boot` | `T`: `r` instead of `r!`. | `contract 1: the rule for the declared store is ['r /var/lib/...']` and `contract 6: with no --boot it would remove: ...a1.qcow2.TRANSIENT-a1` |
+| `glob-takes-every-disk` | `T`: the glob is `disposable/*`. | contract 1, `contract 2: ... removes the lifecycle overlay disposable/a1.qcow2` and contract 6 |
+| `glob-without-qcow2` | `T`: the glob is `disposable/*.TRANSIENT-*`. | contract 1 only |
+| `glob-across-the-store` | `T`: the glob is `*/*.qcow2.TRANSIENT-*`. | contract 1, `contract 2: ... removes permanent/a1.qcow2.TRANSIENT-a1` and contract 6 |
+| `second-rule` | `T`: a second rule does the same in `permanent/`. | contracts 1, 2 and 6 |
+| `root-written-by-hand` | `T`: the path of the store replaces `{{ hyperlab_root }}`. | `contract 1: the rule does not follow hyperlab_root` and contract 6 |
+| `store-is-a-system-directory` | `group_vars/all/storage.yml`: `hyperlab_root: /var/lib`. | `contract 3: the store root /var/lib is a system directory` |
+| `rule-before-validation` | `M`: the task stands above the include of `validate.yml`. | `contract 3: the rule is written before validate.yml has checked the store root` |
+| `validate-for-real` | `M`: `validate` loses `--dry-run`. | `contract 4: the rule is installed with ...` and `contract 5: ... runs the removal on a running host` |
+| `sweep-at-apply` | `M`: a command task runs `systemd-tmpfiles --boot --remove` on the installed file. | `contract 5: roles/image_store/tasks/main.yml: 'Sweep now' runs the removal on a running host` |
+| `rule-writable-by-all` | `M`: mode `"0666"`. | `contract 4: the rule is installed with ...'mode': '0666'` |
+| `rule-owned-by-the-operator` | `M`: owner `{{ admin_user }}`. | `contract 4: the rule is installed with ...'owner': '{{ admin_user }}'` |
+| `rule-notifies` | `M`: the task gains a `notify`. | `contract 4: installing the rule notifies a handler` |
+| `rule-installed-elsewhere` | `roles/image_store/defaults/main.yml`: the file goes to `/usr/lib/tmpfiles.d`. | `contract 4: the rule is installed at /usr/lib/tmpfiles.d/hyperlab-disposable-overlays.conf` |
+| `adr-names-another-file` | ADR 0018 names `/etc/tmpfiles.d/hyperlab-overlays.conf`. | `contract 7: ADR 0018 does not name /etc/tmpfiles.d/hyperlab-disposable-overlays.conf` |
+
+All fifteen were red. Where `systemd-tmpfiles` has no `--dry-run` (before
+systemd 256), contract 6 is skipped and says so; contracts 1 and 2 still see
+the first five. This is software verification only: `systemd-tmpfiles` was only
+ever asked for a dry run, and no host lost power or booted.
+
+## The answer beside the row that asked
+
+`python tests/machine_pane_answer_contract.py` runs the real Machine pane at
+1920x1080, 1280x720 and 945x1037. Run on 2026-12-26, each break alone in
+`MachineContextPane.qml` unless the row names another file, which was copied
+first and restored from the copy. The contract stops at the first size that
+fails, in that order.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `strip-in-the-list` | The strip is the last thing in the scrolled list. | 1920x1080, `contract 1: the answer or the pressed row is not whole on the screen` |
+| `row-not-revealed` | The list does not scroll to the row that asked. | 1920x1080, `contract 2: the longer answer covers the pressed row` |
+| `reveal-only-the-first-time` | The list scrolls when the strip appears, not when it grows. | The same |
+| `strip-over-the-list` | The list keeps the height of the pane, under the strip. | The same; with the verdicts before contract 4 set aside, `contract 5: the strip covers the end of the list` |
+| `scrolled-away-pulled-back` | The row is shown again also when the user had scrolled away from it. | 1280x720, `the answer pulled the list back to a row the user had left` |
+| `row-of-another-machine` | The row that asked is remembered when another Machine is selected. | 1280x720, `contract 6: a row pressed on another Machine moved the list` |
+| `strip-ends-with-the-operation` | The strip shows nothing for a completed operation. | 1920x1080, `contract 3: the next phase did not replace the answer in the strip` |
+| `no-line-limit` | The strip sets no number of lines. | 1920x1080, `contract 4: a long refusal does not take two lines in the strip` |
+| `limit-in-activity-too` | `ActionFeedback.qml`: two lines are the default. | 1920x1080, `contract 4: Activity does not hold the whole refusal` |
+| `newest-of-any-machine` | The pane reads the newest operation of any Machine. | 1920x1080, `contract 6: a Machine without an operation shows the answer of another` |
+| `diagnostics-in-the-strip` | The strip also opens for a diagnostics collection. | 1920x1080, `contract 6: private diagnostics reached the strip` |
+
+All eleven were red, and the restored files are green. The first form of
+`reveal-only-the-first-time` was green: its threshold was above the height of
+the first strip, so it changed nothing. These observations are software
+verification only: no Machine was asked for anything.
 
 ## A Machine does not start without the isolation table
 

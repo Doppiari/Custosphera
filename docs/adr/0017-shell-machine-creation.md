@@ -13,9 +13,9 @@ hardware checks remain listed under "Implementation status" below.
 
 [`../first-machine.md`](../first-machine.md) creates a Machine by hand:
 `hyperlabctl machine create` and `project` without privilege, then
-`vm-create.yml` and `vm-guest-inventory.yml` with `-K`, and for a
-workstation the profile playbook twice, the first time with a password hash
-read from a file that lives in memory and is deleted after the run.
+`vm-create.yml` with `-K` and `vm-guest-inventory.yml` without it, and for
+a workstation the profile playbook twice, the first time with a password
+hash read from a file that lives in memory and is deleted after the run.
 
 Roadmap milestone 5 asks for the same steps from the shell's Machines
 destination. The shell is presentation: it never calls a hypervisor,
@@ -68,9 +68,9 @@ Creation is split along the existing boundary.
   server's or a workstation's and which profile playbook both profile
   passes run. A missing or malformed record is a refusal. The provisioner
   then holds the whole plan to the reviewed one before the first step runs
-  or anything is asked: each step has its exact reviewed command (the host
-  playbooks with `-K`, the profile playbook the record's Template maps to,
-  `guest-close-access.yml` last), and every playbook is an existing
+  or anything is asked: each step has its exact reviewed command
+  (`vm-create.yml` alone with `-K`, the profile playbook the record's Template
+  maps to, `guest-close-access.yml` last), and every playbook is an existing
   regular file directly in the real `playbooks/` directory of the reviewed
   checkout, with no link anywhere on the way. Then it runs the steps in
   order inside the operation's private terminal.
@@ -114,10 +114,10 @@ Creation is split along the existing boundary.
   policy and accidental or unreviewed starts, including QEMU argument
   extensions; it does not sandbox a hostile host owner
   ([GPU handoff policy](../gpu-handoff-policy.md)).
-- A creation asks for the become password once per privileged playbook:
-  twice, for `vm-create.yml` and `vm-guest-inventory.yml`. The profile
-  passes of a workstation reach the guest over SSH and need no become
-  password on the host.
+- A creation asks for the become password once, for `vm-create.yml`. The
+  inventory step runs as the operator, and the profile passes of a
+  workstation reach the guest over SSH: neither needs a become password on
+  the host.
 - A failed step leaves the Machine record, the projected spec and possibly
   the domain in place, exactly as the manual path would; the operation
   record ends `failed` with the step's exit status, the operation window
@@ -242,3 +242,11 @@ contract keeps them equal. The Looking Glass proof needs an open client,
 since a sender without one stops its capture; that, and the timing on real
 hardware, are unobserved.
 
+## Amendment (2026-12-26): one become password for a creation
+
+Status of this amendment: proposed.
+
+A creation asks for the become password once, for `vm-create.yml`.
+`vm-guest-inventory.yml` runs as the operator and never escalated, so its
+step no longer has `-K`, and the provisioner refuses a plan that puts it
+back.

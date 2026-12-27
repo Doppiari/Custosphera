@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -370,15 +371,65 @@ def host_payload() -> dict[str, object]:
     )
 
 
-def snapshot() -> dict[str, dict[str, object]]:
+def integrated_only(proc: Path, devices_root: Path = Path("/sys/devices")) -> bool:
+    # Inspect the Quickshell parent after the desktop scene graph has opened
+    # its render device. The wallpaper reuses that existing OpenGL context.
+    address = ""
+    try:
+        for descriptor in (proc / "fd").iterdir():
+            try:
+                target = str(descriptor.readlink())
+            except FileNotFoundError:
+                continue  # An unrelated descriptor may close during the scan.
+            if target.startswith(("/dev/nvidia", "/dev/kfd")):
+                return False
+            if not target.startswith("/dev/dri/"):
+                continue
+            info_path = proc / "fdinfo" / descriptor.name
+            if info_path.is_symlink():
+                return False
+            identity_fields: dict[str, str] = {}
+            for line in info_path.read_text().splitlines():
+                key, separator, value = line.partition(":")
+                key = key.strip()
+                if key not in ("drm-driver", "drm-pdev"):
+                    continue
+                if not separator or key in identity_fields:
+                    return False
+                identity_fields[key] = value.strip()
+            if identity_fields.get("drm-driver") not in ("i915", "xe"):
+                return False
+            device_address = identity_fields.get("drm-pdev")
+            if not device_address or (address and address != device_address):
+                return False
+            address = device_address
+
+        # A reviewed laptop's integrated display is Intel's boot VGA on
+        # the root bus. A GPU behind a PCI bridge cannot match this path.
+        if not re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", address):
+            return False
+        device = devices_root / ("pci" + address.rsplit(":", 1)[0]) / address
+        if device.resolve(strict=True) != device:
+            return False
+        identity = {"vendor": "0x8086", "boot_vga": "1"}
+        return all(not (device / field).is_symlink() and read_text(device / field) == value
+                   for field, value in identity.items())
+    except (OSError, UnicodeError):
+        return False
+
+
+def snapshot() -> dict[str, dict[str, object] | bool]:
     """Build one compositor-independent telemetry snapshot."""
-    return {
+    result: dict[str, dict[str, object] | bool] = {
         "temperature": temperature_payload(),
         "network": network_payload(),
         "audio": audio_payload(),
         "battery": battery_payload(),
         "host": host_payload(),
     }
+    if os.environ.get("CUSTOSPHERA_GUARDIAN_MOTION") in ("subtle", "full"):
+        result["guardian_gpu"] = integrated_only(Path("/proc") / str(os.getppid()))
+    return result
 
 
 def main() -> int:

@@ -84,4 +84,8 @@ fields:
         enum: [minimum, balanced, performance, custom]
 
 optional:
+  # The smallest disk this Template is useful with, when its image is smaller
+  # than what the Machine is for. It raises every resource profile and the
+  # floor of a custom request; it never lowers the image's own size.
+  minimum_disk_gib: {type: int, min: 1, max: 2048}
   description: {type: str, min_length: 1}

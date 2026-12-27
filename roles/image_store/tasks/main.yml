@@ -1,6 +1,7 @@
 ---
 # M2: the layout, and only the layout. No image is created, imported,
-# converted or checksummed here, and no domain is defined.
+# converted or checksummed here, and no domain is defined. The role also installs
+# the boot rule of ADR 0018, and never deletes anything itself.
 
 - name: Refuse to lay out a store without gathered facts
   ansible.builtin.assert:
@@ -322,6 +323,16 @@
       loop: "{{ image_store_bases.files }}"
       loop_control:
         label: "{{ item.path }}"
+
+- name: Remove leftover disposable overlays at every boot
+  ansible.builtin.template:
+    src: hyperlab-disposable-overlays.conf.j2
+    dest: "{{ image_store_disposable_sweep_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    # Checked without changing anything. Never run for real here.
+    validate: /usr/bin/systemd-tmpfiles --dry-run --boot --remove %s
 
 - name: Record that the image_store brick landed
   ansible.builtin.include_role:

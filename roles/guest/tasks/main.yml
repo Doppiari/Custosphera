@@ -341,18 +341,25 @@
   check_mode: false
 
 - name: Check whether the operation lock already exists
-  ansible.builtin.stat:
-    path: "{{ guest_plan.lock_path }}"
-  register: guest_operation_lock_stat
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - "{{ guest_lock_tool }}"
+      - check
+      - --lock
+      - "{{ guest_plan.lock_path }}"
+  register: guest_operation_lock_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
 
 - name: Refuse a concurrent operation on the same VM
   ansible.builtin.assert:
     that:
-      - not guest_operation_lock_stat.stat.exists
+      - guest_operation_lock_check.rc == 0
     fail_msg: >-
-      {{ guest_plan.name }} already has an operation lock at
-      {{ guest_plan.lock_path }}. Another lifecycle operation may still be
-      running; inspect it before removing a stale lock.
+      {{ guest_plan.name }} cannot take its operation lock.
+      {{ guest_operation_lock_check.stderr | default(guest_operation_lock_check.msg, true) }}
 
 - name: Acquire the per-VM operation lock
   when:
@@ -360,7 +367,10 @@
     - not ansible_check_mode
   ansible.builtin.command:
     argv:
-      - "{{ guest_mkdir_bin }}"
+      - "{{ guest_python_bin }}"
+      - "{{ guest_lock_tool }}"
+      - acquire
+      - --lock
       - "{{ guest_plan.lock_path }}"
   changed_when: true
 
@@ -428,8 +438,11 @@
         - not ansible_check_mode
       ansible.builtin.command:
         argv:
-          - "{{ guest_mkdir_bin }}"
-          - "{{ guest_registry_lock_path }}"
+          - "{{ guest_python_bin }}"
+          - "{{ guest_lock_tool }}"
+          - acquire
+          - --lock
+          - "{{ guest_plan.registry_lock_path }}"
       register: guest_registry_lock_acquire
       changed_when: guest_registry_lock_acquire.rc == 0
 
@@ -513,7 +526,7 @@
       ansible.builtin.command:
         argv:
           - "{{ guest_rmdir_bin }}"
-          - "{{ guest_registry_lock_path }}"
+          - "{{ guest_plan.registry_lock_path }}"
       register: guest_registry_lock_release
       changed_when: guest_registry_lock_release.rc == 0
       failed_when: guest_registry_lock_release.rc != 0

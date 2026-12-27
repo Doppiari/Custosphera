@@ -272,6 +272,11 @@ surfaces; audio uses `wpctl` without a shell. The host's name is the kernel's
 when it is an RFC 1123 host name; anything else is reported as unreadable. The
 bridge has no privileged or write operation.
 
+Only when `CUSTOSPHERA_GUARDIAN_MOTION` is `subtle` or `full`, which nothing
+sets yet, the snapshot also has the boolean `guardian_gpu`: whether the shell
+draws only on the integrated graphics, by the rule in
+[ADR 0078](adr/0078-living-guardian-wallpaper.md).
+
 Telemetry follows the existing slow 30-second shell cadence. Critical
 temperature and low-battery states use the semantic warning/error palette while
 ordinary values remain visually subordinate to trust state.

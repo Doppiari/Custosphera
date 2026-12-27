@@ -103,7 +103,7 @@ first pass takes it as a SHA-512 hash from a file that lives only in memory
 and is deleted after the run:
 
 ```bash
-ansible-playbook -K playbooks/vm-guest-inventory.yml \
+ansible-playbook -i inventory.ini playbooks/vm-guest-inventory.yml \
   -e guest_spec=vm-specs/.generated/dev-01.yml
 umask 077
 H=$(openssl passwd -6) && printf "workstation_access_password_hash: '%s'\n" "$H" \
@@ -119,6 +119,26 @@ hyperlabctl machine verify-provisioning dev-01
 ```
 
 `openssl passwd -6` asks twice without echo and prints only the hash.
+
+During the first pass of a graphical Machine with its own GPU the screen can
+go black twice, and it is right so: the profile restarts the Machine. The
+first restart brings it into the Zen kernel, when the image still runs the
+stock one or the update brought a newer Zen. The second gives the card to the
+NVIDIA driver, when nouveau held it. A sealed image that already has both
+needs neither. The pass goes on by itself. It gives a Machine up to five
+minutes to come back and as many again to answer, so a restart that goes wrong
+can hold it for ten minutes before it stops. If the card does not come back with its driver, the pass stops and
+says so: shut the Machine down, start it, and apply the profile again.
+
+What decides is cloud-init's sudo rule, which `guest-close-access.yml` below
+removes. A Machine whose creation has ended, its access closed, is never
+restarted: the profile stops with `Restart dev-01, then apply the profile
+again.` A Machine set up by hand and never closed, or whose creation stopped
+before that step, still counts as being created, even while you work in it.
+Before you apply a profile to one, run `guest-close-access.yml` or save your
+work. For a Machine without a receipt, `hyperlabctl machine verify-existing
+dev-01` shows whether its access is still open
+([When provisioning stops](#when-provisioning-stops)).
 
 The generated inventory also carries the Machine's chosen network for the
 guest Guardian wallpaper. The profile stages it before login configuration.
@@ -144,8 +164,11 @@ needs an answering agent, the specifically disabled response and a re-read
 host key matching the pin; fixture results are no observation of a Machine.
 
 The inventory step also reads the new Machine's SSH host key through QEMU
-Guest Agent and pins it in `~/.ssh/known_hosts` for its address, so the
-strict SSH check never trusts a key shown on the network.
+Guest Agent and pins it in `~/.ssh/hyperlab_known_hosts` for its address, so
+the strict SSH check never trusts a key shown on the network. Only the
+inventory step writes that file. Your own `~/.ssh/known_hosts` is neither
+used nor changed: when it has entries for the address, the step says so and
+prints the `ssh-keygen -R` command that removes them.
 
 The last command proves what the steps before it should have left, over
 the pinned SSH channel. `sudo -n true` in the guest must be refused with "a
@@ -163,7 +186,7 @@ asks). Until this step passes, the Machine is not provisioned.
 
 The dev profile playbook is the one that built `arch-dev-vfio`. Every
 package is already in the image, so the first pass mostly configures the new
-account; the second must report `changed=0`.
+account; the second must report `changed=0` and restarts nothing.
 
 ## When provisioning stops
 
@@ -242,7 +265,7 @@ order, and stops at the first that fails:
 | --- | --- |
 | Domain matches spec | the generated spec is exactly the record's projection and strict XML comparison in `vm-validate.yml` accepts the domain (the operation window asks for the become password) |
 | Publish strict inventory | `vm-guest-inventory.yml` publishes the host-side inventory again |
-| SSH with the pinned key | SSH answers at the published address and account using the managed identity and known-hosts file |
+| SSH with the pinned key | SSH answers at the published address and account using the managed identity and `~/.ssh/hyperlab_known_hosts` |
 | Guest execution disabled | `guest-info` enables exactly the RPCs in `guest_access_close_agent_rpcs` and lists `guest-exec` once as disabled. Only then does the verifier ask the agent to confirm that refusal |
 | Passwordless sudo closed | workstation only: `sudo -n true` asks for a password |
 | Server account sudo policy | `passwd -S` confirms a locked or passwordless account, or confirms a usable password and `sudo -n true` asks for it. An unreadable status fails the check |
@@ -313,7 +336,7 @@ ansible-playbook -K playbooks/vm-create.yml \
   -e guest_spec=vm-specs/.generated/srv-01.yml \
   -e guest_start_after_create=true \
   -e "{\"guest_cloud_init_ssh_public_keys\":[\"$(command cat ~/.ssh/hyperlab_ed25519.pub)\"]}"
-ansible-playbook -K playbooks/vm-guest-inventory.yml \
+ansible-playbook -i inventory.ini playbooks/vm-guest-inventory.yml \
   -e guest_spec=vm-specs/.generated/srv-01.yml
 ansible srv-01 -i inventory.ini -i /run/user/$UID/srv-01.ini -m ping
 ansible-playbook -i inventory.ini -i /run/user/$UID/srv-01.ini \
@@ -324,8 +347,18 @@ A server account has no password, so the last step restricts the guest
 agent and keeps its passwordless sudo: removing it would leave the Machine
 without administration.
 
-The inventory step pins the new host key, so plain `ssh` to the address it
-wrote works with strict checking too.
+The inventory step pins the new host key. `hyperlabctl open ssh srv-01` opens
+a terminal on the Machine with that pin and strict checking. The same by hand,
+with the account and the address from `/run/user/$UID/srv-01.ini`:
+
+```bash
+ssh -o UserKnownHostsFile=~/.ssh/hyperlab_known_hosts \
+  -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+  -i ~/.ssh/hyperlab_ed25519 ACCOUNT@ADDRESS
+```
+
+A plain `ssh` does not know the pin: it asks you to accept a key shown on the
+network, and keeps it in your own `~/.ssh/known_hosts`.
 
 ## Restarting a disposable server
 
@@ -362,7 +395,7 @@ that no run is active, then remove it with `rmdir`.
 
 All Machines of the same owner also share
 `/run/user/$UID/known-hosts.lock` while the publisher checks and updates
-`~/.ssh/known_hosts`. A concurrent publisher refuses without changing pins
+`~/.ssh/hyperlab_known_hosts`. A concurrent publisher refuses without changing pins
 or publishing inventory, and releases only its own Machine lock. After the
 other publication ends, retry the inventory step for the refused Machine:
 
@@ -410,8 +443,7 @@ the `clean` network:
   purchases.
 
 Games with store accounts belong in a third place, the Template
-`gaming-clean`. It is still a draft: no Machine can be made from it until its
-image is captured and sealed.
+`gaming-clean`: see [A Machine for games](#a-machine-for-games).
 
 The first Machine never takes the GPU. It must open whatever had the GPU
 earlier in this boot, and a `clean` Machine that needs the GPU cannot start
@@ -444,6 +476,94 @@ than for `dev-01`, whose image already holds everything.
 
 Open it with `hyperlabctl open console conti`. The shared clipboard and shared
 folders are off, as for every Machine: what you copy inside it stays inside it.
+
+## A Machine for games
+
+Choose Gaming (clean) for the games you buy in an official store, and
+[Gaming (dirty)](#mods-and-other-launchers) for mods and every other launcher.
+
+The Template `gaming-clean` makes a Machine for the official stores, on the
+`clean` network, with the graphics card. Steam and Heroic, which opens Epic
+and GOG, are installed for you. It can be created, and the automated tests
+cover its creation, but nobody has played on one yet.
+
+Before you create it:
+
+- Keep 100 GB free on the host's disk. The Machine's disk is 100 GiB: it
+  starts small and grows as you install games, and nothing checks beforehand
+  that the host has the room.
+- On a computer with 16 GB of memory, shut the other Machines down first. The
+  Machine takes what the host can spare when it is created, and
+  [keeps that size or a smaller one](#1-the-machine) at later starts.
+- Only one Machine at a time has the graphics card. If a `dev`, `dirty` or
+  `lab` Machine has used it since the computer started, this one is refused
+  until you restart the computer ([Before](#before)).
+
+In the shell: **Machines → New Machine**, Gaming (clean), network `clean`,
+Balanced (a 100 GiB disk and 4 vCPUs) or Performance (the same disk and 6
+vCPUs). With Custom the disk starts at 100 GiB, and the Nitro accepts only 4
+or 6 vCPUs for a Machine with the graphics card. By hand:
+
+```bash
+hyperlabctl machine create gaming-clean games --display-name "Games" \
+  --looking-glass-mode linux-experimental
+hyperlabctl machine project games
+```
+
+Then follow [2. The domain](#2-the-domain) and [3. The rice](#3-the-rice) with
+`games` in place of `dev-01` and `playbooks/guest-arch-gaming-clean.yml` in
+place of `playbooks/guest-arch-dev-vfio.yml`. The first profile pass updates
+the whole system and downloads the desktop, the driver, Steam and Heroic, so
+it takes longer than for `dev-01`, and the screen can go black twice, as
+described there.
+
+Open it with `hyperlabctl open looking-glass games` and sign in to Steam
+yourself, inside the Machine. Custosphera never asks for that account and
+never stores it.
+
+Games made for Windows run through Proton, which is part of Steam. Recent
+versions of Steam use it without being asked. In an older one, switch it on
+in Steam under **Settings → Compatibility**. To choose a Proton version for
+one game, right-click it in the library and open **Properties →
+Compatibility**.
+
+Modded games and other launchers do not belong here: they have a Machine of
+their own.
+
+### Mods and other launchers
+
+The Template `gaming-dirty` makes a Machine for modded games and third-party
+launchers, on the `dirty` network, with the graphics card. Lutris, Wine and
+winetricks are installed for you. It can be created, and the automated tests
+cover its creation, but nobody has played on one yet.
+
+Never sign in here with an account that owns purchases: a mod runs with your
+rights in this Machine and can read what you sign in to. Lutris offers to log
+in to game stores, under **Sources** in its sidebar: leave that alone.
+
+What to check before you create it is the same as above, but for the graphics
+card the order is one way:
+
+- After this Machine has used it, `clean` and `dev` Machines that need the
+  card are refused until you restart the computer. Play on Gaming (clean)
+  first, or restart in between.
+- This Machine is refused only if a `lab` Machine has used the card since the
+  computer started.
+
+In the shell: **Machines → New Machine**, Gaming (dirty), network `dirty`, with
+the same sizes as Gaming (clean). By hand:
+
+```bash
+hyperlabctl machine create gaming-dirty mods --display-name "Mods" \
+  --looking-glass-mode linux-experimental
+hyperlabctl machine project mods
+```
+
+Then follow [2. The domain](#2-the-domain) and [3. The rice](#3-the-rice) with
+`mods` in place of `dev-01` and `playbooks/guest-arch-gaming-dirty.yml` in
+place of `playbooks/guest-arch-dev-vfio.yml`. The first profile pass takes as
+long as the one of Gaming (clean), for the same reasons. Open the Machine with
+`hyperlabctl open looking-glass mods`.
 
 ## 4. Looking at it
 

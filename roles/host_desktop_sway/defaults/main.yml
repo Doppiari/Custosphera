@@ -55,6 +55,10 @@ host_desktop_sway_packages:
   - slurp
   - wl-clipboard
 
+  # Linux Machine windows on the host (ADR 0041). bubblewrap provides bwrap.
+  - waypipe
+  - bubblewrap
+
   # File management and removable/network storage
   - nemo
   - gvfs

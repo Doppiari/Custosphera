@@ -131,7 +131,7 @@ them is accepted on hardware as part of a frozen release.
 | Plan and Intent | Software-verified on `main`: the creation plan reports what a Template allows, and staged intent publishes a Machine record only after its definition is written. A refused intent leaves no new files only when cleanup succeeds; otherwise it reports "cleanup incomplete" and names what stays. Process death can leave files that keep the name taken. The decisions behind it are [ADR 0017](adr/0017-shell-machine-creation.md) and [ADR 0053](adr/0053-withdraw-machine-intent.md), both accepted by the operator on 2026-11-05; ADR 0053 describes the recovery limits. The separate Plan/Intent transaction remediation is software-verified; Nitro refusal tests remain open. |
 | Create view | Built in the shell and software-verified offscreen. No Machine has been created from the shell on hardware. |
 | Provisioning | The runner and its checks are software-verified against inert test playbooks, within the limits [ADR 0017](adr/0017-shell-machine-creation.md) lists. A failed provisioning step retains the Machine record, its definition and any libvirt domain already defined. A real provisioning run from the shell has not been observed. |
-| Disposable Machines | The disk that discards every write at stop is software-verified. Closing the guest agent again and re-pinning the SSH host key after each later start are not built ([ADR 0018](adr/0018-disposable-discards-on-stop.md)). No disposable Machine has been tried on hardware. |
+| Disposable Machines | The disk that discards every write at stop is software-verified. After each later managed Start or Power Cycle the guest agent is closed again and the SSH host key re-pinned (software-verified, [ADR 0018](adr/0018-disposable-discards-on-stop.md) amendment, proposed). No disposable Machine has been tried on hardware. |
 | GPU lease | Part of v1. [ADR 0019](adr/0019-gpu-lease.md) was accepted by the operator on 2026-11-05: initially `workstation-dev-standard` only, default without the dedicated NVIDIA GPU. The lease is not built; image readiness, Create hardware acceptance and the GPU → no-GPU → GPU test remain open. What it builds on, one GPU shared by several definitions and the trust ladder, is software-verified. |
 | Showcase | Part of v1. The storyboard and a read-only demo script exist ([showcase](showcase.md)); the lease shot waits for the lease, and the recording and its privacy review have not been done. |
 | Release qualification | The checked-in release gate order (`release/acceptance.v2.yml`) predates the v1 scope and has no gate for a Machine created from the shell, the disposable discard, the two SSH servers, the GPU lease or the Showcase. A v1 order to replace it is not decided. |
@@ -153,8 +153,7 @@ those gates stay is part of the undecided v1 order.
   `changed=0`.
 - `server-debian` is a draft, and neither v1 server Template has an SSH
   observation on hardware.
-- Provisioning from the shell has not run for real; disposable Machines do
-  not close their guest agent or re-pin their host key after a restart.
+- Provisioning from the shell has not run for real.
 - The GPU lease is not built, and the Showcase cannot be recorded in full
   without it.
 - The host labels a window it cannot attribute to a Machine, an ordinary

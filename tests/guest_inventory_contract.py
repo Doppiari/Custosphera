@@ -177,11 +177,13 @@ class Lab:
         self.machine = machine
         self.user = getpass.getuser()
         self.home = owner.home if owner else tmp / "home"
+        # The platform's own pins, and the operator's file it must leave alone.
+        # Neither exists before a check or a publication makes it.
+        self.pin_file = self.home / ".ssh/hyperlab_known_hosts"
         self.known_hosts = self.home / ".ssh/known_hosts"
         self.run = owner.run if owner else tmp / "run"
         if owner is None:
             (self.home / ".ssh").mkdir(parents=True, mode=0o700)
-            self.known_hosts.write_text("", encoding="utf-8")
             self.run.mkdir(mode=0o700)
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "operator",
                             "-f", str(self.home / ".ssh/hyperlab_ed25519")], check=True)
@@ -302,7 +304,7 @@ class Lab:
 
     def pins(self) -> dict[str, list[str]]:
         pins: dict[str, list[str]] = {}
-        for line in self.known_hosts.read_text(encoding="utf-8").splitlines():
+        for line in self.pin_file.read_text(encoding="utf-8").splitlines():
             host, kind, key = line.split()[:3]
             pins.setdefault(host, []).append(f"{kind} {key}")
         return pins
@@ -333,6 +335,15 @@ class Lab:
                 "-l", record["ansible_user"], record["ansible_host"], "true"]
         environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp), "LC_ALL": "C"}
         return subprocess.run(argv, env=environment, text=True, capture_output=True, check=False, timeout=60)
+
+    def ssh_settings(self) -> dict[str, str]:
+        """What OpenSSH itself makes of the published record's options."""
+        record = self.record()
+        argv = ["ssh", "-F", "/dev/null", "-G", *shlex.split(record["ansible_ssh_common_args"]),
+                "-i", record["ansible_ssh_private_key_file"], "-l", record["ansible_user"], record["ansible_host"]]
+        environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), "LC_ALL": "C"}
+        output = subprocess.run(argv, env=environment, text=True, capture_output=True, check=True).stdout
+        return dict(line.partition(" ")[::2] for line in output.splitlines())
 
 
 def check_publisher_entries() -> None:
@@ -370,13 +381,13 @@ def check_guardian_color_publication() -> None:
                                 check=True, text=True, capture_output=True)
         assert json.loads(parsed.stdout)["guest_desktop_hyprland_guardian_color"] == "#d480ae"
 
-        previous = lab.inventory.read_bytes(), lab.known_hosts.read_bytes()
+        previous = lab.inventory.read_bytes(), lab.pin_file.read_bytes()
         network["visual_color"] += "\n"
         result, _ = lab.start(PUBLISHER.name, scenario, "-e", json.dumps({"network_domains": [network]}))
         assert result.returncode != 0, result.stdout + result.stderr
         assert failed_task(result.stdout) == "Validate optional network presentation color before publishing inventory"
         assert lab.unlocked()
-        assert (lab.inventory.read_bytes(), lab.known_hosts.read_bytes()) == previous
+        assert (lab.inventory.read_bytes(), lab.pin_file.read_bytes()) == previous
 
 
 def check_duplicate_pins() -> None:
@@ -395,13 +406,13 @@ def check_duplicate_pins() -> None:
             ("hashed", hashed_old * 2, PUBLISHER.name),
             ("mixed", old + hashed_old, "vm-start.yml"),
         ):
-            lab.known_hosts.write_text(duplicates, encoding="utf-8")
+            lab.pin_file.write_text(duplicates, encoding="utf-8")
             scenario = (boot_scenario(address, lab.public_key(2)) if playbook == PUBLISHER.name
                         else lab.boot_scenario(2, address))
             result, _ = lab.start(playbook, scenario)
             assert result.returncode != 0, f"{label}: duplicate previous-boot pins were accepted"
             assert failed_task(result.stdout) == "Refuse duplicate SSH pins for the selected address", result.stdout
-            assert lab.known_hosts.read_text(encoding="utf-8") == duplicates, f"{label}: refusal changed the database"
+            assert lab.pin_file.read_text(encoding="utf-8") == duplicates, f"{label}: refusal changed the database"
             assert not lab.inventory.exists(), f"{label}: refusal published inventory"
             assert lab.unlocked(), f"{label}: refusal left a lock behind"
 
@@ -426,28 +437,28 @@ def check_replaceable_pins() -> None:
         ):
             for hashed in (False, True):
                 previous = f"{address} {key}\n"
-                lab.known_hosts.write_text(previous, encoding="utf-8")
+                lab.pin_file.write_text(previous, encoding="utf-8")
                 if hashed:
                     # ssh-keygen -H leaves marked entries clear; hash first.
-                    subprocess.run(["ssh-keygen", "-H", "-f", str(lab.known_hosts)],
+                    subprocess.run(["ssh-keygen", "-H", "-f", str(lab.pin_file)],
                                    check=True, capture_output=True)
-                    previous = lab.known_hosts.read_text(encoding="utf-8")
+                    previous = lab.pin_file.read_text(encoding="utf-8")
                     assert previous.startswith("|1|"), previous
                 previous = marker + previous
-                lab.known_hosts.write_text(previous, encoding="utf-8")
+                lab.pin_file.write_text(previous, encoding="utf-8")
                 case = f"{'hashed' if hashed else 'plain'} {label}"
                 result, _ = lab.start(PUBLISHER.name, scenario)
                 assert result.returncode != 0, f"{case}: an incompatible previous-boot pin was accepted"
                 assert failed_task(result.stdout) == "Refuse SSH pins that cannot be replaced safely", result.stdout
-                assert lab.known_hosts.read_text(encoding="utf-8") == previous, f"{case}: refusal changed the database"
+                assert lab.pin_file.read_text(encoding="utf-8") == previous, f"{case}: refusal changed the database"
                 assert not lab.inventory.exists(), f"{case}: refusal published inventory"
                 assert lab.unlocked(), f"{case}: refusal left a lock behind"
 
         # A hashed address alone must not block a supported replacement.
         for hashed in (False, True):
-            lab.known_hosts.write_text(f"{address} {previous_keys['ed25519']}\n", encoding="utf-8")
+            lab.pin_file.write_text(f"{address} {previous_keys['ed25519']}\n", encoding="utf-8")
             if hashed:
-                subprocess.run(["ssh-keygen", "-H", "-f", str(lab.known_hosts)],
+                subprocess.run(["ssh-keygen", "-H", "-f", str(lab.pin_file)],
                                check=True, capture_output=True)
             result, _ = lab.start(PUBLISHER.name, scenario)
             assert result.returncode == 0, result.stdout + result.stderr
@@ -457,6 +468,163 @@ def check_replaceable_pins() -> None:
             assert current.returncode == 0, current.stderr
             stale = lab.ssh(1)
             assert stale.returncode == 255 and "Host key verification failed" in stale.stderr, stale.stderr
+
+
+def check_operator_known_hosts() -> None:
+    """The operator's own known_hosts is neither needed, trusted nor written.
+
+    An ordinary ssh adds a Machine's other host keys to it (UpdateHostKeys);
+    that must not break the next publication.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        lab = Lab(Path(td))
+        address = "10.10.4.31"
+        advice = f"ssh-keygen -R {address}"
+
+        def publish(label: str, *, advised: bool) -> None:
+            result, _ = lab.start(PUBLISHER.name, boot_scenario(address, lab.public_key(2)))
+            assert result.returncode == 0, f"{label}: {result.stdout}{result.stderr}"
+            assert result.stdout.count(advice) == int(advised), f"{label}: {result.stdout}"
+            assert lab.pins() == {address: [lab.public_key(2)]}, f"{label}: {lab.pins()}"
+            assert lab.unlocked(), f"{label}: publication left a lock behind"
+
+        publish("no known_hosts", advised=False)
+        assert not lab.known_hosts.exists(), "the publisher created the operator's known_hosts"
+
+        settings = lab.ssh_settings()
+        assert settings["userknownhostsfile"] == str(lab.pin_file), settings["userknownhostsfile"]
+        assert settings["stricthostkeychecking"] == "true", settings["stricthostkeychecking"]
+        assert settings["updatehostkeys"] == "false", "an ssh that uses the record may write the pin file"
+
+        # What an ordinary ssh to the previous boot leaves there.
+        lines = [f"{address} {lab.public_key(1)}\n"]
+        for kind in ("rsa", "ecdsa"):
+            path = lab.tmp / f"learned-{kind}"
+            subprocess.run(["ssh-keygen", "-q", "-t", kind, "-N", "", "-f", str(path)], check=True)
+            lines.append(f"{address} " + " ".join(path.with_suffix(".pub").read_text(encoding="utf-8").split()[:2]) + "\n")
+        for hashed in (False, True):
+            label = "hashed entries" if hashed else "plain entries"
+            lab.pin_file.unlink()
+            lab.inventory.unlink()
+            lab.known_hosts.write_text("".join(lines), encoding="utf-8")
+            if hashed:
+                subprocess.run(["ssh-keygen", "-H", "-f", str(lab.known_hosts)], check=True, capture_output=True)
+            before = lab.known_hosts.read_bytes(), lab.known_hosts.stat()
+            publish(label, advised=True)
+            after = lab.known_hosts.read_bytes(), lab.known_hosts.stat()
+            assert after[0] == before[0] and after[1].st_ino == before[1].st_ino and (
+                after[1].st_mtime_ns == before[1].st_mtime_ns), f"{label}: the operator's known_hosts was written"
+            current = lab.ssh(2)
+            assert current.returncode == 0, f"{label}: {current.stderr}"
+            stale = lab.ssh(1)
+            assert stale.returncode == 255 and "Host key verification failed" in stale.stderr, (
+                f"{label}: a key from the operator's known_hosts was trusted: {stale.returncode} {stale.stderr}")
+
+        lab.known_hosts.write_text(f"10.10.4.99 {lab.public_key(1)}\n", encoding="utf-8")
+        publish("another address", advised=False)
+        # Not a file ssh-keygen can read, also when the contract runs as root.
+        lab.known_hosts.unlink()
+        lab.known_hosts.mkdir()
+        publish("unreadable known_hosts", advised=False)
+
+
+def check_pin_file() -> None:
+    """The publisher creates its own pin file, privately, and never follows a link there."""
+    with tempfile.TemporaryDirectory() as td:
+        lab = Lab(Path(td))
+        address = "10.10.4.31"
+        scenario = boot_scenario(address, lab.public_key(1))
+        unsafe = "Refuse unsafe SSH controller inputs"
+
+        result, _ = lab.start(PUBLISHER.name, scenario, "--check")
+        assert result.returncode == 0, f"check mode without a pin file: {result.stdout}{result.stderr}"
+        assert not os.path.lexists(lab.pin_file), "check mode created the pin file"
+        assert not lab.inventory.exists(), "check mode published inventory"
+
+        # Another publication holds the shared lock: nothing is created yet.
+        lab.database_lock.mkdir()
+        result, _ = lab.start(PUBLISHER.name, scenario)
+        assert failed_task(result.stdout) == "Refuse a concurrent update of the owner's SSH pins", result.stdout
+        assert not os.path.lexists(lab.pin_file), "the pin file was created without the shared lock"
+        lab.database_lock.rmdir()
+
+        elsewhere = lab.tmp / "elsewhere"
+        for label, target in (("link to a file", True), ("dangling link", False), ("directory", None)):
+            if target is None:
+                lab.pin_file.mkdir()
+            else:
+                lab.pin_file.symlink_to(elsewhere)
+                if target:
+                    elsewhere.write_text("", encoding="utf-8")
+            for options in ((), ("--check",)):
+                result, _ = lab.start(PUBLISHER.name, scenario, *options)
+                assert result.returncode != 0, f"{label} {options}: accepted as the pin file"
+                assert failed_task(result.stdout) == unsafe, f"{label} {options}: {result.stdout}"
+                assert not lab.inventory.exists(), f"{label} {options}: published inventory"
+                assert lab.unlocked(), f"{label} {options}: refusal left a lock behind"
+            if target is None:
+                assert not list(lab.pin_file.iterdir()), f"{label}: something was written into it"
+                lab.pin_file.rmdir()
+            else:
+                assert lab.pin_file.is_symlink(), f"{label}: the link was replaced"
+                assert elsewhere.exists() is target and (not target or not elsewhere.read_bytes()), (
+                    f"{label}: its target was written")
+                lab.pin_file.unlink()
+                elsewhere.unlink(missing_ok=True)
+
+        # A missing pin file is fine; a missing private key is not.
+        key = lab.home / ".ssh/hyperlab_ed25519"
+        key.rename(lab.tmp / "key")
+        result, _ = lab.start(PUBLISHER.name, scenario)
+        assert failed_task(result.stdout) == unsafe, f"no private key: {result.stdout}"
+        assert not os.path.lexists(lab.pin_file) and not lab.inventory.exists(), "no private key: something was made"
+        (lab.tmp / "key").rename(key)
+
+        # It is created before anything can refuse the pin, so its mode is
+        # seen here as the play makes it, not as the pin module leaves it.
+        result, _ = lab.start(PUBLISHER.name, boot_scenario(address, "not a host key"))
+        assert failed_task(result.stdout) == "Read the guest SSH host key through QEMU Guest Agent", result.stdout
+        assert lab.pin_file.read_bytes() == b"" and lab.pin_file.stat().st_mode & 0o7777 == 0o600, (
+            f"the new pin file: {oct(lab.pin_file.stat().st_mode)}")
+        lab.pin_file.unlink()
+
+        result, _ = lab.start(PUBLISHER.name, scenario)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert lab.pin_file.stat().st_mode & 0o7777 == 0o600, oct(lab.pin_file.stat().st_mode)
+        assert lab.pins() == {address: [lab.public_key(1)]}, lab.pins()
+        assert lab.ssh(1).returncode == 0, lab.ssh(1).stderr
+
+
+def check_close_access_lookup() -> None:
+    """guest-close-access.yml compares with the pin the publisher wrote, in the same file."""
+    name = "Refuse a host key that differs from the pinned one"
+    with tempfile.TemporaryDirectory() as td:
+        lab = Lab(Path(td))
+        address = "10.10.4.31"
+        result, _ = lab.start(PUBLISHER.name, boot_scenario(address, lab.public_key(1)))
+        assert result.returncode == 0, result.stdout + result.stderr
+
+        plays = guest_contract.load_unique((ROOT / "playbooks/guest-close-access.yml").read_text(encoding="utf-8"))
+        proof = plays[1]
+        proof["tasks"] = [task for task in proof["tasks"] if task["name"] == name]
+        assert len(proof["tasks"]) == 1, f"expected one task {name!r}"
+
+        def lookup(boot: int) -> subprocess.CompletedProcess[str]:
+            """The real task, delegated to this host from the published record."""
+            argv, environment = guest_contract.playbook_invocation(
+                lab.tmp, [proof], {"guest_close_host_key": {"stdout": f"{address} {lab.public_key(boot)}"}},
+                inventory=lab.inventory)
+            environment["HOME"] = str(lab.home)
+            return subprocess.run(argv, cwd=lab.tmp, env=environment, text=True, capture_output=True, check=False)
+
+        result = lookup(1)
+        assert result.returncode == 0, f"close-access does not find the published pin: {result.stdout}{result.stderr}"
+        result = lookup(2)
+        assert failed_task(result.stdout) == name, f"close-access accepted another key: {result.stdout}{result.stderr}"
+        # The operator's own file is no pin.
+        lab.pin_file.rename(lab.known_hosts)
+        result = lookup(1)
+        assert failed_task(result.stdout) == name, f"close-access read the operator's known_hosts: {result.stdout}"
 
 
 def pausing_publisher(tmp: Path, barrier: Path) -> Path:
@@ -501,7 +669,7 @@ def check_shared_known_hosts_publication() -> None:
             b = Lab(root / "b", machine="srv-fix-02", owner=a)
             address_a, address_b = "10.10.4.31", "10.10.4.32"
             before = f"{address_a} {a.public_key(1)}\n{address_b} {b.public_key(1)}\n"
-            a.known_hosts.write_text(before, encoding="utf-8")
+            a.pin_file.write_text(before, encoding="utf-8")
             barrier = root / "barrier"
             barrier.mkdir()
 
@@ -525,7 +693,7 @@ def check_shared_known_hosts_publication() -> None:
                     assert a.database_lock.is_dir(), "the contender removed the first publisher's database lock"
                     assert not b.identity_lock.exists(), "the contender left its own Machine lock behind"
                     assert not b.inventory.exists(), "the contender published inventory despite refusal"
-                    assert a.known_hosts.read_text(encoding="utf-8") == before, "contention changed the database"
+                    assert a.pin_file.read_text(encoding="utf-8") == before, "contention changed the database"
             finally:
                 (barrier / "release").touch()
                 output = first.communicate(timeout=300)[0]
@@ -575,7 +743,7 @@ def check_disposable_repin() -> None:
         assert lab.ssh(3).returncode == 0, lab.ssh(3).stderr
         assert lab.ssh(2).returncode == 255, "strict SSH accepted the second boot's key after the power cycle"
 
-        before = (lab.known_hosts.read_text(), lab.inventory.read_text())
+        before = (lab.pin_file.read_text(), lab.inventory.read_text())
         # A boot whose key cannot be read through the agent fails the start
         # and leaves the pin alone; nothing reads a key from the network.
         failing = boot_scenario("10.10.4.32", "")
@@ -585,14 +753,14 @@ def check_disposable_repin() -> None:
         result, _ = lab.start("vm-start.yml", failing)
         assert result.returncode != 0, "a start whose host key could not be pinned succeeded"
         assert "Read the guest SSH host key through QEMU Guest Agent" in result.stdout, result.stdout
-        assert (lab.known_hosts.read_text(), lab.inventory.read_text()) == before, "a failed pin changed the pin"
+        assert (lab.pin_file.read_text(), lab.inventory.read_text()) == before, "a failed pin changed the pin"
         assert lab.unlocked(), "a failed key read left a lock behind"
 
         failing["domifaddr"] = [{"stdout": "no managed IPv4 address"}]
         result, _ = lab.start("vm-start.yml", failing)
         assert result.returncode != 0, "a start whose address could not be discovered succeeded"
         assert "Resolve the unique managed guest address through QEMU Guest Agent" in result.stdout
-        assert (lab.known_hosts.read_text(), lab.inventory.read_text()) == before, "failed discovery changed the pin"
+        assert (lab.pin_file.read_text(), lab.inventory.read_text()) == before, "failed discovery changed the pin"
         assert lab.unlocked(), "failed discovery left a lock behind"
 
         # Not a new boot: no discovery, no pin, no inventory.
@@ -606,7 +774,7 @@ def check_disposable_repin() -> None:
             assert not any("qemu-agent-command" in argv or "domifaddr" in argv or argv[0] in ("start", "destroy")
                            for argv in calls), f"{label} {playbook}: boot or publisher ran ({calls})"
             assert lab.unlocked(), f"{label} {playbook}: a lock was left behind"
-        assert (lab.known_hosts.read_text(), lab.inventory.read_text()) == before, "a start that made no boot repinned"
+        assert (lab.pin_file.read_text(), lab.inventory.read_text()) == before, "a start that made no boot repinned"
 
 
 def failed_task(output: str) -> str | None:
@@ -625,7 +793,7 @@ def check_pin_failure() -> None:
     with tempfile.TemporaryDirectory() as td:
         lab = Lab(Path(td))
         lab.boot("vm-start.yml", 1, "10.10.4.31")
-        before = (lab.known_hosts.read_text(), lab.inventory.read_text())
+        before = (lab.pin_file.read_text(), lab.inventory.read_text())
         # A key tool that succeeds with a line for another address: the
         # known_hosts module refuses it, also when the contract runs as root.
         public = " ".join(lab.host_key(2).with_suffix(".pub").read_text().split()[:2])
@@ -636,7 +804,7 @@ def check_pin_failure() -> None:
         result = subprocess.run(argv, cwd=lab.tmp, env=environment, text=True, capture_output=True, check=False)
         assert result.returncode != 0, "a start whose pin could not be replaced succeeded"
         assert failed_task(result.stdout) == "Pin the guest SSH host key for strict checking", result.stdout
-        assert (lab.known_hosts.read_text(), lab.inventory.read_text()) == before, (
+        assert (lab.pin_file.read_text(), lab.inventory.read_text()) == before, (
             "a failed pin replacement still changed the pin or published inventory")
         assert lab.unlocked(), "a failed pin replacement left a lock behind"
 
@@ -876,6 +1044,9 @@ def main() -> int:
     check_guardian_color_publication()
     check_duplicate_pins()
     check_replaceable_pins()
+    check_operator_known_hosts()
+    check_pin_file()
+    check_close_access_lookup()
     check_shared_known_hosts_publication()
     check_disposable_repin()
     check_pin_failure()

@@ -26,6 +26,16 @@
       {{ guest_inventory_runtime_path }}/{{ guest_inventory_plan.name }}.inventory.lock
     guest_inventory_known_hosts_lock_path: >-
       {{ guest_inventory_runtime_path }}/known-hosts.lock
+    # Only this play writes the pin file. An ordinary ssh adds other host keys
+    # to the operator's own known_hosts (UpdateHostKeys); OpenSSH turns that
+    # off when UserKnownHostsFile is set, as the published record sets it.
+    # guest-close-access.yml and hyperlabctl's Verify name the same file.
+    guest_inventory_pin_file: >-
+      {{ guest_inventory_operator_home }}/.ssh/hyperlab_known_hosts
+    guest_inventory_pin_file_exists: >-
+      {{ (guest_inventory_ssh_inputs.results
+          | selectattr('item', 'equalto', guest_inventory_pin_file)
+          | first).stat.exists }}
   tasks:
     # ADR 0018: after a new disposable boot, managed Start and Power Cycle
     # hand over the lock they took before the boot (roles/guest/tasks/main.yml).
@@ -222,23 +232,34 @@
         follow: false
       loop:
         - "{{ guest_inventory_operator_home }}/.ssh/hyperlab_ed25519"
-        - "{{ guest_inventory_operator_home }}/.ssh/known_hosts"
+        - "{{ guest_inventory_pin_file }}"
       register: guest_inventory_ssh_inputs
 
     - name: Refuse unsafe SSH controller inputs
       ansible.builtin.assert:
         that:
           - guest_inventory_ssh_inputs.results | length == 2
-          - item.stat.isreg | default(false)
-          - not (item.stat.islnk | default(false))
-          - item.stat.pw_name == guest_inventory_plan.owner
+          # Only the pin file may be missing: the next task creates it.
+          - item.stat.exists or item.item == guest_inventory_pin_file
+          - not item.stat.exists or item.stat.isreg
+          - not item.stat.exists or not item.stat.islnk
+          - not item.stat.exists or item.stat.pw_name == guest_inventory_plan.owner
         fail_msg: >-
-          Runtime inventory requires the operator-owned private SSH identity
-          and strict known-hosts database.
+          Runtime inventory requires the operator-owned private SSH identity,
+          and a Machine pin file that is missing or a regular file of the
+          operator's. Unsafe: {{ item.item }}
         quiet: true
       loop: "{{ guest_inventory_ssh_inputs.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+    - name: Create the missing Machine pin file
+      when: not (guest_inventory_pin_file_exists | bool)
+      ansible.builtin.copy:
+        content: ''
+        dest: "{{ guest_inventory_pin_file }}"
+        mode: '0600'
+        force: false
 
     - name: Resolve the unique managed guest address through QEMU Guest Agent
       ansible.builtin.command:
@@ -278,7 +299,8 @@
 
     # OpenSSH matches clear and hashed host fields. known_hosts replaces
     # only one unmarked line of the same key type, so refuse duplicates
-    # and incompatible entries before any update.
+    # and incompatible entries before any update. Check mode creates no pin
+    # file, and one that is missing there has no entry.
     - name: Find all existing SSH pins for the selected address
       ansible.builtin.command:
         argv:
@@ -286,15 +308,16 @@
           - -F
           - "{{ guest_inventory_address.stdout }}"
           - -f
-          - "{{ guest_inventory_operator_home }}/.ssh/known_hosts"
+          - "{{ guest_inventory_pin_file }}"
       register: guest_inventory_previous_keys
       changed_when: false
       check_mode: false
       failed_when: >-
-        guest_inventory_previous_keys.rc not in [0, 1] or
-        guest_inventory_previous_keys.stderr | length > 0 or
-        (guest_inventory_previous_keys.rc == 1 and
-         guest_inventory_previous_keys.stdout | length > 0)
+        (not ansible_check_mode or guest_inventory_pin_file_exists | bool) and
+        (guest_inventory_previous_keys.rc not in [0, 1] or
+         guest_inventory_previous_keys.stderr | length > 0 or
+         (guest_inventory_previous_keys.rc == 1 and
+          guest_inventory_previous_keys.stdout | length > 0))
 
     - name: Refuse duplicate SSH pins for the selected address
       ansible.builtin.assert:
@@ -303,7 +326,7 @@
             guest_inventory_previous_keys.stdout_lines
             | reject('match', '^#') | list | length <= 1
         fail_msg: >-
-          The strict known-hosts database has duplicate entries for
+          {{ guest_inventory_pin_file }} has duplicate entries for
           {{ guest_inventory_address.stdout }}, including any hashed matches.
           Inspect and resolve them before retrying; no inventory was published.
 
@@ -313,9 +336,9 @@
           - item.split() | length >= 3
           - item.split()[1] == 'ssh-ed25519'
         fail_msg: >-
-          The strict known-hosts entry for {{ guest_inventory_address.stdout }}
-          is not an unmarked Ed25519 pin. Inspect and resolve it before retrying;
-          no inventory was published.
+          The entry for {{ guest_inventory_address.stdout }} in
+          {{ guest_inventory_pin_file }} is not an unmarked Ed25519 pin.
+          Inspect and resolve it before retrying; no inventory was published.
       loop: >-
         {{ guest_inventory_previous_keys.stdout_lines
            | reject('match', '^#') | list }}
@@ -324,7 +347,7 @@
 
     - name: Pin the guest SSH host key for strict checking
       ansible.builtin.known_hosts:
-        path: "{{ guest_inventory_operator_home }}/.ssh/known_hosts"
+        path: "{{ guest_inventory_pin_file }}"
         name: "{{ guest_inventory_address.stdout }}"
         key: "{{ guest_inventory_host_key.stdout }}"
         hash_host: false
@@ -344,8 +367,8 @@
               'guest_desktop_hyprland_guardian_network=' ~ (guest_inventory_network.name | quote),
               "ansible_ssh_common_args='-o BatchMode=yes " ~
               '-o StrictHostKeyChecking=yes ' ~
-              '-o UserKnownHostsFile=' ~ guest_inventory_operator_home ~
-              "/.ssh/known_hosts -o IdentitiesOnly=yes'"
+              '-o UserKnownHostsFile=' ~ guest_inventory_pin_file ~
+              " -o IdentitiesOnly=yes'"
             ] + (
               ['guest_desktop_hyprland_guardian_color=' ~ (guest_inventory_network.visual_color | lower | quote)]
               if guest_inventory_network.visual_color is defined else []
@@ -361,6 +384,31 @@
           {{ guest_inventory_runtime_path }}/{{ guest_inventory_plan.name }}.ini
         owner: "{{ guest_inventory_plan.owner }}"
         mode: '0600'
+
+    # Read only, and only to explain: whatever this finds, or cannot read,
+    # changes neither the pin nor the outcome.
+    - name: Look for the address in the operator's own known_hosts
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/ssh-keygen
+          - -F
+          - "{{ guest_inventory_address.stdout }}"
+          - -f
+          - "{{ guest_inventory_operator_home }}/.ssh/known_hosts"
+      register: guest_inventory_operator_entries
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Say that the operator's own entries are not used
+      when:
+        - guest_inventory_operator_entries.rc == 0
+        - guest_inventory_operator_entries.stdout | length > 0
+      ansible.builtin.debug:
+        msg: >-
+          ~/.ssh/known_hosts has entries for {{ guest_inventory_address.stdout }}.
+          The platform does not use them and left them alone. To remove them:
+          ssh-keygen -R {{ guest_inventory_address.stdout }}
 
   handlers:
     - name: Release the shared SSH pin database lock

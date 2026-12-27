@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Compare only the managed semantic fields of two libvirt network XML files."""
+"""Compare only the managed semantic fields of two libvirt network XML files.
+
+The fields are the name, the bridge, the forward mode, the IP address, the
+DHCP range, the DHCP hosts and the port isolation.
+"""
 from __future__ import annotations
 
 import json
@@ -14,6 +18,9 @@ def spec(text: str) -> dict[str, object]:
     forward = root.find("forward")
     ip = root.find("ip")
     dhcp_range = root.find("./ip/dhcp/range")
+    # Only the direct child: <forward><nat> can hold a <port> of its own, the
+    # NAT port range. Absent, "no" and "yes" stay three different values.
+    port = root.find("port")
     dhcp_hosts = [
         dict(sorted(host.attrib.items()))
         for host in root.findall("./ip/dhcp/host")
@@ -26,6 +33,7 @@ def spec(text: str) -> dict[str, object]:
         "ip": dict(sorted((ip.attrib if ip is not None else {}).items())),
         "dhcp_range": dict(sorted((dhcp_range.attrib if dhcp_range is not None else {}).items())),
         "dhcp_hosts": dhcp_hosts,
+        "port_isolated": port.get("isolated") if port is not None else None,
     }
 
 

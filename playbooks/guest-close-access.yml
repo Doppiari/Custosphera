@@ -52,10 +52,13 @@
       register: guest_close_host_key
       changed_when: false
 
+    # The file vm-guest-inventory.yml pins into, below the home of the account
+    # that runs this play.
     - name: Refuse a host key that differs from the pinned one
       delegate_to: localhost
       ansible.builtin.command:
-        argv: [ssh-keygen, -F, "{{ ansible_host }}"]
+        argv: [ssh-keygen, -F, "{{ ansible_host }}", -f,
+               "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/hyperlab_known_hosts"]
       register: guest_close_pinned
       changed_when: false
       failed_when: >-

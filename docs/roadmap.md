@@ -182,8 +182,8 @@ until then the VM specs below are the reviewed definitions.
 |---|---|---|---|---|---|---|
 | `arch-dev-vfio` | arch (sealed upstream base) | dev | dev | permanent | NVIDIA, kvmfr, Looking Glass, Workspace Shell accepted on Nitro | pre-login and input gate, audio proof, seal as `workstation-dev` |
 | `arch-dev` | arch | dev | none | permanent | Nitro lifecycle gate passed; shared workstation roles | capture as `arch-dev-standard` for `workstation-dev-standard` |
-| `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
-| `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
+| `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software); the `gaming-clean` Template makes the same Machine from the upstream image, not played on yet | create one on Nitro and play; a capture later, for a faster creation |
+| `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software); the `gaming-dirty` Template makes the same Machine from the upstream image, not played on yet | create one on Nitro and play; a capture later, for a faster creation |
 | `arch-browser` | arch | dirty | none | permanent (candidate) | profile, playbook, spec (software) | capture as `arch-browser` for `browser-disposable` |
 | `debian-dev` | debian-server (not built) | dev | none | permanent | spec only | capture `debian-server`, first boot on the shared roles |
 | `fedora-dev` | fedora (sealed upstream base) | dev | none | permanent | spec only | first boot on the shared roles |
@@ -336,8 +336,9 @@ Machine. Every Template still pins one sealed image:
 | services | `svc-*` | `svc-*` | | per Template | no |
 | disposable | `browser-disposable` | | | no | minimal |
 
-`server-arch` and `server-fedora` need no Workbench capture: they use the
-sealed upstream cloud images with cloud-init. `server-debian` does: the
+`server-arch`, `server-fedora`, `workstation-personal`, `gaming-clean` and
+`gaming-dirty` need no Workbench capture: they use the sealed upstream cloud
+images with cloud-init. `server-debian` does: the
 upstream Debian image has no QEMU Guest Agent, so it waits, as a draft, for
 the `debian-server` capture. At creation the operator chooses name, network
 and resources (profile or custom RAM, vCPUs and disk) within what the
@@ -402,11 +403,20 @@ optional lease does not make the Template runnable with the GPU.
       with its `personal` profile and `playbooks/guest-arch-personal.yml`
       (software-verified)
 - [ ] a Machine from `workstation-personal` created and used on Nitro
-- [x] Linux `gaming-clean` and `gaming-dirty` draft Templates, with the
-      placeholder manifests that reserve their Workbench captures and their
-      reviewed profile playbooks (software-verified)
-- [ ] `gaming-clean` and `gaming-dirty` ready on sealed captures of
-      `arch-gaming-clean` and `arch-gaming-dirty`
+- [x] Linux `gaming-clean` and `gaming-dirty` Templates, first as drafts,
+      with the placeholder manifests that reserve their Workbench captures
+      and their reviewed profile playbooks (software-verified)
+- [x] `gaming-clean` ready on the upstream `arch` image, with a disk of at
+      least 100 GiB in every size (`minimum_disk_gib`); it can be created and
+      was not played on yet (software-verified)
+- [ ] a Machine from `gaming-clean` created on Nitro and played on; the memory
+      it gets on the 16 GB laptop written down
+- [x] `gaming-dirty` ready the same way, on `dirty` only; it can be created
+      and was not played on yet (software-verified)
+- [ ] a Machine from `gaming-dirty` created on Nitro and played on, after the
+      clean one or after a restart of the computer
+- [ ] sealed captures of `arch-gaming-clean` and `arch-gaming-dirty`, for a
+      faster creation
 - [ ] `gaming-offline` (needs its own rice profile) and the Windows gaming
       Templates, pinned to sealed images of those profiles
 - [x] `browser-disposable` draft Template (class disposable, dirty network,
@@ -542,7 +552,8 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       The image must have a working session on both shapes, and the
       physical GPU → no-GPU → GPU define-then-start test must show Looking
       Glass, SPICE and the ladder level after each run. All remain open;
-      dual-shape planning, validation, the hook and Start require separate
+      the hook's part, the planner, the two rendered shapes and their
+      validation are software-verified, while Start requires separate
       reviewed work. Future workstation and services Templates remain
       outside the initial rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff
@@ -748,6 +759,14 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       `tests/network_sphere_contract.py`, software-verified)
 - [ ] the same on Nitro: after several `verify.sh` runs a new X11 client
       still opens on the Hyprland session's Xwayland
+- [x] a power loss or a kill during a Machine start blocks no start after
+      the next boot: the guest lifecycle's locks live in `/run`, and a lock
+      of the current boot refuses with its path, age and remedy
+      ([problem](../problems/start-locks-outlived-a-boot.md);
+      `tests/guest_contract.py`, `tests/guest_order_contract.py`,
+      software-verified)
+- [ ] the same on Nitro: a start killed while it holds its locks, the
+      refusal read, then a start that works after a reboot
 - [x] Looking Glass stream health in the host shell: the guest agent's
       answer, the sender and the stream state on the selected Machine's pane,
       and a capture restart (sender and portals, the guest keeps running)
@@ -1565,7 +1584,9 @@ The [sys-usb gate in milestone 10](#sys-usb-gate) remains in force.
 
 - **M13 — seamless guest applications:** future work, and never described as
   providing Qubes OS security properties; its shape is
-  [ADR 0041](adr/0041-seamless-guest-applications.md), proposed.
+  [ADR 0041](adr/0041-seamless-guest-applications.md), accepted for Linux
+  Machines; its filter and the host's answer for the filter's windows are
+  built, and nothing starts it. Windows Machines stay proposed.
 - Sway native parity acceptance (Sway remains the recovery session)
 
 ## Owner requirements and acceptance evidence
@@ -1774,7 +1795,7 @@ sequence substitutes for the other.
 | R1. Looking Glass B8-rc1 for no-GPU Windows | [Milestone 11](#11-visual-provenance-and-trust-model); **missing reference** for this release candidate | Research | Pin Sender, Client and transport versions, test real Windows video and verify opt-in/disabled LGMP or fallback file and clipboard paths. Linux needs its own proof. |
 | R2. mkosi for a Fedora Server Image Factory pilot | **Missing reference**; [Image Factory](adr/0021-product-lifecycle.md) | Research | Reproduce and inspect the sealed Fedora Server Image Factory image and verify boot, SSH and provenance. |
 | R3. VirtIO-Win | [Windows workshop](windows-image-workshop.md) | Research candidate for the selected guided configuration | Verify revision, signatures, redistribution terms and boot with approved drivers. |
-| R4. Waypipe | [ADR 0041](adr/0041-seamless-guest-applications.md) | Research | Isolated Linux single-window trial with restricted client and explicit proof of disabled implicit transfers. |
+| R4. Waypipe | [ADR 0041](adr/0041-seamless-guest-applications.md) | Accepted for Linux Machines; the filter and the host's answer for its windows are built, nothing starts it, proof open | Isolated Linux single-window trial with restricted client and explicit proof of disabled implicit transfers. |
 | R5. WSLg | **Missing reference**; [ADR 0041](adr/0041-seamless-guest-applications.md) | Research | Check applicability to the actual guest/backend and evaluate app, origin and crossing boundaries. |
 | R6. WinApps / FreeRDP | [ADR 0041](adr/0041-seamless-guest-applications.md) for RemoteApp; **missing reference** for WinApps | Research | Prove compatible single-app Windows output, host-owned origin, confinement and disabled implicit redirection. |
 | R7. qrexec as a policy reference | **Missing reference**; [security rules](#security-rules-every-milestone-keeps) | Research | Compare request, explicit authorization, destination binding, refusal and revocation without importing privileges. |

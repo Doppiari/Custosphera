@@ -188,11 +188,13 @@ def private_dir(runtime: Path) -> Path:
 def reviewed_argv(step_id: str, profile: str | None, spec: str, inventory: str,
                   machine: str) -> list[str] | None:
     """The one argv a step may have, except the create step's key argument."""
-    if step_id in HOST_PLAYBOOKS:
-        argv = ["ansible-playbook", HOST_PLAYBOOKS[step_id], "-K", "-e", f"guest_spec={spec}"]
-        if step_id == "create-domain":
-            argv += ["-e", "guest_start_after_create=true", "-e"]
-        return argv
+    if step_id == "create-domain":
+        return ["ansible-playbook", HOST_PLAYBOOKS[step_id], "-K", "-e", f"guest_spec={spec}",
+                "-e", "guest_start_after_create=true", "-e"]
+    if step_id == "inventory":
+        # The owner's own work: a become prompt here is not the reviewed step.
+        return ["ansible-playbook", HOST_PLAYBOOKS[step_id], "-i", "inventory.ini",
+                "-e", f"guest_spec={spec}"]
     guest = ["ansible-playbook", "-i", "inventory.ini", "-i", inventory]
     if step_id == "close-access":
         return [*guest, CLOSE_PLAYBOOK]

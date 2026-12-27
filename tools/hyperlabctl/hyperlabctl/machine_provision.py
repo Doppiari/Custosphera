@@ -153,15 +153,17 @@ def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[
         if not entry["ready"]:
             continue
         image = _image(root, entry["image"]["id"])
+        smallest_disk = entry["minimum_disk_gib"]
         profiles = {}
         for profile in entry["resource_profiles"]:
             if profile != "custom":
                 profiles[profile] = _resource_values(image, profile, memory_mb=None,
-                                                     vcpus=None, disk_gib=None)
+                                                     vcpus=None, disk_gib=None,
+                                                     minimum_disk_gib=smallest_disk)
         custom = None
         if "custom" in entry["resource_profiles"]:
             # The same bounds the factory holds a custom request to.
-            custom = custom_limits(image, cpu_count=cpu_count)
+            custom = custom_limits(image, minimum_disk_gib=smallest_disk, cpu_count=cpu_count)
         provision = _provision(entry["id"], entry["presentation"]["workspace_profile"])
         blocked = provision.pop("blocked_reason", None)
         if blocked is None and not key_entry["available"]:
@@ -248,7 +250,8 @@ def provision_steps(repo_root: Path | str, machine_id: str, *, home: Path,
                                    separators=(",", ":"))]},
         {"id": "inventory", "label": STEP_LABELS["inventory"],
          "password": False,
-         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-K",
+         # Runs as the Machine's owner and never escalates: no become prompt.
+         "argv": ["ansible-playbook", "playbooks/vm-guest-inventory.yml", "-i", "inventory.ini",
                   "-e", f"guest_spec={spec}"]},
     ]
     playbook = provision["profile_playbook"]
@@ -653,7 +656,7 @@ def validate_pinned_ssh(hostvars: dict[str, Any], argv: list[str]) -> None:
         raise Unavailable("SSH inventory lacks the Machine account")
     key_dir = Path.home() / ".ssh"
     expected = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                "-o", f"UserKnownHostsFile={key_dir / 'known_hosts'}", "-o", "IdentitiesOnly=yes",
+                "-o", f"UserKnownHostsFile={key_dir / 'hyperlab_known_hosts'}", "-o", "IdentitiesOnly=yes",
                 "-i", str(key_dir / "hyperlab_ed25519"), f"{user}@{host}"]
     if argv != expected:
         raise Unavailable("SSH inventory differs from the managed identity or host-key settings")

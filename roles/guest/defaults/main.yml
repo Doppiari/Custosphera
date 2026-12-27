@@ -53,14 +53,17 @@ guest_host_profiles_file: "{{ guest_repository_root }}/group_vars/all/hardware.y
 guest_receipt_tool: "{{ guest_repository_root }}/tools/guest_receipt.py"
 guest_state_guard_tool: "{{ guest_repository_root }}/tools/guest_state_guard.py"
 guest_xml_contract_tool: "{{ guest_repository_root }}/tools/guest_xml_contract.py"
+guest_lock_tool: "{{ guest_repository_root }}/roles/guest/files/guest-lock.py"
 guest_store_guard_tool: "{{ guest_repository_root }}/tools/guest_store_guard.py"
 guest_schema_validator: "{{ guest_repository_root }}/tools/schema_select.py"
 guest_host_profile_report_path: "{{ host_profile_report_path }}"
 guest_runtime_state_root: "{{ hyperlab_root }}/state/vms"
 guest_runtime_xml_root: "{{ hyperlab_root }}/state/domains"
+# The store's own lock directory, for the image, service and workshop roles and
+# the store guard. The guest lifecycle's locks are not in it: guest_plan.py puts
+# them below /run, so that a power loss never leaves one to the next boot.
 guest_runtime_lock_root: "{{ hyperlab_root }}/state/locks"
 guest_service_receipt_root: "{{ hyperlab_root }}/state/services"
-guest_registry_lock_path: "{{ guest_runtime_lock_root }}/registry.lock"
 # Existing system runtime parent; validation workspaces are removed in always.
 guest_tmp_root: /run
 

@@ -656,33 +656,71 @@ def disposable_rows() -> list[dict]:
     return rows
 
 
-def bridge_rows(definitions: dict[str, str]) -> list[dict]:
-    """Run both domain interfaces through the normal provider and shell formatter."""
+def observed_domains(definitions: dict[str, str], record: dict, interfaces: dict[str, str]) -> list[dict]:
+    """The provider's rows for domains with these interfaces; only the record's own has its metadata."""
     runner = RecordedRunner()
     config = Config(repo_root=runtime.ROOT, read_files=False)
     ctx = Context(config, runner)
     virsh = [config.virsh_bin, "-c", config.libvirt_uri, "-q"]
-    names = ["dev-desk", "outside-desk"]
-    runner.register(virsh + ["list", "--all", "--name"], "\n".join(names))
-    record = registry_record(names[0], "dev", "permanent")
+    runner.register(virsh + ["list", "--all", "--name"], "\n".join(interfaces))
     metadata = (f"<metadata><hl:instance xmlns:hl='{HL}' product-machine='true' "
                 f"image='arch' image-sha256='{record['image']['sha256']}' lifecycle='permanent' "
                 "device-profile='standard' network-profile='dev'/></metadata>")
-    for name in names:
+    for name, body in interfaces.items():
         header = metadata if name == record["id"] else ""
-        runner.register(virsh + ["dumpxml", name], f"<domain><name>{name}</name>{header}<devices>"
-                        "<interface type='bridge'><source bridge='virbr-dev'/></interface></devices></domain>")
+        runner.register(virsh + ["dumpxml", name],
+                        f"<domain><name>{name}</name>{header}<devices>{body}</devices></domain>")
         runner.register(virsh + ["domstate", name], "running")
     runner.register(virsh + ["net-list", "--all", "--name"], "dev\nlab")
     for name in ("dev", "lab"):
         runner.register(virsh + ["net-dumpxml", name], definitions.get(name, Result([], 1, "", "unavailable")))
     with patch("hyperlabctl.providers.memory.budget", return_value={"assignable_mb": 8192}), patch(
             "hyperlabctl.providers.domains.observe_managed_gpu_policies", return_value=({}, "ok")):
-        domains = DomainProvider().collect(ctx)
+        return DomainProvider().collect(ctx)
+
+
+def bridge_rows(definitions: dict[str, str]) -> list[dict]:
+    """Run both domain interfaces through the normal provider and shell formatter."""
+    record = registry_record("dev-desk", "dev", "permanent")
+    bridge = "<interface type='bridge'><source bridge='virbr-dev'/></interface>"
+    domains = observed_domains(definitions, record, {"dev-desk": bridge, "outside-desk": bridge})
     managed = product_row(record, domains)
     require(managed["runtime_drift"] and managed["provenance"] == "unclassified",
             "bridge resolution granted runtime agreement or provenance")
     return [managed, machine_cards({"domains": [domains[1]]})[0]]
+
+
+def two_network_rows(definitions: dict[str, str], second: str = "lab") -> list[dict]:
+    """The Dev Machine with a second interface: network sources first, then bridge sources."""
+    record = registry_record("dev-desk", "dev", "permanent")
+    rows = []
+    for kind, prefix in (("network", ""), ("bridge", "virbr-")):
+        body = "".join(f"<interface type='{kind}'><source {kind}='{prefix}{name}'/></interface>"
+                       for name in ("dev", second))
+        rows.append(product_row(record, observed_domains(definitions, record, {"dev-desk": body})))
+    return rows
+
+
+def check_two_networks(definitions: dict[str, str]) -> None:
+    record = registry_record("dev-desk", "dev", "permanent")
+    drifted = dict(machine._intent_row(record, "configuration-drift"), runtime_present=True, runtime_drift=True,
+                   observed_state="running", observed_managed=True)
+    for kind, row in zip(("network", "bridge"), two_network_rows(definitions)):
+        require(row["networks"] == ["dev", "lab"] and row["network"] == "dev",
+                f"two {kind} interfaces read {row['networks']}, not both networks")
+        require(row["state"] == "configuration-drift" and row["runtime_drift"] is True
+                and row["provenance"] == "unclassified" and row["gpu_relation"] == "unknown"
+                and row["managed"] is None and row["vfio"] is None,
+                f"two {kind} interfaces gained trust or runtime agreement")
+        changed = sorted(key for key, value in drifted.items()
+                         if key not in ("network", "networks") and row.get(key, "absent") != value)
+        added = sorted(set(row) - set(drifted) - {"provisioning", "os"})
+        require(not changed and not added,
+                f"two {kind} interfaces changed other facts of the drifted row: {changed + added}")
+    orphan = two_network_rows(definitions, "nowhere")[1]
+    for row in (orphan, two_network_rows({"dev": definitions["dev"]})[1]):
+        require(row["state"] == "configuration-drift" and row["networks"] is None and row["network"] is None,
+                f"an unresolved bridge published {row['networks']}")
 
 
 def matrix_captions() -> dict[str, str]:
@@ -777,6 +815,32 @@ BRIDGES = r'''
                       && outline.visible && outline.border.width > 0
                       && Qt.colorEqual(outline.border.color, sharedTheme.provenanceColor("dev")),
                       "an unresolved bridge must keep the outline and unknown count");
+            }
+            // Once in each network's group, once in the total (ADR 0071).
+            sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true, machines: []}));
+            for (const row of @@TWO_NETWORKS@@) {
+                stage.networkFilter = "";
+                update([row]);
+                sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true, machines: [row]}));
+                keyEvents.wait(30);
+                const cards = () => nodes(stage, item => item.objectName === "machine-tile-dev-desk" && item.visible);
+                check(stage.total === 1 && stage.filtered.length === 1 && stage.filteredOutside.length === 0
+                      && stage.groups.map(group => group.identity + group.machines.length).join(",") === "dev1,lab1"
+                      && cards().length === 2, "two networks must show one Machine, once in each group");
+                check(cards().every(card => visibleText(card, "dev, lab")
+                      && card.Accessible.name.includes("Network dev, lab")
+                      && visibleText(card, stage.icons.machineStateWord("configuration-drift"))),
+                      "a card lost one of two networks or its drift warning");
+                for (const name of ["dev", "lab"]) {
+                    const entry = find(stage, "band-entry-" + name);
+                    check(visibleText(entry, "1 machine · 1 running"), "a network lost its two-network Machine");
+                    entry.activate();
+                    keyEvents.wait(30);
+                    check(stage.networkFilter === name && cards().length === 1 && visibleText(cards()[0], "dev, lab"),
+                          "a network filter must show a two-network Machine once");
+                    entry.activate();
+                    keyEvents.wait(30);
+                }
             }
 '''
 
@@ -970,12 +1034,14 @@ def native(output: Path | None) -> None:
             check_inventory_lock(case)
         check_declared_network(rows)
         definitions = seal.definitions()
+        check_two_networks(definitions)
         ambiguous = dict(definitions, lab=definitions["lab"].replace("virbr-lab", "virbr-dev"))
         thirty = next(case for case in json.loads(seal.FIXTURE.read_text())["cases"] if case["id"] == "thirty")
         for body in (
             LIFECYCLE.replace("@@DISPOSABLE@@", json.dumps(disposable_rows())),
             BRIDGES.replace("@@BRIDGED@@", json.dumps(bridge_rows(definitions)))
-                   .replace("@@UNRESOLVED@@", json.dumps([bridge_rows({}), bridge_rows(ambiguous)])),
+                   .replace("@@UNRESOLVED@@", json.dumps([bridge_rows({}), bridge_rows(ambiguous)]))
+                   .replace("@@TWO_NETWORKS@@", json.dumps(two_network_rows(definitions))),
             RUNNING.replace("@@THIRTY@@", json.dumps(seal.rows_for(thirty))),
             EGRESS, ATTACHMENTS.replace("@@ROW@@", json.dumps(ROWS[1])),
             DENSE_EXTERNAL.replace("@@EXTERNAL@@", json.dumps(EXTERNAL)), REFRESH, HOST_NAME,

@@ -21,6 +21,9 @@ Item {
     required property var theme
     required property var record
 
+    // The most lines the detail may take; 0 shows all of it.
+    property int detailLines: 0
+
     readonly property string phase:
         feedback.record ? String(feedback.record.phase) : ""
 
@@ -103,6 +106,7 @@ Item {
 
             ShellLabel {
                 anchors.verticalCenter: parent.verticalCenter
+                objectName: "feedback-headline"
                 tokens: feedback.tokens
                 role: "meta"
                 text: feedback.headline
@@ -111,6 +115,7 @@ Item {
 
             ShellLabel {
                 anchors.verticalCenter: parent.verticalCenter
+                objectName: "feedback-time"
                 visible: text.length > 0
                 tokens: feedback.tokens
                 role: "mono"
@@ -120,11 +125,14 @@ Item {
         }
 
         ShellLabel {
+            objectName: "feedback-detail"
             width: parent.width
             visible: text.length > 0
             tokens: feedback.tokens
             role: "meta"
             wrapMode: Text.WordWrap
+            // The number Qt uses for no limit.
+            maximumLineCount: feedback.detailLines > 0 ? feedback.detailLines : 2147483647
             text: feedback.record ? String(feedback.record.detail) : ""
             color: feedback.theme.textQuiet
         }

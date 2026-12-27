@@ -54,8 +54,10 @@ entered the pipeline.
     Machine chooses at each start whether this run owns the GPU; initially
     `workstation-dev-standard` only, default without the dedicated NVIDIA
     GPU (operator's decision, 2026-11-05; unpublished source in the record).
-    Not built; image readiness, Create acceptance and the physical
-    GPU → no-GPU → GPU test remain open (see the record's preconditions).
+    Only the qemu hook's part, the spec key, the two rendered shapes and
+    their validation are built, and nothing chooses a shape; image
+    readiness, Create acceptance and the physical GPU → no-GPU → GPU test
+    remain open (see the record's preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —
     host-to-guest clipboard is one host action aimed at one Machine, over
     the pinned SSH channel to a fixed receiver.
@@ -136,8 +138,12 @@ entered the pipeline.
     correlation shown in Diagnostics, and logs shipped off the host to an
     append-only receiver.
 41. [`0041-seamless-guest-applications.md`](0041-seamless-guest-applications.md)
-    — proposed: whole desktops for now; later waypipe per application,
-    confined and without clipboard forwarding.
+    — accepted for Linux Machines, operator's decision of 2026-12-25: a
+    Machine's applications as windows on the host, through Waypipe and one
+    host filter per Machine, each in a cage, with the clipboard kept inside
+    the Machine. Built: the filter and the host's answer for its windows;
+    nothing starts it yet — a Machine is still a whole desktop. Windows
+    Machines (option B) stay proposed.
 42. [`0042-network-device-machine.md`](0042-network-device-machine.md) —
     proposed: a sys-net Machine owns the Wi-Fi card; the host routes the five
     networks through it and keeps their isolation.
@@ -447,15 +453,6 @@ remain.
   - Prerequisites: the choice of snapshot and backup options; the backup
     target, which ADR 0043 constrains if it is a USB disk; the restore drill
     on a clean host.
-
-- [ADR 0041](0041-seamless-guest-applications.md)
-  - Decision: proposed; future work in the roadmap's "Later".
-  - Built: none — a Machine is a whole desktop.
-  - Activation: none — there is no code to activate.
-  - Source: none
-  - Prerequisites: the host frame holding in every case (ADR 0039) and QEMU
-    confinement in force (ADR 0037); then the confined waypipe client and a
-    tested clipboard and drag-and-drop filter.
 
 - [ADR 0042](0042-network-device-machine.md)
   - Decision: proposed; the hardware test decides it.

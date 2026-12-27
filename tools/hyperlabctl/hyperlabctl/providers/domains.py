@@ -302,7 +302,7 @@ def installed_gpu_policy(ctx):
 
 
 def observe_pci_holders(ctx):
-    """Which live domains hold a passthrough device outside the GPU policy.
+    """Which live domains hold a passthrough device, against the GPU policy.
 
     The qemu hook decides only at prepare. A device attached to a running
     domain never reaches it, so the rung it recorded may be cleaner than the
@@ -318,8 +318,14 @@ def observe_pci_holders(ctx):
     policy could not be read, or an unmapped domain carries a QEMU
     command-line extension whose device effects are unknown: unknown, never
     clean. `reasons` says why each unverified domain is unknown.
+
+    `mapped_holders` gives each holder the policy names, with its profile.
+    Being mapped does not prove that the hook ranked this use, and the rung
+    is not read here: whoever reads it must compare the two before it
+    believes "recorded".
     """
-    result = {"state": "recorded", "outside_policy": [], "unverified": [], "reasons": {}}
+    result = {"state": "recorded", "outside_policy": [], "unverified": [], "reasons": {},
+              "mapped_holders": {}}
 
     def unknown(name, reason):
         result["unverified"].append(name)
@@ -351,7 +357,8 @@ def observe_pci_holders(ctx):
         if policy["state"] != "ok":
             unknown(name, "the installed GPU policy is unusable (%s)" % policy["state"])
         elif name in policy["mapping"]:
-            continue
+            if devices:
+                result["mapped_holders"][name] = policy["mapping"][name]
         elif devices:
             result["outside_policy"].append(name)
         else:

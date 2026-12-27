@@ -287,7 +287,8 @@ The roles install Arch packages with `community.general.pacman` (or
 version. Arch Linux is a rolling distribution: an apply installs whatever the
 enabled mirrors serve that day. The versions below are those of the official
 package records (`core`, `extra`, `multilib`) on 2026-10-27, read from the
-JSON search API (`https://archlinux.org/packages/search/json/?name=<name>`).
+JSON search API (`https://archlinux.org/packages/search/json/?name=<name>`);
+`bubblewrap` and `waypipe` were added later and read there on 2026-12-26.
 The licence column copies the record; the record names the package's own
 licence and does not inventory everything it embeds. The dependency closure
 of these packages was not resolved: it is an explicit requirement of any
@@ -328,6 +329,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [binutils](https://archlinux.org/packages/core/x86_64/binutils/) | core 2.47-4 | FSFAP; GFDL-1.3; GPL-2.0-or-later; GPL-3.0-or-later; LGPL-2.0-or-later; LGPL-3.0-or-later | H | looking_glass |
 | [brightnessctl](https://archlinux.org/packages/extra/x86_64/brightnessctl/) | extra 0.5.1-3 | MIT | H | host_desktop_sway |
 | [btop](https://archlinux.org/packages/extra/x86_64/btop/) | extra 1.4.7-1 | Apache-2.0 | H | host_desktop_sway |
+| [bubblewrap](https://archlinux.org/packages/extra/x86_64/bubblewrap/) | extra 0.13.1-1 | LGPL-2.1-or-later | H | host_desktop_sway |
 | [celluloid](https://archlinux.org/packages/extra/x86_64/celluloid/) | extra 0.30-2 | GPL-3.0-or-later | H | host_desktop_sway |
 | [cmake](https://archlinux.org/packages/extra/x86_64/cmake/) | extra 4.4.4-1 | BSD-3-Clause | HG | looking_glass, guest_looking_glass_linux |
 | [dkms](https://archlinux.org/packages/extra/any/dkms/) | extra 3.4.4-1 | GPL-2.0-or-later | HOG | looking_glass, nitro_sense, guest_looking_glass_linux |
@@ -413,6 +415,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [wayland](https://archlinux.org/packages/extra/x86_64/wayland/) | extra 1.26.0-1 | MIT | H | looking_glass |
 | [wayland-protocols](https://archlinux.org/packages/extra/any/wayland-protocols/) | extra 1.49-1 | MIT | H | looking_glass |
 | [wayland-utils](https://archlinux.org/packages/extra/x86_64/wayland-utils/) | extra 1.3.0-1 | MIT | H | host_desktop_sway |
+| [waypipe](https://archlinux.org/packages/extra/x86_64/waypipe/) | extra 0.11.3-1 | MIT | HG | host_desktop_sway, guest_desktop_hyprland |
 | [wireplumber](https://archlinux.org/packages/extra/x86_64/wireplumber/) | extra 0.5.18-1 | MIT | HG | host_desktop_sway, guest_desktop_hyprland |
 | [wl-clipboard](https://archlinux.org/packages/extra/x86_64/wl-clipboard/) | extra 2.3.0-1 | GPL-3.0-or-later | HG | host_desktop_sway, guest_desktop_hyprland |
 | [xdg-desktop-portal-gtk](https://archlinux.org/packages/extra/x86_64/xdg-desktop-portal-gtk/) | extra 1.15.3-2 | LGPL-2.0-or-later | HOG | host_desktop_sway, host_desktop_hyprland, guest_desktop_hyprland |

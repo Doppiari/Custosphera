@@ -17,6 +17,10 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 LG_BUILD_RE = re.compile(r"^B[0-9]+-[0-9]+-g[0-9a-f]{10}$")
 UUID_NAMESPACE = uuid.UUID("c18dd2cb-f9d3-4d27-8f90-f2f54dbef5b6")
+# Not on the store: every boot empties /run, so a lock never outlives the boot
+# that took it (roles/guest/files/guest-lock.py makes the directory and locks).
+# A Machine's own lock starts with "vm-": one may be called gpu or capacity.
+LIFECYCLE_LOCK_ROOT = Path("/run/hyperlab-guest-locks")
 
 
 class PlanError(ValueError):
@@ -310,6 +314,16 @@ def build_plan(
         require(manifest.get("generalized") is True,
                 "Linux images without cloud-init must be explicitly generalized")
 
+    # ADR 0019: a Machine that may run with the GPU or without it. The key
+    # being there is the request, so an explicit null is refused, not ignored.
+    gpu_lease = spec.get("gpu_lease")
+    if "gpu_lease" in spec:
+        require(gpu_lease == "optional", "spec.gpu_lease must be optional or absent")
+        require(device_profile == "vfio", "gpu_lease requires device_profile vfio")
+        require(os_family == "linux", "gpu_lease requires a Linux image")
+        require(supports.get("standard") is True,
+                f"image {image_id} does not support standard guests, which gpu_lease requires")
+
     instance_policy = manifest.get("instance_policy")
     require(instance_policy in {"multiple", "singleton"}, "unsupported instance_policy")
     if instance_policy == "singleton":
@@ -388,7 +402,6 @@ def build_plan(
     seed_dir = store / "cloud-init" / name
     state_root = store / "state" / "vms"
     xml_root = store / "state" / "domains"
-    lock_root = store / "state" / "locks"
 
     return {
         "schema_version": 1,
@@ -405,6 +418,7 @@ def build_plan(
         "network_profile": network,
         "key_vault": key_vault,
         "gpu_handoff_profile": gpu_handoff_profile,
+        "gpu_lease": gpu_lease,
         "resource_profile": selected_resource_profile,
         "memory_request": memory_request,
         "image_min_memory_mb": manifest.get("min_memory_mb"),
@@ -442,9 +456,10 @@ def build_plan(
         "tpm_path": str(store / "tpm" / name),
         "state_path": str(state_root / f"{name}.yml"),
         "xml_path": str(xml_root / f"{name}.xml"),
-        "lock_path": str(lock_root / f"{name}.lock"),
-        "capacity_lock_path": str(lock_root / "capacity.lock"),
-        "gpu_lock_path": str(lock_root / "gpu.lock"),
+        "lock_path": str(LIFECYCLE_LOCK_ROOT / f"vm-{name}.lock"),
+        "registry_lock_path": str(LIFECYCLE_LOCK_ROOT / "registry.lock"),
+        "capacity_lock_path": str(LIFECYCLE_LOCK_ROOT / "capacity.lock"),
+        "gpu_lock_path": str(LIFECYCLE_LOCK_ROOT / "gpu.lock"),
         "qemu_identity": qemu_identity_name(name),
     }
 

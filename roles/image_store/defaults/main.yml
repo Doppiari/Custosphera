@@ -81,3 +81,6 @@ image_store_capacity_plan_gib: 192
 # On Btrfs, absence of inherited NOCOW is a hard refusal by default: discovering
 # it before the first qcow2 exists is the only useful time to stop.
 image_store_require_nocow: true
+
+# The boot-only rule that removes the overlays a power loss left (ADR 0018).
+image_store_disposable_sweep_path: /etc/tmpfiles.d/hyperlab-disposable-overlays.conf

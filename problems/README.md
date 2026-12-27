@@ -15,6 +15,13 @@ proof.
   two outputs could claim the focus, and the shared shell opened the
   compositor's socket itself; the adapter now checks the whole reply, and its
   contract answers with raw bytes.
+- [`guardian-renderer-identity-fields.md`](guardian-renderer-identity-fields.md):
+  a second driver field, or a value that only ended in `i915`, could pass for
+  the integrated graphics; each descriptor must now give one whole driver and
+  one whole address.
+- [`guardian-gpu-proof-in-compositor-adapter.md`](guardian-gpu-proof-in-compositor-adapter.md):
+  the check of the graphics device first read sysfs from the compositor
+  adapter; it now belongs to the host telemetry bridge.
 - [`guardian-socket-monitor-array-conversion.md`](guardian-socket-monitor-array-conversion.md):
   Qt 6.12 converted the list of monitors as it crossed a signal, so the living
   wallpaper never started; no such list reaches the shell now.
@@ -53,6 +60,10 @@ proof.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.
+- [`start-locks-outlived-a-boot.md`](start-locks-outlived-a-boot.md):
+  a power loss during a Machine start left its lock directories on the image
+  store, and every later start was refused, reboots included; the guest
+  lifecycle's locks now live in `/run`, which a boot empties.
 - [`session-vm-asked-a-password-when-it-stopped.md`](session-vm-asked-a-password-when-it-stopped.md):
   a VM of the user session that stopped made the desktop ask for a password,
   because the sleep guard hook stopped its unit for every domain and for any
@@ -337,6 +348,10 @@ proof.
 - [`guest-kvmfr-owner-before-account.md`](guest-kvmfr-owner-before-account.md):
   on a new Machine udev resolved the kvmfr owner before cloud-init created
   the account; the role re-reads the rules when that happened.
+- [`ordinary-ssh-broke-next-start.md`](ordinary-ssh-broke-next-start.md): an
+  ordinary `ssh` added a Machine's other host keys to the operator's
+  `known_hosts`, and the next start refused them; the pins now live in a file
+  only the platform writes.
 - [`guest-host-key-unknown-after-first-boot.md`](guest-host-key-unknown-after-first-boot.md):
   a new Machine's SSH host key is now read through QEMU Guest Agent and
   pinned, never accepted from the network.

@@ -5,6 +5,11 @@ managed semantic fields against `virsh net-dumpxml --inactive`. Missing and
 changed definitions are both reconciled; this fixes the old create-only
 behaviour that left existing networks stale forever.
 
+The compared fields are the name, the bridge attributes, the forward mode, the
+IP address, the DHCP range, the DHCP hosts and the port isolation
+(`<port isolated="..."/>` directly under `<network>`, where absent, `no` and
+`yes` are three different values).
+
 Changing an active bridge is disruptive. The role therefore fails closed and
 prints the maintenance-window command:
 

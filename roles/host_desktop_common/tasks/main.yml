@@ -88,6 +88,9 @@
       - >-
         host_desktop_common_shell_stage.telemetry_fields
         == ['temperature', 'network', 'audio', 'battery', 'host']
+      - >-
+        host_desktop_common_shell_stage.telemetry_conditional_fields
+        == {'guardian_gpu': {'type': 'boolean', 'motion': ['subtle', 'full']}}
       - host_desktop_common_shell_stage.session_controls_enabled
       - >-
         host_desktop_common_shell_stage.session_action_bridge

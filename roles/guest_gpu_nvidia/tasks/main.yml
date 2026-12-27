@@ -148,6 +148,64 @@
 - name: Complete pending NVIDIA initramfs work
   ansible.builtin.meta: flush_handlers
 
+- name: Read the driver bound to the passed NVIDIA card
+  ansible.builtin.stat:
+    path: "/sys/bus/pci/devices/{{ guest_gpu_nvidia_drm_pci_address }}/driver"
+  register: guest_gpu_nvidia_bound_driver
+  changed_when: false
+
+# nouveau may hold the card since boot. The files above keep it away from the
+# next one, and what follows must judge the final driver.
+- name: Give the card to the NVIDIA driver with one restart
+  when: >-
+    guest_gpu_nvidia_bound_driver.stat.lnk_source | default('') | basename
+    != 'nvidia'
+  block:
+    # The same rule as workstation_kernel: this file is there only until the
+    # creation ends (guest_access_close_nopasswd_file).
+    - name: Look for cloud-init's sudo rule, which the end of the creation removes
+      ansible.builtin.stat:
+        path: /etc/sudoers.d/90-cloud-init-users
+      register: guest_gpu_nvidia_creation
+      changed_when: false
+
+    - name: Refuse to restart a Machine in use for its driver
+      ansible.builtin.assert:
+        that:
+          - guest_gpu_nvidia_creation.stat.exists
+          - guest_gpu_nvidia_creation.stat.isreg
+        fail_msg: "Restart {{ inventory_hostname }}, then apply the profile again."
+
+    - name: Say that a real run would restart the guest for its driver
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} would restart here, for its NVIDIA driver."
+      when: ansible_check_mode
+
+    # In check mode the module only reports that it would restart.
+    - name: Restart the guest for its NVIDIA driver
+      ansible.builtin.reboot:
+        msg: The profile restarts this Machine for its NVIDIA driver.
+        reboot_timeout: 300
+
+    - name: Read the driver bound to the card after the restart
+      ansible.builtin.stat:
+        path: "/sys/bus/pci/devices/{{ guest_gpu_nvidia_drm_pci_address }}/driver"
+      register: guest_gpu_nvidia_restarted_driver
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Require the NVIDIA driver on the card after the restart
+      ansible.builtin.assert:
+        that:
+          - >-
+            guest_gpu_nvidia_restarted_driver.stat.lnk_source | default('')
+            | basename == 'nvidia'
+        fail_msg: >-
+          {{ inventory_hostname }} restarted but the nvidia driver does not hold
+          its card. Shut {{ inventory_hostname }} down and start it, so that the
+          card is reset, then apply the profile again.
+      when: not ansible_check_mode
+
 - name: Resolve the managed NVIDIA DRM alias
   ansible.builtin.command:
     argv:

@@ -10,6 +10,9 @@
 //              nothing
 //   Activity   what recent operations actually reported
 //
+// The latest answer also stands in a strip under the list, so that it is read
+// where the operation was asked for and not at the end of the pane.
+//
 // Availability is never guessed. The reviewed machine bridge answers what
 // this machine supports right now and why it does not support the rest, and
 // that answer is shown verbatim on the disabled control.
@@ -56,6 +59,12 @@ Item {
 
     readonly property var operation:
         pane.shellState.latestOperationFor(pane.identifier)
+
+    // The row that asked last on this Machine. The strip that answers takes
+    // height from the list, and must not take that row out of sight.
+    property Item askedRow: null
+
+    onIdentifierChanged: pane.askedRow = null
 
     readonly property var diagnostics: pane.shellState.diagnosticsFor(pane.identifier)
     readonly property string diagnosticsSummary: {
@@ -185,7 +194,7 @@ Item {
 
     // Every operation goes through the same request. Destructive ones stop
     // at the shared confirmation, which captures this exact target.
-    function request(verb) {
+    function request(verb, row) {
         if (!pane.present)
             return;
 
@@ -193,6 +202,8 @@ Item {
 
         if (!entry.available)
             return;
+
+        pane.askedRow = row;
 
         if (verb === "diagnostics") {
             pane.machineActions.collectDiagnostics(pane.identifier);
@@ -228,18 +239,42 @@ Item {
     }
 
     FocusFollow {
+        id: follow
         flickable: viewport
     }
 
     Flickable {
         id: viewport
 
-        anchors.fill: parent
+        // The height before the last change.
+        property real heldHeight: 0
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: answer.top
         contentWidth: width
         contentHeight: column.implicitHeight + pane.tokens.spaceXl * 2
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         clip: true
+
+        // Only a row that was in view: the user may have scrolled away from
+        // it before the answer came.
+        onHeightChanged: {
+            const before = viewport.heldHeight;
+            const row = pane.askedRow;
+
+            viewport.heldHeight = viewport.height;
+
+            if (row === null || viewport.height >= before)
+                return;
+
+            const y = row.mapToItem(viewport.contentItem, 0, 0).y;
+
+            if (y < viewport.contentY + before && y + row.height > viewport.contentY)
+                follow.reveal(row);
+        }
 
         Column {
             id: column
@@ -422,6 +457,8 @@ Item {
                     model: pane.machineActions.connectVerbs
 
                     delegate: PanelRow {
+                        id: connectRow
+
                         required property var modelData
 
                         readonly property var entry: pane.capability(modelData)
@@ -463,7 +500,7 @@ Item {
                                 : modelData === "looking-glass" && pane.unverified
                                 ? "not verified yet" : "open")
 
-                        onActivated: pane.request(modelData)
+                        onActivated: pane.request(modelData, connectRow)
                     }
                 }
             }
@@ -506,6 +543,8 @@ Item {
                     model: pane.machineActions.streamVerbs
 
                     delegate: PanelRow {
+                        id: streamRow
+
                         required property var modelData
 
                         readonly property var entry: pane.capability(modelData)
@@ -522,7 +561,7 @@ Item {
                         disabledReason: entry.reason
                         hint: "sender and portals · the guest keeps running"
 
-                        onActivated: pane.request(modelData)
+                        onActivated: pane.request(modelData, streamRow)
                     }
                 }
             }
@@ -554,6 +593,8 @@ Item {
                     model: pane.machineActions.powerVerbs
 
                     delegate: PanelRow {
+                        id: powerRow
+
                         required property var modelData
 
                         readonly property var entry: pane.capability(modelData)
@@ -570,7 +611,7 @@ Item {
                         disabledReason: entry.reason
                         hint: modelData === "start" && pane.unverified ? "not verified yet" : "run"
 
-                        onActivated: pane.request(modelData)
+                        onActivated: pane.request(modelData, powerRow)
                     }
                 }
             }
@@ -594,6 +635,8 @@ Item {
                     model: pane.machineActions.advancedVerbs
 
                     delegate: PanelRow {
+                        id: advancedRow
+
                         required property var modelData
 
                         readonly property var entry: pane.capability(modelData)
@@ -610,7 +653,7 @@ Item {
                         disabledReason: entry.reason
                         hint: "confirmation required"
 
-                        onActivated: pane.request(modelData)
+                        onActivated: pane.request(modelData, advancedRow)
                     }
                 }
             }
@@ -634,6 +677,7 @@ Item {
             }
 
             PanelRow {
+                id: diagnosticsRow
                 objectName: "machine-collect-diagnostics"
                 readonly property var entry: pane.capability("diagnostics")
                 width: parent.width
@@ -647,7 +691,7 @@ Item {
                 disabledReason: pane.machineActions.diagnosticsBusy
                     ? "A diagnostics collection is already running" : entry.reason
                 hint: "up to 12½ minutes"
-                onActivated: pane.request("diagnostics")
+                onActivated: pane.request("diagnostics", diagnosticsRow)
             }
 
             ShellLabel {
@@ -771,6 +815,7 @@ Item {
             }
 
             PanelRow {
+                id: closeAccessRow
                 objectName: "machine-close-access"
                 readonly property var entry: pane.capability("close-access")
                 width: parent.width
@@ -784,10 +829,11 @@ Item {
                 enabled: visible && entry.available && !pane.machineActions.busyFor(pane.identifier)
                 disabledReason: entry.reason
                 interactive: true
-                onActivated: pane.request("close-access")
+                onActivated: pane.request("close-access", closeAccessRow)
             }
 
             PanelRow {
+                id: verifyRow
                 objectName: "machine-verify-provisioning"
                 readonly property var entry: pane.capability("verify-existing")
                 width: parent.width
@@ -799,7 +845,7 @@ Item {
                 enabled: visible && entry.available && !pane.machineActions.busyFor(pane.identifier)
                 disabledReason: entry.reason
                 interactive: true
-                onActivated: pane.request("verify-existing")
+                onActivated: pane.request("verify-existing", verifyRow)
             }
 
             ShellLabel {
@@ -1019,6 +1065,43 @@ Item {
                     : "Power operations for this external machine go directly to the host."
                 color: pane.theme.textQuiet
             }
+        }
+    }
+
+    // The latest answer, always in sight. Activity keeps the same record with
+    // its whole detail.
+    Item {
+        id: answer
+
+        objectName: "machine-answer-strip"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: pane.operation !== null
+        height: pane.operation !== null
+            ? latest.implicitHeight + pane.tokens.spaceMd * 2 : 0
+
+        ShellDivider {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            vertical: false
+            tokens: pane.tokens
+            theme: pane.theme
+        }
+
+        ActionFeedback {
+            id: latest
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: pane.tokens.spaceXl
+            anchors.rightMargin: pane.tokens.spaceXl
+            anchors.topMargin: pane.tokens.spaceMd
+            tokens: pane.tokens
+            theme: pane.theme
+            record: pane.operation
+            detailLines: 2
         }
     }
 }

@@ -14,7 +14,15 @@ Source checks: the deployed files, no colour literal or constructor, one
 tables with the same keys, the atmosphere fed only by geometry and a clock,
 and no retyped geometry B number.
 
-`--renders DIR` keeps the five 1920x1080 fixture captures.
+Small windows: at each size of SIZES, with the five networks and a Machine in
+lab, every text of the details can be read (by wheel, by Page Down), the line
+that says there is more tells the truth, no text passes the dividing line, no
+line of words is drawn over another or leaves the stage, the words give way in
+their order, and the panel takes only height the drawing leaves. At 1920x1080
+the places and radii of the spheres are the recorded ones, in every fixture.
+
+`--renders DIR` keeps the five 1920x1080 fixture captures and one of each
+small window.
 """
 from __future__ import annotations
 
@@ -49,6 +57,47 @@ VIEW_FILES = ("SfereView.qml", "SealFloor.qml", "SealAmbient.qml", "HostKeystone
 # The atmosphere's whole interface: the seal's geometry and one clock.
 AMBIENT_INPUTS = {"tokens", "theme", "active", "time", "centreX", "floorY", "radius", "tilt",
                   "hostX", "hostY", "hostRadius"}
+
+# Each size with how the words must give way there: whether the drawing is
+# spread, "isolated · sealed" has its own line, and the host's sentence is
+# still drawn. The harness window has a 37 px bar over the page. The last
+# word says that the Machine inventory is stale, which makes every line
+# longer, the freshness line most of all.
+SIZES = (
+    (1280, 720, {"spread": True, "apart": False, "sentence": True}, False),
+    (1366, 768, {"spread": True, "apart": False, "sentence": True}, False),
+    (945, 1037, {"spread": True, "apart": False, "sentence": True}, False),
+    (760, 900, {"spread": True, "apart": True, "sentence": True}, False),
+    (700, 1000, {"spread": False, "apart": True, "sentence": False}, False),
+    (620, 1000, {"spread": True, "apart": True, "sentence": False}, False),
+    (800, 640, {"spread": True, "apart": False, "sentence": False}, False),
+    (720, 680, {"spread": True, "apart": False, "sentence": False}, False),
+    (1920, 1080, {"spread": False, "apart": False, "sentence": True}, False),
+    (1280, 720, {"spread": True, "apart": False, "sentence": True}, True),
+    (945, 1037, {"spread": True, "apart": True, "sentence": True}, True),
+)
+# Where every network's details are read to the end, by wheel and by key.
+READ_WHOLE = ((1280, 720), (1366, 768), (945, 1037))
+# Pages too low for every step: how many pixels of the nearest network's words
+# the stage cut off at the bottom before small windows were looked at. The
+# steps may not cut more. There the blank space of two lines may meet by a few
+# pixels, their letters may not.
+LOW = {(800, 640): 22.03, (720, 680): 0}
+# Where Machines outside the seal are listed in the corner of a narrow page.
+CROWDED = (620, 1000)
+EXTERNAL = [{"name": name, "state": "running", "networks": ["hl-lab-testbed"]} for name in ("hl-lab-host", "hl-lab-peer")]
+# The drawing at 1920x1080 before small windows were looked at: the seal's
+# radius, then the x, y and radius of each sphere on the stage.
+FULL_SIZE = {
+    "radius": 400.7614,
+    "places": {
+        "clean": (960.0, 368.7791, 49.1268),
+        "dirty": (578.8532, 275.0696, 45.2839),
+        "dev": (724.4383, 123.4444, 39.0659),
+        "lab": (1195.5617, 123.4444, 39.0659),
+        "services": (1341.1468, 275.0696, 45.2839),
+    },
+}
 
 
 def require(condition: bool, message: str) -> None:
@@ -557,6 +606,212 @@ MOTION = r'''
             sharedTokens.reducedMotion = true;
 '''
 
+FULL_SIZE_CHECK = r'''
+            const today = @@FULL_SIZE@@;
+            check(Math.abs(view.sealRadius - today.radius) < 0.01
+                  && Object.keys(today.places).every(name => {
+                      const place = view.places.find(row => row.name === name);
+                      return place && Math.abs(place.x - today.places[name][0]) < 0.01
+                          && Math.abs(place.y - today.places[name][1]) < 0.01
+                          && Math.abs(place.radius - today.places[name][2]) < 0.01;
+                  }), "at 1920x1080 the drawing is not the one of a full page");
+'''
+
+SMALL = r'''
+            const expected = @@EXPECTED@@, everyNetwork = @@EVERY@@, low = @@LOW@@;
+            const stage = find(view, "sfere-stage"), panel = find(view, "sfere-panel");
+            const details = find(view, "sfere-panel-details"), more = find(view, "sfere-panel-more");
+            // Where the words of a label are inside another item: the text as
+            // it is laid out, not the room its label was given.
+            function box(item, parent) {
+                const width = Math.max(item.contentWidth, 1), left = (item.width - width)
+                    * (item.horizontalAlignment === Text.AlignHCenter ? 0.5 : 0);
+                const from = item.mapToItem(parent, left, 0);
+                const to = item.mapToItem(parent, left + width, Math.min(item.height, item.implicitHeight)
+                                                                - (item.singleLine ? 0 : item.lineSpace));
+                return {left: from.x, top: from.y, right: to.x, bottom: to.y};
+            }
+            function texts(root) {
+                return nodes(root, item => item.text !== undefined && item.contentWidth !== undefined
+                                           && String(item.text).length > 0 && shown(item));
+            }
+            // Whether every text of the details is inside the panel now.
+            function inside(item) {
+                const at = box(item, panel);
+                return at.top >= 0 && at.bottom <= panel.height && at.left >= 0;
+            }
+            // Contract 1: read the details from the top to the end one step at
+            // a time; every text must have been whole inside the panel once.
+            function readAll(step) {
+                const seen = [];
+                for (let turn = 0; turn < 40; turn++) {
+                    for (const item of texts(find(view, "sfere-panel-network")))
+                        if (inside(item) && seen.indexOf(item.objectName + item.text) < 0)
+                            seen.push(item.objectName + item.text);
+                    const before = details.contentY;
+                    step();
+                    for (let wait = 0; wait < 100 && (wait < 2 || details.moving); wait++) keyEvents.wait(10);
+                    if (details.contentY <= before) break;
+                }
+                return texts(find(view, "sfere-panel-network"))
+                    .every(item => seen.indexOf(item.objectName + item.text) >= 0);
+            }
+            check(details !== null && more !== null, "the details under the seal do not scroll");
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
+            let scrolled = 0;
+            for (let turn = 1; turn <= networks.length; turn++) {
+                details.contentY = details.contentHeight;
+                view.select(turn % networks.length);
+                keyEvents.wait(40);
+                check(details.contentY === 0, "another network does not start from the top of its details");
+                const facts = texts(find(view, "sfere-panel-network"));
+                check(facts.length === 14, "the details do not show the title, the subnet, the summary, "
+                                           + "five facts and the rule");
+                const whole = facts.every(inside);
+                check(whole === !more.visible, "the line that says there is more of the details is wrong");
+                // Contract 2: nothing passes the line beside the details.
+                check(facts.every(item => box(item, panel).right <= panel.factsWidth)
+                      && facts.every(item => !item.truncated),
+                      "a text of the details passes the dividing line or is cut");
+                // An address stands on one line, whole.
+                check(["sfere-panel-subnet", "sfere-fact-Gateway", "sfere-fact-DHCP"]
+                      .every(name => find(view, name).lineCount === 1), "an address is broken");
+                if (whole) continue;
+                scrolled += 1;
+                // Reading takes seconds: every network where the page must
+                // fit, one network at the sizes added for the words.
+                if (!everyNetwork && scrolled > 1) continue;
+                check(readAll(() => keyEvents.mouseWheel(details, details.width / 2, details.height / 2, 0, -120)),
+                      "the wheel does not reach every text of the details");
+                details.contentY = 0;
+                check(readAll(() => keyEvents.keyClick(Qt.Key_PageDown)),
+                      "Page Down does not reach every text of the details");
+                // The same network read again by a poll stays where it is. The
+                // poll brings a change in another network, or nothing is redrawn.
+                const kept = details.contentY, other = (turn + 1) % networks.length, seen = panel.detail;
+                answerNetworks(networks.map((row, at) => at === other
+                    ? Object.assign({}, row, {gateway: "10.10.9.9"}) : row));
+                keyEvents.wait(40);
+                check(panel.detail !== seen && kept > 0 && details.contentY === kept, "a poll moved the details");
+                answerNetworks(networks);
+                check(more.y > 0 && more.y + more.height <= details.height + 0.5,
+                      "the line that says there is more does not follow the details");
+                for (let press = 0; press < 20; press++) keyEvents.keyClick(Qt.Key_PageUp);
+                check(details.contentY === 0, "Page Up does not go back to the top of the details");
+            }
+            // On a full page nothing of the details is out of sight.
+            check(window.width < 1920 || scrolled === 0, "the details scroll on a full page");
+            // The line beside the details stands still when a network without
+            // a DHCP range is selected, and a card fits on its other side.
+            const width = panel.factsWidth;
+            check(window.width < 700 || panel.width - width - sharedTokens.spaceXl * 2 >= sharedTokens.cardMinWidth,
+                  "the details leave no room for a card");
+            // Under that width a card is still there to be reached sideways.
+            check(find(view, "sfere-panel-cards").contentWidth >= sharedTokens.cardMinWidth,
+                  "a card beside the details is cut and cannot be reached");
+            const cards = find(view, "sfere-panel-cards");
+            if (cards.contentWidth > cards.width) {
+                keyEvents.mouseDrag(cards, cards.width - 20, 40, -100, 0);
+                for (let wait = 0; wait < 100 && (wait < 2 || cards.moving); wait++) keyEvents.wait(10);
+                check(cards.contentX > 0 && sharedSurfaces.workspaceView === "sfere",
+                      "a drag does not reach the rest of a card, or opens it");
+            }
+            answerNetworks(networks.map((row, at) => at === 0 ? Object.assign({}, row, {dhcp: false}) : row));
+            view.select(0);
+            keyEvents.wait(40);
+            check(find(view, "sfere-fact-DHCP").text === "off" && panel.factsWidth === width,
+                  "the details change width with the network");
+            answerNetworks(networks);
+            // Drag, on the last network that needs it.
+            if (scrolled > 0) {
+                keyEvents.mouseDrag(details, details.width / 2, details.height - 20, 0, -80);
+                for (let wait = 0; wait < 100 && (wait < 2 || details.moving); wait++) keyEvents.wait(10);
+                check(details.contentY > 0, "a drag does not move the details");
+            }
+            // The page keys are the page's: a dialog over it and another tab
+            // leave the details where they are.
+            if (scrolled > 0) {
+                const press = () => { keyEvents.keyClick(Qt.Key_PageDown); keyEvents.wait(20); return details.contentY; };
+                details.contentY = 0;
+                check(sharedSurfaces.requestConfirmation({kind: "session", actionId: "suspend", targetId: "host",
+                          targetName: "host", title: "Suspend", consequence: "The host sleeps.",
+                          confirmLabel: "Suspend", requiresName: false}), "the dialog did not open");
+                keyEvents.wait(40);
+                check(sharedSurfaces.confirmation !== null && panel.scrolls && press() === 0,
+                      "Page Down moves the details under a dialog");
+                sharedSurfaces.cancelConfirmation();
+                keyEvents.wait(40);
+                check(press() > 0, "Page Down is lost after a dialog");
+                details.contentY = 0;
+                // The networks stay read for another page of the shell.
+                sharedState.networksPageVisible = true;
+                sharedSurfaces.switchWorkspace("machines");
+                keyEvents.wait(40);
+                check(!view.visible && panel.scrolls && press() === 0, "Page Down moves the details of a hidden page");
+                sharedSurfaces.switchWorkspace("sfere");
+                keyEvents.wait(40);
+                sharedState.networksPageVisible = false;
+                check(view.networks.length === networks.length && press() > 0, "Page Down is lost after another tab");
+                details.contentY = 0;
+            }
+            // Contract 4.
+            const freshness = find(view, "sfere-freshness");
+            check(freshness !== null && shown(freshness) && (fixture.stale
+                      ? freshness.text.indexOf("Machine inventory not answering") > 0
+                      : freshness.text === "data current"),
+                  "the freshness line is not on the seal");
+            // Contract 3: every line of words, whole and apart from the others.
+            const owners = ["sfere-host-words"].concat(networks.map(row => "sfere-words-" + row.name));
+            const lines = [];
+            for (const owner of owners)
+                for (const item of texts(find(view, owner)))
+                    lines.push(Object.assign({owner: owner, truncated: item.truncated}, box(item, stage)));
+            check(lines.every(line => line.owner === "sfere-words-" + networks[0].name
+                                      || line.bottom <= stage.height)
+                  && Math.max(...lines.map(line => line.bottom)) - stage.height <= (low || 0),
+                  "the stage cuts more off the nearest network's words than before");
+            check(lines.length === 12 + (expected.sentence ? 1 : 0), "the words on the seal are not all there");
+            check(lines.every(line => !line.truncated && line.left >= 0 && line.top >= 0
+                                      && line.right <= stage.width),
+                  "words on the seal leave the stage");
+            // The hint and the Machines outside the seal, in the corners, are
+            // labels like the others.
+            const corners = [find(view, "sfere-hint")].concat(texts(find(view, "sfere-outside")));
+            check(corners.length === 1 + fixture.external.length, "the words in the corners are not all there");
+            for (const item of corners)
+                lines.push(Object.assign({owner: "corner", truncated: false}, box(item, stage)));
+            // Two lines are apart when their heights are; on a low page, when
+            // the letters are: the space round them is `lineSpace`.
+            const blank = low === null ? 0 : find(view, "sfere-freshness").lineSpace;
+            check(lines.every((one, at) => lines.slice(at + 1).every(other =>
+                      one.right <= other.left || other.right <= one.left
+                      || one.bottom - blank <= other.top || other.bottom - blank <= one.top)),
+                  "words on the seal are drawn over other words");
+            // Each step only when the one before is not enough.
+            const spread = view.sealRadius * view.tilt / view.depthSpan;
+            check((spread > 1.001) === expected.spread,
+                  "the drawing is spread where it need not be, or is not where it must");
+            const state = find(view, "sfere-state-lab").text, last = fixture.stale ? " · last observed" : "";
+            check(state === "1 machine · 0 running" + (expected.apart ? last + "\nisolated · sealed"
+                                                                      : " · isolated · sealed" + last),
+                  "what isolates lab has a line of its own where it need not, or has not where it must");
+            check(visibleText(find(view, "sfere-host-words"), "every path passes here") === expected.sentence,
+                  "the host's sentence is left out where it need not be, or kept where it must not");
+            check(nodes(find(view, "sfere-list"), item => item.Accessible.name.indexOf("every path passes here") > 0)
+                  .length === 1, "the list for a screen reader lost the host's sentence");
+            // The floor lies under the spheres however far they spread.
+            const floor = find(view, "sfere-floor");
+            check(view.places.every(place => Math.abs(Math.hypot((place.floorX - floor.centreX) / floor.radius,
+                      (place.floorY - floor.floorY) / (floor.radius * floor.tilt)) - 1) < 0.001),
+                  "a sphere does not stand on the floor's ring");
+            // More than its share of the page only out of what the drawing leaves.
+            // It takes that only where the width already limits the drawing.
+            check((low !== null || stage.height >= view.seal.bottom - view.seal.top)
+                  && (panel.height + sharedTokens.spaceSm <= Math.ceil(view.height * 0.36)
+                      || Math.abs(view.depthSpan - view.maxDepth) < 0.01), "the drawing gave height to the panel");
+            check(sharedMachineActions.operations.length === 0, "the seal performed a Machine operation");
+'''
+
 
 def rows_for(case: dict) -> list[dict]:
     return [dict(runtime.MACHINE_TEMPLATE, name=row["name"], provenance=row["domain"],
@@ -611,12 +866,28 @@ def main() -> int:
     binding = re.search(r"networksMapVisible:\s*(.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing map visibility binding")
     shipped = shipped_setup()
+
+    def prepare(case: dict, rows: list[dict]) -> str:
+        return (shipped.replace("@@CASE@@", json.dumps(case)).replace("@@NETWORKS@@", json.dumps(rows))
+                .replace("@@PALETTE@@", json.dumps(palette)).replace("@@LADDER@@", json.dumps(ladder))
+                .replace("@@GEOMETRY@@", json.dumps(GEOMETRY_B)))
+
+    def play(name: str, case: dict, size: tuple[int, int], scenario: str, destination: str) -> None:
+        source, messages = runtime.scenario_source(*size, rows_for(case), scenario,
+            gpu={"known": True, "owner": case["gpu_owner"], "bound": bool(case["gpu_owner"])},
+            trust={"known": True, "claimed": True, "identity": "dev", "level": 2}, out=destination)
+        source = source.replace("import QtQuick.Window", "import QtQuick.Window\nimport QtTest")
+        source = source.replace("ShellState { id: sharedState }", "ShellState { id: sharedState\n"
+            "networksMapVisible: " + binding[1] + "\n}"
+            "\nTestCase { id: keyEvents; when: false }")
+        runtime.run(runner, directory, name, source, messages)
+        if destination:
+            require(len(set(png_pixels(Path(destination), size))) > 32, "render is blank")
+
     directory = runtime.stage()
     try:
         for case, rows in [(case, networks) for case in cases] + [(unknown, unknown_rows)]:
-            setup = (shipped.replace("@@CASE@@", json.dumps(case)).replace("@@NETWORKS@@", json.dumps(rows))
-                     .replace("@@PALETTE@@", json.dumps(palette)).replace("@@LADDER@@", json.dumps(ladder))
-                     .replace("@@GEOMETRY@@", json.dumps(GEOMETRY_B)))
+            setup = prepare(case, rows)
             enter = ""
             if case.get("enter"):
                 enter = f'''
@@ -625,6 +896,8 @@ def main() -> int:
             check(view.zoomed && view.camS === 2.1, "the isolated fixture did not enter its network");
 '''
             body = setup + enter + CHECKS
+            if case is not unknown:
+                body += FULL_SIZE_CHECK.replace("@@FULL_SIZE@@", json.dumps(FULL_SIZE))
             if case["id"] == "five-networks":
                 body += MOTION + INTERACTION
             if case["id"] == "no-machines":
@@ -639,16 +912,23 @@ def main() -> int:
                     str(args.renders.resolve() / f"{case['id']}-1920x1080.png") if args.renders else "")):
                 if label == "render" and (not args.renders or case["id"] == "unknown-network"):
                     continue
-                source, messages = runtime.scenario_source(1920, 1080, rows_for(case), scenario,
-                    gpu={"known": True, "owner": case["gpu_owner"], "bound": bool(case["gpu_owner"])},
-                    trust={"known": True, "claimed": True, "identity": "dev", "level": 2}, out=destination)
-                source = source.replace("import QtQuick.Window", "import QtQuick.Window\nimport QtTest")
-                source = source.replace("ShellState { id: sharedState }", "ShellState { id: sharedState\n"
-                    "networksMapVisible: " + binding[1] + "\n}"
-                    "\nTestCase { id: keyEvents; when: false }")
-                runtime.run(runner, directory, case["id"] + " " + label, source, messages)
-                if destination:
-                    require(len(set(png_pixels(Path(destination), (1920, 1080)))) > 32, "render is blank")
+                play(case["id"] + " " + label, case, (1920, 1080), scenario, destination)
+        small = json.loads(FIXTURE.read_text())["small_window"]
+        for width, height, expected, stale in SIZES:
+            case = dict(small, stale="machines") if stale else small
+            if (width, height) == CROWDED:
+                case = dict(case, external=EXTERNAL)
+            name = f"{small['id']}{'-stale' if stale else ''}-{width}x{height}"
+            scenario = prepare(case, networks) + (
+                SMALL.replace("@@EXPECTED@@", json.dumps(expected))
+                .replace("@@EVERY@@", json.dumps((width, height) in READ_WHOLE and not stale))
+                .replace("@@LOW@@", json.dumps(LOW.get((width, height)))))
+            if (width, height) == (1920, 1080):
+                scenario += FULL_SIZE_CHECK.replace("@@FULL_SIZE@@", json.dumps(FULL_SIZE))
+            play(name + " checks", case, (width, height), scenario, "")
+            if args.renders:
+                play(name + " render", case, (width, height), prepare(case, networks),
+                     str(args.renders.resolve() / f"{name}.png"))
     finally:
         shutil.rmtree(directory)
     print("Sfere view contract: OK")

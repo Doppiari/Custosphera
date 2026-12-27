@@ -13,6 +13,94 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the host now loads updated firewall rules even when a running
   Machine prevents installation of the start guard. If libvirt could not
   restart to load the guard, the next apply retries once all Machines stop.
+- **Fixed:** in Machines, the answer to **Start**, **Shut down**, **Reboot guest** and
+  **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
+  and follows the operation until it ends or fails. It stood only at the end of the list,
+  out of sight. The whole detail is still there, under Activity.
+- **Fixed:** the laptop's volume, mute and brightness keys now change the host's sound and
+  screen also while a Machine's window has the keyboard. Before, they went to the Machine
+  and nothing happened. A Linux Machine still gets its own volume with Alt and the volume
+  keys.
+- **Fixed:** after a power loss, the temporary disk of a disposable Machine that was
+  running is removed at the next boot of the host, before any Machine starts. Before, what
+  that Machine wrote stayed on disk until the same Machine was started again. This passes
+  the automated tests; it has not been tried with a real power loss yet.
+- **Fixed:** the threat model and the draft notes for version 1 no longer say that a
+  disposable Machine keeps an open guest agent and an old SSH key after a restart. Managed
+  Start and Power Cycle already close the agent again and record the new key; this passes
+  the automated tests, but no disposable Machine has been tried on a laptop yet.
+- **Added:** a Machine whose specification says `gpu_lease: optional` is now recognised in
+  both of its forms, with the GPU and without it, and every operation says which one it
+  holds. A difference from both in anything Custosphera checks is refused, a host device or
+  CPU pinning left in the form without the GPU included. A start keeps the form it finds,
+  and nothing in Custosphera creates the one without the GPU yet.
+- **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
+  the host also installs bubblewrap, to prepare for a Machine's applications as windows on
+  the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
+  profile is applied again.
+- **Added:** New Machine offers **Gaming (dirty)**: a Machine with the graphics card for
+  mods and third-party launchers, with Lutris and Wine installed and a disk of at least
+  100 GiB in every size. Never sign in there with an account that owns purchases. After it
+  has used the graphics card, clean and dev Machines need a restart of the computer to use
+  it. It passes the automated tests, but nobody has played on one yet. See
+  [the guide](docs/first-machine.md#mods-and-other-launchers).
+- **Fixed:** connecting to a Machine with an ordinary `ssh` no longer breaks its next
+  start. Custosphera now keeps the Machines' host keys in a file of its own,
+  `~/.ssh/hyperlab_known_hosts`, and neither needs nor changes your `~/.ssh/known_hosts`.
+- **Added:** the host can tell which Machine an application window belongs to, from the
+  program it started for that Machine, and never from the window's title or name. No
+  command opens such a window yet, so a Machine still opens as a whole desktop.
+- **Changed:** when a Machine that may use the GPU received it while already running, and
+  the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
+  the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
+  it were still right.
+- **Added:** New Machine offers **Gaming (clean)**: a Machine with the graphics card for
+  the official stores, with Steam and Heroic installed and a disk of at least 100 GiB in
+  every size. You sign in by yourself. It passes the automated tests, but nobody has
+  played on one yet. See [the guide](docs/first-machine.md#a-machine-for-games).
+- **Added:** the program that will let the application windows of a Linux Machine draw and
+  type on the host, and nothing else: what is copied in a Machine can be pasted in its
+  other windows, and never on the host or in another Machine. No command uses it yet, so a
+  Machine still opens as a whole desktop.
+- **Changed:** when a Machine that may use the GPU received it while already running, and
+  the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
+  the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
+  it were still right.
+- **Changed:** new and reconfigured Machines cannot suspend themselves to memory or to disk:
+  a Machine asleep that way cannot be asked to shut down. An existing Machine takes this
+  when the platform next redefines it, for example at a reconfigure or reset. A Machine may
+  still idle by itself in ways this does not cover.
+- **Changed:** a Machine that may use the GPU but starts without any host device no
+  longer changes which Machines may use the GPU until the next reboot, and is not refused
+  because of an earlier one. No Machine starts that way yet: this prepares the choice of
+  starting with or without the GPU.
+- **Added:** a hand-written Machine specification may say `gpu_lease: optional`, for a Linux
+  Machine meant to run with the GPU or without it. Both forms of its virtual machine are
+  now defined, but such a Machine is still always created with the GPU: there is no choice yet.
+- **Changed:** the plan for opening a Linux Machine's terminal, files and browser as
+  windows on the host is decided, with what it costs in security. Nothing of it is built
+  yet: a Machine still opens as a whole desktop.
+- **Changed:** creating a graphical Machine with its own GPU no longer stops half way when
+  its new kernel or the NVIDIA driver needs a restart. The profile restarts the Machine by
+  itself, at most twice, so its screen can go black. Once the creation has ended and its
+  access is closed, the profile never restarts it: it stops and asks you to. A Machine set
+  up by hand and never closed still counts as being created: close its access, or save your
+  work, before you apply a profile to it.
+- **Changed:** a network whose port isolation was changed outside the platform, for
+  example with `virsh net-edit`, now counts as drift. While that network is active the
+  apply refuses until the maintenance run, as for any other change.
+- **Changed:** creating a Machine asks for the host password once, not twice. Publishing
+  the new Machine's inventory runs as you and never needed it. Apply the host
+  configuration before you create the next Machine: until then the creation stops before
+  its first step.
+- **Fixed:** a power loss or a killed run during a Machine start no longer blocks the
+  starts that follow a reboot. The locks that keep two Machine operations apart now end
+  with the boot that took them. Update a host only while no Machine operation runs: the
+  older and the newer code do not see each other's locks. See
+  [the write-up](problems/start-locks-outlived-a-boot.md#updating-a-host-that-ran-the-older-code).
+- **Changed:** the domain checks refuse a Machine whose network interface turns port
+  isolation off, because its neighbours could then reach it even on a network that
+  isolates its ports. Before, that setting was not looked at.
 
 ## 2026-12-25
 
@@ -25,9 +113,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
   Super key and no longer toggles capitals. The lock screen and the key sheet say so
   there; every other computer keeps its keys.
+- **Fixed:** a Machine attached to two networks keeps both in the Machine inventory. It
+  still reads as a configuration that drifted, and gains no trust and no action.
 - **Fixed:** a test scene used a name that the older Qt of Ubuntu 26.04 refuses, which
   stopped the automated checks there. The check for such names now also reads the
   scenes written inside the Python tests.
+- **Fixed:** in a small window every detail of a network on the Sfere page can be read:
+  they scroll when they do not fit. From about 1280x720, or half of a 1920x1080 screen,
+  the names and states of the host and the networks are no longer drawn over each other.
 - **Changed:** applying the host configuration spends far less time on the shell's files:
   they are compared all at once, and copied only when one of them is different. An apply
   that would change a shell with open Machine connections still stops before it changes
@@ -38,6 +131,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   wallpaper daemon restarts, and an unclear saved choice shows the Product wallpaper.
 - **Changed:** the compositor adapter can report a bare desktop and the pointer to
   the shell; nothing uses it yet.
+- **Changed:** the telemetry bridge can report whether the shell draws only on the
+  integrated graphics; nothing uses it yet.
 - **Changed:** the shell carries the Guardian's shader; the desktop does not use it yet.
 - **Fixed:** the first workspace tab is called Sfere again; Custosphera is the product,
   Sfere its networks view.

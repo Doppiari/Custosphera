@@ -101,6 +101,23 @@
       GRUB does not contain a complete Zen contract or Zen is not its first
       persistent kernel entry. The stock fallback will not be removed.
 
+# DKMS drivers build for the running kernel. It waits for a restart when it is
+# the stock one, or a Zen whose modules a newer package replaced.
+- name: Look for the build tree of the running kernel
+  ansible.builtin.stat:
+    path: "/usr/lib/modules/{{ ansible_facts['kernel'] }}/build"
+    follow: true
+  register: workstation_kernel_running_build
+  changed_when: false
+
+# An include decides once: a condition on each task would be read again after
+# the restart, with the new kernel, and would skip its proof.
+- name: Restart into the installed Zen kernel when the running one waits
+  ansible.builtin.include_tasks: restart-into-zen.yml
+  when: >-
+    '-zen' not in ansible_facts['kernel'] or
+    not (workstation_kernel_running_build.stat.isdir | default(false))
+
 - name: Refuse fallback removal before a proven Zen boot
   ansible.builtin.assert:
     that:

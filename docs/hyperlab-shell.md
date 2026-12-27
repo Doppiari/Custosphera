@@ -497,6 +497,33 @@ panel says the Machines are unknown), and a
 network inventory that is off, failing or stale draws no network and says
 why.
 
+From a window of about 1280x720, or half of a 1920x1080 screen, no label of
+the host or of a network is drawn over another; the selected network's
+details scroll to their end at every size. The words engraved on the floor
+are part of the drawing, not labels: a label may stand over them. The seal
+keeps its own proportions while its words have room. When two lines at the
+same height would meet, the words give way in this order, each step only
+when the one before is not enough: the drawing spreads sideways, as far as
+the words need and the window allows; "isolated · sealed" takes a line of
+its own; the host's "every path passes here" leaves the drawing (the hidden
+list keeps it). The freshness line always stays, no text gets smaller and
+none is shortened. The panel has up to 36 % of the page, and more only out
+of the height the drawing leaves empty. When the details still do not fit
+they scroll, by wheel, drag, Page Up and Page Down, and a thin line beside
+them says that there is more; another network starts from the top, a refresh
+of the same one does not move them. Their column is as wide as the widest
+row of any network, so an address stays on one line, and the facts go one
+under the other when a card would not fit beside two.
+
+Smaller windows have limits. In one lower than about 640 pixels the smallest
+drawing does not fit, and the nearest network's words are cut at the bottom;
+a step that would cut more of them is not taken, so there the host's sentence
+may go while "isolated · sealed" keeps its line. In one that is also narrower
+than about 640 pixels, or when a network stands straight behind the host (an
+even number of networks), some words still meet: the drawing whose lines miss
+the least room sideways is kept. A card that does not fit beside the details
+is reached by dragging the cards sideways.
+
 The host's core beats once for every successful refresh of the network
 inventory, the Machine inventory or GPU ownership. When any of them is older
 than twice the 30-second poll, failed or off, the core stops and dims and
@@ -516,9 +543,10 @@ Machine, or once 30 frames in a row miss 50 ms.
 
 Run `python tests/sfere_view_contract.py --renders DIR` to keep the five
 1920x1080 fixture captures: no Machines, five networks, thirty Machines,
-lab entered, and a stale Machine inventory. The contract executes the real
-QML with inert transports over the real net list formatter and the role's
-libvirt network template. `python tests/sfere_live_layer_contract.py
+lab entered, and a stale Machine inventory, and one capture for each small
+window it checks, 1280x720, 1366x768 and 945x1037 among them. The contract
+executes the real QML with inert transports over the real net list
+formatter and the role's libvirt network template. `python tests/sfere_live_layer_contract.py
 --renders DIR` does the same for the live layer over two inventory samples
 per fixture: no Machines, five networks with focus on dev, thirty Machines
 with twelve running, lab entered, and `declared-rule`, which declares a rule
@@ -625,8 +653,9 @@ facts. The context header uses the same small mark. Unknown values are
 labelled. An observed empty interface list reads **none**. An interface
 backed by a bridge uses the network whose libvirt definition names that
 bridge. An unreadable or ambiguous mapping leaves the attachment unknown.
-A bridge observation can place a Machine whose runtime shows configuration
-drift. Its card retains the drift warning and its action checks still apply.
+The observed interfaces also place a Machine whose runtime shows configuration
+drift, on every network they name, when the rest of its metadata matches its
+record. Its card retains the drift warning and its action checks still apply.
 The discard-at-shutdown footer requires a matching disposable runtime.
 Otherwise the footer describes the configured lifecycle and says discard
 is unknown.
@@ -674,6 +703,10 @@ Only transports are substituted; physical acceptance on Nitro remains open.
 The pane holds a backend identifier, not a copied snapshot, and resolves it
 against every new inventory. A machine that disappears keeps its name and
 becomes "No longer available" with every operation disabled.
+
+The latest answer to an operation on this Machine also stands in a strip at the
+bottom of the pane, under the list and not over it, with at most two lines of
+its detail; the **Activity** section at the end of the list has all of it.
 
 Operations are grouped by the decision being made — **Connect**, **Power**,
 **Advanced** — and availability is never guessed. The shell asks
@@ -824,7 +857,8 @@ only what the Machine factory allows: the ready Templates, the lifecycles
 [ADR 0018](adr/0018-disposable-discards-on-stop.md)) and networks of the
 chosen Template, its resource profiles with what each resolves to, and
 for custom resources the limits they are checked against (memory floor of
-the image, vCPUs up to the host's, disk at least the sealed image). A
+the image, vCPUs up to the host's, disk at least the sealed image, or the
+smallest disk the Template asks for when that is larger). A
 Template that cannot be created stays visible, disabled, with the reason.
 
 `ShellState` validates the plan and turns the form into positional values;
@@ -1483,9 +1517,13 @@ border states for four seconds. Press again to keep them visible until the
 next press. The key leaves the focused window's regular checks running.
 Its answer stays in place. The other visible windows read Unknown until
 each gets a fresh answer. Hyprland takes the key even while a guest viewer
-holds the keyboard or inhibits shortcuts (`dont_inhibit`). No other host
-key does. A fullscreen window shows the ring only if it has the focus.
-Sway does not bind this shortcut.
+holds the keyboard or inhibits shortcuts (`dont_inhibit`). Five other keys
+pass the same way: volume up, volume down, mute, brightness up and
+brightness down. The speakers and the panel belong to the host, and a guest
+has nothing of its own to change with them when they are pressed alone: a
+managed Linux guest uses Alt with the volume keys, which still reaches it. No
+other host key passes. A fullscreen window shows the ring only if it has the
+focus. Sway does not bind Show networks.
 
 `focus_accent.py` paints them, not the shell. While the networks show, it
 asks about a window without focus when it opens, comes on screen or

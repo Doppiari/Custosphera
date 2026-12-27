@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Protect guest refusal, store, VFIO, network and lock ordering."""
+from collections.abc import Iterator
 from pathlib import Path
 import re
+from typing import Any
 
 import yaml
 
@@ -9,7 +11,65 @@ ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / "roles/guest/tasks"
 
 
+TOOL = ["{{ guest_python_bin }}", "{{ guest_lock_tool }}"]
+
+
+def commands(tasks: list[dict[str, Any]]) -> Iterator[tuple[str, list[str]]]:
+    """Every (task name, argv) of a task file, nested blocks included, in order."""
+    for task in tasks:
+        argv = task.get("ansible.builtin.command", {}).get("argv")
+        if isinstance(argv, list):
+            yield task["name"], [str(item) for item in argv]
+        for section in ("block", "rescue", "always"):
+            yield from commands(task.get(section, []))
+
+
+def check_locks() -> None:
+    """Each lock of the plan is taken once, by the lock tool, and given back by rmdir."""
+    taken, released = [], []
+    for path in sorted(TASKS.glob("*.yml")):
+        for name, argv in commands(yaml.safe_load(path.read_text(encoding="utf-8")) or []):
+            if argv[:3] == [*TOOL, "acquire"]:
+                assert argv[3] == "--lock" and len(argv) == 5, f"{path.name}: {name}: {argv}"
+                taken.append(argv[4])
+            elif argv[0] == "{{ guest_rmdir_bin }}":
+                released.append(argv[1])
+            # The owner's publication lock has another account and its own contract.
+            elif argv[0] == "{{ guest_mkdir_bin }}":
+                assert argv[1:] == ["{{ guest_identity_lock_path }}"], f"{path.name}: {name} takes a lock by hand"
+    # Only the operation that took a lock gives it back. The Machine's own lock
+    # is taken before the block, so whoever reaches its release holds it.
+    for filename, name, register in (
+        ("start.yml", "Release the global start-capacity lock", "guest_capacity_lock_acquire"),
+        ("start.yml", "Release the global GPU start lock", "guest_gpu_lock_acquire"),
+        ("main.yml", "Release the global guest registry lock owned by this operation", "guest_registry_lock_acquire"),
+    ):
+        tasks = yaml.safe_load((TASKS / filename).read_text(encoding="utf-8"))
+        release = [task for outer in tasks for task in outer.get("always", []) if task["name"] == name]
+        assert len(release) == 1, f"{filename}: {name} is not in an always section"
+        assert f"{register}.rc == 0" in release[0]["when"], f"{filename}: {name} runs for a lock it did not take"
+    # Neither validation nor a dry run takes the Machine's own lock: the check
+    # that writes nothing is what refuses them, so it runs for every operation,
+    # before the acquisition.
+    main = yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))
+    names = [task["name"] for task in main]
+    assert names.count("Check whether the operation lock already exists") == 1, "main.yml: no check of the lock"
+    at = names.index("Check whether the operation lock already exists")
+    check, refuse, acquire = main[at:at + 3]
+    assert check["ansible.builtin.command"]["argv"] == [*TOOL, "check", "--lock", "{{ guest_plan.lock_path }}"], check
+    assert "when" not in check and check.get("check_mode") is False and check["changed_when"] is False, (
+        f"the check of the lock skips an operation or a dry run: {check}")
+    assert "when" not in refuse and refuse.get("ansible.builtin.assert", {}).get("that") == [
+        f"{check['register']}.rc == 0"], f"the check of the lock is not enforced at once: {refuse}"
+    assert acquire["name"] == "Acquire the per-VM operation lock", "the lock is taken before it is checked"
+    plan_locks = [f"{{{{ guest_plan.{key} }}}}" for key in
+                  ("lock_path", "registry_lock_path", "gpu_lock_path", "capacity_lock_path")]
+    assert taken == plan_locks, taken
+    assert sorted(released) == sorted([*plan_locks, "{{ guest_identity_lock_path }}"]), released
+
+
 def main() -> int:
+    check_locks()
     main_text = (TASKS / "main.yml").read_text(encoding="utf-8")
 
     plan = main_text.index("- name: Build the deterministic guest plan without side effects")
