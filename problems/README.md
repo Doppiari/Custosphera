@@ -95,6 +95,11 @@ proof.
   an apply with nothing to change failed because the network was away: the
   Looking Glass checkout was fetched on every run; the role now asks the
   origin only when the checkout on disk differs from the pin.
+- [`looking-glass-module-of-another-kernel.md`](looking-glass-module-of-another-kernel.md):
+  any line of `dkms status` that named kvmfr counted as the module, so after
+  a kernel upgrade the build was skipped and the apply failed at modprobe;
+  the role now asks for the pinned version installed for the running kernel,
+  builds it when the headers are there, and asks for a restart when not.
 - [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
   a CI release download was answered with status 618, which
   `curl --retry` does not count as transient, and the toolchain step stopped;

@@ -11550,6 +11550,48 @@ each restoration.
 | `device-policy-repeated-file` | Remove the single-use check on `--profiles-file`. | `test_device_policy_inputs_are_required_once` gets a plan with two file arguments. |
 | `device-policy-repeated-json-key` | Parse JSON without checking duplicate keys. | The same test gets a plan with two profiles of the same name. |
 | `device-policy-boolean-cpu` | Compare the fields with Python equality alone. | The same test gets a plan when one source says `false` for CPU 0. |
+## The Looking Glass module is judged for the running kernel
+
+`python tests/looking_glass_kernel_change_contract.py` runs the role's own
+tasks, from the reading of the module version to the last build, with a
+stand-in `dkms` that records its arguments. See
+[the problem note](../problems/looking-glass-module-of-another-kernel.md).
+
+Run on 2026-12-27: each break is one edit of
+`roles/looking_glass/tasks/main.yml` in the working tree, then the saved file
+back; the unmodified role was green before the first break and after the
+last. The running kernel of the contract is `7.2.6-hardened1-1-hardened` and
+the version is `0.0.12`; "by name" below stands for the arguments
+`install -m kvmfr -v 0.0.12 -k 7.2.6-hardened1-1-hardened`.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `any-line-counts` | Any answer with the word `kvmfr` counts (the role before the correction). | `2: a line for the kernel before the upgrade: expected one build for 7.2.6-hardened1-1-hardened and 0.0.12, got []` |
+| `state-unread` | A line for the version and the kernel counts whatever its state. | `2: built and not installed for the running kernel: expected one build ..., got []` |
+| `state-as-a-prefix` | A state that begins with `installed` counts. | `2: a state that only begins like installed: expected one build ..., got []` |
+| `kernel-unread` | A line for the version counts whatever its kernel. | `2: a line for the kernel before the upgrade: expected one build ..., got []` |
+| `kernel-as-a-prefix` | A kernel whose name begins with the running one counts. | `2: a kernel whose name begins like the running one: expected one build ..., got []` |
+| `version-unread` | A line for the kernel counts whatever its version. | `2: another version installed for the running kernel: expected one build ..., got []` |
+| `answer-read-as-one-text` | The state is searched in the whole answer, not in one line (the first form of the correction). | `1: installed for the running kernel, with a line of another kernel after it: an apply called dkms [by name]` |
+| `another-version-is-a-registration` | Any answer with the word `kvmfr` counts as a registration. | `5: only another version: expected dkms install . in the module directory, got [by name]` |
+| `registered-never-rebuilt` | The build by name never runs. | `2: a line for the kernel before the upgrade: expected one build ..., got []` |
+| `registered-built-from-the-directory` | A registered module is built with `dkms install .`. | `2: a line for the kernel before the upgrade: expected one build ..., got [['install', '.']]` |
+| `built-for-no-kernel-by-name` | The build by name loses `-k` and the kernel. | `2: a line for the kernel before the upgrade: expected one build ..., got [['install', '-m', 'kvmfr', '-v', '0.0.12']]` |
+| `build-not-counted` | The build by name reports no change. | `2: a line for the kernel before the upgrade: the build is counted as 0 changes` |
+| `headers-unsought` | Only the module tree is looked for. | `3: no headers, registered: dkms was called [by name]` |
+| `include-unsought` | `build` is looked for, not `build/include`. | `3: headers without their include directory, registered: dkms was called [by name]` |
+| `tree-unsought` | Only the headers are looked for. | `3: no module tree, registered: dkms was called [by name]` |
+| `refusal-after-the-builds` | The refusal is moved after the two builds. | `a build comes before the refusal of a kernel that waits` |
+| `refusal-only-when-registered` | A module never registered is not refused. | `3: no directory of the running kernel, never registered: dkms was called [['install', '.']]` |
+| `refusal-without-the-sentence` | The message loses the sentence about the restart. | `3: no directory of the running kernel, registered: the refusal does not say to restart: kvmfr is not installed for the running kernel ...` |
+| `installed-module-refused-too` | The refusal loses its condition. | `1: installed for the running kernel: an apply failed at 'Refuse to build kvmfr for a kernel that waits for a restart': ...` |
+| `status-error-ignored` | `dkms status` gets `failed_when: false` back. | `4: a status that fails stopped the role at None, not at the status` |
+| `status-skipped-in-check-mode` | `dkms status` loses `check_mode: false`. | `dkms was asked [], not once for every line of kvmfr` |
+| `version-count-unchecked` | A `dkms.conf` with more than one version is accepted. | `6: a module source with two versions stopped at None` |
+| `version-shape-unchecked` | A version that is not a literal is accepted. | `6: a module source with a version made by a command stopped at None` |
+
+All 23 were red. These observations are software verification only: `dkms`
+is a stand-in and the kernel tree a scratch directory.
 
 ## A stopped disposable Machine leaves nothing behind, and the host checks it
 
