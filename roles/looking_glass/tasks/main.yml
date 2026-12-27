@@ -75,12 +75,77 @@
       {{ looking_glass_resolved_build.stdout | trim }}, expected
       {{ looking_glass_build }}.
 
-- name: Check whether kvmfr is already registered with dkms
-  ansible.builtin.command: dkms status -m kvmfr
+# dkms keeps one build of a module for each kernel, so a module it knows is
+# not yet one the running kernel can load: after a kernel upgrade its only
+# line may name the kernel before, or say "added". Only the state "installed",
+# for the version of the pinned source and for the running kernel, counts.
+- name: Read the dkms recipe of the pinned source
+  ansible.builtin.slurp:
+    src: "{{ looking_glass_src }}/module/dkms.conf"
+  register: looking_glass_dkms_conf
+
+- name: Read the kvmfr version of the pinned source
+  ansible.builtin.set_fact:
+    looking_glass_kvmfr_versions: >-
+      {{ looking_glass_dkms_conf.content | b64decode
+         | regex_findall('(?m)^PACKAGE_VERSION=(.*)$') }}
+
+- name: Refuse a pinned source without exactly one kvmfr version
+  ansible.builtin.assert:
+    that:
+      - looking_glass_kvmfr_versions | length == 1
+      - looking_glass_kvmfr_versions[0] is match('^("[0-9A-Za-z.+~-]+"|[0-9A-Za-z.+~-]+)$')
+    fail_msg: >-
+      {{ looking_glass_src }}/module/dkms.conf does not give one literal
+      PACKAGE_VERSION, so the kvmfr module of the pinned source cannot be
+      told from another one.
+
+- name: Ask dkms what it holds of kvmfr
+  ansible.builtin.command:
+    argv: [dkms, status, -m, kvmfr]
   register: looking_glass_dkms
   changed_when: false
-  failed_when: false
   check_mode: false
+
+- name: Judge kvmfr for the pinned version and the running kernel
+  vars:
+    looking_glass_kvmfr_pinned: "{{ looking_glass_kvmfr_versions[0] | replace('\"', '') }}"
+    looking_glass_kvmfr_line: "^kvmfr/{{ looking_glass_kvmfr_pinned | regex_escape }}"
+  ansible.builtin.set_fact:
+    looking_glass_kvmfr_version: "{{ looking_glass_kvmfr_pinned }}"
+    looking_glass_kvmfr_registered: >-
+      {{ looking_glass_dkms.stdout_lines
+         | select('match', looking_glass_kvmfr_line ~ '[,:]') | list | length > 0 }}
+    looking_glass_kvmfr_installed: >-
+      {{ looking_glass_dkms.stdout_lines
+         | select('match', looking_glass_kvmfr_line ~ ', ' ~ (ansible_kernel | regex_escape)
+                           ~ ', [^,:]+: installed( [(].*)?$')
+         | list | length > 0 }}
+
+# A build needs the modules and the headers of the running kernel: the two
+# directories the pacman hook of dkms asks for. An upgrade replaces both with
+# those of the new kernel, and then no build can succeed before a restart.
+- name: Look for the modules and the headers of the running kernel
+  when: not looking_glass_kvmfr_installed | bool
+  ansible.builtin.stat:
+    path: "{{ looking_glass_modules_root | default('/usr/lib/modules') }}/{{ ansible_kernel }}/{{ item }}"
+    follow: true
+  loop:
+    - kernel
+    - build/include
+  register: looking_glass_kvmfr_kernel_tree
+
+- name: Refuse to build kvmfr for a kernel that waits for a restart
+  when: not looking_glass_kvmfr_installed | bool
+  ansible.builtin.assert:
+    that:
+      - >-
+        looking_glass_kvmfr_kernel_tree.results
+        | map(attribute='stat.isdir', default=false) | list == [true, true]
+    fail_msg: >-
+      The system was updated and waits for a restart. Restart, then apply
+      again. kvmfr is not installed for the running kernel
+      {{ ansible_kernel }}, whose modules or headers are no longer on disk.
 
 - name: Build and install the kvmfr module through dkms
   ansible.builtin.command:
@@ -88,7 +153,25 @@
     chdir: "{{ looking_glass_src }}/module"
   register: looking_glass_dkms_install
   changed_when: looking_glass_dkms_install.rc == 0
-  when: "'kvmfr' not in looking_glass_dkms.stdout"
+  when: not looking_glass_kvmfr_registered | bool
+
+# dkms refuses to register a version twice, so a source it already knows is
+# built by name, for the kernel that lacks it.
+- name: Build the registered kvmfr module for the running kernel
+  ansible.builtin.command:
+    argv:
+      - dkms
+      - install
+      - -m
+      - kvmfr
+      - -v
+      - "{{ looking_glass_kvmfr_version }}"
+      - -k
+      - "{{ ansible_kernel }}"
+  changed_when: true
+  when:
+    - looking_glass_kvmfr_registered | bool
+    - not looking_glass_kvmfr_installed | bool
 
 - name: Inspect whether kvmfr is already loaded
   ansible.builtin.stat:

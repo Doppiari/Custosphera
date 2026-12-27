@@ -17,6 +17,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** a start could report success when a running Machine changed between its two
   checks. If the latest GPU setting differs from the one requested, the start now refuses
   and says which one it found.
+- **Fixed:** after a kernel update, an apply now builds the Looking Glass memory module for
+  the kernel that is running when only a build for another kernel exists. When the running
+  kernel's own files are already gone it stops and says "The system was updated and waits
+  for a restart. Restart, then apply again." Before, any build of the module counted, and
+  the apply failed later, at loading it, without naming the cause. This passes the
+  automated tests; no kernel update has gone through it on a laptop yet.
 
 ## 2026-12-26
 
