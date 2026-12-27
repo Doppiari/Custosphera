@@ -149,6 +149,13 @@ class Refused(RuntimeError):
     pass
 
 
+def needs_start(state: str) -> str:
+    """The sentence for an operation that reaches into a Machine that does
+    not run. Starting is advised only where Start is offered: a Machine that
+    is paused, going down or unread is not running, and cannot be started."""
+    return START_FIRST if state in STARTABLE_STATES else NOT_RUNNING
+
+
 def emit(payload: dict[str, Any]) -> None:
     print(json.dumps(payload, separators=(",", ":")), flush=True)
 
@@ -324,7 +331,7 @@ def choose_action(
                 or spec_row.get("path") != f"vm-specs/.generated/{name}.yml"):
             raise Refused(NOT_FROM_TEMPLATE)
         if not running:
-            raise Refused(START_FIRST)
+            raise Refused(needs_start(state))
         return "machine.verify-existing" if verb == "verify-existing" else "machine.close-access"
 
     if verb == "diagnostics":
@@ -353,14 +360,14 @@ def choose_action(
 
     if verb == "console":
         if not running:
-            raise Refused(START_FIRST)
+            raise Refused(needs_start(state))
         return "vm.console"
 
     if verb == "ssh":
         if not managed_identity(machine, spec_row):
             raise Refused(NOT_OURS)
         if not running:
-            raise Refused(START_FIRST)
+            raise Refused(needs_start(state))
         problem = runtime_ssh_problem(name)
         if problem is not None:
             raise Refused(problem)
@@ -386,7 +393,7 @@ def choose_action(
         if os_family != "windows" and mode != "linux-experimental":
             raise Refused("Looking Glass is not enabled for this Machine's operating system")
         if not running:
-            raise Refused(START_FIRST)
+            raise Refused(needs_start(state))
 
         return "vm.looking-glass"
 

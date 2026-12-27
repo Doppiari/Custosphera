@@ -724,8 +724,8 @@ for one cause under every operation:
 
 | Reason | Cause |
 | --- | --- |
-| *Start the Machine first* | Console, SSH, Looking Glass, Verify or Close access on a Machine that does not run |
-| *The Machine is not running* | Shut down, Reboot guest, Restart capture or Force stop on a Machine that does not run |
+| *Start the Machine first* | Console, SSH, Looking Glass, Verify or Close access on a Machine that is shut off or crashed, which **Start** can start |
+| *The Machine is not running* | Shut down, Reboot guest, Restart capture or Force stop on a Machine that does not run; and Console, SSH, Looking Glass, Verify or Close access on one that **Start** cannot start (paused, as an emergency stop leaves it, in shutdown, suspended, or in a state that could not be read) |
 | *Custosphera does not manage this Machine* | an operation that needs the Machine's spec, on an external domain |
 | *This Machine has no fast screen: use the console* | Looking Glass or Restart capture on a Machine without a passed-through GPU |
 | *Looking Glass is turned off for this Machine* | the spec has `looking_glass` off |
@@ -733,7 +733,9 @@ for one cause under every operation:
 
 What a Machine is comes before whether it runs, so an external domain that
 is shut off reads *Custosphera does not manage this Machine* and is never
-told to start first. No reason of the bridge, and no text of the pane or of
+told to start first. *Start the Machine first* is an instruction, so it is
+said only where **Start** is offered: a paused Machine is not told to do
+what its own Start row refuses. No reason of the bridge, and no text of the pane or of
 a Machine card, says "VFIO", "managed", "spec" or "transport". The
 identifiers do not change: the verbs, the action ids and
 `operation-in-progress` are the same. The product is named in that one

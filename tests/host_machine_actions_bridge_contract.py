@@ -202,8 +202,9 @@ def refusal_sentences() -> list[tuple[int, str]]:
     """Every sentence the bridge can refuse with, read from its source.
 
     The literal parts of each `Refused(...)` are taken as written; a name
-    stands for the module constant it is bound to, and the SSH preflight for
-    the sentences it returns.
+    stands for the module constant it is bound to, a call to a function of
+    the bridge for the sentences that function returns, and the SSH
+    preflight for the sentences it returns.
     """
     tree = ast.parse(BRIDGE.read_text(encoding="utf-8"))
     constants = {
@@ -213,16 +214,26 @@ def refusal_sentences() -> list[tuple[int, str]]:
         and isinstance(node.value.value, str)
         for target in node.targets if isinstance(target, ast.Name)
     }
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
     found: list[tuple[int, str]] = []
+
+    def said(expression: ast.AST, line: int, inside: tuple[str, ...] = ()) -> None:
+        for part in ast.walk(expression):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                found.append((line, part.value))
+            elif isinstance(part, ast.Name) and part.id in constants:
+                found.append((line, constants[part.id]))
+            elif (isinstance(part, ast.Call) and isinstance(part.func, ast.Name)
+                  and part.func.id in functions and part.func.id not in inside):
+                for answer in ast.walk(functions[part.func.id]):
+                    if isinstance(answer, ast.Return) and answer.value is not None:
+                        said(answer.value, answer.lineno, (*inside, part.func.id))
+
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                 and node.func.id == "Refused"):
             for argument in node.args:
-                for part in ast.walk(argument):
-                    if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                        found.append((node.lineno, part.value))
-                    elif isinstance(part, ast.Name) and part.id in constants:
-                        found.append((node.lineno, constants[part.id]))
+                said(argument, node.lineno)
         elif isinstance(node, ast.FunctionDef) and node.name == "runtime_ssh_problem":
             found.extend(
                 (part.lineno, part.value.value) for part in ast.walk(node)
@@ -292,6 +303,51 @@ def plain_refusal_cases(bridge) -> None:
             said = refusal(verb, dict(plain, state=state), spec_row)
             check(said == no_fast_screen,
                   "%s on a %s Machine without the card says %r" % (verb, state, said))
+
+    # "Start the Machine first" is an instruction, so it is given only where
+    # Start is offered. A Machine that is paused (an emergency stop leaves it
+    # so), going down, suspended or unread is not running, and is not told to
+    # do what its own Start row refuses.
+    needs_running = ("console", "ssh", "looking-glass", "verify-existing", "close-access")
+    states = ("shut off", "crashed", "paused", "in shutdown", "pmsuspended", "idle",
+              "unknown", "")
+    told = 0
+    for state in states:
+        for machine, spec_row in ((dict(ours, state=state), SPEC_WINDOWS),
+                                  (dict(plain, state=state), SPEC_WINDOWS),
+                                  (dict(external, state=state), None),
+                                  (dict(product, state=state), generated)):
+            startable = refusal("start", machine, spec_row) is None
+            check(startable == (state in ("shut off", "crashed")),
+                  "the fixture for a %r Machine is not what Start decides" % state)
+            for verb in bridge.VERBS:
+                if verb in ("diagnostics", "start"):
+                    continue
+                said = refusal(verb, machine, spec_row)
+                told += said == start_first
+                check(startable or said != start_first,
+                      "%s on a Machine that is %r says %r, and Start is refused"
+                      % (verb, state, said))
+                check(said != start_first or verb in needs_running,
+                      "%s on a Machine that is %r says %r" % (verb, state, said))
+    check(told >= 12, "no Machine that is off was told to start: the check is empty")
+    for state in ("paused", "in shutdown", "pmsuspended", "unknown"):
+        for verb, machine, spec_row in (
+                ("console", dict(external, state=state), None),
+                ("console", dict(ours, state=state), SPEC_WINDOWS),
+                ("ssh", dict(plain, state=state), SPEC_WINDOWS),
+                ("looking-glass", dict(ours, state=state), SPEC_WINDOWS),
+                ("verify-existing", dict(product, state=state), generated),
+                ("close-access", dict(product, state=state), generated)):
+            said = refusal(verb, machine, spec_row)
+            check(said == not_running,
+                  "%s on a Machine that is %s says %r" % (verb, state, said))
+    for verb, machine, spec_row in (
+            ("console", dict(ours, state="crashed"), SPEC_WINDOWS),
+            ("ssh", dict(plain, state="crashed"), SPEC_WINDOWS),
+            ("verify-existing", dict(product, state="crashed"), generated)):
+        said = refusal(verb, machine, spec_row)
+        check(said == start_first, "%s on a Machine that crashed says %r" % (verb, said))
 
     # Every reason a pane can show for these Machines, as the bridge gives it.
     for machine, spec_row in ((ours, SPEC_WINDOWS), (plain, SPEC_WINDOWS), (ours, linux),
