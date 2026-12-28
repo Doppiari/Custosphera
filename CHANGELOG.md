@@ -34,6 +34,12 @@ mean each one has been checked on a laptop. Hardware results are kept
   since the computer was switched on. No Machine template offers this choice yet, so the
   buttons appear only for a Machine whose definition was written by hand; this passes the
   automated tests and has not been tried on a laptop.
+- **Added:** the hardware report of a host now says which CPU threads share a core, as its
+  own kernel numbers them, so that a CPU plan for a new laptop need not assume the numbering
+  of the first one. When the kernel's lists are missing or do not agree with the number of
+  threads, the report records that they could not be read, and the setup says why and goes
+  on; nothing is guessed. No CPU plan uses the new line yet. This passes the automated tests
+  and has not been run on a laptop.
 - **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
   nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
   read that setting without ending any session, and stops with the name of the setting if

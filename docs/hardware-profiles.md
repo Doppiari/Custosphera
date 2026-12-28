@@ -22,7 +22,19 @@ without DMI serial numbers:
 - ordered VFIO ID-to-PCI-address records;
 - GPU and GPU-audio PCI addresses;
 - detected CPU thread count;
+- the CPU threads that share a core, one list for each core (`cpu_cores`), as
+  the kernel gives them;
 - the complete detected numeric PCI-ID set.
+
+How a kernel numbers the threads of a core differs between computers: six
+cores may be `0,6 1,7 ...` or `0,1 2,3 ...`. The lists are therefore read from
+`/sys/devices/system/cpu/cpu*/topology/thread_siblings_list`, which any account
+can read, in a check mode run too, and written as
+`cpu_cores: [[0, 4], [1, 5], [2, 6], [3, 7]]`. They are recorded only when every
+thread has its own list, appears in one list only, and the threads are as many
+as the detected count. Otherwise the report says `cpu_cores: null` and the run
+says why: the lists are never guessed, and the profile is selected without
+them. Nothing reads the line yet; the reviewed CPU plans below are unchanged.
 
 The public profile leaves evidence fields null until a real report is reviewed;
 addresses are collected, never guessed. A new laptop is added only after that

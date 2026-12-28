@@ -2,3 +2,11 @@
 hardware_probe_host_profile_report_path: "{{ host_profile_report_path }}"
 hardware_probe_host_profile_report_dir: "{{ host_profile_report_path | dirname }}"
 hardware_probe_unknown_report_path: "{{ hardware_probe_host_profile_report_dir }}/hardware-unknown.yml"
+
+# Which CPU threads share a core is read from the kernel's own lists by
+# tools/cpu_cores.py, never taken from the usual numbering. The root is
+# where sys/ is: this computer's own.
+hardware_probe_repository_root: "{{ playbook_dir | dirname }}"
+hardware_probe_cpu_cores_tool: "{{ (hardware_probe_repository_root, 'tools/cpu_cores.py') | path_join }}"
+hardware_probe_python_bin: /usr/bin/python
+hardware_probe_cpu_topology_root: /
