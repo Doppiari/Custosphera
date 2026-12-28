@@ -12796,3 +12796,59 @@ configurations without sourcing them.
 All 40 individual breaks turned the relevant part of the contract red.
 The full contract passed before the first break and after restoration.
 These tests use a stand-in throughout. They build no boot image.
+
+## The shell's state carries what it knows of the Guardian's desktop (ADR 0078)
+
+The check is `python tests/host_quickshell_runtime_contract.py`; "off",
+"renderer" and "desktop" are its scenarios `guardian-off`,
+`guardian-renderer` and `guardian-desktop`. Every break is in
+`roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml`. Run on
+2026-12-29, one break at a time, the file copied before and put back after;
+the unbroken file is green in the three scenarios and in `workspace-source`.
+The scenarios answer the telemetry poll and the workspace watcher by hand:
+no row proves what a real adapter, bridge or compositor answers, and no
+surface uses these readings yet.
+
+| Mutation | Break | Scenario | Observed diagnostic |
+| --- | --- | --- | --- |
+| `generation-not-compared` | `guardianGpuObserved` is set without comparing the generation. | renderer | `an answer that belongs to no poll verified the renderer` |
+| `generation-only-required` | Any generation will do, if the answer has one. | renderer | `an answer started before the output changed was used after it` |
+| `output-change-keeps-renderer` | A new focused output does not invalidate the observation. | renderer | `the renderer seen on one output was used on another` |
+| `running-poll-retagged` | `refreshTelemetry` gives a running poll the new generation. | renderer | `a running poll took the new generation, or another started beside it` |
+| `ordinary-poll-untagged` | `refreshSlowMetrics` starts the poll without `refreshTelemetry`. | renderer | `the ordinary poll does not carry the generation` |
+| `renderer-truthy` | Any truthy `guardian_gpu` verifies the renderer. | renderer | `an output was named without a verified renderer`, with `"true"` |
+| `renderer-term-dropped` | `guardianOutput` loses `guardianGpuObserved`. | renderer | `an output was named before any renderer answer` |
+| `telemetry-age-ignored` | `guardianOutput` ignores telemetry freshness. | renderer | `an output was named on old telemetry` |
+| `workspace-age-ignored` | `guardianOutput` ignores the age of the workspace reading. | renderer | `an output was named on an old workspace reading` |
+| `adapter-output-ignored` | `guardianOutput` ignores `guardian_output`. | renderer | `an output the adapter did not name was named`, with `""` |
+| `non-string-kept` | `applyWorkspacePayload` keeps `guardian_output` whatever its type. | renderer | `an answer of the adapter that is not a string was kept` |
+| `no-ask-on-new-output` | A new focused output does not ask for the renderer. | renderer | `a new focused output did not ask for its renderer` |
+| `no-ask-after-outdated-poll` | The end of an outdated poll does not ask again. | renderer | `the end of an outdated poll did not ask again` |
+| `ask-after-every-poll` | Every end of a poll starts another. | off, renderer | `a new focused output asked for the renderer with no motion setting`, `a verified desktop asked for its renderer again` |
+| `verified-asked-again` | `refreshGuardianRenderer` asks for a verified renderer too. | renderer | `a verified renderer was asked for again` |
+| `no-output-asks` | It asks with no focused output. | renderer | `the renderer was asked for with no focused output` |
+| `reduced-motion-asks` | It asks under reduced motion. | renderer | `the renderer was asked for under reduced motion` |
+| `other-wallpaper-asks` | It asks whatever the wallpaper. | renderer | `the renderer was asked for behind another wallpaper: ` personal |
+| `poll-limit-lost` | `refreshTelemetry` starts the poll without `startPoll`. | renderer | `a telemetry poll that never returns was not ended` |
+| `stdin-always` | `stdinEnabled: true` on the watcher. | off | `the watcher's standard input is open with no motion setting` |
+| `off-still-asks` | `refreshGuardianRenderer` does not look at the setting. | off, renderer | `the renderer was asked for with no motion setting`, `the renderer was asked for with the setting off` |
+| `any-setting-moves` | Every setting that is not empty counts as a moving one. | off, renderer | `a setting that is not subtle or full opened standard input or asked for the renderer`, with `off` |
+| `setting-not-a-term` | `guardianOutput` does not look at the setting. | off | `an output was named with no motion setting` |
+| `setting-hard-coded`, `setting-other-variable` | `guardianMode` is `"subtle"`, or is read from `GUARDIAN_MOTION`. | all | `ShellState does not read the Guardian's motion setting once, from CUSTOSPHERA_GUARDIAN_MOTION` |
+| `unverified-output-asked` | `requestGuardian` takes the focused output, verified or not. | off, desktop | `a request was written with no motion setting`, `a request was written before the output was verified` |
+| `request-on-workspace-zero` | `requestGuardian` writes when the workspace is 0. | desktop | `a request was written for a workspace outside 1 to 9: ` 0 |
+| `slot-ten`, `fractional-slot` | It writes for workspace 10, or for one that is not a whole number. | desktop | the same line, with 10 and with 1.5 |
+| `connector-unchecked`, `connector-any-length`, `connector-unanchored` | Any name that is not empty will do; a name of any length; a name that only contains a connector name. | desktop | `a request was written for an output that is not a plain connector name` |
+| `stopped-watcher-asked` | It writes to a watcher that is not running. | desktop | `a request was written to a watcher that is not running` |
+| `sequence-never-wraps`, `sequence-from-zero` | The number goes past 2147483647, or comes back to 0. | desktop | `the request number does not go from 2147483647 back to 1` |
+| `cursor-always` | Every request asks for the pointer. | desktop | `the request lines are not the adapter's` |
+| `observation-also-a-snapshot` | Observation lines also go to `applyWorkspacePayload`. | desktop | `an observation line renewed or ended the workspace reading` |
+| `request-any-number` | A line with any `guardian_request` is an observation. | desktop | `a line without a whole request number was taken for an observation`, with `"7"` |
+| `exposed-ignores-fullscreen`, `exposed-ignores-pid`, `exposed-ignores-app`, `exposed-ignores-window` | `guardianDesktopExposed` loses one of its four terms. | desktop | `a desktop with a window or a fullscreen surface is bare` |
+| `exposed-ignores-age` | It looks at the declared state of the focus source, not at its age. | desktop | `an old focus answer left the desktop bare` |
+| `exposed-ignores-state` | It looks at the age only. | desktop | `the desktop was bare before the compositor said so` |
+
+All forty-four were red. `pragma ComponentBehavior: Bound` has no row: the
+file declares no component of its own, and no check tells the file with the
+pragma from the file without it. These observations are software
+verification only.
