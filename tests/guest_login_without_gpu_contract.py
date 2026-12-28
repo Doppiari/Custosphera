@@ -40,6 +40,7 @@ EMULATED_VGA = ("0000:00:01.0", "0x1234", "0x030000")
 VIRTIO_DISK = ("0000:04:00.0", "0x1af4", "0x010000")
 NVIDIA_VGA = ("0000:05:00.0", "0x10de", "0x030000")
 NVIDIA_3D = ("0000:05:00.0", "0x10de", "0x030200")
+NVIDIA_OTHER_DISPLAY = ("0000:05:00.0", "0x10de", "0x038000")
 NVIDIA_AUDIO = ("0000:05:00.1", "0x10de", "0x040300")
 EMULATED = [BRIDGE, EMULATED_VGA, VIRTIO_DISK]
 
@@ -244,7 +245,7 @@ def check_session_without_the_gpu() -> None:
 
 def check_gpu_present_waits_as_before() -> None:
     """Contract 2: with the NVIDIA display function on the bus nothing changes."""
-    buses = {display[2]: [*EMULATED, display, NVIDIA_AUDIO] for display in (NVIDIA_VGA, NVIDIA_3D)}
+    buses = {display[2]: [*EMULATED, display, NVIDIA_AUDIO] for display in (NVIDIA_VGA, NVIDIA_3D, NVIDIA_OTHER_DISPLAY)}
 
     # Not ready: no DRM link yet, or a link whose driver does not answer. With
     # a timeout of one second the hook may give up in its first pass, so the
@@ -339,9 +340,12 @@ def rendered_hyprland(headless: bool) -> tuple[list[str], list[tuple[str, str]]]
 
 
 def hyprctl_calls(command: str, marker: str | None) -> list[list[str]]:
-    """Run a hyprctl startup command as Hyprland does, with a hyprctl that only records.
+    """Run a hyprctl startup command under /bin/sh, with a hyprctl that only records.
 
     The recording hyprctl is the only program on PATH: nothing else can start.
+    Hyprland may first read a leading `[...]` as rules for the windows of the
+    command and give the shell only what follows; no_exec_rules() keeps such
+    a command out.
     """
     require("hyprctl" in command, f"not a hyprctl command, never run here: {command}")
     with tempfile.TemporaryDirectory(prefix="guest-login-without-gpu-") as temporary:
@@ -367,14 +371,27 @@ def hyprctl_calls(command: str, marker: str | None) -> list[list[str]]:
         return [json.loads(line) for line in calls.read_text().splitlines()]
 
 
+def no_exec_rules(starts: list[str], label: str) -> None:
+    """No startup command begins with `[`: Hyprland could take it for exec rules.
+
+    A command such as `[workspace 2] kitty` has its bracketed part read as
+    rules and only the rest run. A shell test written `[ ... ] || command`
+    would then reach the shell as `|| command`, and nothing would run.
+    """
+    bracketed = [command for command in starts if command.lstrip().startswith("[")]
+    require(not bracketed, f"{label} starts a command that Hyprland may read as exec rules: {bracketed}")
+
+
 def check_headless_output_only_with_the_gpu() -> None:
     """Contract 3: the headless output is created unless the hook said `absent`."""
     plain_starts, plain_monitors = rendered_hyprland(False)
+    no_exec_rules(plain_starts, "an ordinary guest")
     require(plain_monitors == [("", "preferred")], f"an ordinary guest lost its monitor rule: {plain_monitors}")
     require(not [command for command in plain_starts if "hyprctl" in command or MARKER in command],
             f"an ordinary guest now touches outputs at startup: {plain_starts}")
 
     starts, monitors = rendered_hyprland(True)
+    no_exec_rules(starts, "the headless session")
     require(monitors == [("HEADLESS-0", "1920x1080@144")], f"the headless monitor rule changed: {monitors}")
     # Only a hyprctl command can create an output, and only those are run.
     creators = [command for command in starts if "hyprctl" in command]

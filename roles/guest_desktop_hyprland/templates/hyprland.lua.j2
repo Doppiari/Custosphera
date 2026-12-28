@@ -150,9 +150,11 @@ hl.on("hyprland.start", function()
     -- without its NVIDIA display function. Hyprland then drives the emulated
     -- display, which has an output of its own, so no headless one is created.
     -- The command's shell makes the check: it inherits the session
-    -- environment.
+    -- environment. The check is written `test`, never `[ ... ]`: Hyprland
+    -- may read a command that begins with `[` as rules for its windows and
+    -- run only what follows the bracket.
     hl.exec_cmd(
-        '[ "${HYPERLAB_GUEST_GPU:-}" = absent ] || '
+        'test "${HYPERLAB_GUEST_GPU:-}" = absent || '
         .. "hyprctl output create headless "
         .. "{{ guest_desktop_hyprland_headless_output }}"
     )
