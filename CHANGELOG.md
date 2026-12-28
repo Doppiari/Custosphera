@@ -8,6 +8,11 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-29
+
+- **Changed:** the shell can ask whether its desktop is bare and drawn on the
+  integrated graphics; nothing uses it yet.
+
 ## 2026-12-28
 
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half

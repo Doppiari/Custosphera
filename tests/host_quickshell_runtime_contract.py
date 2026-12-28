@@ -152,6 +152,17 @@ def adapt_state(source: str) -> str:
     """Keep every truth rule; remove only the process and file transport."""
     source = source.replace("import Quickshell\nimport Quickshell.Io\n", "")
     source = source.replace("Scope {", "Item {", 1)
+    # The Guardian's motion setting comes from the unit's environment and is
+    # read once. Here a scenario sets it, and it starts empty, as on a host
+    # where nothing sets the variable: every other scenario runs with it off.
+    motion = ('    readonly property string guardianMode: '
+              'Quickshell.env("CUSTOSPHERA_GUARDIAN_MOTION") ?? ""\n')
+    if source.count(motion) != 1:
+        raise SystemExit("HyperLab Quickshell runtime contract: ShellState does not read the "
+                         "Guardian's motion setting once, from CUSTOSPHERA_GUARDIAN_MOTION")
+    source = source.replace(motion, '    property string guardianMode: ""\n')
+    telemetry_process = re.search(r"    Process \{\n        id: telemetryProcess\n.*?^    \}\n",
+                                  source, re.M | re.S)
     network_process = re.search(r"    Process \{\n        id: networksProcess\n.*?^    \}\n",
                                 source, re.M | re.S)
     features_file = re.search(r"    FileView \{\n        id: featuresFile\n.*?^    \}\n",
@@ -231,7 +242,7 @@ def adapt_state(source: str) -> str:
     )
     if (network_process and features_file and network_deadline
             and nitro_process and nitro_deadline and ring_file and wallpaper_process
-            and workspace_process and workspace_restart):
+            and workspace_process and workspace_restart and telemetry_process):
         process = process_stand_in(network_process[0], "networksProcess")
         nitro = process_stand_in(nitro_process[0], "nitroProcess")
         wallpaper = process_stand_in(wallpaper_process[0], "wallpaperModeProcess")
@@ -251,11 +262,15 @@ def adapt_state(source: str) -> str:
             wallpaper = wallpaper.replace(old, new)
         # The workspace watcher runs from the start and gives one line per
         # snapshot; its handlers and the timer that starts it again are real.
+        # So is the rule that opens its standard input; a line written to it
+        # is recorded, never sent.
         workspace = workspace_process[0]
         for old, new in (("    Process {\n", "    QtObject {\n"),
                          ("        id: workspaceProcess\n",
                           "        id: workspaceProcess\n        property var command\n"
-                          "        property QtObject stdout\n"),
+                          "        property QtObject stdout\n        property var written: []\n"
+                          "        function write(data) { written = written.concat([data]); }\n"),
+                         ("        stdinEnabled: ", "        property bool stdinEnabled: "),
                          ("        running: true\n", "        property bool running: true\n"),
                          ("SplitParser {\n", "QtObject {\n            signal read(string data)\n")):
             if workspace.count(old) != 1:
@@ -291,15 +306,18 @@ def adapt_state(source: str) -> str:
         function text() { return contents; }
         function setText(text) { writes = writes.concat([text]); }
 """)
-        sources = ""
+        # The telemetry poll keeps its generation, its collector and its exit
+        # handler; a scenario answers it by hand.
+        sources = process_stand_in(telemetry_process[0], "telemetryProcess")
         for identifier in ("ramProcess", "gpuProcess", "vmProcess",
-                           "outsideDomainsProcess", "telemetryProcess"):
+                           "outsideDomainsProcess"):
             sources += ("    QtObject { id: " + identifier
                         + "; property bool running: false; property real startedAt: 0 }\n")
         source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + wallpaper + features + ring
                                 + workspace + workspace_restart[0] + """
     readonly property var workspaceFixtureProcess: workspaceProcess
     readonly property var workspaceFixtureRestart: workspaceRestart
+    readonly property var telemetryFixtureProcess: telemetryProcess
     readonly property var wallpaperFixtureLaunches: wallpaperModeProcess.launches
     function wallpaperFixtureComplete(raw, code) { wallpaperModeProcess.complete(raw, code); }
     function wallpaperFixtureFailedStart() { wallpaperModeProcess.running = false; }
@@ -4103,6 +4121,392 @@ WORKSPACE_SOURCE = r"""
                   "a snapshot after the restart did not recover the source");
 """
 
+# What the shell's state knows about the Guardian's desktop (ADR 0078). No
+# surface reads it yet. The scenarios answer the telemetry poll and the
+# workspace watcher by hand.
+GUARDIAN_FIXTURE = r"""
+            const watcher = sharedState.workspaceFixtureProcess;
+            const restart = sharedState.workspaceFixtureRestart;
+            const telemetry = sharedState.telemetryFixtureProcess;
+            const polls = () => telemetry.launches.length;
+            const answer = reading => telemetry.complete(JSON.stringify(reading), 0);
+            const poll = reading => {
+                sharedState.refreshTelemetry();
+                answer(reading);
+            };
+            const snapshot = (slot, output, named) => watcher.stdout.read(JSON.stringify(
+                {active: slot, output: output, occupied: [], urgent: [], guardian_output: named}));
+            const fresh = (declared, observedAt) => sharedState.sourceState(declared, observedAt) === "ok";
+            const done = () => Qt.exit(window.firstFailure < 0 ? 0 : @@BASE@@ + window.firstFailure);
+            function at(shift) {
+                sharedState.wallFixtureShift = shift;
+                sharedState.observationNow = sharedState.clockNow();
+            }
+"""
+
+# Nothing sets the motion setting yet, so this is the shell as it is installed.
+GUARDIAN_OFF = GUARDIAN_FIXTURE + r"""
+            check(sharedState.guardianMode === "", "the harness sets a motion setting by itself");
+            check(watcher.stdinEnabled === false, "the watcher's standard input is open with no motion setting");
+            sharedState.applyWallpaperMode("product");
+            check(sharedState.focusedOutput === "eDP-1" && sharedState.wallpaperState.value === "product"
+                  && !sharedState.reducedMotion && !sharedState.guardianGpuObserved,
+                  "the fixture is not a desktop whose wallpaper could move");
+            sharedState.refreshGuardianRenderer();
+            check(polls() === 0, "the renderer was asked for with no motion setting");
+
+            // Only the two reviewed settings move anything.
+            for (const mode of ["off", "banana", "SUBTLE", "subtle ", " full", "subtle\n", "1", "true"]) {
+                sharedState.guardianMode = mode;
+                sharedState.refreshGuardianRenderer();
+                check(!watcher.stdinEnabled && polls() === 0,
+                      "a setting that is not subtle or full opened standard input or asked for the renderer: "
+                      + JSON.stringify(mode));
+            }
+            for (const mode of ["subtle", "full"]) {
+                sharedState.guardianMode = mode;
+                check(watcher.stdinEnabled, "a moving setting left standard input closed: " + mode);
+            }
+            sharedState.guardianMode = "";
+            check(!watcher.stdinEnabled, "standard input stayed open after the setting went");
+
+            // Quickshell 0.3.1 writes to a process whose standard input was
+            // never enabled, so the shell's own rule has to refuse. Answers
+            // that an adapter and a bridge without the setting never give
+            // still name no output and ask nothing.
+            snapshot(2, "eDP-1", "eDP-1");
+            poll({guardian_gpu: true});
+            check(polls() === 1 && sharedState.guardianGpuObserved
+                  && sharedState.workspacePayload.guardian_output === "eDP-1"
+                  && fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt)
+                  && fresh(sharedState.workspaceSourceState, sharedState.workspaceObservedAt),
+                  "the fixture's answers were not taken");
+            check(sharedState.guardianOutput === "", "an output was named with no motion setting");
+            check(sharedState.requestGuardian(true) === 0 && sharedState.requestGuardian(false) === 0
+                  && watcher.written.length === 0 && sharedState.guardianSequence === 0,
+                  "a request was written with no motion setting");
+
+            // A new focused output starts nothing either, and the ordinary
+            // poll goes on as before.
+            snapshot(3, "HDMI-A-1", "HDMI-A-1");
+            settleTimer.callback = function() {
+                check(polls() === 1 && !telemetry.running,
+                      "a new focused output asked for the renderer with no motion setting");
+                sharedState.refreshSlowMetrics();
+                check(polls() === 2 && telemetry.running, "the ordinary telemetry poll no longer starts");
+                check(JSON.stringify(telemetry.launches[1])
+                      === JSON.stringify([sharedState.telemetryBridge, "snapshot"]),
+                      "the telemetry poll runs another command");
+                done();
+            };
+            settleTimer.restart();
+            return;
+"""
+
+GUARDIAN_RENDERER = GUARDIAN_FIXTURE + r"""
+            sharedState.guardianMode = "subtle";
+            sharedState.applyWallpaperMode("product");
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.focusedOutput === "eDP-1" && polls() === 0,
+                  "the fixture does not start on a quiet eDP-1");
+
+            // The renderer must have been verified by a poll.
+            check(sharedState.guardianOutput === "", "an output was named before any renderer answer");
+            for (const reading of [{}, {guardian_gpu: "true"}, {guardian_gpu: 1}, {guardian_gpu: null},
+                                   {guardian_gpu: false}]) {
+                poll(reading);
+                check(sharedState.guardianOutput === "",
+                      "an output was named without a verified renderer: " + JSON.stringify(reading));
+            }
+            sharedState.applyTelemetryPayload(JSON.stringify({guardian_gpu: true}));
+            check(sharedState.guardianOutput === "", "an answer that belongs to no poll verified the renderer");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "a verified renderer on the adapter's output was not named");
+
+            // The adapter must name the focused output, as a string.
+            for (const named of ["", "HDMI-A-1", "edp-1", "eDP-1 "]) {
+                snapshot(2, "eDP-1", named);
+                check(sharedState.guardianOutput === "" && sharedState.workspacePayload.guardian_output === named,
+                      "an output the adapter did not name was named: " + JSON.stringify(named));
+            }
+            for (const named of [undefined, null, true, 1, ["eDP-1"], {"output": "eDP-1"}]) {
+                snapshot(2, "eDP-1", named);
+                check(sharedState.guardianOutput === "" && sharedState.workspacePayload.guardian_output === "",
+                      "an answer of the adapter that is not a string was kept: " + JSON.stringify(named));
+            }
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.guardianOutput === "eDP-1", "the same output read again lost its renderer");
+
+            // Both readings must be fresh, each by itself.
+            at(100000);
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.guardianGpuObserved
+                  && fresh(sharedState.workspaceSourceState, sharedState.workspaceObservedAt),
+                  "the fixture's workspace reading is not the fresh one");
+            check(sharedState.guardianOutput === "", "an output was named on old telemetry");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "fresh telemetry did not name the output again");
+            at(200000);
+            poll({guardian_gpu: true});
+            check(sharedState.guardianGpuObserved
+                  && fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt),
+                  "the fixture's telemetry is not the fresh one");
+            check(sharedState.guardianOutput === "", "an output was named on an old workspace reading");
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.guardianOutput === "eDP-1", "a fresh workspace reading did not name the output again");
+            sharedState.refreshTelemetry();
+            telemetry.complete("not json", 0);
+            check(sharedState.guardianOutput === "", "an output was named after telemetry could not be read");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "telemetry that came back did not name the output again");
+
+            // A renderer answer belongs to the output its poll started on.
+            sharedState.refreshTelemetry();
+            const started = telemetry.generation;
+            const running = polls();
+            check(telemetry.running && started === sharedState.guardianGeneration,
+                  "a poll does not take the generation it starts in");
+            snapshot(3, "HDMI-A-1", "HDMI-A-1");
+            check(sharedState.guardianGeneration !== started && !sharedState.guardianGpuObserved
+                  && sharedState.guardianOutput === "", "the renderer seen on one output was used on another");
+            sharedState.refreshTelemetry();
+            sharedState.refreshGuardianRenderer();
+            sharedState.refreshSlowMetrics();
+            check(polls() === running && telemetry.running && telemetry.generation === started,
+                  "a running poll took the new generation, or another started beside it");
+            answer({guardian_gpu: true});
+            check(sharedState.guardianOutput === "" && !sharedState.guardianGpuObserved,
+                  "an answer started before the output changed was used after it");
+            check(fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt),
+                  "the rest of that answer was thrown away with its renderer");
+            poll({guardian_gpu: false});
+            check(sharedState.guardianOutput === "", "a fresh answer that is not the integrated graphics named the output");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "HDMI-A-1", "a fresh verified renderer did not name the new output");
+
+            // The ordinary poll carries the generation too.
+            snapshot(4, "DP-2", "DP-2");
+            sharedState.refreshSlowMetrics();
+            check(polls() === running + 3 && telemetry.running
+                  && telemetry.generation === sharedState.guardianGeneration,
+                  "the ordinary poll does not carry the generation");
+            answer({guardian_gpu: true});
+            check(sharedState.guardianOutput === "DP-2", "the ordinary poll cannot verify the renderer");
+
+            // The renderer is asked for only where the wallpaper could move.
+            const asks = () => {
+                const before = polls();
+                sharedState.refreshGuardianRenderer();
+                if (polls() === before)
+                    return false;
+                answer({});
+                return true;
+            };
+            check(!asks(), "a verified renderer was asked for again");
+            poll({});
+            check(asks(), "the renderer of a product wallpaper that may move was not asked for");
+            sharedState.guardianMode = "full";
+            check(asks(), "the renderer was not asked for with the full setting");
+            sharedState.reducedMotion = true;
+            check(!asks(), "the renderer was asked for under reduced motion");
+            sharedState.reducedMotion = false;
+            for (const mode of ["personal", "public", "banana"]) {
+                sharedState.applyWallpaperMode(mode);
+                check(!asks(), "the renderer was asked for behind another wallpaper: " + mode);
+            }
+            sharedState.applyWallpaperMode("product");
+            sharedState.guardianMode = "off";
+            check(!asks(), "the renderer was asked for with the setting off");
+            sharedState.guardianMode = "subtle";
+            watcher.running = false;
+            check(sharedState.focusedOutput === "" && !asks(), "the renderer was asked for with no focused output");
+            restart.triggered();
+            snapshot(4, "DP-2", "DP-2");
+            check(asks(), "the renderer was not asked for after the watcher came back");
+
+            // A poll that never returns is still ended.
+            sharedState.refreshTelemetry();
+            sharedState.wallFixtureShift += sharedState.pollTimeoutMs - 5000;
+            sharedState.refreshTelemetry();
+            check(telemetry.running, "a telemetry poll was ended before its time limit");
+            sharedState.wallFixtureShift += 5001;
+            const limited = polls();
+            sharedState.refreshTelemetry();
+            check(!telemetry.running && polls() === limited, "a telemetry poll that never returns was not ended");
+            answer({});
+            at(sharedState.wallFixtureShift);
+            snapshot(2, "eDP-1", "eDP-1");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "the fixture did not come back to a verified eDP-1");
+
+            // What was left for the end of the turn runs first; then a new
+            // focused output asks for its renderer by itself.
+            settleTimer.callback = function() {
+                const quiet = polls();
+                check(!telemetry.running, "a verified desktop asked for its renderer again");
+                snapshot(5, "HDMI-A-1", "HDMI-A-1");
+                settleTimer.callback = function() {
+                    check(polls() === quiet + 1 && telemetry.running
+                          && telemetry.generation === sharedState.guardianGeneration,
+                          "a new focused output did not ask for its renderer");
+                    // The output changes again during that poll.
+                    snapshot(6, "eDP-1", "eDP-1");
+                    settleTimer.callback = function() {
+                        check(polls() === quiet + 1 && telemetry.generation !== sharedState.guardianGeneration,
+                              "a poll started beside the running one, or the running one took the new generation");
+                        answer({guardian_gpu: true});
+                        check(sharedState.guardianOutput === "", "the answer of the outdated poll was used");
+                        settleTimer.callback = function() {
+                            check(polls() === quiet + 2 && telemetry.running
+                                  && telemetry.generation === sharedState.guardianGeneration,
+                                  "the end of an outdated poll did not ask again");
+                            answer({guardian_gpu: true});
+                            check(sharedState.guardianOutput === "eDP-1", "the poll asked again did not verify the renderer");
+                            settleTimer.callback = function() {
+                                check(polls() === quiet + 2 && !telemetry.running,
+                                      "the end of a current poll asked again");
+                                done();
+                            };
+                            settleTimer.restart();
+                        };
+                        settleTimer.restart();
+                    };
+                    settleTimer.restart();
+                };
+                settleTimer.restart();
+            };
+            settleTimer.restart();
+            return;
+"""
+
+GUARDIAN_DESKTOP = GUARDIAN_FIXTURE + r"""
+            const verify = (slot, output) => {
+                snapshot(slot, output, output);
+                poll({guardian_gpu: true});
+            };
+            const lines = () => watcher.written;
+            const last = () => lines()[lines().length - 1];
+            const refused = () => {
+                const before = lines().length;
+                const number = sharedState.guardianSequence;
+                return sharedState.requestGuardian(true) === 0 && lines().length === before
+                    && sharedState.guardianSequence === number;
+            };
+            // The line the adapter's observer reads; any other ends it.
+            const accepted = /^[1-9][0-9]{0,9} [A-Za-z0-9._-]{1,64} [1-9] [01]\n$/;
+            sharedState.guardianMode = "subtle";
+            sharedState.applyWallpaperMode("product");
+            check(watcher.stdinEnabled && lines().length === 0, "the watcher cannot be asked with the subtle setting");
+
+            // A request names a verified output and a managed slot.
+            check(refused(), "a request was written before the output was verified");
+            verify(2, "eDP-1");
+            check(sharedState.guardianOutput === "eDP-1", "the fixture's output was not verified");
+            check(sharedState.requestGuardian(true) === 1 && sharedState.requestGuardian(false) === 2
+                  && sharedState.requestGuardian() === 3, "requests are not numbered from 1");
+            check(JSON.stringify(lines()) === JSON.stringify(["1 eDP-1 2 1\n", "2 eDP-1 2 0\n", "3 eDP-1 2 0\n"]),
+                  "the request lines are not the adapter's: " + JSON.stringify(lines()));
+            sharedState.guardianSequence = 2147483646;
+            check(sharedState.requestGuardian(true) === 2147483647 && last() === "2147483647 eDP-1 2 1\n"
+                  && sharedState.requestGuardian(true) === 1 && last() === "1 eDP-1 2 1\n",
+                  "the request number does not go from 2147483647 back to 1");
+            for (let slot = 1; slot <= 9; slot++) {
+                snapshot(slot, "eDP-1", "eDP-1");
+                const number = sharedState.requestGuardian(false);
+                check(number === slot + 1 && last() === number + " eDP-1 " + slot + " 0\n",
+                      "a managed slot was not asked for: " + slot);
+            }
+            for (const slot of [0, 10, -1, 1.5, 100]) {
+                snapshot(slot, "eDP-1", "eDP-1");
+                check(sharedState.guardianOutput === "eDP-1" && refused(),
+                      "a request was written for a workspace outside 1 to 9: " + slot);
+            }
+            for (const name of ["eDP 1", "eDP-1\n", "eDP-1\n9 eDP-1 1 1", "eDP/1", "eDP-1;", "\u00e9DP-1",
+                                "a".repeat(65)]) {
+                verify(2, name);
+                check(sharedState.guardianOutput === name && refused(),
+                      "a request was written for an output that is not a plain connector name: "
+                      + JSON.stringify(name));
+            }
+            for (const name of ["a".repeat(64), "DP-1.2_b"]) {
+                verify(2, name);
+                const number = sharedState.requestGuardian(true);
+                check(number > 0 && last() === number + " " + name + " 2 1\n",
+                      "a plain connector name was refused: " + name);
+            }
+            check(lines().length === 16 && lines().every(line => accepted.test(line)),
+                  "a written line is not one the adapter reads: " + JSON.stringify(lines()));
+
+            // Each refusal by itself: here only the watcher's own state says
+            // that nobody would read the line.
+            verify(2, "eDP-1");
+            watcher.running = false;
+            sharedState.workspaceSourceState = "ok";
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1" && refused(),
+                  "a request was written to a watcher that is not running");
+            restart.triggered();
+            verify(2, "eDP-1");
+            check(watcher.running && sharedState.requestGuardian(false) > 0 && lines().length === 17,
+                  "the watcher that started again cannot be asked");
+
+            // The adapter's answer goes to whoever asked, and is not a
+            // reading of the workspaces.
+            const samples = [];
+            sharedState.guardianSample.connect((request, observation) => samples.push([request, observation]));
+            const seen = sharedState.workspaceObservedAt;
+            at(10000);
+            watcher.stdout.read('{"guardian_request":7,"observation":{}}');
+            check(samples.length === 1 && samples[0][0] === 7 && JSON.stringify(samples[0][1]) === "{}",
+                  "an observation line did not reach whoever asked");
+            check(sharedState.workspaceSourceState === "ok" && sharedState.workspaceObservedAt === seen
+                  && sharedState.workspacePayload.active === 2,
+                  "an observation line renewed or ended the workspace reading");
+            watcher.stdout.read(JSON.stringify({guardian_request: 8, observation: {output: "eDP-1", x: 3, y: -4},
+                                                active: 5, output: "HDMI-A-1", occupied: [5], urgent: []}));
+            check(samples.length === 2 && samples[1][0] === 8 && samples[1][1].output === "eDP-1"
+                  && samples[1][1].x === 3 && samples[1][1].y === -4, "an observation lost its number or its content");
+            check(sharedState.workspaceObservedAt === seen && sharedState.workspacePayload.active === 2
+                  && sharedState.focusedOutput === "eDP-1", "an observation line was read as a workspace snapshot");
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.workspaceSourceState === "ok" && sharedState.workspaceObservedAt >= seen + 10000
+                  && samples.length === 2, "a snapshot line no longer renews the workspace reading");
+            for (const request of ["7", 7.5, null, true, [7]]) {
+                snapshot(2, "eDP-1", "eDP-1");
+                watcher.stdout.read(JSON.stringify({guardian_request: request, observation: {}}));
+                check(samples.length === 2 && sharedState.workspaceSourceState === "unavailable",
+                      "a line without a whole request number was taken for an observation: "
+                      + JSON.stringify(request));
+            }
+            snapshot(2, "eDP-1", "eDP-1");
+
+            // The desktop is bare only on a fresh focus answer with no window
+            // and no fullscreen.
+            const focus = reading => sharedState.applyFocusPayload(JSON.stringify(reading));
+            const bare = {pid: null, app_id: "", window_id: "", fullscreen: false, xwayland: false};
+            check(!sharedState.guardianDesktopExposed, "the desktop was bare before the compositor said so");
+            focus(bare);
+            check(sharedState.guardianDesktopExposed, "a fresh focus answer with no window is not a bare desktop");
+            for (const covered of [{pid: 4242}, {app_id: "foot"}, {window_id: "0x1"}, {fullscreen: true},
+                                   {pid: 4242, app_id: "foot", window_id: "0x1"}]) {
+                focus(bare);
+                focus(Object.assign({}, bare, covered));
+                check(!sharedState.guardianDesktopExposed,
+                      "a desktop with a window or a fullscreen surface is bare: " + JSON.stringify(covered));
+            }
+            focus(bare);
+            sharedState.applyFocusPayload("{");
+            check(!sharedState.guardianDesktopExposed, "a focus answer that could not be read left the desktop bare");
+            focus(bare);
+            sharedState.observationNow = sharedState.focusObservedAt + 90000;
+            check(sharedState.guardianDesktopExposed, "a focus answer was old before its time");
+            sharedState.observationNow = sharedState.focusObservedAt + 90001;
+            check(!sharedState.guardianDesktopExposed, "an old focus answer left the desktop bare");
+            sharedState.observationNow = sharedState.clockNow();
+            done();
+            return;
+"""
+
 WALLPAPER_CHOICE = r"""
             const launches = () => sharedState.wallpaperFixtureLaunches.length;
             const label = () => sharedState.wallpaperLabel();
@@ -6530,6 +6934,12 @@ def main() -> int:
             ("truth", 1920, 1080, populated, TRUTH),
             ("workspace-source", 1920, 1080, populated, WORKSPACE_SOURCE),
             ("wallpaper-choice", 1920, 1080, populated, WALLPAPER_CHOICE),
+            ("guardian-off", 1920, 1080, populated,
+             GUARDIAN_OFF.replace("@@BASE@@", str(FAILURE_BASE))),
+            ("guardian-renderer", 1920, 1080, populated,
+             GUARDIAN_RENDERER.replace("@@BASE@@", str(FAILURE_BASE))),
+            ("guardian-desktop", 1920, 1080, populated,
+             GUARDIAN_DESKTOP.replace("@@BASE@@", str(FAILURE_BASE))),
             ("capabilities", 1920, 1080, populated, CAPABILITIES),
             ("shell-outdated", 1920, 1080, populated, SHELL_OUTDATED),
             ("shell-current", 1920, 1080, populated, SHELL_CURRENT),

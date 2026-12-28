@@ -4,6 +4,14 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`guardian-renderer-lifetime.md`](guardian-renderer-lifetime.md): the
+  integrated graphics seen on one output could let the wallpaper move on
+  another, and a late answer could bring that back; each answer now belongs
+  to the output its poll started on.
+- [`quickshell-stdin-open-when-not-enabled.md`](quickshell-stdin-open-when-not-enabled.md):
+  Quickshell 0.3.1 writes to a process whose standard input was never
+  enabled, so that flag kept nothing silent; with the living wallpaper off
+  the shell's state now names no output and writes no request.
 - [Image export and competing files](image-export-competing-files.md)
   explains how another file could be overwritten during the final rename
   or removed during cleanup, and how the export now checks ownership.

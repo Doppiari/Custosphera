@@ -36,8 +36,8 @@ pending samples.
 
 The adapter does this only when `CUSTOSPHERA_GUARDIAN_MOTION` is `subtle`
 or `full`. Otherwise the watcher opens no descriptor, starts no thread and
-adds nothing to its snapshot. Nothing sets the variable yet, and the shell
-sends no request.
+adds nothing to its snapshot. Nothing sets the variable yet, and no surface
+of the shell asks.
 
 The existing telemetry observer checks the parent shell's already-open DRM
 descriptors. Both observations must be current. Every observed
@@ -52,7 +52,33 @@ PCI fields is [Linux DRM client usage stats](https://www.kernel.org/doc/html/lat
 
 Telemetry reports this as the boolean `guardian_gpu`, under the same
 variable as the adapter. Otherwise it omits the field and does not look at
-the shell's descriptors. The shell does not read the field yet.
+the shell's descriptors.
+
+A change of focused output, screen, geometry, scale, window or scene
+graph invalidates the renderer observation. A new desktop must swap a
+frame before it can animate. That first frame invalidates even a poll
+started during initialization. The telemetry bridge's parent stays the
+same across these changes, so the shell tags each poll at launch with
+the current generation and discards stale renderer answers. A pending
+poll keeps its original generation until completion.
+
+The shell's state holds these rules, and no surface uses them yet. So
+far only a change of focused output invalidates the observation and asks
+again; the other changes belong to the desktop that will draw the
+Guardian. The state names the focused output only when the renderer was
+verified for the current generation, the telemetry and workspace
+readings are current and the adapter names the same output. It numbers
+its requests to the adapter from 1 to 2147483647 and writes one only for
+that output, when its name is a plain connector name, and for one of the
+nine slots. The adapter's answer goes to whoever asked and never counts
+as a workspace reading. A separate reading says whether a current focus
+answer shows no window and no fullscreen surface.
+
+With the variable unset the state names no output, writes no request and
+starts no poll of its own. The watcher's standard input is declared
+closed then, but Quickshell 0.3.1 still writes to a process whose
+standard input was never enabled. The refusal is therefore the state's
+own rule, not that declaration.
 
 ## Alternative considered
 
@@ -62,4 +88,4 @@ import and command-name checks missed that coupling. Using the established
 reader also keeps the exact resident observer commands in
 [ADR 0061](0061-resident-desktop-updates.md) unchanged.
 
-Slices 05 to 08 complete this record.
+Slices 06 to 08 complete this record.
