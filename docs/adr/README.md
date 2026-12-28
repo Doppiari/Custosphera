@@ -467,7 +467,7 @@ remain.
     key are kept; before data leaves this laptop, Machine locks that end
     with the boot, no Machine able to reach the home network, ADR 0082
     accepted, restic 0.20.0 and rclone 1.76.1 or newer, and the lab tests of
-    the append-only channel.
+    the append-only channel; then the restore drill on a clean host.
 
 - [ADR 0042](0042-network-device-machine.md)
   - Decision: proposed; the hardware test decides it.

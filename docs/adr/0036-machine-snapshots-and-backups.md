@@ -39,12 +39,20 @@ the service backups and the folders of D3. Every other copy is made from it
 ## How a state is kept
 
 With the Machine shut off and its lifecycle lock held, the host makes a Btrfs
-clone of the disk and copies the UEFI variables, the state receipt and the
-domain description. Each source is read again after the copy; if anything
-moved, or the Machine is no longer off, the whole state is thrown away. It
-lives in a folder of its own, root's alone, not under `snapshots/`, which the
-shared QEMU group may enter and list (`roles/image_store/defaults/main.yml`);
-that folder amends the layout of [ADR 0001](0001-image-store-layout.md). A
+clone of the disk and copies the UEFI variables, the state receipt, the
+domain description and, where the Machine has them, the cloud-init seed and
+the virtual TPM state: all that the guest role requires of a complete Machine
+(`roles/guest/tasks/inspect.yml`). A kept TPM state goes back only to the
+Machine it came from. Each source is read again after the copy; if anything
+moved, or the Machine is no longer off, the whole state is thrown away.
+
+It lives in a folder of its own, root's alone, not under `snapshots/`, which
+the shared QEMU group may enter and list
+(`roles/image_store/defaults/main.yml`); that folder amends the layout of
+[ADR 0001](0001-image-store-layout.md). It is on the store's file system and
+carries its NOCOW attribute: in a scratch folder (2026-12-28) Btrfs refused
+to clone a NOCOW file into a folder without the attribute, and cloned it into
+one that had it. A clone of a disk in the store itself has not been tried. A
 retention count per Machine drops the oldest; ADR 0082 names it as this
 record's snapshot option A. Going back keeps the current disk until the kept
 one is in place, as service restore does
@@ -67,13 +75,14 @@ mistake, a broken disk and one stolen laptop; not a fire, nor losing both.
 
 **B. A USB disk.** It survives a broken disk, and a fire only when kept
 elsewhere. The host mounts a USB device for it, which R10 asks to avoid and
-[ADR 0043](0043-usb-controller-machine.md) takes away, and a disk that is
-plugged in can be erased by the host that fills it.
+[ADR 0043](0043-usb-controller-machine.md) would take away, and a disk that
+is plugged in can be erased by the host that fills it.
 
 **C. A cloud account through a Machine.** A Machine uploads the encrypted
 essentials with a credential that adds and cannot delete; the host holds no
 cloud credential. It survives a fire. It costs an account, a third party that
 sees sizes and times, and one more crossing to design. D4 adds it after A.
+What the essentials are is not defined yet.
 
 ## What each copy survives
 
@@ -84,6 +93,8 @@ sees sizes and times, and one more crossing to design. D4 adds it after A.
 | Laboratory laptop (A) | yes | yes | yes, one of the two | no | earlier copies stay |
 | USB disk (B) | yes | yes | if kept apart | if kept elsewhere | only while unplugged |
 | Cloud essentials (C) | essentials | essentials | essentials | essentials | earlier copies stay |
+
+Until the essentials are defined, the last row promises no Machine's disk.
 
 ## Who can delete history
 
@@ -106,12 +117,18 @@ chance in it. The laboratory laptop would hold neither. A hijacked host reads
 the daily password and so the whole history: the encryption is against the
 other computer and a thief, not against this host. A store counts as a backup
 only after the paper alone has opened it, on a clean target, with
-`restic check --read-data`.
+`restic check --read-data`. That proves the store, not a restore: the
+milestone's drill, a Machine brought back on a clean host from the history
+and the paper alone, is still required.
 
 ## What is left out, said openly
 
-- **Golden Images and the Template catalogue.** They can be rebuilt from the
-  repository and its pinned sources. The milestone's fourth line stays open.
+- **Golden Images and the Template catalogue.** The catalogue is in the
+  repository, and an image from a pinned upstream source can be fetched
+  again. A captured or hand-built image (`source_type: local`) is not made
+  again with the same digest: until the milestone's fourth line is built, a
+  broken disk loses it, and a Template pinned to it has nothing to start
+  from. Permanent Machines already made from it keep their own disks.
 - **Disposable Machines.** Their disks are discarded at every stop.
 - **The key vault.** Its key is made inside it and never leaves it (ADR 0048);
   a copy would be a second place for that key. A lost vault is a new key.
