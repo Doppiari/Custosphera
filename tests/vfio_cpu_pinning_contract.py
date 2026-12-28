@@ -29,7 +29,8 @@ reached without a link, and never a module found by name. A rule that is
 missing, redirected or has a second name is a refusal, even when another
 copy could be imported. Whatever the rule answers passes the checks made on
 written plans. And a GPU Machine the second laptop made before plans by core
-keeps a record without pins: the guest role refuses it at its next start.
+keeps a record without pins: the guest role builds today's plan for a start
+and refuses the Machine when the two differ.
 
 Nothing is read from this computer and nothing is written outside a
 temporary directory.
@@ -39,6 +40,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +59,13 @@ HYPERLABCTL = ROOT / "tools/hyperlabctl/bin/hyperlabctl"
 PROBE = ROOT / "roles/hardware_probe/filter_plugins/host_profiles.py"
 RULE = "tools/hyperlabctl/hyperlabctl/hardware.py"
 RECEIPT_TASK = "Verify immutable state fields against the selected plan"
+REBUILD_TASK = "Rebuild the live VFIO contract for hardware-sensitive operations"
+SAVED_TASK = "Load the committed VFIO contract for offline state-bound operations"
+DISPATCH_BLOCK = "Execute the selected operation under the lifecycle locks"
+VFIO_SPEC = "guest_plan.device_profile == 'vfio'"
+OPERATIONS = re.compile(r"guest_operation in (\[[^\]]*\])")
+# The operations that compare a Machine's record with a plan before they act on it.
+COMPARED_WITH_TODAY = {"start", "power-cycle", "reset", "validate"}
 
 PLAN_TASK = "Build the host-local VFIO plan without side effects"
 PLAN_ARGV = [
@@ -605,6 +614,62 @@ def check_the_reader() -> None:
 
 # --- a Machine made before plans by core -------------------------------------------------------------
 
+def nested(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every task of a file, those inside its blocks too."""
+    found = []
+    for task in tasks:
+        found.append(task)
+        for part in ("block", "rescue", "always"):
+            found.extend(nested(task.get(part) or []))
+    return found
+
+
+def vfio_operations(task: dict[str, Any]) -> set[str]:
+    """The operations a task of the guest role runs for, when it runs for VFIO Machines only."""
+    conditions = task.get("when")
+    lists = [OPERATIONS.fullmatch(condition) for condition in conditions or []]
+    require(isinstance(conditions, list) and len(conditions) == 2 and VFIO_SPEC in conditions
+            and sum(found is not None for found in lists) == 1,
+            f"{task.get('name')!r} no longer runs for a VFIO Machine and a list of operations: {conditions!r}")
+    return set(ast.literal_eval(next(found for found in lists if found is not None).group(1)))
+
+
+def check_the_plan_a_start_compares() -> None:
+    """A start compares the record with a plan the planner builds then, never with the record's own."""
+    main = yaml.safe_load((ROOT / "roles/guest/tasks/main.yml").read_text(encoding="utf-8"))
+    names = [task.get("name") for task in main]
+    for name in (REBUILD_TASK, SAVED_TASK, DISPATCH_BLOCK):
+        require(names.count(name) == 1, f"the guest role does not have exactly one task named {name!r}")
+    rebuild, saved = main[names.index(REBUILD_TASK)], main[names.index(SAVED_TASK)]
+    require(rebuild.get("ansible.builtin.include_tasks") == "vfio.yml",
+            "the guest role no longer builds today's plan with vfio.yml")
+    rebuilt, kept = vfio_operations(rebuild), vfio_operations(saved)
+    require(rebuilt >= COMPARED_WITH_TODAY and not kept & COMPARED_WITH_TODAY,
+            f"today's plan is built for {sorted(rebuilt)} and the record's own plan is used for {sorted(kept)}: "
+            f"{sorted(COMPARED_WITH_TODAY)} must compare the record with today's plan")
+    require(names.index(REBUILD_TASK) < names.index(DISPATCH_BLOCK),
+            "the guest role dispatches the operation before it builds today's plan")
+
+    def sets_the_plan(tasks: list[dict[str, Any]]) -> list[Any]:
+        return [task["ansible.builtin.set_fact"]["guest_vfio"] for task in nested(tasks)
+                if "guest_vfio" in (task.get("ansible.builtin.set_fact") or {})]
+
+    from_the_record = sets_the_plan([saved])
+    require(sets_the_plan(main) == from_the_record == ["{{ guest_existing_state.vfio }}"],
+            "the guest role takes the record's own plan somewhere else than for the operations that keep it")
+    vfio = yaml.safe_load((ROOT / "roles/guest/tasks/vfio.yml").read_text(encoding="utf-8"))
+    planned = [task for task in vfio if task.get("name") == PLAN_TASK]
+    require(len(planned) == 1 and planned[0].get("register") == "guest_vfio_plan_command"
+            and sets_the_plan(vfio) == ["{{ guest_vfio_plan_command.stdout | from_json }}"],
+            "vfio.yml does not publish what the planner answered as the plan")
+    others = sorted(path.name for path in (ROOT / "roles/guest/tasks").glob("*.yml")
+                    if path.name not in ("main.yml", "vfio.yml")
+                    and sets_the_plan(yaml.safe_load(path.read_text(encoding="utf-8")) or []))
+    require(not others, f"the plan is also set in {others!r}")
+    print(f"the guest role: {', '.join(sorted(COMPARED_WITH_TODAY))} compare the record with a plan built then; "
+          f"{', '.join(sorted(kept))} keep the record's own")
+
+
 def check_a_machine_made_before(planner: Planner) -> None:
     """Its record holds a plan without pins; the role compares the record with today's plan before it starts."""
     before_profiles = yaml.safe_load(PROFILES.read_text(encoding="utf-8"))
@@ -699,6 +764,7 @@ def main() -> int:
         check_the_rules_answer_is_checked(workspace)
         check_a_machine_made_before(planner)
     check_the_reader()
+    check_the_plan_a_start_compares()
     check_profiles()
     print("VFIO CPU pinning contract: OK")
     return 0
