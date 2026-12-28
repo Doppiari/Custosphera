@@ -714,6 +714,11 @@ def check_refusals(base: Path, program: Any) -> None:
         path.rename(moved)
         path.symlink_to(moved)
 
+    def below_a_link(store: Store) -> None:
+        # The same sound settings, named through a link two folders above them.
+        (store.base / "alias").symlink_to(store.base)
+        store.settings = store.base / "alias/etc/store.json"
+
     breaks = {
         "missing settings": lambda store: unlink_then(store.settings, None),
         "settings that are a link": lambda store: relink(store.settings, store.base / "moved.json"),
@@ -748,6 +753,7 @@ def check_refusals(base: Path, program: Any) -> None:
             (store.base / "alias").symlink_to(store.base),
             unlink_then(store.settings, json.dumps({"store": f"{store.base}/alias/store"}).encode())),
         "settings in a folder that is a link": lambda store: relink(store.settings.parent, store.base / "moved-etc"),
+        "settings below a folder that is a link": below_a_link,
         # Paths that are none, or that name the same folder another way.
         "the root folder as the store": lambda store: unlink_then(store.settings, b'{"store": "/"}'),
         "a store with a doubled first slash": lambda store: unlink_then(
@@ -1047,7 +1053,7 @@ def check_applied(base: Path, program: Any) -> None:
     saved = program.SETTINGS
     program.SETTINGS = str(settings)
     try:
-        require(program.read_store(program.library()[1]) == store and program.plain_parts(store) is not None,
+        require(program.read_store(program.library()[1]) == (store, store.split("/")[1:]),
                 "contract 7: the program does not read the store the role wrote")
     finally:
         program.SETTINGS = saved

@@ -174,8 +174,8 @@ def plain_parts(path: Any) -> list[str] | None:
     return None if any(part in ("", ".", "..") for part in parts) else parts
 
 
-def read_store(reader: Any) -> str:
-    """The Machine store that the settings name, and nothing else from them."""
+def read_store(reader: Any) -> tuple[str, list[str]]:
+    """The Machine store that the settings name, with its names from / down, and nothing else from them."""
     folder_names, name = plain_parts(os.path.dirname(SETTINGS)), os.path.basename(SETTINGS)
     try:
         if folder_names is None:
@@ -195,12 +195,13 @@ def read_store(reader: Any) -> str:
             raise SettingsError(f"is not JSON ({exc})") from exc
         if not isinstance(settings, dict) or set(settings) != {"store"}:
             raise SettingsError("must name the store and nothing else")
-        if plain_parts(settings["store"]) is None:
+        names = plain_parts(settings["store"])
+        if names is None:
             raise SettingsError("must name the store by one plain absolute path")
     except (reader.ReceiptError, SettingsError) as exc:
         # The reader words its refusals the same way: what follows the path.
         raise Refusal(f"its settings cannot be used: {SETTINGS} {exc}") from exc
-    return settings["store"]
+    return settings["store"], names
 
 
 def records(reader: Any, root: int, names: tuple[str, ...], what: str) -> dict[str, dict[str, Any] | None]:
@@ -273,10 +274,7 @@ def domain_names() -> set[str] | None:
 def collect() -> tuple[list[Row], list[str]]:
     """The rows, sorted by name, and the lines that say what could not be asked."""
     guest_plan, reader = library()
-    store = read_store(reader)
-    names = plain_parts(store)
-    if names is None:
-        raise Refusal(f"its settings cannot be used: {SETTINGS} must name the store by one plain absolute path")
+    store, names = read_store(reader)
     try:
         with opened(None, names) as root:
             if root is None:
