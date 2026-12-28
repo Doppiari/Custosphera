@@ -12796,3 +12796,55 @@ configurations without sourcing them.
 All 40 individual breaks turned the relevant part of the contract red.
 The full contract passed before the first break and after restoration.
 These tests use a stand-in throughout. They build no boot image.
+## GPU Machines get whole CPU cores of the report on the second laptop
+
+`python tests/vfio_cpu_pinning_contract.py`. `K` is `tools/vfio_plan.py` and
+`P` is `group_vars/all/hardware.yml`. Run on 2026-12-28, each break alone with
+the file restored from a copy after it; the untouched files were green before
+the first and after the last. The contract runs the planner with the argv of
+`roles/guest/tasks/vfio.yml` on reports written as `hardware_probe` writes
+them, and stops at the first case that fails.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `numbers-in-the-profile` | `P`: the second laptop has five plans written with the numbers of pairs `n, n+6`. | `six cores paired 2n, 2n+1, 4 vCPUs: the plan is {...}`, the guest on `4 10 5 11` where the report says `8 9 10 11` |
+| `no-plan-in-the-profile` | `P`: the second laptop has no `cpu_pinning`, as before this change. | `six cores paired n, n+6, 4 vCPUs: the plan is {'enabled': False}` |
+| `missing-cores-unpinned` | `K`: a report without `cpu_cores` answers `enabled: false`. | `no cpu_cores line: not refused; the planner exited 0` |
+| `null-cores-unpinned` | `K`: a report without `cpu_cores`, or with `null`, answers `enabled: false`. | the same message |
+| `null-not-told-apart` | `K`: `null` is not looked at before the shape. | `cpu_cores: null: refused as '... must be lists of CPU thread numbers, one list for each core'`, without the advice to run preflight |
+| `thread-twice-accepted` | `K`: the check for a thread named twice is removed. | `the first core twice: not refused`, disk I/O on `0,6` with the emulator |
+| `strangers-accepted` | `K`: threads the computer does not have are accepted. | `a thread the computer does not have: refused as '... leaves out threads of this computer: 11'` |
+| `incomplete-accepted` | `K`: threads left out are accepted. | `a core left out: not refused`, the guest on `3 9 4 10` of five cores |
+| `sizes-not-compared` | `K`: the sizes of the cores are not compared. | `cores of different sizes: refused as '... the cores of this computer allow none, one whole core must stay with the host'` |
+| `order-not-compared` | `K`: the order of the lists is not compared. | `the last core first: not refused`, the emulator on `5,11` |
+| `order-repaired` | `K`: lists in another order are sorted and used. | `the last core first: not refused` |
+| `any-shape` | `K`: the shape of `cpu_cores` is not checked. | `a text instead of lists: refused as '... names thread , twice'` |
+| `true-is-a-thread` | `K`: `true` and `false` are taken as threads 1 and 0. | `threads as true and false: refused as '... names thread 1 twice'` |
+| `empty-core-accepted` | `K`: a core without threads passes the shape. | `a core without threads: refused as '... has cores of different sizes ...'` |
+| `numbers-not-named` | `K`: a number of vCPUs without a plan gets the sentence of written plans. | `3 vCPUs: refused as '... no reviewed CPU pinning plan exists for 3 vCPUs'` |
+| `by-core-for-the-first-laptop` | `K`: plans by core are used whenever the report has `cpu_cores`. | `the first laptop, its own pairs, 2 vCPUs: not refused` |
+| `a-copy-of-the-rule` | `K`: the plans come from a copy of the rule that keeps disk I/O on the first core. | `six cores paired n, n+6, 4 vCPUs: the plan is {...}`, disk I/O on `0,6` |
+| `compiled-copy-left` | `K`: `sys.dont_write_bytecode` is not set while the rule is read. | `the planner left files beside the rule it read: ['tools/hyperlabctl/hyperlabctl/__pycache__', ...` |
+| `rule-missing-crashes` | `K`: a rule that cannot be imported is not caught. | `a checkout without the rule: not refused; the planner exited 1` |
+
+All nineteen were red. `strangers-accepted`, `sizes-not-compared`, `any-shape`,
+`true-is-a-thread` and `empty-core-accepted` are still refused, by a check that
+comes later, and are red on the reason: the contract compares the whole
+sentence of every refusal. `null-cores-unpinned` is red on the report without
+the line, the case before the one with `null`. `by-core-for-the-first-laptop`
+answers the first laptop's own pairs exactly as its written plans do, because
+the rule gives those two plans there; it is red on 2 vCPUs, which the written
+plans refuse and the rule accepts, before the report with pairs `2n, 2n+1` is
+reached.
+
+A copy of the rule that says the same as `pinning_plans()` cannot be told from
+the rule by what the planner answers: `a-copy-of-the-rule` is red because the
+copy differs. What holds the copy away is the comparison with what `hyperlabctl
+doctor --hardware --profile` proposes for the same cores, which goes red when
+the two stop agreeing.
+
+The first laptop's answers for 4 and 6 vCPUs are compared with a text built in
+the contract. That text was compared once with what the planner of 7b0b870b
+prints, before the planner was changed, and was the same. The reports are
+fixtures: no report of the second laptop has been read, and no Machine has
+started with a plan by core. This is software verification only.
