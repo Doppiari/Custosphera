@@ -133,9 +133,31 @@ decision.
   cleanup order, and for malformed and duplicate-key refusal; the
   [replacement-inode mutation](../../tests/MUTATIONS.md#rollback-keeps-a-replacement-spec-with-identical-bytes)
   turns digest-only cleanup red specifically for removing the replacement.
+- Guarded removal once the domain is gone: `hyperlabctl machine forget NAME
+  --confirm NAME` replaces the two commands given by hand under "What this
+  does not cover", for a record and spec whose domain libvirt no longer
+  lists. Under the registry lock and the Machine's provisioning lock it
+  removes the runtime inventory, the generated spec, the record (through
+  the same digest-bound withdrawal, after the same two checks, read again
+  once the spec is removed) and the receipt, in that order. It refuses
+  while a domain has the name or the list cannot be read, while a run holds
+  the Machine's lock, while the receipt cannot be read, and while the
+  receipt of this record says the creation stopped in step 1: the image
+  store, which it cannot see, may then hold part of the Machine. `withdraw`
+  and `compose delete` are unchanged. Software-verified by the `forget`
+  cases of the
+  [staged-create contract](../../tests/c10_machine_create_plan_contract.py),
+  with the breaks in the
+  [mutation evidence](../../tests/MUTATIONS.md#forget-removes-what-names-a-machine-whose-domain-is-gone);
+  the steps by hand are in
+  [Deleting a Machine](../first-machine.md#deleting-a-machine). Not yet run
+  on Nitro. A spec left by a creation killed between its two writes has no
+  record, so `forget` does not find it: `compose delete` still removes it.
 - Activation: on request — the shell's creation runs the staged step
   through the bridge, and withdrawal runs only when the operator calls it.
-  Nothing removes the record and spec an interrupted provisioning leaves.
+  Nothing in the shell removes the record and spec an interrupted
+  provisioning leaves; by hand `machine forget` does, once no domain has the
+  name, unless the provisioning stopped in step 1.
 - Still open: Nitro refusal tests and hardware Create acceptance. The
   software regressions do not establish that cleanup always succeeds.
   Stale owned files can keep a name taken and require manual recovery;
