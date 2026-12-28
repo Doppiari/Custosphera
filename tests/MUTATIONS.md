@@ -12876,3 +12876,82 @@ planner printed, and reads from the role that a start builds its plan with the
 planner and never takes the record's own; it does not run the role, and no
 such Machine was started.
 This is software verification only.
+## Forget keeps the logs under deleted and leaves no lock
+
+[ADR 0053](../docs/adr/0053-withdraw-machine-intent.md), Implementation and
+evidence. `P` is `tools/hyperlabctl/hyperlabctl/machine_provision.py`, where
+every break is in `keep_deleted_logs()`; `M` is
+`tools/hyperlabctl/hyperlabctl/commands/machine.py`, where a break is in
+`MachineCommand._forget()` unless its row names `_forget_stopped()`. The check
+is `check_forget` of `python tests/c10_machine_create_plan_contract.py`, run on
+its own in a fresh scratch checkout, home, state home and runtime directory,
+with the real CLI and a stub `virsh`. Run on 2026-12-28, each break alone,
+with the file restored from a saved copy after it and its digest compared with
+the one taken before the first; the untouched files were green before the
+first break and after the last.
+
+| Mutation | File | Break | Observed |
+| --- | --- | --- | --- |
+| `logs-removed` | `P` | The `os.link()` is `pass`: a log loses its name and gets no other. | red: `a provisioned Machine without a domain: the system calls were not made in the order reported`, with no `linked deleted/...` |
+| `logs-renamed-over` | `P` | No destination is judged, and the move is one `os.replace()`. | red: the same; contract 4 alone: `keeping the logs of 'fgt-40' under '20261228T101500Z' was not refused` |
+| `taken-name-replaced` | `P` | A name found taken at the link is replaced with `os.replace()`. | red: `a forget went on over a name taken at the move` |
+| `taken-name-replaced-unjudged` | `P` | The same, and no destination is judged first. | red: the same; contract 4 alone: `keeping the logs of 'fgt-40' under '20261228T101500Z' was not refused` |
+| `destinations-not-judged` | `P` | The check that a destination exists is `if False`. | red: `keeping the logs of 'fgt-40' under '20261228T101500Z' was not refused` |
+| `first-destination-only` | `P` | Only the first log's destination is judged before the moves. | red: `a refusal to replace a kept log moved or replaced something` |
+| `linked-log-followed` | `P` | The regular-file and owner condition on a log is `if False`. | red: `a log that is a link: forget went on, or refused for another reason: 0` |
+| `deleted-any-mode` | `P` | `deleted/` is judged without its mode. | red: `a deleted directory others can read: forget went on, or refused for another reason: 0` |
+| `deleted-not-judged` | `P` | `deleted/` is asked only whether it is a directory, links followed. | red: `a linked deleted directory: forget went on, or refused for another reason: 0` |
+| `deleted-made-open` | `P` | `deleted/` is made 0755 and not judged for its mode afterwards. | red: `a provisioned Machine without a domain: .../provisioning/deleted is not a private directory` |
+| `deleted-made-for-nothing` | `P` | `deleted/` is made also when no log is there to move. | red: `with no log there is one to keep, or deleted/ was made for nothing` |
+| `earlier-log-first` | `P` | `NAME.log.1` is moved before `NAME.log`. | red: `forget did not report ('inventory', 'spec', 'record', 'receipt'), then the logs ('log', 'log.1'), then the lock, in order` |
+| `shape-unchecked` | `P` | The shape of the name and of the stamp is not checked. | red: `keeping the logs of 'fgt-40' under '2026-12-28T10:15:00Z' was not refused: []` |
+| `old-name-before-sync` | `P` | A log loses its old name before `deleted/` is synced. | red: `a log lost its name before its new one was on disk, or the forget went on: [..., 'log'] changed` |
+| `new-name-not-synced` | `P` | `deleted/` is not synced at all. | red: `fixture: the sync of deleted/ was not struck` |
+| `last-sync-dropped` | `P` | The provisioning directory is not synced after the moves. | red: `fixture: the sync of the provisioning directory was not struck` |
+| `link-follows-links` | `P` | The link is made with `follow_symlinks=True`. | green |
+| `judging-moves` | `P` | With `move` false the logs are moved all the same. | red: `forget did not report ('inventory', 'spec', 'record', 'receipt'), then the logs ('log', 'log.1'), then the lock, in order`, no log reported |
+| `lock-before-logs` | `M` | The lock is removed before the logs are moved. | red: the same, the lock before the logs |
+| `lock-left` | `M` | The lock is not removed. | red: the same, no lock reported |
+| `logs-before-receipt` | `M` | The receipt is removed after the logs are moved. | red: the same, the logs before the receipt |
+| `logs-not-judged-first` | `M` | The logs and `deleted/` are not judged before the first removal. | red: `a log that is a link: a refused forget changed ['repo/vm-specs/.generated/fgt-10.yml', 'runtime/fgt-10.ini', 'state/hyperlab/machines/fgt-10.yml', 'state/hyperlab/provisioning/fgt-10.json']` |
+| `local-time-stamp` | `M` | The stamp is one hour ahead of UTC. | red: `'20261228T182538Z' is not the UTC time of the forget (20261228T172538Z to 20261228T172538Z)` |
+| `moved-said-removed` | `M` | `_forget_stopped()`: a log that has its kept name is listed as removed. | red: `a forget that stopped between the logs does not say what it removed, moved and kept` |
+| `linked-log-said-moved` | `M` | `_forget_stopped()`: a log that has both names is listed as moved. | red: `a log that is still where it was is not said kept` |
+| `lock-not-named` | `M` | `_forget_stopped()`: a lock that is still there is listed as removed. | red: `a forget that stopped does not name what it removed, what stays and the command` |
+
+Twenty-five were red and one was green.
+
+`link-follows-links` is green because no case changes a log between the
+moment it is judged and the moment it is linked: a log that is a link when it
+is judged is refused before, whatever the flag. The flag only matters if
+another process of the same user puts a link in place of the log in between,
+inside a directory nobody else can enter and while the Machine's lock is held.
+No check makes that swap, so nothing here shows what the flag does.
+
+The four contracts of the unit are each seen red. Contract 1, the logs kept as
+they were, by `logs-removed`, `deleted-made-open` and `lock-left`. Contract 2,
+the order, by `earlier-log-first`, `lock-before-logs` and
+`logs-before-receipt`. Contract 3, a refusal with every file as it was, by
+`linked-log-followed`, `deleted-any-mode`, `deleted-not-judged` and
+`logs-not-judged-first`. Contract 4, nothing replaced, by
+`destinations-not-judged` and `first-destination-only`.
+
+`check_forget` stops at its first red, and the breaks that replace a file are
+red before contract 4 is reached: `logs-renamed-over` in the first case, where
+the fault injector records every `os.link()` into `deleted/` and every
+`os.unlink()` and sees no link, `taken-name-replaced-unjudged` in the case
+where the injector takes the log's new name just before the link. So those two
+were also run against contract 4 by itself
+(`check_kept_logs_are_never_replaced`), where both are red as the table says.
+`taken-name-replaced` is green there: with every destination judged first, the
+link's own refusal is reached only when a name is taken between the judgment
+and the move, which only the injector's case does.
+
+`new-name-not-synced` and `last-sync-dropped` are red in the fixture's own
+line: the injector strikes the sync of that directory, and with the sync gone
+there is nothing to strike. What they hold is that the sync is made; that a
+power cut then finds the log under a name was not tried.
+
+This is software verification only. The logs are written by the test as the
+provisioner writes them, and the time is the scratch run's own clock.
+`forget` was not run on Nitro.
