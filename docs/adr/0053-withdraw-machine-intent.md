@@ -139,16 +139,23 @@ decision.
   lists. Under the registry lock and the Machine's provisioning lock it
   removes the runtime inventory, the generated spec, the record (through
   the same digest-bound withdrawal, after the same two checks, read again
-  once the spec is removed) and the receipt, in that order. It refuses
-  while a domain has the name or the list cannot be read, while a run holds
-  the Machine's lock, while the receipt cannot be read, and while the
-  receipt of this record says the creation stopped in step 1: the image
-  store, which it cannot see, may then hold part of the Machine. `withdraw`
-  and `compose delete` are unchanged. Software-verified by the `forget`
+  once the spec is removed) and the receipt, in that order. The
+  provisioning logs are kept, as decided on 2026-12-19: it then moves them
+  to `provisioning/deleted/`, named with the Machine and the UTC time of
+  the command, never over a file that is there, and removes the Machine's
+  lock last, while it holds it. It refuses while a domain has the name or
+  the list cannot be read, while a run holds the Machine's lock, while the
+  receipt cannot be read, while a log or `provisioning/deleted/` is not a
+  private file or directory of this user, and while the receipt of this
+  record says the creation stopped in step 1: the image store, which it
+  cannot see, may then hold part of the Machine. `withdraw` and
+  `compose delete` are unchanged. Software-verified by the `forget`
   cases of the
   [staged-create contract](../../tests/c10_machine_create_plan_contract.py),
   with the breaks in the
-  [mutation evidence](../../tests/MUTATIONS.md#forget-removes-what-names-a-machine-whose-domain-is-gone);
+  [mutation evidence](../../tests/MUTATIONS.md#forget-removes-what-names-a-machine-whose-domain-is-gone)
+  and, for the logs and the lock, in
+  [its second part](../../tests/MUTATIONS.md#forget-keeps-the-logs-under-deleted-and-leaves-no-lock);
   the steps by hand are in
   [Deleting a Machine](../first-machine.md#deleting-a-machine). Not yet run
   on Nitro. A spec left by a creation killed between its two writes has no

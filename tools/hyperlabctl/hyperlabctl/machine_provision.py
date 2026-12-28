@@ -45,7 +45,7 @@ from .machine_factory import (
     read_generated_spec,
     template_catalog,
 )
-from .machine_registry import _state_home, read_machine
+from .machine_registry import _fsync_directory, _state_home, read_machine
 
 # The one guest key of this host. Only the public half is ever read.
 GUEST_KEY = Path(".ssh/hyperlab_ed25519.pub")
@@ -348,6 +348,67 @@ def _owned_directory(path: Path, *, exact_mode: int | None = None) -> bool:
             or (exact_mode is not None and stat.S_IMODE(info.st_mode) != exact_mode)):
         raise Unavailable(f"{path} is not a private directory of this user")
     return True
+
+
+def keep_deleted_logs(machine_id: str, stamp: str, *, state_home: Path | None = None,
+                      move: bool = True) -> list[tuple[Path, Path]]:
+    """Move a deleted Machine's logs to provisioning/deleted/, under `stamp`.
+
+    NAME.log and NAME.log.1 become deleted/NAME-<stamp>.log and
+    deleted/NAME-<stamp>.log.1, so the next Machine of that name neither
+    rotates them away nor reads them as its own. `stamp` is a UTC time,
+    YYYYMMDDTHHMMSSZ. The caller holds the Machine's lock.
+
+    Everything is judged before anything moves, and nothing is ever
+    replaced. A log that is not a regular file of this user, a deleted/ that
+    is not a real 0700 directory of this user and a destination that exists
+    are refusals. deleted/ is made, 0700, only when there is a log to move;
+    a log that is not there is skipped. Returns the moves in order; with
+    `move` false, the moves it would make, and it changes nothing.
+    """
+    if MACHINE_ID_RE.fullmatch(machine_id) is None or re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", stamp) is None:
+        raise ContractError("a kept log is named by a Machine name and a UTC time, YYYYMMDDTHHMMSSZ")
+    directory = receipt_directory(state_home)
+    deleted = directory / "deleted"
+    moves: list[tuple[Path, Path]] = []
+    try:
+        if not (_owned_directory(directory.parent) and _owned_directory(directory, exact_mode=0o700)):
+            return moves
+        for suffix in ("log", "log.1"):
+            source = directory / f"{machine_id}.{suffix}"
+            try:
+                info = source.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                raise Unavailable(f"the provisioning log {source} is not a regular file of this user")
+            moves.append((source, deleted / f"{machine_id}-{stamp}.{suffix}"))
+        # Judged also with no log to move: an unsafe deleted/ is never passed over.
+        made = _owned_directory(deleted, exact_mode=0o700)
+        for _source, destination in moves:
+            if made and os.path.lexists(destination):
+                raise Unavailable(f"{destination} exists; a kept log is never replaced")
+        if not move or not moves:
+            return moves
+        if not made:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(deleted, 0o700)
+            if not _owned_directory(deleted, exact_mode=0o700):
+                raise Unavailable(f"{deleted} disappeared")
+        for source, destination in moves:
+            try:
+                # A link, never a rename: it fails where a name is taken.
+                os.link(source, destination, follow_symlinks=False)
+            except FileExistsError as exc:
+                raise Unavailable(f"{destination} exists; a kept log is never replaced") from exc
+            # The new name is on disk before the old one goes.
+            _fsync_directory(deleted)
+            os.unlink(source)
+        _fsync_directory(directory)
+    except OSError as exc:
+        where = f" ({exc.filename})" if exc.filename else ""
+        raise Unavailable(f"cannot keep the provisioning logs of {machine_id}: {exc.strerror}{where}") from exc
+    return moves
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

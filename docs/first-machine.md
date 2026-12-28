@@ -649,24 +649,50 @@ Machine yet.
    hyperlabctl machine forget dev-01 --confirm dev-01
    ```
 
-`forget` removes four files, in this order, and prints `removed PATH` for
-each (with `--json`, `{"machine": NAME, "done": [{"removed": PATH}, ...]}`):
+`forget` removes four files, keeps the two provisioning logs and removes
+the Machine's lock, in this order. It prints `removed PATH` or `moved PATH
+to PATH` for each (with `--json`, `{"machine": NAME, "done": [...]}`, where
+a removal is `{"removed": PATH}` and a kept log `{"moved": PATH, "to":
+PATH}`):
 
 1. the runtime inventory, `$XDG_RUNTIME_DIR/dev-01.ini`
-   (`/run/user/$UID/dev-01.ini`);
-2. the generated spec, `vm-specs/.generated/dev-01.yml`;
-3. the Machine record, `~/.local/state/hyperlab/machines/dev-01.yml`;
-4. the receipt, `~/.local/state/hyperlab/provisioning/dev-01.json`, also
-   when it belongs to an earlier record of that name.
+   (`/run/user/$UID/dev-01.ini`), removed;
+2. the generated spec, `vm-specs/.generated/dev-01.yml`, removed;
+3. the Machine record, `~/.local/state/hyperlab/machines/dev-01.yml`,
+   removed;
+4. the receipt, `~/.local/state/hyperlab/provisioning/dev-01.json`, removed
+   also when it belongs to an earlier record of that name;
+5. the log of the last provisioning, `provisioning/dev-01.log`, moved to
+   `provisioning/deleted/dev-01-20261228T101500Z.log`;
+6. the log of the one before it, `provisioning/dev-01.log.1`, moved to
+   `provisioning/deleted/dev-01-20261228T101500Z.log.1`;
+7. the lock, `provisioning/dev-01.lock`, removed last, while `forget` still
+   holds it.
 
 A file that is not there is skipped: a Machine that never had a spec, a
-receipt or an inventory is forgotten all the same. Afterwards `hyperlabctl
-machine list` no longer lists the Machine and its name is free again.
+receipt, an inventory or a log is forgotten all the same. Afterwards
+`hyperlabctl machine list` no longer lists the Machine, its name is free
+again and nothing named `dev-01` is left in `provisioning/` outside
+`deleted/`.
+
+The logs are kept so that the next Machine called `dev-01` neither
+overwrites them at its first provisioning nor shows them as its own. Both
+get the same name, made of the Machine's name and the UTC date and time of
+the `forget` (`YYYYMMDDTHHMMSSZ`), and keep their content and their mode.
+`forget` makes `provisioning/deleted/`, private to your user (mode 0700),
+the first time it has a log to move, and never replaces a file there.
+Nothing empties that directory: look at it with
+
+```bash
+ls ~/.local/state/hyperlab/provisioning/deleted/
+```
+
+and remove from it by hand what you no longer want.
 
 `forget` is for after `vm-destroy.yml` succeeded. It runs as your user and
 cannot see the image store, which only root reads, so it refuses, with
 nothing changed, whenever something says the Machine may be more than those
-four files:
+files, or a log could not be kept safely:
 
 | `forget` refuses when | Why |
 | --- | --- |
@@ -679,15 +705,15 @@ four files:
 | the runtime inventory or the generated spec is not a regular file of yours (a link counts as not regular) | `forget` removes only what the platform wrote for the Machine |
 | the generated spec cannot be read as one YAML mapping, or `vm-specs/.generated` is a link | what cannot be read cannot be judged, as for `machine withdraw` |
 | the runtime directory is missing, a link, not yours or not an absolute path | the inventory would be looked for in the wrong place |
+| `dev-01.log` or `dev-01.log.1` is not a regular file of yours (a link counts as not regular) | `forget` moves only the logs the provisioner wrote, and never reaches through a link |
+| `provisioning/deleted` exists and is a link, not a directory, not yours or not mode 0700 | the logs would be kept where others may read them, or somewhere else; this is checked also when the Machine has no log |
+| `provisioning/deleted` already holds a log of this name with the time of this very second | a kept log is never replaced: run `forget` again |
 
-A removal that fails stops the ones after it. `forget` then says what it
-removed, what it kept and how to finish: the same command while the record
-exists, and once the record is gone, the paths that are left, to remove by
-hand. Before it withdraws the record it looks once more for a generated
-spec equal to the record's projection and for a domain of that name, and
-keeps the record if either is there.
-
-The provisioning logs `dev-01.log` and `dev-01.log.1` and the lock
-`dev-01.lock` stay under `~/.local/state/hyperlab/provisioning/`. `forget`
-takes that lock and creates it when it is absent, so a Machine that was
-never provisioned leaves an empty `NAME.lock` there.
+A step that fails stops the ones after it. `forget` then says what it
+removed, what it moved, what it kept and how to finish: the same command
+while the record exists, and once the record is gone, the paths that are
+left, to deal with by hand. A log that is left can be moved into
+`provisioning/deleted/` under a name of your choice, or removed; a lock that
+is left can be removed. Before it withdraws the record it looks once more
+for a generated spec equal to the record's projection and for a domain of
+that name, and keeps the record if either is there.

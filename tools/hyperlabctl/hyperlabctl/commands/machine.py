@@ -39,6 +39,7 @@ from ..machine_provision import (
     check_existing_provisioning,
     close_access_step,
     creation_plan,
+    keep_deleted_logs,
     provision_steps,
     provisioning_running,
     provisioning_status,
@@ -206,11 +207,17 @@ def _forget_stopped(
     reason: str,
     present: list[Path],
     record: Path,
+    logs: list[tuple[Path, Path]],
+    lock: Path,
 ) -> str:
-    """What a forget that stopped half way removed, what stays, how to finish.
+    """What a forget that stopped half way removed, moved and kept, and how
+    to finish.
 
     Read from the directories themselves, not from what the steps reported:
-    a removal that was made and then could not be synced is still made.
+    a removal that was made and then could not be synced is still made. A
+    log is moved when it is gone from where it was and its kept name is
+    there; one that is still where it was is kept, whatever became of the
+    other name.
     """
 
     removed = [
@@ -223,11 +230,36 @@ def _forget_stopped(
         for path in present
         if os.path.lexists(path)
     ]
+    moved = []
+
+    for source, destination in logs:
+        if os.path.lexists(source):
+            kept.append(
+                str(source)
+            )
+        elif os.path.lexists(destination):
+            moved.append(
+                f"{source} to {destination}"
+            )
+        else:
+            removed.append(
+                str(source)
+            )
+
+    # Taken by this command, so it was there: it is the last to go.
+    (kept if os.path.lexists(lock) else removed).append(
+        str(lock)
+    )
 
     said = (
         f"forgetting {name} stopped ({reason}); "
         f"removed: {', '.join(removed) or 'nothing'}; "
-        f"kept: {', '.join(kept) or 'nothing'}"
+        + (
+            f"moved: {', '.join(moved)}; "
+            if moved
+            else ""
+        )
+        + f"kept: {', '.join(kept) or 'nothing'}"
     )
 
     if os.path.lexists(record):
@@ -239,7 +271,7 @@ def _forget_stopped(
 
     if kept:
         return (
-            f"{said}; the record of {name} is gone, so remove "
+            f"{said}; the record of {name} is gone, so move or remove "
             "what is kept by hand"
         )
 
@@ -1028,7 +1060,8 @@ class MachineCommand(Command):
             help=(
                 "once its domain is destroyed, remove what still names a "
                 "Machine: its runtime inventory, generated spec, record "
-                "and provisioning receipt"
+                "and provisioning receipt; its provisioning logs are kept "
+                "under provisioning/deleted/"
             ),
         )
         forget.add_argument(
@@ -1526,6 +1559,10 @@ class MachineCommand(Command):
         after `vm-destroy.yml` succeeded and refuses whatever says the
         Machine may be more than files of this user: a domain, a run in
         progress, a creation that stopped in its first step.
+
+        The provisioning logs are not removed: they are kept under
+        provisioning/deleted/ with the time of this command, and the
+        Machine's lock is the last thing to go, while it is still held.
         """
 
         from .open import _runtime_inventory_path
@@ -1640,6 +1677,25 @@ class MachineCommand(Command):
                     name,
                 )
 
+                # One time names both logs. Judged now, with nothing
+                # moved: a log or a deleted/ that is not safe, or a kept
+                # log of this very second, refuses before any removal.
+                stamp = datetime.datetime.now(
+                    datetime.timezone.utc
+                ).strftime(
+                    "%Y%m%dT%H%M%SZ"
+                )
+                logs = keep_deleted_logs(
+                    name,
+                    stamp,
+                    move=False,
+                )
+
+                # The file verification_lock() holds, beside the receipt.
+                lock = receipt_path.with_name(
+                    f"{name}.lock"
+                )
+
                 done: list[dict[str, str]] = []
 
                 def removed(path: Path) -> None:
@@ -1725,6 +1781,34 @@ class MachineCommand(Command):
                         removed(
                             receipt_path
                         )
+
+                    # Nothing names the Machine now but its logs, which
+                    # are kept, and the lock this command holds.
+                    for source, destination in keep_deleted_logs(
+                        name,
+                        stamp,
+                    ):
+                        done.append(
+                            {
+                                "moved": str(source),
+                                "to": str(destination),
+                            }
+                        )
+
+                        if not args.json:
+                            print(
+                                f"moved {source} to {destination}",
+                                flush=True,
+                            )
+
+                    # Last, and still held: until here a provisioning or
+                    # a verification of this name finds it taken.
+                    os.unlink(
+                        lock
+                    )
+                    removed(
+                        lock
+                    )
                 except (HyperlabError, OSError) as exc:
                     raise Unavailable(
                         _forget_stopped(
@@ -1732,6 +1816,8 @@ class MachineCommand(Command):
                             str(exc),
                             present,
                             record_path,
+                            logs,
+                            lock,
                         )
                     ) from exc
 

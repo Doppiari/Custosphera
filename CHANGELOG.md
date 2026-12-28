@@ -16,6 +16,13 @@ mean each one has been checked on a laptop. Hardware results are kept
   like a Machine that never has the GPU, or like one that always has it. With the GPU it
   still reads **GPU held**. No Machine template offers this choice yet; this passes the
   automated tests and has not been seen on a laptop.
+- **Changed:** forgetting a destroyed Machine now keeps the output of its setup runs instead
+  of leaving it where the next Machine of the same name would overwrite it or show it as its
+  own. `hyperlabctl machine forget` moves it into a `deleted` folder beside it, named with
+  the Machine and the date and time, never over something already there, and no longer
+  leaves an empty leftover file of the Machine behind. Nothing empties that folder: remove
+  from it by hand what is no longer wanted. This passes the automated tests; it has not been
+  run on a laptop yet.
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's
