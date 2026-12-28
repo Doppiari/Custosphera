@@ -25,12 +25,17 @@ halves to the factory that writes the Machine record:
     keeps it while its projection exists, while a libvirt domain has its
     name or the domain list cannot be read, while the registry is locked,
     and while the spec where its projection goes cannot be read as one YAML
-    mapping.
+    mapping;
+  * `machine forget` removes what still names a Machine whose domain is gone
+    (the runtime inventory, the generated spec, the record, the receipt, in
+    that order, under the registry lock and the Machine's own), refuses with
+    every file as it was while anything says the Machine may be more than
+    that, and a removal that fails stops the rest and says how to finish.
 
 The plan's shape and the provisioning steps are held by
 `c10_machine_creation_plan_contract.py`. Everything here runs in a temporary
-checkout, HOME and XDG_STATE_HOME; the operation runner is a recorder and
-virsh a stub.
+checkout, HOME, XDG_STATE_HOME and XDG_RUNTIME_DIR; the operation runner is
+a recorder and virsh a stub.
 """
 
 from __future__ import annotations
@@ -57,7 +62,7 @@ sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
 
 from hyperlabctl.errors import ContractError, Unavailable  # noqa: E402
 from hyperlabctl.machine_factory import template_catalog  # noqa: E402
-from hyperlabctl.machine_provision import creation_plan, guest_key  # noqa: E402
+from hyperlabctl.machine_provision import STEP_LABELS, creation_plan, guest_key  # noqa: E402
 
 KEY_RAW = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))
 KEY_BLOB = base64.b64encode(KEY_RAW).decode()
@@ -73,6 +78,8 @@ PRIVATE = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----E
 # after it; nothing replaces the publication itself. The log records what
 # the fault saw, so a case proves the record had been published by the real
 # os.link before the failure, and that every removal ran under the lock.
+# With "watch-forget" it also records each removal made for the Machine, in
+# the order of the real system calls, and any made without the Machine's lock.
 FAULTS = """
 import errno, fcntl, hashlib, json, os, pathlib
 
@@ -88,6 +95,10 @@ def install(config_path):
     specs = pathlib.Path(config["specs"])
     record = registry / (config["name"] + ".yml")
     spec = specs / (config["name"] + ".yml")
+    provisioning = pathlib.Path(config["provisioning"])
+    runtime = pathlib.Path(config["runtime"])
+    receipt = provisioning / (config["name"] + ".json")
+    domains = pathlib.Path(config["domains"])
     log = pathlib.Path(config["log"])
     fired = set()
 
@@ -102,9 +113,9 @@ def install(config_path):
             return True
         return False
 
-    def lock_held():
+    def lock_held(path=registry / ".lock"):
         try:
-            descriptor = os.open(registry / ".lock", os.O_RDWR | os.O_CLOEXEC)
+            descriptor = os.open(path, os.O_RDWR | os.O_CLOEXEC)
         except FileNotFoundError:
             return False
         try:
@@ -207,14 +218,32 @@ def install(config_path):
 
     def unlink(path, *args, **kwargs):
         target = pathlib.Path(os.fsdecode(path))
-        if target.parent in (registry, specs):
+        if target.parent in (registry, specs, provisioning, runtime):
             if not lock_held():
                 note("unlink without the lock: " + target.name)
+            if "watch-forget" in faults and not lock_held(provisioning / (config["name"] + ".lock")):
+                note("unlink without the Machine lock: " + target.name)
             if target == record and once("unlink-record"):
                 raise OSError(errno.EACCES, "injected record unlink failure")
             if target == spec and once("unlink-spec"):
                 raise OSError(errno.EACCES, "injected spec unlink failure")
-        return real_unlink(path, *args, **kwargs)
+            if target == receipt and once("unlink-receipt"):
+                raise OSError(errno.EACCES, "injected receipt unlink failure")
+            if target == spec and "respawn-spec" in faults:
+                # A writer that ignores the lock puts the same spec back.
+                data = spec.read_bytes()
+                real_unlink(path, *args, **kwargs)
+                spec.write_bytes(data)
+                spec.chmod(0o600)
+                once("respawn-spec")
+                return None
+            if target == spec and once("domain-appears"):
+                # libvirt gains a domain of this name after the first look.
+                domains.write_text(config["name"] + "\\n")
+        result = real_unlink(path, *args, **kwargs)
+        if "watch-forget" in faults and target.parent in (registry, specs, provisioning, runtime):
+            note("unlinked " + target.parent.name + "/" + target.name)
+        return result
 
     os.unlink = unlink
 """
@@ -226,7 +255,7 @@ def require(condition: bool, message: str) -> None:
 
 
 class Lab:
-    """A temporary checkout, home and state home, with the real CLI over them."""
+    """A temporary checkout, home, state home and runtime directory, with the real CLI over them."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -241,8 +270,11 @@ class Lab:
         (self.home / ".ssh/hyperlab_ed25519.pub").write_text(KEY_LINE + "\n")
         (self.home / ".ssh/hyperlab_ed25519").write_text(PRIVATE)
         self.state = root / "state"
+        # Private, as the session's own: the host's /run/user is never read.
+        self.runtime = root / "runtime"
+        self.runtime.mkdir(mode=0o700)
         self.env = {**os.environ, "HOME": str(self.home), "XDG_STATE_HOME": str(self.state),
-                    "PYTHONDONTWRITEBYTECODE": "1"}
+                    "XDG_RUNTIME_DIR": str(self.runtime), "PYTHONDONTWRITEBYTECODE": "1"}
         # The CLI's virsh is a stub that lists the names in `domains`, or
         # fails while `virsh-fails` exists; the host's libvirt is never asked.
         self.domains = root / "domains"
@@ -263,9 +295,11 @@ class Lab:
         (config / "config.yml").write_text(json.dumps({"virsh_bin": str(virsh),
                                                         "libvirt_uri": "qemu:///system"}))
 
-    def cli(self, *args: str) -> subprocess.CompletedProcess:
+    def cli(self, *args: str, runtime: str | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        """The real CLI; with `runtime`, under that XDG_RUNTIME_DIR instead of the Lab's."""
+        env = self.env if runtime is None else {**self.env, "XDG_RUNTIME_DIR": runtime}
         return subprocess.run([sys.executable, str(CLI), "--repo", str(self.repo), "--json", *args],
-                              text=True, capture_output=True, check=False, env=self.env)
+                              text=True, capture_output=True, check=False, env=env, cwd=cwd)
 
     def ok(self, *args: str) -> Any:
         result = self.cli(*args)
@@ -287,7 +321,7 @@ class Lab:
             f"#!{sys.executable}\n"
             "import os, pathlib, sys\n"
             f"os.environ.update({{'HOME': {str(self.home)!r}, 'XDG_STATE_HOME': {str(self.state)!r},"
-            " 'PYTHONDONTWRITEBYTECODE': '1'})\n"
+            f" 'XDG_RUNTIME_DIR': {str(self.runtime)!r}, 'PYTHONDONTWRITEBYTECODE': '1'}})\n"
             "sys.dont_write_bytecode = True\n"
             f"sys.path.insert(0, {str(ROOT / 'tools/hyperlabctl')!r})\n"
             f"config = pathlib.Path({str(self.root / 'fault.json')!r})\n"
@@ -317,7 +351,9 @@ class Lab:
             "faults": faults, "name": name, "log": str(self.fault_log),
             "copy_spec": str(self.root / "copy-spec.json"),
             "registry": str(self.state / "hyperlab/machines"),
-            "specs": str(self.repo / "vm-specs/.generated")}))
+            "specs": str(self.repo / "vm-specs/.generated"),
+            "provisioning": str(self.state / "hyperlab/provisioning"),
+            "runtime": str(self.runtime), "domains": str(self.domains)}))
 
     def disarm(self) -> None:
         (self.root / "fault.json").unlink()
@@ -330,15 +366,18 @@ class Lab:
         return self.fault_log.read_text().splitlines()
 
     def snapshot(self) -> dict[str, Any]:
-        """Every path below the state home and the generated specs, with mode and bytes."""
+        """Every path below the state home, the generated specs and the runtime
+        directory, with mode and bytes, or where a link points."""
         tree: dict[str, Any] = {}
-        for base in (self.state, self.repo / "vm-specs"):
+        for base in (self.state, self.repo / "vm-specs", self.runtime):
             if not base.exists():
                 continue
             for path in sorted(base.rglob("*")):
                 info = path.lstat()
                 content = None
-                if path.is_file() and not path.is_symlink():
+                if path.is_symlink():
+                    content = os.readlink(path)
+                elif path.is_file():
                     # A file made unreadable on purpose is held by its size.
                     content = path.read_bytes() if info.st_mode & 0o400 else info.st_size
                 tree[str(path.relative_to(self.root))] = (info.st_mode, content)
@@ -788,6 +827,389 @@ def check_withdraw(lab: Lab) -> None:
             and "srv-05" not in lab.records(), f"an unprojected record was not withdrawn: {answer}")
 
 
+SERVER_STEPS = ("create-domain", "inventory", "close-access")
+FORGOTTEN = ("inventory", "spec", "record", "receipt")
+STEP_ONE = "The creation of {0} stopped in step 1; the image store may still hold part of it, so {0} is kept."
+
+
+class Forgettable:
+    """A Machine as a provisioning leaves it, and libvirt without its domain.
+
+    The receipt, the logs and the lock are written as the provisioner writes
+    them: private files in the 0700 provisioning directory. The inventory is
+    a private file in the runtime directory, as the publication leaves it.
+    """
+
+    def __init__(self, lab: Lab, name: str, *, project: bool = True, inventory: bool = True,
+                 run: bool = True) -> None:
+        self.lab = lab
+        self.name = name
+        created = lab.ok("machine", "create", "server-fedora", name, *(["--project"] if project else []))
+        self.digest = created["record_sha256"]
+        provisioning = lab.state / "hyperlab/provisioning"
+        self.paths = {
+            "inventory": lab.runtime / f"{name}.ini",
+            "spec": lab.repo.resolve() / f"vm-specs/.generated/{name}.yml",
+            "record": Path(created["record_path"]),
+            "receipt": provisioning / f"{name}.json",
+        }
+        self.left = {key: provisioning / f"{name}.{key}" for key in ("log", "log.1", "lock")}
+        require(self.paths["spec"].is_file() == project, f"fixture: {name} has no spec where forget looks")
+        if inventory:
+            self.private(self.paths["inventory"], f"[managed]\n{name} ansible_host=192.0.2.10\n".encode())
+        if run:
+            provisioning.mkdir(mode=0o700, exist_ok=True)
+            self.private(self.left["log"], b"the last run\n")
+            self.private(self.left["log.1"], b"the run before it\n")
+            self.private(self.left["lock"], b"")
+
+    @staticmethod
+    def private(path: Path, data: bytes) -> None:
+        if path.is_symlink() or path.exists():
+            path.unlink()
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+
+    def receipt(self, state: str, results: tuple[str, ...], *, digest: str | None = None,
+                reads: str | None = None, step: int | None = None) -> None:
+        """Write the receipt; with `reads`, the real CLI must read it as that."""
+        exits = {"ok": 0, "failed": 1}
+        document = {
+            "schema": 1, "machine": self.name, "record_sha256": digest or self.digest, "state": state,
+            "started_at": "2026-12-01T10:00:00Z",
+            "ended_at": None if state == "running" else "2026-12-01T10:05:00Z",
+            "from_step": 1, "reason": "",
+            "steps": [{"id": identity, "label": STEP_LABELS[identity], "result": result, "exit": exits.get(result)}
+                      for identity, result in zip(SERVER_STEPS, results)],
+        }
+        self.private(self.paths["receipt"], json.dumps(document).encode())
+        if reads is not None:
+            shown = self.lab.ok("machine", "show", self.name)["provisioning"]
+            require((shown["receipt"], shown["step"]) == (reads, step),
+                    f"fixture: the {state} receipt of {self.name} reads {shown['receipt']!r} at step {shown['step']}")
+
+    def identity(self, *keys: str) -> dict[str, Any]:
+        """Inode, mode and bytes of the named files; None for one that is not there."""
+        every = {**self.paths, **self.left}
+        observed: dict[str, Any] = {}
+        for key in keys or tuple(every):
+            path = every[key]
+            if not os.path.lexists(path):
+                observed[key] = None
+                continue
+            info = path.lstat()
+            observed[key] = (info.st_ino, info.st_mode, path.read_bytes() if stat.S_ISREG(info.st_mode) else None)
+        return observed
+
+    def forget(self, *faults: str) -> subprocess.CompletedProcess:
+        """The real `machine forget`, watched: every removal and both locks."""
+        return self.lab.faulty(["watch-forget", *faults], self.name,
+                               "machine", "forget", self.name, "--confirm", self.name)
+
+    def removals(self) -> list[str]:
+        return [event.removeprefix("unlinked ") for event in self.lab.events() if event.startswith("unlinked ")]
+
+    def expect_forgotten(self, result: subprocess.CompletedProcess, keys: tuple[str, ...], case: str) -> None:
+        """Forget succeeded, removed exactly `keys` in that order, under both locks."""
+        require(result.returncode == 0, f"{case}: forget failed: {result.stderr}")
+        answer = json.loads(result.stdout)
+        require(answer == {"machine": self.name, "done": [{"removed": str(self.paths[key])} for key in keys]},
+                f"{case}: forget did not report {keys} in order: {answer}")
+        events = self.lab.events()
+        require(not [event for event in events if "without the" in event],
+                f"{case}: a removal ran without the registry lock or the Machine's: {events}")
+        names = {"inventory": f"runtime/{self.name}.ini", "spec": f".generated/{self.name}.yml",
+                 "record": f"machines/{self.name}.yml", "receipt": f"provisioning/{self.name}.json"}
+        require(self.removals() == [names[key] for key in keys],
+                f"{case}: the removals were not made in the order reported: {self.removals()}")
+        gone = [key for key in FORGOTTEN if os.path.lexists(self.paths[key])]
+        require(not gone and self.name not in self.lab.records(),
+                f"{case}: forget left {gone}, or the record still lists")
+
+
+def check_forget(lab: Lab) -> None:
+    """`machine forget` removes what names a Machine whose domain is gone (ADR 0053).
+
+    Contract 1: everything a finished provisioning left that names the
+    Machine goes, the logs and the lock stay, and the name is free again.
+    Contract 2: inventory, spec, record, receipt, in that order, under both
+    locks; a removal that fails stops the rest and names how to finish.
+    Contract 3: every refusal leaves every file as it was.
+    Contract 4: what a Machine never had is skipped.
+    """
+    generated = lab.repo / "vm-specs/.generated"
+    lab.domains.write_text("another-machine\n")
+
+    # Contract 1.
+    machine = Forgettable(lab, "fgt-01")
+    machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+    listed = [row["name"] for row in lab.ok("machine", "inventory")["machines"]]
+    require("fgt-01" in listed, f"fixture: the inventory does not list fgt-01 before it is forgotten: {listed}")
+    kept = machine.identity("log", "log.1", "lock")
+    require(None not in kept.values() and None not in machine.identity(*FORGOTTEN).values(),
+            "fixture: fgt-01 lacks a file a provisioning leaves")
+    machine.expect_forgotten(machine.forget(), FORGOTTEN, "a provisioned Machine without a domain")
+    listed = [row["name"] for row in lab.ok("machine", "inventory")["machines"]]
+    require("fgt-01" not in listed, f"the inventory still lists a forgotten Machine: {listed}")
+    require(machine.identity("log", "log.1", "lock") == kept,
+            "forget changed the provisioning logs or the lock, which stay")
+    again = lab.ok("machine", "create", "server-fedora", "fgt-01", "--project")
+    require(again["machine"]["id"] == "fgt-01" and (generated / "fgt-01.yml").is_file(),
+            "the name of a forgotten Machine could not be used again")
+
+    # Contract 2: the spec cannot be removed. The inventory is gone, the
+    # record and the receipt are the files they were, and the same command
+    # finishes.
+    machine = Forgettable(lab, "fgt-02")
+    machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+    before = machine.identity()
+    result = machine.forget("unlink-spec")
+    events = lab.events()
+    require("unlink-spec with the record published" in events,
+            f"fixture: the spec's removal was not struck with the record in place: {events}")
+    require(result.returncode != 0, f"a forget that could not remove the spec reported success: {result.stdout}")
+    require(not [event for event in events if "without the" in event],
+            f"a removal ran without the registry lock or the Machine's: {events}")
+    after = machine.identity()
+    require(after == {**before, "inventory": None},
+            f"a forget that could not remove the spec did not stop there: "
+            f"{[key for key in after if after[key] != before[key]]} changed")
+    said = result.stderr
+    require(f"removed: {machine.paths['inventory']};" in said
+            and all(str(machine.paths[key]) in said.split("kept: ")[1] for key in ("spec", "record", "receipt"))
+            and "hyperlabctl machine forget fgt-02 --confirm fgt-02" in said,
+            f"a forget that stopped does not name what it removed, what stays and the command: {said}")
+    machine.expect_forgotten(machine.forget(), ("spec", "record", "receipt"), "the command the refusal named")
+
+    # The record cannot be withdrawn: the receipt, which says how far its
+    # creation went, stays with it.
+    machine = Forgettable(lab, "fgt-03")
+    machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+    before = machine.identity()
+    result = machine.forget("unlink-record")
+    require("unlink-record with the record published" in lab.events(),
+            f"fixture: the record's removal was not struck: {lab.events()}")
+    require(result.returncode != 0, f"a forget that could not withdraw the record reported success: {result.stdout}")
+    after = machine.identity()
+    require(after == {**before, "inventory": None, "spec": None},
+            f"a forget that could not withdraw the record removed its receipt, or kept its spec: "
+            f"{[key for key in after if after[key] != before[key]]} changed")
+    require("hyperlabctl machine forget fgt-03 --confirm fgt-03" in result.stderr,
+            f"a forget that kept the record does not name the command that finishes: {result.stderr}")
+    machine.expect_forgotten(machine.forget(), ("record", "receipt"), "the command the refusal named")
+
+    # The receipt cannot be removed once the record is gone: the command
+    # would find no Machine, so the refusal names the path instead.
+    machine = Forgettable(lab, "fgt-04")
+    machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+    before = machine.identity()
+    result = machine.forget("unlink-receipt")
+    require("unlink-receipt with no record" in lab.events(),
+            f"fixture: the receipt's removal was not struck after the record went: {lab.events()}")
+    require(result.returncode != 0, f"a forget that could not remove the receipt reported success: {result.stdout}")
+    after = machine.identity()
+    require(after == {**before, "inventory": None, "spec": None, "record": None},
+            "a forget that could not remove the receipt left something else, or changed the receipt")
+    require(str(machine.paths["receipt"]) in result.stderr.split("kept: ")[1]
+            and "by hand" in result.stderr and "machine forget" not in result.stderr,
+            f"with the record gone the refusal must name the path left, not the command: {result.stderr}")
+    machine.paths["receipt"].unlink()
+
+    # The record goes only while nothing says the Machine is more than
+    # intent, looked at again once the spec is removed: a spec put back, or a
+    # domain that appeared meanwhile, keeps the record and its receipt.
+    for fault, reason in (("respawn-spec", "is projected"), ("domain-appears", "a libvirt domain named")):
+        machine = Forgettable(lab, "fgt-05")
+        machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+        before = machine.identity("record", "receipt")
+        try:
+            result = machine.forget(fault)
+        finally:
+            lab.domains.write_text("another-machine\n")
+        require([event for event in lab.events() if event.startswith(fault)],
+                f"fixture: {fault} did not strike: {lab.events()}")
+        require(result.returncode != 0 and reason in result.stderr,
+                f"{fault}: the record was withdrawn without a second look: {result.stdout} {result.stderr}")
+        require(machine.identity("record", "receipt") == before and "fgt-05" in lab.records(),
+                f"{fault}: the record or its receipt changed")
+        machine.expect_forgotten(machine.forget(), ("spec", "record", "receipt") if fault == "respawn-spec"
+                                 else ("record", "receipt"), f"after {fault}")
+
+    # Contract 3: each refusal leaves every file as it was.
+    machine = Forgettable(lab, "fgt-10")
+    name, paths = machine.name, machine.paths
+    machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+    elsewhere = lab.root / "elsewhere-forget"
+    elsewhere.write_text("not this Machine's\n")
+    aside = lab.root / "aside-forget"
+    held: list[int] = []
+
+    def hold_lock() -> None:
+        held.append(os.open(machine.left["lock"], os.O_RDWR))
+        fcntl.flock(held[0], fcntl.LOCK_EX)
+
+    def release_lock() -> None:
+        os.close(held.pop())
+
+    def receipt(state: str, results: tuple[str, ...], reads: str):
+        return lambda: machine.receipt(state, results, reads=reads, step=1)
+
+    def finished() -> None:
+        machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+
+    def linked(key: str):
+        def arrange() -> None:
+            paths[key].rename(aside)
+            paths[key].symlink_to(elsewhere)
+        return arrange
+
+    def unlinked(key: str):
+        def undo() -> None:
+            paths[key].unlink()
+            aside.rename(paths[key])
+        return undo
+
+    def directory() -> None:
+        paths["inventory"].rename(aside)
+        paths["inventory"].mkdir()
+
+    def no_directory() -> None:
+        paths["inventory"].rmdir()
+        aside.rename(paths["inventory"])
+
+    def malformed() -> None:
+        paths["spec"].rename(aside)
+        Forgettable.private(paths["spec"], b"name: [fgt-10\n")
+
+    def linked_generated() -> None:
+        generated.rename(lab.repo / "vm-specs/.generated-real")
+        generated.symlink_to(".generated-real")
+
+    def real_generated() -> None:
+        generated.unlink()
+        (lab.repo / "vm-specs/.generated-real").rename(generated)
+
+    def other_receipt() -> None:
+        machine.receipt("finished", ("ok", "ok", "ok"))
+        document = json.loads(paths["receipt"].read_text())
+        Forgettable.private(paths["receipt"], json.dumps({**document, "machine": "fgt-11"}).encode())
+
+    nothing = lambda: None  # noqa: E731
+    step_one = STEP_ONE.format(name)
+    refusals: list[tuple[str, tuple[str, ...], Any, Any, str]] = [
+        ("no --confirm", (name,), nothing, nothing, f"--confirm {name}"),
+        ("another --confirm", (name, "--confirm", "fgt-1"), nothing, nothing, f"--confirm {name}"),
+        ("--confirm in capitals", (name, "--confirm", name.upper()), nothing, nothing, f"--confirm {name}"),
+        ("an unknown Machine", ("fgt-99", "--confirm", "fgt-99"), nothing, nothing, "does not exist"),
+        ("a domain with the name", (), lambda: lab.domains.write_text(f"another-machine\n{name}\n"),
+         lambda: lab.domains.write_text("another-machine\n"), f"a libvirt domain named {name} exists"),
+        ("a domain list that cannot be read", (), lambda: lab.virsh_fails.write_text(""),
+         lab.virsh_fails.unlink, "virsh could not list"),
+        ("the Machine lock held", (), hold_lock, release_lock, "another provisioning or verification is running"),
+        ("a creation that failed in step 1", (), receipt("failed", ("failed", "pending", "pending"), "failed"),
+         finished, step_one),
+        ("a creation interrupted in step 1", (),
+         receipt("interrupted", ("interrupted", "pending", "pending"), "interrupted"), finished, step_one),
+        # Read with no lock held, a receipt still "running" is a run that died.
+        ("a creation that died in step 1", (), receipt("running", ("running", "pending", "pending"), "interrupted"),
+         finished, step_one),
+        ("a creation that died before step 1", (),
+         receipt("running", ("pending", "pending", "pending"), "interrupted"), finished, step_one),
+        ("a receipt that is not JSON", (), lambda: Forgettable.private(paths["receipt"], b"{"), finished,
+         "the receipt cannot be read"),
+        ("a receipt that is a link", (), linked("receipt"), unlinked("receipt"),
+         "not a private regular file of this user"),
+        ("a receipt of another Machine", (), other_receipt, finished, "the receipt names another Machine"),
+        ("an inventory that is a link", (), linked("inventory"), unlinked("inventory"),
+         "is not a regular file of this user"),
+        ("an inventory that is a directory", (), directory, no_directory, "is not a regular file of this user"),
+        ("a spec that is a link", (), linked("spec"), unlinked("spec"), "is not a regular file of this user"),
+        ("a spec that cannot be read", (), malformed, unlinked("spec"), "not one valid YAML document"),
+        ("a linked generated directory", (), linked_generated, real_generated, "must be a real directory"),
+    ]
+    for case, args, arrange, undo, reason in refusals:
+        arrange()
+        before = lab.snapshot()
+        result = lab.cli("machine", "forget", *(args or (name, "--confirm", name)))
+        after = lab.snapshot()
+        require(result.returncode != 0 and reason in result.stderr and not result.stdout,
+                f"{case}: forget went on, or refused for another reason: "
+                f"{result.returncode} {result.stdout} {result.stderr}")
+        require(after == before,
+                f"{case}: a refused forget changed "
+                f"{sorted(key for key in {*before, *after} if before.get(key) != after.get(key))}")
+        # One line each; the YAML reader's own refusal quotes the document.
+        require(len(result.stderr.strip().splitlines()) == 1 or case == "a spec that cannot be read",
+                f"{case}: the refusal is not one line: {result.stderr}")
+        undo()
+    require(elsewhere.read_text() == "not this Machine's\n" and not aside.exists(),
+            "a refused forget reached through a link, or the fixture left a file aside")
+
+    # The runtime directory is where the inventory is looked for: one that is
+    # missing, a link, or not an absolute path is no place to remove from.
+    # With an empty XDG_RUNTIME_DIR the name would be read in the working
+    # directory, where a file of that name is not the Machine's inventory.
+    working = lab.root / "working"
+    working.mkdir()
+    Forgettable.private(working / f"{name}.ini", b"not an inventory\n")
+    linked_runtime = lab.root / "runtime-link"
+    linked_runtime.symlink_to(lab.runtime)
+    for case, runtime, reason in (("a missing runtime directory", str(lab.root / "no-runtime"), "is unavailable"),
+                                  ("a linked runtime directory", str(linked_runtime), "is not a real directory"),
+                                  ("an empty XDG_RUNTIME_DIR", "", "is not an absolute path"),
+                                  ("a relative XDG_RUNTIME_DIR", ".", "is not an absolute path")):
+        before = lab.snapshot()
+        result = lab.cli("machine", "forget", name, "--confirm", name, runtime=runtime, cwd=working)
+        require(result.returncode != 0 and reason in result.stderr and not result.stdout,
+                f"{case}: forget went on, or refused for another reason: {result.stdout} {result.stderr}")
+        require(lab.snapshot() == before and (working / f"{name}.ini").read_bytes() == b"not an inventory\n",
+                f"{case}: a refused forget changed a file")
+    # The same Machine, with nothing in the way, is forgotten: each refusal
+    # above had the reason it gave and no other.
+    machine.expect_forgotten(machine.forget(), FORGOTTEN, "the Machine every refusal kept")
+
+    # Contract 4: what the Machine never had is skipped.
+    machine = Forgettable(lab, "fgt-20", project=False, inventory=False)
+    machine.expect_forgotten(machine.forget(), ("record",), "a record with no spec, receipt or inventory")
+
+    machine = Forgettable(lab, "fgt-21")
+    plain = subprocess.run([sys.executable, str(CLI), "--repo", str(lab.repo), "machine", "forget", "fgt-21",
+                            "--confirm", "fgt-21"], text=True, capture_output=True, check=False, env=lab.env)
+    require(plain.returncode == 0
+            and plain.stdout.splitlines() == [f"removed {machine.paths[key]}" for key in ("inventory", "spec", "record")]
+            and not [key for key in FORGOTTEN if os.path.lexists(machine.paths[key])],
+            f"a Machine with no receipt was not forgotten with one line for each path: {plain.stdout} {plain.stderr}")
+
+    # A receipt of an earlier record of this name goes with it.
+    machine = Forgettable(lab, "fgt-22")
+    machine.receipt("finished", ("ok", "ok", "ok"), digest="0" * 64, reads="stale")
+    machine.expect_forgotten(machine.forget(), FORGOTTEN, "a receipt of another record")
+
+    # Past step 1 the store holds what vm-destroy.yml removed: not a refusal.
+    for state, results, reads in (("failed", ("ok", "failed", "pending"), "failed"),
+                                  ("running", ("ok", "running", "pending"), "interrupted")):
+        machine = Forgettable(lab, "fgt-23")
+        machine.receipt(state, results, reads=reads, step=2)
+        machine.expect_forgotten(machine.forget(), FORGOTTEN, f"a creation {reads} in step 2")
+
+    # On a state home that never saw a provisioning, forget leaves the lock
+    # it took and nothing else that names the Machine.
+    fresh = Lab(lab.root / "forget-fresh")
+    fresh.ok("machine", "create", "server-fedora", "fgt-30", "--project")
+    answer = fresh.ok("machine", "forget", "fgt-30", "--confirm", "fgt-30")
+    left = sorted(path.relative_to(fresh.root).as_posix()
+                  for base in (fresh.state, fresh.repo / "vm-specs", fresh.runtime) for path in base.rglob("*"))
+    require([entry["removed"] for entry in answer["done"]]
+            == [str(fresh.repo.resolve() / "vm-specs/.generated/fgt-30.yml"),
+                str(fresh.state / "hyperlab/machines/fgt-30.yml")]
+            and left == ["repo/vm-specs/.generated", "state/hyperlab", "state/hyperlab/machines",
+                         "state/hyperlab/machines/.lock", "state/hyperlab/provisioning",
+                         "state/hyperlab/provisioning/fgt-30.lock"],
+            f"a first forget left more than the registry, its lock and the Machine's lock: {left} {answer}")
+    lab.domains.write_text("")
+
+
 def check_withdraw_reads_the_spec(lab: Lab) -> None:
     """A spec withdraw cannot read as one YAML mapping is a refusal, never "no spec"."""
     created = lab.ok("machine", "create", "server-fedora", "srv-13")
@@ -879,6 +1301,7 @@ def main() -> int:
         check_publication_faults(lab)
         check_withdraw(lab)
         check_withdraw_reads_the_spec(lab)
+        check_forget(lab)
         check_plan_matches_factory(lab)
     print("C10 Machine create-plan and intent contract: OK")
     return 0

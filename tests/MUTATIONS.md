@@ -12416,6 +12416,58 @@ what the installer and the first laptop show, not this contract. The order of
 the drop-ins is held to GNU `sort` 9.11 here; where another `sort` is
 installed, only the recorded order is compared. This is software verification
 only.
+## Forget removes what names a Machine whose domain is gone
+
+[ADR 0053](../docs/adr/0053-withdraw-machine-intent.md), Implementation and
+evidence. `M` is `tools/hyperlabctl/hyperlabctl/commands/machine.py`; every
+break is in `MachineCommand._forget()` unless its row names another function.
+The check is `check_forget` of `python tests/c10_machine_create_plan_contract.py`,
+run on its own in a fresh scratch checkout, home, state home and runtime
+directory, with the real CLI and a stub `virsh`. Run on 2026-12-28, each break
+alone, with `M` restored from a saved copy after it and its digest compared
+with the one taken before the first; the untouched file was green before the
+first break and after the last.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `record-before-spec` | The second look and `withdraw_machine()` come before `remove_spec()`. | `a provisioned Machine without a domain: forget failed: ... fgt-01 is projected again; its record is not withdrawn` |
+| `record-before-spec-unchecked` | The same, and the second look at the spec is `if False`. | `forget did not report ('inventory', 'spec', 'record', 'receipt') in order`, the record before the spec |
+| `receipt-before-record` | The receipt is removed before the second look and the withdrawal. | `forget did not report ('inventory', 'spec', 'record', 'receipt') in order`, the receipt before the record |
+| `first-domain-look-dropped` | The domain check before anything is removed is `if False`. | `a domain with the name: a refused forget changed ['repo/vm-specs/.generated/fgt-10.yml', 'runtime/fgt-10.ini']` |
+| `second-domain-look-dropped` | The domain check before the withdrawal is `if False`. | `domain-appears: the record was withdrawn without a second look` |
+| `domain-looks-cached` | Both looks call `domain_names(ctx)`, which answers the second from the first. | `domain-appears: the record was withdrawn without a second look` |
+| `second-spec-look-dropped` | The comparison with the projection before the withdrawal is `if False`. | `respawn-spec: the record was withdrawn without a second look` |
+| `step-one-guard-dropped` | The step-1 condition ends with `and False`. | `a creation that failed in step 1: forget went on, or refused for another reason: 0` |
+| `step-one-guard-failed-only` | The guard reads only the state `failed`. | `a creation interrupted in step 1: forget went on, or refused for another reason: 0` |
+| `step-one-guard-reads-last-step` | The guard asks whether the last step is `failed`, not whether the first is `ok`. | `a creation that failed in step 1: forget went on, or refused for another reason: 0` |
+| `confirm-unchecked` | The `--confirm` comparison is `if False`. | `no --confirm: forget went on, or refused for another reason: 0` |
+| `confirm-any-case` | `--confirm` is compared in lower case. | `--confirm in capitals: forget went on, or refused for another reason: 0` |
+| `machine-lock-not-taken` | `verification_lock(name)` becomes a `contextlib.nullcontext` that gives the receipt's path. | `a removal ran without the registry lock or the Machine's: ['unlink without the Machine lock: fgt-01.ini', ...]`, all four |
+| `registry-lock-not-taken` | `with registry_lock():` becomes `if True:`. | `a removal ran without the registry lock or the Machine's: ['unlink without the lock: fgt-01.ini', ...]`, all four |
+| `unreadable-receipt-as-missing` | The refusal of a receipt that is there and cannot be read is `if False`. | `a receipt that is not JSON: forget went on, or refused for another reason: 0` |
+| `links-followed` | `_own_file()`: the regular-file and owner condition is `if False`. | `an inventory that is a link: forget went on, or refused for another reason: 0` |
+| `spec-not-read-first` | No `read_generated_spec()` before the first removal. | `a spec that cannot be read: forget went on, or refused for another reason: 0` |
+| `relative-runtime-accepted` | The absolute-path condition on the inventory is `if False`. | `an empty XDG_RUNTIME_DIR: forget went on, or refused for another reason` |
+| `failure-swallowed` | A removal that raises is caught and passed over. | `a forget that could not remove the spec reported success` |
+| `finish-always-names-the-command` | `_forget_stopped()`: the command is named whether or not the record is left. | `with the record gone the refusal must name the path left, not the command` |
+| `stopped-reads-the-steps` | `_forget_stopped()`: `removed` is an empty list, not what is gone from the directories. | `a forget that stopped does not name what it removed, what stays and the command: ... removed: nothing; kept: ...` |
+
+All twenty-one were red. `record-before-spec` is red in the first case, before
+the order is compared: with the spec still there the second look finds the
+record projected and keeps it, so that break needs `record-before-spec-unchecked`
+to show the order itself. `second-domain-look-dropped`,
+`domain-looks-cached` and `second-spec-look-dropped` are red only because the
+fault injector changes the world between the two looks (it writes the domain
+list, or puts the spec back, inside the spec's removal): with libvirt and the
+directory left alone the second look repeats the first. The two locks are seen
+from the removals themselves: the injector tries each lock at every `unlink`
+below the registry, the generated specs, the provisioning directory and the
+runtime directory.
+
+This is software verification only. The domain list is a stub's, the receipt
+is written by the test as the provisioner writes it, and the image store is
+never touched: nothing here shows that `vm-destroy.yml` left it empty, which
+is what `forget` relies on and cannot see. `forget` was not run on Nitro.
 
 ## A workstation started without its GPU opens its session on the emulated display
 

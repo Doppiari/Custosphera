@@ -33,9 +33,9 @@ these commands.
 
 ## Before
 
-- `arch-dev-vfio` is shut off: there is one GPU and one Looking Glass
-  device. Both domains may name the GPU; only one may run with it
-  ([ADR 0016](adr/0016-gpu-shared-definition-running-lease.md)).
+- No other Machine with the GPU is running: there is one GPU and one
+  Looking Glass device. Several Machines may name the GPU; only one may run
+  with it ([ADR 0016](adr/0016-gpu-shared-definition-running-lease.md)).
 - In this host boot the GPU has not yet gone to a `dirty` or `lab` Machine;
   the ladder never lets it climb back to `dev`.
 - The SSH key of this host's Machines, `~/.ssh/hyperlab_ed25519` with its
@@ -621,3 +621,73 @@ hyperlabctl open looking-glass dev-01
 
 Expected: the dev wallpaper and theme, the Workspace Shell, `ALT+1`…`ALT+9`
 moving between Desks, `ALT+H` showing the key sheet.
+
+## Deleting a Machine
+
+By hand, in the checkout, three commands. Nothing in the shell deletes a
+Machine yet.
+
+1. Shut the Machine down:
+
+   ```bash
+   ansible-playbook -K playbooks/vm-shutdown.yml \
+     -e guest_spec=vm-specs/.generated/dev-01.yml
+   ```
+
+2. Destroy its domain, with its disk and identity state. This is the step
+   that needs root, and it cannot be undone:
+
+   ```bash
+   ansible-playbook -K playbooks/vm-destroy.yml \
+     -e guest_spec=vm-specs/.generated/dev-01.yml \
+     -e guest_confirm_destroy=dev-01
+   ```
+
+3. Remove what still names the Machine for your user:
+
+   ```bash
+   hyperlabctl machine forget dev-01 --confirm dev-01
+   ```
+
+`forget` removes four files, in this order, and prints `removed PATH` for
+each (with `--json`, `{"machine": NAME, "done": [{"removed": PATH}, ...]}`):
+
+1. the runtime inventory, `$XDG_RUNTIME_DIR/dev-01.ini`
+   (`/run/user/$UID/dev-01.ini`);
+2. the generated spec, `vm-specs/.generated/dev-01.yml`;
+3. the Machine record, `~/.local/state/hyperlab/machines/dev-01.yml`;
+4. the receipt, `~/.local/state/hyperlab/provisioning/dev-01.json`, also
+   when it belongs to an earlier record of that name.
+
+A file that is not there is skipped: a Machine that never had a spec, a
+receipt or an inventory is forgotten all the same. Afterwards `hyperlabctl
+machine list` no longer lists the Machine and its name is free again.
+
+`forget` is for after `vm-destroy.yml` succeeded. It runs as your user and
+cannot see the image store, which only root reads, so it refuses, with
+nothing changed, whenever something says the Machine may be more than those
+four files:
+
+| `forget` refuses when | Why |
+| --- | --- |
+| `--confirm` is not exactly the Machine's name | the removal is not undone |
+| there is no record of that name | there is nothing to find the Machine by |
+| libvirt lists a domain with the name, or the list cannot be read | the domain still needs its record and spec: run `vm-destroy.yml` first |
+| a provisioning or a verification of the Machine is running | its lock is held, and the run still writes these files |
+| the receipt of this record says the creation stopped in step 1 (`failed`, `interrupted`, or `running` with no run alive) | step 1 writes to the image store, which may still hold part of the Machine; the record and the spec are what is left to find it with. `forget` answers "The creation of NAME stopped in step 1; the image store may still hold part of it, so NAME is kept." No command discards such a Machine yet |
+| the receipt exists but cannot be read: a link, not a private file of yours, not a valid receipt, or one that names another Machine | it may hide a creation that stopped in step 1 |
+| the runtime inventory or the generated spec is not a regular file of yours (a link counts as not regular) | `forget` removes only what the platform wrote for the Machine |
+| the generated spec cannot be read as one YAML mapping, or `vm-specs/.generated` is a link | what cannot be read cannot be judged, as for `machine withdraw` |
+| the runtime directory is missing, a link, not yours or not an absolute path | the inventory would be looked for in the wrong place |
+
+A removal that fails stops the ones after it. `forget` then says what it
+removed, what it kept and how to finish: the same command while the record
+exists, and once the record is gone, the paths that are left, to remove by
+hand. Before it withdraws the record it looks once more for a generated
+spec equal to the record's projection and for a domain of that name, and
+keeps the record if either is there.
+
+The provisioning logs `dev-01.log` and `dev-01.log.1` and the lock
+`dev-01.lock` stay under `~/.local/state/hyperlab/provisioning/`. `forget`
+takes that lock and creates it when it is absent, so a Machine that was
+never provisioned leaves an empty `NAME.lock` there.

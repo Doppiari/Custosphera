@@ -52,6 +52,18 @@ mean each one has been checked on a laptop. Hardware results are kept
   nothing about how it starts is changed. Before, it was given a default boot entry that
   could not open its disk. This passes the automated tests; it has not been applied to a
   laptop yet.
+- **Changed:** the proposed decision on backups now records five answers of the operator and
+  chooses an encrypted history kept on the laptop plus a copy on a second laptop, which the
+  first can add to and never erase. The state of a stopped Machine would be kept as a cheap
+  clone beside it, to undo a mistake. Nothing is built: Machines still have no backup, and one
+  question, where the paper copies of the recovery key are kept, is open.
+- **Added:** one command removes what is left of a Machine once it has been destroyed:
+  `hyperlabctl machine forget NAME --confirm NAME` takes it out of the list of Machines
+  and frees its name, where two commands were needed before and a leftover file stayed.
+  It refuses while the Machine still exists, while it is being set up or checked, and
+  when its creation stopped at the first step, because part of its disk may then be
+  left where the command cannot look. This passes the automated tests; it has not been
+  run on a laptop yet.
 - **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
   nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
   read that setting without ending any session, and stops with the name of the setting if
