@@ -8,6 +8,15 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-28
+
+- **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
+  nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
+  read that setting without ending any session, and stops with the name of the setting if
+  the system still reports another value. Before, only the first laptop had this, set by
+  hand, and on a fresh install each lid close asked for a sleep that was then refused. This
+  passes the automated tests; the new setup has not been applied to a laptop yet.
+
 ## 2026-12-27
 
 - **Changed:** a Machine that can use the graphics card, when it is set up or running

@@ -119,8 +119,13 @@ remain explicit transactions.
   suspend, hibernation, hybrid sleep and suspend-then-hibernate), then ask
   logind whether it would still sleep, suspend or hibernate and stop unless
   every answer is `na` or `no`: another `sleep.conf` file that sorts later
-  would win. A check mode run asks nothing. It then reconciles the VFIO
-  sleep inhibitor unit and its libvirt hook.
+  would win. Closing the lid, the suspend and hibernate keys and idleness do
+  nothing either: `/etc/systemd/logind.conf.d/90-hyperlab-always-on.conf`
+  tells logind to ignore them and never to stop an idle session, logind is
+  reloaded (never restarted) when that file changed or when it does not obey
+  it yet, and the run stops, naming the property, unless logind then reports
+  every one of the seven as set. A check mode run asks and reloads nothing.
+  It then reconciles the VFIO sleep inhibitor unit and its libvirt hook.
 - `host-restart.yml` — write one block into `/etc/libvirt/qemu.conf`, so that
   libvirt asks the running system Machines to shut down when the host powers
   off or reboots, and forces off what still runs after
