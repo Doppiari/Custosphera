@@ -12164,13 +12164,16 @@ computer with another disk layout was given to the playbook.
 The three checked-in specs that take the graphics card, `arch-dev-vfio`,
 `arch-gaming-clean` and `arch-gaming-dirty`, ask for `memory_mb: auto` and
 name no resource profile, so the computer they start on sizes them. The
-contract is `python tests/resource_profile_contract.py`, in four parts that
+contract is `python tests/resource_profile_contract.py`, in six parts that
 can also be called alone: the specs and the planner's answer
 (`gpu_specs_ask_for_auto`), that answer given to `tools/guest_memory.py` with
 the budget of `nitro-3060` and of `predator-3070` on 15800 and 31800 MB
-(`gpu_specs_fit_each_laptop`), the two named profiles of `arch-dev-vfio`
-(`named_profiles_still_fix_the_size`) and the commands of the Nitro campaign
-read as argv (`campaign_asks_for_heavy_by_name`).
+(`gpu_specs_fit_each_laptop`), the same answer with a recorded size, as a
+start of an existing Machine gives it
+(`a_start_only_makes_an_automatic_size_smaller`), the two named profiles of
+`arch-dev-vfio` (`named_profiles_still_fix_the_size`), the commands of the
+Nitro campaign read as argv (`campaign_asks_for_heavy_by_name`) and those of
+`docs/playbooks.md` (`guide_moves_a_heavy_machine_to_the_automatic_size`).
 `python tests/looking_glass_linux_contract.py` plans `arch-dev-vfio` too.
 
 Each break was made in place on 2026-12-28, with the file copied first, the
@@ -12191,9 +12194,19 @@ green after the copy was put back.
 | The campaign's `vm-guest-inventory.yml` command is given a profile | the whole contract | the argv of that command, with the profile |
 | `tools/guest_memory.py` takes MemTotal as the automatic ceiling | the whole contract | `arch-dev-vfio on nitro-3060 with 31800 MB: 25600` |
 | `tools/guest_memory.py` no longer refuses a size under the image minimum | the whole contract | `arch-dev-vfio on nitro-3060:` and the 1024 MiB answer where a refusal was expected |
+| `tools/guest_memory.py` no longer takes the recorded size as a limit of a start | the whole contract | `arch-dev-vfio recorded at 9216 on nitro-3060, 30000 of 31800 MB available: 16384, expected 9216` |
+| The campaign's `vm-create.yml` command loses `-e guest_resource_profile=heavy` | the whole contract | the argv of that command, without a profile |
+| The campaign's `vm-create.yml` command names `balanced` | the whole contract | `{'playbooks/vm-create.yml': 'balanced', ...}` |
+| The campaign's `vm-create.yml` block removed, the creation left to the prose | the whole contract | the commands found, without `playbooks/vm-create.yml` |
+| The `vm-shutdown.yml` command of `docs/playbooks.md` loses `-e guest_resource_profile=heavy` | the whole contract | `('playbooks/vm-shutdown.yml', None)` among the commands found |
+| The `vm-reconfigure.yml` command of `docs/playbooks.md` is given `heavy` | the whole contract | `('playbooks/vm-reconfigure.yml', 'heavy')` among the commands found |
 
 The first break of each pair stops at the spec itself, so the later parts
 never run in the whole contract: that is why the second row calls the part
 alone. A 16 GiB request does not fit the first laptop's own budget either
 when the computer has 16 GB, so the second row names `nitro-3060` before it
 reaches `predator-3070`.
+
+The contract reads the commands of the two documents, not their sentences. A
+sentence that stops naming the profile while its command still does stays
+green: no check reads the prose.
