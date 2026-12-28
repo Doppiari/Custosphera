@@ -13,8 +13,11 @@ store, with a stand-in for virsh that records its arguments:
   3. a record that is a link, a FIFO, not YAML, says a thing twice or makes
      the loader fail gives an unknown row, every other row and exit 2,
      without waiting; a service's backup is counted only for the Machine
-     the service is registered for, when both records agree; no folder on
-     the way to a record or to a backup is reached through a link;
+     the service is registered for, when both records agree; a service
+     registered before its Machine is made is a service without a copy; a
+     name that only another record claims is no row, and a domain so named
+     is still not covered; no folder on the way to a record or to a backup
+     is reached through a link;
   4. a virsh that is missing, fails or does not end gives its line, the
      rows of the records and exit 2, within its time limit;
   5. anyone but root, by the effective uid the operating system gives, gets
@@ -337,6 +340,7 @@ def row(name: str, kind: str, says: str, domain: bool | None = True, backup: str
 
 
 NEWEST = "20261101T120000Z"
+DOMAINS = ("dev", "browser", "vault", "svc-media", "svc-dns", "hl-lab-host", "win11-manual")
 EIGHT = [
     row("browser", "excluded", NEVER),
     row("dev", "machine", NO_COPY),
@@ -365,12 +369,14 @@ def eight(base: Path, program: Any) -> Store:
     for name in ("20270101T000000Z.new", "latest", "2026-12-01", "20270101T000000"):
         (media / name).mkdir()
     (media / "20280101T000000Z").write_bytes(b"a file, not a backup folder")
+    # Nor is a link, whatever its name and wherever it leads: here to a folder beside it.
+    (media / "20290101T000000Z").symlink_to("latest")
     store.service("svc-dns")
     (store.root / "snapshots/services/svc-dns/20270101T000000Z.new").mkdir(parents=True)
     # Not records: a staged receipt and a lock beside them.
     (store.root / "state/vms/dev.yml.new").write_text("name: dev\n", encoding="utf-8")
     (store.root / "state/vms/notes.txt").write_text("not a record\n", encoding="utf-8")
-    store.domains("dev", "browser", "vault", "svc-media", "svc-dns", "hl-lab-host", "win11-manual")
+    store.domains(*DOMAINS)
     return store
 
 
@@ -631,6 +637,24 @@ def check_unreadable_records(base: Path, program: Any) -> None:
     expect_unknown(store, "a service record that names an excluded Machine",
                    {"svc-media": UNREADABLE, "vault": CONFLICT})
 
+    # A plain Machine that a service record names is not believed to be that service's either.
+    store = eight(base / "service-names-dev", program)
+    rewrite(store.service_path("svc-media"), vm="dev")
+    expect_unknown(store, "a service record that names a Machine without a service",
+                   {"svc-media": UNREADABLE, "dev": CONFLICT})
+
+    # What such a record names is not a row by that alone. A domain that has no
+    # record stays named as not covered, and a name nothing else knows is no row.
+    for number, (what, damage) in enumerate({
+        "names a domain that is no Machine": lambda path: rewrite(path, vm="hl-lab-host"),
+        "holds nothing but the name of a domain that is no Machine": lambda path: path.write_text(
+            "vm: hl-lab-host\n", encoding="utf-8"),
+        "names a Machine that nothing else knows": lambda path: rewrite(path, vm="ghost-name"),
+    }.items()):
+        store = eight(base / f"service-names-other-{number}", program)
+        damage(store.service_path("svc-media"))
+        expect_unknown(store, f"a service record that {what}", {"svc-media": UNREADABLE})
+
     # The same record under the other Machine's file name too: a copy of one registration is not a second one.
     store = eight(base / "service-copied", program)
     store.service_path("svc-media").write_text(yaml.safe_dump(service_record("svc-dns")), encoding="utf-8")
@@ -662,6 +686,44 @@ def check_unreadable_records(base: Path, program: Any) -> None:
         store = eight(base / f"service-machine-{number}", program)
         damage(store)
         expect_unknown(store, f"a service whose Machine record {what}", {"svc-media": says})
+
+    # A service is registered before its Machine is made: until then it has a
+    # record, no Machine record and no backup. That is a service without a
+    # copy and a complete list, with or without the domain and an empty folder.
+    def by_name(item: dict[str, Any]) -> str:
+        return item["name"]
+
+    for number, (what, domain, folder) in enumerate((("before its Machine is made", False, False),
+                                                     ("while its Machine is made", True, False),
+                                                     ("with an empty backup folder", False, True))):
+        store = eight(base / f"service-registered-{number}", program)
+        store.service_path("svc-new").write_text(yaml.safe_dump(service_record("svc-new")), encoding="utf-8")
+        if domain:
+            store.domains(*DOMAINS, "svc-new")
+        if folder:
+            (store.root / "snapshots/services/svc-new/20270101T000000Z.new").mkdir(parents=True)
+        expected = sorted([*EIGHT, row("svc-new", "service", NO_COPY + ("" if domain else NO_DOMAIN), domain=domain)],
+                          key=by_name)
+        outcome = listed(store, code=0, what=f"a service that is registered {what}")
+        require(outcome.rows == expected and outcome.document is not None and outcome.document["complete"] is True,
+                f"a service that is registered {what} is not a service without a copy in a complete list:\n"
+                + "\n".join(json.dumps(item) for item in outcome.rows))
+        plain = store.run("list")
+        require(plain.code == 0 and text_rows(plain.stdout) == [[item["name"], item["kind"], item["says"]]
+                                                               for item in expected],
+                f"a service that is registered {what}: the text does not show the same rows:\n{plain.stdout}")
+
+    # The same for a service whose Machine record went away and that never had a backup.
+    store = eight(base / "service-machine-gone", program)
+    store.vm_path("svc-dns").unlink()
+    outcome = listed(store, code=0, what="a service without a backup whose Machine record does not exist")
+    require(outcome.rows == EIGHT, f"a registered service without a Machine record is not listed: {outcome.rows}")
+
+    # A finished backup is another matter: without the Machine's record it is nobody's.
+    store = eight(base / "service-registered-backup", program)
+    store.service_path("svc-new").write_text(yaml.safe_dump(service_record("svc-new")), encoding="utf-8")
+    (store.root / "snapshots/services/svc-new/20270101T000000Z").mkdir(parents=True)
+    expect_unknown(store, "a backup of a service whose Machine has no record", {"svc-new": CONFLICT})
 
     # Both policies a service may have, when the two records agree.
     store = eight(base / "service-weekly", program)
@@ -740,6 +802,8 @@ def check_refusals(base: Path, program: Any) -> None:
         "a store that is a link": lambda store: relink(store.root, store.base / "moved-store"),
         "Machine records that are a link": lambda store: relink(
             store.root / "state/vms", store.base / "moved-vms"),
+        "service records that are a link": lambda store: relink(
+            store.root / "state/services", store.base / "moved-services"),
         "service records that are a file": lambda store: (
             shutil.rmtree(store.root / "state/services"), (store.root / "state/services").write_bytes(b"")),
         # A folder above the records that is a link, to sound records or to nowhere: neither is the store's.

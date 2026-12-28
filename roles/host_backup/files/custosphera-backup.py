@@ -293,7 +293,8 @@ def rows_of(guest_plan: Any, reader: Any, root: int) -> tuple[list[Row], list[st
     services = records(reader, root, ("state", "services"), "service")
     # A service record that is no registration of its own Machine makes that
     # Machine unknown. When it names another Machine, it says something of
-    # that one too, and it cannot be believed: that one is unknown as well.
+    # that one too, and it cannot be believed: that one is unknown as well,
+    # when it has a record. A name is never a row by such a word alone.
     unusable = {stem for stem, record in services.items() if not service_usable(stem, record, is_name)}
     claimed = {record["vm"] for stem, record in services.items()
                if record is not None and isinstance(record.get("vm"), str)
@@ -308,8 +309,8 @@ def rows_of(guest_plan: Any, reader: Any, root: int) -> tuple[list[Row], list[st
         if service is None:
             return machine_sentence(name, record, is_name)
         if name not in machines:
-            # A service is registered for a Machine that has a record.
-            return "unknown", CONFLICT
+            # A service is registered before its Machine is made.
+            return "service", NO_COPY
         own = machine_sentence(name, record, is_name)
         if record is None or own[0] == "unknown":
             return "unknown", UNREADABLE
@@ -321,7 +322,7 @@ def rows_of(guest_plan: Any, reader: Any, root: int) -> tuple[list[Row], list[st
 
     domains = domain_names()
     rows: list[Row] = []
-    for name in sorted({*machines, *services, *claimed}):
+    for name in sorted({*machines, *services}):
         copy = None
         kind, says = decide(name)
         if kind == "service":
@@ -330,7 +331,10 @@ def rows_of(guest_plan: Any, reader: Any, root: int) -> tuple[list[Row], list[st
             except OSError:
                 kind, says = "unknown", UNLISTED
             else:
-                if backup is not None:
+                if backup is not None and name not in machines:
+                    # A backup is of a Machine: without that Machine's record it is nobody's.
+                    kind, says = "unknown", CONFLICT
+                elif backup is not None:
                     # The identifier as its operator wrote it; no file of the backup is opened.
                     day, time = f"{backup[0:4]}-{backup[4:6]}-{backup[6:8]}", f"{backup[9:11]}:{backup[11:13]}:{backup[13:15]}"
                     says = f"service backup of {day} {time} UTC, on this same disk, not encrypted"
