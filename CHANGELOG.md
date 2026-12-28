@@ -22,6 +22,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   before it gets its name, nothing already on the stick is replaced, and a Windows image, an
   image with personal data in it and an image that can simply be downloaded are refused.
   This passes the automated tests; no image has been carried between two laptops yet.
+- **Added:** you can carry a sealed Linux workstation capture to your own
+  second computer on a USB stick. The export reads back and verifies the
+  copy before giving it a final name and refuses to overwrite existing files,
+  even if they appear during the copy.
 - **Fixed:** importing a Linux image that says it carries the QEMU Guest Agent now installs
   the tool that looks inside the image before it downloads or copies anything. On a host
   that had never sealed an image the tool was missing: the import copied the whole image,

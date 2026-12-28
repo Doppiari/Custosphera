@@ -9,13 +9,11 @@ on a temporary image store that holds a small qcow2. What a temporary directory
 cannot produce is asked of the tool itself: a copy cut half way, a device that
 gives other bytes back, a full device and a FAT filesystem.
 
-Stand-ins, and nothing else: without root the files validation requires of root
+Without root the files validation requires of root
 belong to the account that runs the contract, and the assertion is given that
-name; the free room and the mount table, for the two refusals no temporary
-directory has; and the moment the copy is dropped from the page cache, which is
-where a bad device changes it, where somebody else writes into the directory and
-where a signal arrives. Where the flush and the cache drop are the question,
-the real calls run and are only written down.
+name. The contract supplies the mount table and free room for the FAT and full
+device cases. It injects I/O errors, file substitutions and interruptions at
+specific system calls. The flush and cache ordering case records the real calls.
 
 The role runs the tools from a checkout below a home, as it does on a real
 computer. What a person sees without -v then names no account: not the
@@ -651,6 +649,160 @@ def test_tool_alone() -> None:
         signalled.untouched("a signal half way", wrote=True)
 
 
+def check_close_error(base: Path) -> None:
+    """A late I/O error closing a failed write cannot hide the first error."""
+    import image_export
+
+    stick = Stick(base)
+    real_close = os.close
+    failing = None
+
+    def interrupt(descriptor: int) -> None:
+        nonlocal failing
+        failing = descriptor
+        raise image_export.ExportError("interrupted during the copy")
+
+    def close(descriptor: int) -> None:
+        real_close(descriptor)
+        if descriptor == failing:
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    with patch.object(image_export, "drop_from_cache", interrupt), patch.object(os, "close", close):
+        try:
+            image_export.export(stick.request, False)
+        except image_export.ExportError as error:
+            require("interrupted during the copy" in str(error) and os.strerror(errno.EIO) in str(error),
+                    f"the refusal lost a reason for failure: {error}")
+        except OSError as error:
+            raise AssertionError(f"closing the partial hid the first error: {error}") from None
+        else:
+            raise AssertionError("an interrupted copy succeeded")
+    stick.untouched("an interruption and close error", wrote=True)
+
+
+def check_publication(base: Path) -> None:
+    """A competing writer wins the final name at the fallback system call."""
+    import image_export
+
+    stick = Stick(base)
+    target = stick.directory / "capture.qcow2"
+
+    def race(operation: Callable[..., None]) -> Callable[..., None]:
+        def intervene(source: str, destination: str, **kwargs: Any) -> None:
+            if destination == target.name:
+                target.write_bytes(STRANGER)
+            operation(source, destination, **kwargs)
+        return intervene
+
+    with patch.object(image_export, "rename_without_replacing", return_value=False), \
+            patch.object(os, "rename", race(os.rename)), patch.object(os, "link", race(os.link)):
+        try:
+            image_export.export(stick.request, False)
+        except image_export.ExportError as error:
+            require("not replaced" in str(error), f"publication race: {error}")
+        else:
+            raise AssertionError("the fallback overwrote a file created at publication")
+    require(stick.holds() == [target.name] and target.read_bytes() == STRANGER,
+            f"publication race: the other file changed or the run left {stick.holds()}")
+
+
+def check_changed_partial(base: Path, when: str) -> None:
+    """A different file can take the partial name, even with identical bytes."""
+    import image_export
+
+    stick = Stick(base)
+    path = stick.directory / "capture.qcow2.partial"
+    replacement = stick.directory / "replacement"
+    replacement.write_bytes(stick.base.read_bytes())
+    other = replacement.stat()
+    real_drop, real_link = image_export.drop_from_cache, os.link
+
+    def swap(descriptor: int) -> None:
+        real_drop(descriptor)
+        if replacement.exists() and (when == "read back" or
+                                     (when == "placement" and (stick.directory / "capture.yml.partial").exists())):
+            replacement.replace(path)
+
+    def link(source: str, destination: str, **kwargs: Any) -> None:
+        real_link(source, destination, **kwargs)
+        if when == "unlink" and source == path.name:
+            replacement.replace(path)
+
+    with patch.object(image_export, "drop_from_cache", swap), \
+            patch.object(image_export, "rename_without_replacing", return_value=False), patch.object(os, "link", link):
+        try:
+            image_export.export(stick.request, False)
+        except image_export.ExportError as error:
+            message = str(error)
+        else:
+            raise AssertionError(f"the export accepted a partial swapped at {when}")
+    require(stick.holds() == [path.name] and os.path.samestat(path.stat(), other),
+            f"cleanup removed another writer's partial or left {stick.holds()}")
+    require(path.name in message and "changed" in message and "remove it yourself" not in message,
+            f"the refusal misidentifies the other writer's file: {message}")
+    if when == "read back":
+        require("read back" in message, f"the substitution escaped read-back: {message}")
+
+
+def check_changed_companion(base: Path, collision: bool) -> None:
+    """An abort must leave a replacement of an already named file alone."""
+    import image_export
+
+    stick = Stick(base)
+    checksum = stick.directory / "capture.qcow2.sha256"
+    image = stick.directory / "capture.qcow2"
+    real_place = image_export.place
+
+    def replace(directory: int, name: str, created: dict[str, int]) -> None:
+        if name == image.name:
+            checksum.unlink()
+            checksum.write_bytes(STRANGER)
+            if collision:
+                image.write_bytes(STRANGER)
+        real_place(directory, name, created)
+
+    with patch.object(image_export, "place", replace):
+        try:
+            image_export.export(stick.request, False)
+        except image_export.ExportError as error:
+            message = str(error)
+        else:
+            raise AssertionError("an export with a different checksum file succeeded")
+    expected = [image.name, checksum.name] if collision else [checksum.name]
+    require(stick.holds() == expected and all((stick.directory / name).read_bytes() == STRANGER for name in expected),
+            f"cleanup removed another writer's companion or left {stick.holds()}")
+    require((not collision or "not replaced" in message) and checksum.name in message and "changed" in message
+            and "remove it yourself" not in message, f"the refusal misidentifies the companion: {message}")
+
+
+def check_failed_link_step(base: Path, *, linked: bool) -> None:
+    """If the fallback cannot finish, clean up every name it acquired."""
+    import image_export
+
+    stick = Stick(base)
+    real_unlink = os.unlink
+    failed_once = False
+
+    def interrupted(path: str, **kwargs: Any) -> None:
+        nonlocal failed_once
+        if not failed_once and path == "capture.qcow2.partial":
+            failed_once = True
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        real_unlink(path, **kwargs)
+
+    step = (patch.object(os, "unlink", interrupted) if linked else
+            patch.object(os, "link", side_effect=OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))))
+    with patch.object(image_export, "rename_without_replacing", return_value=False), step:
+        try:
+            image_export.export(stick.request, False)
+        except image_export.ExportError as error:
+            require(os.strerror(errno.EIO if linked else errno.ENOTSUP) in str(error),
+                    f"the fallback lost the original error: {error}")
+        else:
+            raise AssertionError(f"the fallback ignored a failed {'unlink' if linked else 'link'}")
+    stick.untouched("a failed fallback", wrote=True)
+
+
 def test_tool_in_process() -> None:
     """Contracts 2 and 3 where only a stand-in can be the device."""
     import image_export
@@ -735,7 +887,7 @@ def test_tool_in_process() -> None:
             opened.append((str(path), flags))
             return real_open(path, flags, *given, **named)
 
-        def recorded_place(directory: int, name: str, created: list[str]) -> None:
+        def recorded_place(directory: int, name: str, created: dict[str, int]) -> None:
             placed.append(name)
             real_place(directory, name, created)
 
@@ -787,7 +939,7 @@ def test_tool_in_process() -> None:
             real_advice(descriptor, offset, length, advice)
             calls.append(("advice", descriptor, offset, length, advice))
 
-        def written_down_place(directory: int, name: str, created: list[str]) -> None:
+        def written_down_place(directory: int, name: str, created: dict[str, int]) -> None:
             real_place(directory, name, created)
             calls.append(("place", name))
 
@@ -909,6 +1061,15 @@ def test_tool_in_process() -> None:
         with patch.object(image_export, "rename_without_replacing", lambda *given: False):
             export(plain)
         require(plain.holds() == plain.names, f"without the kernel's refusal an export left {plain.holds()}")
+
+        check_close_error(Path(td) / "close")
+        check_publication(Path(td) / "publication")
+        for collision in (False, True):
+            check_changed_companion(Path(td) / f"companion-{collision}", collision)
+        for linked in (False, True):
+            check_failed_link_step(Path(td) / f"link-{linked}", linked=linked)
+        for when in ("read back", "placement", "unlink"):
+            check_changed_partial(Path(td) / f"swap-{when}", when)
 
         # A partial file that appears after the plan is not this run's to remove.
         late = Stick(Path(td) / "late")

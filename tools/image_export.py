@@ -11,10 +11,10 @@ names an account when it is a mounted stick, is not on a command line:
     directory        where the three files go
     store            the image store, which the directory must be outside of
 
-Everything that can refuse does so before anything is written. Each file is
-then written as <name>.partial, flushed to the device, dropped from the page
-cache, read back and compared, and only then given its name; the image gets
-its name last. A failure removes what this run created and nothing else.
+After preflight, each file is written as <name>.partial and flushed. The tool
+asks the kernel to drop the cached pages and reads the file back. Only verified
+files get their names, the image last. On failure it tries to remove its own
+files and reports any names it had to leave alone.
 """
 from __future__ import annotations
 
@@ -191,42 +191,51 @@ def drop_from_cache(descriptor: int) -> None:
     os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
 
 
-def write_verified(directory: int, entry: dict[str, Any], chunks: Iterable[bytes], created: list[str],
+def write_and_flush(descriptor: int, entry: dict[str, Any], chunks: Iterable[bytes],
+                    go_on: Callable[[], None]) -> None:
+    name = entry["name"]
+    digest = hashlib.sha256()
+    written = 0
+    for chunk in chunks:
+        go_on()
+        digest.update(chunk)
+        view = memoryview(chunk)
+        while view:
+            view = view[os.write(descriptor, view):]
+        written += len(chunk)
+        if written % FLUSH_EVERY < len(chunk):
+            os.fsync(descriptor)
+    if written != entry["bytes"] or digest.hexdigest() != entry["sha256"]:
+        raise ExportError(f"{name} as it was read is not what was planned: the base is not the sealed "
+                          "image the manifest names, or changed while it was copied")
+    os.fsync(descriptor)
+    drop_from_cache(descriptor)
+
+
+def write_verified(directory: int, entry: dict[str, Any], chunks: Iterable[bytes], created: dict[str, int],
                    go_on: Callable[[], None]) -> None:
-    """Write one file as its partial name and prove the device holds it."""
+    """Keep the original file open until its name is final or cleanup ends.
+    Even after an unlink its inode cannot be reused for a different file."""
     name = entry["name"]
     partial = name + PARTIAL
-    descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                         0o600, dir_fd=directory)
-    created.append(partial)
-    try:
-        digest = hashlib.sha256()
-        written = 0
-        for chunk in chunks:
-            go_on()
-            digest.update(chunk)
-            view = memoryview(chunk)
-            while view:
-                view = view[os.write(descriptor, view):]
-            written += len(chunk)
-            if written % FLUSH_EVERY < len(chunk):
-                os.fsync(descriptor)
-        if written != entry["bytes"] or digest.hexdigest() != entry["sha256"]:
-            raise ExportError(f"{name} as it was read is not what was planned: the base is not the sealed "
-                              "image the manifest names, or changed while it was copied")
-        os.fsync(descriptor)
-        drop_from_cache(descriptor)
-    finally:
-        os.close(descriptor)
+    writer = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=directory)
+    created[partial] = writer
+    write_and_flush(writer, entry, chunks, go_on)
     go_on()
-    descriptor = os.open(partial, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+    reader = os.open(partial, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=directory)
     try:
-        digest = hashlib.sha256()
-        for chunk in chunks_of(descriptor):
-            go_on()
-            digest.update(chunk)
-    finally:
-        os.close(descriptor)
+        if not os.path.samestat(os.fstat(writer), os.fstat(reader)):
+            raise ExportError(f"{partial} changed before it could be read back")
+    except BaseException:
+        os.close(reader)
+        raise
+    created[partial] = reader
+    os.close(writer)
+    digest = hashlib.sha256()
+    for chunk in chunks_of(reader):
+        go_on()
+        digest.update(chunk)
     if digest.hexdigest() != entry["sha256"]:
         raise ExportError(f"{name} read back from the export directory is not what was written to it: "
                           "the device or its filesystem does not keep data")
@@ -249,21 +258,28 @@ def rename_without_replacing(directory: int, old: str, new: str) -> bool:
     raise OSError(error, os.strerror(error), new)
 
 
-def place(directory: int, name: str, created: list[str]) -> None:
-    """Give a verified partial file its name. A name that appeared meanwhile is
-    somebody else's and stays."""
+def still_ours(directory: int, name: str, descriptor: int) -> bool:
+    return os.path.samestat(os.fstat(descriptor), os.lstat(name, dir_fd=directory))
+
+
+def place(directory: int, name: str, created: dict[str, int]) -> None:
+    """Give a verified partial file its name without replacing a late arrival."""
     partial = name + PARTIAL
+    if not still_ours(directory, partial, created[partial]):
+        raise ExportError(f"{partial} changed after verification")
     try:
         if not rename_without_replacing(directory, partial, name):
-            try:
-                os.lstat(name, dir_fd=directory)
-            except FileNotFoundError:
-                os.rename(partial, name, src_dir_fd=directory, dst_dir_fd=directory)
-            else:
-                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
+            # A plain rename can overwrite a file created after a last look.
+            # A hard link claims the name exclusively or fails. Both names
+            # belong to this run until the unlink succeeds.
+            os.link(partial, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+            created[name] = created[partial]
+            if not still_ours(directory, partial, created[partial]):
+                raise ExportError(f"{partial} changed while assigning its final name")
+            os.unlink(partial, dir_fd=directory)
     except FileExistsError as exc:
         raise ExportError(f"{name} appeared in the export directory during the copy; it was not replaced") from exc
-    created[created.index(partial)] = name
+    created[name] = created.pop(partial)
 
 
 def sync_directory(directory: int) -> None:
@@ -298,7 +314,7 @@ def interruptions_as_failures() -> Iterator[Callable[[], None]]:
 
 
 def write_all(directory: int, sources: list[tuple[dict[str, Any], Iterable[bytes]]]) -> None:
-    created: list[str] = []
+    created: dict[str, int] = {}
     with interruptions_as_failures() as go_on:
         try:
             for entry, chunks in sources:
@@ -307,6 +323,9 @@ def write_all(directory: int, sources: list[tuple[dict[str, Any], Iterable[bytes
             # The image gets its name last: where it has one, the export is whole.
             for entry, _ in reversed(sources):
                 place(directory, entry["name"], created)
+            for name, descriptor in created.items():
+                if not still_ours(directory, name, descriptor):
+                    raise ExportError(f"{name} changed while the export was being completed")
             sync_directory(directory)
         except BaseException as exc:
             if isinstance(exc, ExportError):
@@ -316,18 +335,37 @@ def write_all(directory: int, sources: list[tuple[dict[str, Any], Iterable[bytes
             else:
                 reason = ""
             outcome = remove_created(directory, created)
+            close_error = close_created(created)
             if not reason:
                 raise
-            raise ExportError(f"{reason}; {outcome}") from exc
+            raise ExportError(f"{reason}; {outcome}{close_error}") from exc
+        close_error = close_created(created)
+        if close_error:
+            raise ExportError(f"the three files were placed and remain in the directory{close_error}")
 
 
-def remove_created(directory: int, created: list[str]) -> str:
+def close_created(created: dict[str, int]) -> str:
+    """Two names can refer to one descriptor during a failed hard link fallback."""
+    failures = []
+    for descriptor in set(created.values()):
+        try:
+            os.close(descriptor)
+        except OSError as error:
+            failures.append(error.strerror)
+    return f"; closing exported files failed ({', '.join(failures)})" if failures else ""
+
+
+def remove_created(directory: int, created: dict[str, int]) -> str:
     """Remove every file this run created, going on past one that cannot be
     removed, and say what became of them. A device that stopped taking changes
     keeps what it has: the caller's reason must not be lost to that."""
     left = []
-    for name in created:
+    changed = []
+    for name, descriptor in created.items():
         try:
+            if not still_ours(directory, name, descriptor):
+                changed.append(name)
+                continue
             os.unlink(name, dir_fd=directory)
         except FileNotFoundError:
             pass
@@ -339,9 +377,13 @@ def remove_created(directory: int, created: list[str]) -> str:
         unflushed = f", but the removal may not have reached the device ({failure.strerror})"
     else:
         unflushed = ""
-    if left:
-        return (f"this run could not remove {', '.join(left)}: what is left is not a whole export, "
-                f"remove it yourself{unflushed}")
+    if left or changed:
+        details = []
+        if left:
+            details.append(f"this run could not remove {', '.join(left)}")
+        if changed:
+            details.append(f"these names changed and were left alone: {', '.join(changed)}")
+        return "; ".join(details) + unflushed
     return f"what this run wrote was removed{unflushed}"
 
 

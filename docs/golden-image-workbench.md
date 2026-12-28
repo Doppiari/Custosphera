@@ -198,19 +198,20 @@ they take and the room there is.
 - The directory must exist, be named by its absolute path, not be a link or
   be reached through one, and be outside the image store. Finding,
   formatting, mounting and encrypting the device are yours.
-- Nothing is ever replaced: a file that already has one of the three names,
-  or one of them with `.partial`, refuses the export before anything is
-  written.
+- Use a private directory and leave it alone during the copy. The export
+  stops before writing if any of the three names or their `.partial` names
+  already exist. It also refuses to overwrite a file that appears during
+  the copy. The filesystem must support a rename that refuses an existing
+  destination or a hard link.
 - Too little room refuses with the bytes needed and the bytes free. FAT
   cannot hold a file of 4 GiB or more: use exFAT, ext4 or Btrfs.
-- Each file is written as `<name>.partial`, flushed to the device, dropped
-  from the page cache, read back and compared with its SHA-256, and only then
-  given its name; the image gets its name last. A failure or an interruption
-  removes what that run wrote and nothing else. When a file cannot be
-  removed, as on a device that stopped taking changes, the run names it
-  beside the first reason. After that, a power loss or a device pulled out
-  half way, a `.partial` file can remain: it is never a complete image, and
-  you remove it yourself.
+- The export flushes each `<name>.partial` file, asks the kernel to drop its
+  cached pages, then reads it back and compares its SHA-256. Only after all
+  three checks pass do the files get their final names, the image last.
+  On failure the export tries to remove its own files. It reports the first
+  error along with any file it could not remove or whose name now refers to
+  another file. After a power loss or interruption, inspect any leftovers
+  before retrying. Never import a `.partial` file.
 - Beside `<id>.qcow2` are the manifest as it is in the checkout and
   `<id>.qcow2.sha256` for `sha256sum -c`. They help a person. The import
   trusts neither: it compares the image with the manifest in the other
@@ -218,15 +219,13 @@ they take and the room there is.
 - The files are `0600` and root's where the filesystem keeps modes and
   owners.
 
-The image is private and not redistributable: it is for your own computers.
-The seal removed every account and home and the known places of keys and of
-the machine's identity, and scanned the copy for them. That is a list of
-known places, not a proof: a secret stored in an unusual system path is not
-detected (see [Limits](#limits)). The image is also your whole workstation's
-software, and the playbook does not encrypt the device. Treat the stick as
-private: keep it with you, or put it on a device you encrypted yourself, and
-erase it when both computers have the image. Unmount the device before you
-remove it.
+**Treat the stick as private.** The image is for your own computers only.
+The Workbench removes ordinary user accounts and their home directories,
+clears machine identity and removes keys from known locations. It scans
+the copy for leftovers, but a secret stored in an unusual system path can
+escape that scan (see [Limits](#limits)). The playbook does not encrypt
+the device. Keep it with you or use a device you encrypted yourself.
+Unmount it before removing it.
 
 On the other computer, with its checkout up to date:
 

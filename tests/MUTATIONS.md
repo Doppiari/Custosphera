@@ -12700,12 +12700,35 @@ more after the contract's words for them were made plainer and the last one
 was made to keep the tool usable without the argument; the table has their
 last red.
 
+The 77 cases above ran before the export started keeping open descriptors
+through cleanup. The following nine additional mutations ran individually
+in part 2 on 2026-12-28, using temporary files on Btrfs. Each failed as shown
+and passed again after restoration. The first reinstates the earlier fallback
+for filesystems without a no-replace rename.
+
+| Mutation | Break in `tools/image_export.py` | Observed red |
+| --- | --- | --- |
+| `checked-then-renamed` | Check the name and then use a plain rename. | The fallback overwrote a file created at publication. |
+| `link-error-ignored` | Continue after a hard link failed with `ENOTSUP`. | The fallback lost the original error and reported a missing file. |
+| `link-unrecorded` | Record the final name only after unlinking the partial. | An unlink failure left `capture.qcow2` behind. |
+| `read-back-of-another-file` | Accept a different file descriptor's contents without checking file identity. | The export accepted a partial swapped at read back. |
+| `swapped-after-verification` | Omit the identity check before assigning the final name. | The replacement acquired both `capture.qcow2` and `capture.qcow2.partial`. |
+| `swapped-after-link` | Unlink the partial without checking its identity again. | The export accepted a partial swapped at unlink. |
+| `published-files-unchecked` | Omit the final check of the three names. | An export with a different checksum file succeeded. |
+| `cleanup-by-name` | Unlink every recorded name during cleanup without checking its identity. | Cleanup removed another writer's checksum. |
+| `close-hides-error` | Raise the first error from closing a file during cleanup. | The close error hid the original interruption. |
+
+The observed flush and cache calls, five cleanup failures and the read-back
+comparison were also checked again in part 2. Passing the directory as an
+argument exposed it in the plan's `cmd`, while failing the command directly
+exposed the checkout in both a planning refusal and a failed copy.
+
 What the contract does not see: the free room and FAT are stand-ins, and in
 most cases the cache drop is a moment the contract takes over. Where the real
 flush and cache drop run, the contract sees that they are called, in which
-order and with which arguments, not what they do to a device: every temporary
-directory here is on tmpfs, which keeps its pages whatever it is asked, so the
-read back came from memory. Without root the files validation requires of root
+order and with which arguments. The first 77 mutations ran on tmpfs, where
+the read back came from memory. Neither set measures a stick's behaviour.
+Without root the files validation requires of root
 belong to the account that ran the contract, and the assertion was given that
 name.
 
