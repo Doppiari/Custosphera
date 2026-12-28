@@ -12158,3 +12158,42 @@ listing, which shows no `rescue` or `always` task, so they judge the order of
 the roles, which those sections cannot change. This is software verification
 only: Ansible listed and evaluated the tasks, nothing was applied, and no
 computer with another disk layout was given to the playbook.
+
+## The GPU specs name no size
+
+The three checked-in specs that take the graphics card, `arch-dev-vfio`,
+`arch-gaming-clean` and `arch-gaming-dirty`, ask for `memory_mb: auto` and
+name no resource profile, so the computer they start on sizes them. The
+contract is `python tests/resource_profile_contract.py`, in four parts that
+can also be called alone: the specs and the planner's answer
+(`gpu_specs_ask_for_auto`), that answer given to `tools/guest_memory.py` with
+the budget of `nitro-3060` and of `predator-3070` on 15800 and 31800 MB
+(`gpu_specs_fit_each_laptop`), the two named profiles of `arch-dev-vfio`
+(`named_profiles_still_fix_the_size`) and the commands of the Nitro campaign
+read as argv (`campaign_asks_for_heavy_by_name`).
+`python tests/looking_glass_linux_contract.py` plans `arch-dev-vfio` too.
+
+Each break was made in place on 2026-12-28, with the file copied first, the
+check run, the copy put back and the check run again. All were red, and
+green after the copy was put back.
+
+| Break | Check | Observed red |
+| --- | --- | --- |
+| `memory_mb: 16384` back in `vm-specs/arch-gaming-clean.yml` | the whole contract | `arch-gaming-clean: {'memory_mb': 16384, 'vcpus': 4, 'disk_gib': 100}` |
+| The same break | `gpu_specs_fit_each_laptop` alone | `arch-gaming-clean on nitro-3060 with 15800 MB: guest memory refused: you requested 16384 MiB (image minimum 2048 MiB), but only 10160 MiB fits` |
+| `resource_profile: heavy` back in `vm-specs/arch-gaming-dirty.yml` | the whole contract | `arch-gaming-dirty names a resource profile` |
+| The same break | the planner alone (`gpu_plans`) | `arch-gaming-dirty: guest plan refused: VM arch-gaming-dirty has no reviewed resource profiles` |
+| The `arch-dev-vfio` entry removed from `group_vars/all/vm-resource-profiles.yml` | the whole contract | `arch-dev-vfio profiles: None` |
+| The same break | `named_profiles_still_fix_the_size` alone | `balanced: guest plan refused: VM arch-dev-vfio has no reviewed resource profiles` |
+| `memory_mb: 16384` back in `vm-specs/arch-dev-vfio.yml` | the whole contract; the Looking Glass contract | `arch-dev-vfio: {'memory_mb': 16384, 'vcpus': 4, 'disk_gib': 100}`; `AssertionError` at `plan["memory_request"] == "auto"` |
+| `resource_profile: heavy` back in `vm-specs/arch-dev-vfio.yml` | the whole contract; the Looking Glass contract | `arch-dev-vfio names a resource profile`; `AssertionError` at `plan["resource_profile"] is None` |
+| The campaign's `vm-reconfigure.yml` command loses `-e guest_resource_profile=heavy` | the whole contract | the argv of that command, without a profile |
+| The campaign's `vm-guest-inventory.yml` command is given a profile | the whole contract | the argv of that command, with the profile |
+| `tools/guest_memory.py` takes MemTotal as the automatic ceiling | the whole contract | `arch-dev-vfio on nitro-3060 with 31800 MB: 25600` |
+| `tools/guest_memory.py` no longer refuses a size under the image minimum | the whole contract | `arch-dev-vfio on nitro-3060:` and the 1024 MiB answer where a refusal was expected |
+
+The first break of each pair stops at the spec itself, so the later parts
+never run in the whole contract: that is why the second row calls the part
+alone. A 16 GiB request does not fit the first laptop's own budget either
+when the computer has 16 GB, so the second row names `nitro-3060` before it
+reaches `predator-3070`.
