@@ -12433,6 +12433,7 @@ run green again.
 | `no-link-means-absent` | `H`: a missing DRM link counts as a bus without the card. | `a session started before the GPU was ready, an NVIDIA function of class 0x030000 without its DRM link: exit 0, a session, ran []` |
 | `vendor-only` | `H`: any NVIDIA function is the card, whatever its class. | `the session did not start, an NVIDIA audio function only: exit 75, no session` |
 | `class-only` | `H`: any display function is the card, whatever its vendor. | `the session did not start, no NVIDIA function at all: exit 75, no session` |
+| `display-subclass-narrowed` | `H`: only the classes `0x030xxx` are the card. | `a session started before the GPU was ready, an NVIDIA function of class 0x038000 without its DRM link: exit 0, a session, ran []` |
 | `missing-root-absent` | `H`: a PCI root that is not a directory is a bus without the card. | `a bus that was not read counted as a bus without the GPU, a missing PCI root: exit 0, a session` |
 | `empty-root-absent` | `H`: a pattern that matched nothing is skipped. | the same sentence, `a PCI root without devices` |
 | `unreadable-device-skipped` | `H`: a device without its vendor or its class is skipped. | the same sentence, `a device without its vendor` |
@@ -12449,16 +12450,27 @@ run green again.
 | `check-inverted` | `L`: the output is created only with the marker. | `with HYPERLAB_GUEST_GPU=None the session does not create exactly its headless output: []` |
 | `any-marker` | `L`: any marker that is not empty stops the creation. | `with HYPERLAB_GUEST_GPU='present' the session does not create exactly its headless output: []` |
 | `check-in-lua` | `L`: the configuration asks `os.getenv` and the command is the bare `hyprctl`. | `a session without the GPU still creates an output: [['output', 'create', 'headless', 'HEADLESS-0']]` |
-| `ordinary-guest-creates` | `L`: the creation command is rendered for every guest. | `an ordinary guest now touches outputs at startup: ['[ "${HYPERLAB_GUEST_GPU:-}" = absent ] \|\| hyprctl output create headless HEADLESS-0', ...` |
+| `bracket-form` | `L`: the check is written `[ "${HYPERLAB_GUEST_GPU:-}" = absent ]`. | `the headless session starts a command that Hyprland may read as exec rules: ['[ "${HYPERLAB_GUEST_GPU:-}" = absent ] \|\| hyprctl output create headless HEADLESS-0']` |
+| `ordinary-guest-creates` | `L`: the creation command is rendered for every guest. | `an ordinary guest now touches outputs at startup: ['test "${HYPERLAB_GUEST_GPU:-}" = absent \|\| hyprctl output create headless HEADLESS-0', ...` |
 | `another-root` | `D`: the PCI root is `/tmp/pci`. | `the login hook does not read the guest's own PCI bus by default` |
 | `hook-for-every-guest` | `T`: the hook is deployed without its condition. | `the login hook is not deployed once, only for the NVIDIA session: [...]` |
 | `hook-never-removed` | `T`: the removal has `when: false`. | `the login hook is not removed from every other guest: [...]` |
 | `login-command-always` | `T`: Ly's `login_cmd` is the hook for every guest. | `Ly runs the login hook under another condition: ['/etc/ly/guest-hyprland-login.sh']` |
 
-All twenty-five were red. `empty-root-absent` and `unreadable-device-skipped`
+All twenty-seven were red. `empty-root-absent` and `unreadable-device-skipped`
 are two breaks of the same line: the first skips an entry that does not
 exist, the second still refuses that entry and skips a device that lacks a
 file.
+
+`bracket-form` is how the check was first written, and the contract was green
+on it. Hyprland can read a command that begins with `[` as rules for the
+command's windows and give the shell only what follows the bracket, here
+`|| hyprctl output create headless HEADLESS-0`, which no shell runs: the
+session with the GPU would then have had no `HEADLESS-0`. Whether `hl.exec_cmd`
+reads a command that way was not established, since the source of Hyprland
+0.56.2 was not read; the contract therefore refuses every startup command that
+begins with `[`, and the check is written `test`. After that change all the
+breaks were made again, on 2026-12-28.
 
 `check-in-lua` is red because the contract runs the creation command with the
 marker in the command's own environment, as a child of Hyprland has it. The
