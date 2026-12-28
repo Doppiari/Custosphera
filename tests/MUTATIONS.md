@@ -13006,3 +13006,85 @@ more, which is the answer it would give an instant later.
 This is software verification only. The logs are written by the test as the
 provisioner writes them, and the time is the scratch run's own clock.
 `forget` was not run on Nitro.
+
+## The nested lab host's two emulated USB sticks
+
+`python tests/hl_lab_stick_contract.py`. `T` is `tools/lab/hl_lab.py` and `C`
+is `tools/lab/hl_lab_check.py`. The contract runs the tool's commands against
+a stand-in for `virsh` that keeps the running and the saved definition apart
+and checks the whole argument list of every call, with a temporary directory
+as the pool; the checker is also called alone. Its cases are named here by
+what they exercise: **plug** (`test_plug_and_unplug`), **identities**
+(`test_identities`), **arguments** (`test_arguments_and_guard`), **before**
+(`test_refused_before_any_change`), **stop** (`test_stop_and_reuse`),
+**pending** (`test_pending_unplug`), **storage** (`test_storage`), **saved**
+(`test_saved`), **command line** (`test_checker_cli`), **live** (`test_live`),
+**impostors** (`test_impostors`) and **image** (`test_image_under_another_shape`).
+Run on 2026-12-28, each break alone, the file restored from a copy after it
+and the contract green again; it was green before the first.
+
+### The attach, the detach and what is refused
+
+| Break | Observed red |
+| --- | --- |
+| `T`: the attach is sent with `--live --config`, with `--config` alone, with `--persistent`, or with no flag. | plug: `['hl-lab-host', '.../stick.xml', '--live', '--config'] != ['hl-lab-host', '.../stick.xml', '--live']`, and the same comparison for each of the other three |
+| `T`: the detach is sent with `--config`. | plug: `[..., '--config'] != [..., '--live']` |
+| `T`: `attach-device`, then `detach-device`, is left out of the guarded verbs. | arguments: the call reached the stand-in with `dev-01` |
+| `T`: a stick `3` is offered. | arguments: `KeyError: '3'` where the parser should have refused |
+| `T`: an action `reset` is offered. | arguments: `SystemExit not raised` |
+| `T`: the default stick is `2`. | plug: `('stick', 'plug', '1')` answered 0, not 2 |
+| `T`: paused domains are listed as running. | before: `stick plug` answered 0 on a paused lab host |
+| `T`: the running state is not asked. | before: the same |
+| `T`: the saved definition is not checked. | before: `stick plug 2` answered 0 with a stick in the saved definition |
+| `T`: the running definition is parsed and not checked. | before: `stick plug` answered 0 beside a passed-through device |
+| `T`: the running definition is checked as a saved one. | plug: the read back after the first attach is refused with `a USB disk or a stick's image is in the saved definition` |
+| `T`: a second plug of the same stick is let through. | plug: the stand-in already held the target |
+| `T`: an unplug of an absent stick is let through. | plug: the stand-in held nothing to detach |
+| `T`: any stick counts as the one asked for. | plug: `stick plug 2` refused as `already plugged in` |
+| `T`: the running definition is not read back. | pending: a detach that left the device answered 0 |
+| `T`: `start` plugs stick 1. | stop: a USB disk after the stop and the start |
+| `T`: 15 MiB; then `--format qcow2`. | plug: `[..., '15728640', '--format', 'raw'] != [..., '16777216', '--format', 'raw']`; `[..., 'qcow2'] != [..., 'raw']` |
+| `T`: the device is on the SATA bus; is not removable; has no serial; names another file. | identities: the device is not the expected one. plug: the read back is refused with `is not one of the lab's sticks` |
+| `C`: stick 2 has serial `HL-LAB-1`. | identities: `1 != 2 : serial` |
+| `C`: stick 2 has target `sdb`. | identities: `'sdb' unexpectedly found in {None, 'sda', 'sdb', 'vda'}` |
+
+### The image
+
+| Break | Observed red |
+| --- | --- |
+| `T`: the volume is created at every plug. | stop: `File exists` at the plug after the restart |
+| `T`: the pool's kind, name or target path is not compared, one at a time. | storage: the plug answered 0 for a `logical` pool, a pool named `default`, a target elsewhere |
+| `T`: the pool directory may be a link. | storage: the plug answered 0 through a linked directory |
+| `T`: the image is read through a link (`stat` for `lstat`). | storage: the plug answered 0 on a link to another image |
+| `T`: a second hard link is accepted. | storage: the plug answered 0 |
+| `T`: the size on disk is not compared. | storage: the plug answered 0 on a file of five bytes |
+| `T`: the volume's kind, name, path, format, capacity or capacity unit is not compared, one at a time. | storage: the plug answered 0 for `block`, the other stick's name, the other stick's path, `qcow2`, one byte more, `KiB` |
+| `T`: a backing store is accepted. | storage: the plug answered 0 with `<backingStore>` in the volume |
+| `T`: the first of several elements is taken. | storage: the plug answered 0 with a second `<target>` |
+| `T`: the image need not be a regular file. | **green**: nothing that is not a regular file has one link and exactly 16 MiB, so the size and the link count already refuse the link and the directory the contract offers. The test stays, as the statement of what is wanted. |
+
+### The checker
+
+| Break | Observed red |
+| --- | --- |
+| `C`: a disk that is not a stick is refused only when it is off the USB bus (the bus, not the file). | impostors: `source file=.../other.raw` accepted. image: the lab host's own disk accepted on the USB bus |
+| `C`: the file is not compared. | impostors: `source file=.../other.raw` accepted |
+| `C`: a disk on the USB bus is not asked to be a stick. | impostors and image: the same two |
+| `C`: a stick's image under another shape is not asked to be a stick. | image: `the image on another bus` accepted |
+| `C`: a stick is accepted in a saved definition. | saved, command line: the default answered 0. before: `stick plug 2` went on with a stick in the saved definition |
+| `C`: the domain id is not asked. | saved: `a saved definition read as a running one` accepted. before: the plug answered 0 |
+| `C`: the command line always, then never, checks as live. | command line: `0 != 1`; `1 != 0` |
+| `C`: the serial, then the target, is not compared. | impostors: a second serial accepted; `target dev=sdd` accepted |
+| `C`: the disk's device, then its type, is not compared. | impostors: `device=cdrom` and `type=block` accepted |
+| `C`: the driver is not compared; then only its name is. | impostors: `driver name=other`; `driver type=qcow2` accepted |
+| `C`: `removable`, then the bus, is not compared. | impostors: `target removable=off`; `target bus=sata` accepted |
+| `C`: any attribute, then any child, of the source is accepted. | impostors: `source fdgroup=other`; a slice accepted |
+| `C`: a second source is accepted; a source only below the disk's children; only direct sources are counted. | impostors: `a second source`; `the image only as a backing file`; `a backing file` accepted |
+| `C`: a second target is accepted. | impostors: `a second target` accepted |
+| `C`: a mirror is accepted. | impostors: `a mirror` accepted |
+| `C`: the same stick twice is accepted. | live: a second disk of stick 1 accepted |
+| `C`: a passed-through device, then a redirected one, is accepted. | live: the USB `hostdev`, then the `redirdev`, accepted. before: the plug answered 0 beside the `hostdev` |
+
+Of 71 breaks, 70 turned the contract red and one stayed green, for the reason
+given beside it. This is software verification only: the stand-in answers
+for libvirt, and no stick was plugged into a running lab host for this table.
