@@ -10,11 +10,15 @@ store, with a stand-in for virsh that records its arguments:
      of its kind; the service row carries the newest backup, and the text
      shows the same rows as the data;
   2. no row says that a Machine has a copy;
-  3. a record that is a link, a FIFO, not YAML or says a thing twice gives
-     an unknown row, every other row and exit 2, without waiting;
+  3. a record that is a link, a FIFO, not YAML, says a thing twice or makes
+     the loader fail gives an unknown row, every other row and exit 2,
+     without waiting; a service's backup is counted only for the Machine
+     the service is registered for, when both records agree; no folder on
+     the way to a record or to a backup is reached through a link;
   4. a virsh that is missing, fails or does not end gives its line, the
      rows of the records and exit 2, within its time limit;
-  5. anyone but root gets one sentence and exit 2, and nothing is read;
+  5. anyone but root, by the effective uid the operating system gives, gets
+     one sentence and exit 2, and nothing is read;
   6. the only command ever run is the virsh list, without the caller's
      environment, and the store, the settings and the library are the same
      bytes afterwards;
@@ -70,6 +74,7 @@ NEVER = "never copied, by its policy"
 FOREIGN = "not a Machine of this platform: not covered"
 UNREADABLE = "unknown: its receipt cannot be read"
 UNLISTED = "unknown: its service backups cannot be listed"
+CONFLICT = "unknown: its records disagree"
 NO_DOMAIN = "; its domain does not exist"
 BACKUP_ID = re.compile(r"\d{8}T\d{6}Z")
 SERVICE_COPY = re.compile(r"service backup of (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC, on this same disk, not encrypted")
@@ -137,6 +142,18 @@ WATCH = Watch()
 sys.addaudithook(WATCH)
 
 
+def touches(item: str | int, below: str) -> bool:
+    """Whether an open or a listing can have reached the store, its settings or its library.
+
+    A descriptor, a name below an open folder, the root folder a walk starts
+    from and the kernel's names for descriptors can; an absolute path
+    elsewhere, such as a module the interpreter loads, cannot.
+    """
+    if isinstance(item, int) or not os.path.isabs(item):
+        return True
+    return item == "/" or item.startswith(("/proc/", below))
+
+
 @dataclass
 class Outcome:
     code: int
@@ -144,7 +161,7 @@ class Outcome:
     stderr: str
     # (audit event, argv) of every process the program started.
     started: list[tuple[str, list[str]]]
-    # Paths below the store's base, and descriptors, that it opened or listed.
+    # What it opened or listed that can have reached the store: see touches().
     read: list[str | int]
     # Paths below the base whose bytes, kind or mode differ afterwards.
     changed: list[str]
@@ -180,7 +197,7 @@ def service_record(name: str) -> dict[str, Any]:
         "schema_version": 1, "id": name, "vm": name, "spec_sha256": "1" * 64, "vm_spec_sha256": "2" * 64,
         "network_profile": "services", "memory_reservation_mb": 2048,
         "dhcp": {"mac": "52:54:00:aa:bb:cc", "ip": "10.10.5.10"}, "exposures": [],
-        "backup_policy": "manual", "restore_policy": "manual",
+        "backup_policy": "manual", "restore_policy": "offline-only",
         "disk_path": f"/store/permanent/{name}.qcow2", "registered": True,
     }
 
@@ -267,8 +284,10 @@ class Store:
     def run(self, *arguments: str, uid: int = 0) -> Outcome:
         """One call of the program on this store, as the user ``uid``."""
         program = self.program
-        names = ("SETTINGS", "LIBRARY", "VIRSH", "VIRSH_SECONDS", "effective_uid")
+        names = ("SETTINGS", "LIBRARY", "VIRSH", "VIRSH_SECONDS")
         saved = {name: getattr(program, name) for name in names}
+        # The program has no uid of its own to replace: it asks the operating system, here.
+        geteuid = os.geteuid
         before = self.snapshot()
         out, err = io.StringIO(), io.StringIO()
 
@@ -278,7 +297,6 @@ class Store:
         previous = signal.signal(signal.SIGALRM, late)
         program.SETTINGS, program.LIBRARY = str(self.settings), str(self.library)
         program.VIRSH, program.VIRSH_SECONDS = (str(self.virsh), *saved["VIRSH"][1:]), self.seconds
-        program.effective_uid = lambda: uid
         WATCH.read, WATCH.started = [], []
         # Whether importing the library leaves bytecode there is the program's own choice.
         writes, sys.dont_write_bytecode = sys.dont_write_bytecode, False
@@ -286,12 +304,14 @@ class Store:
         signal.alarm(LIMIT_SECONDS)
         try:
             WATCH.on = True
+            os.geteuid = lambda: uid
             with redirect_stdout(out), redirect_stderr(err):
                 try:
                     code = program.main(list(arguments))
                 except SystemExit as exit_:
                     code = exit_.code if isinstance(exit_.code, int) else 1
         finally:
+            os.geteuid = geteuid
             WATCH.on = False
             signal.alarm(0)
             signal.signal(signal.SIGALRM, previous)
@@ -303,7 +323,7 @@ class Store:
         below = str(self.base) + os.sep
         outcome = Outcome(
             code=code, stdout=out.getvalue(), stderr=err.getvalue(), started=list(WATCH.started),
-            read=[item for item in WATCH.read if isinstance(item, int) or os.path.abspath(item).startswith(below)],
+            read=[item for item in WATCH.read if touches(item, below)],
             changed=sorted(path for path in {*before, *after} if before.get(path) != after.get(path)),
             seconds=seconds)
         if "--json" in arguments and outcome.stdout:
@@ -373,7 +393,7 @@ def require_no_promise(item: dict[str, Any]) -> None:
                 f"contract 2: a service backup is not said to be on this same disk and not encrypted: {item}")
         return
     allowed = {"machine": NO_COPY, "excluded": NEVER, "service": NO_COPY, "foreign": FOREIGN}
-    sentences = {UNREADABLE, UNLISTED} if item["kind"] == "unknown" else {allowed.get(item["kind"])}
+    sentences = {UNREADABLE, UNLISTED, CONFLICT} if item["kind"] == "unknown" else {allowed.get(item["kind"])}
     require(says in sentences and item["copy"] is None,
             f"contract 2: a row promises a copy, or says something that was not reviewed: {item}")
 
@@ -527,7 +547,15 @@ def check_unreadable_records(base: Path, program: Any) -> None:
         # The YAML loader makes a date of it and fails with an error of its own kind.
         "a date that does not exist": lambda store: store.vm_path("broken").write_text(
             good + "created: 2026-13-45\n", encoding="utf-8"),
+        # Three values the loader cannot build, each with another error: a key, an index, an attribute.
+        "a truth value that is none": lambda store: store.vm_path("broken").write_text(
+            good.replace("backup_policy: manual", "backup_policy: !!bool maybe"), encoding="utf-8"),
+        "a number that is empty": lambda store: store.vm_path("broken").write_text(
+            good.replace("backup_policy: manual", "backup_policy: !!int ''"), encoding="utf-8"),
+        "a time that is none": lambda store: store.vm_path("broken").write_text(
+            good.replace("backup_policy: manual", "backup_policy: !!timestamp nonsense"), encoding="utf-8"),
     }
+    require(good.count("backup_policy: manual") == 1, "the sound record no longer writes its policy that way")
     for number, (what, damage) in enumerate(breaks.items()):
         store = eight(base / f"record-{number}", program)
         store.domains("dev", "browser", "vault", "svc-media", "svc-dns", "hl-lab-host", "win11-manual", "broken")
@@ -538,9 +566,9 @@ def check_unreadable_records(base: Path, program: Any) -> None:
                 + "\n".join(json.dumps(item) for item in outcome.rows))
         require(outcome.seconds < 10, f"contract 3: a record that is {what} held the listing {outcome.seconds:.1f} s")
         plain = store.run("list")
-        require(plain.code == 2 and ["broken", "unknown", UNREADABLE] in text_rows(plain.stdout)
-                and "not complete" in plain.stdout,
-                f"contract 3: the text listing hides a record that is {what}:\n{plain.stdout}")
+        expected = [[item["name"], item["kind"], item["says"]] for item in with_broken(EIGHT, "broken")]
+        require(plain.code == 2 and text_rows(plain.stdout) == expected and "not complete" in plain.stdout,
+                f"contract 3: the text listing hides a record that is {what}, or another row:\n{plain.stdout}")
 
     # A sound record of the right name for comparison: the damage, not the name, made the rows above.
     store = eight(base / "record-sound", program)
@@ -556,13 +584,22 @@ def check_unreadable_records(base: Path, program: Any) -> None:
     require(row("Not A Name", "unknown", UNREADABLE + NO_DOMAIN, domain=False) in outcome.rows,
             f"a record whose file name is no Machine name is not an unknown row: {outcome.rows}")
 
+    def rewrite(path: Path, **fields: Any) -> None:
+        record = {**yaml.safe_load(path.read_text(encoding="utf-8")), **fields}
+        path.write_text(yaml.safe_dump({key: value for key, value in record.items() if value is not ...},
+                                       sort_keys=False), encoding="utf-8")
+
+    # A service record that is no registration of its own Machine: nothing is said of that Machine's backups.
     service_breaks = {
         "a link": lambda store, path: (path.rename(store.base / "moved.yml"), path.symlink_to(store.base / "moved.yml")),
         "a repeated key": lambda store, path: path.write_text(path.read_text() + "vm: svc-dns\n", encoding="utf-8"),
-        "another service's id": lambda store, path: path.write_text(
-            yaml.safe_dump(service_record("svc-dns")), encoding="utf-8"),
-        "no Machine": lambda store, path: path.write_text(
-            yaml.safe_dump({**service_record("svc-media"), "vm": None}), encoding="utf-8"),
+        "without a Machine": lambda store, path: rewrite(path, vm=None),
+        "under another id": lambda store, path: rewrite(path, id="svc-dns"),
+        "not registered": lambda store, path: rewrite(path, registered=False),
+        "without the registration": lambda store, path: rewrite(path, registered=...),
+        "registered by a word": lambda store, path: rewrite(path, registered="true"),
+        "under a policy no service has": lambda store, path: rewrite(path, backup_policy="none"),
+        "without a policy": lambda store, path: rewrite(path, backup_policy=...),
     }
     for number, (what, damage) in enumerate(service_breaks.items()):
         store = eight(base / f"service-{number}", program)
@@ -572,34 +609,66 @@ def check_unreadable_records(base: Path, program: Any) -> None:
                 f"contract 3: a service record that is {what} does not make its Machine unknown:\n"
                 + "\n".join(json.dumps(item) for item in outcome.rows))
 
-    # The Machine of a service has a record too: when that one cannot be read, nothing is said of its backups.
-    store = eight(base / "service-machine", program)
-    store.vm_path("svc-media").write_text("name: [svc-media\n", encoding="utf-8")
-    outcome = listed(store, code=2, what="contract 3: a service whose Machine record is not YAML")
-    require(outcome.rows == with_broken(EIGHT, "svc-media"),
-            f"contract 3: a service whose Machine record cannot be read still shows a backup: {outcome.rows}")
+    def expect_unknown(store: Store, what: str, unknown: dict[str, str]) -> None:
+        """Exit 2, the named rows unknown with their sentence, every other row as it was, no backup claimed for them."""
+        outcome = listed(store, code=2, what=f"contract 3: {what}")
+        expected = EIGHT
+        for name, says in unknown.items():
+            domain = next((item["domain"] for item in EIGHT if item["name"] == name), False)
+            expected = with_broken(expected, name, says + ("" if domain else NO_DOMAIN), domain=domain)
+        require(outcome.rows == expected,
+                f"contract 3: {what}: the rows are not the expected ones:\n"
+                + "\n".join(json.dumps(item) for item in outcome.rows))
+        plain = store.run("list")
+        require(plain.code == 2 and text_rows(plain.stdout) == [[item["name"], item["kind"], item["says"]]
+                                                               for item in expected],
+                f"contract 3: {what}: the text does not show the same rows:\n{plain.stdout}")
 
-    store = eight(base / "service-machine-name", program)
-    store.vm_path("svc-media").write_text(yaml.safe_dump(machine_record("dev")), encoding="utf-8")
-    outcome = listed(store, code=2, what="contract 3: a service whose Machine record names another Machine")
-    require(outcome.rows == with_broken(EIGHT, "svc-media"),
-            f"contract 3: a service whose Machine record names another Machine still shows a backup: {outcome.rows}")
+    # A service record that names another Machine: its backups are nobody's. The
+    # Machine it names is excluded from copying by its own record, and must not get one.
+    store = eight(base / "service-names-vault", program)
+    rewrite(store.service_path("svc-media"), vm="vault")
+    expect_unknown(store, "a service record that names an excluded Machine",
+                   {"svc-media": UNREADABLE, "vault": CONFLICT})
 
-    # A registered service is a record of this platform by itself: its backups are shown without the other one.
-    store = eight(base / "service-alone", program)
-    store.vm_path("svc-media").unlink()
-    store.vm_path("svc-dns").unlink()
-    outcome = listed(store, code=0, what="a service without a Machine record")
-    require(outcome.rows == EIGHT, f"a service without a Machine record is not listed as a service: {outcome.rows}")
+    # The same record under the other Machine's file name too: a copy of one registration is not a second one.
+    store = eight(base / "service-copied", program)
+    store.service_path("svc-media").write_text(yaml.safe_dump(service_record("svc-dns")), encoding="utf-8")
+    expect_unknown(store, "a service record that is another service's", {"svc-media": UNREADABLE, "svc-dns": CONFLICT})
 
     # Two services that name one Machine: which backups are its own is not known.
     store = eight(base / "service-twice", program)
-    store.service_path("svc-dns").write_text(
-        yaml.safe_dump({**service_record("svc-dns"), "vm": "svc-media"}), encoding="utf-8")
-    outcome = listed(store, code=2, what="contract 3: two services naming one Machine")
-    require(row("svc-media", "unknown", UNREADABLE) in outcome.rows
-            and row("svc-dns", "machine", NO_COPY) in outcome.rows,
-            f"two services naming one Machine are not refused: {outcome.rows}")
+    rewrite(store.service_path("svc-dns"), vm="svc-media")
+    expect_unknown(store, "two services naming one Machine", {"svc-dns": UNREADABLE, "svc-media": CONFLICT})
+
+    # A service record under a name that is no service's, with a dated folder waiting for it.
+    store = eight(base / "service-not-a-service", program)
+    store.service_path("dev").write_text(yaml.safe_dump(service_record("dev")), encoding="utf-8")
+    (store.root / "snapshots/services/dev/20270101T000000Z").mkdir(parents=True)
+    expect_unknown(store, "a service record for a Machine that is no service", {"dev": UNREADABLE})
+
+    # The Machine of a service has a record too, and the two must agree before a backup is counted.
+    machine_breaks = {
+        "is not YAML": (lambda store: store.vm_path("svc-media").write_text("name: [svc-media\n", encoding="utf-8"),
+                        UNREADABLE),
+        "names another Machine": (lambda store: rewrite(store.vm_path("svc-media"), name="dev"), UNREADABLE),
+        "is disposable": (lambda store: rewrite(store.vm_path("svc-media"), lifecycle="disposable"), CONFLICT),
+        "has the policy none": (lambda store: rewrite(store.vm_path("svc-media"), backup_policy="none"), CONFLICT),
+        "has another policy than the service": (
+            lambda store: rewrite(store.vm_path("svc-media"), backup_policy="weekly"), CONFLICT),
+        "does not exist": (lambda store: store.vm_path("svc-media").unlink(), CONFLICT),
+    }
+    for number, (what, (damage, says)) in enumerate(machine_breaks.items()):
+        store = eight(base / f"service-machine-{number}", program)
+        damage(store)
+        expect_unknown(store, f"a service whose Machine record {what}", {"svc-media": says})
+
+    # Both policies a service may have, when the two records agree.
+    store = eight(base / "service-weekly", program)
+    rewrite(store.service_path("svc-media"), backup_policy="weekly")
+    rewrite(store.vm_path("svc-media"), backup_policy="weekly")
+    outcome = listed(store, code=0, what="a service and its Machine under the weekly policy")
+    require(outcome.rows == EIGHT, f"a weekly service is not listed with its backup: {outcome.rows}")
 
     # A backup folder that is a link, or not a folder, is not a place to count backups in.
     for number, kind in enumerate(("link", "file")):
@@ -613,6 +682,24 @@ def check_unreadable_records(base: Path, program: Any) -> None:
         outcome = listed(store, code=2, what=f"contract 3: a backup folder that is a {kind}")
         require(outcome.rows == with_broken(EIGHT, "svc-media", UNLISTED),
                 f"a backup folder that is a {kind} is counted or hidden: {outcome.rows}")
+
+    # A folder on the way to the backups that is a link: where it leads there are
+    # dated folders for both services, and none of them is counted. A link that
+    # leads nowhere is not an empty folder either.
+    both = with_broken(with_broken(EIGHT, "svc-media", UNLISTED), "svc-dns", UNLISTED)
+    for number, (folder, dangling) in enumerate((("snapshots", False), ("snapshots/services", False),
+                                                 ("snapshots", True), ("snapshots/services", True))):
+        store = eight(base / f"backups-above-{number}", program)
+        moved = store.base / "moved"
+        (store.root / folder).rename(moved)
+        (store.root / folder).symlink_to(store.base / "nowhere" if dangling else moved)
+        inside = moved / "services" if folder == "snapshots" else moved
+        (inside / "svc-dns/20270101T000000Z").mkdir()
+        what = f"contract 3: {folder} is a link that leads {'nowhere' if dangling else 'to dated folders'}"
+        outcome = listed(store, code=2, what=what)
+        require(outcome.rows == both and all(item["copy"] is None for item in outcome.rows),
+                f"{what}: a backup is counted, or the services are not unknown:\n"
+                + "\n".join(json.dumps(item) for item in outcome.rows))
 
 
 def check_refusals(base: Path, program: Any) -> None:
@@ -631,6 +718,8 @@ def check_refusals(base: Path, program: Any) -> None:
         "missing settings": lambda store: unlink_then(store.settings, None),
         "settings that are a link": lambda store: relink(store.settings, store.base / "moved.json"),
         "settings that are not JSON": lambda store: unlink_then(store.settings, b"store: /tmp\n"),
+        "settings nested deeper than the parser goes": lambda store: unlink_then(
+            store.settings, b"[" * 200000 + b"]" * 200000),
         "settings that name the store twice": lambda store: unlink_then(
             store.settings, b'{"store": "/nowhere", "store": %s}\n' % json.dumps(str(store.root)).encode()),
         "settings with another key": lambda store: unlink_then(
@@ -648,6 +737,33 @@ def check_refusals(base: Path, program: Any) -> None:
             store.root / "state/vms", store.base / "moved-vms"),
         "service records that are a file": lambda store: (
             shutil.rmtree(store.root / "state/services"), (store.root / "state/services").write_bytes(b"")),
+        # A folder above the records that is a link, to sound records or to nowhere: neither is the store's.
+        "a state folder that is a link to sound records": lambda store: relink(
+            store.root / "state", store.base / "moved-state"),
+        "a state folder that is a link to nowhere": lambda store: (
+            shutil.rmtree(store.root / "state"), (store.root / "state").symlink_to(store.base / "nowhere")),
+        "Machine records that are a link to nowhere": lambda store: (
+            shutil.rmtree(store.root / "state/vms"), (store.root / "state/vms").symlink_to(store.base / "nowhere")),
+        "a store below a link": lambda store: (
+            (store.base / "alias").symlink_to(store.base),
+            unlink_then(store.settings, json.dumps({"store": f"{store.base}/alias/store"}).encode())),
+        "settings in a folder that is a link": lambda store: relink(store.settings.parent, store.base / "moved-etc"),
+        # Paths that are none, or that name the same folder another way.
+        "the root folder as the store": lambda store: unlink_then(store.settings, b'{"store": "/"}'),
+        "a store with a doubled first slash": lambda store: unlink_then(
+            store.settings, json.dumps({"store": f"/{store.root}"}).encode()),
+        "a store with a doubled slash inside": lambda store: unlink_then(
+            store.settings, json.dumps({"store": f"{store.base}//store"}).encode()),
+        "a store with a trailing slash": lambda store: unlink_then(
+            store.settings, json.dumps({"store": f"{store.root}/"}).encode()),
+        "a store with a dot": lambda store: unlink_then(
+            store.settings, json.dumps({"store": f"{store.base}/./store"}).encode()),
+        "a store with a NUL": lambda store: unlink_then(
+            store.settings, json.dumps({"store": f"{store.root}\0"}).encode()),
+        "a store with half a character": lambda store: unlink_then(
+            store.settings, b'{"store": "%s/\\ud800"}' % str(store.base).encode()),
+        "a store with a byte that is no text": lambda store: unlink_then(
+            store.settings, b'{"store": "%s/\\udcff"}' % str(store.base).encode()),
     }
     for number, (what, damage) in enumerate(breaks.items()):
         store = eight(base / f"refusal-{number}", program)
@@ -656,7 +772,13 @@ def check_refusals(base: Path, program: Any) -> None:
             outcome = store.run(*arguments)
             require(outcome.code == 2 and outcome.stdout == "" and len(outcome.stderr.splitlines()) == 1,
                     f"{what}: not one sentence, no row and exit 2: {outcome.code}, {outcome.stdout!r}, {outcome.stderr!r}")
-            require(outcome.changed == [], f"{what}: the refusal changed {outcome.changed}")
+            require(outcome.changed == [] and outcome.started == [],
+                    f"{what}: the refusal changed {outcome.changed} or started {outcome.started}")
+            # What is wrong in the settings is refused as that, before any folder is looked for.
+            settings = what.startswith(("settings", "missing settings", "a store with", "a store that is not",
+                                        "the root folder"))
+            require(("its settings cannot be used" in outcome.stderr) is settings,
+                    f"{what}: the sentence does not say where the fault is: {outcome.stderr!r}")
 
     # A store that has no record folder yet has no Machine: only what libvirt runs is listed.
     store = Store(base / "empty", program)
@@ -669,8 +791,17 @@ def check_refusals(base: Path, program: Any) -> None:
     outcome = listed(store, code=0, what="a store without record folders and without domains")
     plain = store.run("list")
     require(outcome.rows == [] and plain.code == 0 and "NAME" not in plain.stdout
+            and plain.stdout.split("\n")[0] == "No Machine record and no libvirt domain was found."
             and "Not covered at all:" in " ".join(plain.stdout.split()),
             f"an empty store with no domain does not say so and name what is not covered:\n{plain.stdout}")
+    # Without an answer from libvirt nothing is known about its domains, and nothing is said about them.
+    store.virsh_answers("", status=1)
+    outcome = listed(store, code=2, what="an empty store and a libvirt that does not answer")
+    plain = store.run("list")
+    silent = [line for line in plain.stdout.splitlines() if line.startswith(LIBVIRT_SILENT)]
+    require(outcome.rows == [] and plain.code == 2 and plain.stdout.split("\n")[0] == "No Machine record was found."
+            and "no libvirt domain" not in plain.stdout and len(silent) == 1 and "not complete" in plain.stdout,
+            f"an empty store says that libvirt has no domain when libvirt did not answer:\n{plain.stdout}")
 
 
 def check_virsh(base: Path, program: Any) -> None:
@@ -821,7 +952,8 @@ def check_role(base: Path, program: Any) -> None:
     # The program names three paths, all of them root's: no other file decides what it runs or reads.
     paths = {node.value for node in ast.walk(ast.parse(PROGRAM.read_text(encoding="utf-8")))
              if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("/")}
-    require(paths == {library, f"{settings}/store.json", VIRSH[0]},
+    # Beside them only the root folder, where every walk starts, and the kernel's folder of descriptors.
+    require(paths == {library, f"{settings}/store.json", VIRSH[0], "/", "/proc/self/fd"},
             f"contract 7: the program names other paths than its library, its settings and virsh: {sorted(paths)}")
     last = tasks[-1]
     require(last.get("ansible.builtin.include_role") == {"name": "brick_guard", "tasks_from": "stamp"}
@@ -915,7 +1047,7 @@ def check_applied(base: Path, program: Any) -> None:
     saved = program.SETTINGS
     program.SETTINGS = str(settings)
     try:
-        require(program.read_store(program.library()[1]) == store,
+        require(program.read_store(program.library()[1]) == store and program.plain_parts(store) is not None,
                 "contract 7: the program does not read the store the role wrote")
     finally:
         program.SETTINGS = saved
@@ -954,7 +1086,8 @@ def main() -> int:
     program = load_program()
     check_constants(program)
     with tempfile.TemporaryDirectory(prefix="host-backup-contract-") as directory:
-        base = Path(directory)
+        # Every folder on the way to a store is opened by itself: the base is named without a link.
+        base = Path(directory).resolve()
         check_not_root(base / "not-root", program)
         check_eight_rows(base / "eight", program)
         check_unreadable_records(base, program)
