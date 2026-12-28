@@ -29,14 +29,6 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** after an interrupted setup, the next run now rebuilds missing or
   outdated boot images before making GPU passthrough the default. If the rebuild
   fails, setup keeps the current boot entry and retries on the next run.
-- **Changed:** on the second laptop, a Machine that uses the graphics card now gets whole
-  CPU cores of its own, with the two threads of each core kept together, one core kept for
-  the host and the same layout shown inside the Machine. Before, it shared every thread
-  with the host. Which threads share a core is taken from that laptop's own hardware
-  report, never assumed: without that part of the report the Machine is refused and told
-  to run the hardware check again, and so is a number of virtual CPUs other than 2, 4, 6, 8
-  or 10 on its six cores. The first laptop keeps its two reviewed layouts unchanged. This
-  passes the automated tests; no Machine has started this way on the second laptop yet.
 - **Changed:** on the second laptop, the virtual CPUs of a Machine that uses the graphics
   card are now kept on whole CPU cores, the two threads of each core together, with at
   least one core never given to the Machine and the same layout shown inside it. Before,
