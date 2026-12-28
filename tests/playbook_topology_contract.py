@@ -16,11 +16,14 @@ once and in the play's order, each brick_guard just before the brick it
 names, and each brick after the bricks it requires. The engine then evaluates
 the conditions of bootstrap_storage with the play's own variables: what runs
 in the validate operation only reads, except the brick record and its
-directory.
+directory, and no failure of it is ignored. The roles before the boot step
+name no boot file in a task that can write. Tasks in rescue and always
+sections count like any other.
 """
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -53,6 +56,9 @@ FOUNDATION_ROLES = [
 ]
 # Modules that cannot change the host, whatever their arguments.
 READ_ONLY_ACTIONS = {"assert", "stat", "set_fact"}
+# What decides how the computer starts: the ESP, and the tools and settings
+# that build the early boot image or install a kernel or a loader.
+BOOT_FILES = re.compile(r"(?<![\w.-])/boot(?![\w-])|mkinitcpio|dracut|bootctl|kernel-install")
 LIFECYCLE = "host_desktop_hyprland_session_lifecycle_enabled"
 # Keys a play in the followed closure may carry. A play with tasks,
 # pre_tasks, post_tasks or handlers could hide a role from this closure.
@@ -195,6 +201,8 @@ def test_foundation_is_the_complete_headless_host_target() -> None:
     assert len(plays) == 1
     play = plays[0]
     assert play["hosts"] == "hypervisor"
+    # ignore_errors, force_handlers and the like change what a refusal does.
+    assert set(play) <= PLAY_KEYS, f"the foundation play carries {sorted(set(play) - PLAY_KEYS)}"
     roles = [role_name(entry) for entry in play["roles"]]
     assert roles == FOUNDATION_ROLES, roles
     assert "host_desktop_sway" not in roles and "looking_glass" not in roles
@@ -443,14 +451,47 @@ def load_engine(root: Path, entry: str) -> tuple[Any, Any, Any, Any]:
 
 
 def flat_tasks(blocks: list[Any]) -> Iterator[Any]:
+    """Every task of ``blocks``: a rescue or an always section runs on the host too."""
     from ansible.playbook.block import Block
 
     for block in blocks:
-        for item in block.block:
+        for item in (*block.block, *block.rescue, *block.always):
             if isinstance(item, Block):
                 yield from flat_tasks([item])
             else:
                 yield item
+
+
+def with_included(engine: tuple[Any, Any, Any, Any], play: Any, task: Any) -> Iterator[Any]:
+    """``task``, or behind an include the tasks a run would get from it.
+
+    Ansible resolves an included role itself. An included task file is a
+    plain name in the tasks of the role that includes it; anything else is
+    a refusal, never an include left unread.
+    """
+    from ansible.playbook.helpers import load_list_of_blocks
+
+    loader, manager, _, _ = engine
+    action = task.action.rsplit(".", 1)[-1]
+    if action == "include_role":
+        blocks, _ = task.get_block_list(play=play, variable_manager=manager, loader=loader)
+    elif action == "include_tasks":
+        name = task.args.get("_raw_params")
+        assert set(task.args) == {"_raw_params"} and isinstance(name, str) and "{" not in name and "/" not in name, (
+            f"{task.get_name()}: include is not a plain file name: {task.args!r}"
+        )
+        assert task._role is not None, f"{task.get_name()}: an include outside a role"
+        path = Path(task._role._role_path) / "tasks" / name
+        assert path.is_file() and not path.is_symlink(), f"{task.get_name()}: {path} is not a regular file"
+        blocks = load_list_of_blocks(
+            loader.load_from_file(str(path)), play=play, parent_block=None, role=task._role,
+            task_include=task, loader=loader, variable_manager=manager,
+        )
+    else:
+        yield task
+        return
+    for child in flat_tasks(blocks):
+        yield from with_included(engine, play, child)
 
 
 def evaluate_playbook(root: Path, entry: str) -> Evaluation:
@@ -637,7 +678,9 @@ def test_foundation_storage_check_only_reads() -> None:
 
     The conditions are evaluated with the variables the play gives each
     task, in check mode and outside it. A condition this cannot decide
-    without a result of the run is an error, never a task left out.
+    without a result of the run is an error, never a task left out. A
+    refusal that does not stop the play protects nothing, so no failure
+    is ignored.
     """
     from ansible.template import Templar
 
@@ -665,6 +708,21 @@ def test_foundation_storage_check_only_reads() -> None:
         (name, action) for name, action, *_ in ran if action not in READ_ONLY_ACTIONS | {"command", "include_role"}
     ]
     assert not writers, f"the storage validation holds a module that can write: {writers}"
+
+    # The engine gives a task the keywords of its block, its role and its play.
+    ignored = [name for name, _, _, task, _ in ran if task.ignore_errors or task.ignore_unreachable]
+    assert not ignored, f"a failure of the storage check would be ignored: {ignored}"
+    notifying = [name for name, _, _, task, _ in ran if task.notify]
+    assert not notifying, f"the storage validation notifies a handler: {notifying}"
+    # One task may not fail by itself: the attribute read, which the next task judges.
+    lenient = [index for index, (*_, task, _) in enumerate(ran) if task.failed_when not in ([], None)]
+    assert [ran[index][0] for index in lenient] == ["Read the VM-store NOCOW inheritance attribute"], (
+        f"tasks that decide their own failure: {[ran[index][0] for index in lenient]}"
+    )
+    _, action, _, judge, _ = ran[lenient[0] + 1]
+    assert action == "assert" and "bootstrap_storage_lsattr.rc == 0" in judge.args["that"], (
+        f"the attribute read is not judged by the task after it: {judge.get_name()}"
+    )
 
     # A command is as harmless as its argv: each one is a read that is known here.
     argvs = []
@@ -696,6 +754,7 @@ def test_foundation_storage_check_only_reads() -> None:
         action = task.action.rsplit(".", 1)[-1]
         if action in READ_ONLY_ACTIONS or (action == "meta" and task.implicit):
             continue
+        assert not task.notify, f"the brick record notifies a handler: {task.notify}"
         variables = dict(manager.get_vars(play=play, host=host, task=task))
         args = Templar(loader=loader, variables=variables).template(task.args)
         written.append((action, args.get("dest") or args.get("path"), args.get("state")))
@@ -703,6 +762,72 @@ def test_foundation_storage_check_only_reads() -> None:
         ("file", "/etc/privatestack/bricks", "directory"),
         ("copy", "/etc/privatestack/bricks/bootstrap_storage", None),
     ], written
+
+
+def strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from strings(key)
+            yield from strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from strings(item)
+
+
+def test_foundation_names_no_boot_file_before_the_boot_step() -> None:
+    """vfio_boot is the first role that writes what the computer starts from.
+
+    Every task and handler of the roles the play lists before it, the
+    included ones too, is read: one that can write may not name /boot, the
+    initramfs configuration or a tool that builds or installs a boot file,
+    in its arguments as written or as the play's variables resolve them.
+    This reads arguments; it does not see what a script or a package's own
+    hook does.
+    """
+    from ansible.errors import AnsibleError
+    from ansible.template import Templar
+
+    engine = load_engine(ROOT, FOUNDATION)
+    loader, manager, host, playbook = engine
+    entries = [role_name(entry) for entry in load_yaml(FOUNDATION)[0]["roles"]]
+    early = set(entries[: entries.index("vfio_boot")])
+    assert early == {"base", "hardware_probe", "kvm_host", "brick_guard", "bootstrap_storage"}, early
+    named: list[tuple[str, str]] = []
+    seen = 0
+    for play in playbook.get_plays():
+        before: list[Any] = []
+        for task in flat_tasks(play.compile()):
+            if task._role is not None and task._role.get_name() == "vfio_boot":
+                break
+            before.append(task)
+        else:
+            raise AssertionError("the play never reaches vfio_boot")
+        included = [item for task in before for item in with_included(engine, play, task)]
+        # After the includes: an included role brings its handlers to the play.
+        handlers = [
+            handler for handler in flat_tasks(play.compile_roles_handlers())
+            if handler._role is not None and handler._role.get_name() in early
+        ]
+        for task in (*included, *handlers):
+            action = task.action.rsplit(".", 1)[-1]
+            if task._role is None or action in READ_ONLY_ACTIONS | {"debug", "fail", "meta"}:
+                continue
+            assert task._role.get_name() in early, f"{task.get_name()} is not of a role before the boot step"
+            seen += 1
+            templar = Templar(loader=loader, variables=dict(manager.get_vars(play=play, host=host, task=task)))
+            for raw in strings(task.args):
+                try:
+                    resolved = str(templar.template(raw))
+                except AnsibleError:
+                    # A result of the run is in it: the words as written still count.
+                    resolved = raw
+                for text in {raw, resolved}:
+                    if BOOT_FILES.search(text):
+                        named.append((task.get_name(), text))
+    assert seen > 20, f"only {seen} tasks that can write were read"
+    assert not named, f"a role before the storage check names a boot file: {named}"
 
 
 def write_fixture(root: Path, files: dict[str, str]) -> None:

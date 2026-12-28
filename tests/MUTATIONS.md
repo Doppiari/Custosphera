@@ -12026,42 +12026,73 @@ Machine with the lease exists yet, and neither start was launched on hardware.
 
 `python tests/playbook_topology_contract.py`. `P` is `playbooks/foundation.yml`,
 `T` is `roles/bootstrap_storage/tasks/main.yml` and `S` is
-`roles/brick_guard/tasks/stamp.yml`. The contract has three parts: `before`
+`roles/brick_guard/tasks/stamp.yml`. The contract has four parts. `before`
 reads `ansible-playbook --list-tasks` and wants every task of
-`bootstrap_storage` listed before the first task of `vfio_boot`; `guards` reads
+`bootstrap_storage` listed before the first task of `vfio_boot`. `guards` reads
 the same listing and wants every role of the play once, in the play's order,
 each `brick_guard` just before the brick it names and each brick after the
-bricks it requires; `reads` has the Ansible engine evaluate the conditions of
+bricks it requires. `reads` has the Ansible engine evaluate the conditions of
 `bootstrap_storage` with the play's variables, in check mode and outside it,
 and wants what runs to be assertions, `stat`, `set_fact`, three read commands
-with their exact argv, and the brick record. `order` is the pinned list of
-roles, which `python tests/static_contract.py` holds too (`foundation role
-order drift`). Run on 2026-12-28, each break alone with the file restored from
-a copy after it; the untouched files were green before the first and after the
-last.
+with their exact argv, and the brick record; no failure of it is ignored, and
+nothing in it notifies a handler. `boot-files` reads every task and handler of
+the roles the play lists before `vfio_boot`, the included ones too, and wants
+none that can write to name `/boot`, `mkinitcpio`, `dracut`, `bootctl` or
+`kernel-install`, as written or as the play's variables resolve it. A task in a
+`rescue` or an `always` section counts like any other. `order` is the pinned
+list of roles and the play's keywords, and `static` is the same list in
+`python tests/static_contract.py` (`foundation role order drift`). Run on
+2026-12-28, each break alone with the file restored from a copy after it; the
+untouched files were green in all six before the first and after the last.
 
 | Mutation | Break | Observed red |
 | --- | --- | --- |
-| `boot-step-first` | `P`: the guard and `bootstrap_storage` after `gpu_handoff`, as before. | `before`: `the boot entries are written before the storage check ends: ['Refuse an unsupported bootstrap storage operation', ...`; `order` |
-| `guard-moved-alone` | `P`: the guard stays, `bootstrap_storage` goes after `gpu_handoff`. | `before`: the same message; `guards`: `a guard does not come just before the brick it guards: {'role': 'brick_guard', 'vars': {'brick_guard_brick': 'bootstrap_storage'}} before vfio_boot`; `order` |
+| `boot-step-first` | `P`: the guard and `bootstrap_storage` after `gpu_handoff`, as before. | `before`: `the boot entries are written before the storage check ends: ['Refuse an unsupported bootstrap storage operation', ...`; `order`; `static`; `boot-files`, on the roles it expects before the boot step |
+| `guard-moved-alone` | `P`: the guard stays, `bootstrap_storage` goes after `gpu_handoff`. | `before`: the same message; `guards`: `a guard does not come just before the brick it guards: {'role': 'brick_guard', 'vars': {'brick_guard_brick': 'bootstrap_storage'}} before vfio_boot`; `order`; `static`; `boot-files` |
 | `mountpoint-created` | `T`: a `file` task that creates the mountpoint, before the first look at it. | `reads`: `the storage validation holds a module that can write: [('Create the VM-store mountpoint', 'file')]` |
 | `mountpoint-created-outside-check-mode` | `T`: the same task with `when: not ansible_check_mode`. | `reads`: the same message |
+| `writer-in-always` | `T`: the attribute read in a block whose `always` holds that `file` task. | `reads`: the same message |
+| `writer-in-rescue` | `T`: the same, in `rescue`. | `reads`: the same message |
 | `shell-added` | `T`: a `shell` task with `changed_when: false`. | `reads`: `... a module that can write: [('Prepare the store', 'shell')]` |
 | `read-becomes-chattr` | `T`: the `lsattr -d` argv becomes `/usr/bin/chattr +C`. | `reads`: the three argv, the second `['/usr/bin/chattr', '+C', '--', '/var/lib/libvirt/images']` |
 | `read-may-change` | `T`: the topology validation loses `changed_when: false`. | `reads`: `Validate declared topology against the mounted source and fsroot may report a change` |
-| `record-elsewhere` | `S`: one more `copy`, to `/boot/loader/entries/record.conf`. | `reads`: the two expected writes and `('copy', '/boot/loader/entries/record.conf', None)` |
+| `record-elsewhere` | `S`: one more `copy`, to `/boot/loader/entries/record.conf`. | `reads`: the two expected writes and `('copy', '/boot/loader/entries/record.conf', None)`; `boot-files` |
+| `record-notifies` | `S`: the record's `copy` has `notify: Regenerate the initramfs`. | `reads`: `the brick record notifies a handler: Regenerate the initramfs` |
+| `validation-notifies` | `T`: the look at the contract has the same `notify`. | `reads`: `the storage validation notifies a handler: ['Inspect the arch-bootstrap storage contract']` |
 | `foundation-adopts` | `P`: the play sets `bootstrap_storage_operation: adopt`. | `reads`: `foundation.yml does not only validate` |
+| `play-ignores-errors` | `P`: the play has `ignore_errors: true`. | `order`: `the foundation play carries ['ignore_errors']`; `reads`: `a failure of the storage check would be ignored: [...]`, every task |
+| `refusal-ignored` | `T`: the NOCOW refusal has `ignore_errors: true`. | `reads`: `a failure of the storage check would be ignored: ['Refuse a VM store without inherited NOCOW']` |
+| `refusal-never-fails` | `T`: the NOCOW refusal has `failed_when: false`. | `reads`: `tasks that decide their own failure: ['Read the VM-store NOCOW inheritance attribute', 'Refuse a VM store without inherited NOCOW']` |
+| `attribute-not-judged` | `T`: no NOCOW refusal after the attribute read. | `reads`: `the attribute read is not judged by the task after it: bootstrap_storage : Inspect the arch-bootstrap storage contract` |
 | `check-conditional` | `P`: the `bootstrap_storage` entry has `when: hardware_probe_gpu_passthrough \| bool`. | `before`: `the storage check is not one unconditional role of the play`; `reads`: `AnsibleUndefinedVariable: ... 'hardware_probe_gpu_passthrough' is undefined` |
 | `check-tagged` | `P`: the entry has `tags: [never]`. | `before`: `the listing lost the storage check or the boot step`; `guards`: the listed roles, without `bootstrap_storage` |
-| `check-before-kvm` | `P`: the guard and `bootstrap_storage` before `kvm_host`. | `guards`: `bootstrap_storage runs before ['kvm_host'], which it requires`; `order` |
-| `guard-dropped` | `P`: no guard before `bootstrap_storage`. | `guards`: `['image_store']`; `order` |
-| `role-lost` | `P`: no `lab_isolation`. | `guards`: `a role is lost or added: [...]`; `order` |
-| `role-twice` | `P`: `network_domains` once more, after `lab_isolation`. | `guards`: `a role is repeated: [...]`; `order` |
+| `check-before-kvm` | `P`: the guard and `bootstrap_storage` before `kvm_host`. | `guards`: `bootstrap_storage runs before ['kvm_host'], which it requires`; `order`; `static` |
+| `guard-dropped` | `P`: no guard before `bootstrap_storage`. | `guards`: `['image_store']`; `order`; `static`; `boot-files` |
+| `role-lost` | `P`: no `lab_isolation`. | `guards`: `a role is lost or added: [...]`; `order`; `static` |
+| `role-twice` | `P`: `network_domains` once more, after `lab_isolation`. | `guards`: `a role is repeated: [...]`; `order`; `static` |
+| `boot-entry-from-kvm-host` | `roles/kvm_host/tasks/main.yml`: a `copy` to `/boot/loader/entries/x.conf`. | `boot-files`: `a role before the storage check names a boot file: [('kvm_host : Add a boot entry', '/boot/loader/entries/x.conf')]` |
+| `initramfs-setting-from-base` | `roles/base/tasks/main.yml`: a `copy` to `{{ base_early_image_dir }}/20-x.conf`, the variable being `/etc/mkinitcpio.conf.d`. | `boot-files`: `... [('base : Add an initramfs setting', '/etc/mkinitcpio.conf.d/20-x.conf')]` |
+| `initramfs-rebuilt-by-kvm-host` | `roles/kvm_host/tasks/main.yml`: a `command` with argv `mkinitcpio -P`. | `boot-files`: `... [('kvm_host : Rebuild the early image', 'mkinitcpio')]` |
+| `boot-entry-in-an-included-file` | `roles/hardware_probe/tasks/select.yml`, which two includes reach: the same `copy`. | `boot-files`: `... ('hardware_probe : Add a boot entry', '/boot/loader/entries/x.conf')`, once for each include |
+| `handler-rebuilds-initramfs` | `roles/base/handlers/main.yml`: a handler that runs `mkinitcpio -P`. | `boot-files`: `... [('base : Rebuild the early image', 'mkinitcpio -P')]` |
 
-All fifteen were red. `boot-step-first` leaves `guards` green, as it should:
-each guard is still just before its brick, only too late. `check-conditional`
-stops `reads` with an error and not with one of its own messages: a condition
-that needs a result of the run cannot be decided without running, and the
-contract refuses to guess. This is software verification only: Ansible listed
-and evaluated the tasks, nothing was applied, and no computer with another disk
-layout was given to the playbook.
+All twenty-eight were red. `boot-step-first` leaves `guards` green, as it
+should: each guard is still just before its brick, only too late.
+`check-conditional` stops `reads` with an error and not with one of its own
+messages: a condition that needs a result of the run cannot be decided without
+running, and the contract refuses to guess.
+
+Thirteen of them were green at first. The walk of the tasks took only the
+`block` section of a block, as Ansible's own listing does, so
+`writer-in-always` and `writer-in-rescue` were not seen; nothing looked at
+`ignore_errors`, `failed_when` or `notify`; and nothing looked at the roles
+before the boot step. They are red since the walk takes all three sections and
+the last two parts exist. A first form of `record-notifies` was red only
+because the break was not valid YAML; the row above is the valid form.
+
+`boot-files` reads arguments. It does not see what a script does once it runs,
+nor a package's own install hook; and `before` and `guards` read Ansible's
+listing, which shows no `rescue` or `always` task, so they judge the order of
+the roles, which those sections cannot change. This is software verification
+only: Ansible listed and evaluated the tasks, nothing was applied, and no
+computer with another disk layout was given to the playbook.
