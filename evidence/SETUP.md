@@ -625,11 +625,13 @@ a host that has neither half, an apply of `playbooks/foundation.yml` or
 `playbooks/v1-host.yml` writes the ed25519 pair `~/.ssh/hyperlab_ed25519` and
 `~/.ssh/hyperlab_ed25519.pub` as your administrator and says so in its output.
 Whatever is already there stays byte for byte, and a complete pair is used as
-it is. With one half alone, a link, a directory or an `~/.ssh` that is not a
-real directory of your account, the apply goes on and says in one sentence
-which path it is, that nothing was changed, and that Machines cannot be
-entered until you settle it. Settle it yourself, and never overwrite an
-existing key. The key has no passphrase, on purpose: the platform uses it
+it is. With one half alone, a link, a directory, or a home or `~/.ssh` that
+is not a real directory of your account which only you can write to, the
+apply goes on and says in one sentence which path it is, that nothing was
+changed, and that Machines cannot be entered until you settle it. It says the
+same when it would write there as another account, as root does under your
+name after a plain `su`. Settle it yourself, and never overwrite an existing
+key. The key has no passphrase, on purpose: the platform uses it
 with nobody at the keyboard, and the disk under your home is encrypted. To
 add one, run `ssh-keygen -p -f "$HOME/.ssh/hyperlab_ed25519"`; from then on
 the key must be in your login's SSH agent before any guest step, because

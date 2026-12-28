@@ -16,15 +16,17 @@ requires:
      arguments and no standard input; a second run changes nothing;
   2. whatever is already there stays byte for byte and link for link, and the
      run succeeds: a complete pair says nothing, and one half alone, a link,
-     a directory, or an SSH directory that is not a real directory of the
-     account is named in one sentence;
+     a directory, or an SSH directory or a home that is not a real directory
+     of the account, written by the account alone, is named in one sentence;
   3. a first run with -vvv --diff shows neither half;
   4. a check mode run makes nothing and names what an apply would make, with
      and without ssh-keygen; before the account exists it says so, which no
      other run may do;
   5. everything below the home runs as the account, never as root: the look,
      the directory and ssh-keygen are in one block that becomes it, and
-     ssh-keygen was called through that become.
+     ssh-keygen was called through that become. Ansible leaves out a become
+     to the account it believes it already is, so the block asks who runs it
+     and touches nothing as anybody else.
 
 The task that installs openssh needs root and pacman: it is read here, and
 left out of the copy that runs. Before anything runs, the contract requires
@@ -201,7 +203,8 @@ def check_package() -> None:
 class Host:
     """One fake host: its copy of the role, its home and what was asked of sudo and ssh-keygen."""
 
-    def __init__(self, base: Path, name: str, *, account: bool = True) -> None:
+    def __init__(self, base: Path, name: str, *, account: bool = True, uid: int | None = None,
+                 home: str | None = None) -> None:
         self.state = base / re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         self.world = self.state / "world"
         self.home = self.world / "home"
@@ -209,10 +212,13 @@ class Host:
         self.ssh = self.home / ".ssh"
         for directory in (self.state / "bin", self.home, self.elsewhere):
             directory.mkdir(parents=True)
+        # Whatever the umask of whoever runs the contract.
+        self.home.chmod(0o755)
         for tool, source in (("bin/getent", GETENT), ("bin/sudo", SUDO), ("keygen-recorder", KEYGEN)):
             (self.state / tool).write_text(source)
             (self.state / tool).chmod(0o755)
-        entry = f"{ACCOUNT}:x:{os.getuid()}:{os.getgid()}:The administrator:{self.home}:/bin/bash\n"
+        entry = (f"{ACCOUNT}:x:{os.getuid() if uid is None else uid}:{os.getgid()}:The administrator:"
+                 f"{self.home if home is None else home}:/bin/bash\n")
         (self.state / "passwd").write_text(entry if account else "")
         (self.state / "ansible.cfg").write_text("[defaults]\n")
         self.roles = self.state / "checkout/roles"
@@ -382,41 +388,86 @@ def check_existing(base: Path) -> None:
         host.ssh.mkdir()
         host.ssh.chmod(0)
 
+    def ssh_mode(mode: int, pair: bool = False) -> Callable[[Host], None]:
+        def prepare(host: Host) -> None:
+            if pair:
+                host.make_pair()
+            else:
+                host.ssh.mkdir()
+            host.ssh.chmod(mode)
+        return prepare
+
+    def home_mode(mode: int) -> Callable[[Host], None]:
+        def prepare(host: Host) -> None:
+            host.home.chmod(mode)
+        return prepare
+
+    def pipe(host: Host) -> None:
+        host.ssh.mkdir(mode=0o700)
+        os.mkfifo(host.ssh / KEY)
+
     def no_home(host: Host) -> None:
         host.home.rmdir()
 
-    # (the case, how the home is prepared, the path the sentence starts with)
-    cases: list[tuple[str, Callable[[Host], None], str | None]] = [
-        ("a pair with a passphrase", passphrase, None),
-        ("only the private half", only("private"), f".ssh/{KEY}"),
-        ("only the public half", only("public"), f".ssh/{KEY}.pub"),
-        ("the private half is a link to a missing file", link(KEY), f".ssh/{KEY}"),
-        ("the public half is a link to a missing file", link(f"{KEY}.pub"), f".ssh/{KEY}.pub"),
-        ("the private half is a directory", directory(KEY), f".ssh/{KEY}"),
-        ("the public half is a directory", directory(f"{KEY}.pub"), f".ssh/{KEY}.pub"),
-        ("a pair whose private half is a link", pair_through_a_link, f".ssh/{KEY}"),
-        ("the SSH directory is a link", ssh_link, ".ssh"),
-        ("the SSH directory is a link to a pair", ssh_link_with_a_pair, ".ssh"),
-        ("the SSH directory is a link to a missing one", ssh_link_to_missing, ".ssh"),
-        ("the SSH directory is a file", ssh_file, ".ssh"),
-        ("the home is missing", no_home, ""),
-    ]
-    # Root reads a closed directory, so only an ordinary account sees this one.
-    if os.geteuid() != 0:
-        cases.append(("the SSH directory cannot be read", ssh_closed, f".ssh/{KEY}"))
+    def home_link(host: Host) -> None:
+        host.home.rmdir()
+        host.home.symlink_to(host.elsewhere)
 
-    def attempt(case: tuple[str, Callable[[Host], None], str | None]) -> str | None:
+    def nothing(host: Host) -> None:
+        pass
+
+    private, public = f".ssh/{KEY}", f".ssh/{KEY}.pub"
+    alone, kind = "{0} is there without {1}", "{0} is not a regular file"
+    real = "{0} is not a real directory that belongs to " + ACCOUNT
+    owned = "{0} is not a directory that belongs to " + ACCOUNT
+    guarded = "{0} is not a directory that only " + ACCOUNT + " can write to"
+    # (the case, how the home is prepared, how the sentence starts, what it names, what the account database says)
+    cases: list[tuple[str, Callable[[Host], None], str | None, tuple[str, ...], dict]] = [
+        ("a pair with a passphrase", passphrase, None, (), {}),
+        ("a pair in a directory nobody can write to", ssh_mode(0o500, pair=True), None, (), {}),
+        ("only the private half", only("private"), alone, (private, public), {}),
+        ("only the public half", only("public"), alone, (public, private), {}),
+        ("the private half is a link to a missing file", link(KEY), alone, (private, public), {}),
+        ("the public half is a link to a missing file", link(f"{KEY}.pub"), alone, (public, private), {}),
+        ("the private half is a directory", directory(KEY), alone, (private, public), {}),
+        ("the public half is a directory", directory(f"{KEY}.pub"), alone, (public, private), {}),
+        ("the private half is a pipe", pipe, alone, (private, public), {}),
+        ("a pair whose private half is a link", pair_through_a_link, kind, (private,), {}),
+        ("the SSH directory is a link", ssh_link, real, (".ssh",), {}),
+        ("the SSH directory is a link to a pair", ssh_link_with_a_pair, real, (".ssh",), {}),
+        ("the SSH directory is a link to a missing one", ssh_link_to_missing, real, (".ssh",), {}),
+        ("the SSH directory is a file", ssh_file, real, (".ssh",), {}),
+        ("others can write to the SSH directory", ssh_mode(0o777), guarded, (".ssh",), {}),
+        ("others can write to the home", home_mode(0o775), guarded, ("",), {}),
+        ("the home is missing", no_home, owned, ("",), {}),
+        ("the home is a link", home_link, owned, ("",), {}),
+        ("the tasks run as another account", nothing, "{0} would be written by another account than " + ACCOUNT,
+         ("",), {"uid": os.getuid() + 1}),
+        ("the home is not a whole path", nothing,
+         f"The home of {ACCOUNT} in the account database is not an absolute path", (), {"home": "somewhere/home"}),
+    ]
+    # Root reads and writes whatever the mode says, so only an ordinary account sees these.
+    if os.geteuid() != 0:
+        cases += [
+            ("the SSH directory cannot be read", ssh_closed, "{0} could not be looked at", (private,), {}),
+            ("the SSH directory cannot be written", ssh_mode(0o500), guarded, (".ssh",), {}),
+            ("the home cannot be written", home_mode(0o555), guarded, ("",), {}),
+        ]
+
+    def attempt(case: tuple[str, Callable[[Host], None], str | None, tuple[str, ...], dict]) -> str | None:
         """What went wrong in this case, so that one break shows every case it reaches."""
-        label, prepare, named = case
-        host = Host(base, label)
+        label, prepare, start, named, database = case
+        host = Host(base, label, **database)
         prepare(host)
         before = host.snapshot()
         try:
             ok, changed, output = host.run()
             after = host.snapshot()
         finally:
-            if host.ssh.is_dir() and not host.ssh.is_symlink():
-                host.ssh.chmod(0o700)
+            # So that the fixture can be removed.
+            for directory in (host.home, host.ssh):
+                if directory.is_dir() and not directory.is_symlink():
+                    directory.chmod(0o700)
         if after != before:
             return (f"{label}: the apply changed "
                     f"{sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))}")
@@ -424,11 +475,11 @@ def check_existing(base: Path) -> None:
             return f"{label}: the apply did not go on:\n{output}"
         if changed or host.keygen_calls():
             return f"{label}: the apply reports a change:\n{output}"
-        if named is None:
+        if start is None:
             return f"{label}: a complete pair was reported:\n{output}" if LEFT in said(output) else None
-        path = str(host.home / named) if named else str(host.home)
-        if f'"msg": "{path} ' not in said(output) or said(output).count(LEFT) != 1:
-            return f"{label}: the apply does not say in one sentence that {path} is in the way:\n{output}"
+        sentence = start.format(*(str(host.home / name) if name else str(host.home) for name in named))
+        if f'"msg": "{sentence}' not in said(output) or said(output).count(LEFT) != 1:
+            return f"{label}: the apply does not say in one sentence: {sentence}\n{output}"
         return None
 
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -488,15 +539,18 @@ def check_account(made: Host) -> None:
                 f"{task['name']!r} chooses who runs it")
         if module_of(task) in ("ansible.builtin.stat", "ansible.builtin.file", "ansible.builtin.command"):
             require(inside, f"{task['name']!r} touches the home outside the block that becomes the administrator")
-    looks = [task["ansible.builtin.stat"] for task in block["block"] if "ansible.builtin.stat" in task]
-    require(len(looks) == 1 and all(looks[0].get(option) is False for option in
+    looks = [task for task in block["block"] if "ansible.builtin.stat" in task]
+    require(len(looks) == 1 and all(looks[0]["ansible.builtin.stat"].get(option) is False for option in
                                     ("follow", "get_checksum", "get_mime", "get_attributes")),
             "the look follows links, or reads more than names and kinds")
+    require(looks[0].get("when") == "base_guest_key_as_owner | bool", "the look does not wait for the right account")
     made_as = [task["ansible.builtin.file"] for task in block["block"] if "ansible.builtin.file" in task]
     require(made_as == [{"path": "{{ base_guest_key_dir }}", "state": "directory", "mode": "0700", "follow": False}],
             f"the SSH directory is not made as a plain 0700 directory, through no link: {made_as}")
-    require(len([task for task in block["block"] if "ansible.builtin.command" in task]) == 1,
-            "more than one command runs below the home")
+    commands = [task["ansible.builtin.command"]["argv"][:2] for task in block["block"]
+                if "ansible.builtin.command" in task]
+    require(commands == [["id", "-u"], ["/bin/sh", "-c"]],
+            f"the block runs more than the question of who it is and ssh-keygen: {commands}")
 
 
 def main() -> int:

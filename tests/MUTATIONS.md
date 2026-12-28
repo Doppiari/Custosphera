@@ -11932,22 +11932,28 @@ either list.
 untouched files were green before the first and after the last. The contract
 runs the tasks with the real `ssh-keygen` in a temporary home, so a break that
 replaces or follows something is seen as a changed path, not read in the YAML.
-Paths are given from the fake host's directory.
+One break shows every case it reaches; the first is given here. Paths are
+given from the fake host's directory.
 
 | Mutation | Break | Observed red |
 | --- | --- | --- |
-| `public-half-not-looked-at` | `T`: the fourth look is at the private half again. | `only the public half: the apply changed ['home/.ssh', 'home/.ssh/hyperlab_ed25519', 'home/.ssh/hyperlab_ed25519.pub']`, and three more cases |
-| `look-follows-links` | `T`: the look has `follow: true`. | `the private half is a link to a missing file: the apply changed ['elsewhere', 'elsewhere/missing', 'home/.ssh', 'home/.ssh/hyperlab_ed25519.pub']`, and five more cases |
+| `public-half-not-looked-at` | `T`: the fourth look is at the private half again. | `only the public half: the apply changed ['home/.ssh', 'home/.ssh/hyperlab_ed25519', 'home/.ssh/hyperlab_ed25519.pub']`, after `only the private half: the apply does not say in one sentence: ...` |
+| `look-follows-links` | `T`: the look has `follow: true`. | `the private half is a link to a missing file: the apply changed ['elsewhere', 'elsewhere/missing', 'home/.ssh', 'home/.ssh/hyperlab_ed25519.pub']`, and the same for the public half |
 | `keygen-as-root` | `T`: the task that runs `ssh-keygen` has `become_user: root`. | `ssh-keygen did not run as the administrator: [{'as': 'root', ...` |
 | `block-does-not-become` | `T`: the block has no `become` and no `become_user`. | `ssh-keygen did not run as the administrator: [{'as': None, ...` |
+| `account-not-asked` | `T`: the block takes itself for the administrator without asking. | `the tasks run as another account: the apply does not say in one sentence: home would be written by another account than ...` |
+| `look-as-anybody` | `T`: the look does not wait for the answer. | `the look does not wait for the right account` |
+| `account-asked-only-when-applying` | `T`: the question has no `check_mode: false`. | `previewed with ssh-keygen: check mode does not name what an apply would make` |
 | `not-imported` | `M`: the import is removed. | `the base role does not always run its Machine key tasks` |
 | `import-tagged-never` | `M`: the import carries `tags: [never]`. | the same message |
 | `public-half-shown` | `T`: the closing message also holds the content of the `.pub` file. | `an apply with -vvv --diff shows a half of the Machine key` |
 | `input-left-open` | `T`: `ssh-keygen` is run without the shell that closes its input. | `ssh-keygen could be asked a question: its input was pipe:[...]` |
-| `ssh-directory-not-judged` | `T`: an SSH directory of any kind is accepted. | `the SSH directory is a link: the apply changed ['elsewhere', 'elsewhere/hyperlab_ed25519', 'elsewhere/hyperlab_ed25519.pub']`, and three more cases |
-| `lone-half-not-reported` | `T`: one half alone is not an obstacle. | `only the private half: the apply does not say in one sentence that home/.ssh/hyperlab_ed25519 is in the way`, and `only the public half: the apply changed [...]` |
-| `kind-not-judged` | `T`: a private half that is not a regular file is accepted beside a public one. | `a pair whose private half is a link: the apply does not say in one sentence that home/.ssh/hyperlab_ed25519 is in the way` |
-| `failed-look-ignored` | `T`: a half that could not be looked at counts as absent. | `the SSH directory cannot be read: the apply does not say in one sentence that home/.ssh/hyperlab_ed25519 is in the way` |
+| `ssh-directory-not-judged` | `T`: an SSH directory of any kind and owner is accepted. | `the SSH directory is a link: the apply does not say in one sentence: home/.ssh is not a real directory that belongs to ...`, and three more cases |
+| `others-may-write` | `T`: a place that group or others can write to is accepted. | `others can write to the SSH directory: the apply changed ['home/.ssh', 'home/.ssh/hyperlab_ed25519', 'home/.ssh/hyperlab_ed25519.pub']`, and the same for the home |
+| `unwritable-place-tried` | `T`: a place the account cannot write to is accepted. | `the SSH directory cannot be written: the apply did not go on`, and the same for the home |
+| `lone-half-not-reported` | `T`: one half alone is not an obstacle. | `only the public half: the apply changed ['home/.ssh', 'home/.ssh/hyperlab_ed25519', 'home/.ssh/hyperlab_ed25519.pub']`, after `only the private half: the apply does not say in one sentence: ...` |
+| `kind-not-judged` | `T`: a private half that is not a regular file is accepted beside a public one. | `a pair whose private half is a link: the apply does not say in one sentence: home/.ssh/hyperlab_ed25519 is not a regular file` |
+| `failed-look-ignored` | `T`: a half that could not be looked at counts as absent. | `the SSH directory cannot be read: the apply does not say in one sentence: home/.ssh/hyperlab_ed25519 could not be looked at` |
 | `made-in-check-mode` | `T`: the `ssh-keygen` task has `check_mode: false`. | `previewed with ssh-keygen: the check mode run failed` |
 | `directory-made-in-check-mode` | `T`: the directory task has `check_mode: false`. | `previewed with ssh-keygen: check mode changed the home` |
 | `missing-account-passed-over` | `T`: the assertion accepts a missing entry in every mode. | `an apply passed over a missing administrator account` |
@@ -11961,7 +11967,7 @@ Paths are given from the fake host's directory.
 | `home-from-the-environment` | `T`: the home is the `HOME` of whoever runs Ansible. | `a task builds a path from 'HOME', not from the account database` |
 | `another-key-name` | `T`: the key is `id_ed25519`. | `the key is not .ssh/hyperlab_ed25519 below that home` |
 
-All twenty-four were red. The last three were given to `check_home_source`
+All twenty-nine were red. The last three were given to `check_home_source`
 alone, which is the first thing the contract runs: the account of a fake host
 is the one that runs the contract, so a role that builds the home from the name
 must be stopped before Ansible starts. For the same reason the recorder in
@@ -11972,5 +11978,10 @@ out, the run through the import is red too: `an apply on an empty home made no
 Machine key`.
 
 `lone-half-not-reported` shows what the look is for: without it `ssh-keygen`
-replaced a public half that stood alone, as it does by hand. No host was
-applied for this table, and the task that installs `openssh` was read, not run.
+replaced a public half that stood alone, as it does by hand.
+
+Three cases need an account that the modes of a directory can stop, so they
+are left out when root runs the contract: a directory that cannot be read, and
+a directory or a home that cannot be written. `unwritable-place-tried` and
+`failed-look-ignored` are red only for an ordinary account. No host was applied
+for this table, and the task that installs `openssh` was read, not run.

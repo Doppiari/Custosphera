@@ -48,6 +48,10 @@
       one is already present.
 
 # Everything below the home is done as the administrator, never as root.
+# Ansible leaves out a become to the account it believes it already is, and
+# it believes the environment: after a plain `su` that is root under the
+# administrator's name. So the block first asks who it is, and as anybody
+# else it neither looks nor writes.
 - name: Make the Machine key on a host that has none
   when: ansible_facts.getent_passwd[admin_user] is not none
   become: true
@@ -56,14 +60,26 @@
     base_guest_key_home: "{{ ansible_facts.getent_passwd[admin_user][4] }}"
     base_guest_key_dir: "{{ base_guest_key_home }}/.ssh"
     base_guest_key_path: "{{ base_guest_key_dir }}/hyperlab_ed25519"
+    base_guest_key_as_owner: >-
+      {{ base_guest_key_runner.stdout | default('') | trim
+         == ansible_facts.getent_passwd[admin_user][1] }}
     # With no obstacle the halves are both there or both absent.
     base_guest_key_wanted: >-
       {{ base_guest_key_obstacle is falsy
          and not base_guest_key_seen.results[2].stat.exists }}
   block:
+    - name: Read which account runs these tasks
+      ansible.builtin.command:
+        argv: [id, -u]
+      register: base_guest_key_runner
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
     # The names and kinds only, and no link followed: a link is something
     # in the way, wherever it points.
     - name: Look at the home, its SSH directory and both halves of the key
+      when: base_guest_key_as_owner | bool
       ansible.builtin.stat:
         path: "{{ item }}"
         follow: false
@@ -80,7 +96,9 @@
 
     # Empty when the pair is complete, or when nothing at all is there and
     # the directory is missing or is the account's own. A path that could
-    # not be looked at is in the way too.
+    # not be looked at is in the way too. A new key also needs a place that
+    # the account can write to and nobody else can: otherwise ssh-keygen
+    # fails, or another account can put a link there after the look.
     - name: Find what is in the way of a new Machine key
       ansible.builtin.set_fact:
         base_guest_key_obstacle: >-
@@ -88,6 +106,9 @@
           {%- set owner = ansible_facts.getent_passwd[admin_user][1] -%}
           {%- if base_guest_key_home is not match('/') -%}
           The home of {{ admin_user }} in the account database is not an absolute path
+          {%- elif not base_guest_key_as_owner | bool -%}
+          {{ base_guest_key_home }} would be written by another account than {{ admin_user }}
+          (uid {{ base_guest_key_runner.stdout | default('', true) | trim | default('unknown', true) }})
           {%- elif home.stat is not defined -%}
           {{ home.item }} could not be looked at ({{ home.msg | default('no reason given', true) }})
           {%- elif not (home.stat.exists and home.stat.isdir and not home.stat.islnk
@@ -110,6 +131,14 @@
           {{ private.item }} is not a regular file
           {%- elif public.stat.exists and not (public.stat.isreg and not public.stat.islnk) -%}
           {{ public.item }} is not a regular file
+          {%- elif not private.stat.exists
+                   and (home.stat.wgrp or home.stat.woth
+                        or (not dir.stat.exists and not (home.stat.writeable and home.stat.executable))) -%}
+          {{ home.item }} is not a directory that only {{ admin_user }} can write to
+          {%- elif not private.stat.exists and dir.stat.exists
+                   and not (dir.stat.writeable and dir.stat.executable
+                            and not dir.stat.wgrp and not dir.stat.woth) -%}
+          {{ dir.item }} is not a directory that only {{ admin_user }} can write to
           {%- endif -%}
 
     # An existing directory is left as it is. A link that appeared since the
