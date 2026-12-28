@@ -563,13 +563,16 @@ def test_tool_alone() -> None:
                 "manifest changed", "a manifest changed since the plan")
         other.untouched("a manifest changed since the plan")
 
-        # What the tool is asked is exact.
+        # What the tool is asked is exact, and the base is a file of the store.
+        outside = other.store.parent / "elsewhere/capture.qcow2"
+        outside.parent.mkdir()
+        outside.write_bytes(other.base.read_bytes())
         for request, words in (
             ({key: value for key, value in other.request.items() if key != "store"}, "request"),
             ({**other.request, "replace": "yes"}, "request"),
             ({**other.request, "sha256": "ABC"}, "request"),
             ([other.request], "request"),
-            ({**other.request, "base": str(other.manifest)}, "not in the image store"),
+            ({**other.request, "base": str(outside)}, "not in the image store"),
             ({**other.request, "base": "bases/linux/capture.qcow2"}, "absolute"),
         ):
             refused(other.tool(request=request), words, f"a request that is {request!r}")
