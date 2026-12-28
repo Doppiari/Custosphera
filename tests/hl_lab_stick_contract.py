@@ -15,7 +15,12 @@ definition apart, as libvirt does, and a temporary directory for the pool:
   3. a lab host that stops and starts again has no stick, and the image it
      wrote to is used again, never made again;
   4. the image is refused when the pool, the file or libvirt's description
-     of the volume is not what the tool made.
+     of the volume is not what the tool made;
+  5. the checker reads the whole definition it accepts: one domain, one
+     name, one devices section, and no QEMU command-line addition, which
+     could bring a USB disk the device rules never see; the lab host runs
+     when a line of the listing is its name, not when a word is; an attach
+     libvirt acknowledges and does not perform is not reported as done.
 """
 
 from __future__ import annotations
@@ -43,6 +48,7 @@ POOL = "hl-lab-pool"
 DIRECTORY = "/var/lib/libvirt/images/hl-lab"
 SIZE = 16 * 1024 * 1024
 TARGETS = {1: "sdc", 2: "sdd"}
+QEMU = "http://libvirt.org/schemas/domain/qemu/1.0"
 
 
 def disk(number: int, directory: str = DIRECTORY) -> ET.Element:
@@ -54,6 +60,24 @@ def disk(number: int, directory: str = DIRECTORY) -> ET.Element:
         f'<target dev="{TARGETS[number]}" bus="usb" removable="on"/>'
         f"<serial>HL-LAB-{number}</serial>"
         "</disk>")
+
+
+def unseen_devices(directory: str = DIRECTORY) -> list[ET.Element]:
+    """What a second devices section could hide from a reader of the first."""
+    other = disk(1, directory)
+    other.find("source").set("file", f"{directory}/other.raw")
+    return [disk(1, directory), other,
+            ET.fromstring('<hostdev mode="subsystem" type="usb"><source><vendor id="0x0781"/>'
+                          '<product id="0x5567"/></source></hostdev>'),
+            ET.fromstring('<redirdev bus="usb" type="spicevmc"/>')]
+
+
+def usb_storage_arguments(tree: ET.Element, file: str) -> ET.Element:
+    """A USB disk given to QEMU directly, outside every device libvirt describes."""
+    block = ET.SubElement(tree, f"{{{QEMU}}}commandline")
+    for value in ("-drive", f"file={file},if=none,id=stick,format=raw", "-device", "usb-storage,drive=stick"):
+        ET.SubElement(block, f"{{{QEMU}}}arg", value=value)
+    return block
 
 
 def same(first: ET.Element, second: ET.Element) -> bool:
@@ -78,6 +102,8 @@ class Lab(unittest.TestCase):
         self.running = True
         self.paused = False
         self.pending = False
+        self.ignored = False
+        self.others = ["dev-01"]
         self.changes: list[str] = []
         self.sent: list[tuple[str, ET.Element]] = []
         # What libvirt says of the pool and of a volume; a test changes one field.
@@ -97,7 +123,7 @@ class Lab(unittest.TestCase):
         if verb == "list":
             self.assertIn(args, (["--state-running", "--name"], ["--name"]))
             listed = self.running and not (self.paused and "--state-running" in args)
-            out = "dev-01\n" + (DOMAIN + "\n" if listed else "")
+            out = "".join(name + "\n" for name in [*self.others, *([DOMAIN] if listed else [])])
         elif verb == "dumpxml":
             self.assertIn(args, ([DOMAIN], ["--inactive", DOMAIN]))
             tree = self.live if self.running and args == [DOMAIN] else self.saved
@@ -131,7 +157,9 @@ class Lab(unittest.TestCase):
             self.sent.append((verb, deepcopy(device)))
             devices = self.live.find("devices")
             held = [d for d in self.usb() if d.find("target").get("dev") == device.find("target").get("dev")]
-            if verb == "attach-device":
+            if verb == "attach-device" and self.ignored:
+                pass
+            elif verb == "attach-device":
                 self.assertEqual(held, [])
                 # What libvirt adds to a device it holds.
                 device.find("source").set("index", str(len(self.usb()) + 4))
@@ -224,6 +252,27 @@ class Lab(unittest.TestCase):
             self.assertEqual(hl_lab.main(["stick", "unplug"]), 2)
         self.assertEqual(self.changes[-1], "detach-device")
 
+    def test_ignored_plug(self) -> None:
+        self.ignored = True
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(hl_lab.main(["stick", "plug"]), 2)
+        self.assertEqual(self.changes[-1], "attach-device")
+        self.assertEqual(self.usb(), [])
+
+    def test_running_by_its_whole_name(self) -> None:
+        # Paused, so still with a domain id, beside domains whose names hold its name.
+        self.paused = True
+        look_alikes = ["copy of hl-lab-host", "hl-lab-host 2", " hl-lab-host", "hl-lab-host-old"]
+        for name in look_alikes:
+            self.others = [name]
+            for action in ("plug", "unplug"):
+                self.command("stick", action, refuse=True)
+        self.others = ["dev-01", *look_alikes]
+        self.paused = False
+        self.command("stick", "plug")
+        self.command("stick", "unplug")
+        self.assertEqual(self.changes, ["vol-create-as", "attach-device", "detach-device"])
+
     def test_arguments_and_guard(self) -> None:
         with self.assertRaises(SystemExit) as exc, redirect_stderr(io.StringIO()):
             hl_lab.main(["stick", "reset"])
@@ -254,6 +303,26 @@ class Lab(unittest.TestCase):
         # The running definition is the running domain's, or it is not trusted.
         del self.live.attrib["id"]
         self.command("stick", "plug", refuse=True)
+        self.live.set("id", "3")
+        # What the device rules do not read must not be there, saved or running.
+        for tree in ("live", "saved"):
+            original = getattr(self, tree)
+            for extra in unseen_devices(str(self.pool)):
+                changed = deepcopy(original)
+                ET.SubElement(changed, "devices").append(extra)
+                setattr(self, tree, changed)
+                for action in ("plug", "unplug"):
+                    self.command("stick", action, refuse=True)
+            for file in (str(self.image), "/dev/sdb"):
+                changed = deepcopy(original)
+                usb_storage_arguments(changed, file)
+                setattr(self, tree, changed)
+                for action in ("plug", "unplug"):
+                    self.command("stick", action, refuse=True)
+                if tree == "saved":
+                    self.command("start", "--isolation-checked", refuse=True)
+            setattr(self, tree, original)
+        self.command("stick", "plug")
 
     def test_storage(self) -> None:
         real = self.pool.rename(self.pool.with_name("elsewhere"))
@@ -386,6 +455,57 @@ class Definitions(unittest.TestCase):
         self.first.remove(mirror)
         ET.SubElement(ET.SubElement(self.first, "backingStore"), "source", file="/dev/sdb")
         self.refused(self.tree, live=True, why="a backing file")
+
+    def test_qemu_additions(self) -> None:
+        self.devices.remove(self.first)
+        self.assertEqual(hl_lab_check.problems(self.tree), [])
+        for file in (DIRECTORY + "/hl-lab-stick-1.raw", DIRECTORY + "/other.raw", "/dev/sdb"):
+            tree = deepcopy(self.tree)
+            usb_storage_arguments(tree, file)
+            self.refused(tree, live=False, why=f"saved, QEMU arguments with {file}")
+            tree.set("id", "8")
+            self.refused(tree, live=True, why=f"running, QEMU arguments with {file}")
+        for tag in ("override", "capabilities", "deprecation"):
+            tree = deepcopy(self.tree)
+            ET.SubElement(tree, f"{{{QEMU}}}{tag}")
+            self.refused(tree, live=False, why=f"qemu:{tag}")
+        # As libvirt writes it, with the prefix declared on the root.
+        text = hl_lab.domain_xml(False)
+        self.assertEqual(text.count('<domain type="kvm">'), 1)
+        text = text.replace('<domain type="kvm">', f'<domain type="kvm" id="8" xmlns:qemu="{QEMU}">')
+        self.assertEqual(hl_lab_check.problems(ET.fromstring(text), live=True), [])
+        text = text.replace("</domain>", '<qemu:commandline><qemu:arg value="-device"/>'
+                            '<qemu:arg value="usb-host,hostbus=1,hostport=2"/></qemu:commandline></domain>')
+        for live in (False, True):
+            self.refused(ET.fromstring(text), live=live, why="a host USB device in QEMU's own arguments")
+
+    def test_one_domain_one_name_one_devices(self) -> None:
+        self.devices.remove(self.first)
+        self.tree.set("id", "8")
+        for live in (False, True):
+            self.assertEqual(hl_lab_check.problems(self.tree, live=live), [])
+            for extra in [*unseen_devices(), None]:
+                for position in (0, len(self.tree)):
+                    tree = deepcopy(self.tree)
+                    second = ET.Element("devices")
+                    tree.insert(position, second)
+                    if extra is not None:
+                        second.append(deepcopy(extra))
+                    why = "empty" if extra is None else ET.tostring(extra, encoding="unicode")
+                    self.refused(tree, live=live, why=f"a second devices section at {position}: {why}")
+            for name, position in (("hl-lab-host", 0), ("dev-01", 0), ("dev-01", len(self.tree))):
+                tree = deepcopy(self.tree)
+                second = ET.Element("name")
+                second.text = name
+                tree.insert(position, second)
+                self.refused(tree, live=live, why=f"a second name {name} at {position}")
+            for tag in ("domainsnapshot", "domstatus", "devices"):
+                tree = deepcopy(self.tree)
+                tree.tag = tag
+                self.refused(tree, live=live, why=f"a {tag} document")
+            wrapped = ET.Element("domstatus", id="8")
+            wrapped.append(deepcopy(self.tree))
+            self.refused(wrapped, live=live, why="a domain inside another document")
 
     def test_image_under_another_shape(self) -> None:
         """A stick's image is a stick's alone, and the USB bus carries only sticks."""

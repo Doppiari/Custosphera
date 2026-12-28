@@ -327,7 +327,8 @@ def plugged(stick: Stick) -> bool:
 
 
 def change_stick(action: str, stick: Stick) -> None:
-    if virsh("list", "--state-running", "--name").stdout.split().count(DOMAIN) != 1:
+    # A whole line of the listing: a domain's name may hold spaces and this name.
+    if virsh("list", "--state-running", "--name").stdout.split("\n").count(DOMAIN) != 1:
         raise Refused(f"{DOMAIN} is not running; a stick exists only while it runs")
     checked(virsh("dumpxml", "--inactive", DOMAIN).stdout, "the defined lab host")
     present = plugged(stick)

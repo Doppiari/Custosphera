@@ -7,7 +7,9 @@ folder or memory, no SPICE agent channel, disks only as volumes of its own
 pool, an emulated TPM 2.0, Secure Boot capable firmware, its own network
 only, a CPU that can run nested Machines, and a display that listens on
 loopback or a socket (the rule every Machine follows,
-tools/guest_xml_contract.py).
+tools/guest_xml_contract.py). It is one domain with one name and one devices
+section, and gives QEMU no argument or property of its own (no qemu:
+element): those would be devices that no rule here reads.
 
 The one exception is the tool's own two emulated USB sticks: a raw image of
 the lab pool on the USB bus, with the target and the serial the tool gives
@@ -33,6 +35,9 @@ NAME = "hl-lab-host"
 NETWORK = "hl-lab-testbed"
 POOL = "hl-lab-pool"
 POOL_DIR = "/var/lib/libvirt/images/hl-lab/"
+# qemu:commandline and qemu:override give QEMU arguments and device properties
+# that no rule below reads.
+QEMU_NAMESPACE = "http://libvirt.org/schemas/domain/qemu/1.0"
 
 
 class Stick(NamedTuple):
@@ -100,14 +105,20 @@ def secure_boot_firmware(root: ET.Element) -> bool:
 
 def problems(root: ET.Element, *, live: bool = False) -> list[str]:
     """live: the XML is the running domain's, the only place a stick may be."""
+    if root.tag != "domain":
+        return ["the document is not a domain definition"]
     found = []
     if live and not root.get("id", "").isdecimal():
         found.append("the definition is not a running domain's: it has no domain id")
-    if root.findtext("./name") != NAME:
-        found.append(f"the domain is not named {NAME}")
-    devices = root.find("./devices")
-    if devices is None:
-        return found + ["the domain has no devices section"]
+    if [node.text for node in root.findall("./name")] != [NAME]:
+        found.append(f"the domain is not named {NAME}, once")
+    if any(node.tag.startswith(f"{{{QEMU_NAMESPACE}}}") for node in root.iter()):
+        found.append("QEMU is given arguments or properties outside the device rules (a qemu: element)")
+    # Every rule below reads one devices section; a second one would go unread.
+    sections = root.findall("./devices")
+    if len(sections) != 1:
+        return found + [f"the domain has {len(sections)} devices sections, not one"]
+    devices = sections[0]
     for tag, why in (("hostdev", "a host device is passed through"),
                      ("redirdev", "USB is redirected"),
                      ("filesystem", "a host folder is shared"),

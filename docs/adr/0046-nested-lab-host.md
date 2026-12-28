@@ -92,8 +92,10 @@ the tool can plug two emulated USB disks into the running lab host:
   host that stops comes back without one, whatever was plugged. The image
   stays in the pool, with what the lab host wrote to it, until `destroy`
   removes the pool's volumes.
-- Before either action the lab host must be running, and both the saved
-  and the running definition must pass the checker. After it the tool reads
+- Before either action the lab host must be running, by a whole line of
+  libvirt's listing of running domains and not by a word in another
+  domain's name, and both the saved and the running definition must pass
+  the checker. After it the tool reads
   the running definition again and reports the change only if it is there.
   A second plug of the same stick and an unplug of an absent one are
   refused.
@@ -108,6 +110,14 @@ a running domain (`hl_lab_check.py --live DOMAIN.xml`). Without `--live` it
 is checking a saved definition, where a stick is refused. A stick's image
 on another bus, a passed-through device and USB redirection are refused
 either way. The rules for the lab host's own disks are unchanged.
+
+An exception for a device is only as good as the checker's reading of the
+whole definition, so it now refuses what its device rules would never
+read: a document that is not one domain, a second name, a second devices
+section, and any element of QEMU's own namespace (`qemu:commandline`,
+`qemu:override`), which would hand QEMU a USB disk or a host device beside
+every device libvirt describes
+([the problem note](../../problems/hl-lab-check-read-part-of-a-definition.md)).
 
 Unmount a stick's filesystem inside the lab host before unplugging it: the
 unplug is the pull of a real stick.

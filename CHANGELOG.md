@@ -8,7 +8,7 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
-## 2026-12-28
+## 2026-12-29
 
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
@@ -30,6 +30,13 @@ mean each one has been checked on a laptop. Hardware results are kept
   out while it runs, so handing a USB device to a Machine can be tried without real
   hardware. A stick is never part of the lab as it is saved: when the lab stops, it comes
   back without one. This passes the automated tests; it has not yet been tried in the lab.
+- **Fixed:** the check that keeps real hardware out of the nested test lab now refuses a
+  lab description it would only read in part: extra arguments handed straight to QEMU, a
+  second list of devices or a second name. Any of them could have carried a USB disk or
+  a device of the computer past the check.
+
+## 2026-12-28
+
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's
