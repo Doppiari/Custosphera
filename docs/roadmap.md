@@ -309,6 +309,12 @@ Procedure: [`golden-image-workbench.md`](golden-image-workbench.md).
       operation that opens its overlay, a permanent one is an independent
       clone of a verified base, a derivation checks it first
       (`tests/sealed_base_use_contract.py`, software-verified)
+- [x] a sealed workstation image leaves the store for the owner's other
+      computer: `image-export.yml` validates it, copies it into a directory,
+      reads it back and replaces nothing
+      (`tests/image_export_contract.py`, software-verified)
+- [ ] `arch-dev-20261003` carried on a stick from Nitro to Predator, imported
+      and validated there
 
 ### 4. Templates
 

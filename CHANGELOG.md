@@ -16,6 +16,12 @@ mean each one has been checked on a laptop. Hardware results are kept
   ordinary virtual display; with the card it starts exactly as before. This reaches a
   workstation when its setup is applied again. It passes the automated tests; no
   workstation has been started without its GPU on a laptop yet.
+- **Added:** a sealed workstation image can be copied out of the image store into a folder
+  you name, for example on a USB stick, to bring it to your own second computer, which
+  imports it with the two usual commands. The copy is read back from the stick and compared
+  before it gets its name, nothing already on the stick is replaced, and a Windows image, an
+  image with personal data in it and an image that can simply be downloaded are refused.
+  This passes the automated tests; no image has been carried between two laptops yet.
 - **Fixed:** importing a Linux image that says it carries the QEMU Guest Agent now installs
   the tool that looks inside the image before it downloads or copies anything. On a host
   that had never sealed an image the tool was missing: the import copied the whole image,

@@ -182,6 +182,9 @@ These playbooks are maintenance tools, not an alternative installation order.
 - `image-rereceipt.yml` re-issues the provenance receipt of one sealed
   official cloud image after its manifest policy changed
   ([ADR 0024](adr/0024-rereceipt-after-policy-change.md)).
+- `image-export.yml` copies one sealed workstation image, with its manifest
+  and a checksum file, into a directory you name, to
+  [carry it to your other computer](golden-image-workbench.md#carry-it-to-your-other-computer).
 
 Every image starts in check mode. Public manifests stay `not-built` until the
 operator commits reviewed checksum and provenance evidence. Interactive source

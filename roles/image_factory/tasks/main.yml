@@ -6,8 +6,8 @@
       - image_factory_manifest is string
       - image_factory_manifest | length > 0
     fail_msg: >-
-      image_factory_operation must be prepare, validate or rereceipt, and
-      image_factory_manifest must name one checked-in file below images/.
+      image_factory_operation must be prepare, validate, rereceipt or export,
+      and image_factory_manifest must name one checked-in file below images/.
 
 - name: Inspect the verified image-store identity manifest
   ansible.builtin.stat:
@@ -75,8 +75,10 @@
       - --store
       - "{{ hyperlab_root }}"
       - --operation
-      # Re-receipt plans exactly what validation plans.
-      - "{{ 'validate' if image_factory_operation == 'rereceipt' else image_factory_operation }}"
+      # Re-receipt and export plan exactly what validation plans.
+      - >-
+        {{ 'validate' if image_factory_operation == 'rereceipt' or image_factory_operation == 'export'
+           else image_factory_operation }}
       - --source-url
       - "{{ image_factory_source_url }}"
       - --source-sha256
@@ -201,6 +203,10 @@
 - name: Re-issue the receipt of the selected sealed official image
   when: image_factory_operation == 'rereceipt'
   ansible.builtin.include_tasks: rereceipt.yml
+
+- name: Export the selected sealed image
+  when: image_factory_operation == 'export'
+  ansible.builtin.include_tasks: export.yml
 
 - name: Record that the image_factory brick is available
   ansible.builtin.include_role:
