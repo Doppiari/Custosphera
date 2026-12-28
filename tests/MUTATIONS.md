@@ -13290,3 +13290,46 @@ This is software verification only. The role was applied by the installed
 Ansible to paths below a temporary folder, with the owner left out; it was
 not applied to a host, and the command has not run as root or against
 libvirt.
+
+## Inspect a Machine without changing its transaction
+
+On 2026-12-28 each break below turned its check red. After each break,
+copy the saved file back and repeat the same check. All 23 restored runs
+passed. The fixtures use a temporary store and synthetic observations.
+
+### Stop after classification
+
+Run `python tests/guest_order_contract.py`. Change
+`roles/guest/tasks/main.yml` unless another file is named.
+
+| Break, one at a time | Observed red |
+| --- | --- |
+| Move the report block just after acquiring the per-VM lock, or change its operation to `validate`. | The block following `inspect.yml` no longer ends inspection. |
+| Remove the final `meta: end_host` task. | Inspection can reach the lifecycle locks. |
+| Restore the identity condition `guest_operation != 'create'`. | The role refuses an inspection before the QEMU account exists. |
+| Insert a `file` task with `state: touch` before the include. | The read-only path contains an unreviewed module. |
+| Insert a command with `argv: [touch, example]` at the same point, first without `changed_when`, then with `changed_when: false`. | The first command can report a change. The second adds an unreviewed command even though it reports no change. |
+| In `playbooks/vm-inspect.yml`, disable `become` or change the guarded brick to `other`. | The play loses privilege or differs from the guest role sequence in `vm-destroy.yml`. |
+| In that play, enable `get_checksum`, `get_mime` or `get_attributes` separately. | Each adds a probe beyond file status. |
+| In `roles/guest/defaults/main.yml`, default the expectation to `clean` or remove `inspect` from the operations. | The default report becomes a refusal or the operation disappears. |
+
+### Report the observed paths and enforce an empty store for the name
+
+Run the inspection part of `python tests/guest_contract.py` with
+`PYTHONPATH=tests python -c 'import guest_contract as g; g.test_inspect_transaction()'`.
+Each break is in the report block of `roles/guest/tasks/main.yml`.
+
+| Break, one at a time | Observed red |
+| --- | --- |
+| Remove the assertion task, or replace its condition under `that` with `true`. | The first loses the gate. The second accepts an unfinished clone as clean. |
+| Run the assertion when the expectation is empty instead of `clean`. | A plain report refuses the unfinished clone. |
+| Replace the `partial` label with `clean`. | The staged clone reports clean. |
+| Let the presence of NVRAM alone suffice for the clean label. | The complete Machine after first boot reports clean. |
+| Omit `guest_disk_new_stat.stat` from the paths. | The clone in progress loses its staging path. |
+| Always report `domain_defined: false`. | The domain disappears between definition and the state record. |
+| Negate `guest_transaction_complete` in the failure message. | A cut during cloning gets the complete-transaction message. |
+
+In `tests/sealed_base_use_contract.py`, remove `inspect` from `NO_DISK`.
+Running `python tests/sealed_base_use_contract.py` then flags a disposable
+operation without base verification. Inspection reads only file status
+and never starts QEMU.

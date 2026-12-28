@@ -372,6 +372,75 @@ def load_unique(text: str) -> Any:
     return yaml.load(text, Loader=UniqueKeyLoader)  # noqa: S506 - a SafeLoader subclass
 
 
+def test_inspect_transaction() -> None:
+    """Render the role's observations, report and clean gate at each cut in a permanent clone."""
+    from ansible.parsing.dataloader import DataLoader
+    from ansible.template import Templar
+
+    loader = DataLoader()
+    role = ROOT / "roles/guest"
+    main = loader.load_from_file(str(role / "tasks/main.yml"), trusted_as_template=True)
+    inspect = loader.load_from_file(str(role / "tasks/inspect.yml"), trusted_as_template=True)
+    report, = [task for task in main if task.get("when") == "guest_operation == 'inspect'"]
+    assert len(report["block"]) == 3, "inspect must report, check the expectation and end the host"
+    show, gate, _ = report["block"]
+    assert set(show) == {"name", "ansible.builtin.debug"}, show
+    assert set(gate) == {"name", "when", "ansible.builtin.assert"}, gate
+    assertion = gate["ansible.builtin.assert"]
+    default = load_unique((role / "defaults/main.yml").read_text())["guest_inspect_expect"]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        spec, store = standard_fixture(root)
+        write_yaml(spec, {**load_unique(spec.read_text()), "lifecycle": "permanent"})
+        plan = build_plan(root, spec, store)
+
+    seed = {plan[key] for key in ("seed_dir", "seed_user_data", "seed_meta_data", "seed_image")}
+    committed = seed | {plan["disk_path"]}
+    defined = committed | {plan["xml_path"]}
+    complete = defined | {plan["state_path"]}
+    staging = plan["disk_path"] + ".new"
+    paths = complete | {staging, plan["seed_image"] + ".new", plan["nvram_path"], plan["tpm_path"]}
+    cases = [
+        ("empty", set(), False, "clean"),
+        ("during clone", seed | {staging}, False, "partial"),
+        ("disk committed", committed, False, "partial"),
+        ("defined before state", defined, True, "partial"),
+        ("before first boot", complete, True, "complete"),
+        ("after first boot", complete | {plan["nvram_path"]}, True, "complete"),
+        ("domain alone", set(), True, "partial"),
+        *((path, {path}, False, "partial") for path in sorted(paths)),
+    ]
+    for label, present, domain, classification in cases:
+        facts: dict[str, Any] = {
+            "guest_plan": plan, "guest_dominfo": {"rc": 0 if domain else 1, "stdout": ""},
+            "guest_domstate": {"stdout": "shut off"}, "guest_network_info": {"rc": 1},
+        }
+        for task in inspect:
+            templar = Templar(loader=loader, variables=facts)
+            if "ansible.builtin.stat" in task:
+                path = templar.template(task["ansible.builtin.stat"]["path"])
+                observed = {"exists": True, "path": path} if path in present else {"exists": False}
+                facts[task["register"]] = {"stat": observed}
+            if "ansible.builtin.set_fact" in task:
+                facts.update(templar.template(task["ansible.builtin.set_fact"]))
+
+        for expect in (default, "clean"):
+            templar = Templar(loader=loader, variables={**facts, "guest_inspect_expect": expect})
+            message = templar.template(show["ansible.builtin.debug"]["msg"])
+            assert message["name"] == plan["name"], (label, message)
+            assert message["classification"] == classification, (label, message)
+            assert message["domain_defined"] is domain, (label, message)
+            assert sorted(message["paths"]) == sorted(present), (label, message)
+            refused = templar.evaluate_conditional(gate["when"]) and not all(
+                templar.evaluate_conditional(condition) for condition in assertion["that"])
+            assert refused == (expect == "clean" and classification != "clean"), (label, expect)
+            if refused:
+                reason = ("debian-test has a complete transaction in the image store" if classification == "complete"
+                          else "The creation of debian-test was cut off: the image store holds part of it")
+                actual = templar.template(assertion["fail_msg"])
+                assert actual == reason, (label, actual)
+
+
 def run_playbook(tmp: Path, playbook: list[dict[str, Any]], extra_vars: dict[str, Any],
                  *options: str, inventory: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run one playbook with the real ansible-playbook on this host only."""
@@ -1940,6 +2009,7 @@ def test_role_structure() -> None:
 
 def main() -> int:
     tests = [
+        test_inspect_transaction,
         test_standard_plan,
         test_vfio_plan,
         test_domain_templates,

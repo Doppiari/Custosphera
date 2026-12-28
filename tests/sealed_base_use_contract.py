@@ -31,9 +31,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 GUEST = ROOT / "roles/guest"
 
-# Operations that never open the disk: they talk to a running domain or
-# remove one, and none of them starts QEMU on the disk.
-NO_DISK = {"shutdown", "reboot", "stop", "destroy"}
+# Inspect reads only the disk's file status. The other operations talk to
+# a running domain or remove one. None opens the disk to start QEMU.
+NO_DISK = {"inspect", "shutdown", "reboot", "stop", "destroy"}
 
 
 def require(condition: bool, message: str) -> None:

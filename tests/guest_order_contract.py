@@ -6,12 +6,76 @@ import re
 from typing import Any
 
 import yaml
+from jinja2 import StrictUndefined
+from jinja2.nativetypes import NativeEnvironment
+
+from guest_contract import load_unique
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / "roles/guest/tasks"
 
 
 TOOL = ["{{ guest_python_bin }}", "{{ guest_lock_tool }}"]
+
+
+def check_inspection() -> None:
+    """Inspection can observe a cut before identity creation and stops before any write."""
+    main = load_unique((TASKS / "main.yml").read_text())
+    at, = [i for i, task in enumerate(main) if task.get("ansible.builtin.include_tasks") == "inspect.yml"]
+    include, report, network = main[at:at + 3]
+    assert set(include) == {"name", "ansible.builtin.include_tasks"}, include
+    assert report.get("when") == "guest_operation == 'inspect'", "inspect must stop immediately after inspect.yml"
+    assert set(report) == {"name", "when", "block"}, report
+    assert network["name"] == "Refuse a missing or inactive selected network before VM operations", network
+    end = report["block"][-1]
+    assert set(end) == {"name", "ansible.builtin.meta"} and end["ansible.builtin.meta"] == "end_host", (
+        "inspect can fall through to the lifecycle locks")
+    identity, = [task for task in main[:at] if task["name"] == "Refuse a per-machine Machine without its identity"]
+    assert identity["when"] == [
+        "hyperlab_qemu_identity_mode == 'per-machine'", "guest_operation not in ['create', 'inspect']"
+    ], identity
+
+    play, = load_unique((ROOT / "playbooks/vm-inspect.yml").read_text())
+    destroy, = load_unique((ROOT / "playbooks/vm-destroy.yml").read_text())
+    assert play["become"] is True and play["gather_facts"] is False
+    assert play["roles"] == destroy["roles"] == [
+        {"role": "brick_guard", "vars": {"brick_guard_brick": "guest"}}, "guest"]
+    assert play["vars"] == {"guest_operation": "inspect"}
+    assert play["module_defaults"] == {"ansible.builtin.stat": {
+        "get_checksum": False, "get_mime": False, "get_attributes": False}}
+    assert set(play) == {*destroy, "gather_facts", "module_defaults"}, play
+    assert play["hosts"] == destroy["hosts"] and play["environment"] == destroy["environment"]
+
+    inspect = load_unique((TASKS / "inspect.yml").read_text())
+    guard = load_unique((ROOT / "roles/brick_guard/tasks/main.yml").read_text())
+    actions = {"ansible.builtin." + action for action in
+               ("stat", "slurp", "getent", "set_fact", "assert", "debug", "command")}
+    keywords = {"name", "when", "register", "changed_when", "failed_when", "check_mode",
+                "loop", "loop_control", "vars"}
+    calls = []
+    for task in [*guard, *main[:at], *inspect, *report["block"][:-1]]:
+        modules = set(task) - keywords
+        assert len(modules) == 1 and modules <= actions, f"inspect reaches an unreviewed task: {task}"
+        if "ansible.builtin.stat" in task:
+            assert set(task["ansible.builtin.stat"]) == {"path"}, f"inspect overrides stat defaults: {task}"
+        if "ansible.builtin.command" in task:
+            assert task.get("changed_when") is False, f"inspect command can report a write: {task}"
+            argv = task["ansible.builtin.command"]["argv"]
+            if isinstance(argv, str):
+                argv = NativeEnvironment(undefined=StrictUndefined).from_string(argv).render(
+                    guest_python_bin="{{ guest_python_bin }}", guest_plan_tool="{{ guest_plan_tool }}",
+                    guest_repository_root="repo", guest_spec="spec", hyperlab_root="store",
+                    guest_resource_profiles_file="profiles", guest_resource_profile="")
+            calls.append(argv[:2])
+    # changed_when alone cannot make a command read-only.
+    assert calls == [
+        ["{{ guest_python_bin }}", "{{ guest_schema_validator }}"],
+        ["{{ guest_python_bin }}", "{{ guest_plan_tool }}"],
+        ["{{ guest_python_bin }}", "{{ guest_store_guard_tool }}"],
+        ["{{ guest_virsh_bin }}", "dominfo"],
+        ["{{ guest_virsh_bin }}", "domstate"],
+        ["{{ guest_virsh_bin }}", "net-info"],
+    ], calls
 
 
 def commands(tasks: list[dict[str, Any]]) -> Iterator[tuple[str, list[str]]]:
@@ -49,8 +113,8 @@ def check_locks() -> None:
         assert len(release) == 1, f"{filename}: {name} is not in an always section"
         assert f"{register}.rc == 0" in release[0]["when"], f"{filename}: {name} runs for a lock it did not take"
     # Neither validation nor a dry run takes the Machine's own lock: the check
-    # that writes nothing is what refuses them, so it runs for every operation,
-    # before the acquisition.
+    # that writes nothing is what refuses them, so it runs for every operation
+    # that reaches the lock, before the acquisition.
     main = yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))
     names = [task["name"] for task in main]
     assert names.count("Check whether the operation lock already exists") == 1, "main.yml: no check of the lock"
@@ -123,6 +187,7 @@ def includes(task: dict[str, Any], filename: str) -> Iterator[str]:
 
 
 def main() -> int:
+    check_inspection()
     check_locks()
     check_gpu_choice()
     main_text = (TASKS / "main.yml").read_text(encoding="utf-8")
@@ -400,6 +465,8 @@ def main() -> int:
     )
     assert "resize" in defaults["guest_supported_operations"]
     assert "reconfigure" in defaults["guest_supported_operations"]
+    assert "inspect" in defaults["guest_supported_operations"]
+    assert defaults["guest_inspect_expect"] == ""
     key_pattern = re.compile(defaults["guest_ssh_public_key_pattern"])
     assert key_pattern.fullmatch("ssh-ed25519 AAAA workstation")
     assert key_pattern.fullmatch("sk-ssh-ed25519@openssh.com AAAA token")

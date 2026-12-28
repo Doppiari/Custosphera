@@ -161,7 +161,7 @@
 - name: Refuse a per-machine Machine without its identity
   when:
     - hyperlab_qemu_identity_mode == 'per-machine'
-    - guest_operation != 'create'
+    - guest_operation not in ['create', 'inspect']
   ansible.builtin.assert:
     that:
       - (ansible_facts.getent_passwd | default({})).get(guest_plan.qemu_identity) is not none
@@ -194,6 +194,36 @@
 
 - name: Inspect existing guest-owned state
   ansible.builtin.include_tasks: inspect.yml
+
+- name: Report the transaction without taking a lock or changing the Machine
+  when: guest_operation == 'inspect'
+  block:
+    - name: Show the Machine's existing paths and domain
+      ansible.builtin.debug:
+        msg:
+          name: "{{ guest_plan.name }}"
+          classification: >-
+            {{ 'clean' if guest_transaction_clean else 'complete' if guest_transaction_complete else 'partial' }}
+          paths: >-
+            {{ [guest_state_stat.stat, guest_disk_stat.stat, guest_disk_new_stat.stat,
+                guest_xml_stat.stat, guest_seed_dir_stat.stat, guest_seed_user_data_stat.stat,
+                guest_seed_meta_data_stat.stat, guest_seed_image_stat.stat, guest_seed_new_stat.stat,
+                guest_nvram_stat.stat, guest_tpm_stat.stat]
+               | selectattr('exists') | map(attribute='path') | list }}
+          domain_defined: "{{ guest_domain_defined }}"
+
+    - name: Require an empty transaction when requested
+      when: guest_inspect_expect == 'clean'
+      ansible.builtin.assert:
+        that:
+          - guest_transaction_clean
+        fail_msg: >-
+          {{ guest_plan.name ~ ' has a complete transaction in the image store'
+             if guest_transaction_complete
+             else 'The creation of ' ~ guest_plan.name ~ ' was cut off: the image store holds part of it' }}
+
+    - name: Finish inspection before lifecycle operations
+      ansible.builtin.meta: end_host
 
 - name: Refuse a missing or inactive selected network before VM operations
   when: guest_operation in ['create', 'reset', 'start', 'power-cycle', 'validate']

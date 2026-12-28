@@ -1,5 +1,6 @@
 ---
 guest_supported_operations:
+  - inspect
   - validate
   - create
   - start
@@ -20,6 +21,7 @@ guest_existing_state_sha256: ""
 guest_vfio: {}
 guest_windows_workshop: {}
 guest_service_reservations: {reserved_mb: 0, reservations: {}}
+guest_inspect_expect: ""
 guest_confirm_resize: ""
 guest_confirm_reconfigure: ""
 guest_confirm_power_cycle: ""

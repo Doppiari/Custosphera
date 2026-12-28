@@ -226,6 +226,7 @@ read; only the receipt is replaced, and the image is validated against it.
 
 The same playbooks serve standard and VFIO specs:
 
+- `vm-inspect.yml`
 - `vm-validate.yml`
 - `vm-create.yml`
 - `vm-start.yml`
@@ -237,7 +238,27 @@ The same playbooks serve standard and VFIO specs:
 - `vm-guest-inventory.yml`
 - `vm-destroy.yml`
 
-Pass exactly one checked-in spec:
+Pass one VM spec. To see what an interrupted creation left behind,
+replace `NAME` with the Machine's name. Inspection uses the generated spec
+to find the expected paths even if libvirt never defined the domain.
+
+```bash
+# Report what exists without changing the Machine or taking a lock.
+ansible-playbook -K playbooks/vm-inspect.yml \
+  -e guest_spec=vm-specs/.generated/NAME.yml
+
+# Fail unless all the paths and the domain are absent.
+ansible-playbook -K playbooks/vm-inspect.yml \
+  -e guest_spec=vm-specs/.generated/NAME.yml -e guest_inspect_expect=clean
+```
+
+Inspection lists the paths it found and says whether the domain is defined.
+`clean` means all those paths and the domain are absent. `complete` means
+the expected set is present. The UEFI variable store can still be absent
+before the first boot. Any other combination is `partial`. This checks
+presence only. Use `vm-validate.yml` to validate a complete Machine.
+
+This example previews creation from a checked-in spec.
 
 ```bash
 # Preview one standard guest transaction with a host-local SSH public key.
