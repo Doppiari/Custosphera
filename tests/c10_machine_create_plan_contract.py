@@ -338,7 +338,11 @@ def install(config_path):
                 Clock.readings += 1
                 return datetime.datetime.now(tz) + datetime.timedelta(hours=Clock.readings - 1)
 
-        command.datetime = types.SimpleNamespace(datetime=Clock, timezone=datetime.timezone)
+        # The module as the command sees it, with nothing else changed.
+        clock = types.ModuleType("datetime")
+        vars(clock).update(vars(datetime))
+        clock.datetime = Clock
+        command.datetime = clock
 """
 
 
