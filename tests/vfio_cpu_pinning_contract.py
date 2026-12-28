@@ -258,6 +258,8 @@ def check_refusals(planner: Planner) -> None:
          "hardware report cpu_cores names threads this computer does not have: 12"),
         ("a seventh core", 12, [*six, [12, 13]], 4,
          "hardware report cpu_cores names threads this computer does not have: 12, 13"),
+        # No later check sees this one: disk I/O would share the emulator's core while a second is free.
+        ("the first core twice", 12, [six[0], *six], 4, "hardware report cpu_cores names thread 0 twice"),
         ("a core twice", 12, [*six, [5, 11]], 4, "hardware report cpu_cores names thread 5 twice"),
         ("a thread twice in one core", 12, [*six[:5], [5, 5]], 4, "hardware report cpu_cores names thread 5 twice"),
         ("a thread in two cores", 12, [[0, 6], [1, 6], *six[2:]], 4, "hardware report cpu_cores names thread 6 twice"),
@@ -393,7 +395,7 @@ def check_one_rule(planner: Planner) -> None:
 
 # --- the checkout the planner runs from ------------------------------------------------
 
-def check_no_compiled_copy(workspace: Path) -> None:
+def check_the_checkout(workspace: Path) -> None:
     """The role runs the planner as root from the operator's checkout: the rule's files stay as they are."""
     checkout = workspace / "checkout"
     (checkout / "tools/hyperlabctl").mkdir(parents=True)
@@ -411,6 +413,16 @@ def check_no_compiled_copy(workspace: Path) -> None:
     left = sorted(set(after) - set(before))
     require(not left, f"the planner left files beside the rule it read: {left!r}")
     print("a copy of the checkout: the planner reads the rule there and leaves no compiled copy of it")
+
+    # Only a plan by core needs the rule: without it that plan is refused, and written plans are not.
+    shutil.rmtree(checkout / "tools/hyperlabctl")
+    planner.refusal("a checkout without the rule", SECOND, 12, offset(6), 4,
+                    "the rule for CPU plans by core cannot be read (No module named 'hyperlabctl')")
+    result = planner.run(FIRST, 8, MISSING, 4)
+    require((result.returncode, result.stdout, result.stderr) == (0, first_laptop_answer([2, 6, 3, 7], "1,5", 2), ""),
+            f"a checkout without the rule: the first laptop exited {result.returncode} and said "
+            f"{(result.stderr or result.stdout).strip()!r}")
+    print("a checkout without the rule: a plan by core is refused, the first laptop's written plans are not")
 
 
 # --- the profiles ------------------------------------------------------------------------
@@ -466,7 +478,7 @@ def main() -> int:
         check_refusals(planner)
         check_first_laptop_is_untouched(planner)
         check_one_rule(planner)
-        check_no_compiled_copy(workspace)
+        check_the_checkout(workspace)
     check_profiles()
     print("VFIO CPU pinning contract: OK")
     return 0
