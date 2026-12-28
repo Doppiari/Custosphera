@@ -2182,24 +2182,28 @@ def check_card() -> None:
                   "wrong verified or absent card status");
             check(sid.accessibleName.indexOf("Provisioning incomplete") >= 0,
                   "the card's accessible name hides the incomplete provisioning");
-            check(window.visibleText(old, "Provisioning unknown"),
+            check(window.visibleText(old, "Setup unknown"),
                   "a product Machine without a reading is not unknown");
-            check(window.visibleText(odd, "Provisioning unknown") && !window.visibleText(odd, "Ready"),
+            check(window.visibleText(odd, "Setup unknown") && !window.visibleText(odd, "Ready"),
                   "a malformed reading is shown as given");
             check(outside.provisioningText === "",
                   "a domain that is not a product Machine shows provisioning");
             const riri = tiles.itemAt(8), hand = tiles.itemAt(9), claim = tiles.itemAt(10);
             const stale = tiles.itemAt(11);
-            check(window.visibleText(riri, "Not verified yet") && !window.visibleText(riri, "Provisioning unknown")
-                  && riri.accessibleName.indexOf("Not verified yet") >= 0,
-                  "a Machine without a receipt does not read Not verified yet");
-            check(window.visibleText(hand, "Verified · set up by hand")
-                  && hand.accessibleName.indexOf("Verified · set up by hand") >= 0,
-                  "an asserted verification is not shown as set up by hand");
+            // The card has its own words for the setup check; the reading's
+            // "Not verified yet" stays hyperlabctl's.
+            check(window.visibleText(riri, "Setup not checked") && !window.visibleText(riri, "Setup unknown")
+                  && !window.visibleText(riri, "Not verified yet")
+                  && riri.accessibleName.indexOf("Setup not checked") >= 0
+                  && riri.accessibleName.indexOf("Not verified") < 0,
+                  "a Machine without a receipt does not read Setup not checked");
+            check(window.visibleText(hand, "Setup checked · done by hand")
+                  && hand.accessibleName.indexOf("Setup checked · done by hand") >= 0,
+                  "an asserted verification is not shown as done by hand");
             check(claim.provisioningText === "",
-                  "a malformed assertion is shown as set up by hand");
-            check(window.visibleText(stale, "Provisioning unknown"),
-                  "a stale receipt reads Not verified yet, which Verify cannot replace");
+                  "a malformed assertion is shown as done by hand");
+            check(window.visibleText(stale, "Setup unknown") && !window.visibleText(stale, "Not verified yet"),
+                  "a stale receipt reads as a setup that was not checked, which Verify cannot replace");
             function line(name) {
                 function walk(item) {
                     if (item.objectName === "machine-provisioning-" + name) return item;
@@ -2234,7 +2238,7 @@ def check_card() -> None:
                   "a Machine whose domain is gone does not read Not created alone");
             check(!line("gone-02").visible && window.visibleText(tiles.itemAt(18), "Not created"),
                   "a failed verification still warns on the card of a Machine whose domain is gone");
-            check(line("odd-02").text === "Provisioning unknown" && Qt.colorEqual(line("odd-02").color, warning),
+            check(line("odd-02").text === "Setup unknown" && Qt.colorEqual(line("odd-02").color, warning),
                   "a malformed running reading is shown as work in progress");
     """
     numbered, messages = runtime.number_checks(checks)

@@ -15,6 +15,23 @@ mean each one has been checked on a laptop. Hardware results are kept
   health check verifies its graphics card policy instead of asking to remove it, and its
   diagnostics can be collected. No Template offers that choice yet, so the Machines of
   today read as before.
+- **Changed:** in Machines, **Shut down** on a throwaway (disposable) Machine now asks
+  first and says that everything in it is deleted, or may be deleted when the host cannot
+  tell. A permanent Machine is shut down at once, as before. Every question about a
+  Machine also shows its network beside its name.
+- **Changed:** on its card and in its details, a Machine whose setup was never checked
+  reads "Setup not checked" instead of "Not verified yet", and one checked after a setup
+  by hand reads "Setup checked · done by hand".
+- **Changed:** **Force stop** is offered for every running Machine Custosphera manages,
+  also one without the graphics card, so a Machine that hangs can be stopped from its
+  pane. It still asks for the name to be written again.
+- **Changed:** when an action on a Machine is not available, the reason is in plain words,
+  such as "Start the Machine first" or "This Machine has no fast screen: use the console".
+- **Changed:** a disposable Machine now starts with a fresh copy of its firmware settings,
+  so nothing a program stored there in one boot is found at the next. After it is shut down
+  or stopped, the host checks that its temporary disk is really gone and says so; while one
+  is still there, the stop fails and the next start is refused, with what to do. This passes
+  the automated tests; no real Machine has been started this way yet.
 - **Fixed:** a start asked to give a Machine the GPU could save that form before noticing
   that the host's hardware settings gave two answers about the graphics card. The reviewed
   graphics card and CPU settings are now read strictly before anything is saved, and two

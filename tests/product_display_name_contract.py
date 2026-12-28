@@ -347,19 +347,22 @@ def desktop_surface_contract(name: str) -> None:
                     require(f"`{text}`" in source, f"guest session label omitted from {label}: {text}")
     bridge = ROOT / "roles/host_desktop_common/files/privatestack-machine-actions.py"
     reasons = {
-        "invalid HyperLab spec inventory",
-        "machine maps to more than one HyperLab spec",
-        "managed action has no HyperLab spec",
-        "this managed machine's HyperLab spec is unavailable",
-        "machine metadata and HyperLab spec disagree",
         "invalid HyperLab checkout",
     }
-    for node in ast.walk(ast.parse(bridge.read_text())):
+    tree = ast.parse(bridge.read_text())
+    # A refusal may be a module constant: its text is the refusal's.
+    constants = {target.id: node.value.value for node in tree.body
+                 if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                 and isinstance(node.value.value, str)
+                 for target in node.targets if isinstance(target, ast.Name)}
+    for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != "Refused":
             continue
         for argument in node.args:
-            text = "".join(part.value for part in ast.walk(argument)
-                           if isinstance(part, ast.Constant) and isinstance(part.value, str))
+            text = "".join(part.value if isinstance(part, ast.Constant) else constants[part.id]
+                           for part in ast.walk(argument)
+                           if (isinstance(part, ast.Constant) and isinstance(part.value, str))
+                           or (isinstance(part, ast.Name) and part.id in constants))
             if OLD.search(text):
                 require(text in reasons, f"new old-name bridge refusal outside inventory: {text}")
                 require(f"`{text}`" in adr, f"bridge refusal omitted from ADR inventory: {text}")

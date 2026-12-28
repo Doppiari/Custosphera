@@ -744,7 +744,7 @@ NOT_CREATED = r'''
                       "declared Machine fixture lost an exact count or network colour");
             }
             const nd = tile("nd");
-            check(visibleText(nd, "Not created") && !visibleText(nd, "Provisioning unknown")
+            check(visibleText(nd, "Not created") && !visibleText(nd, "Setup unknown")
                   && !nodes(nd, item => /privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(item.text || "")).length
                   && !/privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(nd.Accessible.name)
                   && visibleText(nd, "Declared network") && visibleText(nd, "dev"),
@@ -1011,7 +1011,7 @@ def native(output: Path | None) -> None:
             for (const name of ["conflicting", "unreadable", "bad-key", "bad-date", "bad-tag"]) {
                 const card = tile(name);
                 const details = detailsFor(card);
-                check(details.text.includes("Check generated spec") && visibleText(stage, details.text)
+                check(details.text.includes("Check the definition file of this Machine") && visibleText(stage, details.text)
                       && details.command === "",
                       "an invalid projection must refuse creation guidance");
             }

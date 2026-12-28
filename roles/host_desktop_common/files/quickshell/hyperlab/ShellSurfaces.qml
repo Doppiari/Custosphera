@@ -523,6 +523,12 @@ QtObject {
             "actionId": identifier,
             "targetId": String(record.targetId),
             "targetName": String(record.targetName),
+            // The network of a Machine target, shown beside its name; empty
+            // for a target that is not a Machine.
+            "targetProvenance":
+                typeof record.targetProvenance === "string"
+                ? record.targetProvenance
+                : "",
             "title": String(record.title),
             "consequence": String(record.consequence),
             "confirmLabel": String(record.confirmLabel),

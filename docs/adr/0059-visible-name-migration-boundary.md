@@ -119,14 +119,12 @@ discoveries to both records before closing the physical presentation gate.
 - `privatestack-theme.sh`: product-wallpaper mode tooltips.
 - `privatestack-controls.sh`: rofi title, entries and matching dispatch.
   These five files are under `roles/host_desktop_sway/files/`.
-- `privatestack-machine-actions.py`: bridge refusal reasons under
-  `roles/host_desktop_common/files/`, displayed by the native Machines pane:
-  `invalid HyperLab spec inventory`,
-  `machine maps to more than one HyperLab spec`,
-  `managed action has no HyperLab spec`,
-  `this managed machine's HyperLab spec is unavailable`,
-  `machine metadata and HyperLab spec disagree`, and `invalid HyperLab checkout`.
-  The command-line refusal prefix also retains the previous name.
+- `privatestack-machine-actions.py`: one bridge refusal reason under
+  `roles/host_desktop_common/files/`, `invalid HyperLab checkout`. The
+  command-line refusal prefix also retains the previous name. The five
+  refusals about a Machine's definition that the native Machines pane
+  displayed were rewritten in plain words on 2026-12-27 and no longer carry
+  it.
 - `privatestack-operation.py`: terminal title, reviewed-operation transcript
   header and completion text under `roles/host_desktop_common/files/`.
 - `hyperlab-vault-confirm.py`: vault confirmation dialog title under
@@ -176,7 +174,7 @@ discoveries to both records before closing the physical presentation gate.
 ## Evidence and consequences
 
 The product contract requires the exact session-label sentence, every file
-in this inventory in the open roadmap item, and these bridge refusal literals
+in this inventory in the open roadmap item, and this bridge refusal literal
 through an AST scan. The same scan checks shell-action stderr prefixes;
 parsed host hyprlock label blocks, the guest lock-label function and guest
 Ly task data pin the known lock/login strings. Parsed host Ly defaults pin

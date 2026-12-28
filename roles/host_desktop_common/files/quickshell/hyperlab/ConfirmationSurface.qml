@@ -7,6 +7,10 @@
 // different machine while the dialog is open can never redirect the
 // operation.
 //
+// A Machine is named with its network: the mark and the name of the network
+// stand beside the Machine's name, so the target is recognised by more than a
+// string that another Machine's may resemble.
+//
 // It is modal, not merely drawn on top: while it is open the host disables
 // everything behind it (`modal` below is what the host binds to), so Tab and
 // Backtab cycle only through the name field, Cancel and the confirm button,
@@ -45,6 +49,14 @@ Item {
     readonly property string targetName:
         confirmation.open
         ? String(confirmation.record.targetName)
+        : ""
+
+    // The network of a Machine target; nothing for any other target.
+    readonly property string network:
+        confirmation.open
+        && confirmation.record.kind === "machine"
+        && typeof confirmation.record.targetProvenance === "string"
+        ? confirmation.record.targetProvenance
         : ""
 
     readonly property bool nameConfirmed:
@@ -209,26 +221,46 @@ Item {
                 width: body.width
                 spacing: confirmation.tokens.spaceMd
 
+                // A title may carry the target's name: a long one breaks
+                // inside the card instead of running out of it.
                 ShellLabel {
+                    objectName: "confirmation-title"
                     width: parent.width
                     tokens: confirmation.tokens
                     role: "heading"
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                     text: confirmation.open ? String(confirmation.record.title) : ""
                     color: confirmation.theme.textPrimary
                 }
 
-                ShellLabel {
+                // The target, and beside it the network of a Machine. A name
+                // that fills the line leaves the network the line below.
+                Flow {
                     width: parent.width
-                    visible: text.length > 0
-                    tokens: confirmation.tokens
-                    role: "value"
-                    wrapMode: Text.WrapAnywhere
-                    text:
-                        confirmation.open
-                        ? String(confirmation.record.targetName)
-                        : ""
-                    color: confirmation.theme.textPrimary
+                    visible: confirmation.targetName.length > 0
+                    spacing: confirmation.tokens.spaceMd
+
+                    ShellLabel {
+                        id: targetLabel
+
+                        objectName: "confirmation-target-name"
+                        width: Math.min(implicitWidth, parent.width)
+                        tokens: confirmation.tokens
+                        role: "value"
+                        wrapMode: Text.WrapAnywhere
+                        text: confirmation.targetName
+                        color: confirmation.theme.textPrimary
+                    }
+
+                    ProvenanceTag {
+                        objectName: "confirmation-network"
+                        visible: confirmation.network.length > 0
+                        // Centred on the last line of the name.
+                        height: targetLabel.height / Math.max(1, targetLabel.lineCount)
+                        tokens: confirmation.tokens
+                        theme: confirmation.theme
+                        identity: confirmation.network
+                    }
                 }
 
                 ShellLabel {

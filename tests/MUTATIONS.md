@@ -11592,6 +11592,129 @@ the version is `0.0.12`; "by name" below stands for the arguments
 
 All 23 were red. These observations are software verification only: `dkms`
 is a stand-in and the kernel tree a scratch directory.
+
+## The Machine pane says what a press costs
+
+"Bridge" is `python tests/host_machine_actions_bridge_contract.py`,
+"Integration" is `python tests/host_operation_integration_contract.py`,
+"Questions" is the `machine-questions` scenario of
+`python tests/host_quickshell_runtime_contract.py`, which runs the real pane
+and the shared question at 1920x1080 and at 800x600, "Verification" is its
+`machine-verification` scenario, "Words" is the reading of the strings of the
+pane and of the tile in the same contract, and "Card" is the provisioning
+card of `python tests/host_machine_provision_contract.py`. Run on 2026-12-27,
+each break alone, the file copied first and restored from the copy.
+
+In `roles/host_desktop_common/files/privatestack-machine-actions.py`:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `card-condition-back` | Force stop is refused again without the graphics card. | Bridge: `a running Machine without the card lost force stop`, `a running Machine whose card could not be read lost force stop`; Integration: `Refused: This Machine has no fast screen: use the console` |
+| `identity-check-removed` | Force stop no longer asks who manages the Machine. | Bridge: `managed domain without a spec was offered force-stop`, `force stop was offered to a Machine that is external`; Integration: `force stop reached the runner for a Machine that is external` |
+| `running-check-removed` | Force stop no longer asks whether the Machine runs. | Bridge: `force stop was offered to a Machine that is off`, the same for `paused` and `in an unknown state`; Integration: `force stop reached the runner for a Machine that is off` |
+| `old-refusal-back` | SSH on a stopped Machine is refused with `SSH requires a running managed machine`. | Bridge: `a refusal is written for programmers (line 363)`, `ssh on a Machine that is off says 'SSH requires a running managed machine'`; `python tests/clipboard_crossing_contract.py`: `AssertionError: SSH requires a running managed machine` |
+| `old-constant-back` | The sentence for a Machine without the card is `Looking Glass requires VFIO`. | Bridge: `a refusal is written for programmers (line 375)`, `looking-glass on a running Machine without the card says 'Looking Glass requires VFIO'` |
+| `start-first-before-not-ours` | SSH asks whether the Machine runs before asking whose it is. | Bridge: `ssh on a shut off Machine that is not ours says 'Start the Machine first'` |
+| `two-sentences-one-cause` | Reboot has its own sentence for a Machine that is not ours. | Bridge: `reboot on a running Machine that is not ours says 'Reboot needs a Machine of this platform'` |
+| `product-name-by-hand` | The sentence for a Machine that is not ours carries the old product name. | Bridge: `the refusal for a Machine that is not ours does not name the product`; `python tests/product_display_name_contract.py`: `new old-name bridge refusal outside inventory` |
+| `start-first-for-every-state` | Every Machine that does not run is told to start, whatever its state. | Bridge: `console on a Machine that is 'paused' says 'Start the Machine first', and Start is refused`, and the same for SSH, Looking Glass, Verify and Close access, for `in shutdown`, `pmsuspended`, `idle`, an unknown and an empty state (84 lines) |
+| `never-start-first` | No Machine is told to start. | Bridge: `console on a Machine that is off says 'The Machine is not running'`; `python tests/clipboard_crossing_contract.py`: `AssertionError: The Machine is not running` |
+| `jargon-behind-the-function` | The sentence that the function for a Machine that does not run returns reads `Start the managed Machine first`. | Bridge: `a refusal is written for programmers (line 156): Start the managed Machine first` |
+
+In `MachineContextPane.qml` unless the row names another file:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `no-question-for-throwaway` | Shut down has no question on any Machine. | Questions: `Shut down on a throwaway Machine was sent before the question was answered` |
+| `permanent-asks` | Shut down asks on every Machine. | Questions: `Shut down on a permanent Machine was not sent at once` |
+| `always-certain` | Every throwaway Machine is said to be deleted. | Questions: `an unknown discard is promised or passed over in silence` |
+| `drift-ignored` | A runtime that drifts from its record still promises the discard. | The same |
+| `never-certain` | The loss is always "may be deleted". | Questions: `Shut down on a throwaway Machine does not say what is deleted` |
+| `title-without-name` | The title of the question does not name the Machine. | The same |
+| `name-asked-for-shutdown` | Shut down asks for the name to be written again. | Questions: `Shut down on a throwaway Machine asks for its name to be written again` |
+| `reboot-asks` | Reboot guest shares the question of Force stop. | Questions: `Reboot guest on a throwaway Machine asked a question about a loss it does not cause` |
+| `devices-without-card` | The devices are named for every Machine. | Questions: `the question for force stop names the wrong loss for` the Machine without the card |
+| `unread-card-is-a-card` | A card that could not be read counts as a card. | The same, for the Machine whose card is unknown |
+| `no-throwaway-on-force-stop` | Force stop on a throwaway Machine does not say that everything is deleted. | The same, for the throwaway Machine |
+| `name-not-asked-for-force-stop` | Force stop does not ask for the name. | Questions: `Force stop does not ask with the name to write again` |
+| `network-not-carried` | The pane does not give the question the Machine's network. | Questions: `the question does not show the Machine's network beside its name` |
+| `network-dropped-by-the-request` | `ShellSurfaces.qml`: the request does not keep the network. | The same |
+| `network-hidden` | `ConfirmationSurface.qml`: the network is never visible. | The same |
+| `network-for-any-target` | `ConfirmationSurface.qml`: the network is shown whatever the target is. | Questions: `a question about the host shows a Machine's network` |
+| `title-word-wrap` | `ConfirmationSurface.qml`: the title breaks only between words. | Questions: `a long name takes the title of the question out of its card` |
+| `pane-shows-the-reading` | Details shows the words of the reading. | Verification: `a Machine without a receipt does not read Setup not checked with its command` |
+| `jargon-in-pane` | Connect is described as `Transports this machine currently supports`. | Words: `a text of the Machine pane or tile is written for programmers (MachineContextPane.qml:507)` |
+| `tile-old-words` | `MachineTile.qml`: a Machine never checked reads `Not verified yet`. | Words: `a Machine's setup is called not verified (MachineTile.qml:56)`; Card: `a Machine without a receipt does not read Setup not checked` |
+| `tile-unknown-old-words` | `MachineTile.qml`: an unreadable setup reads `Provisioning unknown`. | Card: `a product Machine without a reading is not unknown` |
+| `list-as-written` | The list under Verify shows the checks as `hyperlabctl` names them. | Verification: `the pane does not say what Verify checks and records` |
+| `failed-check-as-written` | Details shows a check that failed as `hyperlabctl` names it. | Verification: `a check hyperlabctl names for the code reaches the screen as written` |
+| `card-as-written` | `MachineTile.qml`: the card shows a check that failed as `hyperlabctl` names it. | The same |
+| `card-other-words` | `MachineTile.qml`: the card says `Machine matches its record` for the label. | Words: `the Machine pane and the Machine tile do not say hyperlabctl's labels in the same words` |
+| `label-not-read` | The pane's table reads `Domain matches its spec`, which `hyperlabctl` does not write. | Words: `a text hyperlabctl does not write, or one that MachineContextPane.qml also shows, stands among the labels it reads`; Verification: `the pane does not say what Verify checks and records` |
+| `label-also-shown` | The label stands in a text the pane shows, too. | Words: the same diagnostic, for `Domain matches spec` |
+| `jargon-beside-the-table` | A note of the pane reads `setup spec not complete`. | Words: `a text of the Machine pane or tile is written for programmers`, with the file, the line and the text |
+| `new-label-for-the-code` | `tools/hyperlabctl/hyperlabctl/machine_provision.py`: a second check is named `Publish strict managed inventory`. | Words: `MachineContextPane.qml does not put into plain words exactly the labels hyperlabctl writes for the code`; Verification: `a check hyperlabctl names for the code reaches the screen as written` |
+| `failed-called-not-checked` | The note of a setup that is not complete is `setup not checked`. | Verification: `a setup whose check failed is called not checked` |
+| `unreadable-called-not-checked` | The note of a setup that cannot be read is `setup not checked`. | Verification: `a setup that cannot be read is called not checked` |
+| `missing-called-unknown` | The note of a Machine with no receipt is `setup unknown`. | Verification: `Start or Looking Glass on a Machine whose setup was not checked has no note, or is refused` |
+| `unread-card-passed-over` | A card that was not read says nothing of the devices. | Questions: `the question for force stop names the wrong loss for` the Machine whose runtime is not the recorded one |
+| `no-card-warned` | A Machine without the card is told that its devices may need to be attached again, if it has the card. | The same, for the Machine without the card |
+
+All were red, and the restored files are green. `product-name-by-hand` was
+green in the product name contract at first: it read only the sentences
+written inside a refusal, not those held in a named constant. It now reads
+both. The three rows from `start-first-for-every-state` and the thirteen
+from `list-as-written` were added later the same day, with the changes
+they break. `devices-without-card`, `unread-card-is-a-card` and
+`pane-shows-the-reading` were broken again on the changed lines and were
+red again. The Machine whose runtime is not the
+recorded one is the row `build_product_inventory` writes for it, with the
+registry and libvirt replaced by fixed answers. These observations are
+software verification only: no Machine was stopped.
+## A stopped disposable Machine leaves nothing behind, and the host checks it
+
+[ADR 0018](../docs/adr/0018-disposable-discards-on-stop.md), Consequences. The
+check is `python tests/guest_disposable_leftover_contract.py`; it runs every
+part, so one break can show several contracts. `S` is
+`roles/guest/tasks/start.yml`, `L` is
+`roles/guest/tasks/disposable-leftover.yml`, and the two stops are
+`shutdown.yml` and `stop.yml` beside them. Run on 2026-12-27, one break at a
+time, each file restored from a copy before the next.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `reset-for-every-machine` | `S`: every start has `--reset-nvram`. | `contract 1: bios-start: started with [['start', '--reset-nvram', 'bios-start']]` |
+| `reset-for-no-machine` | `S`: no start has it. | `contract 1: uefi-start: started with [['start', 'uefi-start']]`, and the starts of contracts 3 and 4 |
+| `reset-without-asking-for-uefi` | `S`: a disposable Machine without UEFI gets it too. | `contract 1: bios-start: started with ...` |
+| `reset-for-permanent-too` | `S`: every Machine with UEFI gets it. | `contract 1: kept-start: started with [['start', '--reset-nvram', 'kept-start']]` |
+| `failure-is-a-warning` | `L`: the refusal is a `debug` with the same words. | `contract 2: shut-stays: the operation passed over shut-stays.qcow2.TRANSIENT-shut-stays`, `contract 2: the look is made of ...` and `contract 4: start-left: the operation passed over ...` |
+| `failure-ignored` | `L`: the refusal has `ignore_errors`. | The same two operations, and `contract 2: Refuse a disposable Machine whose last boot is still on the host has ignore_errors` |
+| `pattern-is-the-name` | `L`: the look takes every entry that begins with the Machine's name. | `contract 3: web: refused: ...web-2.qcow2, ...web-2.qcow2.TRANSIENT-web-2, ...web.qcow2`, and the Machine's own disk refuses the starts and stops of contracts 1, 2 and 4 |
+| `pattern-name-star-transient` | `L`: the name up to its first dot, then any `.TRANSIENT-`. | `contract 3: web: refused: ...web-2.qcow2.TRANSIENT-web-2` and `contract 2: the look does more than list a folder` |
+| `no-look-before-start` | `S`: the look is removed. | `contract 4: start-left: the operation passed over start-left.qcow2.TRANSIENT-start-left` |
+| `look-after-the-capacity-gate` | `S`: the look stands after the memory check. | `contract 4: start-left: the refusal came after the capacity gate` |
+| `look-after-the-gpu-shape` | `S`: the look stands after the task that defines the GPU shape a start chose. | `contract 4: the look is not between the state and the gates: [3, 7, 4, 6, 8, 9, 10, 15]` |
+| `look-outside-the-locks` | `S`: the look stands before the block that holds the locks. | `contract 4: start-left: libvirt was asked for more than the state: []` (the state was not read again before the refusal) |
+| `start-says-the-sentence` | `S`: the start asks for the sentence. | `contract 4: uefi-start: a start says that everything is gone` |
+| `no-wait` | `L`: the look lasts 0 seconds. | `contract 2: shut-slow: refused: ...`, `contract 2: the look lasts {'guest_disposable_leftover_seconds': 0}` and `contract 4: cycle-slow: a start right after the stop did not wait for libvirt` |
+| `no-look-after-shutdown` | `shutdown.yml`: the look is removed. | `contract 2: shut-slow: a clean stop does not say that everything is gone` and `contract 5: shutdown.yml looks 0 times, or not as its last task` |
+| `no-look-after-stop` | `stop.yml`: the look is removed. | The same for `stop-slow` and `stop.yml` |
+| `shutdown-looks-in-a-dry-run` | `shutdown.yml`: the look also follows a dry run that stopped nothing. | `contract 2: shut-dry: shut-dry is shut off, but the file ... is still on the host` and `contract 5: shutdown.yml looks when ["guest_plan.lifecycle == 'disposable'"]` |
+| `stop-looks-in-a-dry-run` | `stop.yml`: the same. | The same for `stop-dry` and `stop.yml` |
+| `shutdown-looks-at-permanent` | `shutdown.yml`: the look follows the stop of any Machine. | `contract 5: kept-shut: a permanent Machine was refused: ...permanent/kept-shut.qcow2.TRANSIENT-kept-shut` |
+| `sentence-without-being-asked` | `L`: the sentence has no `when`. | `contract 2: the sentence is said when None` and `contract 4: uefi-start: a start says that everything is gone` |
+| `look-removes-the-file` | `L`: the look unlinks what it finds. | `contract 2: shut-stays: the operation passed over ...`, `contract 2: the look does more than list a folder: [..., 'unlink']` and the same for `start-left` |
+| `look-skipped-in-a-dry-run` | `L`: the look loses `check_mode: false`. | `contract 2: the look is skipped in a dry run, or reports a change`; the dry runs of contracts 1, 2 and 4 fail on the answer that is not there |
+
+All twenty-two were red, and the unbroken tree is green.
+`look-after-the-gpu-shape` was green until the order in contract 4 named the
+two tasks with which a start defines a chosen GPU shape
+([ADR 0019](../docs/adr/0019-gpu-lease.md)); the others were run again on that
+tree. The first form of `failure-is-a-warning` kept `quiet` on the `debug`,
+which Ansible refuses, so every operation failed for that reason; the row above
+is the form without it. This is software verification only: libvirt is a
+stand-in that writes and removes the file as libvirt names it. No Machine was
+started with `--reset-nvram`, and no real overlay was seen to go or to stay.
 ## A host that never sleeps
 
 `python tests/host_sleep_guard_contract.py`. `F` is

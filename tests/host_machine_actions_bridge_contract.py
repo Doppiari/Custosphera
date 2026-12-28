@@ -23,9 +23,11 @@ terminal, and nothing is written outside a temporary directory.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
+import re
 import signal
 import stat
 import sys
@@ -46,6 +48,11 @@ from hyperlabctl.errors import Unavailable  # noqa: E402
 from hyperlabctl.registry import resolve as registry_resolve  # noqa: E402
 
 FAILURES: list[str] = []
+
+PRODUCT = json.loads((ROOT / "tools/product.yml").read_text(encoding="utf-8"))["name"]
+# Words of the implementation, not of the person at the Machine pane. "spec"
+# counts as a whole word: "inspect" is plain English.
+JARGON = re.compile(r"vfio|managed|\bspecs?\b|transport", re.IGNORECASE)
 
 
 def check(condition: bool, message: str) -> None:
@@ -137,11 +144,25 @@ def choose_action_cases(bridge) -> None:
           "an external running domain lost direct shutdown")
     check(outcome(bridge, "shutdown", running_managed, SPEC_WINDOWS) == "vm.managed-shutdown",
           "a managed running domain lost managed shutdown")
-    check(outcome(bridge, "force-stop", running_managed, SPEC_WINDOWS) == "vm.force-stop",
-          "a managed VFIO guest lost force stop")
-    check(outcome(bridge, "force-stop", dict(running_managed, vfio=False),
-                  SPEC_WINDOWS).startswith("refused"),
-          "force stop was offered to a non-VFIO guest")
+    # Force stop is for every running Machine the platform manages. The
+    # graphics card decides nothing here: the stop behind it is the same.
+    for label, card in (("with the card", True), ("without the card", False),
+                        ("whose card could not be read", None)):
+        check(outcome(bridge, "force-stop", dict(running_managed, vfio=card),
+                      SPEC_WINDOWS) == "vm.force-stop",
+              "a running Machine %s lost force stop" % label)
+    for label, machine, spec_row in (
+            ("off", dict(running_managed, vfio=False, state="shut off"), SPEC_WINDOWS),
+            ("paused", dict(running_managed, vfio=False, state="paused"), SPEC_WINDOWS),
+            ("in an unknown state", dict(running_managed, state="unknown"), SPEC_WINDOWS),
+            ("external", running_external, None),
+            ("external, with the card", dict(running_external, vfio=True), None),
+            ("external under the name of a definition", dict(running_external, name="win"),
+             SPEC_WINDOWS),
+            ("ours without its definition", dict(running_managed, vfio=False), None),
+            ("of unreadable identity", dict(running_managed, managed=None), SPEC_WINDOWS)):
+        check(outcome(bridge, "force-stop", machine, spec_row).startswith("refused"),
+              "force stop was offered to a Machine that is %s" % label)
     check(outcome(bridge, "looking-glass", running_managed, SPEC_WINDOWS) == "vm.looking-glass",
           "an approved Windows VFIO guest lost Looking Glass")
     linux = dict(SPEC_WINDOWS, image={"os_family": "linux"},
@@ -175,6 +196,175 @@ def choose_action_cases(bridge) -> None:
           "restarting the capture is not a plain foreground operation")
     check(outcome(bridge, "reboot", running_external, None).startswith("refused"),
           "guest reboot was offered to an external domain")
+
+
+def refusal_sentences() -> list[tuple[int, str]]:
+    """Every sentence the bridge can refuse with, read from its source.
+
+    The literal parts of each `Refused(...)` are taken as written; a name
+    stands for the module constant it is bound to, a call to a function of
+    the bridge for the sentences that function returns, and the SSH
+    preflight for the sentences it returns.
+    """
+    tree = ast.parse(BRIDGE.read_text(encoding="utf-8"))
+    constants = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in node.targets if isinstance(target, ast.Name)
+    }
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    found: list[tuple[int, str]] = []
+
+    def said(expression: ast.AST, line: int, inside: tuple[str, ...] = ()) -> None:
+        for part in ast.walk(expression):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                found.append((line, part.value))
+            elif isinstance(part, ast.Name) and part.id in constants:
+                found.append((line, constants[part.id]))
+            elif (isinstance(part, ast.Call) and isinstance(part.func, ast.Name)
+                  and part.func.id in functions and part.func.id not in inside):
+                for answer in ast.walk(functions[part.func.id]):
+                    if isinstance(answer, ast.Return) and answer.value is not None:
+                        said(answer.value, answer.lineno, (*inside, part.func.id))
+
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "Refused"):
+            for argument in node.args:
+                said(argument, node.lineno)
+        elif isinstance(node, ast.FunctionDef) and node.name == "runtime_ssh_problem":
+            found.extend(
+                (part.lineno, part.value.value) for part in ast.walk(node)
+                if isinstance(part, ast.Return) and isinstance(part.value, ast.Constant)
+                and isinstance(part.value.value, str))
+    return found
+
+
+def plain_refusal_cases(bridge) -> None:
+    """A refusal is read by the person at the pane: plain words, and one
+    sentence for one cause wherever it is met."""
+    sentences = refusal_sentences()
+    check(len(sentences) > 60, "the bridge's refusals could not be read from its source")
+    for line, sentence in sentences:
+        check(not JARGON.search(sentence),
+              "a refusal is written for programmers (line %d): %s" % (line, sentence))
+
+    # The product is named as the shared input names it.
+    not_ours = "%s does not manage this Machine" % PRODUCT
+    start_first = "Start the Machine first"
+    not_running = "The Machine is not running"
+    no_fast_screen = "This Machine has no fast screen: use the console"
+    named = [sentence for _, sentence in sentences if "does not manage" in sentence]
+    check(named and set(named) == {not_ours},
+          "the refusal for a Machine that is not ours does not name the product: %r" % named)
+
+    ours = {"name": "win", "state": "running", "managed": True, "vfio": True}
+    plain = dict(ours, vfio=False)
+    external = {"name": "ext", "state": "running", "managed": False, "vfio": False}
+    linux = dict(SPEC_WINDOWS, image={"os_family": "linux"},
+                 spec={"name": "win", "looking_glass": True,
+                       "looking_glass_mode": "linux-experimental"})
+    product = dict(plain, name="dev-01", product_managed=True)
+    generated = {"path": "vm-specs/.generated/dev-01.yml", "spec": {"name": "dev-01"}}
+
+    def refusal(verb, machine, spec_row):
+        result = outcome(bridge, verb, machine, spec_row)
+        return result.removeprefix("refused: ") if result.startswith("refused: ") else None
+
+    # Not ours comes first: an off Machine the platform does not manage is
+    # never told to start, only to be refused again once it runs.
+    for verb in ("reboot", "ssh", "looking-glass", "restart-capture", "force-stop"):
+        for state in ("running", "shut off"):
+            said = refusal(verb, dict(external, state=state), None)
+            check(said == not_ours,
+                  "%s on a %s Machine that is not ours says %r" % (verb, state, said))
+    for verb, machine, spec_row in (
+            ("console", dict(external, state="shut off"), None),
+            ("console", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("ssh", dict(plain, state="shut off"), SPEC_WINDOWS),
+            ("looking-glass", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("verify-existing", dict(product, state="shut off"), generated),
+            ("close-access", dict(product, state="shut off"), generated)):
+        said = refusal(verb, machine, spec_row)
+        check(said == start_first, "%s on a Machine that is off says %r" % (verb, said))
+    for verb, machine, spec_row in (
+            ("shutdown", dict(external, state="shut off"), None),
+            ("shutdown", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("reboot", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("restart-capture", dict(ours, state="shut off"), linux),
+            ("force-stop", dict(plain, state="shut off"), SPEC_WINDOWS)):
+        said = refusal(verb, machine, spec_row)
+        check(said == not_running,
+              "%s on a Machine that is off says %r" % (verb, said))
+    for verb, spec_row in (("looking-glass", SPEC_WINDOWS), ("restart-capture", linux)):
+        for state in ("running", "shut off"):
+            said = refusal(verb, dict(plain, state=state), spec_row)
+            check(said == no_fast_screen,
+                  "%s on a %s Machine without the card says %r" % (verb, state, said))
+
+    # "Start the Machine first" is an instruction, so it is given only where
+    # Start is offered. A Machine that is paused (an emergency stop leaves it
+    # so), going down, suspended or unread is not running, and is not told to
+    # do what its own Start row refuses.
+    needs_running = ("console", "ssh", "looking-glass", "verify-existing", "close-access")
+    states = ("shut off", "crashed", "paused", "in shutdown", "pmsuspended", "idle",
+              "unknown", "")
+    told = 0
+    for state in states:
+        for machine, spec_row in ((dict(ours, state=state), SPEC_WINDOWS),
+                                  (dict(plain, state=state), SPEC_WINDOWS),
+                                  (dict(external, state=state), None),
+                                  (dict(product, state=state), generated)):
+            startable = refusal("start", machine, spec_row) is None
+            check(startable == (state in ("shut off", "crashed")),
+                  "the fixture for a %r Machine is not what Start decides" % state)
+            for verb in bridge.VERBS:
+                if verb in ("diagnostics", "start"):
+                    continue
+                said = refusal(verb, machine, spec_row)
+                told += said == start_first
+                check(startable or said != start_first,
+                      "%s on a Machine that is %r says %r, and Start is refused"
+                      % (verb, state, said))
+                check(said != start_first or verb in needs_running,
+                      "%s on a Machine that is %r says %r" % (verb, state, said))
+    check(told >= 12, "no Machine that is off was told to start: the check is empty")
+    for state in ("paused", "in shutdown", "pmsuspended", "unknown"):
+        for verb, machine, spec_row in (
+                ("console", dict(external, state=state), None),
+                ("console", dict(ours, state=state), SPEC_WINDOWS),
+                ("ssh", dict(plain, state=state), SPEC_WINDOWS),
+                ("looking-glass", dict(ours, state=state), SPEC_WINDOWS),
+                ("verify-existing", dict(product, state=state), generated),
+                ("close-access", dict(product, state=state), generated)):
+            said = refusal(verb, machine, spec_row)
+            check(said == not_running,
+                  "%s on a Machine that is %s says %r" % (verb, state, said))
+    for verb, machine, spec_row in (
+            ("console", dict(ours, state="crashed"), SPEC_WINDOWS),
+            ("ssh", dict(plain, state="crashed"), SPEC_WINDOWS),
+            ("verify-existing", dict(product, state="crashed"), generated)):
+        said = refusal(verb, machine, spec_row)
+        check(said == start_first, "%s on a Machine that crashed says %r" % (verb, said))
+
+    # Every reason a pane can show for these Machines, as the bridge gives it.
+    for machine, spec_row in ((ours, SPEC_WINDOWS), (plain, SPEC_WINDOWS), (ours, linux),
+                              (ours, None), (external, None), (dict(external, name="win"),
+                                                               SPEC_WINDOWS),
+                              (dict(ours, managed=None), SPEC_WINDOWS), (product, generated),
+                              (dict(product, product_managed=False), generated),
+                              (dict(ours, state="shut off"), SPEC_WINDOWS),
+                              (dict(ours, state="paused"), SPEC_WINDOWS),
+                              (ours, dict(SPEC_WINDOWS, spec={"name": "win"})),
+                              (ours, dict(SPEC_WINDOWS, image=None))):
+        for verb in bridge.VERBS:
+            if verb == "diagnostics":
+                continue
+            said = refusal(verb, machine, spec_row)
+            check(said is None or (said and not JARGON.search(said)),
+                  "%s on %r is refused in the words of the code: %r" % (verb, machine, said))
 
 
 def ssh_parity_cases(bridge) -> None:
@@ -235,10 +425,14 @@ def capability_cases(bridge) -> None:
     """The real capabilities() answer, with inert inventory fixtures."""
     live_rows = [
         {"name": "win", "state": "running", "managed": True, "vfio": True},
+        {"name": "srv", "state": "running", "managed": True, "vfio": False},
+        {"name": "ext", "state": "running", "managed": False, "vfio": False},
         {"name": "orphan", "state": "running", "managed": True, "vfio": True},
         {"name": "gone", "state": "unknown", "managed": None, "vfio": None},
     ]
-    spec_rows = [dict(SPEC_WINDOWS, spec={"name": "win", "looking_glass": True})]
+    spec_rows = [dict(SPEC_WINDOWS, spec={"name": "win", "looking_glass": True}),
+                 {"path": "specs/srv.yml", "spec": {"name": "srv"},
+                  "image": {"os_family": "linux"}}]
 
     def fake_cli_json(*args):
         if args[:2] == ("vm", "list"):
@@ -272,6 +466,19 @@ def capability_cases(bridge) -> None:
                   "managed shutdown not offered for a running managed machine")
             check(answer["verbs"]["start"]["available"] is False,
                   "start offered for a running machine")
+
+            # Force stop is answered for the Machine, not for its card.
+            for name, offered in (("win", True), ("srv", True), ("ext", False)):
+                entry = bridge.capabilities(name)["verbs"]["force-stop"]
+                check(entry["available"] is offered
+                      and entry["action_id"] == ("vm.force-stop" if offered else None)
+                      and entry["destructive"] is True,
+                      "the capability answer for force stop on %s is %r" % (name, entry))
+            for name in ("win", "srv", "ext", "orphan", "gone"):
+                for verb, entry in bridge.capabilities(name)["verbs"].items():
+                    check(not JARGON.search(entry["reason"]),
+                          "%s on %s is refused in the words of the code: %s"
+                          % (verb, name, entry["reason"]))
 
             orphan = bridge.capabilities("orphan")
             for verb in ("shutdown", "reboot", "force-stop", "ssh", "looking-glass"):
@@ -853,16 +1060,18 @@ def diagnostics_cases() -> None:
                     expected += [("actions", "--resolve", action, "--domain", "dev-01")
                                  for action in ("vm.console", "vm.ssh")]
                     # A running product Machine may verify its provisioning
-                    # and close its access.
+                    # and close its access, and any running Machine of ours
+                    # may be force-stopped, this one without a card too.
                     expected += [("actions", "--resolve", action, "--spec", spec["path"], "--domain", "dev-01")
-                                 for action in ("machine.verify-existing", "machine.close-access")]
+                                 for action in ("machine.verify-existing", "machine.close-access",
+                                                "vm.force-stop")]
                 else:
                     expected += [("actions", "--resolve", "vm.managed-start", "--spec", spec["path"],
                                   "--domain", "dev-01")]
                 expected += [("machine", "inventory"), ("actions", "--resolve",
                              "machine.diagnostics" if state == "running" else "machine.diagnostics-host",
                              "--domain", "dev-01")]
-                check(calls == expected and len(calls) == (10 if state == "running" else 5),
+                check(calls == expected and len(calls) == (11 if state == "running" else 5),
                       "diagnostics capability CLI probe cost changed: %r" % (calls,))
                 result = execute()
                 check(result is not None, "valid diagnostics did not return saved metadata")
@@ -1036,6 +1245,7 @@ def diagnostics_cases() -> None:
 def main() -> int:
     bridge = load_bridge()
     choose_action_cases(bridge)
+    plain_refusal_cases(bridge)
     ssh_parity_cases(bridge)
     capability_cases(bridge)
     static_cases(bridge)

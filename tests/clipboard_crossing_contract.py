@@ -209,7 +209,7 @@ def bridge_cases() -> None:
     try:
         bridge.main()
     except bridge.Refused as exc:
-        require("SSH requires a running managed machine" in str(exc), str(exc))
+        require(str(exc) == "Start the Machine first", str(exc))
     else:
         raise AssertionError("a stopped Machine was sent the clipboard")
     require(not executed, "a refused clipboard request ran")

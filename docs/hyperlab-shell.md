@@ -629,7 +629,7 @@ generated spec is missing. With a matching spec and an idle provisioner,
 the command starts at domain creation, even if a previous receipt recorded
 that step as complete. An unsafe provisioning directory or lock suppresses
 the creation command. A conflicting or unreadable spec shows
-**Check generated spec**.
+**Check the definition file of this Machine**.
 Sfere keeps the Machine outside the seal until an attachment is observed.
 
 A current card uses its network-coloured outline whenever it has no core.
@@ -713,11 +713,38 @@ Operations are grouped by the decision being made — **Connect**, **Power**,
 `privatestack-machine-actions capabilities NAME`, which re-derives the answer
 from the live libvirt inventory, the checked Sfere spec, the strict
 runtime SSH inventory and the reviewed action registry. A disabled control
-shows the bridge's own reason: *"Looking Glass is disabled by the machine
-spec"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
+shows the bridge's own reason: *"Looking Glass is turned off for this
+Machine"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
 inventory reads as not created the shell asks nothing, because the bridge
 answers only for a live domain: every operation is disabled with *"Not
 created"*.
+
+The bridge's reasons are written for the person at the pane, one sentence
+for one cause under every operation:
+
+| Reason | Cause |
+| --- | --- |
+| *Start the Machine first* | Console, SSH, Looking Glass, Verify or Close access on a Machine that is shut off or crashed, which **Start** can start |
+| *The Machine is not running* | Shut down, Reboot guest, Restart capture or Force stop on a Machine that does not run; and Console, SSH, Looking Glass, Verify or Close access on one that **Start** cannot start (paused, as an emergency stop leaves it, in shutdown, suspended, or in a state that could not be read) |
+| *Custosphera does not manage this Machine* | an operation that needs the Machine's spec, on an external domain |
+| *This Machine has no fast screen: use the console* | Looking Glass or Restart capture on a Machine without a passed-through GPU |
+| *Looking Glass is turned off for this Machine* | the spec has `looking_glass` off |
+| *This Machine was not created from a Template* | Verify or Close access on a Machine that is not a product Machine with its generated spec |
+
+What a Machine is comes before whether it runs, so an external domain that
+is shut off reads *Custosphera does not manage this Machine* and is never
+told to start first. *Start the Machine first* is an instruction, so it is
+said only where **Start** is offered: a paused Machine is not told to do
+what its own Start row refuses. No reason of the bridge, and no text of the
+pane or of a Machine card, says "VFIO", "managed", "spec" or "transport".
+That holds for what they show, not only for what they write: `hyperlabctl`
+names one check of a verification `Domain matches spec`, and the pane and
+the card read that label and say *Machine matches its definition*, in the
+list under **Verify** and in the line of a check that failed. The
+identifiers do not change: the verbs, the action ids and
+`operation-in-progress` are the same. The product is named in that one
+sentence as `tools/product.yml` names it, and the bridge contract holds the
+two equal.
 
 The Machine pane's Connect header and every disabled action show that cause,
 never a generic sentence in its place. Capability failures preserve a
@@ -791,9 +818,48 @@ for the outstanding request. Restart capture stops the sender, restarts the
 guest's screen-cast portals and starts the sender again; the guest keeps
 running and the Looking Glass window reconnects by itself.
 
-Destructive operations stop at the shared confirmation and require the exact
-machine name. That is an interaction safeguard, not a privilege boundary: the
-reviewed backend remains the enforcement layer.
+**Force stop** is offered for every running Machine Custosphera manages,
+with a passed-through GPU or without: the stop behind it
+(`playbooks/vm-stop.yml`) is the same for both, and no decision or problem
+note gave a reason for the earlier limit to Machines with the GPU. It is
+refused for a Machine that does not run, for an external domain, and for a
+Machine whose spec is missing or belongs to another domain. A Machine that
+is paused or stuck in shutdown is not *running* and is still not offered it.
+For a running Machine without the GPU each capability probe now resolves
+this action too, one more registry read bounded at 15 seconds.
+
+What a press loses is said before it is sent, in the shared confirmation:
+
+| Press | Question | Name typed again |
+| --- | --- | --- |
+| **Shut down** on a disposable Machine | *Shut down NAME? It is a throwaway Machine: everything in it is deleted.* | no |
+| **Shut down** on a permanent Machine | none: it is sent at once | |
+| **Reboot guest** | none: the guest restarts inside the same QEMU process, so a disposable disk is kept ([ADR 0018](adr/0018-disposable-discards-on-stop.md)) | |
+| **Force stop** | *Force stop this machine?* Unsaved guest data is lost; with a passed-through GPU, its devices may need to be attached again; when the inventory could not say whether it has one, *If it has the graphics card, its devices may need to be attached again*; on a disposable Machine, the throwaway sentence too | yes |
+| **Close access** | what the step changes in the guest | no |
+
+*is deleted* is said only when the runtime matches the Machine's record, the
+same condition as the card's *discarded at shutdown* footer. Otherwise the
+words are *may be deleted*. The graphics card is treated the same way: a
+Machine whose runtime is not the recorded one is listed from its record,
+without what libvirt says of its card, so the question names the devices as
+a possibility instead of passing them over. Cancel sends nothing. The typed name is an
+interaction safeguard, not a privilege boundary: the reviewed backend
+remains the enforcement layer.
+
+The setup check has its own words on the card and in Details: **Setup not
+checked** for a Machine with no receipt, **Setup checked · done by hand**
+after a Verify that recorded the earlier steps as set up by hand, and
+**Setup unknown** for evidence that cannot be read. Start and Looking Glass
+stay available on a Machine whose setup is neither finished nor verified,
+and their rows say which of three it is: *setup not checked* only when
+there is no receipt, *setup not complete* when a run stopped half way or a
+check ran and failed, and *setup unknown* when the evidence cannot be read.
+"Not verified" is left to the focus segment, where it means a window whose
+owner is unknown.
+`hyperlabctl machine show` and `machine inventory` keep their own text
+(`Not verified yet`, `Verified · set up by hand`, `Provisioning unknown`);
+the shell reads the receipt's state, not that text.
 
 **Collect diagnostics**, under **Private diagnostics**, explicitly collects
 one local archive for the selected product Machine. Selection, inventory
@@ -890,6 +956,9 @@ One reusable dialog, owned by `ShellSurfaces`, living inside the workspace.
 - The record is captured whole when the dialog opens and is the record
   executed. Selecting a different machine while it is open cannot redirect
   the operation.
+- A question about a Machine shows the Machine's network beside its name,
+  with the same mark and word as its card. A name that fills the line
+  leaves the network the line below; a question about the host shows none.
 - Cancel is default and holds focus. Escape cancels. Opening executes
   nothing.
 - It is modal: while it is open the whole workspace behind it is disabled,

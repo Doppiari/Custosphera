@@ -211,26 +211,27 @@ read the receipt:
 | Receipt | Reads |
 | --- | --- |
 | `finished`, for this record and its Template's steps | `Provisioned` |
-| `verified` with the earlier steps asserted, for this record and all its verification checks | `Verified · set up by hand` (card and Details) |
+| `verified` with the earlier steps asserted, for this record and all its verification checks | `Setup checked · done by hand` (card and Details); `hyperlabctl` writes `Verified · set up by hand` |
 | `verified`, for this record and all its verification checks | `Provisioning verified YYYY-MM-DD` (Details; nothing on the card) |
 | `verification-failed` at check N | `Provisioning incomplete: step N of M (label)` |
 | `failed` at step N | `Provisioning incomplete: step N of M (label)` |
 | `interrupted` (Ctrl-C, a stopped operation, a closed terminal) | the same, at the step that was cut short |
 | `running`, while its lock is held | `Provisioning: step N of M (label)` on the card, in the neutral colour of work in progress; Details add `running now` and **Open operation window**, with no resume command. A run started in a terminal has no such window: the row is disabled and says so. `hyperlabctl` writes `Provisioning incomplete: step N of M (label), running now` |
 | `running` with no lock held (killed, power lost) | the same as `interrupted`, and resumed like it |
-| missing | `Not verified yet` |
+| missing | `Setup not checked` (card and Details); `hyperlabctl` writes `Not verified yet` |
 | `finished`, `verified` or `verification-failed`, but libvirt lists no domain | `Not created: its domain is gone` (Details and `machine inventory`) |
 | missing, and libvirt lists no domain | `Not created` |
-| unreadable, linked, of another record or other steps | `Provisioning unknown` |
+| unreadable, linked, of another record or other steps | `Setup unknown` (card and Details); `hyperlabctl` writes `Provisioning unknown` |
 
 `machine show` reads the registry and the receipt, never libvirt, so it
 cannot tell that a domain is gone.
 
-The card shows one status line and never a command: `Not verified yet`,
-`Provisioning unknown`, `Provisioning: step N of M (label)` while a run goes
+The card shows one status line and never a command: `Setup not checked`,
+`Setup unknown`, `Provisioning: step N of M (label)` while a run goes
 on, `Provisioning incomplete: step N of M (label)` when it stopped,
-`Verified · set up by hand`, `Not created`, or nothing for a finished or
-verified Machine. The command that goes on lives
+`Setup checked · done by hand`, `Not created`, or nothing for a finished or
+verified Machine. The shell never calls a setup "not verified": there those
+words mean a window whose owner is unknown. The command that goes on lives
 in the pane's Details and in `machine show`. A stopped run is resumed in the
 checkout, which Details writes as `<checkout>` rather than printing its
 path:
@@ -255,11 +256,15 @@ select **Verify** in its pane or run the same check by hand:
 hyperlabctl machine verify-existing dev-01 --asserted-earlier-steps
 ```
 
-Start and Looking Glass stay available on a Machine that is not verified;
-their rows only say `not verified yet`.
+Start and Looking Glass stay available on a Machine whose setup is neither
+finished nor verified; their rows only say so: `setup not checked` when
+there is no receipt, `setup not complete` when a run stopped half way or a
+check failed, `setup unknown` when the evidence cannot be read.
 
 It runs only the read-only checks a provisioning run ends with, in this
-order, and stops at the first that fails:
+order, and stops at the first that fails. The labels are the ones
+`hyperlabctl` writes; the pane and the card call the first one `Machine
+matches its definition`:
 
 | Check | Passes when |
 | --- | --- |
@@ -275,7 +280,7 @@ A server has five checks, ending with its account sudo policy. Verification neve
 step that changes the guest and never writes `finished`: all checks green write a `verified` receipt.
 With `--asserted-earlier-steps` (the pane's Verify) that receipt also
 records the earlier provisioning steps as `operator-asserted`, set up by
-hand, and the card reads `Verified · set up by hand`; without it the pane
+hand, and the card reads `Setup checked · done by hand`; without it the pane
 reads `Provisioning verified YYYY-MM-DD`. A red check writes
 `verification-failed` at that check and records no assertion, and the card
 reads `Provisioning incomplete: step N of M (label)`. After correcting it,
@@ -430,6 +435,46 @@ fails managed start, which stops it. A real
 Fedora acceptance must prove strict SSH with each refreshed pin, disabled
 exec, marker loss and transient-overlay cleanup after both normal shutdown
 and forced stop. Those physical checks remain open.
+
+### What a stop leaves behind
+
+When `vm-shutdown.yml` or `vm-stop.yml` leaves a disposable Machine shut off,
+the host looks for the temporary file that held what the Machine wrote,
+`disposable/srv-01.qcow2.TRANSIENT-srv-01` in the store, for up to ten
+seconds. libvirt deletes it when the Machine stops, and the operation then
+says:
+
+```text
+Everything written in srv-01 since its start is gone.
+```
+
+If the file is still there, the operation fails and names it. So does the next
+Start or Power Cycle, before it starts anything: a Machine that powered itself
+off had nobody on the host watching, and its next start is the first look.
+Nothing removes the file for you, because a file a QEMU process still uses is
+worse removed than left. Check that no such process is left, remove the file
+as root by the path the message gives, and repeat the operation:
+
+```bash
+pgrep -af 'guest=srv-01,'    # prints nothing when no QEMU of srv-01 is left
+sudo rm /var/lib/libvirt/images/hyperlab/disposable/srv-01.qcow2.TRANSIENT-srv-01
+```
+
+What is gone, and what is not:
+
+| | After a stop |
+| --- | --- |
+| Everything written to the disk | gone |
+| What the firmware stored (UEFI variables) | replaced by a new copy at the next start; until then the old file is still in the store, and no boot reads it |
+| The Machine itself: its definition, its seed, its sealed image | kept, and a boot cannot write any of them |
+| libvirt's log of the Machine | kept: when it started and stopped, nothing of what it wrote |
+| The TPM state of a Machine whose image requires a TPM | kept until a reset |
+
+A deleted file is not overwritten: the encrypted disk of the host is what
+protects the blocks it used. A permanent Machine keeps its disk and its
+firmware variables, and gets neither the look nor the sentence. This passes
+the automated tests against a stand-in for libvirt; it has not been tried on
+a real Machine yet.
 
 ## Machines for your accounts
 

@@ -66,9 +66,30 @@ start begins from the sealed base exactly as the first boot did.
   (`/etc/tmpfiles.d/hyperlab-disposable-overlays.conf`, line type `r!`, boot
   only). Without that rule, libvirt removes such a file only before the same
   Machine starts again, so an old overlay is never reused but can stay on
-  disk for a long time. Either removal is an unlink: the blocks are not
+  disk for a long time; a managed start now refuses before libvirt gets
+  there (next point). Either removal is an unlink: the blocks are not
   overwritten. The operator decided the removal at boot on 2026-12-25
   (operator's private notes, like the acceptance above).
+- The host looks, it does not assume. When a managed Shutdown or forced Stop
+  leaves a disposable Machine shut off, the role lists `disposable/` for
+  `<name>.qcow2.TRANSIENT-*`, again and again for up to ten seconds. With
+  none left it says `Everything written in <name> since its start is gone.`
+  With one left the operation fails, names the Machine and the file and says
+  what to do. A managed Start, and so a Power Cycle, looks the same way under
+  its locks, before anything is sized, defined or launched, and refuses: a
+  Machine that powered itself off had nobody on the host watching, and its
+  next start is the first moment the host is there. The role never removes
+  the file: one that a QEMU process still has open is worse removed than
+  left. The operator checks that no such process is left, removes the file
+  as root and repeats the operation.
+- The firmware's variables are a second file of the Machine that a boot can
+  write (`nvram/<name>_VARS.fd`), and the transient disk does not cover it.
+  A disposable Machine with UEFI is therefore started with
+  `virsh start --reset-nvram`: libvirt deletes that file and makes it again
+  from the firmware's template, as it made it for the first boot, so no boot
+  reads what an earlier one stored there. Between a stop and the next start
+  the file the last boot wrote is still in the store. A permanent Machine
+  keeps its variables.
 
 ## Limits
 
@@ -87,6 +108,22 @@ start begins from the sealed base exactly as the first boot did.
   allowlist from the seed and re-pins the SSH host key after each new
   managed Start or Power Cycle. Existing seeds need recreation, and
   passwordless server accounts still receive passwordless sudo.
+- Built and software-verified: the look after a managed stop and before a
+  managed start, and `--reset-nvram` for a disposable Machine with UEFI
+  ([`disposable-leftover.yml`](../../roles/guest/tasks/disposable-leftover.yml),
+  [`start.yml`](../../roles/guest/tasks/start.yml),
+  [`tests/guest_disposable_leftover_contract.py`](../../tests/guest_disposable_leftover_contract.py)).
+  The contract runs the role's own tasks against a stand-in for libvirt. No
+  real Machine has been started with `--reset-nvram`, and no real overlay
+  has been seen to go or to stay.
+- What a stop leaves on the host. Gone: every write to the disk. Replaced at
+  the next start, and until then still in the store: the firmware's
+  variables. Kept: the Machine's definition (its domain, its receipt, its
+  seed and the lifecycle overlay over the sealed base, none of which a boot
+  can write), the image, and libvirt's log of the Machine, which records
+  when it started and stopped and nothing of what it wrote. Also kept, and
+  not covered here: the TPM state of a Machine whose image requires a TPM,
+  which only an explicit reset removes.
 - Not proven on hardware: no disposable Machine has been started, stopped
   and started again on Nitro. Normal and forced stops still need evidence
   of discarded writes and temporary-overlay cleanup; host-crash recovery
@@ -96,9 +133,9 @@ start begins from the sealed base exactly as the first boot did.
   [`tests/disposable_overlay_sweep_contract.py`](../../tests/disposable_overlay_sweep_contract.py)).
   It acts only on a store that is mounted before
   `systemd-tmpfiles-setup.service`. On a store mounted later it finds
-  nothing, and libvirt's unlink at that Machine's next start stays the only
-  removal. That a real power loss leaves the file and the next boot removes
-  it is not yet observed on hardware.
+  nothing: the next managed start of that Machine then refuses and names
+  the file, and the operator removes it. That a real power loss leaves the
+  file and the next boot removes it is not yet observed on hardware.
 - Readiness prerequisites: the software amendment below, then the Nitro
   tests. [ADR 0025](0025-host-key-without-agent-file-reads.md) still proposes
   a different pin source. Accepting the design does not prove hardware readiness.

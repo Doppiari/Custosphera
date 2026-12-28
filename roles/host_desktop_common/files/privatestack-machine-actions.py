@@ -133,9 +133,27 @@ DETACHED_ACTIONS = ("vm.force-stop", "machine.verify-existing", "machine.close-a
 # "startable" by elimination.
 STARTABLE_STATES = ("shut off", "crashed")
 
+# What a refusal says to the person at the Machine pane, who reads it on the
+# disabled control: plain words, and the same sentence for the same cause
+# under every operation.
+NOT_OURS = "Custosphera does not manage this Machine"
+START_FIRST = "Start the Machine first"
+NOT_RUNNING = "The Machine is not running"
+NO_FAST_SCREEN = "This Machine has no fast screen: use the console"
+LOOKING_GLASS_OFF = "Looking Glass is turned off for this Machine"
+LOOKING_GLASS_UNREAD = "The Looking Glass settings of this Machine could not be read"
+NOT_FROM_TEMPLATE = "This Machine was not created from a Template"
+
 
 class Refused(RuntimeError):
     pass
+
+
+def needs_start(state: str) -> str:
+    """The sentence for an operation that reaches into a Machine that does
+    not run. Starting is advised only where Start is offered: a Machine that
+    is paused, going down or unread is not running, and cannot be started."""
+    return START_FIRST if state in STARTABLE_STATES else NOT_RUNNING
 
 
 def emit(payload: dict[str, Any]) -> None:
@@ -180,7 +198,7 @@ def live_machine(name: str) -> dict[str, Any]:
 def managed_spec(name: str) -> dict[str, Any] | None:
     rows = cli_json("compose", "list")
     if not isinstance(rows, list):
-        raise Refused("invalid HyperLab spec inventory")
+        raise Refused("The list of Machine definitions could not be read")
 
     matches = []
     for row in rows:
@@ -191,7 +209,7 @@ def managed_spec(name: str) -> dict[str, Any] | None:
             matches.append(row)
 
     if len(matches) > 1:
-        raise Refused("machine maps to more than one HyperLab spec")
+        raise Refused("This Machine has more than one definition")
 
     return matches[0] if matches else None
 
@@ -218,10 +236,10 @@ def resolve(
         args += ["--domain", name]
     else:
         if spec_row is None:
-            raise Refused("managed action has no HyperLab spec")
+            raise Refused("This operation needs the definition of the Machine")
         path = spec_row.get("path")
         if not isinstance(path, str) or not path:
-            raise Refused("managed spec has no validated path")
+            raise Refused("The definition of this Machine has no checked path")
         args += ["--spec", path, "--domain", name]
 
     argv = cli_json(*args)
@@ -286,11 +304,11 @@ def managed_identity(
     """
     live = machine.get("managed")
     if live is not True and live is not False:
-        raise Refused("managed status of this machine could not be read")
+        raise Refused("Who manages this Machine could not be read")
     if live and spec_row is None:
-        raise Refused("this managed machine's HyperLab spec is unavailable")
+        raise Refused("The definition of this Machine is missing")
     if not live and spec_row is not None:
-        raise Refused("machine metadata and HyperLab spec disagree")
+        raise Refused("This Machine and its definition disagree about who manages it")
     return live
 
 
@@ -303,15 +321,17 @@ def choose_action(
     state = str(machine.get("state") or "unknown").lower()
     running = state == "running"
 
+    # What a Machine is comes before whether it runs: one that is not ours
+    # is never told to start first, only to be refused again once it runs.
     if verb in ("verify-existing", "close-access"):
         # Both reach the guest of a product Machine through its own
         # projection; hyperlabctl decides whether close-access is due.
-        if (not running or machine.get("product_managed") is not True
+        if (machine.get("product_managed") is not True
                 or not managed_identity(machine, spec_row)
                 or spec_row.get("path") != f"vm-specs/.generated/{name}.yml"):
-            raise Refused("verification requires a running product Machine with its generated spec"
-                          if verb == "verify-existing"
-                          else "closing access requires a running product Machine with its generated spec")
+            raise Refused(NOT_FROM_TEMPLATE)
+        if not running:
+            raise Refused(needs_start(state))
         return "machine.verify-existing" if verb == "verify-existing" else "machine.close-access"
 
     if verb == "diagnostics":
@@ -319,89 +339,92 @@ def choose_action(
 
     if verb == "start":
         if running:
-            raise Refused("machine is already running")
+            raise Refused("The Machine is already running")
         if state not in STARTABLE_STATES:
-            raise Refused("machine is %s, not shut off" % state)
+            raise Refused("The Machine is %s, not shut off" % state)
         managed = managed_identity(machine, spec_row)
         return "vm.managed-start" if managed else "vm.start"
 
     if verb == "shutdown":
         if not running:
-            raise Refused("machine is not running")
+            raise Refused(NOT_RUNNING)
         managed = managed_identity(machine, spec_row)
         return "vm.managed-shutdown" if managed else "vm.stop"
 
     if verb == "reboot":
-        if not running:
-            raise Refused("reboot requires a running managed machine")
         if not managed_identity(machine, spec_row):
-            raise Refused("reboot requires a running managed machine")
+            raise Refused(NOT_OURS)
+        if not running:
+            raise Refused(NOT_RUNNING)
         return "vm.managed-reboot"
 
     if verb == "console":
         if not running:
-            raise Refused("console requires a running machine")
+            raise Refused(needs_start(state))
         return "vm.console"
 
     if verb == "ssh":
-        if not running:
-            raise Refused("SSH requires a running managed machine")
         if not managed_identity(machine, spec_row):
-            raise Refused("SSH requires a running managed machine")
+            raise Refused(NOT_OURS)
+        if not running:
+            raise Refused(needs_start(state))
         problem = runtime_ssh_problem(name)
         if problem is not None:
             raise Refused(problem)
         return "vm.ssh"
 
     if verb == "looking-glass":
-        if not running:
-            raise Refused("Looking Glass requires a running managed machine")
         if not managed_identity(machine, spec_row):
-            raise Refused("Looking Glass requires a running managed machine")
+            raise Refused(NOT_OURS)
+        # Looking Glass shows the screen of a passed-through graphics card.
+        # Without one the console is the Machine's screen.
         if machine.get("vfio") is not True:
-            raise Refused("Looking Glass requires VFIO")
+            raise Refused(NO_FAST_SCREEN)
 
         spec = spec_row.get("spec")
         image = spec_row.get("image")
         if not isinstance(spec, dict) or not isinstance(image, dict):
-            raise Refused("Looking Glass metadata is unavailable")
+            raise Refused(LOOKING_GLASS_UNREAD)
         if spec.get("looking_glass") is not True:
-            raise Refused("Looking Glass is disabled by the machine spec")
+            raise Refused(LOOKING_GLASS_OFF)
 
         os_family = str(image.get("os_family") or "")
         mode = str(spec.get("looking_glass_mode") or "")
         if os_family != "windows" and mode != "linux-experimental":
-            raise Refused("Looking Glass transport is not approved")
+            raise Refused("Looking Glass is not enabled for this Machine's operating system")
+        if not running:
+            raise Refused(needs_start(state))
 
         return "vm.looking-glass"
 
     if verb == "restart-capture":
         # The stream of a Linux sender only (ADR 0045): the Windows sender is
         # not restarted from here.
-        if not running:
-            raise Refused("restarting the capture requires a running managed machine")
         if not managed_identity(machine, spec_row):
-            raise Refused("restarting the capture requires a running managed machine")
+            raise Refused(NOT_OURS)
         if machine.get("vfio") is not True:
-            raise Refused("restarting the capture requires VFIO")
+            raise Refused(NO_FAST_SCREEN)
         spec = spec_row.get("spec")
         image = spec_row.get("image")
         if not isinstance(spec, dict) or not isinstance(image, dict):
-            raise Refused("Looking Glass metadata is unavailable")
+            raise Refused(LOOKING_GLASS_UNREAD)
         if spec.get("looking_glass") is not True:
-            raise Refused("Looking Glass is disabled by the machine spec")
+            raise Refused(LOOKING_GLASS_OFF)
         if (str(image.get("os_family") or "") != "linux"
                 or str(spec.get("looking_glass_mode") or "") != "linux-experimental"):
             raise Refused("only a Linux Looking Glass capture can be restarted")
+        if not running:
+            raise Refused(NOT_RUNNING)
         return "vm.looking-glass-restart"
 
     if verb == "force-stop":
-        if not running:
-            raise Refused("force stop requires a running managed machine")
+        # Every running Machine the platform manages, with a graphics card
+        # or without: the stop behind it (playbooks/vm-stop.yml) is the same,
+        # and a Machine that hangs is not always one with a card.
         if not managed_identity(machine, spec_row):
-            raise Refused("force stop requires a running managed machine")
-        if machine.get("vfio") is not True:
-            raise Refused("force stop is restricted to managed VFIO guests")
+            raise Refused(NOT_OURS)
+        if not running:
+            raise Refused(NOT_RUNNING)
         return "vm.force-stop"
 
     raise Refused("unsupported machine operation")
@@ -415,7 +438,7 @@ def diagnostics_action(
         raise Refused("diagnostics require a registered product Machine")
     spec = spec_row.get("spec") if spec_row else None
     if not isinstance(spec, dict) or spec.get("name") != name or not isinstance(spec.get("image"), str):
-        raise Refused("the checked Machine spec is unavailable")
+        raise Refused("the checked definition of the Machine is unavailable")
     try:
         payload = cli_json("machine", "inventory")
     except (Refused, OSError, subprocess.TimeoutExpired):
@@ -431,7 +454,7 @@ def diagnostics_action(
     if (row.get("product_managed") is not True or row.get("managed") is not True
             or row.get("runtime_present") is not True or row.get("runtime_drift") is not False
             or machine.get("product_managed") is not True):
-        raise Refused("the Machine's managed runtime identity is unavailable or drifting")
+        raise Refused("the Machine's runtime identity is unavailable or drifting")
     image = row.get("image")
     if (not isinstance(image, dict) or not isinstance(image.get("id"), str)
             or not isinstance(image.get("sha256"), str) or not SHA256.fullmatch(image["sha256"])):
@@ -445,7 +468,7 @@ def diagnostics_action(
             or identity["device_profile"] not in ("standard", "vfio")
             or not isinstance(identity["network_profile"], str)
             or any(spec.get(key) != value for key, value in identity.items())):
-        raise Refused("the checked spec and product Machine identity disagree")
+        raise Refused("the checked definition and the product Machine identity disagree")
     live_identity = {**identity, "trust_profile": identity["network_profile"],
                      "image_sha256": image["sha256"]}
     del live_identity["network_profile"]
@@ -836,7 +859,7 @@ def create(args: list[str]) -> None:
         or type(created.get("record_sha256")) is not str
         or not SHA256.fullmatch(created["record_sha256"])
     ):
-        raise Refused("the factory did not confirm the Machine and its spec")
+        raise Refused("the factory did not confirm the Machine and its definition")
     # The runner resolves the provisioning command itself; nothing else crosses.
     privileged("machine.provision", name)
 

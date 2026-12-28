@@ -4015,6 +4015,8 @@ TRUST_PROVIDER_PATH = """
 
 
 LONG_TARGET = "x" * 255
+# A Machine name too long for one line of a question, as one word.
+LONG_NAME = "m" + "0123456789" * 12
 
 LONG_CONFIRM = """
             sharedSurfaces.openWorkspace("machines");
@@ -4024,7 +4026,7 @@ LONG_CONFIRM = """
                 title: "Force stop this machine?",
                 consequence: "Force stop cuts power to the guest without "
                     + "asking it to shut down. Unsaved guest data is lost, "
-                    + "and a VFIO guest may need its devices re-attached.",
+                    + "and its devices may need to be attached again.",
                 confirmLabel: "Force stop", requiresName: true, generation: -1
             });
             const footer = window.find(workspaceSurface, "confirmation-footer");
@@ -5294,9 +5296,10 @@ CONFIRM_OPEN = """
                 kind: "machine", actionId: "force-stop",
                 targetId: "fixture-001", targetName: "fixture-001",
                 title: "Force stop this machine?",
+                targetProvenance: "dev",
                 consequence: "Force stop cuts power to the guest without "
                     + "asking it to shut down. Unsaved guest data is lost, "
-                    + "and a VFIO guest may need its devices re-attached.",
+                    + "and its devices may need to be attached again.",
                 confirmLabel: "Force stop",
                 requiresName: true, generation: 1
             });
@@ -5313,27 +5316,78 @@ MACHINE_VERIFICATION = r"""
             sharedSurfaces.openWorkspace("machines");
             sharedSurfaces.selectMachine("fixture-000");
             const details = find(workspaceSurface, "machine-provisioning-details");
-            check(details && details.visible && details.text === "Not verified yet\n"
+            // The reading says "Not verified yet" (hyperlabctl's words); the
+            // pane says what it means for a setup check, and keeps "Not
+            // verified" for a window whose owner is unknown.
+            check(sharedState.machineById("fixture-000").provisioning.text === "Not verified yet",
+                  "the fixture no longer reads as hyperlabctl writes it: the check is empty");
+            check(details && details.visible && details.text === "Setup not checked\n"
                   + "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps",
-                  "a Machine without a receipt does not read Not verified yet with its command");
+                  "a Machine without a receipt does not read Setup not checked with its command");
+            function texts(item) {
+                if (!item || item.visible === false) return [];
+                let found = [item.text, item.title, item.hint, item.description, item.disabledReason]
+                    .filter(value => typeof value === "string" && value.length > 0);
+                for (const child of item.children || []) found = found.concat(texts(child));
+                return found;
+            }
+            function saysNotVerified() {
+                return texts(workspaceSurface).some(value => /not verified/i.test(value));
+            }
+            // What the pane and the cards say on the screen, not what their
+            // source holds: a label that hyperlabctl wrote is a text of the
+            // pane once the pane shows it.
+            function described(item, found) {
+                if (!item || item.visible === false) return found;
+                if (typeof item.setupNote === "string" || String(item.objectName).startsWith("machine-tile-"))
+                    return found.concat(texts(item));
+                for (const child of item.children || []) found = described(child, found);
+                return found;
+            }
+            function jargon() {
+                return described(workspaceSurface, []).filter(value => /@@JARGON@@/i.test(value));
+            }
+            check(described(workspaceSurface, []).indexOf("Setup not checked") >= 0
+                  && described(workspaceSurface, []).indexOf("Verify") >= 0
+                  && described(workspaceSurface, []).indexOf("fixture-005") >= 0,
+                  "the words of the pane and of the cards could not be told from the rest: the check is empty");
+            // The note of a row, not the status line of another Machine's card.
+            function notChecked() {
+                return texts(workspaceSurface).filter(value => value === "setup not checked");
+            }
+            // The note beside Start and Looking Glass for the selected Machine.
+            function notes() {
+                const start = find(workspaceSurface, "machine-power-start");
+                const glass = find(workspaceSurface, "machine-connect-looking-glass");
+                return [start ? start.hint : "", glass ? glass.hint : ""].join(" | ");
+            }
+            check(texts(workspaceSurface).indexOf("Setup not checked") >= 0,
+                  "the words of the pane and the tiles could not be read: the check is empty");
+            check(!saysNotVerified(), "a setup that was never checked reads Not verified");
             const verify = find(workspaceSurface, "machine-verify-provisioning");
             check(verify && verify.visible && verify.enabled && verify.title === "Verify"
                   && verify.hint === "password needed",
                   "the one Verify action is unavailable or does not say it asks for the password");
             const explained = find(workspaceSurface, "machine-verify-explanation");
+            check(sharedState.machineById("fixture-000").provisioning.checks[0] === "Domain matches spec",
+                  "the fixture no longer names the check as hyperlabctl writes it: the check is empty");
             check(explained && explained.visible && explained.text
-                  === "Verify checks: Domain matches spec, SSH with the pinned key, Guest execution disabled. "
+                  === "Verify checks: Machine matches its definition, SSH with the pinned key, "
+                  + "Guest execution disabled. "
                   + "When every check passes, it records the earlier steps as set up by hand. "
                   + "It asks for the administrator password.",
                   "the pane does not say what Verify checks and records");
+            check(jargon().length === 0,
+                  "a Machine whose setup was not checked is described in the words of the code: "
+                  + jargon().join(" | "));
             const closing = find(workspaceSurface, "machine-close-access");
             check(closing && !closing.visible, "close-access was offered before a verification found access open");
             // Start and Looking Glass warn, never refuse.
             const start = find(workspaceSurface, "machine-power-start");
             const glass = find(workspaceSurface, "machine-connect-looking-glass");
-            check(start && start.hint === "not verified yet"
-                  && glass && glass.enabled && glass.hint === "not verified yet",
-                  "Start or Looking Glass on an unverified Machine has no note, or is refused");
+            check(start && start.hint === "setup not checked"
+                  && glass && glass.enabled && glass.hint === "setup not checked",
+                  "Start or Looking Glass on a Machine whose setup was not checked has no note, or is refused");
             if (verify) verify.activate();
             check(sharedMachineActions.operations.join(",") === "verify-existing:fixture-000",
                   "verification was not dispatched for the selected Machine");
@@ -5353,6 +5407,9 @@ MACHINE_VERIFICATION = r"""
                   "close-access is not offered after a verification found access open");
             check(find(workspaceSurface, "machine-verify-provisioning").visible,
                   "Verify is not offered again after a failed verification");
+            // The check ran and failed: nothing says it never ran.
+            check(notes() === "setup not complete | setup not complete" && notChecked().length === 0,
+                  "a setup whose check failed is called not checked: " + notes());
             if (next) next.activate();
             const asked = sharedSurfaces.confirmation;
             check(asked !== null && asked.actionId === "close-access" && asked.targetId === "fixture-003"
@@ -5369,7 +5426,8 @@ MACHINE_VERIFICATION = r"""
             // Verified with the operator's assertion: set up by hand, nothing to do.
             sharedSurfaces.selectMachine("fixture-004");
             const hand = find(workspaceSurface, "machine-provisioning-details");
-            check(hand && hand.text === "Verified · set up by hand", "an asserted verification is not set up by hand");
+            check(hand && hand.text === "Setup checked · done by hand" && !saysNotVerified(),
+                  "an asserted verification does not read Setup checked, done by hand");
             check(!find(workspaceSurface, "machine-verify-provisioning").visible
                   && !find(workspaceSurface, "machine-close-access").visible
                   && !find(workspaceSurface, "machine-access-finding").visible
@@ -5381,8 +5439,8 @@ MACHINE_VERIFICATION = r"""
                 {start: {available: true, reason: ""}});
             sharedSurfaces.selectMachine("fixture-005");
             const stopped = find(workspaceSurface, "machine-power-start");
-            check(stopped && stopped.enabled && stopped.hint === "not verified yet",
-                  "Start on an unverified Machine that is shut off is refused or has no note");
+            check(stopped && stopped.enabled && stopped.hint === "setup not checked" && !saysNotVerified(),
+                  "Start on a Machine that is shut off and was not checked is refused or has no note");
             if (stopped) stopped.activate();
             check(sharedSurfaces.confirmation === null
                   && sharedMachineActions.operations.slice(2).join(",") === "start:fixture-005",
@@ -5397,13 +5455,314 @@ MACHINE_VERIFICATION = r"""
                   "the resume command is missing from Details or names the checkout");
             const offered = find(workspaceSurface, "machine-verify-provisioning");
             check(offered && !offered.visible, "a stopped provisioning run offered verification");
+            check(notes() === "setup not complete | setup not complete" && notChecked().length === 0,
+                  "a setup that stopped half way is called not checked: " + notes());
             sharedSurfaces.selectMachine("fixture-002");
             const legacy = find(workspaceSurface, "machine-provisioning-details");
             check(legacy && legacy.visible && legacy.text
                   === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
                   + "cd <checkout> && privatestack-machine-provision fixture-002 --from 2",
                   "Details exposed the legacy checkout path");
+            // Evidence that cannot be read is unknown, in the same words.
+            const unread = sharedState.machines.map(row => row.name === "fixture-002"
+                ? Object.assign({}, row, {provisioning: {status: "unknown", receipt: "unreadable",
+                    text: "Provisioning unknown", resume: null}}) : row);
+            sharedState.applyMachinePayload(JSON.stringify({machines_available: true, machines: unread}));
+            sharedSurfaces.selectMachine("fixture-002");
+            check(find(workspaceSurface, "machine-provisioning-details").text === "Setup unknown"
+                  && texts(workspaceSurface).filter(value => value === "Setup unknown").length === 2
+                  && !saysNotVerified(),
+                  "a setup that cannot be read does not read Setup unknown in Details and on its tile");
+            check(notes() === "setup unknown | setup unknown" && notChecked().length === 0,
+                  "a setup that cannot be read is called not checked: " + notes());
+            // hyperlabctl names some of its checks for the code. A check that
+            // failed is shown on the card and in Details, and the list of
+            // checks under Verify: none of them in those words.
+            const written = @@JARGON_LABELS@@;
+            check(written.indexOf("Domain matches spec") >= 0,
+                  "no label of hyperlabctl is written for the code: the check is empty");
+            for (const label of written) {
+                const failed = sharedState.machines.map(row => row.name === "fixture-002"
+                    ? Object.assign({}, row, {provisioning: {status: "incomplete", receipt: "verification-failed",
+                        step: 1, text: "Provisioning incomplete: step 1 of 3 (" + label + ")",
+                        checks: written.concat(["SSH with the pinned key"]),
+                        resume: "hyperlabctl machine verify-existing fixture-002 --asserted-earlier-steps"}}) : row);
+                sharedState.applyMachinePayload(JSON.stringify({machines_available: true, machines: failed}));
+                sharedSurfaces.selectMachine("fixture-002");
+                check(sharedState.machineById("fixture-002").provisioning.text.indexOf(label) >= 0
+                      && find(workspaceSurface, "machine-provisioning-details").text.indexOf("step 1 of 3") >= 0
+                      && find(workspaceSurface, "machine-verify-explanation").visible,
+                      "the failed check is not on the screen: the check is empty");
+                check(jargon().length === 0,
+                      "a check hyperlabctl names for the code reaches the screen as written: "
+                      + jargon().join(" | "));
+                if (label !== "Domain matches spec") continue;
+                const said = "Provisioning incomplete: step 1 of 3 (Machine matches its definition)";
+                check(find(workspaceSurface, "machine-provisioning-details").text === said + "\n"
+                      + "hyperlabctl machine verify-existing fixture-002 --asserted-earlier-steps"
+                      && texts(workspaceSurface).filter(value => value === said).length === 1
+                      && find(workspaceSurface, "machine-verify-explanation").text
+                         .indexOf("Verify checks: Machine matches its definition, ") === 0,
+                      "the check that compares a Machine with its definition is not said in the pane's words");
+            }
 """
+
+
+# What a press loses is said before it is sent (contracts 1, 3 and the shared
+# question's network): the rows are activated as a click activates them, and
+# the question is answered with its own buttons.
+MACHINE_QUESTIONS = r"""
+            sharedSurfaces.openWorkspace("machines");
+            const sent = () => sharedMachineActions.operations.join(",");
+            const row = name => find(workspaceSurface, name);
+            function select(name) {
+                sharedSurfaces.selectMachine(name, sharedState.machinesGeneration);
+            }
+            function press(machine, name) {
+                select(machine);
+                const target = row(name);
+                check(target !== null && target.visible && target.enabled, "a row is not offered: " + name);
+                if (target) target.activate();
+                return sharedSurfaces.confirmation;
+            }
+            const surface = name => find(workspaceSurface, name);
+            function shown(item) {
+                for (let node = item; node; node = node.parent) if (node.visible === false) return false;
+                return item !== null;
+            }
+            // The network stands beside the name: on its line, after it.
+            function networkShown(machine, identity, word) {
+                const name = surface("confirmation-target-name"), tag = surface("confirmation-network");
+                if (!name || !tag || !shown(name) || !shown(tag)) return false;
+                // Both are laid out with the next frame, which this does not wait for.
+                tag.forceLayout();
+                tag.parent.forceLayout();
+                const at = tag.mapToItem(name, 0, 0);
+                return name.text === machine && tag.identity === identity && tag.word === word
+                    && visibleText(tag, word) && at.x >= name.width
+                    && at.y >= -0.5 && at.y + tag.height <= name.height + 0.5;
+            }
+            const loss = "It is a throwaway Machine: everything in it is deleted.";
+            const maybe = "It is a throwaway Machine: everything in it may be deleted.";
+            const force = "Force stop cuts power to the guest without asking it to shut down. "
+                + "Unsaved guest data is lost";
+            const devices = ", and its devices may need to be attached again.";
+            const unread = ". If it has the graphics card, its devices may need to be attached again.";
+
+            // Contract 1. A permanent Machine is shut down at once, as before.
+            check(press("perm-01", "machine-power-shutdown") === null && sent() === "shutdown:perm-01",
+                  "Shut down on a permanent Machine was not sent at once");
+
+            // A throwaway one asks first, and sends nothing until answered.
+            let asked = press("throw-01", "machine-power-shutdown");
+            check(sent() === "shutdown:perm-01",
+                  "Shut down on a throwaway Machine was sent before the question was answered");
+            check(asked !== null && asked.kind === "machine" && asked.actionId === "shutdown"
+                  && asked.targetId === "throw-01" && asked.title === "Shut down throw-01?"
+                  && asked.consequence === loss && asked.confirmLabel === "Shut down",
+                  "Shut down on a throwaway Machine does not say what is deleted");
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
+            check(visibleText(workspaceSurface, "Shut down throw-01?") && visibleText(workspaceSurface, loss),
+                  "the question about a throwaway Machine is not on the screen");
+            check(asked.requiresName === false && !shown(surface("confirmation-name"))
+                  && surface("confirmation-confirm").enabled,
+                  "Shut down on a throwaway Machine asks for its name to be written again");
+            check(networkShown("throw-01", "lab", "Lab"),
+                  "the question does not show the Machine's network beside its name");
+            surface("confirmation-cancel").activate();
+            check(sharedSurfaces.confirmation === null && sent() === "shutdown:perm-01",
+                  "Cancel sent the shutdown of a throwaway Machine");
+            press("throw-01", "machine-power-shutdown");
+            surface("confirmation-confirm").activate();
+            surface("confirmation-confirm").activate();
+            check(sharedSurfaces.confirmation === null && sent() === "shutdown:perm-01,shutdown:throw-01",
+                  "answering the question did not send one shutdown to the Machine it named");
+
+            // A runtime that does not say the disk is discarded: possible, not certain.
+            for (const name of ["throw-02", "throw-03", "throw-04"]) {
+                asked = press(name, "machine-power-shutdown");
+                check(asked !== null && asked.consequence === maybe && asked.title === "Shut down " + name + "?",
+                      "an unknown discard is promised or passed over in silence: " + name);
+                sharedSurfaces.cancelConfirmation();
+            }
+            check(sent() === "shutdown:perm-01,shutdown:throw-01", "a cancelled question sent a shutdown");
+
+            // A guest reboot keeps the Machine's process and so its disk.
+            check(press("throw-01", "machine-power-reboot") === null
+                  && sent() === "shutdown:perm-01,shutdown:throw-01,reboot:throw-01",
+                  "Reboot guest on a throwaway Machine asked a question about a loss it does not cause");
+
+            // Contract 3. Force stop always asks, with the name to write
+            // again and the network; devices only with the card, and the
+            // loss of everything only on a throwaway Machine. A card that
+            // was not read is neither: the devices are a possibility, said
+            // as one. A Machine whose runtime is not the recorded one is
+            // such a row, whatever card it has.
+            const drifted = sharedState.machineById("throw-02");
+            check(drifted !== null && drifted.state === "configuration-drift" && drifted.vfio === null
+                  && drifted.runtime_drift === true && drifted.observed_state === "running",
+                  "the fixture is not a drifted Machine as the inventory writes it: the check is empty");
+            for (const [name, identity, word, consequence] of [
+                    ["perm-01", "clean", "Clean", force + devices],
+                    ["plain-01", "services", "Services", force + "."],
+                    ["throw-01", "lab", "Lab", force + ". " + loss],
+                    ["throw-02", "unclassified", "Unclassified", force + unread + " " + maybe],
+                    ["odd-01", "unclassified", "Unclassified", force + unread]]) {
+                asked = press(name, "machine-advanced-force-stop");
+                check(asked !== null && asked.actionId === "force-stop" && asked.targetId === name
+                      && asked.title === "Force stop this machine?" && asked.requiresName === true,
+                      "Force stop does not ask with the name to write again: " + name);
+                check(asked !== null && asked.consequence === consequence,
+                      "the question for force stop names the wrong loss for " + name + ": "
+                      + (asked ? asked.consequence : ""));
+                check(consequence.includes(devices) === (name === "perm-01")
+                      && consequence.includes(unread) === (name === "throw-02" || name === "odd-01")
+                      && consequence.includes("devices") === (name !== "plain-01" && name !== "throw-01"),
+                      "the fixture no longer tells a card that is there, one that is not and one "
+                      + "that was not read: " + name);
+                check(networkShown(name, identity, word),
+                      "the question for force stop does not show the network of " + name);
+                check(shown(surface("confirmation-name")) && !surface("confirmation-confirm").enabled,
+                      "Force stop can be confirmed without the name: " + name);
+                sharedSurfaces.cancelConfirmation();
+            }
+            check(sent() === "shutdown:perm-01,shutdown:throw-01,reboot:throw-01",
+                  "a question about force stop sent something");
+            press("plain-01", "machine-advanced-force-stop");
+            surface("confirmation-name").text = "plain-01";
+            surface("confirmation-confirm").activate();
+            check(sent() === "shutdown:perm-01,shutdown:throw-01,reboot:throw-01,force-stop:plain-01",
+                  "a confirmed force stop of a Machine without the card was not sent");
+
+            // A question that is not about a Machine shows no network, and a
+            // name too long for one line keeps the title inside the card.
+            sharedSurfaces.openWorkspacePage("controls", "session");
+            sharedSurfaces.requestConfirmation({ kind: "session", actionId: "session-poweroff",
+                targetId: "host", targetName: "This host", targetProvenance: "clean",
+                title: "t", consequence: "c",
+                confirmLabel: "Power off", requiresName: false, generation: -1 });
+            check(shown(surface("confirmation-target-name")) && !shown(surface("confirmation-network")),
+                  "a question about the host shows a Machine's network");
+            sharedSurfaces.cancelConfirmation();
+            sharedSurfaces.openWorkspace("machines");
+            asked = press("@@LONG@@", "machine-power-shutdown");
+            const title = surface("confirmation-title");
+            check(asked !== null && title !== null && title.lineCount > 1
+                  && title.contentWidth <= title.width + 0.5,
+                  "a long name takes the title of the question out of its card");
+            check(shown(surface("confirmation-network")) && surface("confirmation-network").identity === "dev",
+                  "a long name takes the network out of the question");
+            sharedSurfaces.cancelConfirmation();
+"""
+
+
+def drifted_row(name: str) -> dict:
+    """A running disposable Machine with the graphics card, attached to a
+    network that is not the recorded one, as the product inventory writes it:
+    the row is the record's, and says nothing of the card."""
+    from types import SimpleNamespace
+    from unittest import mock
+
+    sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
+    from hyperlabctl.commands import machine as inventory
+
+    record = {"id": name, "display_name": name, "resources": {"memory_mb": 8192, "vcpus": 4},
+              "lifecycle": "disposable", "device_capability": "vfio", "network_profile": "dirty",
+              "gpu_handoff_profile": "fixture", "template": {"id": "fixture"},
+              "image": {"id": "fixture", "sha256": "0" * 64}}
+    runtime = {"name": name, "state": "running", "managed": True, "product_managed": True,
+               "vfio": True, "trust_profile": "lab", "networks": ["lab"]}
+    reading = {"status": "finished", "receipt": "finished", "step_ids": ["fixture"],
+               "running": False, "text": "Provisioned", "resume": None}
+    with (mock.patch.object(inventory, "list_machines", return_value=[record]),
+          mock.patch.object(inventory.doc, "build", return_value={"domains": [runtime], "gpu": {}}),
+          mock.patch.object(inventory, "machine_provisioning", return_value=reading),
+          mock.patch.object(inventory, "image_os_label", return_value="Arch Linux")):
+        rows = inventory.build_product_inventory(
+            SimpleNamespace(config=SimpleNamespace(repo_root=None)))["machines"]
+    if len(rows) != 1 or rows[0].get("runtime_drift") is not True or rows[0].get("vfio") is not None:
+        raise SystemExit("HyperLab Quickshell runtime contract: the inventory no longer writes a "
+                         "drifted Machine without its card: the fixture is empty")
+    return rows[0]
+
+
+def hyperlabctl_labels() -> set[str]:
+    """The labels hyperlabctl can put in a setup reading: the steps of a run
+    and the checks of a verification."""
+    sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
+    from hyperlabctl import machine_provision as provision
+
+    labels = set(provision.STEP_LABELS.values())
+    for workspace in (provision.SERVER_WORKSPACE, "fixture-workstation"):
+        for capability, mode in (("vfio", "linux-experimental"), ("standard", "")):
+            record = {"device_capability": capability,
+                      "presentation": {"workspace_profile": workspace, "looking_glass_mode": mode}}
+            labels.add(provision.verify_label(record))
+            labels.update(provision.verification_checks(record).values())
+    if len(labels) < 12:
+        raise SystemExit("HyperLab Quickshell runtime contract: hyperlabctl's labels could not be read")
+    return labels
+
+
+def hyperlabctl_jargon() -> list[str]:
+    """Those of hyperlabctl's labels that hold a word of the code."""
+    return sorted(label for label in hyperlabctl_labels() if MACHINE_JARGON.search(label))
+
+
+def question_rows() -> list[dict]:
+    """Machines that differ in what a stop loses: lifecycle, what the runtime
+    says about the discard, the graphics card and the network."""
+    def row(name: str, **facts: object) -> dict:
+        return dict(MACHINE_TEMPLATE, name=name, **facts)
+
+    plain = {"vfio": False, "gpu": "No passthrough configured", "gpu_relation": "none",
+             "device_profile": "standard"}
+    return [
+        row("perm-01"),
+        row("plain-01", provenance="services", **plain),
+        row("throw-01", provenance="lab", lifecycle="disposable", runtime_present=True,
+            runtime_drift=False, **plain),
+        drifted_row("throw-02"),
+        row("throw-03", provenance="lab", lifecycle="disposable", **plain),
+        row("throw-04", provenance="lab", lifecycle="disposable", runtime_present=False,
+            runtime_drift=False, **plain),
+        # The card could not be read: no device is promised, and none is ruled out.
+        row("odd-01", provenance="unclassified", vfio=None, gpu="GPU assignment unknown",
+            gpu_relation="unknown"),
+        row(LONG_NAME, provenance="dev", lifecycle="disposable", runtime_present=True,
+            runtime_drift=False, **plain),
+    ]
+
+
+def verification_rows(populated: list[dict]) -> list[dict]:
+    """Product Machines as the inventory reads their setup: never checked, a
+    stopped run (two forms), access found open, checked by hand, and never
+    checked while shut off."""
+    return [
+        dict(populated[0], product_managed=True,
+             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
+                           "checks": ["Domain matches spec", "SSH with the pinned key", "Guest execution disabled"],
+                           "resume": "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps"}),
+        dict(populated[1], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "failed", "step": 3,
+                           "text": "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)",
+                           "resume": "privatestack-machine-provision fixture-001 --from 3"}),
+        dict(populated[2], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "failed", "step": 2,
+                           "text": "Provisioning incomplete: step 2 of 3 (Inventory)",
+                           "resume": "cd '/home/example/old checkout' && privatestack-machine-provision fixture-002 --from 2"}),
+        dict(populated[3], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "verification-failed", "step": 3,
+                           "text": "Provisioning incomplete: step 3 of 3 (Guest execution disabled)",
+                           "reason": "Access is still open: close-access has not run on this Machine.",
+                           "next": "close-access", "resume": "hyperlabctl machine close-access fixture-003"}),
+        dict(populated[4], product_managed=True,
+             provisioning={"status": "verified", "receipt": "verified", "asserted": True,
+                           "text": "Verified · set up by hand", "resume": None}),
+        dict(populated[5], product_managed=True, state="shut off",
+             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
+                           "resume": "hyperlabctl machine verify-existing fixture-005 --asserted-earlier-steps"}),
+    ]
 
 
 # A live run and a stopped one, in the selected Machine's pane.
@@ -5718,6 +6077,83 @@ def check_host_window_vocabulary() -> None:
             "is not the resolver's one second")
 
 
+# Words of the implementation, not of the person at the Machine pane. "spec"
+# counts as a whole word: "inspect" is plain English.
+MACHINE_JARGON = re.compile(r"vfio|managed|\bspecs?\b|transport", re.IGNORECASE)
+QML_TOKEN = re.compile(
+    r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`', re.S)
+
+
+def qml_strings(source: str) -> list[tuple[int, str]]:
+    """Every string of a QML source with its line; comments are not strings."""
+    return [(source.count("\n", 0, token.start()) + 1, token.group()[1:-1])
+            for token in QML_TOKEN.finditer(source)
+            if not token.group().startswith(("//", "/*"))]
+
+
+def read_words(name: str, source: str) -> tuple[dict[str, str], set[tuple[int, str]]]:
+    """The labels a file reads from hyperlabctl with the words it shows for
+    each (its one `checkWords` table), and where those labels stand in it.
+
+    A label in that table is a text the file reads, never one it shows: it is
+    the only string that may hold a word of the code, and only there."""
+    tables = list(re.finditer(r"(?m)^    readonly property var checkWords: \(\{(.*?)\}\)$", source, re.S))
+    if len(tables) != 1:
+        raise SystemExit(
+            f"HyperLab Quickshell runtime contract: {name} does not hold one table of the "
+            "labels it reads from hyperlabctl")
+    first = source.count("\n", 0, tables[0].start(1)) + 1
+    parts = qml_strings(tables[0].group(1))
+    pairs = re.fullmatch(r'\s*(?:"[^"\\]*"\s*:\s*"[^"\\]*"\s*,?\s*)+', tables[0].group(1))
+    labels = [(first + line - 1, value) for line, value in parts[0::2]]
+    words = dict(zip((value for _, value in labels), (value for _, value in parts[1::2])))
+    if pairs is None or len(parts) % 2 or len(words) != len(labels):
+        raise SystemExit(
+            f"HyperLab Quickshell runtime contract: the table of labels in {name} could not be read")
+    return words, set(labels)
+
+
+def check_machine_words() -> None:
+    """No string of the Machine pane or of a Machine tile is written for the
+    code, and none calls a setup that was never checked "not verified": those
+    are the words of a window whose owner is unknown.
+
+    hyperlabctl writes some labels for the code. The pane and the tile read
+    exactly those, each in one table, and show other words for them."""
+    written, tables = hyperlabctl_labels(), {}
+    for name in ("MachineContextPane.qml", "MachineTile.qml"):
+        source = (QML / name).read_text(encoding="utf-8")
+        strings = qml_strings(source)
+        if len(strings) < 40:
+            raise SystemExit(
+                f"HyperLab Quickshell runtime contract: the strings of {name} could not be read")
+        tables[name], read = read_words(name, source)
+        for label in tables[name]:
+            if label not in written or [value for _, value in strings].count(label) != 1:
+                raise SystemExit(
+                    "HyperLab Quickshell runtime contract: a text hyperlabctl does not write, or "
+                    f"one that {name} also shows, stands among the labels it reads: {label}")
+        if sorted(tables[name]) != hyperlabctl_jargon():
+            raise SystemExit(
+                f"HyperLab Quickshell runtime contract: {name} does not put into plain words "
+                f"exactly the labels hyperlabctl writes for the code: {sorted(tables[name])}")
+        for line, value in strings:
+            if (line, value) in read:
+                continue
+            if MACHINE_JARGON.search(value):
+                raise SystemExit(
+                    "HyperLab Quickshell runtime contract: a text of the Machine pane or tile "
+                    f"is written for programmers ({name}:{line}): {value}")
+            if re.search(r"not verified", value, re.IGNORECASE):
+                raise SystemExit(
+                    "HyperLab Quickshell runtime contract: a Machine's setup is called "
+                    f"not verified ({name}:{line}): {value}")
+    if tables["MachineContextPane.qml"] != tables["MachineTile.qml"]:
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the Machine pane and the Machine tile do not "
+            "say hyperlabctl's labels in the same words")
+
+
 def check_root_wiring() -> None:
     root = (QML / "shell.qml").read_text(encoding="utf-8")
     missing = [marker for marker in ROOT_WIRING if marker not in root]
@@ -5862,6 +6298,7 @@ def main() -> int:
                            (QML / "ShellState.qml").read_text(encoding="utf-8"),
                            (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8"))
     check_host_window_vocabulary()
+    check_machine_words()
 
     runner = (
         shutil.which("qmlscene", path="/usr/lib/qt6/bin")
@@ -5917,30 +6354,13 @@ def main() -> int:
             ("idle", 1920, 1080, populated, IDLE),
             ("destinations", 1920, 1080, populated, DESTINATIONS),
             ("selection", 1920, 1080, populated, SELECTION),
-            ("machine-verification", 1920, 1080, [dict(populated[0], product_managed=True,
-             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
-                           "checks": ["Domain matches spec", "SSH with the pinned key", "Guest execution disabled"],
-                           "resume": "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps"}),
-             dict(populated[1], product_managed=True,
-             provisioning={"status": "incomplete", "receipt": "failed", "step": 3,
-                           "text": "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)",
-                           "resume": "privatestack-machine-provision fixture-001 --from 3"}),
-             dict(populated[2], product_managed=True,
-             provisioning={"status": "incomplete", "receipt": "failed", "step": 2,
-                           "text": "Provisioning incomplete: step 2 of 3 (Inventory)",
-                           "resume": "cd '/home/example/old checkout' && privatestack-machine-provision fixture-002 --from 2"}),
-             dict(populated[3], product_managed=True,
-             provisioning={"status": "incomplete", "receipt": "verification-failed", "step": 3,
-                           "text": "Provisioning incomplete: step 3 of 3 (Guest execution disabled)",
-                           "reason": "Access is still open: close-access has not run on this Machine.",
-                           "next": "close-access", "resume": "hyperlabctl machine close-access fixture-003"}),
-             dict(populated[4], product_managed=True,
-             provisioning={"status": "verified", "receipt": "verified", "asserted": True,
-                           "text": "Verified · set up by hand", "resume": None}),
-             dict(populated[5], product_managed=True, state="shut off",
-             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
-                           "resume": "hyperlabctl machine verify-existing fixture-005 --asserted-earlier-steps"})],
-             MACHINE_VERIFICATION),
+            ("machine-verification", 1920, 1080, verification_rows(populated),
+             MACHINE_VERIFICATION.replace("@@JARGON@@", MACHINE_JARGON.pattern)
+             .replace("@@JARGON_LABELS@@", json.dumps(hyperlabctl_jargon()))),
+            ("machine-questions", 1920, 1080, question_rows(),
+             MACHINE_QUESTIONS.replace("@@LONG@@", LONG_NAME)),
+            ("machine-questions-narrow", 800, 600, question_rows(),
+             MACHINE_QUESTIONS.replace("@@LONG@@", LONG_NAME)),
             ("machine-provisioning", 1920, 1080, provisioning_rows(), MACHINE_PROVISIONING),
             ("machine-not-created", 1920, 1080, [*populated, dict(
                 MACHINE_TEMPLATE, name="absent-01", state="not-created", product_managed=True,

@@ -503,16 +503,16 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
         still being started, only after that playbook is stopped and reaped
         ([ADR 0017](adr/0017-shell-machine-creation.md), accepted 2026-11-05;
         software-verified within the limits that ADR lists)
-  - [x] Machines finished by hand: a Machine without a receipt reads "Not
-        verified yet" with one Verify action; a passing Verify records the
-        earlier steps as operator-asserted and reads "Verified · set up by
-        hand", never a factory receipt, and a failed check records no
+  - [x] Machines finished by hand: a Machine without a receipt reads "Setup
+        not checked" with one Verify action; a passing Verify records the
+        earlier steps as operator-asserted and reads "Setup checked · done
+        by hand", never a factory receipt, and a failed check records no
         assertion; access found open offers the reviewed close-access step
         behind its own confirmation; Start and Looking Glass warn, never
         refuse ([ADR 0073 amendment](adr/0073-existing-machine-verification.md),
         proposed; software-verified)
   - [ ] Verify on `sid` from the pane on Nitro, with the administrator
-        password, until its card reads "Verified · set up by hand"
+        password, until its card reads "Setup checked · done by hand"
 - [ ] Create view accepted on Nitro: a server and a workstation created
       from the shell
 
@@ -1198,9 +1198,8 @@ Measured with the complete security plane active.
       drawer tooltip in `waybar.jsonc`; the native Sway bar brand in
       `privatestack-swaybar-status.py`; wallpaper product tooltips in
       `privatestack-theme.sh`; rofi's title, entries and matching dispatch in
-      `privatestack-controls.sh`; machine spec refusal reasons in
-      `privatestack-machine-actions.py` shown by the native Machines pane,
-      plus its checkout refusal and command-line refusal prefix;
+      `privatestack-controls.sh`; the checkout refusal and command-line
+      refusal prefix of `privatestack-machine-actions.py`;
       the operation terminal title, transcript header and completion text in
       `privatestack-operation.py`; the vault confirmation dialog title in
       `hyperlab-vault-confirm.py`; guest clipboard notification application name
