@@ -32,8 +32,7 @@ multi-user computer, or anyone who needs the guarantees of Qubes OS (see
   for Machine storage. Both are erased.
 - A verified external backup of everything you want to keep, and a
   separate device to read the guide on.
-- Internet access during installation, and your own SSH key for the
-  Machines.
+- Internet access during installation.
 - For GPU passthrough: IOMMU and interrupt remapping enabled, an integrated
   GPU that keeps driving the laptop's display, and an NVIDIA GPU whose PCI
   functions match a reviewed profile.

@@ -25,8 +25,11 @@ playbooks/foundation.yml to the same pattern:
      identity is still refused.
 
 Each describe-only state holds only in check mode, so a run that changes the
-host is unchanged. vfio_boot, gpu_handoff, base and bootstrap_storage run no
-command or unit that foundation.yml installs.
+host is unchanged. vfio_boot, gpu_handoff and bootstrap_storage run no command
+or unit that foundation.yml installs. base installs openssh and runs its
+ssh-keygen to make the Machine key, only when it applies: in check mode the
+command is not run and the role names what an apply would make
+(tests/host_guest_key_contract.py).
 """
 
 from __future__ import annotations

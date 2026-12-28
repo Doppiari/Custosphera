@@ -620,12 +620,21 @@ remains your chosen account. The default-account examples are not mandatory
 usernames. Cloud-init follows `guest_cloud_init_user`, while workstation roles
 use `admin_user`; the local file deliberately sets both to the same chosen name.
 
-Create a dedicated ed25519 SSH key as your administrator if absent, using
-`ssh-keygen -t ed25519 -f "$HOME/.ssh/hyperlab_ed25519"`, with a private
-passphrase prompt. Never overwrite an existing key. Make its signing capability
-available to your normal SSH client before guest provisioning (for example in
-your login's SSH agent). Only the `.pub` key enters cloud-init; private keys
-stay with you. Confirm the public fingerprint with
+The host makes the SSH key it enters its Machines with; you only check it. On
+a host that has neither half, an apply of `playbooks/foundation.yml` or
+`playbooks/v1-host.yml` writes the ed25519 pair `~/.ssh/hyperlab_ed25519` and
+`~/.ssh/hyperlab_ed25519.pub` as your administrator and says so in its output.
+Whatever is already there stays byte for byte, and a complete pair is used as
+it is. With one half alone, a link, a directory or an `~/.ssh` that is not a
+real directory of your account, the apply goes on and says in one sentence
+which path it is, that nothing was changed, and that Machines cannot be
+entered until you settle it. Settle it yourself, and never overwrite an
+existing key. The key has no passphrase, on purpose: the platform uses it
+with nobody at the keyboard, and the disk under your home is encrypted. To
+add one, run `ssh-keygen -p -f "$HOME/.ssh/hyperlab_ed25519"`; from then on
+the key must be in your login's SSH agent before any guest step, because
+those steps never ask for a passphrase. Only the `.pub` key enters
+cloud-init; private keys stay with you. Confirm the public fingerprint with
 `ssh-keygen -lf "$HOME/.ssh/hyperlab_ed25519.pub"`.
 
 `vm-guest-inventory.yml` refuses to pin a guest unless that private key is a

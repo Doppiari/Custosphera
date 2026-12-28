@@ -38,8 +38,11 @@ these commands.
   ([ADR 0016](adr/0016-gpu-shared-definition-running-lease.md)).
 - In this host boot the GPU has not yet gone to a `dirty` or `lab` Machine;
   the ladder never lets it climb back to `dev`.
-- The SSH public key you use for guests, here `~/.ssh/hyperlab_ed25519.pub`.
-  cloud-init gives it to the account `sid` of the new Machine.
+- The SSH key of this host's Machines, `~/.ssh/hyperlab_ed25519` with its
+  public half `~/.ssh/hyperlab_ed25519.pub`. The host made it when it was set
+  up, unless one was already there
+  ([how to check it](../evidence/SETUP.md#5-exercise-explicit-vm-lifecycle)).
+  cloud-init gives the public half to the account `sid` of the new Machine.
 
 ## 1. The Machine
 

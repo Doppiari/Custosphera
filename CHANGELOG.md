@@ -24,6 +24,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   answers.
 - **Fixed:** a source archive of the repository now contains the installer's avatar. Only
   the headless ISO leaves it out.
+- **Added:** a computer that never had Custosphera now makes the SSH key it enters its
+  Machines with, so the first Machine can be created without preparing a key by hand. A
+  key that is already there is never replaced: if only half of one is found, the setup
+  goes on and says what to settle.
 
 ## 2026-12-27
 
