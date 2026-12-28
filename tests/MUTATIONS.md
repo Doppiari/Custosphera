@@ -11924,3 +11924,54 @@ One break stays green: `left-out-again` with the same name also taken out of
 passed here, 1 left to bootstrap/verify.sh`. That edit rewrites the list the
 contract reads its promises from, and nothing else in the repository reads
 either list.
+
+## An import installs what inspects the image before it acquires it
+
+`python tests/image_factory_contract.py`. `P` is
+`roles/image_factory/tasks/prepare.yml`, `V` is
+`roles/image_factory/tasks/validate.yml` and `G` is
+`group_vars/all/image-factory.yml`. The contract has three parts, named here
+by number: **1** reads the parsed tasks
+(`test_inspector_installed_before_acquisition`), **2** runs `P` with Ansible
+on a temporary store with the package step replaced by one that fails
+(`test_failed_installation_leaves_the_store_untouched`), **3** reads `V` and
+runs its inspection without a usable `guestfish`
+(`test_validation_installs_nothing_and_refuses_without_guestfish`). The
+contract stops at its first failure, so each part was called alone for every
+break. Run on 2026-12-28, each break alone with the file restored from a copy
+after it; the untouched files were green in the three parts before the first
+and after the last.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `after-the-copy` | `P`: the installation follows the copy to staging. | 1: `the installation is inside a block of the transaction: a failure there has a lock to release or a rollback to run`. 2: `an import without mirrors failed at ['Install what inspects the guest agent claim before acquiring the image', 'Fail after rolling back the new image transaction'], not only at ...` |
+| `inside-the-lock` | `P`: the installation is the first task of the block that owns the lock. | 1: the same message. 2: `these tasks ran in an import that could not install its inspector: ['Release the per-image factory lock']` |
+| `after-the-roots` | `P`: the installation follows the creation of the receipt and lock roots. | 1: `the installation comes after ['the receipt and lock roots']`. 2: `an import that could not install its inspector left [('state/images', True, 0), ('state/locks', True, 0)] in the store` |
+| `removed` | `P`: no installation. | 1: `the role installs packages in [], not once and while preparing`. 2: `0 tasks of prepare.yml install a package, not one: []` |
+| `refusal-removed` | `V`: no refusal of a missing `guestfish`. | 3: `0 tasks of the inspection refuse a missing guestfish, not one: []` |
+| `refusal-accepts-any-file` | `V`: the refusal no longer asks for an executable. | 3: the same message |
+| `every-linux-image` | `P`: the installation asks only for a Linux image. | 1: `the installation runs when ["image_factory_plan.os_family == 'linux'"], not for the images validation looks into`. 2: `the preview of a Linux image that claims no agent failed at ['Install what inspects the guest agent claim before acquiring the image']` |
+| `every-image` | `P`: the installation has no condition. | 1: the same message, with `[]`. 2: the same message |
+| `claim-read-otherwise` | `P`: a manifest without the key counts as a claim, `default(true)`. | 1: `preparation and validation read the guest agent claim differently` |
+| `installed-in-check-mode` | `P`: `check_mode: false` on the installation. | 1: `['check_mode', 'community.general.pacman', 'name', 'when']` |
+| `not-in-check-mode` | `P`: the installation also asks for `not ansible_check_mode`. | 1: `the installation runs when [..., 'not ansible_check_mode'], not for the images validation looks into`. 2: `check mode does not reach the installation for an image that claims the agent: [...]` |
+| `failure-ignored` | `P`: `ignore_errors: true` on the installation. | 1: `['community.general.pacman', 'ignore_errors', 'name', 'when']`. 2: `an import without mirrors failed at [..., 'Render the provenance receipt beside managed state', 'Fail after rolling back the new image transaction'], not only at ...` |
+| `other-package` | `G`: the package is `guestfs-tools`. | 1: `the package that owns /usr/bin/guestfish on Arch Linux is libguestfs` |
+| `validation-installs` | `V`: a `community.general.pacman` task before the search for `guestfish`. | 1: `the role installs packages in ['prepare.yml', 'validate.yml'], not once and while preparing`. 3: `validation installs packages: ['Install libguestfs']` |
+
+All 14 were red, each in the parts named; the other parts stayed green.
+
+The two breaks of the refusal are stopped by the reading of `V`, before
+anything runs. The run of part 3 was given both in memory, on the tasks it
+had loaded. Without the refusal, both runs fail at `Inspect the image
+read-only for the guest agent` instead of the refusal. With a refusal that
+accepts any file, the run with a `guestfish` that is not a program fails at
+that same task. Both are red in the part's own comparison of the failed task
+with the refusal.
+
+Part 2 replaces the package step, so it never calls pacman. The real step
+was run once by hand in check mode, without privilege, on the temporary
+store: it answered `package(s) already installed` on a host that has
+`libguestfs`, and `Would have installed 1 packages` when the setting named a
+package the host lacks. Nothing was installed and the store was unchanged in
+both. No host was applied and no image was imported for this table.
