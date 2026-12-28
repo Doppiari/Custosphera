@@ -12355,3 +12355,64 @@ report task is run without its owner and group, which only root can give. This
 is software verification only: no host was applied, and the lists of no laptop
 were read for this table except those of the computer that ran the contract,
 which the contract accepts whatever they are.
+## The boot step reads the hooks of the initramfs
+
+`python tests/vfio_boot_hooks_contract.py`. `T` is `tools/initramfs_hooks.py`,
+`R` is `roles/vfio_boot/tasks/main.yml` and `D` is
+`roles/vfio_boot/defaults/main.yml`. The contract has four parts. `tool` builds
+a configuration of `mkinitcpio` in a temporary directory for every case, the
+first laptop's from the line `bootstrap/installer` writes, and runs the tool on
+it; what the tool accepts is also sourced by `bash`, joined as `mkinitcpio`
+joins it, and must leave the same hooks. `order` compares the order of the
+drop-ins with one recorded from GNU `sort -zV`, and with the `sort` installed
+when that is GNU's. `runtime` runs the role's real task under Ansible, in the
+place it has in the role, with every other task replaced by a stand-in of the
+same name, on a refused and on an accepted configuration, with and without
+`--check`. `role` reads the task, the defaults, the drop-in the role installs
+and the handler. Run on 2026-12-28, each break alone with the file restored
+from a copy after it; the untouched files were green before the first and
+after the last.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `task-after-profiles` | `R`: the hooks task moved after "Install the boot profiles". | `runtime`: `runtime refused (normal): tasks that write were reached: ['Install the boot profiles']` |
+| `no-check-mode` | `R`: the task loses `check_mode: false`. | `runtime`: `runtime refused (--check): tasks that write were reached: [...]`, all five |
+| `failure-ignored` | `R`: the task has `failed_when: false`. | `role`: `the hooks task carries other keywords: [..., 'failed_when', 'name']` |
+| `conditional` | `R`: the task has `when: not ansible_check_mode`. | `role`: `the hooks task carries other keywords: [..., 'name', 'when']` |
+| `pending-not-passed` | `R`: the task no longer passes `--pending`. | `role`: `the hooks task does not run the tool on the role's paths` |
+| `other-drop-in` | `D`: the drop-in given to the tool is `files/other.conf`. | `runtime`: `the fixture guard failed before the role's task`, on `vfio_boot_initramfs_drop_in` |
+| `other-config` | `D`: the main file is `/etc/mkinitcpio-custom.conf`. | `role`: `vfio_boot default vfio_boot_mkinitcpio_config is '/etc/mkinitcpio-custom.conf', not '/etc/mkinitcpio.conf'` |
+| `rebuild-with-own-config` | `roles/vfio_boot/handlers/main.yml`: `mkinitcpio -P -c /etc/other.conf`. | `role`: ``the initramfs is no longer rebuilt by `mkinitcpio -P` `` |
+| `alphabetical-order` | `T`: the drop-ins sorted as plain text. | `tool`: `9-x.conf bad, 10-x.conf good: refused`, the hooks said to be last set at `9-x.conf:1` |
+| `main-only` | `T`: only the main file is read. | `tool`: `a bad main file with a good drop-in: refused`; the refusals alone: `not refused with exit 2, a good main file replaced by a bad drop-in` |
+| `encrypt-for-sd-encrypt` | `T`: `encrypt` counts as `sd-encrypt`. | `tool`: `the refusal does not say '(base udev ... encrypt filesystems fsck), without systemd and sd-encrypt: ', udev with encrypt` |
+| `systemd-not-required` | `T`: `systemd` leaves the required hooks. | `tool`: the same message |
+| `preset-configuration-ignored` | `T`: a preset's `*_config` is not looked at. | `tool`: `not refused with exit 2, ALL_config` |
+| `options-not-read` | `T`: any option of a preset is accepted. | `tool`: `not refused with exit 2, -c in the options` |
+| `required-hook-skipped` | `T`: a skipped required hook is accepted. | `tool`: `not refused with exit 2, a required hook skipped` |
+| `hidden-preset-read` | `T`: `.hidden.preset` is read as a preset. | `tool`: `two presets, a hidden one and another file: refused` |
+| `pending-ignored` | `T`: the drop-in to install is not put in the place of the installed one. | `tool`: `the first laptop: unexpected answer`, with `'pending': {}` |
+| `tie-accepted` | `T`: two names that version order cannot tell apart are accepted. | `order`: `not refused with exit 2, 01-x.conf and 1-x.conf` |
+| `joined-lines-ignored` | `T`: a file without its last line break is accepted before another. | `tool`: `not refused with exit 2, a main file that ends in a comment without a line break` |
+| `variable-in-hooks` | `T`: `HOOKS` may read a variable. | `tool`: `not refused with exit 2, HOOKS with an expansion`, the hooks read with an empty one |
+| `command-skipped-not-refused` | `T`: a `$(...)` in a word is passed over. | `tool`: `not refused with exit 2, HOOKS from a command` |
+| `string-on-array` | `T`: a string given to an array of `HOOKS` is taken as the new hooks. | `tool`: `the refusal does not say 'a string and an array', a string put on an array` |
+| `not-a-regular-file-read` | `T`: what is not a regular file is opened and read. | `tool`: `the refusal does not say '20-dir.conf is not a regular file', a drop-in that is a directory` |
+| `advice-in-the-sentence` | `T`: the refusal ends with `add them to HOOKS`. | `tool`: `the refusal gives advice (add), udev with encrypt` |
+| `nothing-changed-not-said` | `T`: the refusal no longer says that nothing was changed. | `tool`: `the refusal is not one sentence that says nothing was changed` |
+
+All twenty-five were red. `no-check-mode` is red only in the run with
+`--check`: outside it the task runs either way. `failure-ignored` and
+`conditional` are red in `role` before `runtime` is asked, because the contract
+lets only the tool's argv run from the role and refuses a task that carries
+anything else. `encrypt-for-sd-encrypt` and `systemd-not-required` still refuse
+the first case, a configuration that lacks two hooks, and are red on what the
+refusal says is missing; the case with `encrypt` in the place of `sd-encrypt`
+would be accepted after it.
+
+The contract reads files it wrote. It does not run `mkinitcpio`, build an
+initramfs or start a computer from one: that the four hooks open the disk is
+what the installer and the first laptop show, not this contract. The order of
+the drop-ins is held to GNU `sort` 9.11 here; where another `sort` is
+installed, only the recorded order is compared. This is software verification
+only.
