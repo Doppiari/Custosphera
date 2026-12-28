@@ -17,10 +17,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   hand, and on a fresh install each lid close asked for a sleep that was then refused. This
   passes the automated tests; the new setup has not been applied to a laptop yet.
 - **Added:** a proposed decision on how a second laptop can become a laboratory that the
-  first one reaches over SSH: which computer may listen, the one key that may connect, the
-  short list of commands it accepts instead of a shell, and how the connection is seen and
-  closed. Nothing is built and no computer listens for SSH; the decision waits for the
-  operator's answers.
+  first one reaches over SSH: which computer may listen, the three keys that may connect
+  (one for checks, one for each direction of the encrypted copies), the short list of
+  commands each accepts instead of a shell, and how the connection is seen and closed.
+  Nothing is built and no computer listens for SSH; the decision waits for the operator's
+  answers.
 
 ## 2026-12-27
 

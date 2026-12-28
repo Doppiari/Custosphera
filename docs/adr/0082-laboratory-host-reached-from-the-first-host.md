@@ -100,10 +100,19 @@ Machines. What separates the laboratory from them:
 - **No right on the others' disks, networks, copies or definitions.** The
   account cannot read the image store or the store of copies, cannot define
   or join a network, and cannot reach system libvirt or write the Machine
-  registry. What the account and its virtual machine send is filtered by the
-  account's identity as a Machine's traffic is: the internet for packages,
-  never the home network, the first host or the laboratory host's own
-  services.
+  registry.
+- **A filter on what it sends.** With user-mode networking the virtual
+  machine's connections leave as the host's own traffic, in the account's
+  name. Nothing filters that today: the isolation table has a forward chain
+  and an input chain, none for what the host itself sends, and its input
+  chain accepts the replies. The laboratory therefore needs a new filter, on
+  the host's outgoing traffic, by the account's identity. It allows the
+  internet for packages and never the home network, the first host, a guest
+  network of that host, declared or not, or the laboratory host's own
+  services. One exception, as a Machine has for its own gateway: name
+  lookups, port 53 only, to a single resolver address on the laboratory host
+  that the filter names. The laboratory itself sends no packet, a lookup
+  included, to the home router.
 
 This holds exactly as far as an unprivileged Linux account holds. A flaw in
 the host kernel that such an account can use defeats it, and after it the
@@ -300,9 +309,28 @@ does. Whatever it chooses keeps these six:
    one fixed operation of the copy tool. Never the laboratory's key,
    account or verbs. The first host opens both: it sends its copies and
    fetches the other's, encrypted before they leave the host they belong
-   to. The receiving account adds and never changes or deletes: old copies
-   go by the laboratory host's own retention or by the operator there,
-   which is what decision 4 asks.
+   to.
+
+   Nothing the first host sends can remove a copy, which is what decision 4
+   asks. The receiving account adds and never changes or deletes. The store
+   has a limit of its own, in bytes and in copies accepted, on storage that
+   a full store cannot take from Machines, services or the laboratory. At
+   the limit a new copy is refused and the laboratory host shows a warning;
+   nothing is pruned to make room. An old copy is deleted only by the
+   operator at that keyboard.
+
+   A retention that runs by itself is allowed only once ADR 0036 proves that
+   what arrives cannot drive it: age is counted from arrival by the
+   laboratory host's own clock, never from a date the sender supplies;
+   nothing goes before a minimum age; nothing goes by count alone. The proof
+   is a contract that sends more copies than any count, some dated in the
+   future, through the receiving account, and finds every earlier copy still
+   there. The count that prunes the oldest in that record's snapshot option
+   A is for a host's own snapshots and is not applied to this store.
+
+   What remains: whoever controls the first host can fill the store to its
+   limit with worthless copies, so that later good ones are refused while
+   the warning shows. The earlier ones stay.
 2. **The laboratory has no right on the store.** Its account, and
    everything that account runs, cannot read, change or delete the store of
    copies.
@@ -342,7 +370,9 @@ undeclared one, are refused the laboratory host's address too.
 where code that nobody has checked yet runs; the two share a door and
 nothing else. *Rules out:* one account for checks and copies, where a flaw
 in a verb reaches the copies; a receiving account that can delete, which
-lets whoever holds the first host erase both.
+lets whoever holds the first host erase both; pruning received copies by
+count or to make room, which lets whoever sends the most choose what is
+erased.
 
 ### 8. Services that move, named here and designed later
 
@@ -395,36 +425,61 @@ point 4.
 
 ## Work that would follow, in order
 
-Not written here. The door is closed until step 6 and each step keeps it
-closed by default.
+Not written here. Step 7 is the first that can open the door, and
+everything points 6 and 7 ask of an open door is in steps 1 to 7.
 
 1. The profile key and its strict reading; nothing uses it yet.
 2. No host answers SSH: the distribution's service and the local socket are
    off, with the laboratory instance as the one named exception.
 3. Machines kept off the home network on both hosts, and the bridges that
    rule leaves out refused the laboratory host's address on the first.
-4. The laboratory account, its storage limit, its traffic filter and its
-   virtual machine without system libvirt, with the checks proved inside
-   it. The operator starts it at the keyboard.
+4. The laboratory account, its storage limit, the filter on what it sends
+   with its one name-lookup exception, and its virtual machine without
+   system libvirt, with the checks proved inside it. The operator starts it
+   at the keyboard.
 5. The dispatcher and the list of verbs, with their contracts on a pipe.
-6. The door: the server instance, the local values and their refusals, the
-   firewall rule bound to the server, the commands that open and close it,
-   the journal lines.
-7. The first host's side: the key, the pin after the comparison, a client
+6. The visible state in the laboratory host's bar, read from the host's
+   session records. With no door it shows none.
+7. The door: the server instance, the local values and their refusals, the
+   firewall rule bound to the server, the installation of the public keys
+   with their fingerprints shown, the commands that open and close it, the
+   journal lines. The command that opens it refuses while any of steps 1 to
+   6 is missing on that host.
+8. The first host's side: the key, the pin after the comparison, a client
    that forwards nothing, the returned text handled as data.
-8. The visible state in the laboratory host's bar.
 9. The nested gate inside the laboratory's virtual machine, and the verb.
-10. Copies: the decision of ADR 0036 first, then the two accounts.
+10. Copies: the decision of ADR 0036 first, then the two accounts, the
+    store's limit and its warning.
 11. Services that move: their own record first.
 
 ## Left to the operator
 
-Accepting this record means answering: whether the door is worth point 1 or
-point 9 is enough; whether a forced command (recommended) or a shell;
-whether the laboratory goes when its separation cannot be held
-(recommended) or the copies and services do; whether the Predator stays at
-home while the door is open; whether the first host may ever start a
-service on the laboratory host without the operator there (point 8).
+Five answers are needed before this record can be accepted:
+
+1. Whether the door is built (recommended) or point 9 is enough.
+2. Whether the connection gets a forced list of verbs (recommended) or a
+   shell.
+3. Which use goes when the laboratory cannot be kept apart: the laboratory
+   (recommended), or the copies and services.
+4. Whether the Predator stays at home while the door is open (recommended),
+   or travels with it open, which needs more than an address.
+5. Whether the public profile `predator-3070` may say that this laptop
+   model may be a laboratory (recommended), given that the key opens
+   nothing by itself.
+
+Four can wait for their steps:
+
+6. Whether the first host may ever start or stop a service on the
+   laboratory host without the operator there (point 8, step 11).
+   Recommended: no, until a record of its own decides it.
+7. Whether the nested gate runs there only inside the laboratory's own
+   virtual machine (recommended) or the laboratory account gets system
+   libvirt, against decision 4 (step 9).
+8. Whether each laptop gets a fixed address at the home router (step 7).
+   Without them the door as proposed cannot open.
+9. Whether old copies are deleted only by the operator at that keyboard
+   (recommended until proved otherwise) or also by a retention that
+   ADR 0036 proves (step 10).
 
 ## Consequences and evidence
 
@@ -432,9 +487,11 @@ Once built and opened, the laboratory host is the only host of the platform
 that something reaches from outside, and the threat model changes for it
 alone: the SSH server before login, the dedicated keys and the dispatcher
 join its trusted base. A compromised first host gains the verbs of point 3
-and the two copy operations of point 7 there: not a shell, not root, and no
-way to change or erase a copy. The daily host is unchanged and still listens
-for nothing.
+and the two copy operations of point 7 there: it can add copies until the
+store's limit refuses new ones, and fetch the laboratory host's encrypted
+copies. It gains no shell and no root, and while old copies are deleted only
+at that keyboard it cannot change or erase one. The daily host is unchanged
+and still listens for nothing.
 
 Nothing is built or verified. This record changes documentation only: the
 threat model has one row marked proposed, and

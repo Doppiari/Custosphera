@@ -311,8 +311,10 @@ entered the pipeline.
     state, never another failed reading.
 82. [`0082-laboratory-host-reached-from-the-first-host.md`](0082-laboratory-host-reached-from-the-first-host.md)
     — proposed: a second laptop may accept SSH from the operator's first
-    host only, with one dedicated key and a forced list of verbs, closed
-    off from the copies and Machines it keeps; nothing is built and no host
+    host only, with three dedicated keys, one for the laboratory and one
+    for each of the two accounts that receive and hand out copies, each
+    bound to its own fixed commands; the laboratory is closed off from the
+    copies and Machines that laptop keeps; nothing is built and no host
     listens.
 
 The pre-VM baseline that led to these decisions remains available as
