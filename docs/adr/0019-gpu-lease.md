@@ -219,11 +219,12 @@ preconditions above is completed by that decision.
   `tools/hyperlabctl/tests/test_render.py`). For a domain whose metadata
   carries the lease, `hyperlabctl` words the line from the domain the host
   observes: *Running without the GPU* for a running Machine defined without
-  it that holds no host device, and *Starts with or without the GPU* for a
-  shut-off one in either shape, since a refused start leaves the shape that
-  was asked for and nothing records the last run. The holder named by the
-  GPU reading and an unread state are still said first, a run with the GPU
-  reads as before, and the list and tile words are unchanged.
+  it that holds no host device, and *Starts with or without the GPU* for
+  one that does not run, in any other state that was read and in either
+  shape, since a refused start leaves the shape that was asked for and
+  nothing records the last run. The holder named by the GPU reading and an
+  unread state are still said first, a run with the GPU reads as before,
+  and the list and tile words are unchanged.
 - Not built: no Template offers `gpu_lease`. The Sway cockpit starts the
   defined shape; the Sway command palette lists the two actions with every
   other privileged one and only shows their command. Every VFIO Machine,

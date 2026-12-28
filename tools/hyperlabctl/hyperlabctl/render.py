@@ -394,9 +394,10 @@ def machine_cards(document):
         without changing behaviour.
 
     The `gpu` words of a GPU-capable Machine (ADR 0019), a row whose
-    `gpu_lease` is `with` or `without`, say which shape its run has. The
-    holder and the unknown state are still asked first, and `gpu_relation`
-    is the same with the lease as without it.
+    `gpu_lease` is `with` or `without`, say which shape its run has, or
+    that it starts in either when it does not run. The holder and the
+    unknown state are still asked first, and `gpu_relation` is the same
+    with the lease as without it.
 
     Operation availability is deliberately NOT published here. It depends on
     the live spec registry and the runtime SSH inventory, which this document
@@ -408,27 +409,27 @@ def machine_cards(document):
     for domain in document.get("domains") or []:
         profile = domain.get("trust_profile")
         identity = profile if profile in identities else "unclassified"
+        leased = domain.get("gpu_lease") in GPU_LEASES
+        running = domain.get("state") == "running"
         if gpu.get("held_by") == domain["name"]:
             relation = "held"
             assignment = "GPU held"
         elif domain.get("state") == "unknown":
             relation = "unknown"
             assignment = "GPU assignment unknown"
-        elif domain.get("vfio"):
-            relation = "configured"
-            assignment = "Passthrough configured"
         else:
-            relation = "none"
-            assignment = "No passthrough configured"
-        if relation in ("configured", "none") and domain.get("gpu_lease") in GPU_LEASES:
-            if domain.get("state") == "shut off":
+            relation = "configured" if domain.get("vfio") else "none"
+            if leased and not running:
                 # The shape it is defined in is the one last asked for, which
                 # a refused start leaves behind: not the one it last ran.
                 assignment = "Starts with or without the GPU"
-            elif (domain.get("state") == "running" and domain["gpu_lease"] == "without"
-                    and domain.get("vfio") is False):
+            elif leased and domain["gpu_lease"] == "without" and domain.get("vfio") is False:
                 # The lease is what was asked; no host device is what is seen.
                 assignment = "Running without the GPU"
+            elif relation == "configured":
+                assignment = "Passthrough configured"
+            else:
+                assignment = "No passthrough configured"
         networks = domain.get("networks")
         network = domain.get("network")
         if "attached_networks" in domain:

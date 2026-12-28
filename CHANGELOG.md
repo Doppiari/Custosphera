@@ -12,7 +12,7 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
-  without it, and **Starts with or without the GPU** while it is shut off. Before, it read
+  without it, and **Starts with or without the GPU** while it does not run. Before, it read
   like a Machine that never has the GPU, or like one that always has it. With the GPU it
   still reads **GPU held**. No Machine template offers this choice yet; this passes the
   automated tests and has not been seen on a laptop.

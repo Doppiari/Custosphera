@@ -94,6 +94,10 @@ NONE = "No passthrough configured"
 WITHOUT = "Running without the GPU"
 EITHER = "Starts with or without the GPU"
 
+# Every state libvirt names for a domain that does not run. `unknown` is the
+# tool's own word for a state it could not read, and is asked before these.
+NOT_RUNNING = ("shut off", "crashed", "paused", "in shutdown", "pmsuspended")
+
 # What is not a lease: no key at all is the first entry.
 NO_LEASE = (None, True, 1, "", "optional", "WITH", "with ", ["with"], {"with": True})
 
@@ -103,6 +107,13 @@ def _card(holder=None, **facts):
     cards = machine_cards({"gpu": {"held_by": holder}, "domains": [row]})
     equals("one_card_for_one_domain", len(cards), 1)
     return cards[0]
+
+
+def _cards(holder, *rows):
+    cards = machine_cards({"gpu": {"held_by": holder}, "domains": list(rows)})
+    equals("a_card_for_every_domain", sorted(card["name"] for card in cards),
+           sorted(row["name"] for row in rows))
+    return {card["name"]: card for card in cards}
 
 
 def _leased_metadata(lease):
@@ -118,13 +129,21 @@ def test_a_run_without_the_gpu_says_so():
     equals("running_without_relation", card["gpu_relation"], "none")
 
 
-def test_a_stopped_gpu_capable_machine_says_it_starts_either_way():
-    # The shape a stopped Machine is defined in is not the shape it last ran:
-    # both read the same.
-    for lease, vfio, relation in (("without", False, "none"), ("with", True, "configured")):
-        card = _card(state="shut off", vfio=vfio, gpu_lease=lease)
-        equals("shut_off_%s_starts_either_way" % lease, card["gpu"], EITHER)
-        equals("shut_off_%s_relation" % lease, card["gpu_relation"], relation)
+def test_a_gpu_capable_machine_that_does_not_run_says_it_starts_either_way():
+    # The shape a Machine that does not run is defined in is not the shape it
+    # last ran: both read the same, and the relation still follows the device.
+    for state in NOT_RUNNING:
+        name = state.replace(" ", "_")
+        for lease, vfio, relation in (("without", False, "none"), ("with", True, "configured")):
+            card = _card(state=state, vfio=vfio, gpu_lease=lease)
+            equals("%s_%s_starts_either_way" % (name, lease), card["gpu"], EITHER)
+            equals("%s_%s_relation" % (name, lease), card["gpu_relation"], relation)
+        # Whatever the definition holds beside the word.
+        for lease, vfio, relation in (("without", True, "configured"), ("with", False, "none"),
+                                      ("with", None, "none")):
+            card = _card(state=state, vfio=vfio, gpu_lease=lease)
+            equals("%s_%s_device_%s_starts_either_way" % (name, lease, vfio), card["gpu"], EITHER)
+            equals("%s_%s_device_%s_relation" % (name, lease, vfio), card["gpu_relation"], relation)
 
 
 def test_the_holder_and_the_unknown_state_come_before_the_lease():
@@ -132,7 +151,7 @@ def test_the_holder_and_the_unknown_state_come_before_the_lease():
     equals("running_with_the_gpu_held", held["gpu"], HELD)
     equals("running_with_the_gpu_relation", held["gpu_relation"], "held")
     # The GPU reading is believed before the lease in every state and shape.
-    for state in ("running", "shut off", "paused", "unknown"):
+    for state in ("running", "unknown", *NOT_RUNNING):
         for lease, vfio in (("with", True), ("without", False)):
             equals("holder_first_%s_%s" % (state.replace(" ", "_"), lease),
                    _card(holder="dev-01", state=state, vfio=vfio, gpu_lease=lease)["gpu"],
@@ -158,15 +177,33 @@ def test_a_run_is_without_the_gpu_only_when_the_host_sees_no_device():
            _card(vfio=False, gpu_lease="with")["gpu"], NONE)
 
 
-def test_only_a_shut_off_machine_is_about_to_start():
-    # Paused, crashed or stopping, a QEMU process may still hold a device and
-    # the GPU reading names only a running holder: the old words stay.
-    for state in ("paused", "crashed", "in shutdown", "pmsuspended", "idle"):
-        name = state.replace(" ", "_")
-        equals("%s_with_keeps_its_words" % name,
-               _card(state=state, vfio=True, gpu_lease="with")["gpu"], CONFIGURED)
-        equals("%s_without_keeps_its_words" % name,
-               _card(state=state, vfio=False, gpu_lease="without")["gpu"], NONE)
+def test_another_holder_does_not_change_the_words_of_a_lease():
+    # A run without the GPU starts while another Machine holds it, and a
+    # Machine that does not run still starts either way once it is free.
+    holder = {"name": "win11clean-valley", "state": "running", "vfio": True}
+    plain = {"name": "debian-dev", "state": "shut off", "vfio": True}
+    for label, state, vfio, lease, words, relation in (
+            ("running_without", "running", False, "without", WITHOUT, "none"),
+            ("shut_off_without", "shut off", False, "without", EITHER, "none"),
+            ("shut_off_with", "shut off", True, "with", EITHER, "configured"),
+            ("paused_with", "paused", True, "with", EITHER, "configured"),
+            ("crashed_without", "crashed", False, "without", EITHER, "none")):
+        cards = _cards("win11clean-valley", holder, plain,
+                       {"name": "dev-01", "state": state, "vfio": vfio, "gpu_lease": lease})
+        equals("beside_a_holder_%s_words" % label, cards["dev-01"]["gpu"], words)
+        equals("beside_a_holder_%s_relation" % label, cards["dev-01"]["gpu_relation"], relation)
+        equals("the_holder_beside_%s_words" % label, cards["win11clean-valley"]["gpu"], HELD)
+        equals("the_holder_beside_%s_relation" % label,
+               cards["win11clean-valley"]["gpu_relation"], "held")
+        equals("no_lease_beside_%s_words" % label, cards["debian-dev"]["gpu"], CONFIGURED)
+        equals("no_lease_beside_%s_relation" % label,
+               cards["debian-dev"]["gpu_relation"], "configured")
+    # The holder is itself a Machine with the lease.
+    cards = _cards("dev-02",
+                   {"name": "dev-02", "state": "running", "vfio": True, "gpu_lease": "with"},
+                   {"name": "dev-01", "state": "running", "vfio": False, "gpu_lease": "without"})
+    equals("a_lease_holder_words", cards["dev-02"]["gpu"], HELD)
+    equals("beside_a_lease_holder_words", cards["dev-01"]["gpu"], WITHOUT)
 
 
 def test_a_card_without_a_lease_is_the_card_of_before():
@@ -176,8 +213,11 @@ def test_a_card_without_a_lease_is_the_card_of_before():
             ("configured", None, {"vfio": True}, CONFIGURED, "configured"),
             ("configured_shut_off", None, {"state": "shut off", "vfio": True},
              CONFIGURED, "configured"),
+            ("configured_paused", None, {"state": "paused", "vfio": True},
+             CONFIGURED, "configured"),
             ("none", None, {"vfio": False}, NONE, "none"),
-            ("none_shut_off", None, {"state": "shut off", "vfio": False}, NONE, "none")):
+            ("none_shut_off", None, {"state": "shut off", "vfio": False}, NONE, "none"),
+            ("none_crashed", None, {"state": "crashed", "vfio": False}, NONE, "none")):
         plain = _card(holder=holder, **facts)
         equals("no_lease_%s_words" % label, plain["gpu"], words)
         equals("no_lease_%s_relation" % label, plain["gpu_relation"], relation)
@@ -194,7 +234,9 @@ def test_the_lease_changes_the_words_and_nothing_else():
     for label, state, vfio, lease, words in (
             ("running_without", "running", False, "without", WITHOUT),
             ("shut_off_without", "shut off", False, "without", EITHER),
-            ("shut_off_with", "shut off", True, "with", EITHER)):
+            ("shut_off_with", "shut off", True, "with", EITHER),
+            ("paused_with", "paused", True, "with", EITHER),
+            ("crashed_without", "crashed", False, "without", EITHER)):
         plain = _card(state=state, vfio=vfio, **facts)
         leased = _card(state=state, vfio=vfio, gpu_lease=lease, **facts)
         equals("lease_%s_words" % label, leased["gpu"], words)
@@ -223,7 +265,9 @@ def test_the_card_reads_the_lease_the_domain_provider_publishes():
     equals("provider_running_with",
            cards(state="running", vfio=True, metadata=with_gpu)["gpu"], HELD)
     equals("provider_paused_with",
-           cards(state="paused", vfio=True, metadata=with_gpu)["gpu"], CONFIGURED)
+           cards(state="paused", vfio=True, metadata=with_gpu)["gpu"], EITHER)
+    equals("provider_crashed_without",
+           cards(state="crashed", vfio=False, metadata=without)["gpu"], EITHER)
     # The same domains without the lease's word read as before.
     plain = world.managed_metadata("dev", "vfio", product_machine=True,
                                    gpu_handoff_profile="dev")
@@ -234,3 +278,20 @@ def test_the_card_reads_the_lease_the_domain_provider_publishes():
     equals("provider_unknown_lease_word",
            cards(state="shut off", vfio=True, metadata=_leased_metadata("optional"))["gpu"],
            CONFIGURED)
+
+
+def test_the_provider_cards_of_a_lease_beside_another_holder():
+    holder = {"name": "win11clean-valley", "state": "running", "memory_mb": 6144, "vfio": True}
+    for label, state, vfio, lease, words in (
+            ("running_without", "running", False, "without", WITHOUT),
+            ("shut_off_without", "shut off", False, "without", EITHER),
+            ("shut_off_with", "shut off", True, "with", EITHER)):
+        leased = {"name": "dev-01", "state": state, "memory_mb": 4096, "network": "dev",
+                  "vfio": vfio, "metadata": _leased_metadata(lease)}
+        built = document.build(world.build(domains=[holder, leased], trust=3))
+        equals("provider_holder_beside_%s" % label, built["gpu"]["held_by"], "win11clean-valley")
+        cards = {card["name"]: card for card in waybar_field(built, "vms")["machines"]}
+        equals("provider_beside_a_holder_%s" % label, cards["dev-01"]["gpu"], words)
+        equals("provider_the_holder_beside_%s" % label, cards["win11clean-valley"]["gpu"], HELD)
+        equals("provider_the_holder_relation_beside_%s" % label,
+               cards["win11clean-valley"]["gpu_relation"], "held")
