@@ -352,8 +352,11 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
         assert plan["disk_gib"] == 100 and plan["cloud_init"] is True, plan
         for laptop, card in (("nitro-3060", ["10de:2520", "10de:228e"]),
                              ("predator-3070", ["10de:249d", "10de:228b"])):
+            threads = laptops[laptop]["cpu_pinning"]["host_cpu_threads"]
+            # The second laptop's plans are built from the cores of its report.
             report = {"host_profile": laptop,
-                      "cpu_threads": laptops[laptop].get("cpu_pinning", {}).get("host_cpu_threads"),
+                      "cpu_threads": threads,
+                      "cpu_cores": [[core, core + threads // 2] for core in range(threads // 2)],
                       "gpu_pci": "01:00.0", "gpu_audio_pci": "01:00.1",
                       "vfio_devices": [{"pci": f"01:00.{function}", "id": device}
                                        for function, device in enumerate(card)]}
@@ -364,6 +367,8 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
             assert result["network_profile"] == network, result
             assert result["gpu_handoff_profile"] == network and result["trust_level"] == trust_level, result
             assert result["looking_glass_mode"] == "linux-experimental", result
+            assert result["cpu_pinning"]["enabled"] is True, result
+            assert len(result["cpu_pinning"]["vcpu_pins"]) == 4, result
 
 
 def check_gaming_captures() -> None:

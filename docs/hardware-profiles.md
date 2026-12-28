@@ -34,7 +34,8 @@ can read, in a check mode run too, and written as
 thread has its own list, appears in one list only, and the threads are as many
 as the detected count. Otherwise the report says `cpu_cores: null` and the run
 says why: the lists are never guessed, and the profile is selected without
-them. Nothing reads the line yet; the reviewed CPU plans below are unchanged.
+them. The [plans by core](#cpu-plans-by-core) of the Predator are built from
+this line; the reviewed plans of the Nitro do not read it.
 
 The public profile leaves evidence fields null until a real report is reviewed;
 addresses are collected, never guessed. A new laptop is added only after that
@@ -88,3 +89,51 @@ predictable CPU time.
 Both plans render `host-passthrough`, explicit libvirt vCPU pins, emulator and
 I/O-thread pins, a matching virtual topology and one disk I/O thread. PCI
 addresses remain host-local evidence and are never copied into public profiles.
+
+## CPU plans by core
+
+Thread numbers can be written in a profile only for a computer on which
+somebody has read them. The Predator has six cores of two threads, and how its
+kernel pairs them is not known here, so its profile writes no number:
+
+```yaml
+cpu_pinning:
+  host_cpu_threads: 12
+  plans: by-core
+```
+
+VFIO rendering then builds the plans from `cpu_cores` in the report of
+`playbooks/preflight.yml`, with the rule `hyperlabctl doctor --hardware
+--profile` proposes plans with
+([ADR 0050](adr/0050-hardware-readiness-and-profile.md)): the first core keeps
+QEMU emulation and the host control plane, the second takes the disk I/O
+thread while one is free, the guest takes whole cores from the last one down,
+and one whole core always stays with the host. Run on the Nitro's four pairs,
+the rule gives exactly the two reviewed plans above.
+
+| `cpu_cores` in the report | 4 vCPUs | Emulation | Disk I/O |
+| --- | --- | --- | --- |
+| `[[0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11]]` | `4/10`, `5/11` | `0/6` | `1/7` |
+| `[[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11]]` | `8/9`, `10/11` | `0/1` | `2/3` |
+
+Six cores of two threads give plans for 2, 4, 6, 8 and 10 vCPUs; with 10,
+emulation and disk I/O share the first core. Every check made on written plans
+is made on these too.
+
+Nothing is completed by a guess. A GPU Machine is refused, with the reason,
+when:
+
+- the report has no `cpu_cores` line, or says `cpu_cores: null`: the sentence
+  says to run `playbooks/preflight.yml` and look at its report;
+- the lists do not hold each of the twelve threads exactly once, or the report
+  counts another number of threads;
+- the cores are not all of one size, as on a CPU with cores of different
+  kinds;
+- the lists are not written as preflight writes them, the threads of a core
+  ascending and the cores by their first thread;
+- the Machine asks for a number of vCPUs that has no plan: the sentence names
+  the numbers that have one.
+
+A profile with written plans never reads `cpu_cores`: the Nitro answers as
+before, whatever its report says of the cores. Plans by core pass the
+automated tests; no GPU Machine has started with one on the Predator yet.

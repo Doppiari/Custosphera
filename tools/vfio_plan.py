@@ -14,6 +14,11 @@ PCI_RE = re.compile(
     r"(?P<bus>[0-9a-fA-F]{2}):(?P<slot>[0-9a-fA-F]{2})\."
     r"(?P<function>[0-7])$"
 )
+# What a profile writes instead of plans when nobody has read how its
+# computer numbers the threads of a core: the plans are then built from the
+# hardware report.
+BY_CORE = "by-core"
+PREFLIGHT = "run playbooks/preflight.yml and look at its report"
 
 
 class VfioError(ValueError):
@@ -108,6 +113,64 @@ def cpu_id_list(value: Any, label: str) -> list[int]:
     return value
 
 
+def pinning_rule() -> Any:
+    """The rule hyperlabctl proposes plans with (ADR 0050): read there, never copied here.
+
+    The guest role runs this planner as root from the operator's checkout, so
+    no compiled copy of the rule is left beside it.
+    """
+    package = str(Path(__file__).resolve().parent / "hyperlabctl")
+    written = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, package)
+    try:
+        from hyperlabctl.hardware import pinning_plans
+    except ImportError as exc:
+        raise VfioError(f"the rule for CPU plans by core cannot be read ({exc})") from exc
+    finally:
+        sys.path.remove(package)
+        sys.dont_write_bytecode = written
+    return pinning_plans
+
+
+def plans_by_core(report: dict[str, Any], host_threads: int) -> dict[str, Any]:
+    """The plans of a profile that says `plans: by-core`, from the report's cpu_cores.
+
+    How a kernel numbers the threads of a core is known only once
+    playbooks/preflight.yml has read it on that computer. The report must
+    hold every thread of the computer once, in cores of one size, written as
+    preflight writes them. Anything else is refused: a plan is never
+    completed by a guess.
+    """
+    require("cpu_cores" in report, f"the hardware report has no cpu_cores line: {PREFLIGHT}")
+    cores = report["cpu_cores"]
+    require(cores is not None,
+            f"the hardware report says cpu_cores: null, the cores could not be read: {PREFLIGHT}")
+    require(
+        isinstance(cores, list) and bool(cores)
+        and all(isinstance(core, list) and core for core in cores)
+        and all(isinstance(thread, int) and not isinstance(thread, bool) and thread >= 0
+                for core in cores for thread in core),
+        "hardware report cpu_cores must be lists of CPU thread numbers, one list for each core",
+    )
+    seen: set[int] = set()
+    for core in cores:
+        for thread in core:
+            require(thread not in seen, f"hardware report cpu_cores names thread {thread} twice")
+            seen.add(thread)
+    expected = set(range(host_threads))
+    require(seen <= expected, "hardware report cpu_cores names threads this computer does not have: "
+            + ", ".join(str(thread) for thread in sorted(seen - expected)))
+    require(expected <= seen, "hardware report cpu_cores leaves out threads of this computer: "
+            + ", ".join(str(thread) for thread in sorted(expected - seen)))
+    require(len({len(core) for core in cores}) == 1,
+            "hardware report cpu_cores has cores of different sizes: a plan by core needs cores of one kind")
+    require(cores == sorted(sorted(core) for core in cores),
+            "hardware report cpu_cores is not in the order playbooks/preflight.yml writes it: "
+            "the threads of a core ascending, the cores by their first thread")
+    return pinning_rule()(cores)
+
+
 def build_cpu_pinning(
     profile: dict[str, Any],
     report: dict[str, Any],
@@ -136,8 +199,19 @@ def build_cpu_pinning(
         "guest vCPU count must be an integer",
     )
     plans = raw.get("plans")
+    by_core = isinstance(plans, str) and plans == BY_CORE
+    if by_core:
+        plans = plans_by_core(report, host_threads)
     require(isinstance(plans, dict), "cpu_pinning.plans must be a mapping")
     selected = plans.get(str(guest_vcpus))
+    if by_core:
+        offered = [str(count) for count in sorted(int(count) for count in plans)]
+        require(
+            isinstance(selected, dict),
+            f"no CPU pinning plan by core exists for {guest_vcpus} vCPUs: the cores of this computer allow "
+            + (" or ".join([", ".join(offered[:-1]), offered[-1]] if len(offered) > 1 else offered) + " vCPUs"
+               if offered else "none, one whole core must stay with the host"),
+        )
     require(
         isinstance(selected, dict),
         f"no reviewed CPU pinning plan exists for {guest_vcpus} vCPUs",
