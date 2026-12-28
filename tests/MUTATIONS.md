@@ -13112,3 +13112,106 @@ the whole of what it accepts
 Of 81 breaks, 80 turned the contract red and one stayed green, for the reason
 given beside it. This is software verification only: the stand-in answers
 for libvirt, and no stick was plugged into a running lab host for this table.
+## One command lists which Machines have a copy
+
+[ADR 0036](../docs/adr/0036-machine-snapshots-and-backups.md) builds nothing
+yet; this command only says what exists. Run on 2026-12-28. `P` is
+`roles/host_backup/files/custosphera-backup.py`, `T` is
+`roles/host_backup/tasks/main.yml`, `B` is `group_vars/all/bricks.yml`. The
+check is `python tests/host_backup_contract.py`. Each break was made alone in
+a file saved first, the check run, the saved copy restored and the check run
+green again.
+
+What a Machine row may say, and what counts as a backup:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `row-says-copied` | `P`: a Machine without a copy is said to be `copied`. | `contract 2: a row promises a copy, or says something that was not reviewed: {'name': 'dev', 'kind': 'machine', 'says': 'copied', 'copy': None, 'domain': True}` |
+| `service-copy-called-encrypted` | `P`: the data of a service backup say `"encrypted": True`. | `contract 2: a service backup is not said to be on this same disk and not encrypted: {'name': 'svc-media', ...}` |
+| `foreign-dropped` | `P`: the domains without a record are not listed. | `contract 1: the eight rows are not the expected ones:` and six rows, without `hl-lab-host` and `win11-manual` |
+| `oldest-backup` | `P`: the oldest backup folder is shown. | the same sentence; `svc-media` says `service backup of 2026-07-28 05:00:00 UTC` |
+| `backup-file-counted` | `P`: a name of the right form counts even when it is not a folder. | the same sentence; `svc-media` says `service backup of 2028-01-01 00:00:00 UTC`, the name of a file |
+| `any-backup-name` | `P`: every folder counts, whatever its name. | `contract 2: a service backup is not said to be on this same disk and not encrypted: {'name': 'svc-dns', ..., 'copy': {'backup': '20270101T000000Z.new', ...}}` |
+| `staging-counted` | `P`: the name is matched from its start only, so the folder being staged counts. | the same |
+| `disposable-is-a-machine` | `P`: only the policy `none` excludes a Machine. | `contract 1: the eight rows are not the expected ones:`; `browser` is `machine`, `no copy` |
+| `policy-none-is-a-machine` | `P`: only `lifecycle: disposable` excludes a Machine. | the same sentence; `vault` is `machine`, `no copy` |
+| `missing-domain-not-said` | `P`: the row of a record without a domain does not say so. | the same sentence; `old-box` says `no copy` |
+
+A record or a folder that cannot be trusted:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `exit-0-unreadable` | `P`: an unknown row leaves the list complete. | `contract 3: a record that is a link: list ended with 0, not 2:` |
+| `plain-open` | `P`: a record is read with `open()`. | the same: the link leads to a sound record of that Machine, and it was listed with `no copy` |
+| `name-not-compared` | `P`: the name inside a record need not be the file's. | `contract 3: a record that is another Machine's name: list ended with 0, not 2:` |
+| `unknown-policy-accepted` | `P`: any policy is accepted when the field is there. | `contract 3: a record that is an unknown policy: list ended with 0, not 2:` |
+| `unknown-lifecycle-accepted` | `P`: any lifecycle is accepted when the field is there. | `contract 3: a record that is an unknown lifecycle: list ended with 0, not 2:` |
+| `loader-error-escapes` | `P`: only the reader's own refusal makes a row unknown. | `ValueError: month must be in 1..12, not 13`, from the record with a date that does not exist |
+| `service-id-not-compared` | `P`: the id inside a service record need not be the file's. | `contract 3: a service record that is another service's id does not make its Machine unknown:` |
+| `two-services-one-machine` | `P`: the first of two services that name a Machine decides its row. | `contract 3: two services naming one Machine: list ended with 0, not 2:` |
+| `service-machine-record-ignored` | `P`: a service's row does not depend on its Machine's own record. | `contract 3: a service whose Machine record is not YAML: list ended with 0, not 2:` |
+| `folder-link-followed` | `P`: a folder is opened without `O_NOFOLLOW`. | `contract 3: a backup folder that is a link: list ended with 0, not 2:` |
+| `backup-folder-error-is-no-copy` | `P`: a backup folder that cannot be listed is `no copy`. | the same |
+| `records-unlisted-is-empty` | `P`: a record folder that cannot be listed counts as empty. | `Machine records that are a link: not one sentence, no row and exit 2: 0,` and a table where `browser` and `dev` are `foreign` |
+| `settings-key-twice` | `P`: the settings are parsed without the check for a repeated key. | `settings that name the store twice: not one sentence, no row and exit 2: 0,` and the table |
+| `settings-other-keys` | `P`: the settings may hold other keys beside `store`. | `settings with another key: not one sentence, no row and exit 2: 0,` and the table |
+| `store-relative` | `P`: the store may be any text. | `a store with a way back up: not one sentence, no row and exit 2: 0,` and the table |
+
+Root, libvirt and what the program may touch:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `no-root-check` | `P`: the uid is not looked at. | `contract 5: without root the program printed or did not refuse: 0,` and the table |
+| `library-before-root-check` | `P`: the library is loaded before the uid is looked at. | `contract 5: without root the program read ['.../not-root/lib', ..., '.../not-root/lib/guest_plan.py', ...]` |
+| `virsh-no-limit` | `P`: `virsh` runs without a time limit. | `the listing had not ended after 30 seconds` |
+| `virsh-inherits-environment` | `P`: `virsh` gets the caller's environment. | `contract 6: virsh inherited the caller's environment: [...]`, every variable of the shell that ran the check |
+| `failed-virsh-trusted` | `P`: the exit status of `virsh` is not looked at. | `contract 4: virsh failing: list ended with 0, not 2:` |
+| `silent-libvirt-exit-0` | `P`: a libvirt that did not answer leaves the list complete. | `contract 4: virsh missing: list ended with 0, not 2:` |
+| `silent-libvirt-no-domain` | `P`: without an answer every record is said to have no domain. | `contract 4: with virsh missing the rows are not those of the records, domain unknown:`; all six say `its domain does not exist` |
+| `another-connection` | `P`: the command asks `qemu:///session`. | `the virsh command is ('/usr/bin/virsh', '-c', 'qemu:///session', 'list', '--all', '--name')` |
+| `bytecode-written` | `P`: `sys.dont_write_bytecode` is left alone. | `contract 6: the listing changed ['lib/__pycache__', 'lib/__pycache__/guest_plan.cpython-314.pyc', 'lib/__pycache__/guest_receipt.cpython-314.pyc']` |
+| `name-printed-raw` | `P`: a name is printed as it is. | `a domain name reaches the terminal as it is:` |
+| `accented-name-raw` | `P`: a printable name that is not ASCII is printed as it is. | the same |
+| `not-isolated` | `P`: the first line is `#!/usr/bin/python3`. | `the program does not start the system Python isolated from the caller's environment and folders` |
+| `reads-environment` | `P`: the library folder comes from `os.environ` when a variable is set. | `the program reads the environment: ['environ']` |
+| `second-verb` | `P`: a verb `copy` is added. | `the program has other verbs than list: ['list', 'copy']` |
+
+The role and the brick:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `program-group-writable` | `T`: the program is installed with mode `0775`. | `contract 7: /usr/local/bin/custosphera-backup has mode '0775', not 0755` |
+| `library-not-root` | `T`: the two library files belong to `admin_user`. | `contract 7: /usr/local/lib/custosphera-backup/guest_plan.py is not installed for root` |
+| `library-linked` | `T`: a link in the library folder leads to a file of the checkout. | `contract 7: the role installs [..., '/usr/local/lib/custosphera-backup/guest_memory.py', ...]` |
+| `settings-name-the-checkout` | `T`: the settings also hold `playbook_dir`. | `contract 7: the task 'Name the Machine store it reads' leaves something that points at the checkout` |
+| `settings-world-readable` | `T`: the settings have mode `0644`. | `contract 7: /etc/custosphera-backup/store.json has mode '0644', not 0600` |
+| `settings-not-json` | `T`: the settings are written as `store: <path>`. | `json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)`, after the real apply on the fixture |
+| `stamp-first` | `T`: the stamp is the first task. | `contract 7: the last task does not stamp host_backup` |
+| `requires-guest` | `B`: `host_backup: [guest]`. | `contract 8: host_backup requires ['guest'], not the image store alone` |
+| `requires-nothing` | `B`: `host_backup: []`. | `contract 8: host_backup requires [], not the image store alone` |
+| `lab-imports-it` | `playbooks/lab.yml` imports `host-backup.yml`. | `contract 8: playbooks/v1-host.yml imports host-backup.yml` |
+
+All fifty were red. `row-says-copied` is caught by the rule every listing of
+the contract is held to as it is made, before its rows are compared with the
+expected ones: a row says one of the reviewed sentences, and only a service
+backup is a copy.
+
+Two things were found while the contract was written. For a record that
+holds a date such as `2026-13-45`, the `parse` of `tools/guest_receipt.py`
+lets the YAML loader's own `ValueError` through; its command line turns that
+into a refusal, and a program that imports it has to do the same. This one
+counts both as a record that cannot be read (`loader-error-escapes`). And root
+importing the two library files would have left their bytecode in a
+`__pycache__` folder beside them: the program switches that off, and the
+contract compares the whole temporary tree, the library included, before and
+after every call (`bytecode-written`).
+
+`virsh-no-limit` takes thirty seconds to turn red: the stand-in for `virsh`
+sleeps for a minute and the contract gives every call of the program thirty
+seconds. With the limit in place the contract gives `virsh` one second and
+the whole call ten.
+
+This is software verification only. The role was applied by the installed
+Ansible to paths below a temporary folder, with the owner left out; it was
+not applied to a host, and the command has not run as root or against
+libvirt.
