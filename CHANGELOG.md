@@ -23,6 +23,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   leaves an empty leftover file of the Machine behind. Nothing empties that folder: remove
   from it by hand what is no longer wanted. This passes the automated tests; it has not been
   run on a laptop yet.
+- **Changed:** a setup run or a check that was waiting for a Machine while that Machine was
+  being forgotten now stops with nothing started, instead of going on for a Machine that is
+  no longer there. This passes the automated tests; it has not been run on a laptop yet.
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's

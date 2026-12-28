@@ -206,6 +206,8 @@ hand in the checkout, writes below `~/.local/state/hyperlab/provisioning/`
   `NAME.log.1`. Prompts and passwords never reach it.
 - `NAME.lock`, held for the whole run: a second run of the same Machine is
   refused, and a run killed without a word is told apart from a live one.
+  The lock is the file at that path: a run that waited for it while
+  `hyperlabctl machine forget` removed it is refused, with nothing started.
 
 Only a run whose every step ended with 0 writes `finished`. `hyperlabctl
 machine show NAME`, `hyperlabctl machine inventory` and the Machines view
@@ -700,6 +702,7 @@ files, or a log could not be kept safely:
 | there is no record of that name | there is nothing to find the Machine by |
 | libvirt lists a domain with the name, or the list cannot be read | the domain still needs its record and spec: run `vm-destroy.yml` first |
 | a provisioning or a verification of the Machine is running | its lock is held, and the run still writes these files |
+| the lock was removed, or made again, at the moment `forget` took it (another `forget` of that name just ended) | the lock is the file at its path, and the one `forget` holds is no longer there for a provisioning to find: run `forget` again |
 | the receipt of this record says the creation stopped in step 1 (`failed`, `interrupted`, or `running` with no run alive) | step 1 writes to the image store, which may still hold part of the Machine; the record and the spec are what is left to find it with. `forget` answers "The creation of NAME stopped in step 1; the image store may still hold part of it, so NAME is kept." No command discards such a Machine yet |
 | the receipt exists but cannot be read: a link, not a private file of yours, not a valid receipt, or one that names another Machine | it may hide a creation that stopped in step 1 |
 | the runtime inventory or the generated spec is not a regular file of yours (a link counts as not regular) | `forget` removes only what the platform wrote for the Machine |

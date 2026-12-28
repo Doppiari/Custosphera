@@ -126,13 +126,15 @@ def install(config_path):
             return True
         return False
 
+    real_flock = fcntl.flock
+
     def lock_held(path=registry / ".lock"):
         try:
             descriptor = os.open(path, os.O_RDWR | os.O_CLOEXEC)
         except FileNotFoundError:
             return False
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            real_flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return True
         finally:
@@ -291,6 +293,24 @@ def install(config_path):
         return result
 
     os.unlink = unlink
+
+    def flock(descriptor, operation):
+        # The Machine's lock, opened and not yet taken: another forget that
+        # ends just now removes it, and the next command makes a new one.
+        try:
+            opened, there = os.fstat(descriptor), os.lstat(machine_lock)
+            ours = (opened.st_dev, opened.st_ino) == (there.st_dev, there.st_ino)
+        except OSError:
+            ours = False
+        if ours and operation & fcntl.LOCK_EX:
+            if once("lock-removed"):
+                real_unlink(machine_lock)
+            if once("lock-replaced"):
+                real_unlink(machine_lock)
+                os.close(os.open(machine_lock, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
+        return real_flock(descriptor, operation)
+
+    fcntl.flock = flock
 """
 
 
@@ -1528,6 +1548,32 @@ def check_forget(lab: Lab) -> None:
     machine.expect_forgotten(machine.forget(), ("inventory", "spec", "record"), "a Machine that never ran")
     require(sorted(path.name for path in machine.deleted.iterdir()) == here,
             "forgetting a Machine with no log put something under deleted/")
+
+    # The lock is the file at its path. One that another forget removes, or
+    # that the next command makes again, between the moment this forget
+    # opens it and the moment it takes it, is not the lock a provisioning
+    # or a verification would find: nothing is removed under it.
+    machine = Forgettable(lab, "fgt-27")
+    for fault, replaced in (("lock-removed", False), ("lock-replaced", True)):
+        opened = machine.identity("lock")["lock"]
+        before = lab.snapshot()
+        result = machine.forget(fault)
+        after = lab.snapshot()
+        require([event for event in lab.events() if event.startswith(fault)],
+                f"fixture: {fault} did not strike: {lab.events()}")
+        require(result.returncode != 0 and not result.stdout and len(result.stderr.strip().splitlines()) == 1
+                and "was removed or replaced while it was taken" in result.stderr and not machine.calls(),
+                f"{fault}: forget went on under a lock that is not at its path: "
+                f"{result.returncode} {result.stdout} {result.stderr} {machine.calls()}")
+        changed = sorted(key for key in {*before, *after} if before.get(key) != after.get(key))
+        found = machine.identity("lock")["lock"]
+        require(changed == ([] if replaced else ["state/hyperlab/provisioning/fgt-27.lock"])
+                and (found is not None and found[0] != opened[0] if replaced else found is None),
+                f"{fault}: a refused forget changed {changed}, or the fixture did not change the lock")
+        if not replaced:
+            Forgettable.private(machine.left["lock"], b"")
+    machine.expect_forgotten(machine.forget(), ("inventory", "spec", "record"),
+                             "a Machine whose lock was removed and made again")
 
     # A receipt of an earlier record of this name goes with it.
     machine = Forgettable(lab, "fgt-22")

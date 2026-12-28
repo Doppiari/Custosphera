@@ -544,7 +544,8 @@ def verification_lock(machine_id: str) -> Iterator[Path]:
         path.mkdir(mode=0o700, exist_ok=True)
         if not _owned_directory(path, exact_mode=0o700 if path == directory else None):
             raise Unavailable("the provisioning directory disappeared")
-    fd = os.open(directory / f"{machine_id}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    lock = directory / f"{machine_id}.lock"
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
@@ -554,6 +555,16 @@ def verification_lock(machine_id: str) -> Iterator[Path]:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise Unavailable("another provisioning or verification is running") from exc
+        # The lock is the file at this path. `machine forget` removes it
+        # while it holds it, so the file taken here may be one that no
+        # provisioning, verification or reader can find any more.
+        try:
+            there = os.lstat(lock)
+        except FileNotFoundError:
+            there = None
+        if there is None or (there.st_dev, there.st_ino) != (info.st_dev, info.st_ino):
+            raise Unavailable(f"the provisioning lock of {machine_id} was removed or replaced "
+                              "while it was taken; nothing was changed, run the command again")
         yield directory / f"{machine_id}.json"
     finally:
         os.close(fd)
