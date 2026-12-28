@@ -12876,12 +12876,13 @@ planner printed, and reads from the role that a start builds its plan with the
 planner and never takes the record's own; it does not run the role, and no
 such Machine was started.
 This is software verification only.
+
 ## Forget keeps the logs under deleted and leaves no lock
 
 [ADR 0053](../docs/adr/0053-withdraw-machine-intent.md), Implementation and
 evidence. `P` is `tools/hyperlabctl/hyperlabctl/machine_provision.py`, where
-every break is in `keep_deleted_logs()`; `M` is
-`tools/hyperlabctl/hyperlabctl/commands/machine.py`, where a break is in
+a break is in `keep_deleted_logs()` unless its row names another function; `M`
+is `tools/hyperlabctl/hyperlabctl/commands/machine.py`, where a break is in
 `MachineCommand._forget()` unless its row names `_forget_stopped()`. The check
 is `check_forget` of `python tests/c10_machine_create_plan_contract.py`, run on
 its own in a fresh scratch checkout, home, state home and runtime directory,
@@ -12913,8 +12914,8 @@ first break and after the last.
 | `lock-before-logs` | `M` | The lock is removed before the logs are moved. | red: the same, the lock before the logs |
 | `lock-left` | `M` | The lock is not removed. | red: the same, no lock reported |
 | `logs-before-receipt` | `M` | The receipt is removed after the logs are moved. | red: the same, the logs before the receipt |
-| `logs-not-judged-first` | `M` | The logs and `deleted/` are not judged before the first removal. | red: `a log that is a link: a refused forget changed ['repo/vm-specs/.generated/fgt-10.yml', 'runtime/fgt-10.ini', 'state/hyperlab/machines/fgt-10.yml', 'state/hyperlab/provisioning/fgt-10.json']` |
-| `local-time-stamp` | `M` | The stamp is one hour ahead of UTC. | red: `'20261228T182538Z' is not the UTC time of the forget (20261228T172538Z to 20261228T172538Z)` |
+| `logs-not-judged-first` | `M` | The logs and `deleted/` are not judged before the first removal. | red: `the logs were kept elsewhere than where they were judged safe to go: []`; before the contract compared those places, in contract 3: `a log that is a link: a refused forget changed ['repo/vm-specs/.generated/fgt-10.yml', 'runtime/fgt-10.ini', 'state/hyperlab/machines/fgt-10.yml', 'state/hyperlab/provisioning/fgt-10.json']` |
+| `local-time-stamp` | `M` | The stamp is one hour ahead of UTC. | red: `'20261228T225900Z' is not the UTC time of the forget (20261228T215900Z to 20261228T215900Z)` |
 | `moved-said-removed` | `M` | `_forget_stopped()`: a log that has its kept name is listed as removed. | red: `a forget that stopped between the logs does not say what it removed, moved and kept` |
 | `linked-log-said-moved` | `M` | `_forget_stopped()`: a log that has both names is listed as moved. | red: `a log that is still where it was is not said kept` |
 | `lock-not-named` | `M` | `_forget_stopped()`: a lock that is still there is listed as removed. | red: `a forget that stopped does not name what it removed, what stays and the command` |
@@ -12932,9 +12933,10 @@ The four contracts of the unit are each seen red. Contract 1, the logs kept as
 they were, by `logs-removed`, `deleted-made-open` and `lock-left`. Contract 2,
 the order, by `earlier-log-first`, `lock-before-logs` and
 `logs-before-receipt`. Contract 3, a refusal with every file as it was, by
-`linked-log-followed`, `deleted-any-mode`, `deleted-not-judged` and
-`logs-not-judged-first`. Contract 4, nothing replaced, by
-`destinations-not-judged` and `first-destination-only`.
+`linked-log-followed`, `deleted-any-mode` and `deleted-not-judged`, and by
+`logs-not-judged-first` until the first case began to stop it earlier.
+Contract 4, nothing replaced, by `destinations-not-judged` and
+`first-destination-only`.
 
 `check_forget` stops at its first red, and the breaks that replace a file are
 red before contract 4 is reached: `logs-renamed-over` in the first case, where
@@ -12951,6 +12953,55 @@ and the move, which only the injector's case does.
 line: the injector strikes the sync of that directory, and with the sync gone
 there is nothing to strike. What they hold is that the sync is made; that a
 power cut then finds the log under a name was not tried.
+
+### The lock is the file at its path, one stamp, and the owner
+
+A lock that `forget` removes is a lock another process may still hold open.
+`R` is `roles/host_desktop_common/files/privatestack-machine-provision.py`,
+where every break is in `run_lock()`, and its check is the whole
+`python tests/host_machine_provision_contract.py`; the breaks in `P` and `M`
+are checked by `check_forget` as above. Run on 2026-12-28 in the same way,
+each break alone and the file restored and compared after it.
+
+| Mutation | File | Break | Observed |
+| --- | --- | --- | --- |
+| `lock-identity-unchecked` | `P` | `verification_lock()`: the file held is not compared with the one at the path. | red: `lock-removed: forget went on under a lock that is not at its path`, with the inventory, the spec and the record removed and both logs moved |
+| `lock-gone-only` | `P` | `verification_lock()`: only a path that is gone refuses. | red: `lock-replaced: forget went on under a lock that is not at its path: 0` |
+| `lock-replaced-only` | `P` | `verification_lock()`: only another file at the path refuses. | red: `lock-removed: forget went on under a lock that is not at its path` |
+| `lock-identity-before-taking` | `P` | `verification_lock()`: the comparison is made before the `flock`. | red: the same |
+| `run-lock-identity-unchecked` | `R` | The comparison is removed. | red: `a run went on with a lock that was removed while it waited: 0`, with all five playbooks run |
+| `run-lock-gone-only` | `R` | Only a path that is gone refuses. | red: `a run went on with a lock that was replaced while it waited: 0` |
+| `run-lock-replaced-only` | `R` | Only another file at the path refuses. | red: `a run went on with a lock that was removed while it waited: 0` |
+| `run-lock-identity-before-waiting` | `R` | The comparison is made before the wait for the lock. | red: the same |
+| `stamp-read-again` | `M` | The clock is read again for the stamp the logs are moved under. | red: `'20261228T225230Z' is not the UTC time of the forget (20261228T215229Z to 20261228T215230Z)` |
+| `judged-under-another-stamp` | `M` | The clock is read again for the stamp the logs are judged under. | red: `the logs were kept elsewhere than where they were judged safe to go` |
+| `log-of-another-user` | `P` | The owner condition on a log is dropped; a link is still refused. | red: `keeping the logs of 'fgt-40' under '20261228T101502Z' was not refused` |
+| `directory-of-another-user` | `P` | `_owned_directory()`: the owner condition is dropped. | red: the same |
+
+All twelve were red. The twenty-six of the first table were run again
+against the contract as it is now, with the same result, twenty-five red and
+one green, and the two diagnostics that changed are the ones shown there.
+
+How each is made to happen. For `forget`, the fault injector removes the
+Machine's lock, or removes it and makes another, inside the real `flock` call
+of `verification_lock()`: after the file was opened and judged, before it is
+taken. For the provisioner, the contract holds the lock from outside, and
+removes it (or removes it and makes another) and lets go the first time the
+run sleeps, which a run does only while it waits for its lock. Neither is two
+real commands racing: the moment is chosen, not found.
+
+The last four were green until their cases were added. While `forget` is
+watched, the command's clock moves one hour at every reading after the first,
+so a stamp taken twice cannot name the same second, and the injector records
+where each log was judged safe to go, which the contract compares with where
+it was linked. No test can make a file of another user without root, so for
+the owner the log's own `lstat`, or the one of `deleted/`, answers with
+another owner while the real function runs: the condition is held, not a real
+file of someone else.
+
+`provisioning_running()`, which only reads the lock, was left as it is. A
+reader that opened a lock which then went answers for a file nobody holds any
+more, which is the answer it would give an instant later.
 
 This is software verification only. The logs are written by the test as the
 provisioner writes them, and the time is the scratch run's own clock.
