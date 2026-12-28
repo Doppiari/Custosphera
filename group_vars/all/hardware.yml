@@ -133,11 +133,12 @@ host_profiles:
     cpu_threads: null
     # Six cores of two threads, and no thread number here: how the kernel of
     # this computer pairs them (0,6 1,7 ... or 0,1 2,3 ...) is read by
-    # playbooks/preflight.yml and written in its report as cpu_cores. A GPU
-    # Machine gets whole cores of that report: the first core stays with the
-    # emulator, the second with disk I/O while one is free, the last ones go
-    # to the guest. The planner refuses unless the report holds each of the
-    # twelve threads once, in cores of one size.
+    # playbooks/preflight.yml and written in its report as cpu_cores. The
+    # vCPUs of a GPU Machine are kept on whole cores of that report: the
+    # emulator on the first core, disk I/O on the second while one is free,
+    # the guest on the last ones. This is an affinity only: nothing keeps the
+    # host's own work off those cores. The planner refuses unless the report
+    # holds each of the twelve threads once, in cores of one size.
     cpu_pinning:
       host_cpu_threads: 12
       plans: by-core

@@ -105,11 +105,12 @@ cpu_pinning:
 VFIO rendering then builds the plans from `cpu_cores` in the report of
 `playbooks/preflight.yml`, with the rule `hyperlabctl doctor --hardware
 --profile` proposes plans with
-([ADR 0050](adr/0050-hardware-readiness-and-profile.md)): the first core keeps
-QEMU emulation and the host control plane, the second takes the disk I/O
-thread while one is free, the guest takes whole cores from the last one down,
-and one whole core always stays with the host. Run on the Nitro's four pairs,
-the rule gives exactly the two reviewed plans above.
+([ADR 0050](adr/0050-hardware-readiness-and-profile.md)): QEMU emulation is
+kept on the first core, the disk I/O thread on the second while one is free,
+the guest's vCPUs on whole cores from the last one down, and at least one
+whole core is never given to the guest. Run on the Nitro's four pairs, the
+rule gives plans for 2, 4 and 6 vCPUs; those for 4 and 6 are exactly the two
+reviewed plans above, the only ones the Nitro's profile writes.
 
 | `cpu_cores` in the report | 4 vCPUs | Emulation | Disk I/O |
 | --- | --- | --- | --- |
@@ -119,6 +120,22 @@ the rule gives exactly the two reviewed plans above.
 Six cores of two threads give plans for 2, 4, 6, 8 and 10 vCPUs; with 10,
 emulation and disk I/O share the first core. Every check made on written plans
 is made on these too.
+
+A plan is an affinity and nothing more. It says on which threads the vCPUs of
+the Machine, QEMU's emulator threads and the disk I/O thread may run, keeps
+the two threads of a core together and shows the guest the same layout. It
+does not reserve those cores: the host's scheduler still places the host's
+own work on every thread, the guest's included. Keeping the host away from
+the guest's cores is the host Gaming Mode
+([`host-gaming-mode.yml`](playbooks.md)), which is measured on the Nitro only
+and refuses any other computer.
+
+The rule is the file `tools/hyperlabctl/hyperlabctl/hardware.py` of the
+checkout the planner runs from, and no other. The planner, which the guest
+role runs as root, opens it without following a link, requires one regular
+file with one name and runs the bytes it checked. A missing or redirected
+rule is a refusal, also when another copy of `hyperlabctl` is installed where
+Python would find it.
 
 Nothing is completed by a guess. A GPU Machine is refused, with the reason,
 when:
@@ -134,6 +151,33 @@ when:
 - the Machine asks for a number of vCPUs that has no plan: the sentence names
   the numbers that have one.
 
+These checks hold that the report covers the twelve threads in cores of one
+size. They do not require six pairs: a report with twelve cores of one thread
+each passes them and gives plans for 1 to 11 vCPUs. The Predator with its
+second threads turned off in the firmware counts six threads and is refused.
+
 A profile with written plans never reads `cpu_cores`: the Nitro answers as
-before, whatever its report says of the cores. Plans by core pass the
-automated tests; no GPU Machine has started with one on the Predator yet.
+before, whatever its report says of the cores. Written plans therefore do not
+notice a kernel that pairs the threads another way; they require only the
+reviewed number of threads.
+
+### A GPU Machine created on the Predator before plans by core
+
+The record of a Machine keeps the plan it was created with, and every start
+compares that record with the plan of the moment. A GPU Machine created on
+the Predator before plans by core has a record without pins, so the two now
+differ. `vm-start.yml`, `vm-power-cycle.yml`, `vm-reset.yml` and
+`vm-validate.yml` refuse it before they touch the Machine, with "no longer
+matches the selected VM spec, sealed image or host-local VFIO identity".
+Running preflight again does not change this, and nothing rewrites the
+record. Shutting the Machine down, stopping it and destroying it still work:
+they use the record itself.
+
+Such a Machine gets its pins only by being destroyed and created again, and
+destroying removes its disk
+([deleting a Machine](first-machine.md#deleting-a-machine)). Whether an
+existing record should instead be brought to the new plan is not decided and
+not built.
+
+Plans by core pass the automated tests; no GPU Machine has started with one
+on the Predator yet.

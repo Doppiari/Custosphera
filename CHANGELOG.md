@@ -37,6 +37,19 @@ mean each one has been checked on a laptop. Hardware results are kept
   to run the hardware check again, and so is a number of virtual CPUs other than 2, 4, 6, 8
   or 10 on its six cores. The first laptop keeps its two reviewed layouts unchanged. This
   passes the automated tests; no Machine has started this way on the second laptop yet.
+- **Changed:** on the second laptop, the virtual CPUs of a Machine that uses the graphics
+  card are now kept on whole CPU cores, the two threads of each core together, with at
+  least one core never given to the Machine and the same layout shown inside it. Before,
+  they could run on any thread. This only says where the Machine runs: the laptop's own
+  programs can still use those cores, and the gaming mode that keeps them away exists on
+  the first laptop only. Which threads share a core is taken from that laptop's own
+  hardware report, never assumed: without that part of the report the Machine is refused
+  and told to run the hardware check again, and so is a number of virtual CPUs other than
+  2, 4, 6, 8 or 10 on its six cores. A Machine with the graphics card that was created on
+  the second laptop before this change is refused at its next start, because its saved
+  record has no such layout; it gets one only by being destroyed and created again, which
+  removes its disk. The first laptop keeps its two reviewed layouts unchanged. This passes
+  the automated tests; no Machine has started this way on the second laptop yet.
 - **Fixed:** importing a Linux image that says it carries the QEMU Guest Agent now installs
   the tool that looks inside the image before it downloads or copies anything. On a host
   that had never sealed an image the tool was missing: the import copied the whole image,
