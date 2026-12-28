@@ -54,7 +54,7 @@ ADVICE = re.compile(r"\b(add|append|change|convert|edit|fix|insert|replace|repai
 TASK_NAME = "Refuse an initramfs that cannot open the disk from these entries"
 TASK_ARGV = ["{{ vfio_boot_python_bin }}", "{{ vfio_boot_hooks_tool }}",
              "--config", "{{ vfio_boot_mkinitcpio_config }}",
-             "--presets", "{{ vfio_boot_mkinitcpio_presets }}",
+             "--presets", "{{ vfio_boot_mkinitcpio_presets }}", "--images",
              "--pending", DROP_IN_NAME + "={{ vfio_boot_initramfs_drop_in }}"]
 GUARD_NAME = "Verify the isolated fixture before the role's task"
 # What a task may be and still write nothing: these modules, and a command
@@ -522,8 +522,9 @@ def role_tasks() -> tuple[list[dict[str, Any]], int, list[int]]:
     place = names.index(TASK_NAME)
     task = tasks[place]
     # Only this argv may execute from here, so nothing else may ride on it.
-    require({"name", "ansible.builtin.command", "changed_when"} <= set(task)
-            and set(task) <= {"name", "ansible.builtin.command", "changed_when", "check_mode"},
+    # Its answer is kept: it also names the files whose age the role reads.
+    require({"name", "ansible.builtin.command", "changed_when", "register"} <= set(task)
+            and set(task) <= {"name", "ansible.builtin.command", "changed_when", "register", "check_mode"},
             f"the hooks task carries other keywords: {sorted(task)!r}")
     require(task["ansible.builtin.command"] == {"argv": TASK_ARGV},
             f"the hooks task does not run the tool on the role's paths: {task['ansible.builtin.command']!r}")
@@ -567,9 +568,12 @@ def check_role() -> None:
             f"the role no longer installs {DROP_IN_NAME} beside the main file: {copies!r}")
     require(DROP_IN.is_file() and not DROP_IN.is_symlink(), "missing or redirected drop-in")
     # `mkinitcpio -P` reads every preset and, without -c, the files above.
-    handlers = load(ROLE / "handlers/main.yml")
-    commands = [handler.get("ansible.builtin.command") for handler in handlers]
-    require(commands == ["mkinitcpio -P"], f"the initramfs is no longer rebuilt by `mkinitcpio -P`: {commands!r}")
+    # The role runs it itself (tests/vfio_boot_rebuild_contract.py).
+    commands = [task["ansible.builtin.command"] for index, task in enumerate(tasks)
+                if "ansible.builtin.command" in task and index in writers]
+    require(commands == [{"argv": ["{{ vfio_boot_mkinitcpio_bin }}", "-P"]}]
+            and defaults.get("vfio_boot_mkinitcpio_bin") == "/usr/bin/mkinitcpio",
+            f"the initramfs is no longer rebuilt by `mkinitcpio -P`: {commands!r}")
 
 
 def run_play(tasks: list[dict[str, Any]], place: int, tree: Tree, check: bool) -> tuple[int, dict[str, Any]]:

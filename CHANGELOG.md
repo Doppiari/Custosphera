@@ -26,6 +26,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   second computer on a USB stick. The export reads back and verifies the
   copy before giving it a final name and refuses to overwrite existing files,
   even if they appear during the copy.
+- **Fixed:** after an interrupted setup, the next run now rebuilds missing or
+  outdated boot images before making GPU passthrough the default. If the rebuild
+  fails, setup keeps the current boot entry and retries on the next run.
 - **Fixed:** importing a Linux image that says it carries the QEMU Guest Agent now installs
   the tool that looks inside the image before it downloads or copies anything. On a host
   that had never sealed an image the tool was missing: the import copied the whole image,

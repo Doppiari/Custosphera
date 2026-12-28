@@ -282,6 +282,9 @@ proof.
 - [`vfio-boot-modes-on-vfat-esp.md`](vfio-boot-modes-on-vfat-esp.md):
   vfio_boot asked for 0644 on the vfat ESP, whose mount gives 0755, so
   every apply on Nitro changed the boot entries; the mount now decides.
+- [`vfio-boot-initramfs-not-rebuilt-after-a-broken-apply.md`](vfio-boot-initramfs-not-rebuilt-after-a-broken-apply.md):
+  a later failure dropped the pending rebuild. The next run now checks
+  the preset images and retries before making VFIO the default.
 - [`diagnostics-redaction-retained-secret-fragments.md`](diagnostics-redaction-retained-secret-fragments.md):
   quoted secret suffixes and a PEM body survived redaction; complete inputs
   are now redacted before truncation and acceptance shares the redactor.

@@ -18,7 +18,11 @@ brick exists; task files remain the source for implementation details.
   it up, so before it writes anything it reads the hooks `mkinitcpio` would
   build the initramfs from, as data. A computer that opens its disk another
   way is refused with what was found, and nothing about how it starts is
-  changed.
+  changed. Before making VFIO the default, the role runs `mkinitcpio -P` if
+  the VFIO drop-in changed, a preset image is missing or older than the
+  drop-in, or a previous rebuild did not finish. A failure leaves the
+  current default and the installer's entry in place. Check mode reports
+  why a rebuild would run without building anything.
 - **`network_domains`** owns the five libvirt networks and their stable identity.
 - **`lab_isolation`** enforces the cross-domain drop policy independently from
   libvirt's generated NAT rules.

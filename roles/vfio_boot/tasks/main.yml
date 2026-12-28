@@ -40,10 +40,30 @@
       - "{{ vfio_boot_mkinitcpio_config }}"
       - --presets
       - "{{ vfio_boot_mkinitcpio_presets }}"
+      - --images
       - --pending
       - "10-vfio.conf={{ vfio_boot_initramfs_drop_in }}"
+  register: vfio_boot_initramfs
   changed_when: false
   check_mode: false
+
+# The tool also names the files `mkinitcpio -P` writes from the presets. Their
+# age is compared with the drop-in's further down.
+- name: Record the image paths from the active presets
+  ansible.builtin.set_fact:
+    vfio_boot_initramfs_files: "{{ (vfio_boot_initramfs.stdout | from_json).images }}"
+
+- name: Require a nonempty list of absolute image paths
+  ansible.builtin.assert:
+    that:
+      - vfio_boot_initramfs_files is sequence
+      - vfio_boot_initramfs_files is not string
+      - vfio_boot_initramfs_files is not mapping
+      - vfio_boot_initramfs_files | length > 0
+      - vfio_boot_initramfs_files | select('string') | select('match', '^/') | list == vfio_boot_initramfs_files
+    fail_msg: >-
+      Refusing to write under /boot. Expected absolute image paths from
+      tools/initramfs_hooks.py and received {{ vfio_boot_initramfs_files }}.
 
 - name: Read the LUKS UUID at runtime
   ansible.builtin.command: cryptsetup luksUUID {{ luks_root_device }}
@@ -127,7 +147,117 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Regenerate the initramfs
+  register: vfio_boot_drop_in
+
+# A later failure can drop a notified handler. On retry the copy reports
+# no change, so compare every preset output on every run.
+# See problems/vfio-boot-initramfs-not-rebuilt-after-a-broken-apply.md.
+- name: Read when the drop-in was written
+  ansible.builtin.stat:
+    path: /etc/mkinitcpio.conf.d/10-vfio.conf
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: vfio_boot_drop_in_file
+
+- name: Look for an unfinished initramfs rebuild
+  ansible.builtin.stat:
+    path: /etc/mkinitcpio.conf.d/10-vfio.rebuild
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: vfio_boot_rebuild_note
+
+- name: Read the timestamp of each preset image
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop: "{{ vfio_boot_initramfs_files }}"
+  register: vfio_boot_initramfs_file_times
+
+# The drop-in can be absent on a first preview. Only an empty, private
+# marker can be removed after the build, never a directory or a link.
+- name: Validate the drop-in, rebuild marker and image paths
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ansible_check_mode and vfio_boot_drop_in is changed and not vfio_boot_drop_in_file.stat.exists)
+        or vfio_boot_drop_in_file.stat.isreg | default(false)
+      - >-
+        not vfio_boot_rebuild_note.stat.exists or
+        (vfio_boot_rebuild_note.stat.isreg and vfio_boot_rebuild_note.stat.nlink == 1
+         and vfio_boot_rebuild_note.stat.uid == 0 and vfio_boot_rebuild_note.stat.mode == '0600'
+         and vfio_boot_rebuild_note.stat.size == 0)
+      - >-
+        vfio_boot_initramfs_file_times.results | selectattr('stat.exists')
+        | rejectattr('stat.isreg') | list | length == 0
+    fail_msg: >-
+      Refusing to rebuild with an unsafe drop-in, rebuild marker or image path.
+
+# vfat rounds the image time down to even seconds. Round the drop-in
+# down to the same boundary. An image at that boundary is current.
+- name: Decide whether the initramfs is behind the drop-in
+  ansible.builtin.set_fact:
+    vfio_boot_initramfs_owed: >-
+      {{ (['10-vfio.conf has just changed'] if vfio_boot_drop_in is changed else [])
+         + (['the previous rebuild did not finish'] if vfio_boot_rebuild_note.stat.exists else [])
+         + (vfio_boot_files_missing | map('regex_replace', '$', ' is missing') | list)
+         + (vfio_boot_files_older | map('regex_replace', '$', ' is older than 10-vfio.conf') | list) }}
+  vars:
+    vfio_boot_drop_in_step: "{{ (vfio_boot_drop_in_file.stat.mtime | int) // 2 * 2 }}"
+    vfio_boot_files_missing: >-
+      {{ vfio_boot_initramfs_file_times.results | rejectattr('stat.exists') | map(attribute='item') | list }}
+    vfio_boot_files_older: >-
+      {{ vfio_boot_initramfs_file_times.results | selectattr('stat.exists')
+         | selectattr('stat.mtime', 'lt', vfio_boot_drop_in_step | int)
+         | map(attribute='item') | list if vfio_boot_drop_in_file.stat.exists else [] }}
+
+- name: Say that an apply would rebuild the initramfs
+  ansible.builtin.debug:
+    msg: >-
+      An apply would run `mkinitcpio -P` before setting the VFIO default
+      because {{ vfio_boot_initramfs_owed | join(' and ') }}.
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - vfio_boot_initramfs_owed | length > 0
+
+# A failed build can leave a new image. Keep a marker until the command
+# succeeds, outside the *.conf pattern that mkinitcpio reads.
+- name: Mark the initramfs rebuild in progress
+  ansible.builtin.file:
+    path: /etc/mkinitcpio.conf.d/10-vfio.rebuild
+    state: touch
+    owner: root
+    group: root
+    mode: "0600"
+  when:
+    - not ansible_check_mode
+    - vfio_boot_initramfs_owed | length > 0
+    - not vfio_boot_rebuild_note.stat.exists
+
+- name: Rebuild the initramfs before the VFIO entry becomes the default
+  ansible.builtin.command:
+    argv:
+      - "{{ vfio_boot_mkinitcpio_bin }}"
+      - -P
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - vfio_boot_initramfs_owed | length > 0
+
+- name: Clear the marker after a successful rebuild
+  ansible.builtin.file:
+    path: /etc/mkinitcpio.conf.d/10-vfio.rebuild
+    state: absent
+  when:
+    - not ansible_check_mode
+    - vfio_boot_initramfs_owed | length > 0
 
 - name: Make VFIO the normal laboratory boot path
   ansible.builtin.lineinfile:

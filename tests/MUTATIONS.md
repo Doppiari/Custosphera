@@ -12369,7 +12369,8 @@ when that is GNU's. `runtime` runs the role's real task under Ansible, in the
 place it has in the role, with every other task replaced by a stand-in of the
 same name, on a refused and on an accepted configuration, with and without
 `--check`. `role` reads the task, the defaults, the drop-in the role installs
-and the handler. Run on 2026-12-28, each break alone with the file restored
+and the rebuild command (then in the handler, now in the role). Run on
+2026-12-28, each break alone with the file restored
 from a copy after it; the untouched files were green before the first and
 after the last.
 
@@ -12382,7 +12383,7 @@ after the last.
 | `pending-not-passed` | `R`: the task no longer passes `--pending`. | `role`: `the hooks task does not run the tool on the role's paths` |
 | `other-drop-in` | `D`: the drop-in given to the tool is `files/other.conf`. | `runtime`: `the fixture guard failed before the role's task`, on `vfio_boot_initramfs_drop_in` |
 | `other-config` | `D`: the main file is `/etc/mkinitcpio-custom.conf`. | `role`: `vfio_boot default vfio_boot_mkinitcpio_config is '/etc/mkinitcpio-custom.conf', not '/etc/mkinitcpio.conf'` |
-| `rebuild-with-own-config` | `roles/vfio_boot/handlers/main.yml`: `mkinitcpio -P -c /etc/other.conf`. | `role`: ``the initramfs is no longer rebuilt by `mkinitcpio -P` `` |
+| `rebuild-with-own-config` | Add `-c /etc/other.conf` to the `mkinitcpio -P` command, now in `R`. | `role`: ``the initramfs is no longer rebuilt by `mkinitcpio -P` `` |
 | `alphabetical-order` | `T`: the drop-ins sorted as plain text. | `tool`: `9-x.conf bad, 10-x.conf good: refused`, the hooks said to be last set at `9-x.conf:1` |
 | `main-only` | `T`: only the main file is read. | `tool`: `a bad main file with a good drop-in: refused`; the refusals alone: `not refused with exit 2, a good main file replaced by a bad drop-in` |
 | `encrypt-for-sd-encrypt` | `T`: `encrypt` counts as `sd-encrypt`. | `tool`: `the refusal does not say '(base udev ... encrypt filesystems fsck), without systemd and sd-encrypt: ', udev with encrypt` |
@@ -12743,3 +12744,55 @@ in the second.
 
 This is software verification only: no stick was written, and no image was
 carried to another computer for this table.
+## The VFIO boot step retries an unfinished initramfs rebuild
+
+Run `python tests/vfio_boot_rebuild_contract.py`. The real Ansible tasks
+use a temporary tree. The stand-in records the arguments, the drop-in,
+the marker and both boot files at the moment of each call. Check mode
+also compares the tree before and after the play. Each break below was
+made separately on 2026-12-28 and the file restored from a copy.
+
+### Rebuild and recovery
+
+Break `roles/vfio_boot/tasks/main.yml` in one place at a time.
+
+| Break | Observed red |
+| --- | --- |
+| Restore the notified `Regenerate the initramfs` handler and remove the inline command. | 1 caught the late handler. In 2 the retry after the cut made zero calls instead of one. |
+| Keep only the copy result in the rebuild decision. | 2 lost the preview after the cut. In 4 a command that wrote images and failed left no reason to retry. |
+| Move the marker, command and cleanup after the loader change and entry removal. | 1 recorded the VFIO default at the call. In 4 the loader changed before the failure. |
+| Reverse the age comparison from `lt` to `gt`. | 3 counted a second rebuild on fresh images. |
+| Ignore the change reported by the copy. | 5 missed the first rebuild with no installed drop-in yet. |
+| Ignore missing images. | The missing main image produced no preview. |
+| Ignore older images. | The run after the cut produced no preview. |
+| Count equal times as stale, or round the drop-in to whole seconds only. | 6 rebuilt an image in the same two-second interval in both cases. |
+| Drop the marker from the decision. | 4 found no reason to retry after both images were written and the command failed. |
+| Create the marker after the command. | 1 recorded a call with no marker. |
+| Set `failed_when: false` on the command. | 4 got a changed result from the failing command and the play continued. |
+| Suppress the check-mode message, or make it report no change. | 5 saw a skipped preview after the cut or an unchanged preview on first setup. |
+| Remove the check-mode guard on the command and set `check_mode: false`. | 5 recorded one call during the first preview. |
+
+### Paths, calls and presets
+
+The role checks read the tasks and defaults of `roles/vfio_boot`.
+The preset cases run `tools/initramfs_hooks.py --images` on temporary
+configurations without sourcing them.
+
+| Break | Observed red |
+| --- | --- |
+| Allow a nonempty marker, mode `0644` or multiple hard links, separately. | Each unsafe marker led to one call where the play should have stopped. |
+| Remove the root owner check. | The role check caught the missing ownership condition. |
+| Accept nonregular images. | The stand-in was called on a linked image. |
+| Make the image stat follow links, enable checksums or look at only the first image. | The role check caught each change to the stat or its loop. |
+| Remove `--images` or the assertion that the result is nonempty. | The fixture rejected the command arguments or the role check rejected the assertion. |
+| Change the executable in the defaults or add `-c /etc/other.conf` to the command. | The role check rejected the changed path or arguments. |
+| Read fallback outputs even when `fallback` is absent from `PRESETS`. | The tool refused a variable in an inactive output. |
+| Keep only the first assignment to each name, or replace instead of appending on `+=`. | The first lost the fallback image, the second lost the default. |
+| Drop unified kernel images or prefer `_efi_image` to `_uki`. | The tool omitted the second output or named the older path. |
+| Return shared outputs twice. | Two presets with one image produced two paths. |
+| Permit a variable, array, mixed scalar and array assignments, relative path or empty list. | Each invalid input returned success instead of exit 2. |
+| Follow a preset link or a link to the preset directory. | The tool failed to refuse the redirected input at its own path. |
+
+All 40 individual breaks turned the relevant part of the contract red.
+The full contract passed before the first break and after restoration.
+These tests use a stand-in throughout. They build no boot image.

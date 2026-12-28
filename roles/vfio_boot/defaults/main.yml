@@ -16,6 +16,7 @@ vfio_boot_hooks_tool: "{{ (vfio_boot_repository_root, 'tools/initramfs_hooks.py'
 vfio_boot_initramfs_drop_in: "{{ (vfio_boot_repository_root, 'roles/vfio_boot/files/10-vfio.conf') | path_join }}"
 vfio_boot_mkinitcpio_config: /etc/mkinitcpio.conf
 vfio_boot_mkinitcpio_presets: /etc/mkinitcpio.d
+vfio_boot_mkinitcpio_bin: /usr/bin/mkinitcpio
 
 # The boot profiles, ONE options line per logical group.
 #
