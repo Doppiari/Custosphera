@@ -11985,3 +11985,39 @@ are left out when root runs the contract: a directory that cannot be read, and
 a directory or a home that cannot be written. `unwritable-place-tried` and
 `failed-look-ignored` are red only for an ordinary account. No host was applied
 for this table, and the task that installs `openssh` was read, not run.
+
+## The launcher starts a Machine with or without the GPU
+
+[ADR 0019](../docs/adr/0019-gpu-lease.md), Implementation status. Run on
+2026-12-28. `R` is `tools/hyperlabctl/hyperlabctl/registry.py`, `O` is
+`roles/host_desktop_common/files/privatestack-operation.py`, `P` is
+`tools/surface_provenance.py` and `T` is
+`roles/host_desktop_common/files/quickshell/hyperlab/OperationTracker.qml`.
+The checks are `python tests/m3_cockpit_contract.py` (cockpit),
+`python tests/host_operation_lifecycle_contract.py` (lifecycle),
+`python tests/surface_provenance_contract.py` (provenance) and
+`python tests/host_operation_qml_contract.py` (tracker). Each break was made
+alone in the file, the four checks run, the saved copy restored and the checks
+its row names run green again.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `start-choices-swapped` | `R`: `vm.managed-start-gpu` passes `without` and `vm.managed-start-no-gpu` passes `with`. | cockpit: `('vm.managed-start-gpu', [..., '-e', 'guest_start_gpu=without'])`; lifecycle: `vm.managed-start-gpu is not its reviewed start command` |
+| `gpu-choice-dropped` | `R`: `vm.managed-start-gpu` passes only `guest_spec`. | cockpit: `('vm.managed-start-gpu', [..., '-e', 'guest_spec=vm-specs/arch-dev-vfio.yml'])`; lifecycle: `vm.managed-start-gpu is not its reviewed start command` |
+| `gpu-start-bypasses-the-playbook` | `R`: `vm.managed-start-gpu` is `hyperlabctl vm start {domain}`, unprivileged. | cockpit: the assertion that the action is privileged; lifecycle: `invalid-reviewed-command` from the launcher |
+| `no-gpu-start-destructive` | `R`: `vm.managed-start-no-gpu` is marked destructive. | cockpit: `AssertionError: vm.managed-start-no-gpu` |
+| `no-gpu-start-not-allowed` | `O`: `vm.managed-start-no-gpu` is left out of `ACTIONS`. | lifecycle: `vm.managed-start-no-gpu is not recorded as a start: None` |
+| `gpu-start-another-verb` | `O`: `vm.managed-start-gpu` is recorded as `reboot`. | lifecycle: `vm.managed-start-gpu is not recorded as a start: 'reboot'` |
+| `holder-keyed-on-the-action` | `O`: `holder` returns the action and the Machine. | lifecycle: `while vm.managed-start of a Machine is unfinished, vm.managed-start-gpu of it was not refused` |
+| `gpu-start-not-proven` | `P`: `vm.managed-start-gpu` is left out of `OPERATION_BECOME_ACTIONS`. | provenance: `the operation terminal of vm.managed-start-gpu asking for the become password is not a host window` |
+| `no-gpu-start-not-proven` | `P`: `vm.managed-start-no-gpu` is left out of it. | provenance: `the operation terminal of vm.managed-start-no-gpu asking for the become password is not a host window` |
+| `any-start-like-id-proven` | `P`: an action id that starts with `vm.managed-start` counts as in the set. | provenance: `an operation terminal of the action 'vm.managed-start-gpus', outside the reviewed set gained a trusted identity or presentation` |
+| `gpu-start-untracked` | `T`: `vm.managed-start-gpu` is left out of `actionVerbs`. | tracker: `its record made the operation snapshot unknown` |
+| `no-gpu-start-shown-as-shutdown` | `T`: `vm.managed-start-no-gpu` maps to `shutdown`. | tracker: `not tracked as a Start of its Machine` |
+| `any-start-like-id-tracked` | `T`: `valid` accepts an action id that starts with `vm.managed-start`. | tracker: `an unknown action was tracked` |
+
+All thirteen were red in the checks named; for each break, the checks its row
+does not name stayed green. With the existing check alone, a second start by
+the same action, `holder-keyed-on-the-action` stays green: the pairs of
+different starts are what turns it red. This is software verification only: no
+Machine with the lease exists yet, and neither start was launched on hardware.

@@ -473,6 +473,104 @@ def provision_contract(op, root, repo, specs, fake_cli):
     (repo / 'vm-specs/.generated/made-01.yml').write_text('name: made-01\n')
 
 
+# A Machine that may hold the GPU is started with it or without it by two
+# actions of their own; each is the managed start plus that one choice.
+STARTS = {'vm.managed-start': [],
+          'vm.managed-start-gpu': ['-e', 'guest_start_gpu=with'],
+          'vm.managed-start-no-gpu': ['-e', 'guest_start_gpu=without']}
+
+
+def gpu_start_contract(op, root, repo, base):
+    """A start with or without the GPU is a start of that Machine (ADR 0019).
+
+    The choice is part of the reviewed command of its action, never an
+    argument. Whichever of the three starts was used, one Machine has one
+    unfinished start: a second is refused, also with another choice.
+    """
+    for unit in base.glob('hyperlab-operation-*'):
+        unit.unlink()
+    op.records(root)
+
+    def reviewed(machine, action):
+        return ['/usr/bin/ansible-playbook', 'playbooks/vm-start.yml', '-K',
+                '-e', f'guest_spec=vm-specs/{machine}.yml', *STARTS[action]]
+
+    for action in STARTS:
+        require(op.ACTIONS.get(action) == 'start',
+                '%s is not recorded as a start: %r' % (action, op.ACTIONS.get(action)))
+        argv, _, _ = op.resolve(action, 'one', repo)
+        require(argv == reviewed('one', action),
+                '%s is not its reviewed start command: %r' % (action, argv))
+    for unknown in ('vm.managed-start-gpus', 'vm.managed-start-with-gpu',
+                    'vm.managed-start-nogpu', 'vm.managed-start-gpu ', 'vm.managed-start-'):
+        for request in (lambda unknown=unknown: op.resolve(unknown, 'one', repo),
+                        lambda unknown=unknown: op.launch(unknown, 'one')):
+            try:
+                request()
+            except ValueError as error:
+                require(str(error) == 'unsupported-action',
+                        '%r refused for the wrong reason: %s' % (unknown, error))
+            else:
+                raise AssertionError('the launcher accepted the action %r' % unknown)
+
+    executed = []
+
+    class Child:
+        def __init__(self, argv, **kwargs):
+            executed.append(argv)
+
+        def wait(self, **kwargs):
+            return 0
+
+        def poll(self):
+            return 0
+
+    for first in STARTS:
+        held = op.launch(first, 'one')
+        require(held['phase'] == 'dispatched' and held['action_id'] == first
+                and held['machine'] == 'one', '%s was not launched: %r' % (first, held))
+        for second in STARTS:
+            again = op.launch(second, 'one')
+            require(again['phase'] == 'refused' and again['reason'] == 'operation-in-progress'
+                    and again['operation_id'] == held['operation_id'],
+                    'while %s of a Machine is unfinished, %s of it was not refused: %r'
+                    % (first, second, again))
+        # Another Machine is not held by it.
+        free = op.launch(first, 'two')
+        require(free['phase'] == 'dispatched', 'a start of one Machine held another: %r' % free)
+        (base / free['unit']).unlink()
+        require(op.recover(root, op.read(root, free['operation_id']))['phase'] == 'interrupted',
+                'an ended start of the other Machine stayed unfinished')
+        # The runner executes the command pinned at the launch, choice included.
+        executed.clear()
+        with patch.object(op.subprocess, 'Popen', Child):
+            require(op.run(held['operation_id']) == 0, '%s did not run' % first)
+        require(executed == [reviewed('one', first)],
+                'the runner did not execute the reviewed %s: %r' % (first, executed))
+        require(op.read(root, held['operation_id'])['phase'] == 'succeeded',
+                '%s was not recorded as finished' % first)
+        (base / held['unit']).unlink()
+
+    # The record is an observation: changing its action after the launch
+    # cannot turn one start into another, the pinned command no longer matches.
+    for launched in STARTS:
+        for claimed in STARTS:
+            if claimed == launched:
+                continue
+            record = op.launch(launched, 'two')
+            op.write(root, dict(op.read(root, record['operation_id']), action_id=claimed))
+            with patch.object(op.subprocess, 'Popen',
+                              side_effect=AssertionError('a start changed after its launch ran')):
+                require(op.run(record['operation_id']) == 1,
+                        '%s recorded as %s reported success' % (launched, claimed))
+            final = op.read(root, record['operation_id'])
+            require(final['phase'] == 'failed' and final['reason'] == 'execution-unavailable'
+                    and final['rc'] == 125,
+                    '%s launched and then recorded as %s was executed: %r'
+                    % (launched, claimed, final))
+            (base / record['unit']).unlink()
+
+
 def stop_deadline_contract(op, root, base):
     """How long a stopped operation's command gets before it is killed.
 
@@ -754,6 +852,7 @@ def main():
 
             clock_step_contract(op, root, base)
             usb_contract(op, root, repo, base)
+            gpu_start_contract(op, root, repo, base)
             stop_deadline_contract(op, root, base)
 
             # A view that cannot open never fails or cancels the operation.

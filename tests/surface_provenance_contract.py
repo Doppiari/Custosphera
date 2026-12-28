@@ -1613,6 +1613,17 @@ def check_operation_peer(tree: ProcTree) -> None:
         cgroup.write_text(f"{base}/{unit}.service\n")
         require_host(tree.resolve(625, "hyperlab-operation"), 625,
                      "the operation terminal asking for the become password")
+        # A start with or without the GPU asks at the same become prompt.
+        for action in ("vm.managed-start-gpu", "vm.managed-start-no-gpu"):
+            record.write_text(json.dumps({**data, "action_id": action}))
+            require_host(tree.resolve(625, "hyperlab-operation"), 625,
+                         f"the operation terminal of {action} asking for the become password")
+        for action in ("vm.managed-start-gpus", "vm.managed-start-", "vm.managed-start-with-gpu",
+                       "vm.create", "machine.provision", ["vm.managed-start-gpu"], None):
+            record.write_text(json.dumps({**data, "action_id": action}))
+            require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
+                            f"an operation terminal of the action {action!r}, outside the reviewed set")
+        record.write_text(json.dumps(data))
         cgroup.write_text(f"{base}/other.service\n")
         require_refused(tree.resolve(625, "hyperlab-operation"), "unix-peer-unproven",
                         "an operation socket served outside the matching unit")
