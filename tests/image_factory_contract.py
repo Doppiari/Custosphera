@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import subprocess
 import sys
 import tempfile
@@ -525,9 +526,19 @@ def conditions(task: dict[str, Any]) -> list[str]:
 
 
 def package_module(task: dict[str, Any]) -> str | None:
-    """The module of a task that installs or removes packages, or None for any other task."""
-    found = [key for key in task if key.rsplit(".", 1)[-1] in {"pacman", "package"}]
-    return found[0] if found else None
+    """The module of a task that installs or removes packages, or None for any
+    other task. A command, a shell, a raw or a script task that names pacman
+    is one of them: the program does what the module does."""
+    for key, arguments in task.items():
+        module = key.rsplit(".", 1)[-1]
+        if module in {"pacman", "package"}:
+            return key
+        if module in {"command", "shell", "raw", "script"}:
+            given = arguments if isinstance(arguments, dict) else {"cmd": arguments}
+            said = [given.get("cmd"), given.get("_raw_params"), *(given.get("argv") or [])]
+            if any("pacman" in re.findall(r"[\w.+-]+", str(part)) for part in said if part is not None):
+                return key
+    return None
 
 
 def one(tasks: list[dict[str, Any]], what: str, matches: Any) -> dict[str, Any]:

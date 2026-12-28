@@ -12055,8 +12055,20 @@ and after the last.
 | `failure-ignored` | `P`: `ignore_errors: true` on the installation. | 1: `['community.general.pacman', 'ignore_errors', 'name', 'when']`. 2: `an import without mirrors failed at [..., 'Render the provenance receipt beside managed state', 'Fail after rolling back the new image transaction'], not only at ...` |
 | `other-package` | `G`: the package is `guestfs-tools`. | 1: `the package that owns /usr/bin/guestfish on Arch Linux is libguestfs` |
 | `validation-installs` | `V`: a `community.general.pacman` task before the search for `guestfish`. | 1: `the role installs packages in ['prepare.yml', 'validate.yml'], not once and while preparing`. 3: `validation installs packages: ['Install libguestfs']` |
+| `validation-installs-first` | `V`: the first task is an `ansible.builtin.command` whose `argv` is `pacman -S --noconfirm libguestfs`. | 1 and 3: the same two messages |
+| `validation-installs-by-command` | `V`: that command, before the search for `guestfish`. | 1 and 3: the same two messages |
+| `validation-installs-by-shell` | `V`: an `ansible.builtin.shell` that runs `/usr/bin/pacman -S --noconfirm libguestfs`, in the same place. | 1 and 3: the same two messages |
+| `installed-twice-by-command` | `P`: after the installation, an `ansible.builtin.command` whose `cmd` is `pacman -S --noconfirm libguestfs`. | 1: `the role installs packages in ['prepare.yml', 'prepare.yml'], not once and while preparing`. 2: `2 tasks of prepare.yml install a package, not one: [...]` |
 
-All 14 were red, each in the parts named; the other parts stayed green.
+All 18 were red, each in the parts named; the other parts stayed green.
+
+The last four run pacman as a program instead of through a package module.
+The contract first knew a package task only by its module. With that,
+`validation-installs-first` and `installed-twice-by-command` were green in
+every part, and the two inside the inspection were green in part 1: only the
+run of part 3 stopped, at the added task. The contract now also counts a
+command, a shell, a raw or a script task that names `pacman`, and all 18
+were run again after that.
 
 The two breaks of the refusal are stopped by the reading of `V`, before
 anything runs. The run of part 3 was given both in memory, on the tasks it
