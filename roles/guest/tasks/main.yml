@@ -212,13 +212,18 @@
                | selectattr('exists') | map(attribute='path') | list }}
           domain_defined: "{{ guest_domain_defined }}"
 
+    # A misspelt expectation is refused: read as no expectation, it would
+    # tell a caller that trusts the exit status that the name is clean.
     - name: Require an empty transaction when requested
-      when: guest_inspect_expect == 'clean'
+      when: guest_inspect_expect != ''
       ansible.builtin.assert:
         that:
+          - guest_inspect_expect == 'clean'
           - guest_transaction_clean
         fail_msg: >-
-          {{ guest_plan.name ~ ' has a complete transaction in the image store'
+          {{ 'guest_inspect_expect must be clean or empty, not ' ~ (guest_inspect_expect | to_json)
+             if guest_inspect_expect != 'clean'
+             else guest_plan.name ~ ' has a complete transaction in the image store'
              if guest_transaction_complete
              else 'The creation of ' ~ guest_plan.name ~ ' was cut off: the image store holds part of it' }}
 

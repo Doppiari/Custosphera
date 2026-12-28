@@ -258,6 +258,9 @@ the expected set is present. The UEFI variable store can still be absent
 before the first boot. Any other combination is `partial`. This checks
 presence only. Use `vm-validate.yml` to validate a complete Machine.
 
+`guest_inspect_expect` is `clean` or left out. Any other value fails the
+run after the report, so a misspelling is never read as a clean result.
+
 This example previews creation from a checked-in spec.
 
 ```bash

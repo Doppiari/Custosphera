@@ -424,7 +424,8 @@ def test_inspect_transaction() -> None:
             if "ansible.builtin.set_fact" in task:
                 facts.update(templar.template(task["ansible.builtin.set_fact"]))
 
-        for expect in (default, "clean"):
+        # A misspelt or mistyped expectation is refused, never read as "no expectation".
+        for expect in (default, "clean", "claen", "partial", True, None):
             templar = Templar(loader=loader, variables={**facts, "guest_inspect_expect": expect})
             message = templar.template(show["ansible.builtin.debug"]["msg"])
             assert message["name"] == plan["name"], (label, message)
@@ -433,12 +434,15 @@ def test_inspect_transaction() -> None:
             assert sorted(message["paths"]) == sorted(present), (label, message)
             refused = templar.evaluate_conditional(gate["when"]) and not all(
                 templar.evaluate_conditional(condition) for condition in assertion["that"])
-            assert refused == (expect == "clean" and classification != "clean"), (label, expect)
+            known = isinstance(expect, str) and expect in ("", "clean")
+            assert refused == (not known or (expect == "clean" and classification != "clean")), (label, expect)
             if refused:
-                reason = ("debian-test has a complete transaction in the image store" if classification == "complete"
+                reason = (f"guest_inspect_expect must be clean or empty, not {json.dumps(expect)}" if not known
+                          else "debian-test has a complete transaction in the image store"
+                          if classification == "complete"
                           else "The creation of debian-test was cut off: the image store holds part of it")
                 actual = templar.template(assertion["fail_msg"])
-                assert actual == reason, (label, actual)
+                assert actual == reason, (label, expect, actual)
 
 
 def run_playbook(tmp: Path, playbook: list[dict[str, Any]], extra_vars: dict[str, Any],
@@ -479,6 +483,96 @@ def playbook_invocation(tmp: Path, playbook: list[dict[str, Any]], extra_vars: d
 CLOSE_ROLE = ROOT / "roles/guest_access_close"
 AGENT_CONF = "/etc/qemu/qemu-ga.conf"
 AGENT_RESTART = ["systemctl", "restart", "qemu-guest-agent.service"]
+
+
+def store_tree(store: Path) -> dict[str, tuple[int, int, int, bytes]]:
+    """Every path below a fixture store with its type, mode, size, modification time and bytes."""
+    tree = {}
+    for path in sorted(store.rglob("*")):
+        status = path.lstat()
+        content = path.read_bytes() if stat.S_ISREG(status.st_mode) else b""
+        tree[str(path.relative_to(store))] = (status.st_mode, status.st_size, status.st_mtime_ns, content)
+    return tree
+
+
+def test_inspect_run() -> None:
+    """Run inspect.yml and the report block as the play does: only inspect stops there, and it writes nothing."""
+    role = ROOT / "roles/guest"
+    main = load_unique((role / "tasks/main.yml").read_text())
+    play, = load_unique((ROOT / "playbooks/vm-inspect.yml").read_text())
+    # Whatever follows the include, under whatever condition it has.
+    at, = [index for index, task in enumerate(main) if task.get("ansible.builtin.include_tasks") == "inspect.yml"]
+    report = main[at + 1]
+    content = ["checksum", "mimetype", "charset", "attributes", "attr_flags", "version"]
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        cases = {}
+        stores = {}
+        # One host per case, so one run shows who stops, who is refused and who goes on.
+        for label, operation, expect, cut in [
+            ("report", "inspect", "", True),
+            ("refuse-cut", "inspect", "clean", True),
+            ("refuse-unknown", "inspect", "claen", False),
+            ("accept-clean", "inspect", "clean", False),
+            ("validate", "validate", "clean", True),
+        ]:
+            root = tmp / label
+            root.mkdir()
+            spec, store = standard_fixture(root)
+            write_yaml(spec, {**load_unique(spec.read_text()), "lifecycle": "permanent"})
+            plan = build_plan(root, spec, store)
+            if cut:
+                staging = Path(plan["disk_path"] + ".new")
+                staging.parent.mkdir(parents=True, exist_ok=True)
+                staging.write_bytes(b"a clone cut off before its commit\n")
+            stub = write_stub_virsh(root / "stub", {"dominfo": [{"rc": 1}], "net-info": [{"rc": 1}]})
+            cases[label] = {"operation": operation, "expect": expect, "cut": cut, "plan": plan, "virsh": str(stub)}
+            stores[label] = store
+        before = {label: store_tree(store) for label, store in stores.items()}
+        inventory = tmp / "inventory.ini"
+        inventory.write_text("".join(f"{label}\n" for label in cases), encoding="utf-8")
+        result = run_playbook(tmp, [{
+            "name": "Inspect at the role's own point",
+            "hosts": "all",
+            "connection": "local",
+            "gather_facts": False,
+            "module_defaults": play["module_defaults"],
+            "vars": {
+                "cases": cases,
+                "guest_operation": "{{ cases[inventory_hostname].operation }}",
+                "guest_inspect_expect": "{{ cases[inventory_hostname].expect }}",
+                "guest_plan": "{{ cases[inventory_hostname].plan }}",
+                "guest_virsh_bin": "{{ cases[inventory_hostname].virsh }}",
+            },
+            "tasks": [
+                {"name": "Inspect existing guest-owned state",
+                 "ansible.builtin.include_tasks": str(role / "tasks/inspect.yml")},
+                {"name": "Require the file's status and nothing read from it",
+                 "ansible.builtin.assert": {"that": [
+                     "guest_disk_new_stat.stat.exists == cases[inventory_hostname].cut",
+                     f"guest_disk_new_stat.stat.keys() | intersect({content!r}) | length == 0",
+                 ], "fail_msg": "inspect read more than the file's status"}},
+                report,
+                {"name": "Reach the lifecycle", "ansible.builtin.fail": {"msg": "reached the lifecycle"}},
+            ],
+        }], {}, inventory=inventory)
+        after = {label: store_tree(store) for label, store in stores.items()}
+
+    recap = {host: (int(changed), int(failed)) for host, changed, failed in re.findall(
+        r"(?m)^([\w-]+)\s+: ok=\d+\s+changed=(\d+)\s+unreachable=0\s+failed=(\d+)\s", result.stdout)}
+    refusals = {failure[1]: json.JSONDecoder().raw_decode(result.stdout, failure.end())[0]["msg"]
+                for failure in re.finditer(r"(?m)^fatal: \[([\w-]+)\]: FAILED! => ", result.stdout)}
+    assert set(recap) == set(cases), result.stdout + result.stderr
+    assert refusals == {
+        "refuse-cut": "The creation of debian-test was cut off: the image store holds part of it",
+        "refuse-unknown": 'guest_inspect_expect must be clean or empty, not "claen"',
+        # Every other operation passes the block and goes on.
+        "validate": "reached the lifecycle",
+    }, result.stdout + result.stderr
+    assert recap == {host: (0, int(host in refusals)) for host in cases}, result.stdout
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert after == before, "inspect changed the store"
+    assert all(len(tree) > 0 for tree in before.values()), "the fixture stores are empty"
 
 
 def close_role_agent_conf() -> tuple[list[str], str]:
@@ -2010,6 +2104,7 @@ def test_role_structure() -> None:
 def main() -> int:
     tests = [
         test_inspect_transaction,
+        test_inspect_run,
         test_standard_plan,
         test_vfio_plan,
         test_domain_templates,
