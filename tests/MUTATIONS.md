@@ -12540,3 +12540,132 @@ The hook is run by a `bash` that defines a function named
 `/usr/bin/nvidia-smi` and then reads the rendered file, whose text is not
 changed. This is software verification only: no guest was started, with or
 without its GPU, and no compositor ran.
+
+## A sealed workstation image is carried to the owner's other computer
+
+`python tests/image_export_contract.py`. `K` is `tools/image_export.py`, `E` is
+`roles/image_factory/tasks/export.yml`, `M` is
+`roles/image_factory/tasks/main.yml`, `D` is
+`roles/image_factory/defaults/main.yml`, `G` is
+`group_vars/all/image-factory.yml` and `P` is `playbooks/image-export.yml`. The
+contract has four parts, named here by number: **1** starts the tool as the
+role does, on a store whose base is any bytes (`test_tool_alone`); **2** calls
+the tool in the contract's own process, where the free room, the mount table
+and the moment the copy is dropped from the page cache are stand-ins
+(`test_tool_in_process`); **3** runs the role's tasks with Ansible, from the
+classification of the transaction to the dispatch, on temporary stores that
+hold a small qcow2, one inventory host for each case
+(`test_export_through_the_role`); **4** reads the parsed role, settings and
+playbook (`test_wiring`). The contract stops at its first failure and the
+parts run in that order. Run on 2026-12-28, each break alone with the file
+restored from a copy after it; the untouched files were green before the first
+and after the last.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `readback-not-compared` | `K`: the digest of the copy read back is not compared. | 2: `capture.qcow2 read back different: not refused, answered {... 'written': True}` |
+| `readback-not-read` | `K`: the copy is read back and only its length compared. | 2: the same message |
+| `straight-under-the-name` | `K`: each file is written under its own name, and naming does nothing. | 2: `before the copies were read back the directory held [['capture.qcow2'], ['capture.qcow2', 'capture.yml'], ...` |
+| `image-named-first` | `K`: the files get their names in the order they were written. | 2: `the files got their names in this order: ['capture.qcow2', 'capture.yml', 'capture.qcow2.sha256']` |
+| `names-not-looked-for` | `K`: no name is looked for before writing. | 1: `a directory that is the image there: the tool answered 0 '{... "written": false}'` |
+| `partial-names-not-looked-for` | `K`: only the three names are looked for, not their partial names. | 1: `a directory that is a partial file there: the tool answered 0 ...` |
+| `name-replaced-at-the-end` | `K`: a verified file is named with a plain rename. | 2: `a name written during the copy, with the kernel's refusal: the export went on` |
+| `name-replaced-without-the-kernel` | `K`: where the kernel has no refusing rename, a plain rename without looking. | 2: `a name written during the copy, without it: the export went on` |
+| `kernel-step-replaces` | `K`: `renameat2` is called without `RENAME_NOREPLACE`. | 2: `a name written during the copy, with the kernel's refusal: the export went on` |
+| `partial-opened-not-created` | `K`: the partial file is opened without `O_EXCL`. | 2: `capture.qcow2.partial is opened for more than reading, with flags 0o2400101` |
+| `source-digest-not-compared` | `K`: what was read from the base is not compared with the sealed digest. | 1: `a base that is not the digest: the tool answered 2 '' '... read back from the export directory is not what was written to it ...', not 'is not the sealed image'` |
+| `manifest-digest-not-compared` | `K`: the manifest is not compared with the one that was planned. | 1: `a manifest changed since the plan: the tool answered 2 '' '... capture.yml as it was read is not what was planned ...', not 'manifest changed'` |
+| `nothing-removed` | `K`: a failure removes nothing. | 1: `a copy cut half way: the directory is not as it was: ['capture.qcow2.partial']` |
+| `signal-ends-the-process` | `K`: no signal is caught. | 1: `a signal half way: the tool answered -15 '' '', not 'interrupted'` |
+| `signal-forgotten` | `K`: a signal is caught and never acted on. | 1: `a signal half way: the tool answered 0 '{... "written": true}'` |
+| `room-not-compared` | `K`: the room needed is not compared with the room free. | 2: `a full device: not refused, answered {... 'required_bytes': 311296, 'available_bytes': 40960, ...}` |
+| `room-without-rounding` | `K`: the room needed is the sum of the lengths, not of whole blocks. | 2: `a full device: refused with the export needs 300165 bytes ..., not with 'needs 311296 bytes'` |
+| `fat-not-refused` | `K`: FAT is not looked at. | 2: `FAT and a file of 4 GiB: the copy started` |
+| `fat-limit-one-more` | `K`: the limit is 4 GiB, not one byte less. | 2: the same message |
+| `mount-point-by-letters` | `K`: a mount point is above a path when the path begins with its letters. | 2: `FAT mounted on the directory above, and a file of 4 GiB: not refused, answered {'filesystem': 'btrfs', ...` |
+| `mount-point-as-written` | `K`: the kernel's `\040` is not read as a space. | 2: `the mount table is not read for the directory` |
+| `relative-accepted` | `K`: a relative directory is not refused. | 1: `a directory that is relative: the tool answered 2 '' '... does not exist; it is never created', not 'must be an absolute path'` |
+| `link-followed` | `K`: neither a link nor a link in the way is refused, and the directory is opened through one. | 1: `a directory that is a link: the tool answered 2 '' '... is not a directory', not 'is a link'` |
+| `link-in-the-way-followed` | `K`: a directory reached through a link is not refused. | 1: `a directory that is reached through a link: the tool answered 0 ...` |
+| `store-not-kept-out` | `K`: a directory inside the store is not refused. | 1: `a directory that is the store: the tool answered 0 ...` |
+| `base-from-anywhere` | `K`: the base need not be in the store. | 1: `a request that is {'base': '.../elsewhere/capture.qcow2', ...}: the tool answered 0 '{... "written": true}'` |
+| `base-link-followed` | `K`: the base is opened without `O_NOFOLLOW`. | 1: `a base that is a link: the tool answered 0 '{... "name": "alias.qcow2" ...` |
+| `base-opened-to-write` | `K`: the base is opened `O_RDWR`. | 1: `a plan is refused: image export refused: the sealed base cannot be opened for reading: Permission denied` |
+| `readable-by-all` | `K`: the files are created `0644`. | 2: `capture.qcow2 is 644, not 600` |
+| `tool-names-the-directory` | `K`: a refusal says the directory. | 1: `a directory that is the image there: the tool says the account name: ... /media/carla-who-owns-the-stick/STICK; ...` |
+| `request-with-more` | `K`: a request may have keys the tool does not know. | 1: `a request that is {..., 'replace': 'yes'}: the tool answered 0 '{... "written": true}'` |
+| `needs-a-library` | `K`: `import yaml`. | `the export tool needs more than the standard library: ['yaml']`, before the four parts |
+| `generalized-not-looked-at` | `E`: the condition on `generalized` is removed. | 3: `not-generalized, check mode: refused at [], not at 'Refuse to export anything but a sealed, generalized Linux image in the store'` |
+| `generalized-unless-said-otherwise` | `E`: a manifest without the key counts as generalized, `default(true)`. | 3: `generalized-not-said, apply: refused at [], not at ...` |
+| `personal-data-not-looked-at` | `E`: the condition on `contains_personal_data` is removed. | 3: `personal-data, apply: refused at [], not at ...` |
+| `personal-data-unless-said` | `E`: a manifest without the key counts as free of personal data. | 3: `personal-data-not-said, apply: refused at [], not at ...` |
+| `not-sealed-exported` | `E`: the condition on the manifest's status is removed. | 3: `not-sealed, apply: refused at ['Plan the export without writing anything'], not at ...` |
+| `windows-exported` | `E`: the condition on the operating system is removed. | 3: `windows, apply: refused at [], not at ...` |
+| `official-exported` | `E`: an image with a public source is not refused. | 3: `official, check mode: refused at [], not at 'Refuse to export an image that has a public source'` |
+| `absent-not-refused-early` | `E`: an image that is not in the store is left to validation. | 3: `not-in-the-store, apply: refused at ['Require a complete image transaction for validation'], not at ...` |
+| `validation-not-run` | `E`: `validate.yml` is not included. | 3: `changed-base, check mode: stopped at [], not at validation before the tool was asked` |
+| `validation-after-the-copy` | `E`: `validate.yml` is included after the copy. | 3: `changed-base, check mode: 'Plan the export without writing anything' ran for an export that is refused` |
+| `check-mode-copies` | `E`: the copy has no `when: not ansible_check_mode`. | 4: `more than one task writes, or the one that does also writes in check mode` |
+| `preview-does-not-plan` | `E`: the plan has no `check_mode: false`. | 3: `inside-the-store, check mode: refused at ['Publish what the export writes and the room it takes'], not while planning` |
+| `plan-that-writes` | `E`: the plan is run without `--plan-only`. | 3: `good, check mode: media is not as it was: ['.', 'good.qcow2', 'good.qcow2.sha256', 'good.yml']` |
+| `directory-on-the-command-line` | `E`: the last message says the directory. | 3: `good, apply: 'Say how the other computer imports the image' says the account name: ...` |
+| `path-not-a-placeholder` | `E`: the import command is given the directory instead of the placeholder. | 3: the same message |
+| `no-validate-command` | `E`: the last message has no `image-validate.yml` command. | 3: `the export does not end with the two commands: [...]` |
+| `directory-not-required` | `E`: an empty directory is not refused by the role. | 3: `no-directory, check mode: refused at ['Plan the export without writing anything']` |
+| `lock-taken` | `E`: the image's lock directory is created before the export. | 3: `inside-the-store, apply: store is not as it was: ['state', 'state/locks', 'state/locks/image-inside-the-store.lock']` |
+| `not-dispatched` | `M`: the operation includes no task file. | 3: `not-generalized, check mode: refused at [], not at ...` |
+| `planned-as-itself` | `M`: only a re-receipt is planned as a validation. | 4: `the operations are planned as {..., 'export': 'export'}: an export plans exactly what validation plans` |
+| `not-an-operation` | `D`: `export` is not in the list. | 4: `export is not a supported operation beside the three there were` |
+| `another-tool` | `D`: the tool is `tools/export.py`. | 3: `inside-the-store, check mode: the tool answered 2 "/usr/bin/python: can't open file '.../tools/export.py' ..."` |
+| `directory-by-default` | `G`: the directory is `/mnt`. | 4: `the export directory has a default` |
+| `playbook-without-root` | `P`: `become: false`. | 4: `playbooks/image-export.yml is not its siblings with the export operation: hosts, become, locale, brick guard` |
+| `playbook-without-the-guard` | `P`: no `brick_guard` role. | 4: the same message |
+| `playbook-validates` | `P`: the operation is `validate`. | 4: the same message |
+
+All 58 were red.
+
+Three of them are stopped by something that comes before the check written
+for them, so that check was also given the break by itself, in memory, with
+the checkout unchanged:
+
+- `base-opened-to-write` is red above because the fixture's base is `0440` and
+  the contract was not run as root. With a base its owner may write, part 2 is
+  red in its own reading of every `open`:
+  `.../store/bases/linux/capture.qcow2 is opened for more than reading, with
+  flags 0o2404002`. That is the red root sees.
+- `partial-opened-not-created` is stopped by the same reading of every `open`.
+  Without it, the case of part 2 where somebody else's `capture.yml.partial`
+  appears after the plan lets the export go on over that file: the directory
+  ends with the three names and no partial file, where the contract asks for
+  the stranger's file untouched.
+- `validation-not-run` is red at the preview, where nothing stops a changed
+  base. In an apply without validation the two cases differ. The base that is
+  another sound qcow2 is still not exported: the tool compares what it reads
+  with the sealed digest and refuses at the copy, `changed-base.qcow2 as it was
+  read is not what was planned`, and leaves nothing in the directory; the
+  contract is red because validation must refuse before the tool is asked. The
+  image whose receipt was changed is exported whole: only validation reads the
+  receipt.
+
+`check-mode-copies` changes nothing that runs: Ansible itself skips a command
+in check mode, so parts 1 to 3 stay green and only the reading of part 4 is
+red. The condition is kept so that the task says it.
+
+`mount-point-by-letters` was green in the first run: the table then had a
+mount point that began with the directory's letters, never one the directory
+began with. The table now also has a FAT filesystem mounted on the directory
+above and another filesystem on a point that is the directory's name cut
+short. `fat-not-refused` and `fat-limit-one-more` copied a sparse file of
+4 GiB in that first run; part 2 now refuses to start a copy in those cases.
+`base-from-anywhere` was refused in the second run for another reason: the
+base the case asked for was the manifest, and the tool refused two files with
+one name. The case now asks for a copy of the base outside the store. All 58
+were run again after each of these changes, and the table is the last run.
+
+What the contract does not see: the free room and FAT are stand-ins, the cache
+drop is a moment the contract takes over, and every temporary directory here
+is on tmpfs, which keeps its pages whatever it is asked, so the read back came
+from memory. Without root the files validation requires of root belong to the
+account that ran the contract, and the assertion was given that name. This is
+software verification only: no stick was written, and no image was carried to
+another computer for this table.
