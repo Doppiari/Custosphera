@@ -12355,3 +12355,63 @@ report task is run without its owner and group, which only root can give. This
 is software verification only: no host was applied, and the lists of no laptop
 were read for this table except those of the computer that ran the contract,
 which the contract accepts whatever they are.
+
+## A workstation started without its GPU opens its session on the emulated display
+
+[ADR 0019](../docs/adr/0019-gpu-lease.md), the first precondition. Run on
+2026-12-28. Under `roles/guest_desktop_hyprland/`, `H` is
+`templates/ly-guest-login.sh.j2`, `L` is `templates/hyprland.lua.j2`, `D` is
+`defaults/main.yml` and `T` is `tasks/main.yml`. The check is
+`python tests/guest_login_without_gpu_contract.py`. Each break was made alone
+in a file saved first, the check run, the saved copy restored and the check
+run green again.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `fallback-after-timeout` | `H`: the bus is read only when the wait gives up, and the session without the GPU starts then. | `the hook waited for a GPU that is not on the bus, no NVIDIA function at all: exit 0, a session, ran ['sleep 1']` |
+| `no-link-means-absent` | `H`: a missing DRM link counts as a bus without the card. | `a session started before the GPU was ready, an NVIDIA function of class 0x030000 without its DRM link: exit 0, a session, ran []` |
+| `vendor-only` | `H`: any NVIDIA function is the card, whatever its class. | `the session did not start, an NVIDIA audio function only: exit 75, no session` |
+| `class-only` | `H`: any display function is the card, whatever its vendor. | `the session did not start, no NVIDIA function at all: exit 75, no session` |
+| `missing-root-absent` | `H`: a PCI root that is not a directory is a bus without the card. | `a bus that was not read counted as a bus without the GPU, a missing PCI root: exit 0, a session` |
+| `empty-root-absent` | `H`: a pattern that matched nothing is skipped. | the same sentence, `a PCI root without devices` |
+| `unreadable-device-skipped` | `H`: a device without its vendor or its class is skipped. | the same sentence, `a device without its vendor` |
+| `vendor-any-text` | `H`: the vendor need not be an identifier. | the same sentence, `a vendor that is not an identifier` |
+| `class-any-text` | `H`: the class need not be an identifier. | the same sentence, `a class that is not an identifier` |
+| `card-binding-kept` | `H`: the session without the GPU keeps `AQ_DRM_DEVICES` and `AQ_NO_KMS_REQUIREMENT` when it inherits them. | `the session is still bound to the NVIDIA card: {'AQ_DRM_DEVICES': '/dev/dri/stale', 'AQ_NO_KMS_REQUIREMENT': '1'}, no NVIDIA function at all` |
+| `marker-not-set` | `H`: the session without the GPU is not given the marker. | `the session is not told that the GPU is absent, no NVIDIA function at all` |
+| `marker-inherited` | `H`: the session with the GPU keeps a marker it inherits. | `a session with the GPU is told that it is absent, an NVIDIA function of class 0x030000, ready` |
+| `marker-always` | `H`: the marker is exported before the wait too. | the same |
+| `another-exit` | `H`: the wait gives up with 1. | `the hook did not give up with 75, an NVIDIA function of class 0x030000 without its DRM link: exit 1, no session` |
+| `card-not-bound` | `H`: the session with the GPU has no `AQ_DRM_DEVICES`. | `the session is not bound to the NVIDIA card: {'AQ_DRM_DEVICES': None, 'AQ_NO_KMS_REQUIREMENT': '1'}` |
+| `kms-requirement-kept` | `H`: the session with the GPU has no `AQ_NO_KMS_REQUIREMENT`. | the same sentence, `'AQ_NO_KMS_REQUIREMENT': None` |
+| `output-always` | `L`: the creation command does not look at the marker. | `a session without the GPU still creates an output: [['output', 'create', 'headless', 'HEADLESS-0']]` |
+| `check-inverted` | `L`: the output is created only with the marker. | `with HYPERLAB_GUEST_GPU=None the session does not create exactly its headless output: []` |
+| `any-marker` | `L`: any marker that is not empty stops the creation. | `with HYPERLAB_GUEST_GPU='present' the session does not create exactly its headless output: []` |
+| `check-in-lua` | `L`: the configuration asks `os.getenv` and the command is the bare `hyprctl`. | `a session without the GPU still creates an output: [['output', 'create', 'headless', 'HEADLESS-0']]` |
+| `ordinary-guest-creates` | `L`: the creation command is rendered for every guest. | `an ordinary guest now touches outputs at startup: ['[ "${HYPERLAB_GUEST_GPU:-}" = absent ] \|\| hyprctl output create headless HEADLESS-0', ...` |
+| `another-root` | `D`: the PCI root is `/tmp/pci`. | `the login hook does not read the guest's own PCI bus by default` |
+| `hook-for-every-guest` | `T`: the hook is deployed without its condition. | `the login hook is not deployed once, only for the NVIDIA session: [...]` |
+| `hook-never-removed` | `T`: the removal has `when: false`. | `the login hook is not removed from every other guest: [...]` |
+| `login-command-always` | `T`: Ly's `login_cmd` is the hook for every guest. | `Ly runs the login hook under another condition: ['/etc/ly/guest-hyprland-login.sh']` |
+
+All twenty-five were red. `empty-root-absent` and `unreadable-device-skipped`
+are two breaks of the same line: the first skips an entry that does not
+exist, the second still refuses that entry and skips a device that lacks a
+file.
+
+`check-in-lua` is red because the contract runs the creation command with the
+marker in the command's own environment, as a child of Hyprland has it. The
+contract's Lua has the whole standard library; Hyprland opens only the
+libraries it selects, so a check written with `os.getenv` could pass here and
+do nothing in the compositor.
+
+With a timeout of one second the hook may give up in its first pass, when
+that pass crosses a second, so the cases that are not ready do not count the
+sleeps. The wait is shown by the card that becomes ready after the first
+sleep, under a timeout of thirty seconds: the hook asks the driver, sleeps
+once and asks again.
+
+The hook is run by a `bash` that defines a function named
+`/usr/bin/nvidia-smi` and then reads the rendered file, whose text is not
+changed. This is software verification only: no guest was started, with or
+without its GPU, and no compositor ran.
