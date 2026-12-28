@@ -11798,3 +11798,97 @@ the three checks run green again.
 All fourteen were red in the checks named; for each break, the checks its row
 does not name stayed green. This is software verification only: no Machine
 with the lease exists yet, and none was read on hardware.
+## The lid, the sleep keys and idleness do nothing
+
+`python tests/host_sleep_guard_contract.py`. `F` is
+`roles/host_sleep_guard/files/logind-always-on.conf`, `T` is
+`roles/host_sleep_guard/tasks/main.yml`, `H` is
+`roles/host_sleep_guard/handlers/main.yml` and `I` is
+`roles/host_integrity/defaults/main.yml`. Run on 2026-12-28, each break alone
+with the file restored from a copy after it; the untouched files were green
+before the first and after the last.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `lid-suspends` | `F`: `HandleLidSwitch=suspend`. | `the logind policy does not make exactly the lid, the suspend and hibernate keys and idleness do nothing: {'Login': [..., ('HandleLidSwitch', 'suspend'), ...` |
+| `setting-missing` | `F`: no `IdleAction` line. | the same message, with six settings |
+| `another-setting` | `F`: `HandlePowerKey=ignore` added. | the same message, with eight settings |
+| `setting-twice` | `F`: `HandleLidSwitch=suspend` after the seven. | the same message, with both lines |
+| `idle-sessions-stopped` | `F`: `StopIdleSessionSec=600`. | the same message, with that value |
+| `other-section` | `F`: `[Sleep]` in place of `[Login]`. | the same message, under `'Sleep'` |
+| `header-dropped` | `F`: no comment lines. | `the logind policy does not open with two comment lines that name the role: []` |
+| `other-name` | `T`: the file is written as `50-hyperlab-always-on.conf`. | `the logind policy is not written as /etc/systemd/logind.conf.d/90-hyperlab-always-on.conf, root:root 0644, on every run, and registered` |
+| `policy-writable` | `T`: the file has mode `0666`. | the same message |
+| `copy-not-registered` | `T`: the copy has no `register`. | the same message |
+| `directory-for-root-only` | `T`: the directory has mode `0700`. | `the logind configuration directory is not created as root's, with mode 0755, on every run` |
+| `logind-restarted` | `T`: the command is `systemctl restart systemd-logind.service`. | ``logind is not reloaded by `systemctl reload systemd-logind.service`, outside check mode and on one more condition`` |
+| `restart-handler` | `H`: a handler with `name: systemd-logind.service` and `state: restarted`. | `something other than the reload names systemd-logind, which is never restarted: [{'name': 'Restart logind', 'ansible.builtin.systemd_service': {'name': 'systemd-logind.service', 'state': 'restarted'}}]` |
+| `restart-task` | `T`: a task after the block with `name: systemd-logind` and `state: restarted`. | the same message, with that task |
+| `second-reading-dropped` | `T`: no second reading. | `the logind block is not directory, policy, reading, reload, reading and refusal: 5 tasks` |
+| `refusal-of-the-first-reading` | `T`: no second reading, and the refusal loops over the first. | the same message |
+| `refusal-loops-over-the-first` | `T`: both readings, and the refusal loops over the first. | `the logind refusal is not one assertion per answer of the second reading, skipped only in check mode` |
+| `reload-dropped` | `T`: no reload. | `the logind block is not directory, policy, reading, reload, reading and refusal: 5 tasks` |
+| `reload-only-for-a-new-file` | `T`: the reload asks only whether the copy changed. | `HandleSuspendKey read 's "suspend"' with an unchanged policy and logind was not reloaded, or the reloaded host was refused` |
+| `reload-only-for-a-difference` | `T`: the reload asks only whether an answer differs. | `a policy written in this run did not reload logind, or was refused` |
+| `reload-on-every-apply` | `T`: the second condition of the reload is `true`. | `an unchanged policy that logind obeys was reloaded or refused` |
+| `reload-in-check-mode` | `T`: the reload loses `not ansible_check_mode`. | ``logind is not reloaded by `systemctl reload systemd-logind.service`, outside check mode and on one more condition`` |
+| `reading-in-check-mode` | `T`: the first reading has `check_mode: false` and no `when`. | `the first reading does not ask logind the seven properties, once each and outside check mode` |
+| `failure-ignored` | `T`: `failed_when: false` on the second reading. | `the second reading does not ask logind the seven properties, once each and outside check mode` |
+| `property-dropped` | `T`: `IdleAction` is not expected. | `the role does not expect the seven properties with their values`, with six |
+| `lid-expected-to-suspend` | `T`: `HandleLidSwitch` is expected as `s "suspend"`. | the same message, with that value |
+| `judged-as-a-condition` | `T`: the answer is compared in `when`, and the assertion is `false`. | `the logind refusal is not one assertion per answer of the second reading, skipped only in check mode` |
+| `any-expected-value-accepted` | `T`: the assertion accepts any of the expected values for any property. | `HandleSuspendKey read 't 18446744073709551615' in the second reading and the refusal named []` |
+| `answer-contains-the-value` | `T`: the assertion looks for the expected value inside the answer. | `HandleSuspendKey read 's "ignore" ' in the second reading and the refusal named []` |
+| `refusal-without-the-expected-value` | `T`: the message loses the expected value. | `the refusal of HandleSuspendKey 's "suspend"' does not name the property, its value and the expected one: 'logind reports HandleSuspendKey as s "suspend": another logind.conf file wins'` |
+| `block-after-a-handler` | `T`: the block follows the inhibitor unit's task. | `the logind block (task 6) is not between the sleep refusal (task 3) and the first task with a handler ([5])` |
+| `block-before-the-sleep-policy` | `T`: the block is the role's first task. | `the logind block (task 0) is not between the sleep refusal (task 4) and the first task with a handler ([6])` |
+| `refusal-rescued` | `T`: the block has a `rescue`. | `the logind block is not a name, the expected answers and its tasks: ['block', 'name', 'rescue', 'vars']` |
+| `block-skipped-in-check-mode` | `T`: the block has `when: not ansible_check_mode`. | the same message, with `'when'` |
+| `undefined-before-the-copy` | `T`: the reload reads the copy's result without `default({})`. | `a condition of 'Reload logind so that it reads the file' has no value with nothing registered: The 'changed' test expects a dictionary` |
+| `undefined-before-the-reading` | `T`: the reload reads the first reading without its defaults. | the same message, ending `'host_sleep_guard_logind_before' is undefined` |
+| `not-watched` | `I`: no `/etc/systemd/logind.conf.d`. | `the integrity check does not watch /etc/systemd/logind.conf.d/90-hyperlab-always-on.conf` |
+
+All 37 were red. The last two before `not-watched` were also red in
+`python tests/playbook_topology_contract.py`, which evaluates every condition
+of the role before any task has run: `Error while evaluating conditional:
+'host_sleep_guard_logind_policy' is undefined`, and the same for
+`host_sleep_guard_logind_before`.
+
+A block without its second reading is stopped by the count of its tasks, so
+the judgement over recorded answers never sees it. That judgement was given
+five breaks in memory, each alone, and was red for all five: a refusal that
+loops over the first reading (`HandleSuspendKey read 's "suspend"' with an
+unchanged policy and logind was not reloaded, or the reloaded host was
+refused`), the two halves of the reload condition alone (the messages of the
+table), an assertion that is `true` (`... in the second reading and the
+refusal named []`) and a reload without `not ansible_check_mode` (`a check
+mode run, which reads nothing, reloaded logind or was refused`). Given a
+block of five tasks it stops on a Python error while it takes the block
+apart, not on a verdict.
+
+Ten breaks were given, in memory, to the part of the contract that runs the
+block with Ansible on a throwaway directory with a recording `busctl` and
+`systemctl`. All ten were red:
+
+| Break | Observed red |
+| --- | --- |
+| No second reading, the refusal loops over the first. | `the first apply: exit 2, changed=3` |
+| Both readings, the refusal loops over the first. | `the first apply: exit 2, changed=3` |
+| The reload asks only whether the copy changed. | `a host whose idleness still suspends: exit 2, changed=0` |
+| The reload asks only whether an answer differs. | `a host with an older policy: exit 0, changed=1` |
+| The first reading has no `changed_when: false`. | `the first apply: exit 0, changed=4` |
+| `failed_when: false` on the reload. | `a reload that fails: exit 2`, in a run that went on after the reload |
+| The assertion is `true`. | `a host whose idleness still suspends: exit 0, changed=1` |
+| The first reading has `check_mode: false` and no `when`. | `check mode on a host without logind.conf.d: exit 0, changed=2`, with calls in the log |
+| The reload loses `not ansible_check_mode`. | `check mode on a host that has the policy: exit 2, changed=0` |
+| The copy has `when: not ansible_check_mode`. | `check mode on a host without logind.conf.d: exit 0, changed=1` |
+
+The ninth was green at first. Ansible skips a command in check mode by
+itself, so nothing was reloaded, and no run of the contract previewed a host
+that already had the policy. On such a host the copy does not change, the
+condition goes on to compare the answers, and a reading skipped in check mode
+has none: the preview fails. That run was added to the contract, and the
+break is red.
+
+No host was applied, and neither logind nor systemd was asked or reloaded
+for these tables: `busctl` and `systemctl` are stand-ins.
