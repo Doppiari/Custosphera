@@ -693,8 +693,12 @@ and remove from it by hand what you no longer want.
 
 `forget` is for after `vm-destroy.yml` succeeded. It runs as your user and
 cannot see the image store, which only root reads, so it refuses, with
-nothing changed, whenever something says the Machine may be more than those
-files, or a log could not be kept safely:
+nothing of the Machine changed, whenever something says the Machine may be
+more than those files, or a log could not be kept safely. It looks at the
+receipt, the files and the logs while it holds the Machine's lock, and it
+makes that lock, and `provisioning/` itself, when they are not there: a
+refusal found there leaves a Machine that was never provisioned with an
+empty `dev-01.lock`. The next `forget` that succeeds removes it.
 
 | `forget` refuses when | Why |
 | --- | --- |

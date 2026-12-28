@@ -58,6 +58,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,9 +91,11 @@ PRIVATE = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----E
 # os.link before the failure, and that every removal ran under the lock.
 # With "watch-forget" it also records each removal made for the Machine and
 # each log linked into provisioning/deleted/, in the order of the real system
-# calls, and any made without the Machine's lock.
+# calls, and any made without the Machine's lock; where each log was judged
+# safe to go before the first removal; and the command's clock moves an hour
+# at every reading after the first, so a stamp taken twice names two places.
 FAULTS = """
-import errno, fcntl, hashlib, json, os, pathlib
+import datetime, errno, fcntl, hashlib, json, os, pathlib, types
 
 from hyperlabctl import machine_provision, machine_registry
 from hyperlabctl.commands import machine as command
@@ -311,6 +314,31 @@ def install(config_path):
         return real_flock(descriptor, operation)
 
     fcntl.flock = flock
+
+    if "watch-forget" in faults:
+        real_keep = command.keep_deleted_logs
+
+        def keep(machine_id, stamp, **options):
+            moves = real_keep(machine_id, stamp, **options)
+            if not options.get("move", True):
+                # Where the logs were found safe to go, before any removal.
+                for _source, destination in moves:
+                    note("judged deleted/" + destination.name)
+            return moves
+
+        command.keep_deleted_logs = keep
+
+        class Clock(datetime.datetime):
+            # Each reading after the first is an hour later than the one
+            # before: a time that is read twice does not name one place.
+            readings = 0
+
+            @classmethod
+            def now(cls, tz=None):
+                Clock.readings += 1
+                return datetime.datetime.now(tz) + datetime.timedelta(hours=Clock.readings - 1)
+
+        command.datetime = types.SimpleNamespace(datetime=Clock, timezone=datetime.timezone)
 """
 
 
@@ -1055,6 +1083,10 @@ class Forgettable:
         expected.append(f"unlinked provisioning/{self.name}.lock")
         require(self.calls() == expected,
                 f"{case}: the system calls were not made in the order reported: {self.calls()}")
+        # Read with a clock that never gives the same time twice.
+        judged = [event.removeprefix("judged ") for event in events if event.startswith("judged ")]
+        require(judged == [f"deleted/{path.name}" for path in kept.values()],
+                f"{case}: the logs were kept elsewhere than where they were judged safe to go: {judged}")
         gone = [key for key in FORGOTTEN if os.path.lexists(self.paths[key])]
         require(not gone and self.name not in self.lab.records(),
                 f"{case}: forget left {gone}, or the record still lists")
@@ -1119,6 +1151,28 @@ def check_kept_logs_are_never_replaced(state: Path) -> None:
             and observed(*(destination for _source, destination in moves(later))) == sources
             and observed(moves(first)[1][1]) == [kept[1]],
             "under another stamp the logs of the second Machine were not kept beside the first's")
+    # A log, or a deleted/, of another user. No test can make one without
+    # root, so the file's own lstat answers with another owner.
+    for (source, _destination), data in zip(moves(first), (b"third life\n", b"third life, the run before\n")):
+        Forgettable.private(source, data)
+    sources = observed(*(source for source, _destination in moves(first)))
+    there = sorted(path.name for path in kept_in.iterdir())
+    real_lstat = Path.lstat
+    for foreign, needle in ((moves(first)[0][0], "is not a regular file of this user"),
+                            (moves(first)[1][0], "is not a regular file of this user"),
+                            (kept_in, "is not a private directory of this user")):
+        def lstat(path: Path, foreign: Path = foreign) -> os.stat_result:
+            info = real_lstat(path)
+            return os.stat_result((*info[:4], info.st_uid + 1, *info[5:10])) if path == foreign else info
+
+        for options in ({"move": False}, {}):
+            with patch.object(Path, "lstat", lstat):
+                refused(Unavailable, needle, "fgt-40", "20261228T101502Z", **options)
+        require(observed(*(source for source, _destination in moves(first))) == sources
+                and sorted(path.name for path in kept_in.iterdir()) == there,
+                f"a refusal for {foreign.name} of another user moved something")
+    for source, _destination in moves(first):
+        source.unlink()
     # A name or a stamp of another shape would name another path.
     for name, stamp in (("fgt-40", "2026-12-28T10:15:00Z"), ("fgt-40", f"../{first}"), ("fgt-40", ""),
                         ("fgt-40", first + "\n"), ("fgt-40", first.lower()), ("../fgt-40", first),
@@ -1575,6 +1629,23 @@ def check_forget(lab: Lab) -> None:
     machine.expect_forgotten(machine.forget(), ("inventory", "spec", "record"),
                              "a Machine whose lock was removed and made again")
 
+    # A refusal is found under the Machine's lock, which forget makes when
+    # it is not there: a Machine that never ran is left with an empty lock,
+    # and with nothing else changed. The next forget removes it.
+    machine = Forgettable(lab, "fgt-28", run=False)
+    machine.deleted.chmod(0o755)
+    before = lab.snapshot()
+    result = lab.cli("machine", "forget", "fgt-28", "--confirm", "fgt-28")
+    after = lab.snapshot()
+    machine.deleted.chmod(0o700)
+    require(result.returncode != 0 and "is not a private directory of this user" in result.stderr
+            and not result.stdout, f"fixture: a deleted/ others can read did not refuse: {result.stderr}")
+    require({key: after.get(key) for key in {*before, *after} if before.get(key) != after.get(key)}
+            == {"state/hyperlab/provisioning/fgt-28.lock": (stat.S_IFREG | 0o600, b"")},
+            "a refused forget of a Machine that never ran left more, or less, than its empty lock")
+    machine.expect_forgotten(machine.forget(), ("inventory", "spec", "record"),
+                             "a Machine that never ran, after a refusal")
+
     # A receipt of an earlier record of this name goes with it.
     machine = Forgettable(lab, "fgt-22")
     machine.receipt("finished", ("ok", "ok", "ok"), digest="0" * 64, reads="stale")
@@ -1592,6 +1663,19 @@ def check_forget(lab: Lab) -> None:
     # logs that were never written.
     fresh = Lab(lab.root / "forget-fresh")
     fresh.ok("machine", "create", "server-fedora", "fgt-30", "--project")
+    # A refusal there makes the provisioning directory and the lock, no more.
+    (fresh.runtime / "fgt-30.ini").mkdir()
+    before = fresh.snapshot()
+    result = fresh.cli("machine", "forget", "fgt-30", "--confirm", "fgt-30")
+    after = fresh.snapshot()
+    (fresh.runtime / "fgt-30.ini").rmdir()
+    require(result.returncode != 0 and "is not a regular file of this user" in result.stderr
+            and {key: after[key] for key in after if before.get(key) != after[key]}
+            == {"state/hyperlab/provisioning": (stat.S_IFDIR | 0o700, None),
+                "state/hyperlab/provisioning/fgt-30.lock": (stat.S_IFREG | 0o600, b"")}
+            and not [key for key in before if key not in after],
+            f"a refused first forget left more than a private provisioning directory and an empty lock: "
+            f"{result.stderr} {sorted(key for key in {*before, *after} if before.get(key) != after.get(key))}")
     answer = fresh.ok("machine", "forget", "fgt-30", "--confirm", "fgt-30")
     left = sorted(path.relative_to(fresh.root).as_posix()
                   for base in (fresh.state, fresh.repo / "vm-specs", fresh.runtime) for path in base.rglob("*"))
