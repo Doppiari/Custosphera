@@ -59,7 +59,10 @@
       store: "{{ hyperlab_root }}"
   block:
     # The request goes to the tool's standard input: a mounted stick is named
-    # after an account, and a command line is shown when a task fails.
+    # after an account, and Ansible shows a command line with -v and whenever
+    # the command fails. The tool is below the checkout, which is below a home,
+    # so its answer is judged by the task that follows it: a refusal then shows
+    # the tool's own words and no command line.
     - name: Plan the export without writing anything
       ansible.builtin.command:
         argv:
@@ -69,7 +72,16 @@
         stdin: "{{ image_factory_export_request | to_json }}"
       register: image_factory_export_plan_command
       changed_when: false
+      failed_when: false
       check_mode: false
+
+    - name: Refuse what the tool refuses before anything is written
+      ansible.builtin.assert:
+        that:
+          - image_factory_export_plan_command.rc == 0
+        fail_msg: >-
+          {{ image_factory_export_plan_command.stderr | trim
+             | default('The export tool ended with code ' ~ image_factory_export_plan_command.rc, true) }}
 
     - name: Publish what the export writes and the room it takes
       ansible.builtin.set_fact:
@@ -101,7 +113,17 @@
           - "{{ image_factory_export_tool }}"
         stdin: "{{ image_factory_export_request | to_json }}"
       register: image_factory_export_command
-      changed_when: true
+      changed_when: image_factory_export_command.rc == 0
+      failed_when: false
+
+    - name: Stop on a copy that failed, with the tool's own words
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that:
+          - image_factory_export_command.rc == 0
+        fail_msg: >-
+          {{ image_factory_export_command.stderr | trim
+             | default('The export tool ended with code ' ~ image_factory_export_command.rc, true) }}
 
     - name: Say how the other computer imports the image
       when: not ansible_check_mode

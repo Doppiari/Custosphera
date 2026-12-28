@@ -14,11 +14,19 @@ belong to the account that runs the contract, and the assertion is given that
 name; the free room and the mount table, for the two refusals no temporary
 directory has; and the moment the copy is dropped from the page cache, which is
 where a bad device changes it, where somebody else writes into the directory and
-where a signal arrives.
+where a signal arrives. Where the flush and the cache drop are the question,
+the real calls run and are only written down.
+
+The role runs the tools from a checkout below a home, as it does on a real
+computer. What a person sees without -v then names no account: not the
+stick, not the checkout. With -v Ansible shows every command it ran, and with
+it the checkout's path; the stick's path is not there even then. A refusal by
+validation shows validation's own command line, as image-validate.yml does.
 """
 from __future__ import annotations
 
 import ast
+import errno
 import grp
 import hashlib
 import json
@@ -75,7 +83,9 @@ ELIGIBLE = "Refuse to export anything but a sealed, generalized Linux image in t
 VALIDATION = "Verify the base and receipt against the current manifest policy"
 PLAN = "Plan the export without writing anything"
 PREDICTION = "Predict the export in check mode"
+PLAN_REFUSAL = "Refuse what the tool refuses before anything is written"
 COPY = "Copy the image, read it back and place it beside its manifest and checksum"
+COPY_REFUSAL = "Stop on a copy that failed, with the tool's own words"
 COMMANDS = "Say how the other computer imports the image"
 SOURCE_CHECK = ("Inspect the local import source before any managed write",
                 "Refuse an unsafe or changed local import source")
@@ -118,6 +128,16 @@ def said(answer: dict[str, Any]) -> str:
     return json.dumps(shown(answer))
 
 
+def seen_without_v(answer: dict[str, Any]) -> str:
+    """What a person sees of a task's answer without -v: all of a failure, the
+    message of a debug task, and nothing of any other task."""
+    if answer.get("failed"):
+        return said(answer)
+    if answer.get("_ansible_verbose_always"):
+        return json.dumps(answer.get("msg"))
+    return ""
+
+
 def as_the_runner(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Validation requires a base and a receipt of root. Only root can make
     them: for any other account the assertion names that account instead."""
@@ -153,7 +173,20 @@ class Computer(Bench):
         # The dispatch includes the role's task files by name, beside the play.
         (base / "export.yml").write_text(EXPORT.read_text(encoding="utf-8"), encoding="utf-8")
         (base / "validate.yml").write_text(json.dumps(as_the_runner(load_tasks(VALIDATE))), encoding="utf-8")
-        self.extra.update({"image_factory_operation": "export", "image_factory_export_dir": "{{ fixture_export_dir }}"})
+        # The tools are run from a checkout below the account's home.
+        checkout = base / "home" / ACCOUNT / "custosphera"
+        checkout.parent.mkdir(parents=True)
+        checkout.symlink_to(ROOT)
+        self.extra.update({"image_factory_operation": "export", "image_factory_export_dir": "{{ fixture_export_dir }}",
+                           "image_factory_repository_root": str(checkout),
+                           "image_factory_python_bin": "{{ fixture_python | default('%s') }}" % sys.executable})
+        # A Python that can write no file longer than half the fixture's image:
+        # the device of the one computer whose copy is cut half way.
+        self.short = base / "python-on-a-short-device"
+        self.short.write_text(f"#!{sys.executable}\nimport os, resource, sys\n"
+                              "resource.setrlimit(resource.RLIMIT_FSIZE, (100000, 100000))\n"
+                              "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n", encoding="utf-8")
+        self.short.chmod(0o755)
         self.sticks: dict[str, Path] = {}
         self.before: dict[str, dict[str, dict[str, tuple[Any, ...]]]] = {}
         main = load_tasks(MAIN)
@@ -261,8 +294,9 @@ def computers(base: Path) -> tuple[Computer, dict[str, dict[str, Any]]]:
     plans = {"good": bench.sealed("good")}
     for host, how, _, _ in ROLE_REFUSALS:
         plans[host] = bench.sealed(host, **how)
-    for host in ("changed-base", "changed-receipt", "no-directory", *TOOL_REFUSALS):
+    for host in ("changed-base", "changed-receipt", "no-directory", "cut-half-way", *TOOL_REFUSALS):
         plans[host] = bench.sealed(host)
+    bench.hosts["cut-half-way"]["fixture_python"] = str(bench.short)
     changed_base(plans["changed-base"])
     changed_receipt(plans["changed-receipt"])
     stick = bench.sticks
@@ -300,23 +334,44 @@ def refusals(bench: Computer, events: dict[str, list[tuple[str, dict[str, Any]]]
             require(words in dict(events[host])[VALIDATION]["stderr"],
                     f"{host}, {run}: validation refused for {dict(events[host])[VALIDATION]['stderr']!r}")
     for host, words in TOOL_REFUSALS.items():
-        require(failed(events[host]) == [PLAN], f"{host}, {run}: refused at {failed(events[host])}, not while planning")
+        require(failed(events[host]) == [PLAN_REFUSAL],
+                f"{host}, {run}: refused at {failed(events[host])}, not by the refusal that follows the plan")
         answer = dict(events[host])[PLAN]
         require(answer.get("rc") == 2 and words in answer.get("stderr", "") and not answer.get("stdout"),
                 f"{host}, {run}: the tool answered {answer.get('rc')} {answer.get('stderr')!r}, not {words!r}")
+        refusal = dict(events[host])[PLAN_REFUSAL]
+        require(refusal.get("msg") == answer["stderr"].strip(),
+                f"{host}, {run}: the refusal says {refusal.get('msg')!r}, not the tool's own words")
+    if "cut-half-way" in events and run == "apply":
+        cut = events["cut-half-way"]
+        require(failed(cut) == [COPY_REFUSAL], f"cut-half-way, {run}: failed at {failed(cut)}, not after the copy")
+        answer = dict(cut)[COPY_REFUSAL]["msg"]
+        require(answer == dict(cut)[COPY]["stderr"].strip() and "File too large" in answer
+                and "what this run wrote was removed" in answer, f"cut-half-way, {run}: the role says {answer!r}")
+        require(dict(cut)[COPY].get("changed") is False, f"cut-half-way, {run}: a copy that failed counts as a change")
+        require(COMMANDS not in ran(cut) and not list(bench.sticks["cut-half-way"].iterdir()),
+                f"cut-half-way, {run}: the stick holds {sorted(bench.sticks['cut-half-way'].iterdir())}")
+        bench.unchanged("cut-half-way", run, "store", "home")
     for host in events:
-        if host == "good":
+        if host in ("good", "cut-half-way"):
             continue
-        for task in (PLAN, COPY, COMMANDS) if host not in TOOL_REFUSALS else (COPY, COMMANDS):
+        later = (COPY, COPY_REFUSAL, COMMANDS)
+        for task in later if host in TOOL_REFUSALS else (PLAN, PLAN_REFUSAL, *later):
             require(task not in ran(events[host]), f"{host}, {run}: {task!r} ran for an export that is refused")
         bench.unchanged(host, run, "store", "home", "media")
 
 
 def nothing_private(events: dict[str, list[tuple[str, dict[str, Any]]]], run: str) -> None:
+    """The stick's path is in nothing Ansible shows up to -vv. Without -v no
+    task of the export names the account at all, refusals included."""
+    validation = {task["name"] for task in walk(load_tasks(VALIDATE))}
     for host, answers in events.items():
         for task, answer in answers:
             text = said(answer)
-            require(ACCOUNT not in text, f"{host}, {run}: {task!r} says the account name: {text}")
+            require(f"/media/{ACCOUNT}" not in text, f"{host}, {run}: {task!r} says where the stick is: {text}")
+            if task not in validation:
+                text = seen_without_v(answer)
+                require(ACCOUNT not in text, f"{host}, {run}: {task!r} says the account name: {text}")
 
 
 def test_export_through_the_role() -> None:
@@ -400,8 +455,10 @@ def test_export_through_the_role() -> None:
         bench.hosts = {"good": everyone["good"]}
         bench.freeze()
         again = bench.run(bench.tasks)["good"]
-        require(failed(again) == [PLAN] and "is already in the export directory" in dict(again)[PLAN]["stderr"],
+        require(failed(again) == [PLAN_REFUSAL]
+                and "is already in the export directory" in dict(again)[PLAN_REFUSAL]["msg"],
                 f"a second export to the same directory failed at {failed(again)}")
+        nothing_private({"good": again}, "second export")
         bench.unchanged("good", "second export", "store", "home", "media")
 
         other_computer(Path(td) / "second", stick / image, manifest_bytes)
@@ -704,6 +761,67 @@ def test_tool_in_process() -> None:
             require(path.stat().st_mode & 0o7777 == (0o600 if path.name != "theirs.txt" else path.stat().st_mode & 0o7777),
                     f"{path.name} is {path.stat().st_mode & 0o7777:o}, not 600")
 
+        # What the device is asked, with the real calls written down: every file
+        # is flushed after its last byte, then dropped from the page cache
+        # whole, and only then opened again to be read; a copy is also flushed
+        # as it goes; the directory is flushed once, after the last name.
+        asked = Stick(Path(td) / "asked")
+        calls: list[tuple[Any, ...]] = []
+        real_write, real_flush, real_advice = os.write, os.fsync, os.posix_fadvise
+
+        def written_down_open(path: Any, flags: int, *given: Any, **named: Any) -> int:
+            descriptor = real_open(path, flags, *given, **named)
+            calls.append(("open", descriptor, str(path), flags))
+            return descriptor
+
+        def written_down_write(descriptor: int, data: Any) -> int:
+            count = real_write(descriptor, data)
+            calls.append(("write", descriptor, count))
+            return count
+
+        def written_down_flush(descriptor: int) -> None:
+            real_flush(descriptor)
+            calls.append(("flush", descriptor))
+
+        def written_down_advice(descriptor: int, offset: int, length: int, advice: int) -> None:
+            real_advice(descriptor, offset, length, advice)
+            calls.append(("advice", descriptor, offset, length, advice))
+
+        def written_down_place(directory: int, name: str, created: list[str]) -> None:
+            real_place(directory, name, created)
+            calls.append(("place", name))
+
+        flush_every = 128 * 1024
+        with patch.object(image_export.os, "open", written_down_open), \
+                patch.object(image_export.os, "write", written_down_write), \
+                patch.object(image_export.os, "fsync", written_down_flush), \
+                patch.object(image_export.os, "posix_fadvise", written_down_advice), \
+                patch.object(image_export, "place", written_down_place), \
+                patch.object(image_export, "CHUNK", 64 * 1024), patch.object(image_export, "FLUSH_EVERY", flush_every):
+            export(asked)
+        require(asked.holds() == asked.names, f"an export with its calls written down left {asked.holds()}")
+        places = [number for number, call in enumerate(calls) if call[0] == "place"]
+        for name, size in (("capture.qcow2", asked.base.stat().st_size), ("capture.yml", asked.manifest.stat().st_size),
+                           ("capture.qcow2.sha256", (asked.directory / "capture.qcow2.sha256").stat().st_size)):
+            opens = [number for number, call in enumerate(calls) if call[0] == "open" and call[2] == f"{name}.partial"]
+            require(len(opens) == 2 and calls[opens[0]][3] & os.O_ACCMODE == os.O_WRONLY
+                    and calls[opens[1]][3] & os.O_ACCMODE == os.O_RDONLY and opens[1] < places[0],
+                    f"{name} is not written once and then opened again to be read, before any name is given")
+            descriptor = calls[opens[0]][1]
+            own = [call for call in calls[opens[0] + 1:opens[1]] if call[1] == descriptor]
+            require(sum(call[2] for call in own if call[0] == "write") == size, f"{name} is not written whole")
+            require(own[-2:] == [("flush", descriptor), ("advice", descriptor, 0, 0, os.POSIX_FADV_DONTNEED)]
+                    and own[-3][0] == "write",
+                    f"{name} is not flushed after its last byte and then dropped whole from the page cache, "
+                    f"before it is read back: its last calls are {[call[0] for call in own[-4:]]}")
+            waiting = 0
+            for call in own:
+                waiting = 0 if call[0] == "flush" else waiting + (call[2] if call[0] == "write" else 0)
+                require(waiting <= flush_every, f"{name} has {waiting} bytes written and not flushed, over {flush_every}")
+        directories = [call[1] for call in calls if call[0] == "open" and call[3] & os.O_DIRECTORY]
+        require(len(directories) == 1 and calls[places[-1] + 1:] == [("flush", directories[0])],
+                f"after the last name the directory is not flushed once: {calls[places[-1] + 1:]}")
+
         # The device gives back other bytes than it was given.
         def bad_device(stick: Stick, name: str) -> Callable[[int], None]:
             def corrupt(descriptor: int) -> None:
@@ -718,6 +836,52 @@ def test_tool_in_process() -> None:
             bad = Stick(Path(td) / f"bad-{name}")
             with patch.object(image_export, "drop_from_cache", bad_device(bad, name)):
                 refusal(bad, "read back", f"{name} read back different", wrote=True)
+
+        # A device that stops taking changes half way: what cannot be removed
+        # stays, the others go, and the run says the first reason and the name.
+        stuck = Stick(Path(td) / "stuck")
+        real_unlink = os.unlink
+
+        def read_only(path: Any, *given: Any, **named: Any) -> None:
+            if path == "capture.qcow2.partial":
+                raise OSError(errno.EROFS, os.strerror(errno.EROFS), path)
+            real_unlink(path, *given, **named)
+
+        with patch.object(image_export, "drop_from_cache", bad_device(stuck, "capture.qcow2.sha256")), \
+                patch.object(image_export.os, "unlink", read_only):
+            try:
+                export(stuck)
+            except image_export.ExportError as error:
+                message = str(error)
+            except OSError as error:
+                raise AssertionError(f"a device that stops taking changes: the removal stopped at {error}") from None
+            else:
+                raise AssertionError("a device that stops taking changes: the export went on")
+        require(stuck.holds() == ["capture.qcow2.partial"],
+                f"a device that stops taking changes: the directory holds {stuck.holds()}")
+        require("capture.qcow2.sha256 read back" in message and "capture.qcow2.partial (Read-only file system)" in message
+                and "capture.yml" not in message and "was removed" not in message and ACCOUNT not in message,
+                f"a device that stops taking changes: the run says {message!r}")
+
+        # A directory that cannot be flushed: the reason stays, and the run
+        # does not promise that the removal reached the device.
+        unflushed = Stick(Path(td) / "unflushed")
+
+        def no_flush(directory: int) -> None:
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+        with patch.object(image_export, "sync_directory", no_flush):
+            try:
+                export(unflushed)
+            except image_export.ExportError as error:
+                message = str(error)
+            except OSError as error:
+                raise AssertionError(f"a directory that cannot be flushed: the removal stopped at {error}") from None
+            else:
+                raise AssertionError("a directory that cannot be flushed: the export went on")
+        require(unflushed.holds() == [] and message.count("Input/output error") == 2
+                and "may not have reached the device" in message,
+                f"a directory that cannot be flushed: the run says {message!r} and left {unflushed.holds()}")
 
         # Somebody writes the image's name while the copy runs: it is theirs.
         for kernel, step in (("with the kernel's refusal", image_export.rename_without_replacing),
@@ -834,10 +998,11 @@ def test_wiring() -> None:
     include = includes[0]
     for name in (DIRECTORY, PUBLIC, ELIGIBLE):
         require(order.index(name) < include, f"{name!r} comes after the validation that reads the whole base")
-    for name in (PLAN, PREDICTION, COPY, COMMANDS):
+    for name in (PLAN, PLAN_REFUSAL, PREDICTION, COPY, COPY_REFUSAL, COMMANDS):
         require(include < order.index(name), f"{name!r} comes before the validation")
     writers = []
-    for task in walk(export):
+    flat = list(walk(export))
+    for number, task in enumerate(flat):
         modules = {key.rsplit(".", 1)[-1] for key in task if "." in key}
         require(modules <= {"assert", "include_tasks", "command", "set_fact", "debug"},
                 f"{task['name']!r} uses {sorted(modules)}")
@@ -845,6 +1010,17 @@ def test_wiring() -> None:
         if command:
             require(command["argv"][:2] == ["{{ image_factory_python_bin }}", "{{ image_factory_export_tool }}"]
                     and set(command) == {"argv", "stdin"}, f"{task['name']!r} runs {command}")
+            plans = "--plan-only" in command["argv"]
+            require(task.get("when") == (None if plans else "not ansible_check_mode"),
+                    f"{task['name']!r} runs when {task.get('when')!r}: only the plan runs in check mode")
+            # A failed command is shown with its command line, and the tool is
+            # below the checkout: the tool's answer is judged by the next task.
+            judge = flat[number + 1]
+            require(task.get("failed_when") is False and judge.get("when") == task.get("when")
+                    and judge.get("ansible.builtin.assert", {}).get("that") == [f"{task['register']}.rc == 0"]
+                    and f"{task['register']}.stderr" in judge["ansible.builtin.assert"].get("fail_msg", "")
+                    and set(judge) <= {"name", "when", "ansible.builtin.assert"},
+                    f"{task['name']!r} is not followed by a refusal in the tool's own words")
             if "--plan-only" not in command["argv"]:
                 writers.append(task)
             else:

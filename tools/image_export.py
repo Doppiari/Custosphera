@@ -309,19 +309,40 @@ def write_all(directory: int, sources: list[tuple[dict[str, Any], Iterable[bytes
                 place(directory, entry["name"], created)
             sync_directory(directory)
         except BaseException as exc:
-            for name in created:
-                try:
-                    os.unlink(name, dir_fd=directory)
-                except FileNotFoundError:
-                    pass
-            sync_directory(directory)
             if isinstance(exc, ExportError):
                 reason = str(exc)
             elif isinstance(exc, OSError):
                 reason = f"writing to the export directory failed ({exc.strerror})"
             else:
+                reason = ""
+            outcome = remove_created(directory, created)
+            if not reason:
                 raise
-            raise ExportError(f"{reason}; what this run wrote was removed") from exc
+            raise ExportError(f"{reason}; {outcome}") from exc
+
+
+def remove_created(directory: int, created: list[str]) -> str:
+    """Remove every file this run created, going on past one that cannot be
+    removed, and say what became of them. A device that stopped taking changes
+    keeps what it has: the caller's reason must not be lost to that."""
+    left = []
+    for name in created:
+        try:
+            os.unlink(name, dir_fd=directory)
+        except FileNotFoundError:
+            pass
+        except OSError as failure:
+            left.append(f"{name} ({failure.strerror})")
+    try:
+        sync_directory(directory)
+    except OSError as failure:
+        unflushed = f", but the removal may not have reached the device ({failure.strerror})"
+    else:
+        unflushed = ""
+    if left:
+        return (f"this run could not remove {', '.join(left)}: what is left is not a whole export, "
+                f"remove it yourself{unflushed}")
+    return f"what this run wrote was removed{unflushed}"
 
 
 def export(request: dict[str, str], plan_only: bool) -> dict[str, Any]:
