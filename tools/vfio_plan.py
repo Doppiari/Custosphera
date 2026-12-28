@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 PCI_RE = re.compile(
@@ -19,6 +22,8 @@ PCI_RE = re.compile(
 # hardware report.
 BY_CORE = "by-core"
 PREFLIGHT = "run playbooks/preflight.yml and look at its report"
+# The rule those plans are built with, in the checkout this planner runs from.
+RULE = ("hyperlabctl", "hyperlabctl", "hardware.py")
 
 
 class VfioError(ValueError):
@@ -113,24 +118,52 @@ def cpu_id_list(value: Any, label: str) -> list[int]:
     return value
 
 
-def pinning_rule() -> Any:
-    """The rule hyperlabctl proposes plans with (ADR 0050): read there, never copied here.
-
-    The guest role runs this planner as root from the operator's checkout, so
-    no compiled copy of the rule is left beside it.
-    """
-    package = str(Path(__file__).resolve().parent / "hyperlabctl")
-    written = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    sys.path.insert(0, package)
+# roles/hardware_probe/filter_plugins/host_profiles.py has this same function;
+# the pinning contract keeps the two identical.
+def policy_bytes(path: Path) -> bytes:
+    """Pin each directory while opening its child. Never follow a policy link."""
+    path = path.absolute()
+    if ".." in path.parts:
+        raise ValueError("Invalid policy path")
+    directory = os.open(path.anchor, os.O_DIRECTORY)
     try:
-        from hyperlabctl.hardware import pinning_plans
-    except ImportError as exc:
-        raise VfioError(f"the rule for CPU plans by core cannot be read ({exc})") from exc
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     finally:
-        sys.path.remove(package)
-        sys.dont_write_bytecode = written
-    return pinning_plans
+        os.close(directory)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected one regular policy file")
+        return stream.read()
+
+
+def pinning_rule() -> Any:
+    """The rule hyperlabctl proposes plans with (ADR 0050): run from its file, never copied here.
+
+    The guest role runs this planner as root. The rule is therefore the file
+    beside this planner and no other: it is opened without following a link,
+    must be one regular file with one name, and the bytes that were checked
+    are the bytes that run. Nothing is imported by name, so a copy that Python
+    could find elsewhere never stands in for a missing or redirected one, and
+    no compiled copy is left in the checkout.
+    """
+    path = Path(__file__).absolute().parent.joinpath(*RULE)
+    where = "/".join(("tools", *RULE))
+    rule = ModuleType("hyperlabctl_hardware")
+    try:
+        exec(compile(policy_bytes(path), str(path), "exec"), vars(rule))
+    except (OSError, ValueError, SyntaxError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else exc.msg if isinstance(exc, SyntaxError) else exc
+        raise VfioError("the rule for CPU plans by core cannot be read from this checkout as one regular "
+                        f"file that is not a link ({where}: {reason})") from exc
+    plans = getattr(rule, "pinning_plans", None)
+    require(callable(plans) and not isinstance(plans, type),
+            f"the rule for CPU plans by core defines no pinning_plans ({where})")
+    return plans
 
 
 def plans_by_core(report: dict[str, Any], host_threads: int) -> dict[str, Any]:

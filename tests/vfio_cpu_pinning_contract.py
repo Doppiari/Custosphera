@@ -23,26 +23,40 @@ on reports written the way hardware_probe writes them. It holds that:
 5. the plans are the ones `hyperlabctl doctor --hardware --profile` proposes
    for the same cores.
 
+It also holds where the rule comes from: the planner runs the bytes of its
+own checkout's tools/hyperlabctl/hyperlabctl/hardware.py, one regular file
+reached without a link, and never a module found by name. A rule that is
+missing, redirected or has a second name is a refusal, even when another
+copy could be imported. Whatever the rule answers passes the checks made on
+written plans. And a GPU Machine the second laptop made before plans by core
+keeps a record without pins: the guest role refuses it at its next start.
+
 Nothing is read from this computer and nothing is written outside a
 temporary directory.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
+from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[1]
 PLANNER = ROOT / "tools/vfio_plan.py"
 PROFILES = ROOT / "group_vars/all/hardware.yml"
 HYPERLABCTL = ROOT / "tools/hyperlabctl/bin/hyperlabctl"
+PROBE = ROOT / "roles/hardware_probe/filter_plugins/host_profiles.py"
+RULE = "tools/hyperlabctl/hyperlabctl/hardware.py"
+RECEIPT_TASK = "Verify immutable state fields against the selected plan"
 
 PLAN_TASK = "Build the host-local VFIO plan without side effects"
 PLAN_ARGV = [
@@ -64,11 +78,26 @@ SECOND = "predator-3070"
 MISSING = object()
 REFUSED = "VFIO plan refused: "
 PREFLIGHT = "run playbooks/preflight.yml and look at its report"
+UNREADABLE = ("the rule for CPU plans by core cannot be read from this checkout as one regular file "
+              f"that is not a link ({RULE}: ")
 
 
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise SystemExit(f"VFIO CPU pinning contract: {message}")
+
+
+@dataclass
+class Ran:
+    """What one run of the planner left: its exit, the bytes it wrote and what it said."""
+
+    returncode: int
+    written: bytes
+    stderr: str
+
+    @property
+    def stdout(self) -> str:
+        return self.written.decode("utf-8")
 
 
 def offset(cores: int) -> list[list[int]]:
@@ -144,31 +173,47 @@ class Planner:
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
 
-    def run(self, profile: str, threads: int, cores: Any, vcpus: Any) -> subprocess.CompletedProcess[str]:
+    def run(self, profile: str, threads: int, cores: Any, vcpus: Any) -> Ran:
+        """The planner's exit and what it wrote, byte for byte: no line ending is translated."""
         values = {**self.values, "{{ guest_host_profile_report_path }}": str(self.report(profile, threads, cores))}
         argv = [values[item] if item.startswith("{{") else item for item in self.argv]
         # What guest_plan.py gives a VFIO Machine that shows no Looking Glass.
         plan = {"device_profile": "vfio", "looking_glass": False, "looking_glass_mode": None,
                 "memory_overcommit": False, "autostart": False, "network_profile": "clean",
                 "gpu_handoff_profile": "clean", "vcpus": vcpus}
-        return subprocess.run(argv, input=json.dumps(plan), text=True, capture_output=True, check=False,
-                              env=self.environment)
+        raw = subprocess.run(argv, input=json.dumps(plan).encode("utf-8"), capture_output=True, check=False,
+                             env=self.environment)
+        return Ran(raw.returncode, raw.stdout, raw.stderr.decode("utf-8"))
 
-    def pinning(self, context: str, profile: str, threads: int, cores: Any, vcpus: int) -> dict[str, Any]:
+    def answer(self, context: str, profile: str, threads: int, cores: Any, vcpus: int) -> dict[str, Any]:
         result = self.run(profile, threads, cores, vcpus)
         require(result.returncode == 0 and result.stderr == "",
                 f"{context}: the planner exited {result.returncode} and said {result.stderr.strip()!r}")
         answer = json.loads(result.stdout)
         require(answer["host_profile"] == profile, f"{context}: the plan is for {answer['host_profile']!r}")
-        return answer["cpu_pinning"]
+        return answer
 
-    def refusal(self, context: str, profile: str, threads: int, cores: Any, vcpus: Any, reason: str) -> None:
+    def pinning(self, context: str, profile: str, threads: int, cores: Any, vcpus: int) -> dict[str, Any]:
+        return self.answer(context, profile, threads, cores, vcpus)["cpu_pinning"]
+
+    def first_laptop(self, context: str) -> None:
+        """Written plans need no rule: the first laptop answers as before, to the byte."""
+        result = self.run(FIRST, 8, MISSING, 4)
+        require((result.returncode, result.written, result.stderr)
+                == (0, first_laptop_answer([2, 6, 3, 7], "1,5", 2), ""),
+                f"{context}: the first laptop exited {result.returncode} and said "
+                f"{(result.stderr or result.stdout).strip()!r}")
+
+    def refusal(self, context: str, profile: str, threads: int, cores: Any, vcpus: Any, reason: str,
+                whole: bool = True) -> None:
+        """Exit 2, nothing answered and the sentence; `whole` False when it ends with the system's own words."""
         result = self.run(profile, threads, cores, vcpus)
         require(result.returncode == 2 and result.stdout == "",
                 f"{context}: not refused; the planner exited {result.returncode} and answered "
                 f"{result.stdout.strip()!r}")
-        require(result.stderr == REFUSED + reason + "\n",
-                f"{context}: refused as {result.stderr.strip()!r}, not as {REFUSED + reason!r}")
+        said = result.stderr == REFUSED + reason + "\n" if whole else (
+            result.stderr.startswith(REFUSED + reason) and result.stderr.count("\n") == 1)
+        require(said, f"{context}: refused as {result.stderr.strip()!r}, not as {REFUSED + reason!r}")
 
 
 def as_rendered(plan: dict[str, Any]) -> dict[str, Any]:
@@ -305,8 +350,8 @@ def device(function: int) -> dict[str, str]:
             "xml_slot": "0x00", "xml_function": f"0x{function}"}
 
 
-def first_laptop_answer(pins: list[int], disk: str, cores: int) -> str:
-    """The whole answer of the first laptop, as the planner printed it before plans by core."""
+def first_laptop_answer(pins: list[int], disk: str, cores: int) -> bytes:
+    """The bytes the first laptop's planner wrote before plans by core: one line, ended by a line feed."""
     answer = {
         "schema_version": 1, "host_profile": FIRST, "gpu": device(0), "audio": device(1),
         "devices": [device(0), device(1)], "network_profile": "clean", "gpu_handoff_profile": "clean",
@@ -321,7 +366,7 @@ def first_laptop_answer(pins: list[int], disk: str, cores: int) -> str:
         "looking_glass_device": None, "looking_glass_shm_mb": None, "looking_glass_shm_bytes": None,
         "spice_host": "127.0.0.1", "spice_port": 5900,
     }
-    return json.dumps(answer, sort_keys=True) + "\n"
+    return (json.dumps(answer, sort_keys=True) + "\n").encode("utf-8")
 
 
 def check_first_laptop_is_untouched(planner: Planner) -> None:
@@ -338,9 +383,9 @@ def check_first_laptop_is_untouched(planner: Planner) -> None:
             result = planner.run(FIRST, 8, cores, vcpus)
             require((result.returncode, result.stderr) == (0, ""),
                     f"the first laptop, {context}, {vcpus} vCPUs: exit {result.returncode}, {result.stderr.strip()!r}")
-            require(result.stdout == expected,
-                    f"the first laptop, {context}, {vcpus} vCPUs: the answer changed, its pinning is now "
-                    f"{json.loads(result.stdout)['cpu_pinning']!r}")
+            require(result.written == expected,
+                    f"the first laptop, {context}, {vcpus} vCPUs: the answer changed: it ends with "
+                    f"{result.written[-12:]!r} and its pinning is now {json.loads(result.stdout)['cpu_pinning']!r}")
         planner.refusal(f"the first laptop, {context}, 2 vCPUs", FIRST, 8, cores, 2,
                         "no reviewed CPU pinning plan exists for 2 vCPUs")
     planner.refusal("the first laptop with twelve threads", FIRST, 12, offset(6), 4,
@@ -395,14 +440,20 @@ def check_one_rule(planner: Planner) -> None:
 
 # --- the checkout the planner runs from ------------------------------------------------
 
-def check_the_checkout(workspace: Path) -> None:
-    """The role runs the planner as root from the operator's checkout: the rule's files stay as they are."""
-    checkout = workspace / "checkout"
+def copy_of_the_checkout(workspace: Path, name: str) -> Path:
+    """The planner, the tools beside it and the rule, as a checkout holds them."""
+    checkout = workspace / name
     (checkout / "tools/hyperlabctl").mkdir(parents=True)
     for tool in sorted((ROOT / "tools").glob("*.py")):
         shutil.copy(tool, checkout / "tools" / tool.name)
     shutil.copytree(ROOT / "tools/hyperlabctl/hyperlabctl", checkout / "tools/hyperlabctl/hyperlabctl",
                     ignore=shutil.ignore_patterns("__pycache__"))
+    return checkout
+
+
+def check_the_rule_is_this_checkouts(workspace: Path) -> None:
+    """The role runs the planner as root from the operator's checkout: only that checkout's rule is run."""
+    checkout = copy_of_the_checkout(workspace, "checkout")
     before = sorted(str(path.relative_to(checkout)) for path in (checkout / "tools/hyperlabctl").rglob("*"))
     environment = {key: value for key, value in os.environ.items() if key != "PYTHONDONTWRITEBYTECODE"}
     planner = Planner(workspace, tool=checkout / "tools/vfio_plan.py", environment=environment)
@@ -412,17 +463,182 @@ def check_the_checkout(workspace: Path) -> None:
     after = sorted(str(path.relative_to(checkout)) for path in (checkout / "tools/hyperlabctl").rglob("*"))
     left = sorted(set(after) - set(before))
     require(not left, f"the planner left files beside the rule it read: {left!r}")
-    print("a copy of the checkout: the planner reads the rule there and leaves no compiled copy of it")
+    print("a copy of the checkout: the planner runs the rule it finds there and leaves nothing beside it")
 
-    # Only a plan by core needs the rule: without it that plan is refused, and written plans are not.
-    shutil.rmtree(checkout / "tools/hyperlabctl")
-    planner.refusal("a checkout without the rule", SECOND, 12, offset(6), 4,
-                    "the rule for CPU plans by core cannot be read (No module named 'hyperlabctl')")
-    result = planner.run(FIRST, 8, MISSING, 4)
-    require((result.returncode, result.stdout, result.stderr) == (0, first_laptop_answer([2, 6, 3, 7], "1,5", 2), ""),
-            f"a checkout without the rule: the first laptop exited {result.returncode} and said "
-            f"{(result.stderr or result.stdout).strip()!r}")
-    print("a checkout without the rule: a plan by core is refused, the first laptop's written plans are not")
+    # Another whole copy of the package that Python finds by name: it must never stand in for the checkout's.
+    elsewhere = workspace / "elsewhere"
+    shutil.copytree(ROOT / "tools/hyperlabctl/hyperlabctl", elsewhere / "hyperlabctl",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    found_by_name = subprocess.run(
+        [sys.executable, "-c", "import hyperlabctl.hardware as rule; print(rule.__file__)"],
+        capture_output=True, text=True, check=False,
+        env={**environment, "PYTHONPATH": str(elsewhere), "PYTHONDONTWRITEBYTECODE": "1"})
+    require(found_by_name.stdout.strip() == str(elsewhere / "hyperlabctl/hardware.py"),
+            f"the other copy of the rule is not found by name: {(found_by_name.stderr or found_by_name.stdout)!r}")
+
+    def without(checkout: Path) -> None:
+        shutil.rmtree(checkout / "tools/hyperlabctl")
+
+    def package_without(checkout: Path) -> None:
+        (checkout / RULE).unlink()
+
+    def link(checkout: Path) -> None:
+        (checkout / RULE).unlink()
+        (checkout / RULE).symlink_to(elsewhere / "hyperlabctl/hardware.py")
+
+    def linked_directory(checkout: Path) -> None:
+        shutil.rmtree(checkout / "tools/hyperlabctl/hyperlabctl")
+        (checkout / "tools/hyperlabctl/hyperlabctl").symlink_to(elsewhere / "hyperlabctl", target_is_directory=True)
+
+    def linked_parent(checkout: Path) -> None:
+        shutil.rmtree(checkout / "tools/hyperlabctl")
+        (checkout / "tools/hyperlabctl").symlink_to(elsewhere, target_is_directory=True)
+
+    def second_name(checkout: Path) -> None:
+        os.link(checkout / RULE, checkout / "tools/hyperlabctl/hyperlabctl/hardware_too.py")
+
+    def directory(checkout: Path) -> None:
+        (checkout / RULE).unlink()
+        (checkout / RULE).mkdir()
+
+    def another_rule(text: str) -> Any:
+        return lambda checkout: (checkout / RULE).write_text(text, encoding="utf-8")
+
+    redirected: tuple[tuple[str, Any, str, bool], ...] = (
+        ("a checkout without the rule's package", without, UNREADABLE, False),
+        ("a checkout without the rule's file", package_without, UNREADABLE, False),
+        ("a rule that is a link to another copy", link, UNREADABLE, False),
+        ("a rule whose directory is a link to another copy", linked_directory, UNREADABLE, False),
+        ("a rule below a linked directory", linked_parent, UNREADABLE, False),
+        ("a rule that is a directory", directory, UNREADABLE, False),
+        ("a rule with a second name", second_name, UNREADABLE + "Expected one regular policy file)", True),
+        ("a rule that is not Python", another_rule("def pinning_plans(cores:\n"), UNREADABLE, False),
+        ("a rule without pinning_plans", another_rule("PLANS = {}\n"),
+         f"the rule for CPU plans by core defines no pinning_plans ({RULE})", True),
+        ("a rule whose pinning_plans is not a function", another_rule("pinning_plans = {}\n"),
+         f"the rule for CPU plans by core defines no pinning_plans ({RULE})", True),
+    )
+    importable = {**environment, "PYTHONPATH": str(elsewhere)}
+    for number, (context, change, reason, whole) in enumerate(redirected):
+        checkout = copy_of_the_checkout(workspace, f"redirected-{number}")
+        change(checkout)
+        planner = Planner(workspace, tool=checkout / "tools/vfio_plan.py", environment=importable)
+        planner.refusal(f"{context}, another copy importable", SECOND, 12, offset(6), 4, reason, whole=whole)
+        planner.first_laptop(context)
+    print(f"the rule: {len(redirected)} checkouts with a missing, redirected or other rule refused while another "
+          "copy could be imported; the first laptop's written plans answered in each")
+
+
+# --- whatever the rule answers is checked as written plans are --------------------------------
+
+def stand_in(plan: dict[str, Any]) -> str:
+    """A rule that gives this plan for 4 vCPUs, whatever the cores."""
+    return f"def pinning_plans(cores):\n    return {{'4': {plan!r}}}\n"
+
+
+def check_the_rules_answer_is_checked(workspace: Path) -> None:
+    good = {"vcpu_pins": [4, 10, 5, 11], "emulator_cpus": [0, 6], "iothread_cpus": [1, 7],
+            "topology": {"sockets": 1, "dies": 1, "cores": 2, "threads": 2}}
+    answers: tuple[tuple[str, Any, str], ...] = (
+        ("the guest on the emulator's core", stand_in({**good, "vcpu_pins": [0, 6, 5, 11]}),
+         "guest CPU pins must be disjoint from emulator and I/O CPU sets"),
+        ("disk I/O on a core of the guest", stand_in({**good, "iothread_cpus": [5, 11]}),
+         "guest CPU pins must be disjoint from emulator and I/O CPU sets"),
+        ("a topology of six for four vCPUs", stand_in({**good, "topology": {**good["topology"], "cores": 3}}),
+         "CPU topology product differs from the guest vCPU count"),
+        ("a topology without dies", stand_in({**good, "topology": {"sockets": 1, "cores": 2, "threads": 2}}),
+         "CPU topology fields are incomplete"),
+        ("a topology with no core", stand_in({**good, "topology": {**good["topology"], "cores": 0}}),
+         "CPU topology values must be positive integers"),
+        ("six pins for four vCPUs", stand_in({**good, "vcpu_pins": [3, 9, 4, 10, 5, 11]}),
+         "reviewed vCPU pin count differs from the guest vCPU count"),
+        ("a thread the computer does not have", stand_in({**good, "vcpu_pins": [4, 10, 5, 12]}),
+         "reviewed CPU pinning names a CPU outside the detected host"),
+        ("a thread twice", stand_in({**good, "vcpu_pins": [4, 4, 5, 11]}),
+         "cpu_pinning.plans.4.vcpu_pins contains duplicate CPU IDs"),
+        ("no thread for the emulator", stand_in({**good, "emulator_cpus": []}),
+         "cpu_pinning.plans.4.emulator_cpus must be a non-empty list"),
+        ("plans that are a list", "def pinning_plans(cores):\n    return []\n",
+         "cpu_pinning.plans must be a mapping"),
+    )
+    for number, (context, rule, reason) in enumerate(answers):
+        checkout = copy_of_the_checkout(workspace, f"stand-in-{number}")
+        (checkout / RULE).write_text(rule, encoding="utf-8")
+        planner = Planner(workspace, tool=checkout / "tools/vfio_plan.py")
+        planner.refusal(f"a rule that answers {context}", SECOND, 12, offset(6), 4, reason)
+    checkout = copy_of_the_checkout(workspace, "stand-in-good")
+    (checkout / RULE).write_text(stand_in(good), encoding="utf-8")
+    answer = Planner(workspace, tool=checkout / "tools/vfio_plan.py").pinning(
+        "a rule that answers a sound plan", SECOND, 12, offset(6), 4)
+    require(answer == as_rendered(good), f"a rule that answers a sound plan: the planner gives {answer!r}")
+    print(f"the rule's answer: {len(answers)} plans a rule could give refused by the checks made on written plans")
+
+
+# --- how the planner reads the rule ---------------------------------------------------------------
+
+def functions(path: Path) -> dict[str, ast.FunctionDef]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+    require(len({node.name for node in found}) == len(found), f"{path.name} defines a function twice")
+    return {node.name: node for node in found}
+
+
+def check_the_reader() -> None:
+    planner, probe = functions(PLANNER), functions(PROBE)
+    require("policy_bytes" in planner and "policy_bytes" in probe
+            and ast.dump(planner["policy_bytes"]) == ast.dump(probe["policy_bytes"]),
+            "the planner does not open the rule with hardware_probe's policy_bytes, word for word")
+    require("pinning_rule" in planner, "the planner has no pinning_rule")
+    rule = planner["pinning_rule"]
+    calls = {node.func.id for node in ast.walk(rule) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    attributes = {node.attr for node in ast.walk(rule) if isinstance(node, ast.Attribute)}
+    require("policy_bytes" in calls and not attributes & {"read_bytes", "read_text", "open", "resolve"},
+            "pinning_rule opens the rule by name")
+    tree = ast.parse(PLANNER.read_text(encoding="utf-8"))
+    imported = sorted({alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+                      | {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)})
+    require(imported == ["__future__", "argparse", "guest_memory", "json", "os", "pathlib", "re", "stat", "sys",
+                         "types", "typing"],
+            f"the planner imports {imported!r}: the rule is run from the bytes read, never imported")
+    print("the planner opens the rule as hardware_probe opens its own, and imports no module for it")
+
+
+# --- a Machine made before plans by core -------------------------------------------------------------
+
+def check_a_machine_made_before(planner: Planner) -> None:
+    """Its record holds a plan without pins; the role compares the record with today's plan before it starts."""
+    before_profiles = yaml.safe_load(PROFILES.read_text(encoding="utf-8"))
+    del before_profiles["host_profiles"][SECOND]["cpu_pinning"]
+    before_file = planner.workspace / "hardware-before.yml"
+    before_file.write_text(yaml.safe_dump(before_profiles, sort_keys=False), encoding="utf-8")
+    before = Planner(planner.workspace, profiles_file=before_file).answer(
+        "the second laptop before plans by core", SECOND, 12, offset(6), 4)
+    require(before["cpu_pinning"] == {"enabled": False},
+            f"the second laptop before plans by core answered {before['cpu_pinning']!r}")
+    now = planner.answer("the second laptop", SECOND, 12, offset(6), 4)
+
+    tasks = yaml.safe_load((ROOT / "roles/guest/tasks/validate.yml").read_text(encoding="utf-8"))
+    names = [task.get("name") for task in tasks]
+    require(names.count(RECEIPT_TASK) == 1, f"validate.yml does not have exactly one task named {RECEIPT_TASK!r}")
+    position = names.index(RECEIPT_TASK)
+    require(all(set(task) == {"name", "ansible.builtin.assert"} for task in tasks[:position + 1]),
+            "validate.yml does something other than an assertion before it compares the record")
+    conditions = [condition for condition in tasks[position]["ansible.builtin.assert"]["that"]
+                  if "guest_existing_state.vfio" in condition]
+    require(len(conditions) == 1, f"the record's VFIO plan is compared {len(conditions)} times")
+    same = Environment().compile_expression(conditions[0], undefined_to_none=False)
+    plan = {"device_profile": "vfio"}
+    require(same(guest_plan=plan, guest_existing_state={"vfio": now}, guest_vfio=now) is True,
+            "a Machine made with plans by core is refused by its own record")
+    require(same(guest_plan=plan, guest_existing_state={"vfio": before}, guest_vfio=now) is False,
+            "a Machine made before plans by core is accepted with a record that has no pins")
+    for operation in ("start", "power-cycle", "reset"):
+        first = yaml.safe_load((ROOT / f"roles/guest/tasks/{operation}.yml").read_text(encoding="utf-8"))[0]
+        require({key: value for key, value in first.items() if key != "name"}
+                == {"ansible.builtin.include_tasks": "validate.yml"},
+                f"{operation}.yml does not validate the Machine before anything else")
+    print("a GPU Machine made before plans by core: its record differs from today's plan, "
+          "and a start validates the record first")
 
 
 # --- the profiles ------------------------------------------------------------------------
@@ -471,14 +687,18 @@ def check_profiles() -> None:
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vfio-cpu-pinning-") as temporary:
-        workspace = Path(temporary)
+        # No link on the way: the planner refuses a rule it reaches through one.
+        workspace = Path(temporary).resolve()
         planner = Planner(workspace)
         check_second_laptop_follows_the_report(planner)
         check_whole_cores(planner)
         check_refusals(planner)
         check_first_laptop_is_untouched(planner)
         check_one_rule(planner)
-        check_the_checkout(workspace)
+        check_the_rule_is_this_checkouts(workspace)
+        check_the_rules_answer_is_checked(workspace)
+        check_a_machine_made_before(planner)
+    check_the_reader()
     check_profiles()
     print("VFIO CPU pinning contract: OK")
     return 0
