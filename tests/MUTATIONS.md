@@ -12021,3 +12021,47 @@ does not name stayed green. With the existing check alone, a second start by
 the same action, `holder-keyed-on-the-action` stays green: the pairs of
 different starts are what turns it red. This is software verification only: no
 Machine with the lease exists yet, and neither start was launched on hardware.
+
+## The disk is checked before the boot step
+
+`python tests/playbook_topology_contract.py`. `P` is `playbooks/foundation.yml`,
+`T` is `roles/bootstrap_storage/tasks/main.yml` and `S` is
+`roles/brick_guard/tasks/stamp.yml`. The contract has three parts: `before`
+reads `ansible-playbook --list-tasks` and wants every task of
+`bootstrap_storage` listed before the first task of `vfio_boot`; `guards` reads
+the same listing and wants every role of the play once, in the play's order,
+each `brick_guard` just before the brick it names and each brick after the
+bricks it requires; `reads` has the Ansible engine evaluate the conditions of
+`bootstrap_storage` with the play's variables, in check mode and outside it,
+and wants what runs to be assertions, `stat`, `set_fact`, three read commands
+with their exact argv, and the brick record. `order` is the pinned list of
+roles, which `python tests/static_contract.py` holds too (`foundation role
+order drift`). Run on 2026-12-28, each break alone with the file restored from
+a copy after it; the untouched files were green before the first and after the
+last.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `boot-step-first` | `P`: the guard and `bootstrap_storage` after `gpu_handoff`, as before. | `before`: `the boot entries are written before the storage check ends: ['Refuse an unsupported bootstrap storage operation', ...`; `order` |
+| `guard-moved-alone` | `P`: the guard stays, `bootstrap_storage` goes after `gpu_handoff`. | `before`: the same message; `guards`: `a guard does not come just before the brick it guards: {'role': 'brick_guard', 'vars': {'brick_guard_brick': 'bootstrap_storage'}} before vfio_boot`; `order` |
+| `mountpoint-created` | `T`: a `file` task that creates the mountpoint, before the first look at it. | `reads`: `the storage validation holds a module that can write: [('Create the VM-store mountpoint', 'file')]` |
+| `mountpoint-created-outside-check-mode` | `T`: the same task with `when: not ansible_check_mode`. | `reads`: the same message |
+| `shell-added` | `T`: a `shell` task with `changed_when: false`. | `reads`: `... a module that can write: [('Prepare the store', 'shell')]` |
+| `read-becomes-chattr` | `T`: the `lsattr -d` argv becomes `/usr/bin/chattr +C`. | `reads`: the three argv, the second `['/usr/bin/chattr', '+C', '--', '/var/lib/libvirt/images']` |
+| `read-may-change` | `T`: the topology validation loses `changed_when: false`. | `reads`: `Validate declared topology against the mounted source and fsroot may report a change` |
+| `record-elsewhere` | `S`: one more `copy`, to `/boot/loader/entries/record.conf`. | `reads`: the two expected writes and `('copy', '/boot/loader/entries/record.conf', None)` |
+| `foundation-adopts` | `P`: the play sets `bootstrap_storage_operation: adopt`. | `reads`: `foundation.yml does not only validate` |
+| `check-conditional` | `P`: the `bootstrap_storage` entry has `when: hardware_probe_gpu_passthrough \| bool`. | `before`: `the storage check is not one unconditional role of the play`; `reads`: `AnsibleUndefinedVariable: ... 'hardware_probe_gpu_passthrough' is undefined` |
+| `check-tagged` | `P`: the entry has `tags: [never]`. | `before`: `the listing lost the storage check or the boot step`; `guards`: the listed roles, without `bootstrap_storage` |
+| `check-before-kvm` | `P`: the guard and `bootstrap_storage` before `kvm_host`. | `guards`: `bootstrap_storage runs before ['kvm_host'], which it requires`; `order` |
+| `guard-dropped` | `P`: no guard before `bootstrap_storage`. | `guards`: `['image_store']`; `order` |
+| `role-lost` | `P`: no `lab_isolation`. | `guards`: `a role is lost or added: [...]`; `order` |
+| `role-twice` | `P`: `network_domains` once more, after `lab_isolation`. | `guards`: `a role is repeated: [...]`; `order` |
+
+All fifteen were red. `boot-step-first` leaves `guards` green, as it should:
+each guard is still just before its brick, only too late. `check-conditional`
+stops `reads` with an error and not with one of its own messages: a condition
+that needs a result of the run cannot be decided without running, and the
+contract refuses to guess. This is software verification only: Ansible listed
+and evaluated the tasks, nothing was applied, and no computer with another disk
+layout was given to the playbook.

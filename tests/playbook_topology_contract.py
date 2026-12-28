@@ -8,10 +8,20 @@ managed-session lifecycle opt-in, and the installed Ansible engine
 evaluates the role tasks with the play's effective variables to prove the
 managed session catalog, both session targets and the Quickshell coupling
 are staged. A single exact reconciliation play follows final deployment. No task runs and no host is contacted.
+
+The foundation checks the storage before it changes how the computer starts.
+Ansible's own listing of playbooks/foundation.yml must show every task of
+bootstrap_storage before the first task of vfio_boot, every role of the play
+once and in the play's order, each brick_guard just before the brick it
+names, and each brick after the bricks it requires. The engine then evaluates
+the conditions of bootstrap_storage with the play's own variables: what runs
+in the validate operation only reads, except the brick record and its
+directory.
 """
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -22,6 +32,27 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 V1_HOST = "playbooks/v1-host.yml"
+FOUNDATION = "playbooks/foundation.yml"
+# The storage check comes before vfio_boot, the first role that writes below
+# /boot: a disk the installer did not prepare is refused before the boot
+# entries, the initramfs configuration and the default entry are touched.
+# base, hardware_probe and kvm_host have run by then, and what they set up
+# stays.
+FOUNDATION_ROLES = [
+    "base",
+    "hardware_probe",
+    "kvm_host",
+    "brick_guard",
+    "bootstrap_storage",
+    "vfio_boot",
+    "network_domains",
+    "lab_isolation",
+    "gpu_handoff",
+    "brick_guard",
+    "image_store",
+]
+# Modules that cannot change the host, whatever their arguments.
+READ_ONLY_ACTIONS = {"assert", "stat", "set_fact"}
 LIFECYCLE = "host_desktop_hyprland_session_lifecycle_enabled"
 # Keys a play in the followed closure may carry. A play with tasks,
 # pre_tasks, post_tasks or handlers could hide a role from this closure.
@@ -165,21 +196,96 @@ def test_foundation_is_the_complete_headless_host_target() -> None:
     play = plays[0]
     assert play["hosts"] == "hypervisor"
     roles = [role_name(entry) for entry in play["roles"]]
-    assert roles == [
-        "base",
-        "hardware_probe",
-        "kvm_host",
-        "vfio_boot",
-        "network_domains",
-        "lab_isolation",
-        "gpu_handoff",
-        "brick_guard",
-        "bootstrap_storage",
-        "brick_guard",
-        "image_store",
-    ]
+    assert roles == FOUNDATION_ROLES, roles
     assert "host_desktop_sway" not in roles and "looking_glass" not in roles
     assert "guest" not in roles and "image_factory" not in roles
+
+
+def listed_tasks(entry: str) -> list[tuple[str, str]]:
+    """What Ansible itself says ``entry`` would run: (role, task), in order.
+
+    ``ansible-playbook --list-tasks`` loads the playbook, its roles and its
+    static imports, connects to nothing and runs nothing. A task that
+    includes another role by name is listed without a role; it belongs to
+    the role whose tasks it follows. A line this cannot read is a refusal.
+    """
+    result = subprocess.run(
+        ["ansible-playbook", "--list-tasks", "-i", "inventory.ini", entry],
+        capture_output=True, text=True, cwd=ROOT, check=False,
+    )
+    assert result.returncode == 0, f"{entry} cannot be listed: {result.stderr}"
+    lines = result.stdout.splitlines()
+    assert lines.count("    tasks:") == 1, f"{entry} does not list exactly one play"
+    listing: list[tuple[str, str]] = []
+    for line in lines[lines.index("    tasks:") + 1:]:
+        if not line.strip():
+            continue
+        assert line.startswith("      ") and line.count("\tTAGS: [") == 1, f"unreadable listing line: {line!r}"
+        name = line[6:].partition("\tTAGS: [")[0]
+        role, separator, task = name.partition(" : ")
+        if separator and (ROOT / "roles" / role).is_dir():
+            listing.append((role, task))
+            continue
+        assert listing, f"{name!r} is listed before any role"
+        listing.append((listing[-1][0], name))
+    assert listing, f"{entry} lists no task"
+    return listing
+
+
+def role_runs(listing: list[tuple[str, str]]) -> list[str]:
+    """The roles of a listing in order, one name per unbroken run of tasks."""
+    runs: list[str] = []
+    for role, _ in listing:
+        if not runs or runs[-1] != role:
+            runs.append(role)
+    return runs
+
+
+def test_foundation_checks_storage_before_the_boot_entries() -> None:
+    listing = listed_tasks(FOUNDATION)
+    storage = [index for index, (role, _) in enumerate(listing) if role == "bootstrap_storage"]
+    boot = [index for index, (role, _) in enumerate(listing) if role == "vfio_boot"]
+    assert storage and boot, "the listing lost the storage check or the boot step"
+    late = [listing[index][1] for index in storage if index > boot[0]]
+    assert not late, f"the boot entries are written before the storage check ends: {late}"
+    # The validation and the record of it are both part of the check.
+    names = [listing[index][1] for index in storage]
+    assert "Validate declared topology against the mounted source and fsroot" in names, names
+    assert names[-1] == "Record that the bootstrap_storage brick is available", names
+    # A condition or a tag on the entry could skip the check and keep the boot step.
+    entries = load_yaml(FOUNDATION)[0]["roles"]
+    assert [entry for entry in entries if role_name(entry) == "bootstrap_storage"] == ["bootstrap_storage"], (
+        "the storage check is not one unconditional role of the play"
+    )
+
+
+def test_foundation_listing_keeps_each_guard_before_its_brick() -> None:
+    entries = load_yaml(FOUNDATION)[0]["roles"]
+    runs = role_runs(listed_tasks(FOUNDATION))
+    # Ansible lists every role the play names, in the play's order.
+    assert runs == [role_name(entry) for entry in entries], runs
+    bricks = [name for name in runs if name != "brick_guard"]
+    assert len(bricks) == len(set(bricks)), f"a role is repeated: {bricks}"
+    assert sorted(bricks) == sorted(name for name in FOUNDATION_ROLES if name != "brick_guard"), (
+        f"a role is lost or added: {bricks}"
+    )
+    guarded: list[str] = []
+    for index, entry in enumerate(entries):
+        if role_name(entry) != "brick_guard":
+            continue
+        assert index + 1 < len(runs), "a guard is the last role of the play"
+        assert entry == {"role": "brick_guard", "vars": {"brick_guard_brick": runs[index + 1]}}, (
+            f"a guard does not come just before the brick it guards: {entry!r} before {runs[index + 1]}"
+        )
+        guarded.append(runs[index + 1])
+    assert guarded == ["bootstrap_storage", "image_store"], guarded
+    # A guard refuses a brick whose prerequisites did not land earlier.
+    requires = load_yaml("group_vars/all/bricks.yml")["brick_requires"]
+    for index, name in enumerate(runs):
+        if name == "brick_guard":
+            continue
+        early = [need for need in requires[name] if need not in runs[:index]]
+        assert not early, f"{name} runs before {early}, which it requires"
 
 
 def test_lab_adds_only_the_interactive_host_layer() -> None:
@@ -310,23 +416,17 @@ class Evaluation:
 _ENGINE_READY = False
 
 
-def evaluate_playbook(root: Path, entry: str) -> Evaluation:
-    """Evaluate host_desktop_hyprland and host_sleep_guard task inputs.
+def load_engine(root: Path, entry: str) -> tuple[Any, Any, Any, Any]:
+    """Load ``entry`` with the installed Ansible engine: loader, variables, host, playbook.
 
-    The installed Ansible engine loads the playbook with its imports, role
-    defaults, inventory and group_vars, then templates the ``when``, loop
-    and arguments of every file-writing task with the variables Ansible
-    gives that task. Model a real apply with the fallback palette and a
-    fresh Hyprland-first Ly catalog. The managed-session contract separately
-    exercises both upgrade orders. Nothing is executed.
+    The playbook comes with its imports, role defaults, inventory and
+    group_vars. Nothing is executed.
     """
     global _ENGINE_READY
     from ansible.inventory.manager import InventoryManager
     from ansible.parsing.dataloader import DataLoader
     from ansible.playbook import Playbook
-    from ansible.playbook.block import Block
     from ansible.plugins.loader import init_plugin_loader
-    from ansible.template import Templar
     from ansible.vars.manager import VariableManager
 
     if not _ENGINE_READY:
@@ -339,18 +439,36 @@ def evaluate_playbook(root: Path, entry: str) -> Evaluation:
     host = inventory.get_host("localhost")
     assert host is not None and "hypervisor" in [g.name for g in host.get_groups()]
     playbook = Playbook.load(str(root / entry), variable_manager=manager, loader=loader)
+    return loader, manager, host, playbook
 
-    def tasks(blocks: list[Any]) -> Iterator[Any]:
-        for block in blocks:
-            for item in block.block:
-                if isinstance(item, Block):
-                    yield from tasks([item])
-                else:
-                    yield item
 
+def flat_tasks(blocks: list[Any]) -> Iterator[Any]:
+    from ansible.playbook.block import Block
+
+    for block in blocks:
+        for item in block.block:
+            if isinstance(item, Block):
+                yield from flat_tasks([item])
+            else:
+                yield item
+
+
+def evaluate_playbook(root: Path, entry: str) -> Evaluation:
+    """Evaluate host_desktop_hyprland and host_sleep_guard task inputs.
+
+    The installed Ansible engine loads the playbook with its imports, role
+    defaults, inventory and group_vars, then templates the ``when``, loop
+    and arguments of every file-writing task with the variables Ansible
+    gives that task. Model a real apply with the fallback palette and a
+    fresh Hyprland-first Ly catalog. The managed-session contract separately
+    exercises both upgrade orders. Nothing is executed.
+    """
+    from ansible.template import Templar
+
+    loader, manager, host, playbook = load_engine(root, entry)
     result = Evaluation()
     for play in playbook.get_plays():
-        for task in tasks(play.compile()):
+        for task in flat_tasks(play.compile()):
             role = task._role.get_name() if task._role is not None else None
             if role not in ("host_desktop_hyprland", "host_sleep_guard"):
                 continue
@@ -512,6 +630,79 @@ def test_v1_host_stages_managed_lifecycle() -> None:
     assert any("not a YAML true" in gap for gap in bare), bare
     assert any("managed catalog does not receive" in gap for gap in bare), bare
     assert any("Quickshell is not coupled" in gap for gap in bare), bare
+
+
+def test_foundation_storage_check_only_reads() -> None:
+    """What bootstrap_storage runs for foundation.yml leaves the host as it was.
+
+    The conditions are evaluated with the variables the play gives each
+    task, in check mode and outside it. A condition this cannot decide
+    without a result of the run is an error, never a task left out.
+    """
+    from ansible.template import Templar
+
+    loader, manager, host, playbook = load_engine(ROOT, FOUNDATION)
+    ran: list[tuple[str, str, Any, Any, dict[str, Any]]] = []
+    for play in playbook.get_plays():
+        for task in flat_tasks(play.compile()):
+            if task._role is None or task._role.get_name() != "bootstrap_storage":
+                continue
+            if task.action == "meta" and task.implicit:
+                continue
+            variables = dict(manager.get_vars(play=play, host=host, task=task))
+            assert variables["bootstrap_storage_operation"] == "validate", "foundation.yml does not only validate"
+            # The engine is loaded from the repository root; a run has the playbook's directory.
+            variables["playbook_dir"] = str(ROOT / "playbooks")
+            runs = False
+            for check_mode in (False, True):
+                templar = Templar(loader=loader, variables={**variables, "ansible_check_mode": check_mode})
+                runs = all(templar.evaluate_conditional(condition) for condition in task.when) or runs
+            if runs:
+                ran.append((task.get_name().split(" : ", 1)[-1], task.action.rsplit(".", 1)[-1], play, task, variables))
+
+    assert ran, "the storage check runs nothing"
+    writers = [
+        (name, action) for name, action, *_ in ran if action not in READ_ONLY_ACTIONS | {"command", "include_role"}
+    ]
+    assert not writers, f"the storage validation holds a module that can write: {writers}"
+
+    # A command is as harmless as its argv: each one is a read that is known here.
+    argvs = []
+    for name, action, _, task, variables in ran:
+        if action != "command":
+            continue
+        assert set(task.args) <= {"argv", "stdin"}, f"{name}: {sorted(task.args)}"
+        never = task.changed_when if isinstance(task.changed_when, list) else [task.changed_when]
+        assert never == [False], f"{name} may report a change"
+        argvs.append(Templar(loader=loader, variables=variables).template(task.args["argv"]))
+    guard_tool = ROOT / "tools/bootstrap_storage_guard.py"
+    assert guard_tool.is_file() and not guard_tool.is_symlink()
+    mountpoint, store = "/var/lib/libvirt/images", "/var/lib/libvirt/images/hyperlab"
+    assert argvs == [
+        ["/usr/bin/findmnt", "-J", "-T", mountpoint, "-o", "TARGET,SOURCE,FSTYPE,FSROOT,OPTIONS"],
+        ["/usr/bin/lsattr", "-d", "--", mountpoint],
+        ["/usr/bin/python", str(guard_tool), "--mode", "validate",
+         "--contract", "/etc/privatestack/bootstrap-storage.yml", "--hyperlab-root", store],
+    ], argvs
+
+    # The one write: the record that the brick is there, after every refusal.
+    # Ansible resolves the include, so the tasks are the ones a run would get.
+    includes = [index for index, (_, action, *_) in enumerate(ran) if action == "include_role"]
+    assert includes == [len(ran) - 1], "the brick record is not the single include, after everything else"
+    _, _, play, stamp, _ = ran[-1]
+    blocks, _ = stamp.get_block_list(play=play, variable_manager=manager, loader=loader)
+    written = []
+    for task in flat_tasks(blocks):
+        action = task.action.rsplit(".", 1)[-1]
+        if action in READ_ONLY_ACTIONS or (action == "meta" and task.implicit):
+            continue
+        variables = dict(manager.get_vars(play=play, host=host, task=task))
+        args = Templar(loader=loader, variables=variables).template(task.args)
+        written.append((action, args.get("dest") or args.get("path"), args.get("state")))
+    assert written == [
+        ("file", "/etc/privatestack/bricks", "directory"),
+        ("copy", "/etc/privatestack/bricks/bootstrap_storage", None),
+    ], written
 
 
 def write_fixture(root: Path, files: dict[str, str]) -> None:
