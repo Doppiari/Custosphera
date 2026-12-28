@@ -190,6 +190,8 @@ def install(config_path):
         # The sync that puts a kept log's new name on disk.
         if pathlib.Path(directory) == deleted and once("sync-deleted"):
             raise OSError(errno.EIO, "injected deleted directory fsync failure")
+        if pathlib.Path(directory) == provisioning and once("sync-provisioning"):
+            raise OSError(errno.EIO, "injected provisioning directory fsync failure")
         return real_kept_sync(directory)
 
     machine_provision._fsync_directory = kept_sync
@@ -236,6 +238,11 @@ def install(config_path):
                 note("link without the Machine lock: " + target.name)
             if target.name.endswith(".log.1") and once("link-earlier-log"):
                 raise OSError(errno.EACCES, "injected log link failure")
+            if target.name.endswith(".log") and once("name-taken"):
+                # Another writer takes the name after it was judged free.
+                taken = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                os.write(taken, b"another writer's\\n")
+                os.close(taken)
             result = real_link(source, destination, *args, **kwargs)
             if "watch-forget" in faults:
                 note("linked deleted/" + target.name)
@@ -1035,6 +1042,75 @@ class Forgettable:
         return stamp
 
 
+def check_kept_logs_are_never_replaced(state: Path) -> None:
+    """Contract 4 of `check_forget`: the function that keeps the logs, twice
+    with one stamp, for the logs of a Machine created again under the name."""
+    kept_from = state / "hyperlab/provisioning"
+    kept_in = kept_from / "deleted"
+    first, later = "20261228T101500Z", "20261228T101501Z"
+
+    def refused(kind: type[Exception], needle: str, name: str, stamp: str, **options: Any) -> None:
+        try:
+            answer = keep_deleted_logs(name, stamp, state_home=state, **options)
+        except kind as exc:
+            require(needle in str(exc), f"keeping the logs of {name!r} under {stamp!r} refused otherwise: {exc}")
+            return
+        raise AssertionError(f"keeping the logs of {name!r} under {stamp!r} was not refused: {answer}")
+
+    def moves(stamp: str) -> list[tuple[Path, Path]]:
+        return [(kept_from / f"fgt-40.{key}", kept_in / f"fgt-40-{stamp}.{key}") for key in LOGS]
+
+    def observed(*found: Path) -> list[Any]:
+        return [((info := path.lstat()).st_ino, info.st_mode, path.read_bytes()) if os.path.lexists(path) else None
+                for path in found]
+
+    require(keep_deleted_logs("fgt-40", first, state_home=state) == [] and not state.exists(),
+            "with no provisioning directory there is a log to keep, or a directory was made")
+    kept_from.mkdir(parents=True)
+    kept_from.chmod(0o700)
+    require(keep_deleted_logs("fgt-40", first, state_home=state) == [] and not kept_in.exists(),
+            "with no log there is one to keep, or deleted/ was made for nothing")
+    for (source, _destination), data in zip(moves(first), (b"first life\n", b"first life, the run before\n")):
+        Forgettable.private(source, data)
+    sources = observed(*(source for source, _destination in moves(first)))
+    require(keep_deleted_logs("fgt-40", first, state_home=state, move=False) == moves(first)
+            and not kept_in.exists() and observed(*(source for source, _destination in moves(first))) == sources,
+            "judging the logs without moving them changed something, or planned other moves")
+    require(keep_deleted_logs("fgt-40", first, state_home=state) == moves(first)
+            and observed(*(destination for _source, destination in moves(first))) == sources
+            and observed(*(source for source, _destination in moves(first))) == [None, None]
+            and stat.S_IMODE(kept_in.lstat().st_mode) == 0o700
+            and all(stat.S_IMODE(mode) == 0o600 for _inode, mode, _data in sources),
+            "the logs were not moved to deleted/ as the files they were")
+    kept = observed(*(destination for _source, destination in moves(first)))
+    for (source, _destination), data in zip(moves(first), (b"second life\n", b"second life, the run before\n")):
+        Forgettable.private(source, data)
+    sources = observed(*(source for source, _destination in moves(first)))
+    for options in ({"move": False}, {}):
+        refused(Unavailable, f"{moves(first)[0][1]} exists", "fgt-40", first, **options)
+    # Every destination is judged before any log moves: with only the
+    # earlier log's destination taken, the other log stays where it is.
+    moves(first)[0][1].unlink()
+    refused(Unavailable, f"{moves(first)[1][1]} exists", "fgt-40", first)
+    require(observed(*(source for source, _destination in moves(first))) == sources
+            and observed(*(destination for _source, destination in moves(first))) == [None, kept[1]],
+            "a refusal to replace a kept log moved or replaced something")
+    require(keep_deleted_logs("fgt-40", later, state_home=state) == moves(later)
+            and observed(*(destination for _source, destination in moves(later))) == sources
+            and observed(moves(first)[1][1]) == [kept[1]],
+            "under another stamp the logs of the second Machine were not kept beside the first's")
+    # A name or a stamp of another shape would name another path.
+    for name, stamp in (("fgt-40", "2026-12-28T10:15:00Z"), ("fgt-40", f"../{first}"), ("fgt-40", ""),
+                        ("fgt-40", first + "\n"), ("fgt-40", first.lower()), ("../fgt-40", first),
+                        ("FGT-40", first), ("", first)):
+        refused(ContractError, "YYYYMMDDTHHMMSSZ", name, stamp)
+        refused(ContractError, "YYYYMMDDTHHMMSSZ", name, stamp, move=False)
+    require(sorted(path.name for path in kept_from.rglob("*"))
+            == sorted(["deleted", *(destination.name for stamp in (first, later)
+                                    for _source, destination in moves(stamp)[(stamp == first):])]),
+            f"the refusals left something behind: {sorted(path.name for path in kept_from.rglob('*'))}")
+
+
 def check_forget(lab: Lab) -> None:
     """`machine forget` removes what names a Machine whose domain is gone (ADR 0053).
 
@@ -1179,6 +1255,40 @@ def check_forget(lab: Lab) -> None:
             and [part.strip() for part in result.stderr.split("kept: ")[1].split(";")[0].split(",")]
             == [str(machine.left[key]) for key in (*LOGS, "lock")],
             f"a log that is still where it was is not said kept: {result.stderr}")
+
+    # The name a log goes to is taken after it was judged free: the move
+    # itself refuses, and what took the name is not replaced.
+    machine = Forgettable(lab, "fgt-12")
+    machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+    before = machine.identity()
+    result = machine.forget("name-taken")
+    require("name-taken with no record" in lab.events(),
+            f"fixture: the log's new name was not taken before its move: {lab.events()}")
+    require(result.returncode != 0 and "exists; a kept log is never replaced" in result.stderr,
+            f"a forget went on over a name taken at the move: {result.stdout} {result.stderr}")
+    there = sorted(path for path in machine.deleted.iterdir() if path.name.startswith("fgt-12-"))
+    require(len(there) == 1 and there[0].name.endswith(".log") and there[0].read_bytes() == b"another writer's\n"
+            and str(there[0]) in result.stderr,
+            f"a name taken at the move was replaced, or the refusal does not name it: {there} {result.stderr}")
+    require(machine.identity() == {**before, **dict.fromkeys(FORGOTTEN)}
+            and "; moved: " not in result.stderr
+            and [part.strip() for part in result.stderr.split("kept: ")[1].split(";")[0].split(",")]
+            == [str(machine.left[key]) for key in (*LOGS, "lock")],
+            f"a forget refused at the move did not keep both logs and the lock where they were: {result.stderr}")
+
+    # The removal of the old names cannot be put on disk: both logs are
+    # under deleted/, and the lock stays, since the forget did not finish.
+    machine = Forgettable(lab, "fgt-13")
+    machine.receipt("finished", ("ok", "ok", "ok"), reads="finished")
+    before = machine.identity()
+    result = machine.forget("sync-provisioning")
+    require("sync-provisioning with no record" in lab.events(),
+            f"fixture: the sync of the provisioning directory was not struck: {lab.events()}")
+    require(result.returncode != 0 and machine.identity() == {**dict.fromkeys(before), "lock": before["lock"]}
+            and result.stderr.split("kept: ")[1].split(";")[0] == str(machine.left["lock"])
+            and all(f"{machine.left[key]} to " in result.stderr.split("; moved: ")[1].split(";")[0] for key in LOGS),
+            f"a forget that could not sync the moves went on, or does not say what it moved: "
+            f"{result.stdout} {result.stderr}")
 
     # The lock cannot be removed: everything else is done, and it is named.
     machine = Forgettable(lab, "fgt-08")
@@ -1381,73 +1491,8 @@ def check_forget(lab: Lab) -> None:
     # above had the reason it gave and no other.
     machine.expect_forgotten(machine.forget(), FORGOTTEN, "the Machine every refusal kept")
 
-    # Contract 4: a kept log is never replaced. The function itself, twice
-    # with one stamp, for the logs of a Machine created again under the name.
-    state = lab.root / "kept-logs-state"
-    kept_from = state / "hyperlab/provisioning"
-    kept_in = kept_from / "deleted"
-    first, later = "20261228T101500Z", "20261228T101501Z"
-
-    def refused(kind: type[Exception], needle: str, name: str, stamp: str, **options: Any) -> None:
-        try:
-            answer = keep_deleted_logs(name, stamp, state_home=state, **options)
-        except kind as exc:
-            require(needle in str(exc), f"keeping the logs of {name!r} under {stamp!r} refused otherwise: {exc}")
-            return
-        raise AssertionError(f"keeping the logs of {name!r} under {stamp!r} was not refused: {answer}")
-
-    def moves(stamp: str) -> list[tuple[Path, Path]]:
-        return [(kept_from / f"fgt-40.{key}", kept_in / f"fgt-40-{stamp}.{key}") for key in LOGS]
-
-    def observed(*found: Path) -> list[Any]:
-        return [((info := path.lstat()).st_ino, info.st_mode, path.read_bytes()) if os.path.lexists(path) else None
-                for path in found]
-
-    require(keep_deleted_logs("fgt-40", first, state_home=state) == [] and not state.exists(),
-            "with no provisioning directory there is a log to keep, or a directory was made")
-    kept_from.mkdir(parents=True)
-    kept_from.chmod(0o700)
-    require(keep_deleted_logs("fgt-40", first, state_home=state) == [] and not kept_in.exists(),
-            "with no log there is one to keep, or deleted/ was made for nothing")
-    for (source, _destination), data in zip(moves(first), (b"first life\n", b"first life, the run before\n")):
-        Forgettable.private(source, data)
-    sources = observed(*(source for source, _destination in moves(first)))
-    require(keep_deleted_logs("fgt-40", first, state_home=state, move=False) == moves(first)
-            and not kept_in.exists() and observed(*(source for source, _destination in moves(first))) == sources,
-            "judging the logs without moving them changed something, or planned other moves")
-    require(keep_deleted_logs("fgt-40", first, state_home=state) == moves(first)
-            and observed(*(destination for _source, destination in moves(first))) == sources
-            and observed(*(source for source, _destination in moves(first))) == [None, None]
-            and stat.S_IMODE(kept_in.lstat().st_mode) == 0o700
-            and all(stat.S_IMODE(mode) == 0o600 for _inode, mode, _data in sources),
-            "the logs were not moved to deleted/ as the files they were")
-    kept = observed(*(destination for _source, destination in moves(first)))
-    for (source, _destination), data in zip(moves(first), (b"second life\n", b"second life, the run before\n")):
-        Forgettable.private(source, data)
-    sources = observed(*(source for source, _destination in moves(first)))
-    for options in ({"move": False}, {}):
-        refused(Unavailable, f"{moves(first)[0][1]} exists", "fgt-40", first, **options)
-    # Every destination is judged before any log moves: with only the
-    # earlier log's destination taken, the other log stays where it is.
-    moves(first)[0][1].unlink()
-    refused(Unavailable, f"{moves(first)[1][1]} exists", "fgt-40", first)
-    require(observed(*(source for source, _destination in moves(first))) == sources
-            and observed(*(destination for _source, destination in moves(first))) == [None, kept[1]],
-            "a refusal to replace a kept log moved or replaced something")
-    require(keep_deleted_logs("fgt-40", later, state_home=state) == moves(later)
-            and observed(*(destination for _source, destination in moves(later))) == sources
-            and observed(moves(first)[1][1]) == [kept[1]],
-            "under another stamp the logs of the second Machine were not kept beside the first's")
-    # A name or a stamp of another shape would name another path.
-    for name, stamp in (("fgt-40", "2026-12-28T10:15:00Z"), ("fgt-40", f"../{first}"), ("fgt-40", ""),
-                        ("fgt-40", first + "\n"), ("fgt-40", first.lower()), ("../fgt-40", first),
-                        ("FGT-40", first), ("", first)):
-        refused(ContractError, "YYYYMMDDTHHMMSSZ", name, stamp)
-        refused(ContractError, "YYYYMMDDTHHMMSSZ", name, stamp, move=False)
-    require(sorted(path.name for path in kept_from.rglob("*"))
-            == sorted(["deleted", *(destination.name for stamp in (first, later)
-                                    for _source, destination in moves(stamp)[(stamp == first):])]),
-            f"the refusals left something behind: {sorted(path.name for path in kept_from.rglob('*'))}")
+    # Contract 4: a kept log is never replaced.
+    check_kept_logs_are_never_replaced(lab.root / "kept-logs-state")
 
     # What the Machine never had is skipped.
     machine = Forgettable(lab, "fgt-20", project=False, inventory=False)
