@@ -12283,3 +12283,75 @@ for `MachineActions.qml`, whose lists and labels are a copy: `without-first`
 and `labels-swapped` are therefore held by the dispatch check, which runs the
 real file. This is software verification only: no Machine with the lease
 exists yet, no start was launched and nothing was read on hardware.
+## The hardware report says which CPU threads share a core
+
+`python tests/host_cpu_cores_contract.py`. `K` is `tools/cpu_cores.py`, `T` is
+`roles/hardware_probe/tasks/main.yml` and `D` is
+`roles/hardware_probe/defaults/main.yml`. Run on 2026-12-28, each break alone
+with the file restored from a copy after it; the untouched files were green
+before the first and after the last. The contract runs the tool on fixture
+trees first, then reads the role, then runs the role's three tasks and the
+report's own text under Ansible on twenty-three fake hosts, as a first apply, a
+second apply and a preview. One break shows the first case it reaches.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `pairs-by-arithmetic` | `K`: the lists are `n, n + half` for every `n`, not the kernel's. | `six cores paired 2n, 2n+1: the recorded lists are not exactly [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11]]`, with `[[0, 6], [1, 7], ...` answered |
+| `lists-in-another-order` | `K`: the reader's lists are given last core first. | `four cores paired n, n+4: the recorded lists are not exactly [[0, 4], [1, 5], [2, 6], [3, 7]]` |
+| `count-not-compared` | `K`: the comparison with `--threads` is removed. | `fewer threads than the role counted: the answer is not null`, with the four pairs answered for a count of twelve |
+| `first-list-kept` | `K`: a list that names a thread already seen is left out, and the rest answered. | `a thread in two lists: the answer is not null`, with the four pairs answered |
+| `own-list-not-asked` | `K`: a thread without its own file is taken from its sibling's list. | `a thread without its file: the answer is not null` |
+| `unreadable-numbers-crash` | `K`: a list that is not numbers is not caught. | `a list that is not numbers: the tool crashed instead of answering` |
+| `empty-list-kept` | `K`: a list that names no thread is accepted. | `a list with no thread in it: the answer is not null`, with `[[], [0, 4], ...` answered |
+| `strangers-kept` | `K`: the threads named are not compared with the ones the kernel lists. | `a list that names a thread the kernel does not: the answer is not null`, with `[[0, 9], [1]]` answered |
+| `null-is-a-failure` | `K`: exit 1 when the answer is null. | `a thread without its file: the tool did not answer with exit 0` |
+| `compiled-copy-left` | `K`: `sys.dont_write_bytecode` is not set. | `the tool left files in the checkout it ran from: ['tools/hyperlabctl/hyperlabctl/__pycache__', ...` |
+| `threads-fixed` | `T`: `--threads` is given `8`. | `the reading task does not run the tool on the counted threads` |
+| `preview-does-not-read` | `T`: the reading task has no `check_mode: false`. | `the reading task carries more than a read needs: [...]`, the list without `check_mode` |
+| `read-may-fail` | `T`: the reading task has no `failed_when: false`. | the same message, the list without `failed_when` |
+| `read-counts-as-change` | `T`: the reading task has no `changed_when: false`. | the same message, the list without `changed_when` |
+| `read-as-root` | `T`: the reading task has `become: true`. | the same message, the list with `become` |
+| `any-answer-kept` | `T`: the answer is kept whenever the tool exits 0. | `the cores kept are not the tool's answer, or are kept whatever its shape` |
+| `shape-any-document` | `T`: the shape accepts any value of `cpu_cores`. | `a tool that answers a text instead of lists, first apply: the tasks ran as [...]`, the saying task skipped |
+| `shape-anything` | `T`: the shape accepts any text. | the same |
+| `shape-allows-empty-core` | `T`: the shape accepts a core without threads. | `a tool that answers a core without threads, first apply: the tasks ran as [...]`, the saying task skipped |
+| `never-said` | `T`: the saying task never runs. | `the run does not say it exactly when no cores are recorded` |
+| `reason-not-said` | `T`: the message does not carry the tool's reason. | `a thread without its file, first apply: the run does not say that the cores could not be read, and why` |
+| `line-not-written` | `T`: the report has no `cpu_cores` line. | `the report does not have exactly one cpu_cores line, written from the kept cores` |
+| `line-written-twice` | `T`: a second `cpu_cores: null` line follows the first. | the same message |
+| `line-before-the-threads` | `T`: the line is written before `cpu_threads`. | `the cpu_cores line does not follow cpu_threads` |
+| `line-as-text` | `T`: the lists are written as a quoted text. | `the report does not have exactly one cpu_cores line, written from the kept cores` |
+| `another-tool` | `D`: the tool is `tools/cores.py`. | `hardware_probe does not run this repository's tools/cpu_cores.py` |
+| `another-root` | `D`: the lists are read under `/tmp`. | `hardware_probe does not read this computer's own lists` |
+| `default-given-twice` | `D`: the root is given twice. | `duplicate YAML keys in .../roles/hardware_probe/defaults/main.yml` |
+
+All twenty-eight were red. The breaks of the reading, of the kept answer and of
+the line are stopped by the reading of the role, before Ansible starts. With
+that reading left out, the run under Ansible is red by itself for each of these:
+
+| Mutation | Observed red, from the run alone |
+| --- | --- |
+| `threads-fixed` | `six cores paired n, n+6, first apply: the tasks ran as [...]`, the saying task `ok` where the lists were readable |
+| `preview-does-not-read` | `four cores paired n, n+4, preview: the tasks ran as [('Read which CPU threads share a core', 'skipped'), ...` |
+| `read-may-fail` | `a checkout without the tool, first apply: the tasks ran as [('Read which CPU threads share a core', 'failed')]` |
+| `read-counts-as-change` | `four cores paired n, n+4, first apply: reading the lists counts as a change` |
+| `any-answer-kept` | `a tool that answers a text instead of lists, first apply: the tasks ran as [...]`, the saying task skipped |
+| `never-said` | `a thread without its file, first apply: the tasks ran as [...]`, the saying task skipped |
+| `line-written-twice` | `four cores paired n, n+4, first apply: the report is not YAML that says each key once (duplicate mapping key: cpu_cores)` |
+| `line-before-the-threads` | `four cores paired n, n+4, first apply: the report's keys are [..., 'cpu_cores', 'cpu_threads', 'detected_pci_ids']` |
+
+`first-list-kept` needs the tree it is given: thread 5 says `1,4-5`, so that
+the first list each thread is in still makes four whole pairs of eight threads.
+On a tree where thread 1 says `0-1` instead, the lists kept leave threads 4 and
+5 out, the comparison with the threads the kernel lists still answers null, and
+the break stays green: tried with the broken tool on both trees.
+
+`compiled-copy-left` is run in a copy of the checkout that holds only the tool
+and the two files of the reader, with no variable that stops Python from
+writing: the role may run the tool as root in a checkout that is not root's.
+
+The fake hosts are inventory names reached with the local connection, and the
+report task is run without its owner and group, which only root can give. This
+is software verification only: no host was applied, and the lists of no laptop
+were read for this table except those of the computer that ran the contract,
+which the contract accepts whatever they are.
