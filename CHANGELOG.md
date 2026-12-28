@@ -26,6 +26,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** a setup run or a check that was waiting for a Machine while that Machine was
   being forgotten now stops with nothing started, instead of going on for a Machine that is
   no longer there. This passes the automated tests; it has not been run on a laptop yet.
+- **Added:** the nested test lab can now have two emulated USB sticks plugged in and pulled
+  out while it runs, so handing a USB device to a Machine can be tried without real
+  hardware. A stick is never part of the lab as it is saved: when the lab stops, it comes
+  back without one. This passes the automated tests; it has not yet been tried in the lab.
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's
