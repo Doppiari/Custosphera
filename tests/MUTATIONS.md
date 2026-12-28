@@ -12798,8 +12798,9 @@ The full contract passed before the first break and after restoration.
 These tests use a stand-in throughout. They build no boot image.
 ## GPU Machines get whole CPU cores of the report on the second laptop
 
-`python tests/vfio_cpu_pinning_contract.py`. `K` is `tools/vfio_plan.py` and
-`P` is `group_vars/all/hardware.yml`. Run on 2026-12-28, each break alone with
+`python tests/vfio_cpu_pinning_contract.py`. `K` is `tools/vfio_plan.py`, `P`
+is `group_vars/all/hardware.yml`, `V` is `roles/guest/tasks/validate.yml` and
+`S` is `roles/guest/tasks/start.yml`. Run on 2026-12-28, each break alone with
 the file restored from a copy after it; the untouched files were green before
 the first and after the last. The contract runs the planner with the argv of
 `roles/guest/tasks/vfio.yml` on reports written as `hardware_probe` writes
@@ -12824,18 +12825,33 @@ them, and stops at the first case that fails.
 | `numbers-not-named` | `K`: a number of vCPUs without a plan gets the sentence of written plans. | `3 vCPUs: refused as '... no reviewed CPU pinning plan exists for 3 vCPUs'` |
 | `by-core-for-the-first-laptop` | `K`: plans by core are used whenever the report has `cpu_cores`. | `the first laptop, its own pairs, 2 vCPUs: not refused` |
 | `a-copy-of-the-rule` | `K`: the plans come from a copy of the rule that keeps disk I/O on the first core. | `six cores paired n, n+6, 4 vCPUs: the plan is {...}`, disk I/O on `0,6` |
-| `compiled-copy-left` | `K`: `sys.dont_write_bytecode` is not set while the rule is read. | `the planner left files beside the rule it read: ['tools/hyperlabctl/hyperlabctl/__pycache__', ...` |
-| `rule-missing-crashes` | `K`: a rule that cannot be imported is not caught. | `a checkout without the rule: not refused; the planner exited 1` |
+| `rule-imported-by-name` | `K`: the rule is imported as `hyperlabctl.hardware` with its directory first on the path. | `the planner left files beside the rule it read: ['tools/hyperlabctl/hyperlabctl/__pycache__', ...` |
+| `rule-found-elsewhere` | `K`: when the checkout has no rule, the one Python finds by name is used. | `a checkout without the rule's package, another copy importable: not refused` |
+| `link-followed` | `K`: the rule is read with `read_bytes()`. | `a rule that is a link to another copy, another copy importable: not refused` |
+| `directory-links-followed` | `K`: a directory on the way to the rule may be a link. | `a rule whose directory is a link to another copy, another copy importable: not refused` |
+| `second-name-accepted` | `K`: a rule with two names is read. | `a rule with a second name, another copy importable: not refused` |
+| `reader-reworded` | `K`: one sentence of `policy_bytes` differs from the one in `hardware_probe`. | `the planner does not open the rule with hardware_probe's policy_bytes, word for word` |
+| `rule-unreadable-crashes` | `K`: a rule that cannot be opened is not caught where it is read. | `a checkout without the rule's package, another copy importable: refused as "... [Errno 2] No such file or directory: 'hyperlabctl'"` |
+| `rule-without-function-crashes` | `K`: a rule that defines no `pinning_plans` is called all the same. | `a rule without pinning_plans, another copy importable: not refused; the planner exited 1` |
+| `generated-plans-may-overlap` | `K`: plans by core skip the check that the guest shares no thread with the emulator. | `a rule that answers the guest on the emulator's core: not refused` |
+| `generated-topology-not-checked` | `K`: plans by core skip the product of the topology. | `a rule that answers a topology of six for four vCPUs: not refused` |
+| `generated-pin-count-not-checked` | `K`: plans by core skip the count of pins. | `a rule that answers six pins for four vCPUs: not refused` |
+| `generated-threads-not-bounded` | `K`: plans by core may name a thread beyond the host's. | `a rule that answers a thread the computer does not have: not refused` |
+| `answer-ends-with-crlf` | `K`: the answer ends with a carriage return and a line feed. | `the first laptop, no cpu_cores line, 4 vCPUs: the answer changed: it ends with b'level": 3}\r\n'` |
+| `record-compared-without-pins` | `V`: the record and the plan are compared by their GPU only. | `a Machine made before plans by core is accepted with a record that has no pins` |
+| `start-does-not-validate-first` | `S`: a start validates only a running Machine. | `start.yml does not validate the Machine before anything else` |
 
-All nineteen were red. `strangers-accepted`, `sizes-not-compared`, `any-shape`,
-`true-is-a-thread` and `empty-core-accepted` are still refused, by a check that
-comes later, and are red on the reason: the contract compares the whole
-sentence of every refusal. `null-cores-unpinned` is red on the report without
-the line, the case before the one with `null`. `by-core-for-the-first-laptop`
-answers the first laptop's own pairs exactly as its written plans do, because
-the rule gives those two plans there; it is red on 2 vCPUs, which the written
-plans refuse and the rule accepts, before the report with pairs `2n, 2n+1` is
-reached.
+All thirty-two were red. `strangers-accepted`, `sizes-not-compared`,
+`any-shape`, `true-is-a-thread`, `empty-core-accepted` and
+`rule-unreadable-crashes` are still refused, by a check that comes later, and
+are red on the reason: the contract compares the whole sentence of every
+refusal. `null-cores-unpinned` is red on the report without the line, the case
+before the one with `null`. `by-core-for-the-first-laptop` answers the first
+laptop's own pairs exactly as its written plans do, because the rule gives
+those two plans there; it is red on 2 vCPUs, which the written plans refuse and
+the rule accepts, before the report with pairs `2n, 2n+1` is reached.
+`rule-imported-by-name` is red on the compiled files an import leaves; the
+contract also reads the planner's imports and would name `hyperlabctl` there.
 
 A copy of the rule that says the same as `pinning_plans()` cannot be told from
 the rule by what the planner answers: `a-copy-of-the-rule` is red because the
@@ -12843,8 +12859,15 @@ copy differs. What holds the copy away is the comparison with what `hyperlabctl
 doctor --hardware --profile` proposes for the same cores, which goes red when
 the two stop agreeing.
 
-The first laptop's answers for 4 and 6 vCPUs are compared with a text built in
-the contract. That text was compared once with what the planner of 7b0b870b
-prints, before the planner was changed, and was the same. The reports are
-fixtures: no report of the second laptop has been read, and no Machine has
-started with a plan by core. This is software verification only.
+The rule itself always gives sound plans, so the checks made on written plans
+are shown to run on plans by core with rules written for the contract, each of
+which answers one unsound plan; the four `generated-` breaks are red on those.
+
+The first laptop's answers for 4 and 6 vCPUs are compared, as bytes, with a
+text built in the contract. That text was compared once with what the planner
+of 7b0b870b prints, before the planner was changed, and was the same. The
+reports are fixtures: no report of the second laptop has been read, and no
+Machine has started with a plan by core. For a Machine made before plans by
+core, the contract evaluates the role's own comparison on two plans the
+planner printed; it does not run the role, and no such Machine was started.
+This is software verification only.
