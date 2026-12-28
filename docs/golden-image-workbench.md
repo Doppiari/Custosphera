@@ -206,9 +206,11 @@ they take and the room there is.
 - Each file is written as `<name>.partial`, flushed to the device, dropped
   from the page cache, read back and compared with its SHA-256, and only then
   given its name; the image gets its name last. A failure or an interruption
-  removes what that run wrote and nothing else. After a power loss or a
-  device pulled out half way a `.partial` file can remain: it is never a
-  complete image, and you remove it yourself.
+  removes what that run wrote and nothing else. When a file cannot be
+  removed, as on a device that stopped taking changes, the run names it
+  beside the first reason. After that, a power loss or a device pulled out
+  half way, a `.partial` file can remain: it is never a complete image, and
+  you remove it yourself.
 - Beside `<id>.qcow2` are the manifest as it is in the checkout and
   `<id>.qcow2.sha256` for `sha256sum -c`. They help a person. The import
   trusts neither: it compares the image with the manifest in the other
@@ -217,9 +219,14 @@ they take and the room there is.
   owners.
 
 The image is private and not redistributable: it is for your own computers.
-It holds no account, home, key or machine identity, but it is your whole
-workstation's software, and the playbook does not encrypt the device. Unmount
-the device before you remove it.
+The seal removed every account and home and the known places of keys and of
+the machine's identity, and scanned the copy for them. That is a list of
+known places, not a proof: a secret stored in an unusual system path is not
+detected (see [Limits](#limits)). The image is also your whole workstation's
+software, and the playbook does not encrypt the device. Treat the stick as
+private: keep it with you, or put it on a device you encrypted yourself, and
+erase it when both computers have the image. Unmount the device before you
+remove it.
 
 On the other computer, with its checkout up to date:
 
