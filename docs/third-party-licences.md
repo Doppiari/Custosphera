@@ -289,7 +289,7 @@ enabled mirrors serve that day. The versions below are those of the official
 package records (`core`, `extra`, `multilib`) on 2026-10-27, read from the
 JSON search API (`https://archlinux.org/packages/search/json/?name=<name>`);
 `bubblewrap`, `virt-firmware` and `waypipe` were added later and read there on
-2026-12-26.
+2026-12-26, `libguestfs` on 2026-12-28.
 The licence column copies the record; the record names the package's own
 licence and does not inventory everything it embeds. The dependency closure
 of these packages was not resolved: it is an explicit requirement of any
@@ -299,8 +299,9 @@ Classes:
 
 - **H** host default: `playbooks/lab.yml` (`foundation.yml` plus
   `host_desktop_common`, `host_desktop_sway` and `looking_glass`);
-- **M** host, on a Machine operation: `guest` (create and reset) and
-  `workbench` (seal and derive);
+- **M** host, on a Machine operation: `guest` (create and reset),
+  `workbench` (seal and derive) and `image_factory` (the import of a Linux
+  image that claims the QEMU Guest Agent);
 - **O** optional host bricks with their own playbooks:
   `host_desktop_hyprland`, `host_audit`, `host_usbguard`, `qemu_apparmor`,
   `measured_boot`, `nitro_sense` (its out-of-tree build is disabled by
@@ -426,6 +427,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [zoxide](https://archlinux.org/packages/extra/x86_64/zoxide/) | extra 0.10.0-1 | MIT | H | host_desktop_sway |
 | [cloud-image-utils](https://archlinux.org/packages/extra/any/cloud-image-utils/) | extra 0.34-1 | GPL-3.0-only | M | guest |
 | [guestfs-tools](https://archlinux.org/packages/extra/x86_64/guestfs-tools/) | extra 1.56.1-1 | GPL-2.0-or-later; LGPL-2.1-or-later | M | workbench |
+| [libguestfs](https://archlinux.org/packages/extra/x86_64/libguestfs/) | extra 1.60.1-3 | GPL-2.0-or-later; LGPL-2.1-or-later | M | image_factory |
 | [qemu-audio-spice](https://archlinux.org/packages/extra/x86_64/qemu-audio-spice/) | extra 11.1.2-1 | BSD-2-Clause; BSD-2-Clause-Patent; BSD-3-Clause; CC0-1.0; FSFAP; GPL-1.0-or-later; GPL-2.0-only; GPL-2.0-only WITH Linux-syscall-note; GPL-2.0-only WITH Linux-syscall-note OR BSD-2-Clause; GPL-2.0-only WITH Linux-syscall-note OR BSD-3-Clause; GPL-2.0-or-later; GPL-2.0-or-later OR BSD-3-Clause; GPL-2.0-or-later WITH Linux-syscall-note; ISC; LGPL-2.0-or-later; LGPL-2.1-only OR BSD-3-Clause; LGPL-2.1-or-later; LicenseRef-Public-Domain; MIT | M | guest |
 | [qemu-chardev-spice](https://archlinux.org/packages/extra/x86_64/qemu-chardev-spice/) | extra 11.1.2-1 | BSD-2-Clause; BSD-2-Clause-Patent; BSD-3-Clause; CC0-1.0; FSFAP; GPL-1.0-or-later; GPL-2.0-only; GPL-2.0-only WITH Linux-syscall-note; GPL-2.0-only WITH Linux-syscall-note OR BSD-2-Clause; GPL-2.0-only WITH Linux-syscall-note OR BSD-3-Clause; GPL-2.0-or-later; GPL-2.0-or-later OR BSD-3-Clause; GPL-2.0-or-later WITH Linux-syscall-note; ISC; LGPL-2.0-or-later; LGPL-2.1-only OR BSD-3-Clause; LGPL-2.1-or-later; LicenseRef-Public-Domain; MIT | M | guest |
 | [qemu-ui-spice-core](https://archlinux.org/packages/extra/x86_64/qemu-ui-spice-core/) | extra 11.1.2-1 | BSD-2-Clause; BSD-2-Clause-Patent; BSD-3-Clause; CC0-1.0; FSFAP; GPL-1.0-or-later; GPL-2.0-only; GPL-2.0-only WITH Linux-syscall-note; GPL-2.0-only WITH Linux-syscall-note OR BSD-2-Clause; GPL-2.0-only WITH Linux-syscall-note OR BSD-3-Clause; GPL-2.0-or-later; GPL-2.0-or-later OR BSD-3-Clause; GPL-2.0-or-later WITH Linux-syscall-note; ISC; LGPL-2.0-or-later; LGPL-2.1-only OR BSD-3-Clause; LGPL-2.1-or-later; LicenseRef-Public-Domain; MIT | M | guest |

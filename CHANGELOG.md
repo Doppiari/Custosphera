@@ -10,6 +10,13 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-28
 
+- **Fixed:** importing a Linux image that says it carries the QEMU Guest Agent now installs
+  the tool that looks inside the image before it downloads or copies anything. On a host
+  that had never sealed an image the tool was missing: the import copied the whole image,
+  was refused at its last check and deleted it. If the tool cannot be installed, the import
+  now stops at once and leaves nothing behind. Checking an image that is already there
+  still installs nothing. This passes the automated tests; no import has run on such a
+  host yet.
 - **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
   nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
   read that setting without ending any session, and stops with the name of the setting if
