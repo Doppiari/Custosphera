@@ -27,6 +27,13 @@ mean each one has been checked on a laptop. Hardware results are kept
   fixed size is refused at its next start until it is reconfigured once, with the confirmed
   command the playbook guide gives. This passes the automated tests; no laptop has started
   these Machines with the new sizes yet.
+- **Added:** a Machine that can run with or without the dedicated GPU now has two start
+  buttons in the Machines view, **Start with the GPU** and **Start without the GPU**, in
+  place of the single **Start**. The first is greyed out, with the reason beside it, while
+  another Machine is using the GPU or when the GPU was already used at a lower trust level
+  since the computer was switched on. No Machine template offers this choice yet, so the
+  buttons appear only for a Machine whose definition was written by hand; this passes the
+  automated tests and has not been tried on a laptop.
 - **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
   nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
   read that setting without ending any session, and stops with the name of the setting if

@@ -188,13 +188,32 @@ preconditions above is completed by that decision.
   start's is, and the shell's tracker reads each as a Start, verified by a
   fresh reading that shows the Machine running. `vm.managed-start` is
   unchanged and starts the defined shape.
-- Not built: no Template offers `gpu_lease`, and no surface offers the
-  choice. The Machines pane and the Sway cockpit start the defined shape; the
+- Built: the two starts in the Machines pane (software-verified in
+  `tests/host_machine_actions_bridge_contract.py`,
+  `tests/host_quickshell_runtime_contract.py` and
+  `tests/host_operation_qml_contract.py`). For a Machine whose spec has the
+  lease, **Power** shows **Start with the GPU** and **Start without the
+  GPU** and no **Start**; every other Machine shows **Start**. The shell's
+  bridge answers the verbs `start-gpu` and `start-no-gpu`, which launch
+  `vm.managed-start-gpu` and `vm.managed-start-no-gpu`, for a shut-off
+  Machine of ours with the lease:
+  - the start with the GPU is refused, with the reason on the row, while
+    another domain that is not shut off holds a passed-through device or
+    could not be read, while `hyperlabctl trust` does not answer with a
+    ladder it trusts, and while the Machine's GPU profile is a level this
+    boot no longer reaches. The start without the GPU stays offered;
+  - this is advice for the pane, read without privilege. The playbook
+    checks the holders again under the GPU lock and the hook decides the
+    ladder, so a refusal the bridge did not foresee still stops the start;
+  - a Machine without the lease is refused both verbs and costs no extra
+    reading. `start` is unchanged and starts the defined shape.
+- Not built: no Template offers `gpu_lease`, and the card does not say which
+  shape the current run has. The Sway cockpit starts the defined shape; the
   Sway command palette lists the two actions with every other privileged one
   and only shows their command. Every VFIO Machine, one with the lease in a
   hand-written spec included, is still created with the GPU.
 - Activation: only a Machine whose hand-written spec has the lease, started
-  with `guest_start_gpu`. The selected
+  from the Machines pane or with `guest_start_gpu`. The selected
   [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
   remains `draft`, with `standard: true` and `vfio: false`. This decision
   neither promotes it nor makes it runnable in both shapes.

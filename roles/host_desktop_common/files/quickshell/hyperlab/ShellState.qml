@@ -2166,6 +2166,8 @@ Scope {
 
     readonly property var capabilityVerbNames: [
         "start",
+        "start-gpu",
+        "start-no-gpu",
         "shutdown",
         "reboot",
         "console",
@@ -2286,7 +2288,10 @@ Scope {
                 "name": machine,
                 "state": typeof facts.state === "string" ? facts.state : "unknown",
                 "managed": typeof facts.managed === "boolean" ? facts.managed : null,
-                "vfio": typeof facts.vfio === "boolean" ? facts.vfio : null
+                "vfio": typeof facts.vfio === "boolean" ? facts.vfio : null,
+                // Whether its definition lets a start choose the GPU
+                // (ADR 0019). Only the bridge's own true is a lease.
+                "gpuLease": facts.gpu_lease === true
             }
         };
     }

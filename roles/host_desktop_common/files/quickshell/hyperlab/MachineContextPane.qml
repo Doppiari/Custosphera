@@ -87,6 +87,25 @@ Item {
         return pane.shellState.capabilityFor(pane.identifier, verb);
     }
 
+    // A Machine whose definition leases the GPU runs with it or without it
+    // (ADR 0019), so it is started one way or the other and has no plain
+    // Start. The bridge says which Machine that is; until it has answered
+    // for this one, the one Start stands, disabled like every other row.
+    readonly property bool gpuCapable: pane.capabilitiesReady
+        && pane.capabilities.facts !== null && pane.capabilities.facts.gpuLease === true
+
+    function startsMachine(verb) {
+        return verb === "start" || pane.machineActions.gpuStartVerbs.indexOf(verb) >= 0;
+    }
+
+    // Whether a Power row is this Machine's: its starts, or the one Start.
+    function powerOffered(verb) {
+        if (pane.machineActions.gpuStartVerbs.indexOf(verb) >= 0)
+            return pane.gpuCapable;
+
+        return verb !== "start" || !pane.gpuCapable;
+    }
+
     // Provisioning as hyperlabctl read it (ADR 0073). A product Machine
     // whose setup is neither finished nor verified still starts and opens
     // Looking Glass: the pane only says so.
@@ -699,18 +718,23 @@ Item {
                         required property var modelData
 
                         readonly property var entry: pane.capability(modelData)
+                        // A row that is not this Machine's is off the screen
+                        // and cannot be reached.
+                        readonly property bool offered: pane.powerOffered(modelData)
 
                         objectName: "machine-power-" + modelData
                         width: parent.width
+                        visible: offered
                         tokens: pane.tokens
                         theme: pane.theme
                         glyph: modelData === "reboot" ? pane.icons.restart : pane.icons.power
                         title: pane.machineActions.labelFor(modelData)
                         interactive: true
-                        enabled: entry.available
+                        enabled: offered && entry.available
                         busy: pane.machineActions.busyFor(pane.identifier)
                         disabledReason: entry.reason
-                        hint: modelData === "start" && pane.unverified ? pane.setupNote : "run"
+                        hint: pane.startsMachine(modelData) && pane.unverified
+                            ? pane.setupNote : "run"
 
                         onActivated: pane.request(modelData, powerRow)
                     }

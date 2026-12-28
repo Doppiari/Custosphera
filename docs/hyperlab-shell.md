@@ -730,6 +730,12 @@ for one cause under every operation:
 | *This Machine has no fast screen: use the console* | Looking Glass or Restart capture on a Machine without a passed-through GPU |
 | *Looking Glass is turned off for this Machine* | the spec has `looking_glass` off |
 | *This Machine was not created from a Template* | Verify or Close access on a Machine that is not a product Machine with its generated spec |
+| *This Machine has no GPU lease* | Start with the GPU or Start without the GPU on a Machine whose spec has no `gpu_lease` |
+| *The GPU is in use by NAME* | Start with the GPU while another domain that is not shut off holds a passed-through device |
+| *Who holds the GPU could not be read* | Start with the GPU while a domain that is not shut off could not be read |
+| *The GPU trust state is unknown* | Start with the GPU while `hyperlabctl trust` cannot say which levels this boot still reaches |
+| *The GPU was used at LEVEL in this boot; PROFILE needs a host restart* | Start with the GPU on a Machine whose GPU profile ranks above the level the GPU was last used at |
+| *The GPU profile of this Machine could not be read* | Start with the GPU on a Machine whose spec names no GPU profile the ladder ranks |
 
 What a Machine is comes before whether it runs, so an external domain that
 is shut off reads *Custosphera does not manage this Machine* and is never
@@ -784,6 +790,39 @@ inventory: a managed domain whose spec is unavailable is refused, not
 treated as external, and an unreadable domain is neither. Start is offered
 only from shut off or crashed. The SSH preflight applies exactly the
 validation `hyperlabctl open ssh` enforces.
+
+A Machine whose spec says `gpu_lease: optional` runs with the GPU or without
+it ([ADR 0019](adr/0019-gpu-lease.md)). For such a Machine **Power** shows
+**Start with the GPU** and **Start without the GPU**, in that order, and no
+**Start**; every other Machine shows **Start** as before. The bridge says
+which Machine it is, as `machine.gpu_lease` in its capability answer, read
+from the spec and never from the domain's last run. Only its own `true` is a
+lease, and until it has answered for the selected Machine the pane shows the
+one **Start**, disabled like every other row. The two rows are the bridge
+verbs `start-gpu` and `start-no-gpu`, which launch the reviewed operations
+`vm.managed-start-gpu` and `vm.managed-start-no-gpu`; the shell adopts only
+the record of the operation its verb launches. Both need a Machine of ours
+with its spec, the lease, and a state **Start** starts from. The plain
+`start` verb is still answered for such a Machine and starts the shape it is
+defined in.
+
+**Start with the GPU** is also refused while it could not succeed:
+
+- another domain that is not shut off holds a passed-through device:
+  running, paused or crashed, ours or not. One defined with the GPU and shut
+  off holds nothing;
+- a domain that is not shut off could not be read;
+- `hyperlabctl --json trust` does not answer with a ladder it trusts, or
+  could not be run;
+- the Machine's GPU profile, the spec's `gpu_handoff_profile` or else its
+  network, is a level this boot no longer reaches.
+
+**Start without the GPU** stays offered in each of those cases. For these
+answers the bridge reads the live inventory a second time and the trust
+ladder once, and only for a shut-off Machine with the lease: the capability
+answer of every other Machine costs what it did. This is advice for the
+pane. The start playbook checks the holders again under the GPU lock, and
+the qemu hook decides the ladder.
 
 The answer is an observation in `ShellState`, not a second model in the
 transport: it is accepted only for the outstanding request serial, only if

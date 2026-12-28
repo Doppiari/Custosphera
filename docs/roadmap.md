@@ -107,10 +107,11 @@ or work that is not on `main` does not raise it.
   operator on 2026-11-05: initially `workstation-dev-standard` only, default
   without the dedicated NVIDIA GPU. The record names the unpublished
   decision source. The two shapes, their validation, the choice at start,
-  the inventory's reading of a Machine without the GPU and the two starts as
-  reviewed host operations are software-verified,
+  the inventory's reading of a Machine without the GPU, the two starts as
+  reviewed host operations and their two rows in the Machines pane are
+  software-verified,
   as is what they build on: the shared definition, the ladder and GPU-capable
-  services. No Template offers the lease and the shell does not show it;
+  services. No Template offers the lease, so no Machine shows those rows yet;
   image readiness, Create hardware acceptance and the physical GPU → no-GPU
   → GPU test remain open.
 - **Showcase:** the storyboard is written and the read-only demo script is
@@ -557,9 +558,10 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       Glass, SPICE and the ladder level after each run. All remain open;
       the hook's part, the planner, the two rendered shapes, their
       validation, the choice at start, the inventory's reading of a
-      Machine without the GPU and the two starts as reviewed host
-      operations are software-verified, while no Template offers the lease
-      and the shell does not show it. Future workstation
+      Machine without the GPU, the two starts as reviewed host operations
+      and their two rows in the Machines pane are software-verified, while
+      no Template offers the lease and the card does not say which shape
+      the current run has. Future workstation
       and services Templates remain outside the initial rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff
       profile; the static rule that excludes them is replaced: a service spec

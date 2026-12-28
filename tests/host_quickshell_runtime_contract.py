@@ -641,7 +641,7 @@ Window {
             sharedState.applyDiagnostics(request.id, request.machine, raw, code, detail || "");
         }
 
-        readonly property var verbs: ["start", "shutdown", "reboot",
+        readonly property var verbs: ["start", "start-gpu", "start-no-gpu", "shutdown", "reboot",
             "console", "ssh", "looking-glass", "restart-capture", "verify-existing", "close-access", "force-stop"]
         readonly property var connectVerbs: ["console", "ssh", "looking-glass"]
         readonly property var streamVerbs: ["restart-capture"]
@@ -665,7 +665,8 @@ Window {
                                               "fixture bridge unavailable");
             return true;
         }
-        readonly property var powerVerbs: ["start", "shutdown", "reboot"]
+        readonly property var powerVerbs: ["start-gpu", "start-no-gpu", "start", "shutdown", "reboot"]
+        readonly property var gpuStartVerbs: ["start-gpu", "start-no-gpu"]
         readonly property var advancedVerbs: ["force-stop"]
 
         // Active durable operations by machine, shaped like the tracker's
@@ -691,6 +692,8 @@ Window {
         function labelFor(verb) {
             switch (String(verb)) {
             case "start": return "Start";
+            case "start-gpu": return "Start with the GPU";
+            case "start-no-gpu": return "Start without the GPU";
             case "shutdown": return "Shut down";
             case "reboot": return "Reboot guest";
             case "console": return "Console";
@@ -707,11 +710,18 @@ Window {
 
         function destructive(verb) { return ["force-stop", "close-access"].indexOf(String(verb)) >= 0; }
 
+        // The Machines whose definition leases the GPU (ADR 0019), and what
+        // the bridge says of the lease; a scenario may give it another type.
+        property var gpuLeased: []
+        property var gpuLeaseWord: true
+
         function reply(machine) {
             return JSON.stringify({
                 phase: "capabilities",
                 machine: { name: String(machine), state: "running",
-                           managed: true, vfio: true },
+                           managed: true, vfio: true,
+                           gpu_lease: gpuLeased.indexOf(String(machine)) >= 0
+                               ? gpuLeaseWord : false },
                 verbs: capabilityVerbs
             });
         }
@@ -1030,6 +1040,8 @@ def scenario_source(
 ) -> tuple[str, list[str]]:
     verbs = capability_verbs or json.dumps({
         "start": {"available": False, "reason": "machine is already running"},
+        "start-gpu": {"available": False, "reason": "This Machine has no GPU lease"},
+        "start-no-gpu": {"available": False, "reason": "This Machine has no GPU lease"},
         "shutdown": {"available": True, "reason": ""},
         "reboot": {"available": True, "reason": ""},
         "console": {"available": True, "reason": ""},
@@ -5927,6 +5939,148 @@ MACHINE_NOT_CREATED = r"""
 """
 
 
+MACHINE_GPU_STARTS = r"""
+            // A Machine whose definition leases the GPU is started with it or
+            // without it (ADR 0019): the pane shows those two rows, "with"
+            // first, and no Start. Every other Machine shows Start, as before.
+            sharedSurfaces.openWorkspace("machines");
+            const power = ["start-gpu", "start-no-gpu", "start", "shutdown", "reboot"];
+            const row = verb => find(workspaceSurface, "machine-power-" + verb);
+            const sent = () => sharedMachineActions.operations.join(",");
+            function shown(item) {
+                for (let node = item; node; node = node.parent) if (node.visible === false) return false;
+                return item !== null;
+            }
+            // The Power rows on the screen, from the top.
+            function rows() {
+                const found = power.map(row).filter(item => shown(item));
+                found.forEach(item => item.parent.forceLayout());
+                return found.sort((a, b) => a.y - b.y).map(item => item.title).join(" | ");
+            }
+            // A row that is not shown leaves no room where it would be: the
+            // rows on the screen follow each other from the top of Power.
+            function packed() {
+                const found = power.map(row).filter(item => shown(item));
+                found.forEach(item => item.parent.forceLayout());
+                found.sort((a, b) => a.y - b.y);
+                return found.length > 0 && found[0].y === 0 && found.every((item, index) =>
+                    index === 0 || item.y === found[index - 1].y + found[index - 1].height + 2);
+            }
+            function select(name) {
+                sharedSurfaces.selectMachine(name, sharedState.machinesGeneration);
+            }
+            function offers(changes) {
+                sharedMachineActions.capabilityVerbs =
+                    Object.assign({}, sharedMachineActions.capabilityVerbs, changes);
+            }
+            // The bridge answers again for the selected Machine.
+            function asked(name) {
+                sharedMachineActions.probe(name, sharedState.machinesGeneration);
+            }
+            const yes = { available: true, reason: "" };
+            const both = "Start with the GPU | Start without the GPU | Shut down | Reboot guest";
+            const one = "Start | Shut down | Reboot guest";
+
+            select("fixture-001");
+            check(power.every(verb => row(verb) !== null),
+                  "a Power row is missing: the check is empty");
+            check(sharedState.machineCapabilities.state === "ok"
+                  && sharedState.machineCapabilities.facts.gpuLease === false,
+                  "a Machine without the lease is not read as one");
+            check(rows() === one, "a Machine without the lease does not show Start alone: " + rows());
+            check(packed(), "the Power rows of a Machine without the lease leave room for hidden ones");
+
+            // The same Machine, shut off, once its definition leases the GPU.
+            sharedMachineActions.gpuLeased = ["fixture-001"];
+            offers({ "start": yes, "start-gpu": yes, "start-no-gpu": yes,
+                     "shutdown": { available: false, reason: "The Machine is not running" },
+                     "reboot": { available: false, reason: "The Machine is not running" } });
+            asked("fixture-001");
+            check(sharedState.machineCapabilities.facts.gpuLease === true,
+                  "the lease the bridge reports did not reach the shell's state");
+            check(rows() === both,
+                  "a GPU-capable Machine does not show the two starts, with the GPU first: " + rows());
+            check(!shown(row("start")), "a GPU-capable Machine still shows Start");
+            check(packed(), "the Power rows of a GPU-capable Machine leave room for the hidden Start");
+            check(row("start-gpu").enabled && row("start-no-gpu").enabled
+                  && row("start-gpu").hint === "run" && row("start-no-gpu").hint === "run",
+                  "an offered start of a GPU-capable Machine cannot be pressed");
+            // Start is not on the screen, and does nothing if it is reached.
+            row("start").activate();
+            check(sent() === "", "a hidden Start acted on a GPU-capable Machine");
+            row("start-gpu").activate();
+            check(sent() === "start-gpu:fixture-001" && sharedSurfaces.confirmation === null,
+                  "Start with the GPU did not run the bridge with its verb, at once: " + sent());
+            row("start-no-gpu").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001"
+                  && sharedSurfaces.confirmation === null,
+                  "Start without the GPU did not run the bridge with its verb, at once: " + sent());
+
+            // What the bridge refuses is disabled with its reason; the other
+            // start is still offered.
+            offers({ "start-gpu": { available: false, reason: "The GPU is in use by fixture-000" } });
+            asked("fixture-001");
+            check(rows() === both && !row("start-gpu").enabled
+                  && row("start-gpu").disabledReason === "The GPU is in use by fixture-000"
+                  && row("start-no-gpu").enabled,
+                  "a refused start with the GPU is not shown disabled with the bridge's reason");
+            row("start-gpu").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001",
+                  "a refused start with the GPU acted");
+            offers({ "start-gpu": yes });
+
+            // A setup that was not checked is noted on both, as on Start.
+            sharedState.applyMachinePayload(JSON.stringify({ machines_available: true,
+                machines: sharedState.machines.map(entry => entry.name !== "fixture-001" ? entry
+                    : Object.assign({}, entry, { product_managed: true,
+                        provisioning: { status: "unknown", receipt: "missing", running: false,
+                                        resume: null, text: "Setup not checked" } })) }));
+            select("fixture-001");
+            check(sharedState.machineCapabilities.generation === sharedState.machinesGeneration
+                  && rows() === both && row("start-gpu").hint === "setup not checked"
+                  && row("start-no-gpu").hint === "setup not checked"
+                  && row("start-gpu").enabled && row("start-no-gpu").enabled,
+                  "the starts of a GPU-capable Machine whose setup was not checked have no note, "
+                  + "or are refused");
+
+            // Another Machine keeps nothing of it.
+            select("fixture-002");
+            check(sharedState.machineCapabilities.machine === "fixture-002"
+                  && sharedState.machineCapabilities.facts.gpuLease === false && rows() === one
+                  && !shown(row("start-gpu")) && !shown(row("start-no-gpu")),
+                  "a Machine without the lease shows a start that chooses the GPU: " + rows());
+            row("start-gpu").activate();
+            row("start-no-gpu").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001",
+                  "a hidden start acted on a Machine without the lease");
+            row("start").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001,start:fixture-002",
+                  "Start on a Machine without the lease did not run: " + sent());
+
+            // Only the bridge's own true is a lease.
+            select("fixture-001");
+            check(rows() === both, "the GPU-capable Machine lost its two starts: " + rows());
+            for (const word of ["optional", "true", 1, null, ({}), ["fixture-001"]]) {
+                sharedMachineActions.gpuLeaseWord = word;
+                asked("fixture-001");
+                check(sharedState.machineCapabilities.state === "ok"
+                      && sharedState.machineCapabilities.facts.gpuLease === false && rows() === one,
+                      "a lease said in another type was taken as one: " + JSON.stringify(word));
+            }
+            sharedMachineActions.gpuLeaseWord = true;
+            asked("fixture-001");
+            check(rows() === both, "a true lease after another type was not read: " + rows());
+
+            // Until the bridge answers for it, a Machine shows the one Start,
+            // disabled like every other row.
+            sharedMachineActions.capabilityState = "unavailable";
+            asked("fixture-001");
+            check(rows() === one && !row("start").enabled
+                  && row("start").disabledReason === "fixture bridge unavailable",
+                  "a Machine the bridge did not answer for shows a start that chooses the GPU");
+"""
+
+
 MACHINE_DIAGNOSTICS = r'''
             sharedSurfaces.openWorkspace("machines");
             sharedSurfaces.selectMachine("fixture-001");
@@ -6367,6 +6521,8 @@ def main() -> int:
                 projection="matching", create_command="privatestack-machine-provision absent-01",
                 provisioning={"status": "finished", "receipt": "finished", "running": False, "resume": None,
                               "text": "Not created: its domain is gone"})], MACHINE_NOT_CREATED),
+            ("machine-gpu-starts", 1920, 1080, populated, MACHINE_GPU_STARTS),
+            ("machine-gpu-starts-narrow", 800, 600, populated, MACHINE_GPU_STARTS),
             ("machine-diagnostics", 1920, 1080, populated, MACHINE_DIAGNOSTICS),
             ("confirmation", 1920, 1080, populated, CONFIRMATION),
             ("launcher", 1920, 1080, populated, LAUNCHER),

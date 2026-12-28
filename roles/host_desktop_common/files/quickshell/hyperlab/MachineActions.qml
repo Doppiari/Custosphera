@@ -37,6 +37,8 @@ Scope {
 
     readonly property var verbs: [
         "start",
+        "start-gpu",
+        "start-no-gpu",
         "shutdown",
         "reboot",
         "console",
@@ -53,7 +55,17 @@ Scope {
     readonly property var connectVerbs: ["console", "ssh", "looking-glass"]
     // A Linux guest's Looking Glass capture, restarted without the guest.
     readonly property var streamVerbs: ["restart-capture"]
-    readonly property var powerVerbs: ["start", "shutdown", "reboot"]
+    // A Machine whose definition leases the GPU is started with it or
+    // without it (ADR 0019); every other Machine has the one Start. The pane
+    // shows the rows that are the selected Machine's.
+    readonly property var powerVerbs: ["start-gpu", "start-no-gpu", "start", "shutdown", "reboot"]
+    readonly property var gpuStartVerbs: ["start-gpu", "start-no-gpu"]
+    // The reviewed action each of them launches. The operation tracker reads
+    // both as a Start; which start was asked for is known only here.
+    readonly property var gpuStartActions: ({
+        "start-gpu": "vm.managed-start-gpu",
+        "start-no-gpu": "vm.managed-start-no-gpu"
+    })
     readonly property var advancedVerbs: ["force-stop"]
 
     // Enough for real use; a runaway loop cannot fork unbounded clients.
@@ -110,6 +122,10 @@ Scope {
         switch (String(verb)) {
         case "start":
             return "Start";
+        case "start-gpu":
+            return "Start with the GPU";
+        case "start-no-gpu":
+            return "Start without the GPU";
         case "shutdown":
             return "Shut down";
         case "reboot":
@@ -597,6 +613,18 @@ Scope {
         }
     }
 
+    // Whether a record is the operation the pending request asked for. A
+    // start that chooses the GPU answers with its own action and no other;
+    // any other verb answers with an action the tracker reads as that verb.
+    function answersPending(actionId) {
+        const verb = machineActions.pendingVerb;
+
+        if (machineActions.gpuStartVerbs.indexOf(verb) >= 0)
+            return actionId === machineActions.gpuStartActions[verb];
+
+        return operationState.actionVerbs[actionId] === verb;
+    }
+
     function applyOperationLine(raw) {
         const parsed = machineActions.parseLine(raw);
 
@@ -605,7 +633,7 @@ Scope {
 
         if (operationState.valid(parsed)) {
             if (parsed.machine !== machineActions.pendingMachine
-                || operationState.actionVerbs[parsed.action_id] !== machineActions.pendingVerb)
+                || !machineActions.answersPending(parsed.action_id))
                 return;
             machineActions.pendingPhase = "dispatched";
             machineActions.pendingMode = "operation";

@@ -56,8 +56,9 @@ entered the pipeline.
     GPU (operator's decision, 2026-11-05; unpublished source in the record).
     The qemu hook's part, the spec key, the two rendered shapes, their
     validation, the choice at start, the inventory's reading of a Machine
-    without the GPU and the two starts as reviewed host operations are
-    built, and no Template offers the lease; image
+    without the GPU, the two starts as reviewed host operations and their
+    two rows in the Machines pane are built, and no Template offers the
+    lease; image
     readiness, Create acceptance and the physical GPU → no-GPU → GPU test
     remain open (see the record's preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —
