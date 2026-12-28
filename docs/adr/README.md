@@ -110,8 +110,9 @@ entered the pipeline.
     proposed: capture streams linked by the host on demand, with a host
     indicator.
 36. [`0036-machine-snapshots-and-backups.md`](0036-machine-snapshots-and-backups.md)
-    — proposed: offline independent snapshots with retention, and restic
-    backups to a host-only target.
+    — proposed: a stopped Machine's state kept as a clone beside it, and an
+    encrypted restic history on this laptop, sent append-only to the
+    laboratory laptop.
 37. [`0037-qemu-process-confinement.md`](0037-qemu-process-confinement.md)
     — accepted: per-Machine DAC identities plus one AppArmor profile for
     every QEMU process; Arch's libvirt has no AppArmor driver.
@@ -454,15 +455,19 @@ remain.
     then the on-demand capture link and the host-drawn indicator.
 
 - [ADR 0036](0036-machine-snapshots-and-backups.md)
-  - Decision: proposed; the operator chooses before any of it is built.
+  - Decision: proposed; the operator chooses before a Machine is copied by
+    itself, and before data leaves this laptop. Five of its six questions
+    were answered on 2026-12-23.
   - Built: none — only registered services have backups, offline, local and
-    unencrypted, under ADR 0011; Machines have neither snapshots nor
-    encrypted backups.
+    unencrypted, under ADR 0011; Machines have neither kept states nor an
+    encrypted history, and nothing is copied to another computer.
   - Activation: none — there is no code to activate.
   - Source: none
-  - Prerequisites: the choice of snapshot and backup options; the backup
-    target, which ADR 0043 constrains if it is a USB disk; the restore drill
-    on a clean host.
+  - Prerequisites: the answer to D5, where the paper copies of the second
+    key are kept; before data leaves this laptop, Machine locks that end
+    with the boot, no Machine able to reach the home network, ADR 0082
+    accepted, restic 0.20.0 and rclone 1.76.1 or newer, and the lab tests of
+    the append-only channel.
 
 - [ADR 0042](0042-network-device-machine.md)
   - Decision: proposed; the hardware test decides it.
