@@ -266,15 +266,22 @@ ansible-playbook -K playbooks/vm-create.yml \
 
 The three specs that take the graphics card, `arch-dev-vfio`,
 `arch-gaming-clean` and `arch-gaming-dirty`, name no profile and no size.
-They ask for `memory_mb: auto` with four vCPUs, and each start gives them the
-smallest of three amounts, in whole GiB
+They ask for `memory_mb: auto` with four vCPUs. The size is chosen when the
+Machine is created, and again by each confirmed reconfiguration: the smallest
+of three amounts, in whole GiB
 ([ADR 0007](adr/0007-memory-budget-policy.md)): what the host has not promised
 to anything else, the host profile's automatic maximum, and what is available
-at that moment less the margin the host keeps for itself. So the same file is
-16 GiB on a `nitro-3060` with 32 GB and at least 20224 MiB available, and on a
-`predator-3070` with 16 GB it is 8 GiB with 13000 MiB available and 9 GiB
-with 14000. A host that cannot give the image its minimum refuses the start;
-it never starts a smaller Machine.
+at that moment less the margin the host keeps for itself. So the same file
+creates a 16 GiB Machine on a `nitro-3060` with 32 GB and at least 20224 MiB
+available, and on a `predator-3070` with 16 GB one of 8 GiB with 13000 MiB
+available and of 9 GiB with 14000.
+
+That size is recorded, and it is a fourth limit of every later start. A start
+that finds less room makes the Machine smaller and records the smaller size;
+no start makes it larger. A Machine created at 9 GiB while the host was busy
+therefore stays at 9 GiB when the host is idle, until the confirmed
+`vm-reconfigure.yml` below resolves `auto` again. A host that cannot give the
+image its minimum refuses the creation or the start.
 
 `arch-dev-vfio` still has both reviewed profiles for a run that wants a fixed
 size: `-e guest_resource_profile=balanced` is 8 GiB and
@@ -304,6 +311,20 @@ lifecycle run without a profile is refused until that command has run once:
 it records the Machine without a profile and with the automatic size the host
 gives at that moment. To keep the fixed 16 GiB instead, give
 `-e guest_resource_profile=heavy` to every lifecycle command for that Machine.
+
+The reconfiguration needs the Machine shut off, and a managed shutdown
+validates the recorded profile like every other lifecycle run. A Machine that
+is still running is therefore shut down first with the profile it was given:
+
+```bash
+ansible-playbook -K playbooks/vm-shutdown.yml \
+  -e guest_spec=vm-specs/arch-dev-vfio.yml \
+  -e guest_resource_profile=heavy
+```
+
+The shell's managed actions (start, shutdown, reboot, forced stop, power cycle
+and reset) name the spec and never a profile. A Machine kept at `heavy` is
+refused by each of them: it is started and stopped from the command line only.
 
 One redefinition needs no confirmation
 ([ADR 0007](adr/0007-memory-budget-policy.md)): a managed start that finds

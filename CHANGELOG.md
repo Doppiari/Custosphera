@@ -19,12 +19,14 @@ mean each one has been checked on a laptop. Hardware results are kept
   import has run on such a host yet.
 - **Changed:** the ready-made Machines that use the graphics card, the accelerated
   development workstation and the two gaming ones, no longer ask for a fixed 16 GB of
-  memory. Each start gives them what fits the computer, up to its limit: 16 GB on an idle
-  laptop with 32 GB, usually 8 or 9 GB on one with 16 GB, where a fixed 16 GB was always
-  refused. The two gaming ones were refused on every computer and are now accepted. A
-  workstation already created with the fixed size is refused at its next start until it
-  is reconfigured once, with the confirmed command the playbook guide gives. This passes
-  the automated tests; no laptop has started these Machines with the new sizes yet.
+  memory. Creating one gives it what fits the computer at that moment, up to its limit:
+  16 GB on an idle laptop with 32 GB, usually 8 or 9 GB on one with 16 GB, where a fixed
+  16 GB was always refused. A later start can make it smaller when less memory is free and
+  never larger; only a confirmed reconfiguration sizes it again. The two gaming ones were
+  refused on every computer and are now accepted. A workstation already created with the
+  fixed size is refused at its next start until it is reconfigured once, with the confirmed
+  command the playbook guide gives. This passes the automated tests; no laptop has started
+  these Machines with the new sizes yet.
 - **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
   nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
   read that setting without ending any session, and stops with the name of the setting if

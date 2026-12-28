@@ -17,6 +17,7 @@ MEMORY = ROOT / "tools/guest_memory.py"
 PROFILES = ROOT / "group_vars/all/vm-resource-profiles.yml"
 HARDWARE = ROOT / "group_vars/all/hardware.yml"
 CAMPAIGN = ROOT / "docs/nitro-arch-dev-vfio-campaign.md"
+GUIDE = ROOT / "docs/playbooks.md"
 SPEC = ROOT / "vm-specs/arch-dev.yml"
 VFIO_SPEC = ROOT / "vm-specs/arch-dev-vfio.yml"
 # The specs that take the graphics card. None names a size: each asks for
@@ -52,12 +53,18 @@ def plan(
 
 
 def resolve(
-    planned: dict[str, Any], laptop: str, memtotal_mb: int, memavailable_mb: int
+    planned: dict[str, Any],
+    laptop: str,
+    memtotal_mb: int,
+    memavailable_mb: int,
+    recorded_mb: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The planner's answer sized as the guest role sizes it, on an idle host.
 
     The budget is the laptop's own, read by the resolver from the reviewed
-    file. No virtual machine runs and no service holds a reservation.
+    file. No virtual machine runs and no service holds a reservation. Without
+    a recorded size this is a creation or a confirmed reconfiguration; with
+    one it is the start of a Machine that exists.
     """
     return subprocess.run(
         [
@@ -81,6 +88,7 @@ def resolve(
             planned["device_profile"],
             "--candidate-name",
             planned["name"],
+            *([] if recorded_mb is None else [f"--recorded-mb={recorded_mb}"]),
         ],
         input="",
         text=True,
@@ -163,6 +171,41 @@ def gpu_specs_fit_each_laptop() -> None:
             assert size == expected, f"{case}: {size}, expected {expected}"
 
 
+def a_start_only_makes_an_automatic_size_smaller() -> None:
+    """The size a Machine has recorded is one more limit of each later start.
+
+    The size is chosen at creation and at a confirmed reconfiguration. A start
+    may find less room and make the Machine smaller; it never gives back what
+    an earlier, busier moment took (ADR 0007).
+    """
+    plans = gpu_plans()
+    for laptop, memtotal, available, recorded, expected, decided in (
+        # Created with little available, started on an idle computer: it stays.
+        ("nitro-3060", 31800, 30000, 9216, 9216, "ceiling"),
+        ("predator-3070", 15800, 14000, 8192, 8192, "ceiling"),
+        # Nothing moved since the creation.
+        ("nitro-3060", 31800, 30000, 16384, 16384, "ceiling"),
+        # Less room than recorded: smaller, and what is available decides.
+        ("nitro-3060", 31800, 20000, 16384, 15360, "available"),
+        ("predator-3070", 15800, 13000, 9216, 8192, "available"),
+    ):
+        for name, planned in plans.items():
+            sized = resolve(planned, laptop, memtotal, available, recorded)
+            case = (
+                f"{name} recorded at {recorded} on {laptop}, "
+                f"{available} of {memtotal} MB available"
+            )
+            assert sized.returncode == 0, f"{case}: {sized.stderr}"
+            answer = json.loads(sized.stdout)
+            size = answer["resolved_memory_mb"]
+            assert size == expected, f"{case}: {size}, expected {expected}"
+            assert answer["limiting_factor"] == decided, f"{case}: {answer}"
+            # The same moment without a record is a creation: it takes more.
+            fresh = resolve(planned, laptop, memtotal, available)
+            assert fresh.returncode == 0, f"{case}: {fresh.stderr}"
+            assert json.loads(fresh.stdout)["resolved_memory_mb"] >= size, case
+
+
 def named_profiles_still_fix_the_size() -> None:
     """A profile asked for by name fixes arch-dev-vfio, and the guard did not move."""
     fixed: dict[str, dict[str, Any]] = {}
@@ -191,12 +234,12 @@ def named_profiles_still_fix_the_size() -> None:
     assert "only 10160 MiB fits" in too_large.stderr, too_large.stderr
 
 
-def campaign_commands() -> list[list[str]]:
-    """Every command of the Nitro campaign's shell blocks, as its argv."""
+def shell_commands(document: Path) -> list[list[str]]:
+    """Every command of a document's shell blocks, as its argv."""
     commands: list[list[str]] = []
     fenced = False
     block: list[str] = []
-    for line in CAMPAIGN.read_text(encoding="utf-8").splitlines():
+    for line in document.read_text(encoding="utf-8").splitlines():
         if line.startswith("```"):
             if fenced:
                 # One command a line; a trailing backslash continues it.
@@ -210,15 +253,45 @@ def campaign_commands() -> list[list[str]]:
             continue
         if fenced:
             block.append(line)
-    assert not fenced, "the Nitro campaign ends inside a shell block"
+    assert not fenced, f"{document.name} ends inside a shell block"
     return commands
+
+
+def vfio_lifecycle_commands(document: Path) -> list[tuple[str, str | None, list[str]]]:
+    """The playbook, the profile asked for and the argv of each command of a
+    document that plans `vm-specs/arch-dev-vfio.yml`."""
+    found: list[tuple[str, str | None, list[str]]] = []
+    for argv in shell_commands(document):
+        if argv[0] != "ansible-playbook":
+            continue
+        playbooks = [word for word in argv if word.startswith("playbooks/")]
+        extra: dict[str, Any] = {}
+        for index, word in enumerate(argv):
+            if word != "-e":
+                continue
+            assert index + 1 < len(argv), argv
+            value = argv[index + 1]
+            if value.startswith("{"):
+                given = json.loads(value)
+                assert isinstance(given, dict), argv
+            else:
+                assert "=" in value, argv
+                given = dict([value.split("=", 1)])
+            assert not set(given) & set(extra), argv
+            extra.update(given)
+        if extra.get("guest_spec") != "vm-specs/arch-dev-vfio.yml":
+            continue
+        assert len(playbooks) == 1, argv
+        found.append((playbooks[0], extra.get("guest_resource_profile"), argv))
+    return found
 
 
 def campaign_asks_for_heavy_by_name() -> None:
     """The campaign's host gate wants a fixed size, so its commands name the profile.
 
     A lifecycle command validates the recorded profile against the plan, so
-    each one names a reviewed profile. The inventory play reads no size.
+    each one names a reviewed profile, the creation first: it is what records
+    the size. The inventory play reads no size.
     """
     reviewed = set(
         yaml.safe_load(PROFILES.read_text(encoding="utf-8"))["vm_resource_profiles"][
@@ -226,27 +299,36 @@ def campaign_asks_for_heavy_by_name() -> None:
         ]
     )
     asked: dict[str, str] = {}
-    for argv in campaign_commands():
-        if argv[0] != "ansible-playbook":
+    for playbook, profile, argv in vfio_lifecycle_commands(CAMPAIGN):
+        if playbook == "playbooks/vm-guest-inventory.yml":
+            assert profile is None, argv
             continue
-        playbooks = [word for word in argv if word.startswith("playbooks/")]
-        extra = dict(
-            argv[index + 1].split("=", 1)
-            for index, word in enumerate(argv[:-1])
-            if word == "-e" and "=" in argv[index + 1]
-        )
-        if extra.get("guest_spec") != "vm-specs/arch-dev-vfio.yml":
-            continue
-        assert len(playbooks) == 1, argv
-        if playbooks[0] == "playbooks/vm-guest-inventory.yml":
-            assert "guest_resource_profile" not in extra, argv
-            continue
-        assert extra.get("guest_resource_profile") in reviewed, argv
-        asked[playbooks[0]] = extra["guest_resource_profile"]
+        assert profile in reviewed, argv
+        assert playbook not in asked, argv
+        asked[playbook] = profile
     assert asked == {
+        "playbooks/vm-create.yml": "heavy",
         "playbooks/vm-resize-disk.yml": "balanced",
         "playbooks/vm-reconfigure.yml": "heavy",
     }, asked
+
+
+def guide_moves_a_heavy_machine_to_the_automatic_size() -> None:
+    """The guide's commands for a Machine recorded as `heavy`, as argv.
+
+    The reconfiguration that records the automatic size names no profile. It
+    needs the Machine shut off, and a managed shutdown validates the recorded
+    profile first: the shutdown that comes before it names `heavy`.
+    """
+    asked = sorted(
+        (playbook, profile) for playbook, profile, _ in vfio_lifecycle_commands(GUIDE)
+    )
+    assert asked == [
+        ("playbooks/vm-guest-inventory.yml", None),
+        ("playbooks/vm-reconfigure.yml", None),
+        ("playbooks/vm-resize-disk.yml", "balanced"),
+        ("playbooks/vm-shutdown.yml", "heavy"),
+    ], asked
 
 
 def main() -> int:
@@ -266,8 +348,10 @@ def main() -> int:
 
     gpu_specs_ask_for_auto()
     gpu_specs_fit_each_laptop()
+    a_start_only_makes_an_automatic_size_smaller()
     named_profiles_still_fix_the_size()
     campaign_asks_for_heavy_by_name()
+    guide_moves_a_heavy_machine_to_the_automatic_size()
 
     balanced = plan()
     assert balanced.returncode == 0, balanced.stderr

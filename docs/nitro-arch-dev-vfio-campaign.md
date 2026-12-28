@@ -42,15 +42,25 @@ ansible-playbook -K -i inventory.ini playbooks/lab.yml
 ansible-playbook -K -i inventory.ini playbooks/lab.yml
 ```
 
-Create `arch-dev-vfio` from the checked-in spec with
-`-e guest_resource_profile=heavy`. The spec asks for `memory_mb: auto`, which
-gives this Nitro 16 GiB only while at least 20224 MiB is available and less
-otherwise; the campaign and its host gate want the fixed size, so every
-command here that creates, reconfigures, starts or validates the domain names
-the profile. Existing 8 GiB/24 GiB campaign domains first run the managed disk
-expansion with an explicit `balanced` source profile, then the offline
-reconfiguration transaction to commit `heavy` and the current device XML. The
-first guest pass preserves the stock recovery kernel while Zen is proven:
+Create `arch-dev-vfio` from the checked-in spec and name the `heavy` profile.
+The spec asks for `memory_mb: auto`, which gives this Nitro 16 GiB only when
+at least 20224 MiB is available at the creation and less otherwise, and no
+later start raises a recorded size. The campaign and its host gate want the
+fixed size, so the creation and every later lifecycle command for the domain
+name a profile:
+
+```bash
+ansible-playbook -K playbooks/vm-create.yml \
+  -e guest_spec=vm-specs/arch-dev-vfio.yml \
+  -e guest_resource_profile=heavy \
+  -e '{"guest_cloud_init_ssh_public_keys":["ssh-ed25519 AAAA..."]}'
+```
+
+Existing 8 GiB/24 GiB campaign domains are not created again. They first run
+the managed disk expansion with an explicit `balanced` source profile, then
+the offline reconfiguration transaction to commit `heavy` and the current
+device XML. The first guest pass preserves the stock recovery kernel while Zen
+is proven:
 
 ```bash
 ansible-playbook -K playbooks/vm-resize-disk.yml \
