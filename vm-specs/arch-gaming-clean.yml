@@ -6,9 +6,8 @@ lifecycle: permanent
 device_profile: vfio
 network_profile: clean
 looking_glass_mode: linux-experimental
-resource_profile: heavy
 resources:
-  memory_mb: 16384
+  memory_mb: auto
   vcpus: 4
   disk_gib: 100
 memory_overcommit: false

@@ -51,7 +51,9 @@ def main() -> int:
     assert plan["looking_glass"] is True
     assert plan["looking_glass_mode"] == "linux-experimental"
     assert plan["looking_glass_host_build_required"] is None
-    assert plan["memory_request"] == 16384
+    # The spec names no size: the computer it starts on decides (ADR 0007).
+    assert plan["resource_profile"] is None
+    assert plan["memory_request"] == "auto"
     assert plan["vcpus"] == 4
 
     hardware = yaml.safe_load((ROOT / "group_vars/all/hardware.yml").read_text())

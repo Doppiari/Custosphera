@@ -251,7 +251,7 @@ ansible-playbook -i inventory.ini \
   playbooks/guest-arch-dev-vfio.yml --check --diff
 ```
 
-### Arch development resource profiles
+### Resource profiles and automatic memory
 
 `arch-dev` defaults to the reviewed `balanced` profile: 8 GiB and four vCPUs.
 The same checked-in spec can select the `heavy` profile, 16 GiB and four vCPUs,
@@ -264,8 +264,27 @@ ansible-playbook -K playbooks/vm-create.yml \
   -e '{"guest_cloud_init_ssh_public_keys":["ssh-ed25519 AAAA..."]}'
 ```
 
-The selected profile is written into managed VM state. Validation therefore
-refuses a later run that silently selects different resources.
+The three specs that take the graphics card, `arch-dev-vfio`,
+`arch-gaming-clean` and `arch-gaming-dirty`, name no profile and no size.
+They ask for `memory_mb: auto` with four vCPUs, and each start gives them the
+smallest of three amounts, in whole GiB
+([ADR 0007](adr/0007-memory-budget-policy.md)): what the host has not promised
+to anything else, the host profile's automatic maximum, and what is available
+at that moment less the margin the host keeps for itself. So the same file is
+16 GiB on a `nitro-3060` with 32 GB and at least 20224 MiB available, and on a
+`predator-3070` with 16 GB it is 8 GiB with 13000 MiB available and 9 GiB
+with 14000. A host that cannot give the image its minimum refuses the start;
+it never starts a smaller Machine.
+
+`arch-dev-vfio` still has both reviewed profiles for a run that wants a fixed
+size: `-e guest_resource_profile=balanced` is 8 GiB and
+`-e guest_resource_profile=heavy` is 16 GiB, on any host. A fixed size that
+does not fit is refused, as before. The two gaming specs have no reviewed
+profile, so a run that names one for them is refused.
+
+The selected profile, or the absence of one, is written into managed VM state.
+Validation therefore refuses a later run that silently selects different
+resources.
 
 Existing domains change profiles only while shut off through the explicit,
 exactly confirmed reconfiguration transaction. It preserves the disk, UUID,
@@ -278,6 +297,13 @@ ansible-playbook -K playbooks/vm-reconfigure.yml \
   -e guest_spec=vm-specs/arch-dev-vfio.yml \
   -e guest_confirm_reconfigure=arch-dev-vfio
 ```
+
+An `arch-dev-vfio` created while its spec still said `heavy` is recorded with
+that profile and a fixed 16 GiB. The spec no longer names it, so every later
+lifecycle run without a profile is refused until that command has run once:
+it records the Machine without a profile and with the automatic size the host
+gives at that moment. To keep the fixed 16 GiB instead, give
+`-e guest_resource_profile=heavy` to every lifecycle command for that Machine.
 
 One redefinition needs no confirmation
 ([ADR 0007](adr/0007-memory-budget-policy.md)): a managed start that finds
@@ -318,7 +344,8 @@ ansible-playbook -K playbooks/vm-resize-disk.yml \
 
 The explicit source-profile override keeps disk expansion bound to the
 currently committed profile. The subsequent offline reconfiguration commits
-the spec's target profile and refreshes the managed device contract.
+the target the run asks for, the spec's automatic size or a profile named
+with `-e guest_resource_profile=`, and refreshes the managed device contract.
 
 ## Service lifecycle
 

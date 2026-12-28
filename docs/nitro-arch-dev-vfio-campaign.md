@@ -8,7 +8,9 @@ the standard recovery workstation.
 - libvirt connection: `qemu:///system`;
 - domain: `arch-dev-vfio`;
 - source spec: `vm-specs/arch-dev-vfio.yml`;
-- checked-in resource profile: `heavy`, 16 GiB and four pinned vCPUs;
+- resource profile, asked for by name: `heavy`, 16 GiB and four pinned vCPUs.
+  The spec itself names no size (`memory_mb: auto`), and the host gate accepts
+  only the fixed 8 GiB or 16 GiB of a named profile;
 - checked-in virtual disk size: 100 GiB;
 - reviewed Nitro pins: guest `2,6,3,7`, emulator `0,4`, disk I/O `1,5`;
 - a private per-domain SPICE UNIX socket and virtual VGA remain available until the campaign is sealed;
@@ -40,11 +42,15 @@ ansible-playbook -K -i inventory.ini playbooks/lab.yml
 ansible-playbook -K -i inventory.ini playbooks/lab.yml
 ```
 
-Create `arch-dev-vfio` from the checked-in spec. Existing 8 GiB/24 GiB campaign
-domains first run the managed disk expansion with an explicit `balanced` source
-profile, then the offline reconfiguration transaction to commit `heavy` and the
-current device XML. The first guest pass preserves the stock recovery kernel
-while Zen is proven:
+Create `arch-dev-vfio` from the checked-in spec with
+`-e guest_resource_profile=heavy`. The spec asks for `memory_mb: auto`, which
+gives this Nitro 16 GiB only while at least 20224 MiB is available and less
+otherwise; the campaign and its host gate want the fixed size, so every
+command here that creates, reconfigures, starts or validates the domain names
+the profile. Existing 8 GiB/24 GiB campaign domains first run the managed disk
+expansion with an explicit `balanced` source profile, then the offline
+reconfiguration transaction to commit `heavy` and the current device XML. The
+first guest pass preserves the stock recovery kernel while Zen is proven:
 
 ```bash
 ansible-playbook -K playbooks/vm-resize-disk.yml \
@@ -54,8 +60,18 @@ ansible-playbook -K playbooks/vm-resize-disk.yml \
 
 ansible-playbook -K playbooks/vm-reconfigure.yml \
   -e guest_spec=vm-specs/arch-dev-vfio.yml \
+  -e guest_resource_profile=heavy \
   -e guest_confirm_reconfigure=arch-dev-vfio
 ```
+
+A campaign domain already recorded as `heavy` keeps its 16 GiB for as long as
+its lifecycle commands name `heavy`. Run without the profile, they are
+refused, because the recorded profile no longer matches the spec;
+[playbooks.md](playbooks.md#resource-profiles-and-automatic-memory) says how
+to move such a Machine to the automatic size instead.
+
+The runtime inventory takes nothing about the size from the plan, so it names
+no profile:
 
 ```bash
 ansible-playbook -K playbooks/vm-guest-inventory.yml \
