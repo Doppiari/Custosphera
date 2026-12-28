@@ -12210,3 +12210,76 @@ reaches `predator-3070`.
 The contract reads the commands of the two documents, not their sentences. A
 sentence that stops naming the profile while its command still does stays
 green: no check reads the prose.
+## The Machine pane offers a start with the GPU and one without it
+
+[ADR 0019](../docs/adr/0019-gpu-lease.md), Implementation status. Run on
+2026-12-28. `B` is
+`roles/host_desktop_common/files/privatestack-machine-actions.py`, and under
+`roles/host_desktop_common/files/quickshell/hyperlab/` `P` is
+`MachineContextPane.qml`, `S` is `ShellState.qml` and `A` is
+`MachineActions.qml`. The checks are
+`python tests/host_machine_actions_bridge_contract.py` (bridge), the
+`machine-gpu-starts` scenario of
+`python tests/host_quickshell_runtime_contract.py` (pane) and
+`python tests/host_operation_qml_contract.py` (dispatch). Each break was made
+alone in a file saved first, the check its row names run, the saved copy
+restored and the same check run green again.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `holder-ignored` | `B`: the start with the GPU does not read the other rows. | bridge: `a leased Machine cost other readings than its rows and the ladder, once`, and `the start with the GPU when another running Machine holds the GPU answered {'available': True, ...}` with every other case of a holder |
+| `unread-holder-free` | `B`: a row whose `vfio` is not a boolean is not a holder. | bridge: `the start with the GPU when a crashed Machine does not say whether it holds the GPU answered {'available': True, ...}`, and the same for a running row |
+| `only-running-holds` | `B`: only a row in state `running` can hold the GPU. | bridge: `the start with the GPU when a paused Machine holds the GPU answered {'available': True, ...}` |
+| `crashed-holds-nothing` | `B`: a crashed row holds nothing, as a shut-off one. | bridge: `the start with the GPU when a crashed Machine holds the GPU answered {'available': True, ...}` |
+| `defined-is-held` | `B`: a shut-off row that names the GPU holds it. | bridge: `the start with the GPU was refused with another Machine defined with the GPU and shut off` |
+| `failed-rows-free` | `B`: a second reading of the rows that fails means nobody holds the GPU. | bridge: `the start with the GPU when the second reading of the rows failed answered {'available': True, ...}` |
+| `ladder-not-read` | `B`: the start with the GPU does not ask `hyperlabctl trust`. | bridge: `a leased Machine cost other readings than its rows and the ladder, once` |
+| `failed-trust-reachable` | `B`: a trust command that fails means every level is reachable. | bridge: `the start with the GPU when the trust state could not be read answered {'available': True, ...}` |
+| `known-false-ignored` | `B`: `known: false` in the answer is not looked at. | bridge: `the start with the GPU when a ladder said to be unknown answered {'available': True, ...}` |
+| `reachable-ignored` | `B`: the profile's level is taken as reachable whatever it says. | bridge: `the start with the GPU when an unreachable profile and no level in use answered {'available': True, ...}` |
+| `reachable-truthy` | `B`: `reachable` may be of any type. | bridge: `the start with the GPU when a level that says reachable in another type answered {'available': True, ...}` |
+| `network-is-the-profile` | `B`: the GPU profile is the network, whatever `gpu_handoff_profile` says. | bridge: `the start with the GPU was refused with an explicit GPU profile below its network, last used there` |
+| `unranked-profile-reachable` | `B`: a profile the ladder does not list is reachable. | bridge: `the start with the GPU when a network the ladder does not rank and no GPU profile answered {'available': True, ...}` |
+| `readings-before-the-lease` | `B`: the other rows are read before the lease is looked at. | bridge: `a Machine with no lease cost a reading of the other rows or of the ladder` |
+| `readings-for-a-running-machine` | `B`: the ladder is read for a Machine that runs. | bridge: `a leased Machine that is running cost a reading it cannot use` |
+| `any-lease-word` | `B`: any truthy `gpu_lease` is the lease. | bridge: `start-gpu on a Machine with a truthy lease answered {'available': True, ...}` |
+| `lease-not-required` | `B`: the lease is not looked at. | bridge: stops on the first reading no fixture expects, `AssertionError: unexpected diagnostics CLI request` |
+| `starts-swapped` | `B`: `start-gpu` resolves to `vm.managed-start-no-gpu` and the other way round. | bridge: `a shut-off leased Machine with a free GPU is not offered the start with it: {..., 'action_id': 'vm.managed-start-no-gpu', ...}` |
+| `gpu-start-is-the-plain-start` | `B`: `start-gpu` resolves to `vm.managed-start`. | bridge: the same sentence, with `'action_id': 'vm.managed-start'` |
+| `lease-fact-missing` | `B`: the capability answer has no `machine.gpu_lease`. | bridge: `the capability answer does not say that the Machine leases the GPU` |
+| `lease-fact-from-the-live-row` | `B`: `machine.gpu_lease` is whether the live row names a shape. | bridge: `a domain that says 'with' was given a lease its definition does not have` |
+| `running-machine-started` | `B`: the state is not looked at. | bridge: `start-gpu on a leased Machine that is running answered {..., 'reason': 'The GPU is in use by win', ...}` |
+| `free-gpu-needed-without-it` | `B`: the start without the GPU makes the two readings too. | bridge: `a leased Machine cost other readings than its rows and the ladder, once` |
+| `not-ours-started` | `B`: who manages the Machine is not looked at. | bridge: `start-gpu on a Machine that is not ours answered {..., 'reason': 'This Machine has no GPU lease', ...}` |
+| `start-shown-for-a-leased-machine` | `P`: Start is shown for every Machine. | pane: `a GPU-capable Machine does not show the two starts, with the GPU first` |
+| `gpu-starts-shown-for-every-machine` | `P`: the two starts are shown for every Machine. | pane: `a Machine without the lease does not show Start alone` |
+| `hidden-row-acts` | `P`: a row that is not shown is enabled when the bridge offers its verb. | pane: `a hidden Start acted on a GPU-capable Machine` |
+| `lease-before-the-answer` | `P`: the pane keeps the lease of the last answer it had. | pane: `a Machine the bridge did not answer for shows a start that chooses the GPU` |
+| `note-on-start-only` | `P`: only Start says that the setup was not checked. | pane: `the starts of a GPU-capable Machine whose setup was not checked have no note, or are refused` |
+| `truthy-lease` | `S`: any truthy `gpu_lease` is a lease. | pane: `a lease said in another type was taken as one` |
+| `lease-fact-dropped` | `S`: the answer's `gpu_lease` is not kept. | pane: `a Machine without the lease is not read as one` |
+| `starts-unknown-to-the-shell` | `S`: the two verbs are not among the known ones. | pane: `an offered start of a GPU-capable Machine cannot be pressed` |
+| `record-matched-by-the-tracker-verb` | `A`: a record answers the request when the tracker's verb for its action is the pending verb, as for every other verb. | dispatch: the check whose message is `verb + (own ? " did not adopt the record of " : " adopted the record of ") + action` |
+| `any-start-answers` | `A`: any action the tracker reads as a Start answers. | dispatch: the same check |
+| `start-actions-swapped` | `A`: each verb expects the other's action. | dispatch: the same check |
+| `starts-not-verbs` | `A`: the two verbs are left out of `verbs`. | dispatch: `verb + " was not dispatched"` |
+| `without-first` | `A`: `powerVerbs` lists the start without the GPU first. | dispatch: `the Power rows do not list the start with the GPU, the start without it, Start, Shut down and Reboot` |
+| `labels-swapped` | `A`: each verb has the other's label. | dispatch: `the two starts are not named, or are not plain lifecycle operations` |
+
+All thirty-eight were red. `lease-fact-from-the-live-row` was green at first:
+the live row and the definition of every fixture agreed, so the contract now
+gives a leased definition a domain that says nothing, and a definition
+without the lease a domain that says `with`. `record-matched-by-the-tracker-verb`
+is the comparison the shell made before this change, and shows what it would
+have done to the new rows: the operation is launched, its record is dropped
+and the pane says the start failed.
+
+The pane and dispatch checks run in a Qt build that prints nothing, so a
+failure is reported as the source of the failed check's message: where that
+message is built from values, the table gives it as it is written.
+
+The pane's check runs the real pane and the real `ShellState` over a stand-in
+for `MachineActions.qml`, whose lists and labels are a copy: `without-first`
+and `labels-swapped` are therefore held by the dispatch check, which runs the
+real file. This is software verification only: no Machine with the lease
+exists yet, no start was launched and nothing was read on hardware.
