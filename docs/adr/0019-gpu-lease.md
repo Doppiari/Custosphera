@@ -79,7 +79,13 @@ run, fixed when that run starts.
 1. An image that has a working session on both shapes. The sealed
    `arch-dev-20261003` carries an NVIDIA-only session; a GPU-less run would
    have no desktop. `workstation-dev-standard`, captured from `arch-dev`,
-   is the first candidate.
+   is the first candidate. The role's part is built (software-verified in
+   `tests/guest_login_without_gpu_contract.py`): the login hook of an
+   NVIDIA session starts the session on the emulated display when the
+   guest's PCI bus has no NVIDIA display function, and waits for the card
+   as before when it has one. No sealed image carries that hook and no run
+   without the GPU has shown a desktop on hardware: the precondition stays
+   open.
 2. A Nitro test of the define-then-start sequence with the real NVIDIA
    functions: GPU run, GPU-less run, GPU run again in one boot, Looking
    Glass on the GPU run, SPICE on the GPU-less run, and the ladder level

@@ -146,8 +146,14 @@ hl.animation({
 
 hl.on("hyprland.start", function()
 {% if guest_desktop_hyprland_headless_monitor %}
+    -- The login hook exports HYPERLAB_GUEST_GPU=absent when the guest booted
+    -- without its NVIDIA display function. Hyprland then drives the emulated
+    -- display, which has an output of its own, so no headless one is created.
+    -- The command's shell makes the check: it inherits the session
+    -- environment.
     hl.exec_cmd(
-        "hyprctl output create headless "
+        '[ "${HYPERLAB_GUEST_GPU:-}" = absent ] || '
+        .. "hyprctl output create headless "
         .. "{{ guest_desktop_hyprland_headless_output }}"
     )
 {% endif %}

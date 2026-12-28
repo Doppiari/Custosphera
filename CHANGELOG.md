@@ -10,6 +10,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-28
 
+- **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
+  for the graphics card and then refuses the login when it was started without it. It now
+  sees at once that the card is not there and opens the same desktop on the Machine's
+  ordinary virtual display; with the card it starts exactly as before. This reaches a
+  workstation when its setup is applied again. It passes the automated tests; no
+  workstation has been started without its GPU on a laptop yet.
 - **Fixed:** importing a Linux image that says it carries the QEMU Guest Agent now installs
   the tool that looks inside the image before it downloads or copies anything. On a host
   that had never sealed an image the tool was missing: the import copied the whole image,

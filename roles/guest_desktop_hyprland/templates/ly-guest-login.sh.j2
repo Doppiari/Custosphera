@@ -4,6 +4,41 @@ set -o pipefail
 
 drm_device="{{ guest_desktop_hyprland_nvidia_drm_device }}"
 ready_timeout="{{ guest_desktop_hyprland_nvidia_ready_timeout_seconds | int }}"
+pci_root="{{ guest_desktop_hyprland_pci_devices_root }}"
+
+# True only when the PCI bus was read completely and carries no NVIDIA display
+# function (vendor 0x10de, class 0x03xxxx). A root that is missing or empty,
+# or a device whose vendor or class cannot be read, proves nothing: the GPU is
+# then waited for as before. An empty root leaves the pattern itself in the
+# loop, which is not a device either.
+nvidia_display_absent() {
+    local device vendor class
+
+    [[ -d "$pci_root" ]] || return 1
+    for device in "$pci_root"/*; do
+        [[ -f "$device/vendor" && -f "$device/class" ]] || return 1
+        vendor=""
+        class=""
+        read -r vendor <"$device/vendor" || [[ -n "$vendor" ]] || return 1
+        read -r class <"$device/class" || [[ -n "$class" ]] || return 1
+        [[ "$vendor" =~ ^0x[0-9a-f]{4}$ ]] || return 1
+        [[ "$class" =~ ^0x[0-9a-f]{6}$ ]] || return 1
+        if [[ "$vendor" == 0x10de && "$class" == 0x03* ]]; then
+            return 1
+        fi
+    done
+    return 0
+}
+
+# A run without the GPU has no NVIDIA card to wait for. The session starts at
+# once on the emulated display, and the marker tells it so.
+if nvidia_display_absent; then
+    unset AQ_NO_KMS_REQUIREMENT AQ_DRM_DEVICES
+    export HYPERLAB_GUEST_GPU=absent
+    exec "$@"
+fi
+unset HYPERLAB_GUEST_GPU
+
 deadline=$((SECONDS + ready_timeout))
 
 while true; do

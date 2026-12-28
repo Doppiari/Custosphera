@@ -187,6 +187,9 @@ guest_desktop_hyprland_autologin_exec: /usr/bin/start-hyprland
 guest_desktop_hyprland_nvidia_only: false
 guest_desktop_hyprland_nvidia_drm_device: /dev/dri/privatestack-nvidia
 guest_desktop_hyprland_nvidia_ready_timeout_seconds: 90
+# Where the login hook reads the guest's PCI bus. With no NVIDIA display
+# function there, the session starts on the emulated display.
+guest_desktop_hyprland_pci_devices_root: /sys/bus/pci/devices
 
 # Ordinary guests keep the generic monitor rule. The accelerated VFIO
 # workstation opts into Hyprland's automatic HEADLESS-0 output.
