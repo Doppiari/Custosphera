@@ -12799,8 +12799,8 @@ These tests use a stand-in throughout. They build no boot image.
 ## GPU Machines get whole CPU cores of the report on the second laptop
 
 `python tests/vfio_cpu_pinning_contract.py`. `K` is `tools/vfio_plan.py`, `P`
-is `group_vars/all/hardware.yml`, `V` is `roles/guest/tasks/validate.yml` and
-`S` is `roles/guest/tasks/start.yml`. Run on 2026-12-28, each break alone with
+is `group_vars/all/hardware.yml`, and `V`, `S`, `M` and `F` are `validate.yml`,
+`start.yml`, `main.yml` and `vfio.yml` under `roles/guest/tasks/`. Run on 2026-12-28, each break alone with
 the file restored from a copy after it; the untouched files were green before
 the first and after the last. The contract runs the planner with the argv of
 `roles/guest/tasks/vfio.yml` on reports written as `hardware_probe` writes
@@ -12840,8 +12840,11 @@ them, and stops at the first case that fails.
 | `answer-ends-with-crlf` | `K`: the answer ends with a carriage return and a line feed. | `the first laptop, no cpu_cores line, 4 vCPUs: the answer changed: it ends with b'level": 3}\r\n'` |
 | `record-compared-without-pins` | `V`: the record and the plan are compared by their GPU only. | `a Machine made before plans by core is accepted with a record that has no pins` |
 | `start-does-not-validate-first` | `S`: a start validates only a running Machine. | `start.yml does not validate the Machine before anything else` |
+| `start-plan-not-rebuilt` | `M`: a start no longer builds a plan before it validates. | `today's plan is built for ['create', 'power-cycle', 'reset', 'validate'] and the record's own plan is used for [...]: ['power-cycle', 'reset', 'start', 'validate'] must compare the record with today's plan` |
+| `start-uses-the-record` | `M`: a start also takes the plan of the Machine's record. | the same message, with `start` among the operations that use the record's own plan |
+| `plan-published-from-the-record` | `F`: the plan published is the record's when there is one. | `vfio.yml does not publish what the planner answered as the plan` |
 
-All thirty-two were red. `strangers-accepted`, `sizes-not-compared`,
+All thirty-five were red. `strangers-accepted`, `sizes-not-compared`,
 `any-shape`, `true-is-a-thread`, `empty-core-accepted` and
 `rule-unreadable-crashes` are still refused, by a check that comes later, and
 are red on the reason: the contract compares the whole sentence of every
@@ -12869,5 +12872,7 @@ of 7b0b870b prints, before the planner was changed, and was the same. The
 reports are fixtures: no report of the second laptop has been read, and no
 Machine has started with a plan by core. For a Machine made before plans by
 core, the contract evaluates the role's own comparison on two plans the
-planner printed; it does not run the role, and no such Machine was started.
+planner printed, and reads from the role that a start builds its plan with the
+planner and never takes the record's own; it does not run the role, and no
+such Machine was started.
 This is software verification only.
