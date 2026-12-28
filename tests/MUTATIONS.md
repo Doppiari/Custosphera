@@ -11918,3 +11918,9 @@ the last.
 All six were red. Before this change `copy-deleted` was green in the brand
 contract wherever a `.gitattributes` export-ignored the copy, and the
 installer contract did not run the two tests at all.
+
+One break stays green: `left-out-again` with the same name also taken out of
+`REQUIRED`. The installer contract then reports `138 of 139 installer tests
+passed here, 1 left to bootstrap/verify.sh`. That edit rewrites the list the
+contract reads its promises from, and nothing else in the repository reads
+either list.
