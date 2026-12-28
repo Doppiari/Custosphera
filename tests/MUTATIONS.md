@@ -12551,15 +12551,17 @@ without its GPU, and no compositor ran.
 contract has four parts, named here by number: **1** starts the tool as the
 role does, on a store whose base is any bytes (`test_tool_alone`); **2** calls
 the tool in the contract's own process, where the free room, the mount table
-and the moment the copy is dropped from the page cache are stand-ins
-(`test_tool_in_process`); **3** runs the role's tasks with Ansible, from the
-classification of the transaction to the dispatch, on temporary stores that
-hold a small qcow2, one inventory host for each case
+and the moment the copy is dropped from the page cache are stand-ins, and
+where, for the order of the flush and the cache drop, the real calls run and
+are written down (`test_tool_in_process`); **3** runs the role's tasks with
+Ansible, from the classification of the transaction to the dispatch, on
+temporary stores that hold a small qcow2, one inventory host for each case,
+with the tools run from a checkout below a home
 (`test_export_through_the_role`); **4** reads the parsed role, settings and
 playbook (`test_wiring`). The contract stops at its first failure and the
-parts run in that order. Run on 2026-12-28, each break alone with the file
-restored from a copy after it; the untouched files were green before the first
-and after the last.
+parts run in that order. Run on 2026-12-28, each break alone with every file
+it changes restored from a copy after it; the untouched files were green
+before the first and after the last.
 
 | Mutation | Break | Observed red |
 | --- | --- | --- |
@@ -12576,6 +12578,18 @@ and after the last.
 | `source-digest-not-compared` | `K`: what was read from the base is not compared with the sealed digest. | 1: `a base that is not the digest: the tool answered 2 '' '... read back from the export directory is not what was written to it ...', not 'is not the sealed image'` |
 | `manifest-digest-not-compared` | `K`: the manifest is not compared with the one that was planned. | 1: `a manifest changed since the plan: the tool answered 2 '' '... capture.yml as it was read is not what was planned ...', not 'manifest changed'` |
 | `nothing-removed` | `K`: a failure removes nothing. | 1: `a copy cut half way: the directory is not as it was: ['capture.qcow2.partial']` |
+| `removal-stops-at-the-first` | `K`: the removal goes on only past a file that is already gone. | 2: `a device that stops taking changes: the removal stopped at [Errno 30] Read-only file system: 'capture.qcow2.partial'` |
+| `left-files-not-named` | `K`: a file that could not be removed is not said. | 2: `a device that stops taking changes: the run says '... read back ...; what this run wrote was removed'` |
+| `reason-lost-to-the-removal` | `K`: the run says only what became of its files. | 1: `a base that is not the digest: the tool answered 2 '' 'image export refused: what this run wrote was removed', not 'is not the sealed image'` |
+| `removal-ends-at-the-flush` | `K`: a directory that cannot be flushed after the removal ends the run with that error. | 2: `a directory that cannot be flushed: the removal stopped at [Errno 5] Input/output error` |
+| `unflushed-removal-not-said` | `K`: a removal that could not be flushed is said like any other. | 2: `a directory that cannot be flushed: the run says 'writing to the export directory failed (Input/output error); what this run wrote was removed' and left []` |
+| `not-flushed` | `K`: a file is not flushed after its last byte. | 2: `capture.qcow2 is not flushed after its last byte and then dropped whole from the page cache, before it is read back: its last calls are ['write', 'flush', 'write', 'advice']` |
+| `cache-not-dropped` | `K`: the cache drop does nothing. | 2: the same message, with `['write', 'flush', 'write', 'flush']` |
+| `dropped-before-flushed` | `K`: the cache drop comes before the flush. | 2: the same message, with `['flush', 'write', 'advice', 'flush']` |
+| `cache-dropped-in-part` | `K`: only the first megabyte is dropped from the cache. | 2: the same message, with `['flush', 'write', 'flush', 'advice']` |
+| `another-advice` | `K`: the kernel is given `POSIX_FADV_NORMAL`. | 2: the same message, with the same calls |
+| `flushed-only-at-the-end` | `K`: a copy is not flushed as it goes. | 2: `capture.qcow2 has 196608 bytes written and not flushed, over 131072` |
+| `directory-not-flushed` | `K`: the directory is not flushed after the last name. | 2: `after the last name the directory is not flushed once: []` |
 | `signal-ends-the-process` | `K`: no signal is caught. | 1: `a signal half way: the tool answered -15 '' '', not 'interrupted'` |
 | `signal-forgotten` | `K`: a signal is caught and never acted on. | 1: `a signal half way: the tool answered 0 '{... "written": true}'` |
 | `room-not-compared` | `K`: the room needed is not compared with the room free. | 2: `a full device: not refused, answered {... 'required_bytes': 311296, 'available_bytes': 40960, ...}` |
@@ -12599,20 +12613,27 @@ and after the last.
 | `generalized-unless-said-otherwise` | `E`: a manifest without the key counts as generalized, `default(true)`. | 3: `generalized-not-said, apply: refused at [], not at ...` |
 | `personal-data-not-looked-at` | `E`: the condition on `contains_personal_data` is removed. | 3: `personal-data, apply: refused at [], not at ...` |
 | `personal-data-unless-said` | `E`: a manifest without the key counts as free of personal data. | 3: `personal-data-not-said, apply: refused at [], not at ...` |
-| `not-sealed-exported` | `E`: the condition on the manifest's status is removed. | 3: `not-sealed, apply: refused at ['Plan the export without writing anything'], not at ...` |
+| `not-sealed-exported` | `E`: the condition on the manifest's status is removed. | 3: `not-sealed, apply: refused at ['Refuse what the tool refuses before anything is written'], not at ...` |
 | `windows-exported` | `E`: the condition on the operating system is removed. | 3: `windows, apply: refused at [], not at ...` |
 | `official-exported` | `E`: an image with a public source is not refused. | 3: `official, check mode: refused at [], not at 'Refuse to export an image that has a public source'` |
 | `absent-not-refused-early` | `E`: an image that is not in the store is left to validation. | 3: `not-in-the-store, apply: refused at ['Require a complete image transaction for validation'], not at ...` |
 | `validation-not-run` | `E`: `validate.yml` is not included. | 3: `changed-base, check mode: stopped at [], not at validation before the tool was asked` |
 | `validation-after-the-copy` | `E`: `validate.yml` is included after the copy. | 3: `changed-base, check mode: 'Plan the export without writing anything' ran for an export that is refused` |
-| `check-mode-copies` | `E`: the copy has no `when: not ansible_check_mode`. | 4: `more than one task writes, or the one that does also writes in check mode` |
-| `preview-does-not-plan` | `E`: the plan has no `check_mode: false`. | 3: `inside-the-store, check mode: refused at ['Publish what the export writes and the room it takes'], not while planning` |
+| `check-mode-copies` | `E`: the copy has no `when: not ansible_check_mode`. | 4: `'Copy the image, read it back and place it beside its manifest and checksum' runs when None: only the plan runs in check mode` |
+| `preview-does-not-plan` | `E`: the plan has no `check_mode: false`. | 3: `inside-the-store, check mode: refused at ['Publish what the export writes and the room it takes'], not by the refusal that follows the plan` |
+| `tool-refusal-shows-the-command` | `E`: the plan is a command that fails when the tool refuses. | 3: `inside-the-store, check mode: refused at ['Plan the export without writing anything'], not by the refusal that follows the plan` |
+| `copy-failure-shows-the-command` | `E`: the copy is a command that fails when the tool fails. | 3: `cut-half-way, apply: failed at ['Copy the image, read it back and place it beside its manifest and checksum'], not after the copy` |
+| `refusal-without-the-words` | `E`: the refusal after the plan says `The export was refused.` | 3: `inside-the-store, check mode: the refusal says 'The export was refused.', not the tool's own words` |
+| `plan-refusal-ignored` | `E`: the task after the plan accepts any answer. | 3: `inside-the-store, check mode: refused at ['Publish what the export writes and the room it takes'], not by the refusal that follows the plan` |
+| `copy-failure-ignored` | `E`: the task after the copy accepts any answer. | 3: `cut-half-way, apply: failed at ['Say how the other computer imports the image'], not after the copy` |
+| `copy-failure-counts-as-change` | `E`: the copy is `changed` whatever the tool answers. | 3: `cut-half-way, apply: a copy that failed counts as a change` |
+| `directory-as-an-argument` | `K` and `E`: the tool takes `--directory`, and the role gives the directory there as well as on standard input. | 3: `good, check mode: 'Plan the export without writing anything' says where the stick is: {... "cmd": ["/usr/bin/python", ".../tools/image_export.py", "--plan-only", "--directory", ".../media/carla-who-owns-the-stick/good"], ...` |
 | `plan-that-writes` | `E`: the plan is run without `--plan-only`. | 3: `good, check mode: media is not as it was: ['.', 'good.qcow2', 'good.qcow2.sha256', 'good.yml']` |
-| `directory-on-the-command-line` | `E`: the last message says the directory. | 3: `good, apply: 'Say how the other computer imports the image' says the account name: ...` |
+| `last-message-says-the-directory` | `E`: the last message says the directory. | 3: `good, apply: 'Say how the other computer imports the image' says where the stick is: ...` |
 | `path-not-a-placeholder` | `E`: the import command is given the directory instead of the placeholder. | 3: the same message |
 | `no-validate-command` | `E`: the last message has no `image-validate.yml` command. | 3: `the export does not end with the two commands: [...]` |
-| `directory-not-required` | `E`: an empty directory is not refused by the role. | 3: `no-directory, check mode: refused at ['Plan the export without writing anything']` |
-| `lock-taken` | `E`: the image's lock directory is created before the export. | 3: `inside-the-store, apply: store is not as it was: ['state', 'state/locks', 'state/locks/image-inside-the-store.lock']` |
+| `directory-not-required` | `E`: an empty directory is not refused by the role. | 3: `no-directory, check mode: refused at ['Refuse what the tool refuses before anything is written']` |
+| `lock-taken` | `E`: the image's lock directory is created before the export. | 3: `cut-half-way, apply: store is not as it was: ['state', 'state/locks', 'state/locks/image-cut-half-way.lock']` |
 | `not-dispatched` | `M`: the operation includes no task file. | 3: `not-generalized, check mode: refused at [], not at ...` |
 | `planned-as-itself` | `M`: only a re-receipt is planned as a validation. | 4: `the operations are planned as {..., 'export': 'export'}: an export plans exactly what validation plans` |
 | `not-an-operation` | `D`: `export` is not in the list. | 4: `export is not a supported operation beside the three there were` |
@@ -12622,7 +12643,7 @@ and after the last.
 | `playbook-without-the-guard` | `P`: no `brick_guard` role. | 4: the same message |
 | `playbook-validates` | `P`: the operation is `validate`. | 4: the same message |
 
-All 58 were red.
+All 77 were red.
 
 Three of them are stopped by something that comes before the check written
 for them, so that check was also given the break by itself, in memory, with
@@ -12641,8 +12662,9 @@ the checkout unchanged:
 - `validation-not-run` is red at the preview, where nothing stops a changed
   base. In an apply without validation the two cases differ. The base that is
   another sound qcow2 is still not exported: the tool compares what it reads
-  with the sealed digest and refuses at the copy, `changed-base.qcow2 as it was
-  read is not what was planned`, and leaves nothing in the directory; the
+  with the sealed digest and the task after the copy refuses,
+  `changed-base.qcow2 as it was read is not what was planned`, with nothing
+  left in the directory; the
   contract is red because validation must refuse before the tool is asked. The
   image whose receipt was changed is exported whole: only validation reads the
   receipt.
@@ -12660,12 +12682,41 @@ short. `fat-not-refused` and `fat-limit-one-more` copied a sparse file of
 `base-from-anywhere` was refused in the second run for another reason: the
 base the case asked for was the manifest, and the tool refused two files with
 one name. The case now asks for a copy of the base outside the store. All 58
-were run again after each of these changes, and the table is the last run.
+were run again after each of these changes.
 
-What the contract does not see: the free room and FAT are stand-ins, the cache
-drop is a moment the contract takes over, and every temporary directory here
-is on tmpfs, which keeps its pages whatever it is asked, so the read back came
-from memory. Without root the files validation requires of root belong to the
-account that ran the contract, and the assertion was given that name. This is
-software verification only: no stick was written, and no image was carried to
-another computer for this table.
+Nineteen breaks were added afterwards, with the checks they break: the five of
+the removal after a failure, the seven of the flush and the cache drop, the
+six of the task that follows each command, and `directory-as-an-argument`.
+Before that, nothing looked at the flush or at the cache drop where the real
+ones ran, the removal stopped at the first file it could not remove, and a
+refusal by the tool was a failed command, shown with its line. The row that
+was named `directory-on-the-command-line` broke the last message, not the
+command line; it is `last-message-says-the-directory` now, and the break its
+old name promised is `directory-as-an-argument`. All 77 were run on the
+contract after these changes. Five of them, `removal-stops-at-the-first`,
+`removal-ends-at-the-flush`, `check-mode-copies`,
+`copy-failure-counts-as-change` and `directory-as-an-argument`, were run once
+more after the contract's words for them were made plainer and the last one
+was made to keep the tool usable without the argument; the table has their
+last red.
+
+What the contract does not see: the free room and FAT are stand-ins, and in
+most cases the cache drop is a moment the contract takes over. Where the real
+flush and cache drop run, the contract sees that they are called, in which
+order and with which arguments, not what they do to a device: every temporary
+directory here is on tmpfs, which keeps its pages whatever it is asked, so the
+read back came from memory. Without root the files validation requires of root
+belong to the account that ran the contract, and the assertion was given that
+name.
+
+What is shown, and where the limit is. Without `-v`, no task of the export
+names the account, a refusal included: neither the stick nor the checkout.
+With `-v` Ansible shows every command it ran, and with it the path of the
+tools below the checkout; the stick's path is in nothing it shows up to `-vv`.
+A refusal by validation is a failed command of `validate.yml` and shows that
+command's line, as `image-validate.yml` always did; the contract leaves the
+tasks of `validate.yml` out of the first of these two readings and keeps them
+in the second.
+
+This is software verification only: no stick was written, and no image was
+carried to another computer for this table.
