@@ -24,6 +24,27 @@
       vfio_boot requires the validated hardware_probe_vfio_ids_csv fact.
       Run hardware_probe first; do not hand-write PCI IDs into boot profiles.
 
+# The entries carry rd.luks.name, which only the sd-encrypt hook of a systemd
+# initramfs reads: the older encrypt hook reads cryptdevice= and would leave
+# the disk closed at the next start. Before anything is written, read the
+# hooks mkinitcpio would use, with the drop-in this role installs in the
+# place of an installed one. The tool reads the files as data and refuses
+# hooks that cannot open the disk, a preset with a configuration of its own
+# and anything it would have to guess.
+- name: Refuse an initramfs that cannot open the disk from these entries
+  ansible.builtin.command:
+    argv:
+      - "{{ vfio_boot_python_bin }}"
+      - "{{ vfio_boot_hooks_tool }}"
+      - --config
+      - "{{ vfio_boot_mkinitcpio_config }}"
+      - --presets
+      - "{{ vfio_boot_mkinitcpio_presets }}"
+      - --pending
+      - "10-vfio.conf={{ vfio_boot_initramfs_drop_in }}"
+  changed_when: false
+  check_mode: false
+
 - name: Read the LUKS UUID at runtime
   ansible.builtin.command: cryptsetup luksUUID {{ luks_root_device }}
   register: vfio_boot_luks_raw
