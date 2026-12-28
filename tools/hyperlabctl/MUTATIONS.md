@@ -567,3 +567,42 @@ of these two, which the cockpit contract pins. The whole table, with the
 launcher, the provenance set and the tracker, is in
 [`tests/MUTATIONS.md`](../../tests/MUTATIONS.md) ("The launcher starts a
 Machine with or without the GPU").
+
+## The card's GPU line of a Machine with the lease
+
+`render.py` (`machine_cards`) words the `gpu` line of a row whose `gpu_lease`
+is `with` or `without` ([ADR 0019](../../docs/adr/0019-gpu-lease.md)): "Starts
+with or without the GPU" when it is shut off, "Running without the GPU" when
+it runs defined without the GPU and holds no host device. The holder and the
+unknown state are asked first, every other row keeps its words, and
+`gpu_relation` and the keys of a card do not change. The cases are in
+`tests/test_render.py`. Run on 2026-12-28 with `python3 tests/run.py` and
+`tests/host_quickshell_desktop_cockpit_contract.py`; each break was made
+alone, both run, the saved copy restored and both run green again.
+
+| Mutation | Result | Assertion that caught it |
+|----------|--------|--------------------------|
+| a shut-off Machine defined without the GPU reads "Running without the GPU" | red | `shut_off_without_starts_either_way`, `provider_shut_off_without` |
+| only a Machine defined without the GPU reads "Starts with or without the GPU" | red | `shut_off_with_starts_either_way`, `provider_shut_off_with` |
+| the lease is asked before the holder | red | `holder_first_running_without`, `holder_first_shut_off_with`, `holder_first_shut_off_without` |
+| the lease is asked before the unknown state | green | none: see below |
+| the lease is asked before the unknown state, and every state but running "starts" | red | `unknown_state_first_with_True`, `unknown_state_first_without_False`, `unknown_state_first_without_None`, and the ten `*_keeps_its_words` |
+| every state but running "starts" | red | `paused_with_keeps_its_words` and the nine others for paused, crashed, in shutdown, pmsuspended and idle; `provider_paused_with` |
+| every state but shut off "runs without the GPU" | red | `paused_without_keeps_its_words` and the four others |
+| the host device is not asked for a run without the GPU | red | `live_device_beside_without`, `unread_device_beside_without` |
+| a device that was not read counts as no device | red | `unread_device_beside_without` |
+| a run defined with the GPU and no host device reads "Running without the GPU" | red | `no_device_beside_with` |
+| any true `gpu_lease` is a lease | red | `no_lease_configured_shut_off_identical_1` and the thirteen like it |
+| `gpu_relation` becomes `none` with the new words | red | `shut_off_with_relation`, `lease_shut_off_with_other_facts` |
+| the card publishes `gpu_lease` | red | `lease_running_without_is_not_published`, `machine_projection_keys`; cockpit: `machine projection leaked extra data` |
+| the domain provider's row loses `gpu_lease` (`providers/domains.py`) | red | `provider_running_without`, `provider_shut_off_without`, `provider_shut_off_with` |
+
+The cockpit contract is green on every break but the published key: it pins
+the words of three rows without the lease and the keys of a card, and has no
+row with one.
+
+Asking the lease before the unknown state stays green by itself. Each of the
+two sentences names one exact state, `shut off` or `running`, so a row in the
+state `unknown` can take neither wherever the question is put: the order is
+held by the conditions, not by their place. It turns red as soon as "not
+running" is read as "any state but running", which is the fifth row.
