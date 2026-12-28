@@ -153,6 +153,18 @@ remain explicit transactions.
   active, and the same settings elsewhere in that file. It restarts nothing:
   libvirt reads the block when it next starts, in practice at the next boot.
   No broad target includes it yet.
+- `host-backup.yml` — install `custosphera-backup`, the command that says
+  which Machines have a copy (`sudo custosphera-backup list`). It prints one
+  row for every Machine that has a record in the store and one for every
+  other libvirt domain. A Machine has no copy, or is never copied by its
+  policy; only the Machine of a registered service can show a backup, and the
+  row says that it is on this same disk and not encrypted. A domain without a
+  record is not a Machine of this platform and is named as not covered. The
+  list ends with what is not covered at all. `--json` prints the same rows as
+  data. The command only reads: it makes, restores and deletes no copy. It
+  ends with status 2, and still prints the other rows, when a record cannot
+  be read or libvirt does not answer. The playbook needs the image store, and
+  no broad target includes it.
 - `nitro-sense.yml` — reconcile native Acer Nitro platform profiles or the
   explicitly enabled Linuwu-Sense replacement; it is never part of a broad
   target.

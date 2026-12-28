@@ -37,6 +37,14 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-28
 
+- **Added:** one command, `sudo custosphera-backup list`, now says for every Machine whether a
+  copy of it exists, and names what is not covered at all: the libvirt domains that are not
+  Machines of Custosphera, home folders, Machine records and specs, host settings, Secure Boot
+  keys, the disk's encryption header, Golden Images and ISO files. Today a Machine has no copy
+  unless it runs a registered service that was backed up, and the list says that such a backup
+  is on the same disk and not encrypted. The command only reads: it makes no copy. It is
+  installed by a playbook of its own, on request. This passes the automated tests; the command
+  has not run on a laptop yet.
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's
