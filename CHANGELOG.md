@@ -40,6 +40,12 @@ mean each one has been checked on a laptop. Hardware results are kept
   threads, the report records that they could not be read, and the setup says why and goes
   on; nothing is guessed. No CPU plan uses the new line yet. This passes the automated tests
   and has not been run on a laptop.
+- **Changed:** setting up a host now checks, before it changes the boot menu, that the
+  computer's early boot image is built to open the encrypted disk the way the Custosphera
+  installer sets it up. A computer encrypted another way is refused with what was found, and
+  nothing about how it starts is changed. Before, it was given a default boot entry that
+  could not open its disk. This passes the automated tests; it has not been applied to a
+  laptop yet.
 - **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
   nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
   read that setting without ending any session, and stops with the name of the setting if

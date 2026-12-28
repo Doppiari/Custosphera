@@ -14,6 +14,11 @@ brick exists; task files remain the source for implementation details.
   local cockpit.
 - **`vfio_boot`** renders the managed boot profiles and makes VFIO the normal
   laboratory path. Host graphics and recovery remain explicit alternatives.
+  Its entries open the encrypted disk the way the Custosphera installer sets
+  it up, so before it writes anything it reads the hooks `mkinitcpio` would
+  build the initramfs from, as data. A computer that opens its disk another
+  way is refused with what was found, and nothing about how it starts is
+  changed.
 - **`network_domains`** owns the five libvirt networks and their stable identity.
 - **`lab_isolation`** enforces the cross-domain drop policy independently from
   libvirt's generated NAT rules.
