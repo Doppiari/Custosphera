@@ -13019,9 +13019,14 @@ what they exercise: **plug** (`test_plug_and_unplug`), **identities**
 (`test_refused_before_any_change`), **stop** (`test_stop_and_reuse`),
 **pending** (`test_pending_unplug`), **storage** (`test_storage`), **saved**
 (`test_saved`), **command line** (`test_checker_cli`), **live** (`test_live`),
-**impostors** (`test_impostors`) and **image** (`test_image_under_another_shape`).
-Run on 2026-12-28, each break alone, the file restored from a copy after it
-and the contract green again; it was green before the first.
+**impostors** (`test_impostors`), **image** (`test_image_under_another_shape`),
+**ignored** (`test_ignored_plug`), **name** (`test_running_by_its_whole_name`),
+**additions** (`test_qemu_additions`) and **whole**
+(`test_one_domain_one_name_one_devices`). The first three tables were run on
+2026-12-28. The last one, and the rows on reading back, were added on
+2026-12-29, when every break of all four was run again on the code as it then
+was. Each break was made alone, the file restored from a copy after it and
+the contract green again; it was green before the first.
 
 ### The attach, the detach and what is refused
 
@@ -13041,7 +13046,9 @@ and the contract green again; it was green before the first.
 | `T`: a second plug of the same stick is let through. | plug: the stand-in already held the target |
 | `T`: an unplug of an absent stick is let through. | plug: the stand-in held nothing to detach |
 | `T`: any stick counts as the one asked for. | plug: `stick plug 2` refused as `already plugged in` |
-| `T`: the running definition is not read back. | pending: a detach that left the device answered 0 |
+| `T`: the running definition is not read back. | pending: a detach that left the device answered 0. ignored: an attach that added nothing answered 0 |
+| `T`: it is not read back after an attach only. | ignored: `0 != 2`; pending stayed green |
+| `T`: it is not read back after a detach only. | pending: `0 != 2`; ignored stayed green |
 | `T`: `start` plugs stick 1. | stop: a USB disk after the stop and the start |
 | `T`: 15 MiB; then `--format qcow2`. | plug: `[..., '15728640', '--format', 'raw'] != [..., '16777216', '--format', 'raw']`; `[..., 'qcow2'] != [..., 'raw']` |
 | `T`: the device is on the SATA bus; is not removable; has no serial; names another file. | identities: the device is not the expected one. plug: the read back is refused with `is not one of the lab's sticks` |
@@ -13085,6 +13092,23 @@ and the contract green again; it was green before the first.
 | `C`: the same stick twice is accepted. | live: a second disk of stick 1 accepted |
 | `C`: a passed-through device, then a redirected one, is accepted. | live: the USB `hostdev`, then the `redirdev`, accepted. before: the plug answered 0 beside the `hostdev` |
 
-Of 71 breaks, 70 turned the contract red and one stayed green, for the reason
+### What the device rules do not read (2026-12-29)
+
+The lab host must be running by its whole name, and the checker must read
+the whole of what it accepts
+([the problem note](../problems/hl-lab-check-read-part-of-a-definition.md)).
+
+| Break | Observed red |
+| --- | --- |
+| `T`: the lab host runs when its name is a word of the listing. | name: `stick plug` answered 0 on a paused lab host beside a running `copy of hl-lab-host` |
+| `T`: it runs when its name is anywhere in the listing. | name: the same |
+| `T`: it runs when a line is its name once the spaces around it are dropped. | name: `stick plug` answered 0 beside a running domain whose name is the lab host's after a space |
+| `C`: elements of QEMU's namespace are not looked for. | additions: `saved, QEMU arguments with .../hl-lab-stick-1.raw` accepted. before: `stick plug` answered 0 with those arguments in the running definition |
+| `C`: only `qemu:commandline` is refused. | additions: `qemu:override` accepted |
+| `C`: the first of several devices sections is read. | whole: a stick in a second section accepted. before: `stick unplug` reached the detach for a stick in the section the checker had not read |
+| `C`: the first of several names is read. | whole: `a second name hl-lab-host at 0` accepted |
+| `C`: the root element is not looked at. | whole: `a domainsnapshot document` accepted |
+
+Of 81 breaks, 80 turned the contract red and one stayed green, for the reason
 given beside it. This is software verification only: the stand-in answers
 for libvirt, and no stick was plugged into a running lab host for this table.
