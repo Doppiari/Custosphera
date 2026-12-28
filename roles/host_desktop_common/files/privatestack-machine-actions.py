@@ -16,6 +16,13 @@ Private diagnostics cross it as one bounded foreground request (ADR 0054):
 
   diagnostics NAME REQUEST   collect one private archive with a correlated result
 
+A Machine whose definition leases the GPU is started one way or the other
+(ADR 0019); the plain start still starts the shape it is defined in:
+
+  start-gpu NAME      start it with the GPU, while no other Machine holds it
+                      and this boot's trust ladder still reaches its profile
+  start-no-gpu NAME   start it without the GPU
+
 The host clipboard crosses it as one more operation (ADR 0020):
 
   clipboard NAME     send the host clipboard text to this machine, once
@@ -80,6 +87,8 @@ DIAGNOSTICS_TIMEOUT = 660
 
 VERBS = (
     "start",
+    "start-gpu",
+    "start-no-gpu",
     "shutdown",
     "reboot",
     "console",
@@ -143,6 +152,17 @@ NO_FAST_SCREEN = "This Machine has no fast screen: use the console"
 LOOKING_GLASS_OFF = "Looking Glass is turned off for this Machine"
 LOOKING_GLASS_UNREAD = "The Looking Glass settings of this Machine could not be read"
 NOT_FROM_TEMPLATE = "This Machine was not created from a Template"
+NO_GPU_LEASE = "This Machine has no GPU lease"
+GPU_HOLDER_UNREAD = "Who holds the GPU could not be read"
+GPU_TRUST_UNKNOWN = "The GPU trust state is unknown"
+GPU_PROFILE_UNREAD = "The GPU profile of this Machine could not be read"
+
+# The starts that choose the GPU for a Machine leasing it (ADR 0019), each
+# with the reviewed action that carries the choice. No value crosses with it.
+GPU_START_ACTIONS = {
+    "start-gpu": "vm.managed-start-gpu",
+    "start-no-gpu": "vm.managed-start-no-gpu",
+}
 
 
 class Refused(RuntimeError):
@@ -312,6 +332,98 @@ def managed_identity(
     return live
 
 
+def leases_gpu(spec_row: dict[str, Any] | None) -> bool:
+    """Whether the checked definition lets this Machine run with the GPU or
+    without it (ADR 0019): the one word the planner accepts, nothing near it."""
+    spec = spec_row.get("spec") if spec_row is not None else None
+    return isinstance(spec, dict) and spec.get("gpu_lease") == "optional"
+
+
+def refuse_held_gpu(name: str) -> None:
+    """Refuse while another domain holds a passthrough device, or may.
+
+    Every row is read again. Only a domain that is shut off is known to hold
+    nothing, whatever its definition names. In any other state, paused or
+    crashed included, it may still have what it was started with. That is
+    stricter than Start, which a crashed Machine is offered.
+    """
+    try:
+        rows = cli_json("vm", "list")
+    except (Refused, OSError, subprocess.TimeoutExpired):
+        raise Refused(GPU_HOLDER_UNREAD) from None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise Refused(GPU_HOLDER_UNREAD)
+
+    unread = False
+    for row in rows:
+        if row.get("name") == name:
+            continue
+        if str(row.get("state") or "unknown").lower() == "shut off":
+            continue
+        held = row.get("vfio")
+        holder = row.get("name")
+        if held is True and isinstance(holder, str) and holder:
+            raise Refused("The GPU is in use by %s" % holder)
+        if held is not False:
+            unread = True
+    if unread:
+        raise Refused(GPU_HOLDER_UNREAD)
+
+
+def gpu_profile(spec_row: dict[str, Any]) -> str:
+    """The GPU profile the planner gives this Machine: the one its definition
+    names, or else its network."""
+    spec = spec_row["spec"]
+    profile = spec.get("gpu_handoff_profile")
+    if profile is None:
+        profile = spec.get("network_profile")
+    if not isinstance(profile, str) or not profile:
+        raise Refused(GPU_PROFILE_UNREAD)
+    return profile
+
+
+def refuse_unreachable_gpu(profile: str) -> None:
+    """Refuse a profile this boot's trust ladder no longer reaches.
+
+    `hyperlabctl trust` exits non-zero when the recorded level or the holders
+    cannot be trusted. That, an answer that could not be read and a ladder of
+    another form are all unknown: no level is taken as reachable.
+    """
+    try:
+        answer = cli_json("trust")
+    except (Refused, OSError, subprocess.TimeoutExpired):
+        raise Refused(GPU_TRUST_UNKNOWN) from None
+    ladder = answer.get("ladder") if isinstance(answer, dict) else None
+    if (
+        not isinstance(answer, dict)
+        or answer.get("known") is False
+        or not isinstance(ladder, list)
+        or not ladder
+        or not all(
+            isinstance(row, dict)
+            and isinstance(row.get("name"), str)
+            and type(row.get("reachable")) is bool
+            and type(row.get("current")) is bool
+            for row in ladder
+        )
+    ):
+        raise Refused(GPU_TRUST_UNKNOWN)
+
+    matches = [row for row in ladder if row["name"] == profile]
+    if not matches:
+        raise Refused(GPU_PROFILE_UNREAD)
+    if len(matches) > 1:
+        raise Refused(GPU_TRUST_UNKNOWN)
+    if matches[0]["reachable"]:
+        return
+    used = [row["name"] for row in ladder if row["current"]]
+    if len(used) != 1:
+        raise Refused(GPU_TRUST_UNKNOWN)
+    raise Refused(
+        "The GPU was used at %s in this boot; %s needs a host restart" % (used[0], profile)
+    )
+
+
 def choose_action(
     verb: str,
     name: str,
@@ -344,6 +456,24 @@ def choose_action(
             raise Refused("The Machine is %s, not shut off" % state)
         managed = managed_identity(machine, spec_row)
         return "vm.managed-start" if managed else "vm.start"
+
+    if verb in GPU_START_ACTIONS:
+        # Only a Machine of ours whose definition leases the GPU chooses.
+        # Nothing more is read for any other, nor for one that cannot start.
+        if not managed_identity(machine, spec_row):
+            raise Refused(NOT_OURS)
+        if not leases_gpu(spec_row):
+            raise Refused(NO_GPU_LEASE)
+        if running:
+            raise Refused("The Machine is already running")
+        if state not in STARTABLE_STATES:
+            raise Refused("The Machine is %s, not shut off" % state)
+        if verb == "start-gpu":
+            # Advice for the pane, as every capability is: the playbook and
+            # the hook decide again under the GPU lock.
+            refuse_held_gpu(name)
+            refuse_unreachable_gpu(gpu_profile(spec_row))
+        return GPU_START_ACTIONS[verb]
 
     if verb == "shutdown":
         if not running:
@@ -769,6 +899,8 @@ def capabilities(name: str) -> dict[str, Any]:
             "managed": live_managed if isinstance(live_managed, bool) else None,
             "spec": spec_row is not None,
             "vfio": machine.get("vfio") if isinstance(machine.get("vfio"), bool) else None,
+            # Whether the definition lets a start choose the GPU (ADR 0019).
+            "gpu_lease": leases_gpu(spec_row),
         },
         "verbs": verbs,
     }
