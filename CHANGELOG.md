@@ -40,6 +40,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   password asked there. One Machine never has two starts under way, whichever of the three
   was asked. Machines does not show the two new starts yet, and no Template offers that
   choice.
+- **Changed:** setting up a host now checks the disk layout before it changes the boot
+  menu. On a disk that the Custosphera installer did not prepare, the run stops with the
+  reason before the boot menu, its entries and the settings of the early boot image are
+  touched. What is set up before the check stays in place: the basic system settings, and
+  the virtualization packages and services.
 
 ## 2026-12-27
 

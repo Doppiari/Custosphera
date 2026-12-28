@@ -22,11 +22,30 @@ Builds the complete headless host target:
 1. administrative base;
 2. hardware profile;
 3. KVM/libvirt;
-4. VFIO-first boot entries;
-5. network domains and isolation;
-6. GPU handoff policy;
-7. stage-1 storage validation;
+4. stage-1 storage validation;
+5. VFIO-first boot entries;
+6. network domains and isolation;
+7. GPU handoff policy;
 8. HyperLab image-store layout.
+
+The storage validation only reads, and it comes before the first step that
+writes below `/boot`. On a disk that the installer did not prepare, the run
+stops there, before the boot entries, the default entry and the initramfs
+configuration are changed.
+
+Steps 1 to 3 have run by then, and a refused run does not undo them. What they
+set up stays in place:
+
+- the administrator account, its sudo rule and its membership of the `libvirt`
+  group;
+- the kernel settings, the driver blacklist and the pacman options;
+- the time client, with the wired-network setting it needs;
+- the PCI tools and the record of the selected hardware profile;
+- the virtualization packages, their enabled sockets and the Secure Boot
+  variable store for Machines.
+
+The kernel settings are loaded at the next start, because the run stopped
+before it reloaded them.
 
 ```bash
 # Preview the complete headless foundation and display the managed diff.

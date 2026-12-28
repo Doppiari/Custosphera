@@ -207,9 +207,9 @@ def collect_errors(root: Path = ROOT) -> list[str]:
     foundation_roles = [role_name(x) for x in foundation[0]["roles"]]
     check(
         foundation_roles == [
-            "base", "hardware_probe", "kvm_host", "vfio_boot",
-            "network_domains", "lab_isolation", "gpu_handoff", "brick_guard",
-            "bootstrap_storage", "brick_guard", "image_store",
+            "base", "hardware_probe", "kvm_host", "brick_guard",
+            "bootstrap_storage", "vfio_boot", "network_domains",
+            "lab_isolation", "gpu_handoff", "brick_guard", "image_store",
         ],
         "foundation role order drift",
     )

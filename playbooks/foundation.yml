@@ -9,6 +9,14 @@
     - base
     - hardware_probe
     - kvm_host
+    # The storage is validated before vfio_boot, the first role that writes
+    # below /boot: a disk the installer did not prepare is refused before the
+    # boot entries, the initramfs configuration and the default entry are
+    # touched. What the three roles above set up stays in place.
+    - role: brick_guard
+      vars:
+        brick_guard_brick: bootstrap_storage
+    - bootstrap_storage
     # ADR 0052: skipped, visibly and without a brick stamp, on a host
     # profile that passes no GPU through.
     - role: vfio_boot
@@ -17,10 +25,6 @@
     - lab_isolation
     - role: gpu_handoff
       when: hardware_probe_gpu_passthrough | bool
-    - role: brick_guard
-      vars:
-        brick_guard_brick: bootstrap_storage
-    - bootstrap_storage
     - role: brick_guard
       vars:
         brick_guard_brick: image_store
