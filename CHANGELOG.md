@@ -10,6 +10,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-28
 
+- **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
+  GPU line of its card in the Machines view: **Running without the GPU** while it runs
+  without it, and **Starts with or without the GPU** while it is shut off. Before, it read
+  like a Machine that never has the GPU, or like one that always has it. With the GPU it
+  still reads **GPU held**. No Machine template offers this choice yet; this passes the
+  automated tests and has not been seen on a laptop.
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's

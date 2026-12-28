@@ -564,10 +564,10 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       Glass, SPICE and the ladder level after each run. All remain open;
       the hook's part, the planner, the two rendered shapes, their
       validation, the choice at start, the inventory's reading of a
-      Machine without the GPU, the two starts as reviewed host operations
-      and their two rows in the Machines pane are software-verified, while
-      no Template offers the lease and the card does not say which shape
-      the current run has. Future workstation
+      Machine without the GPU, the two starts as reviewed host operations,
+      their two rows in the Machines pane and the card's GPU line for a run
+      without the GPU are software-verified, while no Template offers the
+      lease. Future workstation
       and services Templates remain outside the initial rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff
       profile; the static rule that excludes them is replaced: a service spec

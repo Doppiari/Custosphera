@@ -213,11 +213,20 @@ preconditions above is completed by that decision.
     ladder, so a refusal the bridge did not foresee still stops the start;
   - a Machine without the lease is refused both verbs and costs no extra
     reading. `start` is unchanged and starts the defined shape.
-- Not built: no Template offers `gpu_lease`, and the card does not say which
-  shape the current run has. The Sway cockpit starts the defined shape; the
-  Sway command palette lists the two actions with every other privileged one
-  and only shows their command. Every VFIO Machine, one with the lease in a
-  hand-written spec included, is still created with the GPU.
+- Built: the card's GPU line (software-verified in
+  `tools/hyperlabctl/tests/test_render.py`). For a domain whose metadata
+  carries the lease, `hyperlabctl` words the line from the domain the host
+  observes: *Running without the GPU* for a running Machine defined without
+  it that holds no host device, and *Starts with or without the GPU* for a
+  shut-off one in either shape, since a refused start leaves the shape that
+  was asked for and nothing records the last run. The holder named by the
+  GPU reading and an unread state are still said first, a run with the GPU
+  reads as before, and the list and tile words are unchanged.
+- Not built: no Template offers `gpu_lease`. The Sway cockpit starts the
+  defined shape; the Sway command palette lists the two actions with every
+  other privileged one and only shows their command. Every VFIO Machine,
+  one with the lease in a hand-written spec included, is still created with
+  the GPU.
 - Activation: only a Machine whose hand-written spec has the lease, started
   from the Machines pane or with `guest_start_gpu`. The selected
   [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
