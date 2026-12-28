@@ -1994,7 +1994,8 @@ OPERATION = "/usr/local/bin/privatestack-operation"
 MACHINE_ACTIONS = "/usr/local/bin/privatestack-machine-actions"
 # These reviewed actions invoke the playbook directly with a become prompt.
 OPERATION_BECOME_ACTIONS = {
-    "vm.managed-start", "vm.managed-shutdown", "vm.managed-reboot", "vm.force-stop",
+    "vm.managed-start", "vm.managed-start-gpu", "vm.managed-start-no-gpu",
+    "vm.managed-shutdown", "vm.managed-reboot", "vm.force-stop",
     "vm.power-cycle", "vm.reset", "workbench.seal", "usb.allow",
 }
 COMPOSITORS = {"hyprland": "/usr/bin/Hyprland", "sway": "/usr/bin/sway"}

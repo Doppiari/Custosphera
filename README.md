@@ -110,7 +110,8 @@ none, and no image to make one from. To get your first:
    run anything you do not trust.
 2. [Prepare an image](evidence/SETUP.md#4-prepare-and-seal-images). Arch Linux is the
    example, and it is downloaded for you.
-3. [Create your SSH key](evidence/SETUP.md#5-exercise-explicit-vm-lifecycle).
+3. [Check the SSH key](evidence/SETUP.md#5-exercise-explicit-vm-lifecycle) that the
+   computer made for its Machines.
 4. [Create a server](docs/first-machine.md#a-server-machine) from that image. The
    workstation at the top of that page needs an image that is not published.
 

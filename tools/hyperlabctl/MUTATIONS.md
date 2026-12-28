@@ -539,3 +539,31 @@ with tempfile.TemporaryDirectory() as tmp:
         print(f"{name}: red ({len(fails)} failures, incl. {reason}); restored green", flush=True)
 PY
 ```
+
+## Starts that choose the GPU
+
+`registry.py` has two starts beside `vm.managed-start`:
+`vm.managed-start-gpu` and `vm.managed-start-no-gpu`, the same playbook with
+`guest_start_gpu=with` or `without`
+([ADR 0019](../../docs/adr/0019-gpu-lease.md)). Their exact argv, through the
+resolver and through `hyperlabctl actions --resolve`, is pinned by
+`tests/m3_cockpit_contract.py`, and again behind the operation launcher by
+`tests/host_operation_lifecycle_contract.py`. Run on 2026-12-28; each break
+was made alone, the two checks run, the saved copy restored and both run green
+again.
+
+| Mutation | Result | Assertion that caught it |
+|----------|--------|--------------------------|
+| the two actions pass each other's choice | red | cockpit: `vm.managed-start-gpu` resolved with `guest_start_gpu=without`; lifecycle: `vm.managed-start-gpu is not its reviewed start command` |
+| `vm.managed-start-gpu` passes no choice | red | the same two, with the argv of `vm.managed-start` |
+| `vm.managed-start-gpu` becomes `hyperlabctl vm start {domain}`, unprivileged | red | cockpit: the action is not privileged; lifecycle: the launcher answers `invalid-reviewed-command` |
+| `vm.managed-start-no-gpu` is marked destructive | red | cockpit: `AssertionError: vm.managed-start-no-gpu` |
+
+The component suite (`python3 tests/run.py`) was run on the same four breaks.
+It is red on the third (`unprivileged_vm.managed-start-gpu_available`
+expected True, got False) and green on the other three: it checks every
+action of the registry in general and has no case for the argv or the flags
+of these two, which the cockpit contract pins. The whole table, with the
+launcher, the provenance set and the tracker, is in
+[`tests/MUTATIONS.md`](../../tests/MUTATIONS.md) ("The launcher starts a
+Machine with or without the GPU").

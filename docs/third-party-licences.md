@@ -289,7 +289,7 @@ enabled mirrors serve that day. The versions below are those of the official
 package records (`core`, `extra`, `multilib`) on 2026-10-27, read from the
 JSON search API (`https://archlinux.org/packages/search/json/?name=<name>`);
 `bubblewrap`, `virt-firmware` and `waypipe` were added later and read there on
-2026-12-26, `libguestfs` on 2026-12-28.
+2026-12-26, and `libguestfs` and `openssh` on 2026-12-28.
 The licence column copies the record; the record names the package's own
 licence and does not inventory everything it embeds. The dependency closure
 of these packages was not resolved: it is an explicit requirement of any
@@ -381,6 +381,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [nettle](https://archlinux.org/packages/core/x86_64/nettle/) | core 4.0-1 | LGPL-3.0-or-later OR GPL-2.0-or-later | H | looking_glass |
 | [nftables](https://archlinux.org/packages/extra/x86_64/nftables/) | extra 1.1.7-3 | GPL-2.0-only | HO | lab_isolation, service_exposure |
 | [noto-fonts](https://archlinux.org/packages/extra/any/noto-fonts/) | extra 2026.10.01-1 | OFL-1.1-no-RFN | HG | host_desktop_sway, guest_desktop_hyprland |
+| [openssh](https://archlinux.org/packages/core/x86_64/openssh/) | core 10.6p2-1 | 0BSD; BSD-2-Clause; BSD-3-Clause; ISC; LicenseRef-Public-Domain; MIT | H | base |
 | [pamixer](https://archlinux.org/packages/extra/x86_64/pamixer/) | extra 1.6-4 | GPL-3.0-or-later | HG | host_desktop_sway, guest_desktop_hyprland |
 | [papirus-icon-theme](https://archlinux.org/packages/extra/any/papirus-icon-theme/) | extra 20260801-1 | GPL-3.0 | HG | host_desktop_sway, guest_desktop_hyprland |
 | [pavucontrol](https://archlinux.org/packages/extra/x86_64/pavucontrol/) | extra 6.2-2 | GPL-2.0-or-later | H | host_desktop_sway |

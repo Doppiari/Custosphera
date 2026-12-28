@@ -281,6 +281,32 @@ ACTIONS = [
         "target": "spec",
         "requires": "playbooks/vm-start.yml",
     },
+    # A Machine whose specification leases the GPU is started with it or
+    # without it (ADR 0019). The choice is the action's own, never a target:
+    # a surface asks for one of these ids and cannot pass another value. The
+    # playbook refuses either on a Machine without the lease.
+    {
+        "id": "vm.managed-start-gpu",
+        "label": "Start a GPU-capable Machine with the GPU",
+        "command": ["ansible-playbook", "playbooks/vm-start.yml", "-K",
+                    "-e", "guest_spec={spec}",
+                    "-e", "guest_start_gpu=with"],
+        "privileged": True,
+        "destructive": False,
+        "target": "spec",
+        "requires": "playbooks/vm-start.yml",
+    },
+    {
+        "id": "vm.managed-start-no-gpu",
+        "label": "Start a GPU-capable Machine without the GPU",
+        "command": ["ansible-playbook", "playbooks/vm-start.yml", "-K",
+                    "-e", "guest_spec={spec}",
+                    "-e", "guest_start_gpu=without"],
+        "privileged": True,
+        "destructive": False,
+        "target": "spec",
+        "requires": "playbooks/vm-start.yml",
+    },
     {
         "id": "vm.managed-shutdown",
         "label": "Shut down a managed domain",

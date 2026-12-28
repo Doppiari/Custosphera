@@ -8,3 +8,7 @@ base_pci_devices_path: /proc/bus/pci/devices
 
 # The installer's configuration of the wired ports (bootstrap/installer).
 base_wired_network_path: /etc/systemd/network/20-wired.network
+
+# ssh-keygen, which makes the key this host enters its Machines with
+# (tasks/guest-key.yml). It comes with openssh.
+base_guest_key_keygen_path: /usr/bin/ssh-keygen

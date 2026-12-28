@@ -31,6 +31,15 @@ mean each one has been checked on a laptop. Hardware results are kept
   answers.
 - **Fixed:** a source archive of the repository now contains the installer's avatar. Only
   the headless ISO leaves it out.
+- **Added:** a computer that never had Custosphera now makes the SSH key it enters its
+  Machines with, so the first Machine can be created without preparing a key by hand. A
+  key that is already there is never replaced: if only half of one is found, the setup
+  goes on and says what to settle.
+- **Added:** a Machine that can use the graphics card can now be started with it or
+  without it in the same guarded way as every other start: in its own window, with the
+  password asked there. One Machine never has two starts under way, whichever of the three
+  was asked. Machines does not show the two new starts yet, and no Template offers that
+  choice.
 
 ## 2026-12-27
 

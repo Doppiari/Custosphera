@@ -174,8 +174,24 @@ preconditions above is completed by that decision.
   Not compared: the lease of the record with the one in the metadata, since
   no record carries one yet. A Machine without a host device is not a GPU
   holder, so the ladder and the memory budget count it as any other.
-- Not built: no Template offers `gpu_lease`, and neither the command line nor
-  the shell offers the choice. Every VFIO Machine, one with the lease in a
+- Built: the two starts as reviewed host operations (software-verified in
+  `tests/m3_cockpit_contract.py`,
+  `tests/host_operation_lifecycle_contract.py`,
+  `tests/surface_provenance_contract.py` and
+  `tests/host_operation_qml_contract.py`). The action registry has
+  `vm.managed-start-gpu` and `vm.managed-start-no-gpu`: the managed start with
+  `guest_start_gpu=with` or `without`. The choice belongs to the action; no
+  caller passes it. The operation launcher accepts both and holds them on the
+  Machine with every other operation, so one Machine never has two unfinished
+  starts, whichever of the three actions each used. Their terminal is proven
+  a host window while it asks for the become password, as the managed
+  start's is, and the shell's tracker reads each as a Start, verified by a
+  fresh reading that shows the Machine running. `vm.managed-start` is
+  unchanged and starts the defined shape.
+- Not built: no Template offers `gpu_lease`, and no surface offers the
+  choice. The Machines pane and the Sway cockpit start the defined shape; the
+  Sway command palette lists the two actions with every other privileged one
+  and only shows their command. Every VFIO Machine, one with the lease in a
   hand-written spec included, is still created with the GPU.
 - Activation: only a Machine whose hand-written spec has the lease, started
   with `guest_start_gpu`. The selected

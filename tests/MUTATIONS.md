@@ -11924,6 +11924,103 @@ One break stays green: `left-out-again` with the same name also taken out of
 passed here, 1 left to bootstrap/verify.sh`. That edit rewrites the list the
 contract reads its promises from, and nothing else in the repository reads
 either list.
+## A new host makes the key it enters its Machines with
+
+`python tests/host_guest_key_contract.py`. `T` is
+`roles/base/tasks/guest-key.yml` and `M` is `roles/base/tasks/main.yml`. Run on
+2026-12-28, each break alone with the file restored from a copy after it; the
+untouched files were green before the first and after the last. The contract
+runs the tasks with the real `ssh-keygen` in a temporary home, so a break that
+replaces or follows something is seen as a changed path, not read in the YAML.
+One break shows every case it reaches; the first is given here. Paths are
+given from the fake host's directory.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `public-half-not-looked-at` | `T`: the fourth look is at the private half again. | `only the public half: the apply changed ['home/.ssh', 'home/.ssh/hyperlab_ed25519', 'home/.ssh/hyperlab_ed25519.pub']`, after `only the private half: the apply does not say in one sentence: ...` |
+| `look-follows-links` | `T`: the look has `follow: true`. | `the private half is a link to a missing file: the apply changed ['elsewhere', 'elsewhere/missing', 'home/.ssh', 'home/.ssh/hyperlab_ed25519.pub']`, and the same for the public half |
+| `keygen-as-root` | `T`: the task that runs `ssh-keygen` has `become_user: root`. | `ssh-keygen did not run as the administrator: [{'as': 'root', ...` |
+| `block-does-not-become` | `T`: the block has no `become` and no `become_user`. | `ssh-keygen did not run as the administrator: [{'as': None, ...` |
+| `account-not-asked` | `T`: the block takes itself for the administrator without asking. | `the tasks run as another account: the apply does not say in one sentence: home would be written by another account than ...` |
+| `look-as-anybody` | `T`: the look does not wait for the answer. | `the look does not wait for the right account` |
+| `account-asked-only-when-applying` | `T`: the question has no `check_mode: false`. | `previewed with ssh-keygen: check mode does not name what an apply would make` |
+| `not-imported` | `M`: the import is removed. | `the base role does not always run its Machine key tasks` |
+| `import-tagged-never` | `M`: the import carries `tags: [never]`. | the same message |
+| `public-half-shown` | `T`: the closing message also holds the content of the `.pub` file. | `an apply with -vvv --diff shows a half of the Machine key` |
+| `input-left-open` | `T`: `ssh-keygen` is run without the shell that closes its input. | `ssh-keygen could be asked a question: its input was pipe:[...]` |
+| `ssh-directory-not-judged` | `T`: an SSH directory of any kind and owner is accepted. | `the SSH directory is a link: the apply does not say in one sentence: home/.ssh is not a real directory that belongs to ...`, and three more cases |
+| `others-may-write` | `T`: a place that group or others can write to is accepted. | `others can write to the SSH directory: the apply changed ['home/.ssh', 'home/.ssh/hyperlab_ed25519', 'home/.ssh/hyperlab_ed25519.pub']`, and the same for the home |
+| `unwritable-place-tried` | `T`: a place the account cannot write to is accepted. | `the SSH directory cannot be written: the apply did not go on`, and the same for the home |
+| `lone-half-not-reported` | `T`: one half alone is not an obstacle. | `only the public half: the apply changed ['home/.ssh', 'home/.ssh/hyperlab_ed25519', 'home/.ssh/hyperlab_ed25519.pub']`, after `only the private half: the apply does not say in one sentence: ...` |
+| `kind-not-judged` | `T`: a private half that is not a regular file is accepted beside a public one. | `a pair whose private half is a link: the apply does not say in one sentence: home/.ssh/hyperlab_ed25519 is not a regular file` |
+| `failed-look-ignored` | `T`: a half that could not be looked at counts as absent. | `the SSH directory cannot be read: the apply does not say in one sentence: home/.ssh/hyperlab_ed25519 could not be looked at` |
+| `made-in-check-mode` | `T`: the `ssh-keygen` task has `check_mode: false`. | `previewed with ssh-keygen: the check mode run failed` |
+| `directory-made-in-check-mode` | `T`: the directory task has `check_mode: false`. | `previewed with ssh-keygen: check mode changed the home` |
+| `missing-account-passed-over` | `T`: the assertion accepts a missing entry in every mode. | `an apply passed over a missing administrator account` |
+| `directory-through-a-link` | `T`: the directory task has `follow: true`. | `the SSH directory is not made as a plain 0700 directory, through no link` |
+| `checksum-read` | `T`: the look has `get_checksum: true`. | `the look follows links, or reads more than names and kinds` |
+| `existing-directory-tightened` | `T`: the directory task also runs when the directory is there. | `an existing SSH directory was changed` |
+| `passphrase-set` | `T`: `-N` is given a passphrase. | `the private half asks for a passphrase, or is not a key` |
+| `openssh-not-installed` | `T`: the package task is removed. | `the first task does not install openssh, and only that` |
+| `sshd-enabled` | `T`: a task enables `sshd.service`. | `the Machine key tasks use more than they need: ['ansible.builtin.systemd_service']` |
+| `home-from-the-name` | `T`: the home is `/home/{{ admin_user }}`. | `a task builds a path from '/home', not from the account database` |
+| `home-from-the-environment` | `T`: the home is the `HOME` of whoever runs Ansible. | `a task builds a path from 'HOME', not from the account database` |
+| `another-key-name` | `T`: the key is `id_ed25519`. | `the key is not .ssh/hyperlab_ed25519 below that home` |
+
+All twenty-nine were red. The last three were given to `check_home_source`
+alone, which is the first thing the contract runs: the account of a fake host
+is the one that runs the contract, so a role that builds the home from the name
+must be stopped before Ansible starts. For the same reason the recorder in
+front of `ssh-keygen` refuses a path outside the fixture.
+
+`not-imported` is stopped by the reading of `main.yml`. With that reading left
+out, the run through the import is red too: `an apply on an empty home made no
+Machine key`.
+
+`lone-half-not-reported` shows what the look is for: without it `ssh-keygen`
+replaced a public half that stood alone, as it does by hand.
+
+Three cases need an account that the modes of a directory can stop, so they
+are left out when root runs the contract: a directory that cannot be read, and
+a directory or a home that cannot be written. `unwritable-place-tried` and
+`failed-look-ignored` are red only for an ordinary account. No host was applied
+for this table, and the task that installs `openssh` was read, not run.
+
+## The launcher starts a Machine with or without the GPU
+
+[ADR 0019](../docs/adr/0019-gpu-lease.md), Implementation status. Run on
+2026-12-28. `R` is `tools/hyperlabctl/hyperlabctl/registry.py`, `O` is
+`roles/host_desktop_common/files/privatestack-operation.py`, `P` is
+`tools/surface_provenance.py` and `T` is
+`roles/host_desktop_common/files/quickshell/hyperlab/OperationTracker.qml`.
+The checks are `python tests/m3_cockpit_contract.py` (cockpit),
+`python tests/host_operation_lifecycle_contract.py` (lifecycle),
+`python tests/surface_provenance_contract.py` (provenance) and
+`python tests/host_operation_qml_contract.py` (tracker). Each break was made
+alone in the file, the four checks run, the saved copy restored and the checks
+its row names run green again.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `start-choices-swapped` | `R`: `vm.managed-start-gpu` passes `without` and `vm.managed-start-no-gpu` passes `with`. | cockpit: `('vm.managed-start-gpu', [..., '-e', 'guest_start_gpu=without'])`; lifecycle: `vm.managed-start-gpu is not its reviewed start command` |
+| `gpu-choice-dropped` | `R`: `vm.managed-start-gpu` passes only `guest_spec`. | cockpit: `('vm.managed-start-gpu', [..., '-e', 'guest_spec=vm-specs/arch-dev-vfio.yml'])`; lifecycle: `vm.managed-start-gpu is not its reviewed start command` |
+| `gpu-start-bypasses-the-playbook` | `R`: `vm.managed-start-gpu` is `hyperlabctl vm start {domain}`, unprivileged. | cockpit: the assertion that the action is privileged; lifecycle: `invalid-reviewed-command` from the launcher |
+| `no-gpu-start-destructive` | `R`: `vm.managed-start-no-gpu` is marked destructive. | cockpit: `AssertionError: vm.managed-start-no-gpu` |
+| `no-gpu-start-not-allowed` | `O`: `vm.managed-start-no-gpu` is left out of `ACTIONS`. | lifecycle: `vm.managed-start-no-gpu is not recorded as a start: None` |
+| `gpu-start-another-verb` | `O`: `vm.managed-start-gpu` is recorded as `reboot`. | lifecycle: `vm.managed-start-gpu is not recorded as a start: 'reboot'` |
+| `holder-keyed-on-the-action` | `O`: `holder` returns the action and the Machine. | lifecycle: `while vm.managed-start of a Machine is unfinished, vm.managed-start-gpu of it was not refused` |
+| `gpu-start-not-proven` | `P`: `vm.managed-start-gpu` is left out of `OPERATION_BECOME_ACTIONS`. | provenance: `the operation terminal of vm.managed-start-gpu asking for the become password is not a host window` |
+| `no-gpu-start-not-proven` | `P`: `vm.managed-start-no-gpu` is left out of it. | provenance: `the operation terminal of vm.managed-start-no-gpu asking for the become password is not a host window` |
+| `any-start-like-id-proven` | `P`: an action id that starts with `vm.managed-start` counts as in the set. | provenance: `an operation terminal of the action 'vm.managed-start-gpus', outside the reviewed set gained a trusted identity or presentation` |
+| `gpu-start-untracked` | `T`: `vm.managed-start-gpu` is left out of `actionVerbs`. | tracker: `its record made the operation snapshot unknown` |
+| `no-gpu-start-shown-as-shutdown` | `T`: `vm.managed-start-no-gpu` maps to `shutdown`. | tracker: `not tracked as a Start of its Machine` |
+| `any-start-like-id-tracked` | `T`: `valid` accepts an action id that starts with `vm.managed-start`. | tracker: `an unknown action was tracked` |
+
+All thirteen were red in the checks named; for each break, the checks its row
+does not name stayed green. With the existing check alone, a second start by
+the same action, `holder-keyed-on-the-action` stays green: the pairs of
+different starts are what turns it red. This is software verification only: no
+Machine with the lease exists yet, and neither start was launched on hardware.
 
 ## An import installs what inspects the image before it acquires it
 

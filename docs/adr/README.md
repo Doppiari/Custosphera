@@ -55,8 +55,9 @@ entered the pipeline.
     `workstation-dev-standard` only, default without the dedicated NVIDIA
     GPU (operator's decision, 2026-11-05; unpublished source in the record).
     The qemu hook's part, the spec key, the two rendered shapes, their
-    validation, the choice at start and the inventory's reading of a Machine
-    without the GPU are built, and no Template offers the lease; image
+    validation, the choice at start, the inventory's reading of a Machine
+    without the GPU and the two starts as reviewed host operations are
+    built, and no Template offers the lease; image
     readiness, Create acceptance and the physical GPU → no-GPU → GPU test
     remain open (see the record's preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —

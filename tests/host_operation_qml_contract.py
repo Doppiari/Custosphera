@@ -247,6 +247,46 @@ BODY = r'''
             check(recovery.records[0].phase === "completed",
                   "a fresh Workbench reading did not verify the candidate's Start");
 
+            // A Machine that may hold the GPU is started with it or without
+            // it by two actions of their own (ADR 0019). Each is a Start of
+            // that Machine: busy while it runs, and verified only by a fresh
+            // reading that shows it running.
+            const gpuStart = "6".repeat(32);
+            const started = () => recovery.records.find(r => r.id === gpuStart) || {};
+            for (const action of ["vm.managed-start-gpu", "vm.managed-start-no-gpu"]) {
+                recovery.records = [];
+                recovery.workbench = [];
+                recovery.inventory = [{name: "one", state: "shut off"}];
+                recovery.inventoryObservedAt = (epoch + 1) * 1000;
+                recovery.now = (epoch + 1) * 1000;
+                check(recovery.snapshot({schema: 1, operations: [
+                    payload(gpuStart, "one", "running", 1, null, action)]}),
+                      action + ": its record made the operation snapshot unknown");
+                check(recovery.known && recovery.busyFor("one") && !recovery.busyFor("two")
+                      && recovery.records.length === 1 && started().verb === "start",
+                      action + ": not tracked as a Start of its Machine");
+                recovery.apply(payload(gpuStart, "one", "succeeded", 2, 0, action), gpuStart);
+                check(started().phase === "verifying" && recovery.busyFor("one"),
+                      action + ": rc zero claimed a running Machine");
+                recovery.inventoryObservedAt = (epoch + 2.5) * 1000;
+                check(started().phase === "verifying",
+                      action + ": a Machine read shut off verified its Start");
+                recovery.inventory = [{name: "one", state: "running"}];
+                recovery.inventoryObservedAt = (epoch + 3) * 1000;
+                check(started().phase === "completed" && !recovery.busyFor("one")
+                      && String(started().detail).indexOf("backend state verified: running") >= 0,
+                      action + ": a fresh Running reading did not verify the Start");
+            }
+            // An id that only resembles a start is no known operation.
+            for (const action of ["vm.managed-start-gpus", "vm.managed-start-",
+                                  "vm.managed-start-with-gpu", "vm.managed-start-nogpu"]) {
+                recovery.records = [];
+                check(!recovery.snapshot({schema: 1, operations: [
+                    payload(gpuStart, "one", "running", 1, null, action)]})
+                      && !recovery.known && recovery.records.length === 0,
+                      action + ": an unknown action was tracked");
+            }
+
             // The host's clock may be corrected backwards at any moment. What
             // is on screen is verified by a reading that came after the end
             // was seen, within a minute of real time, whatever the dates say.
