@@ -824,6 +824,46 @@ answer of every other Machine costs what it did. This is advice for the
 pane. The start playbook checks the holders again under the GPU lock, and
 the qemu hook decides the ladder.
 
+The pane's **GPU** row is the card's own line: `hyperlabctl` writes it from
+what the host observes of the domain, never from the guest, and the pane
+shows it as it is. The first line that applies is the one shown:
+
+| GPU row | When |
+| --- | --- |
+| *GPU held* | the host's GPU reading names this Machine as the running holder |
+| *GPU assignment unknown* | the Machine's state could not be read |
+| *Starts with or without the GPU* | a Machine with the lease that does not run (shut off, crashed, paused, in shutdown or suspended), in whichever shape it is defined |
+| *Running without the GPU* | a Machine with the lease that is running, defined without the GPU, with no passed-through device in its live definition |
+| *Passthrough configured* | any other Machine whose definition has a passed-through device |
+| *No passthrough configured* | any other Machine |
+
+For this row a Machine has the lease when its own definition says so (the
+`gpu-lease` word of its metadata, `with` or `without`, which the inventory
+publishes as `gpu_lease`); the two starts above ask the spec. A Machine
+that does not run is not said to have run in the shape it is defined in: a
+start that was refused leaves the Machine defined in the shape that was
+asked for, so the definition is not a record of the last run, and nothing
+else records one. That line says what the Machine can do, not what it
+holds, and not that it can start now: the pane offers the two starts only
+from shut off or crashed. A Machine paused or crashed with the GPU may
+still hold the device, which the GPU reading names only while it runs. It
+reads *Starts with or without the GPU* too, while **Start with the GPU** on
+another Machine is still refused with *The GPU is in use by NAME*. A
+Machine running with the GPU reads *GPU held*, or *Passthrough configured*
+when the GPU reading does not name it. The Machines list and the tiles are
+unchanged: their words follow the passed-through device alone, so a run
+without the GPU reads **No passthrough** there, and a Machine paused with
+the GPU **Passthrough configured**.
+
+The console of a run without the GPU is the Machine's primary display, not
+a recovery one: the live definition has no passed-through device, so the
+bridge answers `display: primary` and the row is named **Console**. That
+run has no Looking Glass device, and its session is reached there
+([the session without the GPU](guest-workspace-shell.md#the-session-without-the-gpu)).
+The row's words are software-verified
+(`tools/hyperlabctl/tests/test_render.py`); no Machine has been started
+without its GPU on hardware yet.
+
 The answer is an observation in `ShellState`, not a second model in the
 transport: it is accepted only for the outstanding request serial, only if
 it names the machine that was asked about, and only if every entry has the

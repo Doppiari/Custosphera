@@ -348,7 +348,8 @@ def state_dir() -> Path:
 def run_lock(directory: Path, machine: str):
     """One provisioning of a Machine at a time; held for the whole run, so
     a reader can tell a live run from one that was killed."""
-    fd = os.open(directory / f"{machine}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    path = directory / f"{machine}.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         info = os.fstat(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
@@ -362,6 +363,16 @@ def run_lock(directory: Path, machine: str):
                 if time.monotonic() >= deadline:
                     raise Refused(f"another provisioning of {machine} is running") from None
                 time.sleep(LOCK_POLL)
+        # The lock is the file at this path. `hyperlabctl machine forget`
+        # removes it while it holds it: the file this run waited for may be
+        # one that no later run, verification or reader can find.
+        try:
+            there = os.lstat(path)
+        except FileNotFoundError:
+            there = None
+        require(there is not None and (there.st_dev, there.st_ino) == (info.st_dev, info.st_ino),
+                f"the lock of {machine} was removed or replaced while this run waited for it; "
+                f"nothing was started")
         yield
     finally:
         os.close(fd)

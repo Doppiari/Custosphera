@@ -1306,6 +1306,54 @@ def check_lock(module) -> None:
             release.join()
         require(rc == 0 and len(calls) == 5, f"a reader's probe of the lock refused a run: {rc}")
 
+    # The lock is the file at its path. `machine forget` removes it while it
+    # holds it, and the next command of that name makes another. A run that
+    # waited meanwhile holds a file nobody else will ever find: it is refused
+    # before it asks, writes a receipt or opens a log.
+    for case, replaced in (("removed", False), ("replaced", True)):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Fixture(Path(temp), steps("dev-w", True, Path(temp) / "runtime"))
+            fixture.receipts.mkdir(parents=True, mode=0o700)
+            lock = fixture.receipts / "dev-w.lock"
+            fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+
+            def forgotten(lock=lock, fd=fd, replaced=replaced) -> None:
+                lock.unlink()
+                if replaced:
+                    # Made while the old file is still open: another inode.
+                    os.close(os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
+                os.close(fd)
+
+            waited = WaitedFor(forgotten)
+            with patch.object(module, "time", waited):
+                rc, calls, prompts, _ = run(module, fixture, ["dev-w"], passwords=[SECRET, SECRET])
+            require(not waited.pending, f"fixture: the run never waited for the lock that was {case}")
+            left = sorted(path.name for path in fixture.receipts.iterdir())
+            require(isinstance(rc, str) and "removed or replaced while this run waited" in rc
+                    and not calls and not prompts and left == (["dev-w.lock"] if replaced else []),
+                    f"a run went on with a lock that was {case} while it waited: {rc} {argvs(calls)} {left}")
+            if replaced:
+                # The file that is there now is a lock like any other.
+                rc, calls, _, _ = run(module, fixture, ["dev-w"], passwords=[SECRET, SECRET])
+                require(rc == 0 and len(calls) == 5, f"the lock made after a forget refuses a run: {rc}")
+
+
+class WaitedFor:
+    """The provisioner's `time`, which calls `then` once, the first time the
+    run sleeps: a run sleeps only while another process holds its lock."""
+
+    def __init__(self, then) -> None:
+        self.pending = [then]
+
+    def __getattr__(self, name: str):
+        return getattr(time, name)
+
+    def sleep(self, seconds: float) -> None:
+        if self.pending:
+            self.pending.pop()()
+        time.sleep(seconds)
+
 
 def check_reader(module) -> None:
     """Whatever cannot be read as this record's finished receipt is never

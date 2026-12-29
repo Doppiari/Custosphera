@@ -12796,6 +12796,216 @@ configurations without sourcing them.
 All 40 individual breaks turned the relevant part of the contract red.
 The full contract passed before the first break and after restoration.
 These tests use a stand-in throughout. They build no boot image.
+## GPU Machines get whole CPU cores of the report on the second laptop
+
+`python tests/vfio_cpu_pinning_contract.py`. `K` is `tools/vfio_plan.py`, `P`
+is `group_vars/all/hardware.yml`, and `V`, `S`, `M` and `F` are `validate.yml`,
+`start.yml`, `main.yml` and `vfio.yml` under `roles/guest/tasks/`. Run on 2026-12-28, each break alone with
+the file restored from a copy after it; the untouched files were green before
+the first and after the last. The contract runs the planner with the argv of
+`roles/guest/tasks/vfio.yml` on reports written as `hardware_probe` writes
+them, and stops at the first case that fails.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `numbers-in-the-profile` | `P`: the second laptop has five plans written with the numbers of pairs `n, n+6`. | `six cores paired 2n, 2n+1, 4 vCPUs: the plan is {...}`, the guest on `4 10 5 11` where the report says `8 9 10 11` |
+| `no-plan-in-the-profile` | `P`: the second laptop has no `cpu_pinning`, as before this change. | `six cores paired n, n+6, 4 vCPUs: the plan is {'enabled': False}` |
+| `missing-cores-unpinned` | `K`: a report without `cpu_cores` answers `enabled: false`. | `no cpu_cores line: not refused; the planner exited 0` |
+| `null-cores-unpinned` | `K`: a report without `cpu_cores`, or with `null`, answers `enabled: false`. | the same message |
+| `null-not-told-apart` | `K`: `null` is not looked at before the shape. | `cpu_cores: null: refused as '... must be lists of CPU thread numbers, one list for each core'`, without the advice to run preflight |
+| `thread-twice-accepted` | `K`: the check for a thread named twice is removed. | `the first core twice: not refused`, disk I/O on `0,6` with the emulator |
+| `strangers-accepted` | `K`: threads the computer does not have are accepted. | `a thread the computer does not have: refused as '... leaves out threads of this computer: 11'` |
+| `incomplete-accepted` | `K`: threads left out are accepted. | `a core left out: not refused`, the guest on `3 9 4 10` of five cores |
+| `sizes-not-compared` | `K`: the sizes of the cores are not compared. | `cores of different sizes: refused as '... the cores of this computer allow none, one whole core must stay with the host'` |
+| `order-not-compared` | `K`: the order of the lists is not compared. | `the last core first: not refused`, the emulator on `5,11` |
+| `order-repaired` | `K`: lists in another order are sorted and used. | `the last core first: not refused` |
+| `any-shape` | `K`: the shape of `cpu_cores` is not checked. | `a text instead of lists: refused as '... names thread , twice'` |
+| `true-is-a-thread` | `K`: `true` and `false` are taken as threads 1 and 0. | `threads as true and false: refused as '... names thread 1 twice'` |
+| `empty-core-accepted` | `K`: a core without threads passes the shape. | `a core without threads: refused as '... has cores of different sizes ...'` |
+| `numbers-not-named` | `K`: a number of vCPUs without a plan gets the sentence of written plans. | `3 vCPUs: refused as '... no reviewed CPU pinning plan exists for 3 vCPUs'` |
+| `by-core-for-the-first-laptop` | `K`: plans by core are used whenever the report has `cpu_cores`. | `the first laptop, its own pairs, 2 vCPUs: not refused` |
+| `a-copy-of-the-rule` | `K`: the plans come from a copy of the rule that keeps disk I/O on the first core. | `six cores paired n, n+6, 4 vCPUs: the plan is {...}`, disk I/O on `0,6` |
+| `rule-imported-by-name` | `K`: the rule is imported as `hyperlabctl.hardware` with its directory first on the path. | `the planner left files beside the rule it read: ['tools/hyperlabctl/hyperlabctl/__pycache__', ...` |
+| `rule-found-elsewhere` | `K`: when the checkout has no rule, the one Python finds by name is used. | `a checkout without the rule's package, another copy importable: not refused` |
+| `link-followed` | `K`: the rule is read with `read_bytes()`. | `a rule that is a link to another copy, another copy importable: not refused` |
+| `directory-links-followed` | `K`: a directory on the way to the rule may be a link. | `a rule whose directory is a link to another copy, another copy importable: not refused` |
+| `second-name-accepted` | `K`: a rule with two names is read. | `a rule with a second name, another copy importable: not refused` |
+| `reader-reworded` | `K`: one sentence of `policy_bytes` differs from the one in `hardware_probe`. | `the planner does not open the rule with hardware_probe's policy_bytes, word for word` |
+| `rule-unreadable-crashes` | `K`: a rule that cannot be opened is not caught where it is read. | `a checkout without the rule's package, another copy importable: refused as "... [Errno 2] No such file or directory: 'hyperlabctl'"` |
+| `rule-without-function-crashes` | `K`: a rule that defines no `pinning_plans` is called all the same. | `a rule without pinning_plans, another copy importable: not refused; the planner exited 1` |
+| `generated-plans-may-overlap` | `K`: plans by core skip the check that the guest shares no thread with the emulator. | `a rule that answers the guest on the emulator's core: not refused` |
+| `generated-topology-not-checked` | `K`: plans by core skip the product of the topology. | `a rule that answers a topology of six for four vCPUs: not refused` |
+| `generated-pin-count-not-checked` | `K`: plans by core skip the count of pins. | `a rule that answers six pins for four vCPUs: not refused` |
+| `generated-threads-not-bounded` | `K`: plans by core may name a thread beyond the host's. | `a rule that answers a thread the computer does not have: not refused` |
+| `answer-ends-with-crlf` | `K`: the answer ends with a carriage return and a line feed. | `the first laptop, no cpu_cores line, 4 vCPUs: the answer changed: it ends with b'level": 3}\r\n'` |
+| `record-compared-without-pins` | `V`: the record and the plan are compared by their GPU only. | `a Machine made before plans by core is accepted with a record that has no pins` |
+| `start-does-not-validate-first` | `S`: a start validates only a running Machine. | `start.yml does not validate the Machine before anything else` |
+| `start-plan-not-rebuilt` | `M`: a start no longer builds a plan before it validates. | `today's plan is built for ['create', 'power-cycle', 'reset', 'validate'] and the record's own plan is used for [...]: ['power-cycle', 'reset', 'start', 'validate'] must compare the record with today's plan` |
+| `start-uses-the-record` | `M`: a start also takes the plan of the Machine's record. | the same message, with `start` among the operations that use the record's own plan |
+| `plan-published-from-the-record` | `F`: the plan published is the record's when there is one. | `vfio.yml does not publish what the planner answered as the plan` |
+
+All thirty-five were red. `strangers-accepted`, `sizes-not-compared`,
+`any-shape`, `true-is-a-thread`, `empty-core-accepted` and
+`rule-unreadable-crashes` are still refused, by a check that comes later, and
+are red on the reason: the contract compares the whole sentence of every
+refusal. `null-cores-unpinned` is red on the report without the line, the case
+before the one with `null`. `by-core-for-the-first-laptop` answers the first
+laptop's own pairs exactly as its written plans do, because the rule gives
+those two plans there; it is red on 2 vCPUs, which the written plans refuse and
+the rule accepts, before the report with pairs `2n, 2n+1` is reached.
+`rule-imported-by-name` is red on the compiled files an import leaves; the
+contract also reads the planner's imports and would name `hyperlabctl` there.
+
+A copy of the rule that says the same as `pinning_plans()` cannot be told from
+the rule by what the planner answers: `a-copy-of-the-rule` is red because the
+copy differs. What holds the copy away is the comparison with what `hyperlabctl
+doctor --hardware --profile` proposes for the same cores, which goes red when
+the two stop agreeing.
+
+The rule itself always gives sound plans, so the checks made on written plans
+are shown to run on plans by core with rules written for the contract, each of
+which answers one unsound plan; the four `generated-` breaks are red on those.
+
+The first laptop's answers for 4 and 6 vCPUs are compared, as bytes, with a
+text built in the contract. That text was compared once with what the planner
+of 7b0b870b prints, before the planner was changed, and was the same. The
+reports are fixtures: no report of the second laptop has been read, and no
+Machine has started with a plan by core. For a Machine made before plans by
+core, the contract evaluates the role's own comparison on two plans the
+planner printed, and reads from the role that a start builds its plan with the
+planner and never takes the record's own; it does not run the role, and no
+such Machine was started.
+This is software verification only.
+
+## Forget keeps the logs under deleted and leaves no lock
+
+[ADR 0053](../docs/adr/0053-withdraw-machine-intent.md), Implementation and
+evidence. `P` is `tools/hyperlabctl/hyperlabctl/machine_provision.py`, where
+a break is in `keep_deleted_logs()` unless its row names another function; `M`
+is `tools/hyperlabctl/hyperlabctl/commands/machine.py`, where a break is in
+`MachineCommand._forget()` unless its row names `_forget_stopped()`. The check
+is `check_forget` of `python tests/c10_machine_create_plan_contract.py`, run on
+its own in a fresh scratch checkout, home, state home and runtime directory,
+with the real CLI and a stub `virsh`. Run on 2026-12-28, each break alone,
+with the file restored from a saved copy after it and its digest compared with
+the one taken before the first; the untouched files were green before the
+first break and after the last.
+
+| Mutation | File | Break | Observed |
+| --- | --- | --- | --- |
+| `logs-removed` | `P` | The `os.link()` is `pass`: a log loses its name and gets no other. | red: `a provisioned Machine without a domain: the system calls were not made in the order reported`, with no `linked deleted/...` |
+| `logs-renamed-over` | `P` | No destination is judged, and the move is one `os.replace()`. | red: the same; contract 4 alone: `keeping the logs of 'fgt-40' under '20261228T101500Z' was not refused` |
+| `taken-name-replaced` | `P` | A name found taken at the link is replaced with `os.replace()`. | red: `a forget went on over a name taken at the move` |
+| `taken-name-replaced-unjudged` | `P` | The same, and no destination is judged first. | red: the same; contract 4 alone: `keeping the logs of 'fgt-40' under '20261228T101500Z' was not refused` |
+| `destinations-not-judged` | `P` | The check that a destination exists is `if False`. | red: `keeping the logs of 'fgt-40' under '20261228T101500Z' was not refused` |
+| `first-destination-only` | `P` | Only the first log's destination is judged before the moves. | red: `a refusal to replace a kept log moved or replaced something` |
+| `linked-log-followed` | `P` | The regular-file and owner condition on a log is `if False`. | red: `a log that is a link: forget went on, or refused for another reason: 0` |
+| `deleted-any-mode` | `P` | `deleted/` is judged without its mode. | red: `a deleted directory others can read: forget went on, or refused for another reason: 0` |
+| `deleted-not-judged` | `P` | `deleted/` is asked only whether it is a directory, links followed. | red: `a linked deleted directory: forget went on, or refused for another reason: 0` |
+| `deleted-made-open` | `P` | `deleted/` is made 0755 and not judged for its mode afterwards. | red: `a provisioned Machine without a domain: .../provisioning/deleted is not a private directory` |
+| `deleted-made-for-nothing` | `P` | `deleted/` is made also when no log is there to move. | red: `with no log there is one to keep, or deleted/ was made for nothing` |
+| `earlier-log-first` | `P` | `NAME.log.1` is moved before `NAME.log`. | red: `forget did not report ('inventory', 'spec', 'record', 'receipt'), then the logs ('log', 'log.1'), then the lock, in order` |
+| `shape-unchecked` | `P` | The shape of the name and of the stamp is not checked. | red: `keeping the logs of 'fgt-40' under '2026-12-28T10:15:00Z' was not refused: []` |
+| `old-name-before-sync` | `P` | A log loses its old name before `deleted/` is synced. | red: `a log lost its name before its new one was on disk, or the forget went on: [..., 'log'] changed` |
+| `new-name-not-synced` | `P` | `deleted/` is not synced at all. | red: `fixture: the sync of deleted/ was not struck` |
+| `last-sync-dropped` | `P` | The provisioning directory is not synced after the moves. | red: `fixture: the sync of the provisioning directory was not struck` |
+| `link-follows-links` | `P` | The link is made with `follow_symlinks=True`. | green |
+| `judging-moves` | `P` | With `move` false the logs are moved all the same. | red: `forget did not report ('inventory', 'spec', 'record', 'receipt'), then the logs ('log', 'log.1'), then the lock, in order`, no log reported |
+| `lock-before-logs` | `M` | The lock is removed before the logs are moved. | red: the same, the lock before the logs |
+| `lock-left` | `M` | The lock is not removed. | red: the same, no lock reported |
+| `logs-before-receipt` | `M` | The receipt is removed after the logs are moved. | red: the same, the logs before the receipt |
+| `logs-not-judged-first` | `M` | The logs and `deleted/` are not judged before the first removal. | red: `the logs were kept elsewhere than where they were judged safe to go: []`; before the contract compared those places, in contract 3: `a log that is a link: a refused forget changed ['repo/vm-specs/.generated/fgt-10.yml', 'runtime/fgt-10.ini', 'state/hyperlab/machines/fgt-10.yml', 'state/hyperlab/provisioning/fgt-10.json']` |
+| `local-time-stamp` | `M` | The stamp is one hour ahead of UTC. | red: `'20261228T225900Z' is not the UTC time of the forget (20261228T215900Z to 20261228T215900Z)` |
+| `moved-said-removed` | `M` | `_forget_stopped()`: a log that has its kept name is listed as removed. | red: `a forget that stopped between the logs does not say what it removed, moved and kept` |
+| `linked-log-said-moved` | `M` | `_forget_stopped()`: a log that has both names is listed as moved. | red: `a log that is still where it was is not said kept` |
+| `lock-not-named` | `M` | `_forget_stopped()`: a lock that is still there is listed as removed. | red: `a forget that stopped does not name what it removed, what stays and the command` |
+
+Twenty-five were red and one was green.
+
+`link-follows-links` is green because no case changes a log between the
+moment it is judged and the moment it is linked: a log that is a link when it
+is judged is refused before, whatever the flag. The flag only matters if
+another process of the same user puts a link in place of the log in between,
+inside a directory nobody else can enter and while the Machine's lock is held.
+No check makes that swap, so nothing here shows what the flag does.
+
+The four contracts of the unit are each seen red. Contract 1, the logs kept as
+they were, by `logs-removed`, `deleted-made-open` and `lock-left`. Contract 2,
+the order, by `earlier-log-first`, `lock-before-logs` and
+`logs-before-receipt`. Contract 3, a refusal with every file as it was, by
+`linked-log-followed`, `deleted-any-mode` and `deleted-not-judged`, and by
+`logs-not-judged-first` until the first case began to stop it earlier.
+Contract 4, nothing replaced, by `destinations-not-judged` and
+`first-destination-only`.
+
+`check_forget` stops at its first red, and the breaks that replace a file are
+red before contract 4 is reached: `logs-renamed-over` in the first case, where
+the fault injector records every `os.link()` into `deleted/` and every
+`os.unlink()` and sees no link, `taken-name-replaced-unjudged` in the case
+where the injector takes the log's new name just before the link. So those two
+were also run against contract 4 by itself
+(`check_kept_logs_are_never_replaced`), where both are red as the table says.
+`taken-name-replaced` is green there: with every destination judged first, the
+link's own refusal is reached only when a name is taken between the judgment
+and the move, which only the injector's case does.
+
+`new-name-not-synced` and `last-sync-dropped` are red in the fixture's own
+line: the injector strikes the sync of that directory, and with the sync gone
+there is nothing to strike. What they hold is that the sync is made; that a
+power cut then finds the log under a name was not tried.
+
+### The lock is the file at its path, one stamp, and the owner
+
+A lock that `forget` removes is a lock another process may still hold open.
+`R` is `roles/host_desktop_common/files/privatestack-machine-provision.py`,
+where every break is in `run_lock()`, and its check is the whole
+`python tests/host_machine_provision_contract.py`; the breaks in `P` and `M`
+are checked by `check_forget` as above. Run on 2026-12-28 in the same way,
+each break alone and the file restored and compared after it.
+
+| Mutation | File | Break | Observed |
+| --- | --- | --- | --- |
+| `lock-identity-unchecked` | `P` | `verification_lock()`: the file held is not compared with the one at the path. | red: `lock-removed: forget went on under a lock that is not at its path`, with the inventory, the spec and the record removed and both logs moved |
+| `lock-gone-only` | `P` | `verification_lock()`: only a path that is gone refuses. | red: `lock-replaced: forget went on under a lock that is not at its path: 0` |
+| `lock-replaced-only` | `P` | `verification_lock()`: only another file at the path refuses. | red: `lock-removed: forget went on under a lock that is not at its path` |
+| `lock-identity-before-taking` | `P` | `verification_lock()`: the comparison is made before the `flock`. | red: the same |
+| `run-lock-identity-unchecked` | `R` | The comparison is removed. | red: `a run went on with a lock that was removed while it waited: 0`, with all five playbooks run |
+| `run-lock-gone-only` | `R` | Only a path that is gone refuses. | red: `a run went on with a lock that was replaced while it waited: 0` |
+| `run-lock-replaced-only` | `R` | Only another file at the path refuses. | red: `a run went on with a lock that was removed while it waited: 0` |
+| `run-lock-identity-before-waiting` | `R` | The comparison is made before the wait for the lock. | red: the same |
+| `stamp-read-again` | `M` | The clock is read again for the stamp the logs are moved under. | red: `'20261228T225230Z' is not the UTC time of the forget (20261228T215229Z to 20261228T215230Z)` |
+| `judged-under-another-stamp` | `M` | The clock is read again for the stamp the logs are judged under. | red: `the logs were kept elsewhere than where they were judged safe to go` |
+| `log-of-another-user` | `P` | The owner condition on a log is dropped; a link is still refused. | red: `keeping the logs of 'fgt-40' under '20261228T101502Z' was not refused` |
+| `directory-of-another-user` | `P` | `_owned_directory()`: the owner condition is dropped. | red: the same |
+
+All twelve were red. The twenty-six of the first table were run again
+against the contract as it is now, with the same result, twenty-five red and
+one green, and the two diagnostics that changed are the ones shown there.
+
+How each is made to happen. For `forget`, the fault injector removes the
+Machine's lock, or removes it and makes another, inside the real `flock` call
+of `verification_lock()`: after the file was opened and judged, before it is
+taken. For the provisioner, the contract holds the lock from outside, and
+removes it (or removes it and makes another) and lets go the first time the
+run sleeps, which a run does only while it waits for its lock. Neither is two
+real commands racing: the moment is chosen, not found.
+
+The last four were green until their cases were added. While `forget` is
+watched, the command's clock moves one hour at every reading after the first,
+so a stamp taken twice cannot name the same second, and the injector records
+where each log was judged safe to go, which the contract compares with where
+it was linked. No test can make a file of another user without root, so for
+the owner the log's own `lstat`, or the one of `deleted/`, answers with
+another owner while the real function runs: the condition is held, not a real
+file of someone else.
+
+`provisioning_running()`, which only reads the lock, was left as it is. A
+reader that opened a lock which then went answers for a file nobody holds any
+more, which is the answer it would give an instant later.
+
+This is software verification only. The logs are written by the test as the
+provisioner writes them, and the time is the scratch run's own clock.
+`forget` was not run on Nitro.
 
 ## The shell's state carries what it knows of the Guardian's desktop (ADR 0078)
 

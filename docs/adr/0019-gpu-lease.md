@@ -55,7 +55,9 @@ run, fixed when that run starts.
   global GPU lock and the capacity lock, with the domain shut off, it
   defines the chosen shape, re-runs the existing ownership and ladder checks
   for a run with the GPU, and starts. The definition left behind is the
-  shape of the last run. A start never edits a running domain.
+  shape that was last asked for: the shape of the last run, unless the
+  start was refused or failed after the definition, which leaves the chosen
+  shape defined and never run. A start never edits a running domain.
 - **Validation accepts exactly two shapes.** The managed XML contract
   compares a GPU-capable domain against both reviewed shapes and accepts
   only an exact match with one of them, reporting which; any other drift is
@@ -213,11 +215,21 @@ preconditions above is completed by that decision.
     ladder, so a refusal the bridge did not foresee still stops the start;
   - a Machine without the lease is refused both verbs and costs no extra
     reading. `start` is unchanged and starts the defined shape.
-- Not built: no Template offers `gpu_lease`, and the card does not say which
-  shape the current run has. The Sway cockpit starts the defined shape; the
-  Sway command palette lists the two actions with every other privileged one
-  and only shows their command. Every VFIO Machine, one with the lease in a
-  hand-written spec included, is still created with the GPU.
+- Built: the card's GPU line (software-verified in
+  `tools/hyperlabctl/tests/test_render.py`). For a domain whose metadata
+  carries the lease, `hyperlabctl` words the line from the domain the host
+  observes: *Running without the GPU* for a running Machine defined without
+  it that holds no host device, and *Starts with or without the GPU* for
+  one that does not run, in any other state that was read and in either
+  shape, since a refused start leaves the shape that was asked for and
+  nothing records the last run. The holder named by the GPU reading and an
+  unread state are still said first, a run with the GPU reads as before,
+  and the list and tile words are unchanged.
+- Not built: no Template offers `gpu_lease`. The Sway cockpit starts the
+  defined shape; the Sway command palette lists the two actions with every
+  other privileged one and only shows their command. Every VFIO Machine,
+  one with the lease in a hand-written spec included, is still created with
+  the GPU.
 - Activation: only a Machine whose hand-written spec has the lease, started
   from the Machines pane or with `guest_start_gpu`. The selected
   [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
@@ -229,9 +241,12 @@ preconditions above is completed by that decision.
 
 ## Consequences
 
-- The domain definition changes between runs, so `virsh dumpxml --inactive`
-  shows the last run's shape. Diagnostics reports the lease mode from the
-  metadata.
+- The domain definition changes between starts, so `virsh dumpxml
+  --inactive` shows the shape that was last asked for. That is the last
+  run's shape, or the shape of a start that was refused or failed after
+  the definition: it is not evidence that the Machine ran in that shape,
+  and nothing records the last run. Diagnostics reports the lease mode from
+  the metadata.
 - A crash between define and start leaves a valid reviewed shape defined,
   which validation accepts and the next start replaces.
 - `local-ai` and other GPU services remain future possibilities on the same
