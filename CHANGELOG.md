@@ -42,6 +42,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Fixed:** the fullscreen network label no longer covers commands in the
   launcher, system panel or confirmation dialog. The coloured ring stays
   visible as before, and other screens keep their labels.
+- **Changed:** the network label of a fullscreen window now disappears while the launcher,
+  the system panel or a confirmation dialog is open on that screen, so it can never cover
+  their commands. The coloured ring stays as before, and other screens keep their labels.
+  This passes the automated tests and has not been seen on a laptop.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read
