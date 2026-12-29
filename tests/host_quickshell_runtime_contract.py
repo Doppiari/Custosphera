@@ -4223,6 +4223,23 @@ GUARDIAN_RENDERER = GUARDIAN_FIXTURE + r"""
             poll({guardian_gpu: true});
             check(sharedState.guardianOutput === "eDP-1", "a verified renderer on the adapter's output was not named");
 
+            // An answer that no longer verifies the renderer takes the output
+            // away at once, on the same output, and no request is written.
+            for (const reading of [{guardian_gpu: false}, {}, {guardian_gpu: "true"}]) {
+                poll({guardian_gpu: true});
+                const asked = sharedState.requestGuardian(false);
+                const written = watcher.written.length;
+                check(sharedState.guardianGpuObserved && sharedState.guardianOutput === "eDP-1" && asked > 0,
+                      "the fixture's renderer was not verified again");
+                poll(reading);
+                check(!sharedState.guardianGpuObserved && sharedState.guardianOutput === ""
+                      && sharedState.requestGuardian(true) === 0 && watcher.written.length === written,
+                      "a renderer that is no longer verified kept its output or wrote a request: "
+                      + JSON.stringify(reading));
+            }
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "a renderer verified again did not name the output");
+
             // The adapter must name the focused output, as a string.
             for (const named of ["", "HDMI-A-1", "edp-1", "eDP-1 "]) {
                 snapshot(2, "eDP-1", named);
@@ -4274,10 +4291,17 @@ GUARDIAN_RENDERER = GUARDIAN_FIXTURE + r"""
             sharedState.refreshSlowMetrics();
             check(polls() === running && telemetry.running && telemetry.generation === started,
                   "a running poll took the new generation, or another started beside it");
-            answer({guardian_gpu: true});
+            check(sharedState.temperatureObserved.text !== "71\u00b0C" && !sharedState.audioLevelObserved.known,
+                  "the fixture already holds the readings of the late answer");
+            answer({guardian_gpu: true,
+                    temperature: {"text": "71\u00b0C", "class": "", "detail": "cpu"},
+                    audio: {"text": "35%", "class": "", "detail": "default sink",
+                            "percent": 35, "muted": false, "maximum": 125}});
             check(sharedState.guardianOutput === "" && !sharedState.guardianGpuObserved,
                   "an answer started before the output changed was used after it");
-            check(fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt),
+            check(fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt)
+                  && sharedState.temperatureObserved.text === "71\u00b0C"
+                  && sharedState.audioLevelObserved.known && sharedState.audioLevelObserved.percent === 35,
                   "the rest of that answer was thrown away with its renderer");
             poll({guardian_gpu: false});
             check(sharedState.guardianOutput === "", "a fresh answer that is not the integrated graphics named the output");
@@ -4449,6 +4473,16 @@ GUARDIAN_DESKTOP = GUARDIAN_FIXTURE + r"""
             verify(2, "eDP-1");
             check(watcher.running && sharedState.requestGuardian(false) > 0 && lines().length === 17,
                   "the watcher that started again cannot be asked");
+
+            // The full setting names the output and asks as the subtle one does.
+            sharedState.guardianMode = "full";
+            verify(2, "eDP-1");
+            const full = sharedState.requestGuardian(true);
+            check(watcher.stdinEnabled && sharedState.guardianOutput === "eDP-1" && full > 0
+                  && lines().length === 18 && last() === full + " eDP-1 2 1\n",
+                  "the full setting names no output or cannot ask");
+            sharedState.guardianMode = "subtle";
+            check(sharedState.guardianOutput === "eDP-1", "the subtle setting lost the output the full one had");
 
             // The adapter's answer goes to whoever asked, and is not a
             // reading of the workspaces.
