@@ -68,6 +68,60 @@ operator has listed the loaded input chain, seen the `virbr-hl-lab` rules and
 the `virbr*` catch-all, and says so with `--isolation-checked`. Defining the
 resources starts nothing.
 
+## Emulated USB sticks
+
+The work on giving a device to a Machine needs one that appears, disappears
+and is busy, and the lab host has no real device and must never get one. So
+the tool can plug two emulated USB disks into the running lab host:
+
+    python3 tools/lab/hl_lab.py stick plug [N]
+    python3 tools/lab/hl_lab.py stick unplug [N]
+
+`N` is `1` (the default) or `2`; both can be plugged at once.
+
+| Stick | Serial | Volume of `hl-lab-pool` | Disk target |
+| --- | --- | --- | --- |
+| 1 | `HL-LAB-1` | `hl-lab-stick-1.raw` | `sdc` |
+| 2 | `HL-LAB-2` | `hl-lab-stick-2.raw` | `sdd` |
+
+- A stick is a raw image of 16 MiB that the first plug creates through the
+  lab pool, on the lab host's `qemu-xhci` controller, with the serial the
+  tool gives it, so that the lab host can tell the two apart.
+- The tool sends the same fixed device for the attach and for the detach,
+  with `--live` only. The saved definition never holds a stick, so a lab
+  host that stops comes back without one, whatever was plugged. The image
+  stays in the pool, with what the lab host wrote to it, until `destroy`
+  removes the pool's volumes.
+- Before either action the lab host must be running, by a whole line of
+  libvirt's listing of running domains and not by a word in another
+  domain's name, and both the saved and the running definition must pass
+  the checker. After it the tool reads
+  the running definition again and reports the change only if it is there.
+  A second plug of the same stick and an unplug of an absent one are
+  refused.
+- Before the attach the tool refuses a pool that is not the lab's
+  directory, an image that is a link, has a second name or another size,
+  and a volume that libvirt does not describe as that raw file.
+
+`tools/lab/hl_lab_check.py` accepts a disk on the USB bus only when its
+file, target and serial are together those of one of the two sticks, with
+no backing file, mirror or second source, once each, and only in the XML of
+a running domain (`hl_lab_check.py --live DOMAIN.xml`). Without `--live` it
+is checking a saved definition, where a stick is refused. A stick's image
+on another bus, a passed-through device and USB redirection are refused
+either way. The rules for the lab host's own disks are unchanged.
+
+An exception for a device is only as good as the checker's reading of the
+whole definition, so it now refuses what its device rules would never
+read: a document that is not one domain, a second name, a second devices
+section, and any element of QEMU's own namespace (`qemu:commandline`,
+`qemu:override`), which would hand QEMU a USB disk or a host device beside
+every device libvirt describes
+([the problem note](../../problems/hl-lab-check-read-part-of-a-definition.md)).
+
+Unmount a stick's filesystem inside the lab host before unplugging it: the
+unplug is the pull of a real stick.
+
 ## Recommendation
 
 A.
@@ -96,3 +150,8 @@ On Nitro, once the isolation is loaded:
 4. `arch-bootstrap` installs; the lab host boots with LUKS2 and
    systemd-boot; `sbctl status` shows setup mode; `/dev/kvm` exists inside
    and a nested Machine starts.
+5. With the lab host running, `hl_lab.py stick plug` adds one entry to the
+   lab host's `/sys/bus/usb/devices`, whose `serial` reads `HL-LAB-1`;
+   `stick plug 2` adds a second with `HL-LAB-2`; each `stick unplug` takes
+   its entry away. With a stick plugged, `hl_lab.py stop` and, once the lab
+   host is off, `start --isolation-checked` give a lab host with neither.

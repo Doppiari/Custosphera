@@ -571,6 +571,10 @@ proof.
 - [`hyperlabctl-deadline-tests-timed-the-host.md`](hyperlabctl-deadline-tests-timed-the-host.md):
   two fullscreen deadline tests failed on a loaded host; they now check the
   outcome, not the wall clock.
+- [`hl-lab-check-read-part-of-a-definition.md`](hl-lab-check-read-part-of-a-definition.md):
+  the lab host checker read the first devices section and no QEMU
+  command-line addition, so a USB disk or a host device outside them passed;
+  it now refuses a definition it does not read whole.
 - [`hl-lab-vol-list-name-option.md`](hl-lab-vol-list-name-option.md): the lab
   host tool asked virsh's vol-list for a --name option it does not have.
 - [`hl-lab-virtio-video-model.md`](hl-lab-virtio-video-model.md): the lab host

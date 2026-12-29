@@ -13007,6 +13007,290 @@ This is software verification only. The logs are written by the test as the
 provisioner writes them, and the time is the scratch run's own clock.
 `forget` was not run on Nitro.
 
+## The nested lab host's two emulated USB sticks
+
+`python tests/hl_lab_stick_contract.py`. `T` is `tools/lab/hl_lab.py` and `C`
+is `tools/lab/hl_lab_check.py`. The contract runs the tool's commands against
+a stand-in for `virsh` that keeps the running and the saved definition apart
+and checks the whole argument list of every call, with a temporary directory
+as the pool; the checker is also called alone. Its cases are named here by
+what they exercise: **plug** (`test_plug_and_unplug`), **identities**
+(`test_identities`), **arguments** (`test_arguments_and_guard`), **before**
+(`test_refused_before_any_change`), **stop** (`test_stop_and_reuse`),
+**pending** (`test_pending_unplug`), **storage** (`test_storage`), **saved**
+(`test_saved`), **command line** (`test_checker_cli`), **live** (`test_live`),
+**impostors** (`test_impostors`), **image** (`test_image_under_another_shape`),
+**ignored** (`test_ignored_plug`), **name** (`test_running_by_its_whole_name`),
+**additions** (`test_qemu_additions`) and **whole**
+(`test_one_domain_one_name_one_devices`). The first three tables were run on
+2026-12-28. The last one, and the rows on reading back, were added on
+2026-12-29, when every break of all four was run again on the code as it then
+was. Each break was made alone, the file restored from a copy after it and
+the contract green again; it was green before the first.
+
+### The attach, the detach and what is refused
+
+| Break | Observed red |
+| --- | --- |
+| `T`: the attach is sent with `--live --config`, with `--config` alone, with `--persistent`, or with no flag. | plug: `['hl-lab-host', '.../stick.xml', '--live', '--config'] != ['hl-lab-host', '.../stick.xml', '--live']`, and the same comparison for each of the other three |
+| `T`: the detach is sent with `--config`. | plug: `[..., '--config'] != [..., '--live']` |
+| `T`: `attach-device`, then `detach-device`, is left out of the guarded verbs. | arguments: the call reached the stand-in with `dev-01` |
+| `T`: a stick `3` is offered. | arguments: `KeyError: '3'` where the parser should have refused |
+| `T`: an action `reset` is offered. | arguments: `SystemExit not raised` |
+| `T`: the default stick is `2`. | plug: `('stick', 'plug', '1')` answered 0, not 2 |
+| `T`: paused domains are listed as running. | before: `stick plug` answered 0 on a paused lab host |
+| `T`: the running state is not asked. | before: the same |
+| `T`: the saved definition is not checked. | before: `stick plug 2` answered 0 with a stick in the saved definition |
+| `T`: the running definition is parsed and not checked. | before: `stick plug` answered 0 beside a passed-through device |
+| `T`: the running definition is checked as a saved one. | plug: the read back after the first attach is refused with `a USB disk or a stick's image is in the saved definition` |
+| `T`: a second plug of the same stick is let through. | plug: the stand-in already held the target |
+| `T`: an unplug of an absent stick is let through. | plug: the stand-in held nothing to detach |
+| `T`: any stick counts as the one asked for. | plug: `stick plug 2` refused as `already plugged in` |
+| `T`: the running definition is not read back. | pending: a detach that left the device answered 0. ignored: an attach that added nothing answered 0 |
+| `T`: it is not read back after an attach only. | ignored: `0 != 2`; pending stayed green |
+| `T`: it is not read back after a detach only. | pending: `0 != 2`; ignored stayed green |
+| `T`: `start` plugs stick 1. | stop: a USB disk after the stop and the start |
+| `T`: 15 MiB; then `--format qcow2`. | plug: `[..., '15728640', '--format', 'raw'] != [..., '16777216', '--format', 'raw']`; `[..., 'qcow2'] != [..., 'raw']` |
+| `T`: the device is on the SATA bus; is not removable; has no serial; names another file. | identities: the device is not the expected one. plug: the read back is refused with `is not one of the lab's sticks` |
+| `C`: stick 2 has serial `HL-LAB-1`. | identities: `1 != 2 : serial` |
+| `C`: stick 2 has target `sdb`. | identities: `'sdb' unexpectedly found in {None, 'sda', 'sdb', 'vda'}` |
+
+### The image
+
+| Break | Observed red |
+| --- | --- |
+| `T`: the volume is created at every plug. | stop: `File exists` at the plug after the restart |
+| `T`: the pool's kind, name or target path is not compared, one at a time. | storage: the plug answered 0 for a `logical` pool, a pool named `default`, a target elsewhere |
+| `T`: the pool directory may be a link. | storage: the plug answered 0 through a linked directory |
+| `T`: the image is read through a link (`stat` for `lstat`). | storage: the plug answered 0 on a link to another image |
+| `T`: a second hard link is accepted. | storage: the plug answered 0 |
+| `T`: the size on disk is not compared. | storage: the plug answered 0 on a file of five bytes |
+| `T`: the volume's kind, name, path, format, capacity or capacity unit is not compared, one at a time. | storage: the plug answered 0 for `block`, the other stick's name, the other stick's path, `qcow2`, one byte more, `KiB` |
+| `T`: a backing store is accepted. | storage: the plug answered 0 with `<backingStore>` in the volume |
+| `T`: the first of several elements is taken. | storage: the plug answered 0 with a second `<target>` |
+| `T`: the image need not be a regular file. | **green**: nothing that is not a regular file has one link and exactly 16 MiB, so the size and the link count already refuse the link and the directory the contract offers. The test stays, as the statement of what is wanted. |
+
+### The checker
+
+| Break | Observed red |
+| --- | --- |
+| `C`: a disk that is not a stick is refused only when it is off the USB bus (the bus, not the file). | impostors: `source file=.../other.raw` accepted. image: the lab host's own disk accepted on the USB bus |
+| `C`: the file is not compared. | impostors: `source file=.../other.raw` accepted |
+| `C`: a disk on the USB bus is not asked to be a stick. | impostors and image: the same two |
+| `C`: a stick's image under another shape is not asked to be a stick. | image: `the image on another bus` accepted |
+| `C`: a stick is accepted in a saved definition. | saved, command line: the default answered 0. before: `stick plug 2` went on with a stick in the saved definition |
+| `C`: the domain id is not asked. | saved: `a saved definition read as a running one` accepted. before: the plug answered 0 |
+| `C`: the command line always, then never, checks as live. | command line: `0 != 1`; `1 != 0` |
+| `C`: the serial, then the target, is not compared. | impostors: a second serial accepted; `target dev=sdd` accepted |
+| `C`: the disk's device, then its type, is not compared. | impostors: `device=cdrom` and `type=block` accepted |
+| `C`: the driver is not compared; then only its name is. | impostors: `driver name=other`; `driver type=qcow2` accepted |
+| `C`: `removable`, then the bus, is not compared. | impostors: `target removable=off`; `target bus=sata` accepted |
+| `C`: any attribute, then any child, of the source is accepted. | impostors: `source fdgroup=other`; a slice accepted |
+| `C`: a second source is accepted; a source only below the disk's children; only direct sources are counted. | impostors: `a second source`; `the image only as a backing file`; `a backing file` accepted |
+| `C`: a second target is accepted. | impostors: `a second target` accepted |
+| `C`: a mirror is accepted. | impostors: `a mirror` accepted |
+| `C`: the same stick twice is accepted. | live: a second disk of stick 1 accepted |
+| `C`: a passed-through device, then a redirected one, is accepted. | live: the USB `hostdev`, then the `redirdev`, accepted. before: the plug answered 0 beside the `hostdev` |
+
+### What the device rules do not read (2026-12-29)
+
+The lab host must be running by its whole name, and the checker must read
+the whole of what it accepts
+([the problem note](../problems/hl-lab-check-read-part-of-a-definition.md)).
+
+| Break | Observed red |
+| --- | --- |
+| `T`: the lab host runs when its name is a word of the listing. | name: `stick plug` answered 0 on a paused lab host beside a running `copy of hl-lab-host` |
+| `T`: it runs when its name is anywhere in the listing. | name: the same |
+| `T`: it runs when a line is its name once the spaces around it are dropped. | name: `stick plug` answered 0 beside a running domain whose name is the lab host's after a space |
+| `C`: elements of QEMU's namespace are not looked for. | additions: `saved, QEMU arguments with .../hl-lab-stick-1.raw` accepted. before: `stick plug` answered 0 with those arguments in the running definition |
+| `C`: only `qemu:commandline` is refused. | additions: `qemu:override` accepted |
+| `C`: the first of several devices sections is read. | whole: a stick in a second section accepted. before: `stick unplug` reached the detach for a stick in the section the checker had not read |
+| `C`: the first of several names is read. | whole: `a second name hl-lab-host at 0` accepted |
+| `C`: the root element is not looked at. | whole: `a domainsnapshot document` accepted |
+
+Of 81 breaks, 80 turned the contract red and one stayed green, for the reason
+given beside it. This is software verification only: the stand-in answers
+for libvirt, and no stick was plugged into a running lab host for this table.
+## One command lists which Machines have a copy
+
+[ADR 0036](../docs/adr/0036-machine-snapshots-and-backups.md) builds nothing
+yet; this command only says what exists. Run on 2026-12-29. `P` is
+`roles/host_backup/files/custosphera-backup.py`, `T` is
+`roles/host_backup/tasks/main.yml`, `B` is `group_vars/all/bricks.yml`. The
+check is `python tests/host_backup_contract.py`. Each break was made alone in
+a file saved first and the check was run; then the saved copy was restored
+and the check was run again, before the next break.
+
+What a Machine row may say, and which folder counts as a backup:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `row-says-copied` | `P`: a Machine without a copy is said to be `copied`. | `contract 2: a row promises a copy, or says something that was not reviewed: {'name': 'dev', 'kind': 'machine', 'says': 'copied', 'copy': None, 'domain': True}` |
+| `service-copy-called-encrypted` | `P`: the data of a service backup say `"encrypted": True`. | `contract 2: a service backup is not said to be on this same disk and not encrypted: {'name': 'svc-media', ...}` |
+| `foreign-dropped` | `P`: the domains without a record are not listed. | `contract 1: the eight rows are not the expected ones:` and six rows, without `hl-lab-host` and `win11-manual` |
+| `oldest-backup` | `P`: the oldest backup folder is shown. | the same sentence; `svc-media` says `service backup of 2026-07-28 05:00:00 UTC` |
+| `backup-link-counted` | `P`: a dated name that is a link to a folder counts. | the same sentence; `svc-media` says `service backup of 2029-01-01 00:00:00 UTC`, the name of a link |
+| `backup-file-counted` | `P`: a name of the right form counts even when it is not a folder. | the same sentence; `svc-media` says `service backup of 2028-01-01 00:00:00 UTC`, the name of a file |
+| `any-backup-name` | `P`: every folder counts, whatever its name. | `contract 2: a service backup is not said to be on this same disk and not encrypted: {'name': 'svc-dns', ..., 'copy': {'backup': '20270101T000000Z.new', ...}}` |
+| `staging-counted` | `P`: the name is matched from its start only, so the folder being staged counts. | the same |
+| `disposable-is-a-machine` | `P`: only the policy `none` excludes a Machine. | `contract 1: the eight rows are not the expected ones:`; `browser` is `machine`, `no copy` |
+| `policy-none-is-a-machine` | `P`: only `lifecycle: disposable` excludes a Machine. | the same sentence; `vault` is `machine`, `no copy` |
+| `missing-domain-not-said` | `P`: the row of a record without a domain does not say so. | the same sentence; `old-box` says `no copy` |
+
+Whose backup it is. A service's backup counts for one Machine only: the one
+the service's record is the registration of, when that Machine's own record
+agrees. A service is registered before its Machine is made, so a service
+record alone is a service without a copy; and what a record says of another
+name makes no row and hides none.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `service-names-another-machine` | `P`: the `vm` of a service record need not be the file's name. | `contract 3: a service record that is without a Machine: list ended with 0, not 2:` |
+| `service-id-not-compared` | `P`: the `id` of a service record need not be the file's name. | `contract 3: a service record that is under another id: list ended with 0, not 2:` |
+| `named-machine-believed` | `P`: a Machine that another service's record names keeps its own row. | `contract 3: a service record that names an excluded Machine: the rows are not the expected ones:`; `vault` is still `excluded` |
+| `unregistered-service-counted` | `P`: `registered` is not looked at. | `contract 3: a service record that is not registered: list ended with 0, not 2:` |
+| `registered-by-any-value` | `P`: any value that counts as true registers a service. | `contract 3: a service record that is registered by a word: list ended with 0, not 2:` |
+| `service-policy-not-checked` | `P`: a service record may carry any policy. | `contract 3: a service record that is under a policy no service has does not make its Machine unknown:`; the row says that the records disagree, not that the record cannot be read |
+| `not-a-service-name` | `P`: a service record may be named after any Machine. | `contract 3: a service record for a Machine that is no service: list ended with 0, not 2:` |
+| `service-machine-lifecycle-ignored` | `P`: the Machine of a service may be disposable. | `contract 3: a service whose Machine record is disposable: list ended with 0, not 2:` |
+| `service-machine-policy-ignored` | `P`: the Machine of a service may have another policy. | `contract 3: a service whose Machine record has the policy none: list ended with 0, not 2:` |
+| `registered-service-is-a-conflict` | `P`: a registered service whose Machine has no record yet is said to disagree with its records. | `a service that is registered before its Machine is made: list ended with 2, not 0:` |
+| `backup-without-machine-record-counted` | `P`: a backup is counted for a service whose Machine has no record. | `contract 3: a service whose Machine record does not exist: list ended with 0, not 2:` |
+| `claimed-name-is-a-row` | `P`: a name that a service record gives as its Machine is a row by that alone. | `contract 3: a service record that names a domain that is no Machine: the rows are not the expected ones:`; `hl-lab-host` is `unknown`, no longer named as not covered |
+| `claimed-domain-not-named` | `P`: a domain that a service record gives as its Machine is left out of the domains without a record. | the same sentence; `hl-lab-host` has no row at all |
+| `service-machine-record-ignored` | `P`: only a Machine record that cannot be read at all stops a service's row. | `contract 3: a service whose Machine record names another Machine: list ended with 0, not 2:` |
+
+A record that cannot be trusted:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `exit-0-unreadable` | `P`: an unknown row leaves the list complete. | `contract 3: a record that is a link: list ended with 0, not 2:` |
+| `plain-open` | `P`: a record is read with `open()`. | the same: the link leads to a sound record of that Machine, and it was listed with `no copy` |
+| `name-not-compared` | `P`: the name inside a record need not be the file's. | `contract 3: a record that is another Machine's name: list ended with 0, not 2:` |
+| `unknown-policy-accepted` | `P`: any policy is accepted when the field is there. | `contract 3: a record that is an unknown policy: list ended with 0, not 2:` |
+| `unknown-lifecycle-accepted` | `P`: any lifecycle is accepted when the field is there. | `contract 3: a record that is an unknown lifecycle: list ended with 0, not 2:` |
+| `loader-error-escapes` | `P`: only a `ValueError` or a `RecursionError` makes a row unknown. | `KeyError: 'maybe'`, from the record with `backup_policy: !!bool maybe`: the whole list ended there |
+| `backup-folder-error-is-no-copy` | `P`: a backup folder that cannot be listed is `no copy`. | `contract 3: a backup folder that is a link: list ended with 0, not 2:` |
+
+Folders and links. Every folder is opened by itself, below the one before
+it, and never through a link:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `folder-link-followed` | `P`: a folder is opened without `O_NOFOLLOW`. | `contract 3: a backup folder that is a link: list ended with 0, not 2:` |
+| `store-path-opened-at-once` | `P`: the store is opened by its whole path. | `a store below a link: not one sentence, no row and exit 2: 0,` and the table |
+| `records-path-opened-at-once` | `P`: a record folder is opened by its path below the store. | `a state folder that is a link to sound records: not one sentence, no row and exit 2: 0,` and the table |
+| `backup-path-opened-at-once` | `P`: a service's backup folder is opened by its path below the store. | `contract 3: snapshots is a link that leads to dated folders: list ended with 0, not 2:` |
+| `settings-path-opened-at-once` | `P`: the folder of the settings is opened by its whole path. | `settings below a folder that is a link: not one sentence, no row and exit 2: 0,` and the table |
+| `unopenable-is-missing` | `P`: a name that cannot be opened as a folder counts as one that does not exist. | `contract 3: a backup folder that is a link: list ended with 0, not 2:` |
+| `records-unlisted-is-empty` | `P`: a record folder that cannot be listed counts as empty. | `Machine records that are a link: not one sentence, no row and exit 2: 2,` and a table where `browser` and `dev` are `foreign` |
+
+The settings:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `settings-key-twice` | `P`: the settings are parsed without the check for a repeated key. | `settings that name the store twice: not one sentence, no row and exit 2: 0,` and the table |
+| `settings-other-keys` | `P`: the settings may hold other keys beside `store`. | `settings with another key: not one sentence, no row and exit 2: 0,` and the table |
+| `store-relative` | `P`: the store need not start with `/`. | `a store that is not an absolute path: not one sentence, no row and exit 2: 0,` and a table of the domains, all `foreign` |
+| `store-empty-names` | `P`: an empty name in the store's path is accepted. | `the root folder as the store: the sentence does not say where the fault is: 'custosphera-backup: the Machine store / named in ... does not exist'` |
+| `store-dot-names` | `P`: `.` and `..` in the store's path are accepted. | `a store with a way back up: not one sentence, no row and exit 2: 0,` and the table |
+| `store-nul-accepted` | `P`: a NUL in the store's path is accepted. | `ValueError: open: embedded null character in path` |
+| `store-not-text-accepted` | `P`: a path that is no UTF-8 text is accepted. | `UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed` |
+| `settings-too-deep-escapes` | `P`: only a `ValueError` of the JSON parser is a refusal. | `RecursionError: Stack overflow ... while decoding a JSON array from a unicode string` |
+
+Root, libvirt and what the program may touch:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `no-root-check` | `P`: the uid is not looked at. | `contract 5: without root the program printed or did not refuse: 0,` and the table |
+| `uid-real-not-effective` | `P`: the program asks for the real uid, `os.getuid()`. | `the store that was refused without root: no JSON document:` and the sentence about root |
+| `library-before-root-check` | `P`: the library is loaded before the uid is looked at. | `contract 5: without root the program read ['.../not-root/lib', '.../not-root/lib/__pycache__/guest_plan.cpython-314.pyc', ...]` |
+| `virsh-no-limit` | `P`: `virsh` runs without a time limit. | `the listing had not ended after 30 seconds` |
+| `virsh-inherits-environment` | `P`: `virsh` gets the caller's environment. | `contract 6: virsh inherited the caller's environment: [...]`, every variable of the shell that ran the check |
+| `failed-virsh-trusted` | `P`: the exit status of `virsh` is not looked at. | `an empty store and a libvirt that does not answer: list ended with 0, not 2:` |
+| `silent-libvirt-exit-0` | `P`: a libvirt that did not answer leaves the list complete. | the same |
+| `silent-libvirt-no-domain` | `P`: without an answer every record is said to have no domain. | `contract 4: with virsh missing the rows are not those of the records, domain unknown:`; all six say `its domain does not exist` |
+| `empty-says-no-domain` | `P`: a list without rows always says that no libvirt domain was found. | `an empty store says that libvirt has no domain when libvirt did not answer:` |
+| `another-connection` | `P`: the command asks `qemu:///session`. | `the virsh command is ('/usr/bin/virsh', '-c', 'qemu:///session', 'list', '--all', '--name')` |
+| `bytecode-written` | `P`: `sys.dont_write_bytecode` is left alone. | `contract 6: the listing changed ['lib/__pycache__', 'lib/__pycache__/guest_plan.cpython-314.pyc', 'lib/__pycache__/guest_receipt.cpython-314.pyc']` |
+| `name-printed-raw` | `P`: a name is printed as it is. | `a domain name reaches the terminal as it is:` |
+| `accented-name-raw` | `P`: a printable name that is not ASCII is printed as it is. | the same |
+| `not-isolated` | `P`: the first line is `#!/usr/bin/python3`. | `the program does not start the system Python isolated from the caller's environment and folders` |
+| `reads-environment` | `P`: the library folder comes from `os.environ` when a variable is set. | `the program reads the environment: ['environ']` |
+| `second-verb` | `P`: a verb `copy` is added. | `the program has other verbs than list: ['list', 'copy']` |
+
+The role and the brick:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `program-group-writable` | `T`: the program is installed with mode `0775`. | `contract 7: /usr/local/bin/custosphera-backup has mode '0775', not 0755` |
+| `library-not-root` | `T`: the two library files belong to `admin_user`. | `contract 7: /usr/local/lib/custosphera-backup/guest_plan.py is not installed for root` |
+| `library-linked` | `T`: a link in the library folder leads to a file of the checkout. | `contract 7: the role installs [..., '/usr/local/lib/custosphera-backup/guest_memory.py', ...]` |
+| `settings-name-the-checkout` | `T`: the settings also hold `playbook_dir`. | `contract 7: the task 'Name the Machine store it reads' leaves something that points at the checkout` |
+| `settings-world-readable` | `T`: the settings have mode `0644`. | `contract 7: /etc/custosphera-backup/store.json has mode '0644', not 0600` |
+| `settings-not-json` | `T`: the settings are written as `store: <path>`. | `json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)`, after the real apply on the fixture |
+| `stamp-first` | `T`: the stamp is the first task. | `contract 7: the last task does not stamp host_backup` |
+| `requires-guest` | `B`: `host_backup: [guest]`. | `contract 8: host_backup requires ['guest'], not the image store alone` |
+| `requires-nothing` | `B`: `host_backup: []`. | `contract 8: host_backup requires [], not the image store alone` |
+| `lab-imports-it` | `playbooks/lab.yml` imports `host-backup.yml`. | `contract 8: playbooks/v1-host.yml imports host-backup.yml` |
+
+These are seventy-three breaks. On the program as it is now every one was
+red, and the check was green again after each of the seventy-three restores,
+one run per restore.
+
+Two breaks were green in an earlier replay, and both were kept as findings.
+`settings-path-opened-at-once` changed no verdict because the contract had no
+settings below a link further up than their own folder; it has that case now,
+and the break is red. The other removed the check of the store's path where
+the settings are read: the same check stood a second time where the store is
+opened, so nothing changed. The program now checks the path once, and that
+break no longer exists; the five breaks of the check itself (`store-relative`
+to `store-not-text-accepted`) are red.
+
+Five reds are the program stopping with an error of its own instead of a
+verdict of the contract: `loader-error-escapes`, `store-nul-accepted`,
+`store-not-text-accepted`, `settings-too-deep-escapes` and
+`settings-not-json`. Each is the failure the break was expected to let
+through.
+
+Four breaks came with a correction of the program itself. It had called a
+registered service whose Machine was not made yet a disagreement of records,
+and had made a row, unknown, of any name a wrong service record gave: a
+domain without a record lost its line as not covered. The contract now holds
+the state between a registration and the making of the Machine, and a wrong
+record that names a domain without a record or a name nothing else knows
+(`registered-service-is-a-conflict`, `backup-without-machine-record-counted`,
+`claimed-name-is-a-row`, `claimed-domain-not-named`). `backup-link-counted`
+was a gap of the contract only: no dated name among the backups was a link.
+
+`row-says-copied` is caught by the rule every listing of the contract is held
+to as it is made, before its rows are compared with the expected ones: a row
+says one of the reviewed sentences, and only a service backup is a copy.
+
+Two things were found while the contract was first written. For a record
+that holds a date such as `2026-13-45`, the `parse` of
+`tools/guest_receipt.py` lets the YAML loader's own `ValueError` through; its
+command line turns that into a refusal, and a program that imports it has to
+do the same. A later reading found three more kinds: a `KeyError` for
+`!!bool maybe`, an `IndexError` for `!!int ''` and an `AttributeError` for
+`!!timestamp nonsense`. This program counts whatever the loader raises for
+one record as that record's row (`loader-error-escapes`). And root importing
+the two library files would have left their bytecode in a `__pycache__`
+folder beside them: the program switches that off, and the contract compares
+the whole temporary tree, the library included, before and after every call
+(`bytecode-written`).
+
+`virsh-no-limit` takes thirty seconds to turn red: the stand-in for `virsh`
+sleeps for a minute and the contract gives every call of the program thirty
+seconds. With the limit in place the contract gives `virsh` one second and
+the whole call ten.
+
+This is software verification only. The role was applied by the installed
+Ansible to paths below a temporary folder, with the owner left out; it was
+not applied to a host, and the command has not run as root or against
+libvirt.
+
 ## The shell's state carries what it knows of the Guardian's desktop (ADR 0078)
 
 The check is `python tests/host_quickshell_runtime_contract.py`; "off",

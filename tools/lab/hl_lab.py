@@ -15,6 +15,10 @@ it is defined.
                                     after the operator has seen the host's
                                     loaded ruleset isolate virbr-hl-lab
     hl_lab.py status                what exists and what runs
+    hl_lab.py stick plug [N]        attach emulated USB stick 1 or 2 (default 1)
+                                    to the running lab host, never to its
+                                    saved definition
+    hl_lab.py stick unplug [N]      detach it
     hl_lab.py stop                  ask the lab host to shut down
     hl_lab.py destroy --yes-remove-hl-lab
                                     remove every hl-lab-* resource
@@ -30,9 +34,11 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import yaml
@@ -40,7 +46,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hl_lab_check import problems  # noqa: E402
+from hl_lab_check import STICKS, Stick, problems, stick_of  # noqa: E402
 
 PREFIX = "hl-lab-"
 CONNECT = "qemu:///system"
@@ -51,6 +57,7 @@ POOL_DIR = "/var/lib/libvirt/images/hl-lab"
 DISK = "hl-lab-host.qcow2"
 ISO_VOLUME = "hl-lab-install.iso"
 SEED_VOLUME = "hl-lab-seed.iso"
+STICK_BYTES = 16 * 1024 * 1024
 MEMORY_MIB = 4096
 VCPUS = 4
 DISK_GIB = 80
@@ -70,7 +77,7 @@ MUTATING = {
     "net-define", "net-start", "net-autostart", "net-destroy", "net-undefine",
     "pool-define-as", "pool-build", "pool-start", "pool-autostart", "pool-destroy",
     "pool-undefine", "pool-delete", "vol-create-as", "vol-upload", "vol-delete",
-    "define", "start", "shutdown", "destroy", "undefine",
+    "define", "start", "shutdown", "destroy", "undefine", "attach-device", "detach-device",
 }
 
 
@@ -204,11 +211,12 @@ def upload(path: Path, volume: str, fmt: str = "raw") -> None:
     virsh("vol-upload", volume, str(path), "--pool", POOL)
 
 
-def checked(xml: str, what: str) -> None:
-    import xml.etree.ElementTree as ET
-    found = problems(ET.fromstring(xml))
+def checked(xml: str, what: str, *, live: bool = False) -> ET.Element:
+    root = ET.fromstring(xml)
+    found = problems(root, live=live)
     if found:
         raise Refused(f"{what} refused: " + "; ".join(found))
+    return root
 
 
 def create(iso: Path | None) -> None:
@@ -266,6 +274,86 @@ def status() -> None:
         print(f"{DOMAIN} state: {virsh('domstate', DOMAIN).stdout.strip() or 'unknown'}")
 
 
+def one(parent: ET.Element, tag: str) -> ET.Element:
+    children = parent.findall(tag)
+    if len(children) != 1:
+        raise Refused(f"libvirt's {parent.tag} description has {len(children)} {tag} elements, not one")
+    return children[0]
+
+
+def stick_xml(stick: Stick) -> str:
+    """The one device this tool attaches and detaches for a stick."""
+    disk = ET.Element("disk", type="file", device="disk")
+    ET.SubElement(disk, "driver", name="qemu", type="raw")
+    ET.SubElement(disk, "source", file=stick.path)
+    ET.SubElement(disk, "target", dev=stick.target, bus="usb", removable="on")
+    ET.SubElement(disk, "serial").text = stick.serial
+    return ET.tostring(disk, encoding="unicode")
+
+
+def ensure_stick_image(stick: Stick) -> None:
+    """Make the image once, through the lab pool, and never write over one that
+    exists: it keeps what the lab host wrote until destroy removes the pool."""
+    pool = ET.fromstring(virsh("pool-dumpxml", POOL).stdout)
+    directory = Path(POOL_DIR)
+    if (pool.tag != "pool" or pool.get("type") != "dir" or one(pool, "name").text != POOL
+            or one(one(pool, "target"), "path").text != POOL_DIR
+            or directory.resolve(strict=True) != directory):
+        raise Refused(f"{POOL} is not the directory {POOL_DIR}")
+    path = Path(stick.path)
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        virsh("vol-create-as", POOL, stick.volume, str(STICK_BYTES), "--format", "raw")
+        info = path.lstat()
+    # A link would let the lab host write to another file under the stick's name.
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != STICK_BYTES:
+        raise Refused(f"{path} is not one regular file of {STICK_BYTES} bytes")
+    volume = ET.fromstring(virsh("vol-dumpxml", "--pool", POOL, stick.volume).stdout)
+    target = one(volume, "target")
+    capacity = one(volume, "capacity")
+    if (volume.tag != "volume" or volume.get("type") != "file"
+            or one(volume, "name").text != stick.volume
+            or one(target, "path").text != stick.path
+            or one(target, "format").get("type") != "raw"
+            or (capacity.get("unit", "bytes"), capacity.text) != ("bytes", str(STICK_BYTES))
+            or volume.find("backingStore") is not None):
+        raise Refused(f"{stick.volume} is not a raw volume of {STICK_BYTES} bytes in {POOL}")
+
+
+def plugged(stick: Stick) -> bool:
+    live = checked(virsh("dumpxml", DOMAIN).stdout, "the running lab host", live=True)
+    return any(stick_of(disk) == stick for disk in live.findall("./devices/disk"))
+
+
+def change_stick(action: str, stick: Stick) -> None:
+    # A whole line of the listing: a domain's name may hold spaces and this name.
+    if virsh("list", "--state-running", "--name").stdout.split("\n").count(DOMAIN) != 1:
+        raise Refused(f"{DOMAIN} is not running; a stick exists only while it runs")
+    checked(virsh("dumpxml", "--inactive", DOMAIN).stdout, "the defined lab host")
+    present = plugged(stick)
+    if action == "plug":
+        if present:
+            raise Refused(f"stick {stick.serial} is already plugged in")
+        ensure_stick_image(stick)
+        verb = "attach-device"
+    else:
+        if not present:
+            raise Refused(f"stick {stick.serial} is not plugged in")
+        verb = "detach-device"
+    with tempfile.TemporaryDirectory(prefix="hl-lab-") as temp:
+        path = Path(temp) / "stick.xml"
+        path.write_text(stick_xml(stick))
+        # --live alone: the saved definition never learns of the stick, so
+        # a lab host that stops comes back without it. libvirt finds the
+        # disk to detach by its target, where the check above saw this stick.
+        virsh(verb, DOMAIN, str(path), "--live")
+    # virsh can report success while the lab host still holds the device.
+    if plugged(stick) != (action == "plug"):
+        raise Refused(f"{verb} of stick {stick.serial} did not show in the running lab host")
+    print(f"stick {stick.serial} {'plugged into' if action == 'plug' else 'unplugged from'} {DOMAIN}")
+
+
 def stop() -> None:
     virsh("shutdown", DOMAIN)
 
@@ -295,6 +383,9 @@ def main(argv: list[str]) -> int:
     sub.add_parser("create").add_argument("--iso", type=Path)
     sub.add_parser("start").add_argument("--isolation-checked", action="store_true")
     sub.add_parser("status")
+    stick = sub.add_parser("stick")
+    stick.add_argument("action", choices=("plug", "unplug"))
+    stick.add_argument("number", nargs="?", choices=tuple(STICKS), default="1")
     sub.add_parser("stop")
     sub.add_parser("destroy").add_argument("--yes-remove-hl-lab", action="store_true")
     args = parser.parse_args(argv)
@@ -311,6 +402,11 @@ def main(argv: list[str]) -> int:
             start(args.isolation_checked)
         elif args.command == "status":
             status()
+        elif args.command == "stick":
+            try:
+                change_stick(args.action, STICKS[args.number])
+            except (OSError, ET.ParseError) as exc:
+                raise Refused(f"the stick's state cannot be read: {exc}") from exc
         elif args.command == "stop":
             stop()
         elif args.command == "destroy":

@@ -38,6 +38,7 @@ brick_requires:
   host_sleep_guard: [kvm_host]
   host_restart: [kvm_host]
   host_vault: [kvm_host]
+  host_backup: [image_store]
   guest_desktop_hyprland: [workstation_kernel, workstation_access]
   guest_visual_assets: [guest_desktop_hyprland]
   guest_gpu_nvidia: [guest_desktop_hyprland]
@@ -83,6 +84,7 @@ brick_playbooks:
   host_sleep_guard: playbooks/host-sleep-guard.yml
   host_restart: playbooks/host-restart.yml
   host_vault: playbooks/host-vault.yml
+  host_backup: playbooks/host-backup.yml
   guest_desktop_hyprland: playbooks/guest-arch-hyprland.yml
   guest_visual_assets: playbooks/guest-visual-assets.yml
   guest_gpu_nvidia: playbooks/guest-gpu-nvidia.yml

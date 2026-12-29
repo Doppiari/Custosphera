@@ -12,9 +12,6 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 - **Changed:** the shell can ask whether its desktop is bare and drawn on the
   integrated graphics; nothing uses it yet.
-
-## 2026-12-28
-
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read
@@ -31,6 +28,25 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** a setup run or a check that was waiting for a Machine while that Machine was
   being forgotten now stops with nothing started, instead of going on for a Machine that is
   no longer there. This passes the automated tests; it has not been run on a laptop yet.
+- **Added:** the nested test lab can now have two emulated USB sticks plugged in and pulled
+  out while it runs, so handing a USB device to a Machine can be tried without real
+  hardware. A stick is never part of the lab as it is saved: when the lab stops, it comes
+  back without one. This passes the automated tests; it has not yet been tried in the lab.
+- **Fixed:** the check that keeps real hardware out of the nested test lab now refuses a
+  lab description it would only read in part: extra arguments handed straight to QEMU, a
+  second list of devices or a second name. Any of them could have carried a USB disk or
+  a device of the computer past the check.
+
+## 2026-12-28
+
+- **Added:** one command, `sudo custosphera-backup list`, now says for every Machine whether a
+  copy of it exists, and names what is not covered at all: the libvirt domains that are not
+  Machines of Custosphera, home folders, Machine records and specs, host settings, Secure Boot
+  keys, the disk's encryption header, Golden Images and ISO files. Today a Machine has no copy
+  unless it runs a registered service that was backed up, and the list says that such a backup
+  is on the same disk and not encrypted. The command only reads: it makes no copy. It is
+  installed by a playbook of its own, on request. This passes the automated tests; the command
+  has not run on a laptop yet.
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's
