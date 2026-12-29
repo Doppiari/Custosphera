@@ -13806,3 +13806,53 @@ All ten were red, and the restored files are green. `line-deleted`,
 and `dev-to-dirty-open` were run again and are red as recorded above.
 `line-deleted` is now red in the role's tasks too: the apply finds no drift.
 The first contract had accepted `nested-element` and `row-twice-unpadded`.
+## The ring's label gives way to the host's own surfaces
+
+While the launcher, the system panel or a question of the host is open on an
+output, the label of the fullscreen ring is not drawn on that output, and the
+ring does not change
+([ADR 0039](../docs/adr/0039-host-frame-around-fullscreen-guests.md), note of
+2026-12-29). Each break changes one file in its own temporary copy of the
+shell. The checks are those of `tests/host_quickshell_runtime_contract.py`:
+the scenario `fullscreen-label`, which runs at 1920x1080 and, as
+`fullscreen-label-short`, at 1280x720, and for `shell.qml` the check of the
+root's wiring.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `label-ignores-surface` | `FullscreenFrame.qml`: the label is visible whenever the state asks for it. | `the label is drawn over the open system panel` |
+| `ring-goes-with-label` | `FullscreenFrame.qml`: the frame is hidden on an output with a surface open. | `the system panel took the guest's ring or its colour away` |
+| `unverified-ring-goes-with-label` | `FullscreenFrame.qml`: the same, only for a window the host cannot place. | `the panel took the ring or its Unknown tone away from a window that is not verified` |
+| `ring-loses-colour-under-surface` | `FullscreenFrame.qml`: the ring takes the Unknown tone under a surface. | `the system panel took the guest's ring or its colour away` |
+| `ring-width-changes` | `FullscreenFrame.qml`: the ring is one pixel wide under a surface. | `the system panel took the guest's ring or its colour away` |
+| `surface-hides-every-output` | `ShellState.qml`: `commandSurfaceOn()` says yes as soon as any output has a surface. | `a panel on another output took the label away` |
+| `launcher-not-listed` | `ShellSurfaces.qml`: `commandSurfaceOutputs` leaves out the launcher. | `the label is drawn over the open launcher` |
+| `panel-not-listed` | `ShellSurfaces.qml`: it leaves out the system panel. | `the label is drawn over the open system panel` |
+| `question-not-listed` | `ShellSurfaces.qml`: it leaves out the question. | `the label is drawn over an open question` |
+| `question-follows-focus` | `ShellSurfaces.qml`: the question counts on the focused output, not on its window's. | `a question on another output took the label away` |
+| `question-stays-behind` | `ShellSurfaces.qml`: the question keeps one output when its window moves. | `moving a question onto this output left the label over it` |
+| `plain-workspace-counts` | `ShellSurfaces.qml`: the product's window counts without a question in it. | `the product's window without a question took the label away` |
+| `passive-osd-counts` | `ShellSurfaces.qml`: the volume display counts as a surface with commands. | `a passive volume display took the label away` |
+| `bar-loses-name` | `ShellState.qml`: the bar loses the Machine while a surface is open. | `the open panel changed the window the bar names` |
+| `panel-repeats-name` | `SystemPanel.qml`: the panel's title is the Machine's name. | `the system panel repeated the Machine name` |
+| `closing-starts-cue` | `ShellState.qml`: the last surface that closes starts the cue again. | `closing the panel after the cue had ended brought the label back` |
+| `closing-ends-held` | `ShellState.qml`: the last surface that closes ends held networks once the cue is over. | `closing the panel lost held networks after cue expiry` |
+| `brief-stays-held` | `ShellState.qml`: the four seconds of Show networks do not end under a surface. | `closing the launcher after Show networks had ended brought the label back` |
+| `unknown-surface-output-ignored` | `ShellState.qml`: a surface with no known output counts nowhere. | `a question without a screen guessed the first live output` |
+| `unnamed-frame-ignored` | `ShellState.qml`: a frame that cannot name its output is never under a surface. | `a frame that cannot name its output drew the label while a panel is open` |
+| `gone-output-kept` | `ShellSurfaces.qml`: a surface keeps the name of an output that is gone. | `a question that cannot name its output left the label on the second output` |
+| `unreadable-list-ignored` | `ShellState.qml`: a list that is not a list counts as nothing open. | `a list of open surfaces that cannot be read left the label` |
+| `root-binding-removed` | `shell.qml`: the binding of `commandSurfaceOutputs` is only a comment. | `shell.qml lost the command surface outputs` |
+| `root-screen-removed` | `shell.qml`: the binding of `workspaceScreen` is only a comment. | `shell.qml lost the command surface outputs` |
+
+Every break exited 1 with the diagnostic listed. Each file was then restored
+from its copy, was byte-identical to the original, and the same checks exited
+0. `ring-goes-with-label` is stopped by the first check that looks at the
+ring, over a verified guest; `unverified-ring-goes-with-label` narrows the
+break to a window that is not verified, so that this case is seen red too.
+
+This is software verification in an offscreen Qt process. The harness draws
+every surface in one window, so it does not show how the compositor stacks
+the ring, the launcher and the panel on the overlay layer, nor that the
+workspace window reports its screen after a move; both are seen only on a
+laptop.
