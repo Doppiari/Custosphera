@@ -13061,7 +13061,7 @@ surface uses these readings yet.
 | `exposed-ignores-fullscreen`, `fullscreen-shown-only`, `fullscreen-unsaid-is-bare` | It loses the term on fullscreen; it only refuses a fullscreen surface the answer shows; an answer without the member counts as the compositor saying false. | desktop | `a focus answer that does not say whether a surface is fullscreen left the desktop bare` |
 | `fullscreen-said-is-enough` | Any stated value, true included, counts as nothing being fullscreen. | desktop | `a desktop with a window or a fullscreen surface is bare`, with `{"fullscreen":true}` |
 | `exposed-ignores-age` | It looks at the declared state of the focus source, not at its age. | desktop | `an old focus answer left the desktop bare` |
-| `exposed-ignores-state` | It looks at the age only. | desktop | `the desktop was bare before the compositor said so` |
+| `exposed-ignores-state` | It looks at the age only. | desktop | `a focus answer that could not be read left the desktop bare` |
 
 All fifty-two were red. `pragma ComponentBehavior: Bound` has no row: the
 file declares no component of its own, and no check tells the file with the
