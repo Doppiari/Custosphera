@@ -390,15 +390,7 @@ def desktop_surface_contract(name: str) -> None:
                 require(f"`{text}`" in adr, f"shell stderr omitted from ADR inventory: {text}")
                 seen.add(text)
     require(seen == errors, "deferred shell stderr changed without updating inventory")
-    lock = (ROOT / "roles/host_desktop_hyprland/templates/hyprlock.conf.j2").read_text()
-    labels = [dict(tuple(part.strip() for part in line.split("=", 1))
-                   for line in block.splitlines() if "=" in line)
-              for block in re.findall(r"(?m)^label \{\n(.*?)^\}", lock, re.S)]
-    texts = [label["text"] for label in labels if "text" in label]
-    require(not any(OLD.search(value) for value in texts) and "Platform" not in texts,
-            "host lock restored a retired wordmark")
-    require("/usr/share/backgrounds/hyperlab/lock.png" in lock
-            and "input-field {" in lock, "host lock lost the approved Guardian or authentication field")
+    lock_contract(name)
     guest = ast.parse((ROOT / "roles/guest_desktop_hyprland/files/hyperlab-desk.py").read_text())
     lock_label = next(node for node in guest.body if isinstance(node, ast.FunctionDef)
                       and node.name == "command_lock_label")
@@ -437,6 +429,122 @@ def desktop_surface_contract(name: str) -> None:
     bar = json.loads(re.sub(r"(?m)^\s*//[^\n]*", "", source))["custom/brand"]
     require(bar["format"] == "  HyperLab" and bar["tooltip-format"] == "Open the compact HyperLab drawer",
             "undocumented fallback bar brand/tooltip")
+
+
+LOCK = ROOT / "roles/host_desktop_hyprland/templates/hyprlock.conf.j2"
+# Every setting of the lock that draws words.
+LOCK_WORDS = ("text", "placeholder_text", "fail_text")
+
+
+def lock_blocks(source: str) -> list[tuple[str, dict[str, str]]]:
+    """The blocks of a rendered hyprlock file, in order; a setting given twice is refused."""
+    blocks: list[tuple[str, dict[str, str]]] = []
+    current: tuple[str, dict[str, str]] | None = None
+    for number, raw in enumerate(source.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if current is None:
+            start = re.fullmatch(r"([a-z-]+) \{", line)
+            require(start is not None, f"host lock line {number} is outside a block: {line}")
+            current = (start[1], {})
+        elif line == "}":
+            blocks.append(current)
+            current = None
+        else:
+            key, separator, value = (part.strip() for part in line.partition("="))
+            require(separator == "=" and re.fullmatch(r"[a-z_]+", key) is not None,
+                    f"host lock line {number} is not a setting: {line}")
+            require(key not in current[1], f"host lock line {number}: {key} is set twice in one {current[0]}")
+            # Hyprlang ends a value at a single #: nothing may be cut away unseen.
+            require("#" not in value.replace("##", ""), f"host lock line {number} hides part of {key} in a comment")
+            current[1][key] = value
+    require(current is None, "host lock ends inside a block")
+    return blocks
+
+
+def lock_pair(part: dict[str, str], key: str) -> tuple[int, int]:
+    numbers = re.fullmatch(r"(-?\d+), (-?\d+)", part.get(key, ""))
+    require(numbers is not None, f"host lock {key} is not two whole numbers: {part.get(key)!r}")
+    return int(numbers[1]), int(numbers[2])
+
+
+def lock_contrast(colour: str, ground: str) -> float:
+    """WCAG contrast of a label's colour, laid over the lock's own ground."""
+    def channels(value: str) -> list[float]:
+        numbers = re.fullmatch(r"rgba?\((\d+), (\d+), (\d+)(?:, ([01](?:\.\d+)?))?\)", value)
+        require(numbers is not None, f"host lock colour is not rgb() or rgba(): {value!r}")
+        return [*(int(part) / 255 for part in numbers.groups()[:3]), float(numbers[4] or 1)]
+
+    def luminance(red: float, green: float, blue: float) -> float:
+        linear = [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4
+                  for part in (red, green, blue)]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    *front, alpha = channels(colour)
+    *back, opaque = channels(ground)
+    require(opaque == 1, "the host lock's ground is not opaque")
+    seen = [alpha * top + (1 - alpha) * below for top, below in zip(front, back, strict=True)]
+    return (luminance(*seen) + 0.05) / (luminance(*back) + 0.05)
+
+
+def lock_contract(name: str) -> None:
+    """The lock shows the current name once, under the date and above the field."""
+    template = LOCK.read_text(encoding="utf-8")
+    require("/usr/share/backgrounds/hyperlab/lock.png" in template
+            and "input-field {" in template, "host lock lost the approved Guardian or authentication field")
+    # Read what hyprlock is given: the file as the role renders it, with and
+    # without the one keyboard option that changes a label.
+    for options in ("", "caps:super"):
+        blocks = lock_blocks(Environment(undefined=StrictUndefined).from_string(template).render(
+            host_desktop_hyprland_keyboard_options=options))
+        labels = [part for kind, part in blocks if kind == "label"]
+        fields = [part for kind, part in blocks if kind == "input-field"]
+        grounds = [part for kind, part in blocks if kind == "background"]
+        require(len(fields) == 1 and len(grounds) == 1, "host lock has not one field and one background")
+        require(all("text" in label for label in labels), "a label of the host lock has no text")
+        words = [part[key] for _, part in blocks for key in LOCK_WORDS if key in part]
+        require(not any(OLD.search(value) or "platform" in value.lower() for value in words),
+                "host lock restored a retired wordmark")
+        shown = sum(value.lower().count(name.lower()) for value in words)
+        require(shown == 1, f"the host lock shows the product name {shown} times, not once")
+        named = [label for label in labels if name.lower() in label["text"].lower()]
+        require(len(named) == 1, "the product name of the host lock is not in a label")
+        require(named[0]["text"] == name,
+                f"the host lock's name is {named[0]['text']!r}, not the shared product name")
+        clocks = [(label, re.fullmatch(r"cmd\[update:\d+\] date \+(.+)", label["text"])) for label in labels]
+        dates = [label for label, clock in clocks if clock is not None and clock[1] != "%H:%M"]
+        require(len(dates) == 1 and sum(clock is not None for _, clock in clocks) == 2,
+                "host lock has not one time and one date")
+        date, field = dates[0], fields[0]
+        # The same settings as the date: nothing turns, moves, answers a
+        # click or runs a command.
+        require(set(named[0]) == set(date), "the host lock's name has other settings than the date")
+        require(named[0]["font_family"] == date["font_family"] == "Adwaita Sans",
+                "the host lock's name is not in Adwaita Sans like the date")
+        require(re.fullmatch(r"[1-9]\d*", date["font_size"]) is not None
+                and named[0]["font_size"] == date["font_size"],
+                "the host lock's name is not at the size of the date")
+        require(all((part["halign"], part["valign"], part["monitor"]) == ("center", "center", date["monitor"])
+                    for part in (named[0], date, field)),
+                "the host lock's name, date and field are not centred on the same screens")
+        (date_x, date_y), (name_x, name_y), (field_x, field_y) = (
+            lock_pair(part, "position") for part in (date, named[0], field))
+        require(name_x == date_x == field_x, "the host lock's name is not in the column of the date and the field")
+        require(date_y > name_y > field_y, "the host lock's name is not between the date and the field")
+        # A label is as tall as its line: 27 px for Adwaita Sans at 16 points
+        # and 96 dpi. Twice the point size is more than any line of that size.
+        line = 2 * int(date["font_size"])
+        require(date_y - name_y > line, "the host lock's name touches the date")
+        require(re.fullmatch(r"\d+", field.get("outline_thickness", "")) is not None,
+                "the host lock's field has no whole outline")
+        field_top = field_y + lock_pair(field, "size")[1] / 2 + int(field["outline_thickness"])
+        require(name_y - line / 2 > field_top, "the host lock's name touches the field")
+        # Over the lock's own ground, not over the artwork: the name is read
+        # at least as easily as the date and passes WCAG AA for text.
+        ground = grounds[0].get("color", "")
+        require(lock_contrast(named[0]["color"], ground) >= max(4.5, lock_contrast(date["color"], ground)),
+                "the host lock's name is fainter than the date or than readable text")
 
 
 DEPLOYED_PRODUCT = "/etc/xdg/quickshell/hyperlab/product.yml"

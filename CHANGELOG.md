@@ -25,6 +25,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   record after its disk was gone. When a step fails it says what is left, which command to
   run again and when the other one must wait. The command arrives with the next apply of the
   host; this passes the automated tests and has not been run on a laptop yet.
+- **Added:** the lock screen of the Hyprland session now shows the name Custosphera under
+  the date, above the password field, as in the approved design. Locking and unlocking work
+  as before, and the Sway session's lock is unchanged. This passes the automated tests; it
+  has not been seen on a laptop yet.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read

@@ -1217,7 +1217,8 @@ Measured with the complete security plane active.
       `hyperlab-vault-confirm.py`; guest clipboard notification application name
       and refusal prefix in `hyperlab-clipboard-receive.py`; runtime hardware
       diagnostic reasons from `hyperlabctl doctor --hardware` in `hardware.py`.
-      Host lock wordmark and subtitle in `hyprlock.conf.j2`; Diagnostics action stderr in
+      The host lock in `hyprlock.conf.j2` shows the current name under the date
+      (software-verified; seeing it locked is a physical check); Diagnostics action stderr in
       `privatestack-shell-actions.py`; provisioning refusal/cancellation/stopping
       stderr in `privatestack-machine-provision.py`; Gaming Mode help in
       `hyperlab-gaming-mode.py`; session shutdown refusal in
@@ -1524,6 +1525,8 @@ together with the repository transition of
       session contents private with the new artwork.
       The candidate stages the static host and sleeping assets, keeps the
       existing native lockers and has separate headless rendering evidence.
+      Hyprlock shows the product's name under the date; swaylock draws no
+      text of its own.
 - [ ] **Host desktop and lock hardware acceptance.** On Nitro, observe the
       desktop and independently validate lock privacy with both compositors,
       with the GPU at home and lent. Check motion and reduced motion,
