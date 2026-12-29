@@ -12813,6 +12813,8 @@ surface uses these readings yet.
 | --- | --- | --- | --- |
 | `generation-not-compared` | `guardianGpuObserved` is set without comparing the generation. | renderer | `an answer that belongs to no poll verified the renderer` |
 | `generation-only-required` | Any generation will do, if the answer has one. | renderer | `an answer started before the output changed was used after it` |
+| `outdated-answer-discarded` | An answer of another generation is thrown away whole. | renderer | `the rest of that answer was thrown away with its renderer` |
+| `negative-keeps-renderer`, `silent-keeps-renderer`, `renderer-never-withdrawn` | An answer of false keeps the renderer verified before it; an answer without the field does; no answer ever withdraws it. | renderer | `a renderer that is no longer verified kept its output or wrote a request`, with `false`, with `{}`, with `false` |
 | `output-change-keeps-renderer` | A new focused output does not invalidate the observation. | renderer | `the renderer seen on one output was used on another` |
 | `running-poll-retagged` | `refreshTelemetry` gives a running poll the new generation. | renderer | `a running poll took the new generation, or another started beside it` |
 | `ordinary-poll-untagged` | `refreshSlowMetrics` starts the poll without `refreshTelemetry`. | renderer | `the ordinary poll does not carry the generation` |
@@ -12834,6 +12836,7 @@ surface uses these readings yet.
 | `off-still-asks` | `refreshGuardianRenderer` does not look at the setting. | off, renderer | `the renderer was asked for with no motion setting`, `the renderer was asked for with the setting off` |
 | `any-setting-moves` | Every setting that is not empty counts as a moving one. | off, renderer | `a setting that is not subtle or full opened standard input or asked for the renderer`, with `off` |
 | `setting-not-a-term` | `guardianOutput` does not look at the setting. | off | `an output was named with no motion setting` |
+| `output-subtle-only` | `guardianOutput` takes only `subtle` for a moving setting. | desktop | `the full setting names no output or cannot ask` |
 | `setting-hard-coded`, `setting-other-variable` | `guardianMode` is `"subtle"`, or is read from `GUARDIAN_MOTION`. | all | `ShellState does not read the Guardian's motion setting once, from CUSTOSPHERA_GUARDIAN_MOTION` |
 | `unverified-output-asked` | `requestGuardian` takes the focused output, verified or not. | off, desktop | `a request was written with no motion setting`, `a request was written before the output was verified` |
 | `request-on-workspace-zero` | `requestGuardian` writes when the workspace is 0. | desktop | `a request was written for a workspace outside 1 to 9: ` 0 |
@@ -12844,11 +12847,13 @@ surface uses these readings yet.
 | `cursor-always` | Every request asks for the pointer. | desktop | `the request lines are not the adapter's` |
 | `observation-also-a-snapshot` | Observation lines also go to `applyWorkspacePayload`. | desktop | `an observation line renewed or ended the workspace reading` |
 | `request-any-number` | A line with any `guardian_request` is an observation. | desktop | `a line without a whole request number was taken for an observation`, with `"7"` |
-| `exposed-ignores-fullscreen`, `exposed-ignores-pid`, `exposed-ignores-app`, `exposed-ignores-window` | `guardianDesktopExposed` loses one of its four terms. | desktop | `a desktop with a window or a fullscreen surface is bare` |
+| `exposed-ignores-pid`, `exposed-ignores-app`, `exposed-ignores-window` | `guardianDesktopExposed` loses one of its three terms on the window. | desktop | `a desktop with a window or a fullscreen surface is bare` |
+| `exposed-ignores-fullscreen`, `fullscreen-shown-only`, `fullscreen-unsaid-is-bare` | It loses the term on fullscreen; it only refuses a fullscreen surface the answer shows; an answer without the member counts as the compositor saying false. | desktop | `a focus answer that does not say whether a surface is fullscreen left the desktop bare` |
+| `fullscreen-said-is-enough` | Any stated value, true included, counts as nothing being fullscreen. | desktop | `a desktop with a window or a fullscreen surface is bare`, with `{"fullscreen":true}` |
 | `exposed-ignores-age` | It looks at the declared state of the focus source, not at its age. | desktop | `an old focus answer left the desktop bare` |
 | `exposed-ignores-state` | It looks at the age only. | desktop | `the desktop was bare before the compositor said so` |
 
-All forty-four were red. `pragma ComponentBehavior: Bound` has no row: the
+All fifty-two were red. `pragma ComponentBehavior: Bound` has no row: the
 file declares no component of its own, and no check tells the file with the
 pragma from the file without it. These observations are software
 verification only.
