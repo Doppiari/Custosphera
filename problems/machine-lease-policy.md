@@ -20,3 +20,19 @@ declarations into the YAML text with the valid value last. It checks
 conflicting and identical repeats in the Template, both device flags
 inside the manifest's `supports` mapping and the stored record. It also
 checks projection of a valid record after the manifest changes.
+
+## A VFIO default could prevent standard creation
+
+A Template fixture offered both devices and defaulted to `vfio` with the
+`dev` handoff profile. Choosing `standard` failed with
+`standard Machine cannot carry gpu_handoff_profile` even when the caller
+left the profile out or passed null.
+
+The factory filled in the default profile independently of the chosen
+device. It now applies that default only when it selects `vfio`. The
+check for an explicit profile on a standard Machine still applies.
+
+Contract 2 creates both kinds of Machine from that Template. For the
+standard choice it checks the null profile, the absence of a lease in
+the record and spec, and the planner's standard device and null lease.
+It also checks that requesting `dev` with `standard` still fails.

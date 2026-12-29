@@ -438,11 +438,24 @@ def check_machines() -> None:
 
         # The device the Machine gets decides, also when it is the default.
         first = made(root, "workstation-gpu-first", "lease-02", looking_glass_mode="linux-experimental")
-        require(first["device_capability"] == "vfio" and first.get("gpu_lease") == "optional",
+        require(first["device_capability"] == "vfio" and first["gpu_handoff_profile"] == "dev"
+                and first.get("gpu_lease") == "optional",
                 "contract 2: a Machine that is vfio by its Template's default does not record the lease")
+
+        try:
+            made(root, "workstation-gpu-first", "invalid-01", device_capability="standard", gpu_handoff_profile="dev")
+        except ContractError as error:
+            require(str(error) == "standard Machine cannot carry gpu_handoff_profile",
+                    f"contract 2: standard with an explicit GPU profile was refused for another reason: {error}")
+        else:
+            raise AssertionError("contract 2: standard accepts an explicit GPU profile")
 
         for template_id, machine_id, request, why in (
             ("workstation-lease", "standard-01", {}, "a standard Machine of a Template that offers the lease"),
+            ("workstation-gpu-first", "standard-02", {"device_capability": "standard"},
+             "a standard Machine overriding a vfio default"),
+            ("workstation-gpu-first", "standard-03", {"device_capability": "standard", "gpu_handoff_profile": None},
+             "a standard Machine overriding a vfio default with a null profile"),
             ("workstation-plain", "plain-01", VFIO, "a vfio Machine of a Template that offers no lease"),
             ("workstation-plain", "plain-02", {}, "a standard Machine of a Template that offers no lease"),
         ):
@@ -456,6 +469,10 @@ def check_machines() -> None:
             require("gpu_lease" not in spec, f"contract 2: the spec of {why} carries gpu_lease")
             plan = planned(root, path)
             require(plan["gpu_lease"] is None, f"contract 2: the planner gives {why} gpu_lease {plan['gpu_lease']!r}")
+            if request.get("device_capability") == "standard":
+                require(record["device_capability"] == plan["device_profile"] == "standard"
+                        and record["gpu_handoff_profile"] is None and "gpu_handoff_profile" not in spec,
+                        f"contract 2: {why} inherits the default device or GPU profile")
 
 
 def lease_record() -> dict[str, Any]:

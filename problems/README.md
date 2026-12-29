@@ -20,7 +20,7 @@ proof.
   the shell's state now names no output and writes no request.
 - [GPU policy at Machine creation](machine-lease-policy.md) explains how a
   repeated key in a Template, image manifest or Machine record could grant
-  the GPU lease.
+  the GPU lease and why a VFIO default could prevent standard creation.
 - [Image export and competing files](image-export-competing-files.md)
   explains how another file could be overwritten during the final rename
   or removed during cleanup, and how the export now checks ownership.

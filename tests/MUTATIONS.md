@@ -14312,3 +14312,18 @@ red and the restored file passed the contract again.
 | `repeat-projection` | Use `yaml.safe_load` for the manifest only when projecting. | Projection takes `standard` twice, false then true. |
 | `repeat-vfio` | Exempt the `vfio` key in the shared loader. | Catalogue takes `vfio` twice, false then true. |
 | `repeat-equal` | Reject a repeated key only when the scalar values differ. | Catalogue takes `gpu_lease` twice, both optional. |
+
+### The handoff profile of a Machine that declines its Template's default device
+
+Contract 2 of `tests/gpu_lease_template_contract.py` makes Machines from a
+Template that offers both devices and defaults to `vfio` with the `dev`
+profile. Before the correction the standard choice failed with
+`standard Machine cannot carry gpu_handoff_profile`, with the profile left
+out or null. On 2026-12-29 each break below, alone, turned contract 2 red and
+the restored file passed the contract again.
+
+| Mutation | Break | Observed |
+| --- | --- | --- |
+| `inherit-vfio-profile` | Fill in the Template's default profile before the device is looked at, as before. | Red: `a standard Machine overriding a vfio default cannot be made: standard Machine cannot carry gpu_handoff_profile`. |
+| `discard-standard-profile` | Drop the profile a caller names for a standard Machine. | Red: `standard accepts an explicit GPU profile`. |
+| `drop-default-profile` | Never fill in the default profile, also for `vfio`. | Red: `Template does not permit GPU handoff profile None`, at the first Machine that is `vfio` without naming a profile. |

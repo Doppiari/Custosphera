@@ -1228,12 +1228,6 @@ def materialize_machine(
         else defaults["device_capability"]
     )
 
-    selected_gpu_handoff = (
-        gpu_handoff_profile
-        if gpu_handoff_profile is not None
-        else defaults["gpu_handoff_profile"]
-    )
-
     selected_network = (
         network_profile
         if network_profile is not None
@@ -1258,7 +1252,11 @@ def materialize_machine(
             f"{selected_device}"
         )
 
+    selected_gpu_handoff = gpu_handoff_profile
     if selected_device == "vfio":
+        if selected_gpu_handoff is None:
+            selected_gpu_handoff = defaults["gpu_handoff_profile"]
+
         if selected_gpu_handoff not in gpu_handoff_profiles:
             raise ContractError(
                 "Template does not permit GPU handoff "
