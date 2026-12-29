@@ -7,5 +7,6 @@ reads belong to the existing host telemetry bridge.
 
 The adapter reports whether the focused workspace is empty and clear of
 fullscreen. Telemetry supplies a separate boolean backed by the shell's
-existing render descriptors. The shell reads neither yet; it must have fresh
-positive reports from both before it can animate.
+existing render descriptors. The shell's state reads both and no surface
+uses them yet; it must have fresh positive reports from both before it can
+animate.

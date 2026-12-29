@@ -14,6 +14,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   changing anything, even on the first attempt. You can require a free name, and the check
   fails if libvirt cannot confirm whether the name is in use. This passes the automated tests;
   it has not been run on a laptop yet.
+- **Changed:** the shell can ask whether its desktop is bare and drawn on the
+  integrated graphics; nothing uses it yet.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read

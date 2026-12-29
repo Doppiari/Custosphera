@@ -7,6 +7,17 @@ proof.
 - [Machine inspection could report a free name while libvirt was down](machine-inspection.md)
   explains how inspection confirms an absent domain and checks a new
   store without changing the store or the checkout.
+- [`guardian-fullscreen-left-unsaid.md`](guardian-fullscreen-left-unsaid.md):
+  a focus answer that did not say whether a surface is fullscreen counted as
+  a bare desktop for the Guardian; only the compositor saying false does now.
+- [`guardian-renderer-lifetime.md`](guardian-renderer-lifetime.md): the
+  integrated graphics seen on one output could let the wallpaper move on
+  another, and a late answer could bring that back; each answer now belongs
+  to the output its poll started on.
+- [`quickshell-stdin-open-when-not-enabled.md`](quickshell-stdin-open-when-not-enabled.md):
+  Quickshell 0.3.1 writes to a process whose standard input was never
+  enabled, so that flag kept nothing silent; with the living wallpaper off
+  the shell's state now names no output and writes no request.
 - [Image export and competing files](image-export-competing-files.md)
   explains how another file could be overwritten during the final rename
   or removed during cleanup, and how the export now checks ownership.
