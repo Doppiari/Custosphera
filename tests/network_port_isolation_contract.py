@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Prove that a libvirt network's port isolation is compared as drift.
+"""Every declared network isolates its guest ports, and drift there is seen.
 
-Every declared network is rendered from the production template and compared
-with a copy shaped like the output of `virsh net-dumpxml --inactive`, through
-the comparator's real command line: the desired file, and the copy on stdin.
+Every declared network is rendered from the production template, which must
+isolate the ports of the network. The render is then compared with copies
+shaped like the output of `virsh net-dumpxml --inactive`, through the
+comparator's real command line: the desired file, and the copy on stdin.
 """
 from __future__ import annotations
 
@@ -61,11 +62,24 @@ def child(root: ET.Element, tag: str) -> ET.Element:
     return found
 
 
-def with_isolation(xml: str, isolated: str, *, before_forward: bool = False) -> str:
-    """Give a network a <port isolated="..."/> as a direct child."""
+def without_isolation(xml: str) -> str:
+    """Take away every <port> that is a direct child of the network."""
+    root = ET.fromstring(xml)
+    for port in root.findall("port"):
+        root.remove(port)
+    return ET.tostring(root, encoding="unicode")
+
+
+def with_isolation(xml: str, isolated: str, *, port_first: bool = False) -> str:
+    """Give a network a <port isolated="..."/> as a direct child.
+
+    It goes just before <ip>, or with port_first before <forward>, or before
+    <bridge> in a network that has no <forward>.
+    """
     root = ET.fromstring(xml)
     assert root.find("port") is None, "the network already sets its port isolation"
-    anchor = child(root, "forward" if before_forward else "ip")
+    first = "forward" if root.find("forward") is not None else "bridge"
+    anchor = child(root, first if port_first else "ip")
     root.insert(list(root).index(anchor), ET.Element("port", {"isolated": isolated}))
     return ET.tostring(root, encoding="unicode")
 
@@ -108,11 +122,48 @@ def compare(desired: str, current: str) -> subprocess.CompletedProcess[str]:
         )
 
 
-def check_network(network: dict[str, str]) -> list[str]:
-    """Return what the comparator got wrong for one declared network."""
+def check_render(network: dict[str, str]) -> list[str]:
+    """Return what is wrong with the isolation one declared network renders."""
     failures: list[str] = []
     name = network["name"]
-    desired = render_network(network)
+    rendered = render_network(network)
+    ports = [port.attrib for port in ET.fromstring(rendered).findall("port")]
+    if ports != [{"isolated": "yes"}]:
+        failures.append(f"{name}: the rendered network has the direct <port> elements {ports}")
+
+    # The shape of a network that was defined before the template isolated it.
+    bare = libvirt_copy(without_isolation(rendered))
+    drift = compare(rendered, bare)
+    if drift.returncode != 1:
+        failures.append(f"{name}: render against a live copy without isolation: "
+                        f"exit {drift.returncode}, not 1")
+    else:
+        report = json.loads(drift.stdout)
+        shown = {field: [report["desired"][field], report["current"][field]]
+                 for field in report["desired"]
+                 if report["desired"][field] != report["current"][field]}
+        if shown != {"port_isolated": ["yes", None]}:
+            failures.append(f"{name}: render against a live copy without isolation: "
+                            f"the report shows {shown}")
+
+    for where, port_first in (("before <ip>", False), ("first", True)):
+        live = with_isolation(bare, "yes", port_first=port_first).replace('"', "'")
+        assert "<port isolated='yes'" in live, f"{name}: the live copy is not isolated"
+        result = compare(rendered, live)
+        if result.returncode != 0:
+            failures.append(f"{name}: render against an isolated live copy, the element "
+                            f"{where}: exit {result.returncode}, not 0")
+    return failures
+
+
+def check_network(network: dict[str, str]) -> list[str]:
+    """Return what the comparator got wrong for one declared network.
+
+    Both sides start without the element, so that each case sets its own.
+    """
+    failures: list[str] = []
+    name = network["name"]
+    desired = without_isolation(render_network(network))
     current = libvirt_copy(desired)
 
     def expect(what: str, want: int, left: str, right: str) -> subprocess.CompletedProcess[str]:
@@ -151,7 +202,7 @@ def check_network(network: dict[str, str]) -> list[str]:
         expect(
             "yes on both sides, the live isolation before the NAT port range", 0,
             with_isolation(desired, "yes"),
-            with_isolation(current, "yes", before_forward=True),
+            with_isolation(current, "yes", port_first=True),
         )
     return failures
 
@@ -160,7 +211,8 @@ def main() -> int:
     networks = declared_networks()
     forwards = {network["forward"] for network in networks}
     assert forwards >= {"nat", "isolated"}, f"a forward mode is not covered: {sorted(forwards)}"
-    failures = [failure for network in networks for failure in check_network(network)]
+    failures = [failure for network in networks
+                for failure in check_render(network) + check_network(network)]
     for failure in failures:
         print(failure, file=sys.stderr)
     if failures:

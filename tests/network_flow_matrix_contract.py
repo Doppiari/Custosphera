@@ -13,7 +13,9 @@ network domains and checks, rule by rule, that:
      DNS to that bridge's own gateway, then drops, and no rule accepts DNS
      on another domain's gateway; both chains end by dropping every other
      guest bridge (fail closed);
-  4. the matrix page lists the same domains.
+  4. the matrix page lists the same domains;
+  5. on that page a domain reaches itself only through its gateway, the nested
+     lab host's network is not isolated, and no network reaches another one.
 """
 
 from __future__ import annotations
@@ -104,6 +106,24 @@ def main() -> int:
             "the matrix page lists different domains")
     require(re.search(r"^\| lab \|.*\| \*\*no\*\* \|$", page, re.M) is not None,
             "the matrix page no longer says lab has no internet")
+    columns = [cell.strip() for cell in header.split("|")[2:-1]]
+    cells: dict[tuple[str, str], str] = {}
+    for line in page.splitlines():
+        row = [cell.strip() for cell in line.split("|")[1:-1]]
+        if not line.startswith("| ") or row[0] not in names:
+            continue
+        require(len(row) == len(columns) + 1, f"the matrix row of {row[0]} has another number of cells")
+        for column, cell in zip(columns, row[1:], strict=True):
+            require((row[0], column) not in cells, f"the matrix says {row[0]} to {column} twice")
+            cells[row[0], column] = cell
+    # roles/network_domains isolates the ports of the domains, not of the lab
+    # network (tests/network_port_isolation_contract.py).
+    inside = {d["name"]: "no (gateway only)" for d in domains} | {n["name"]: "same network" for n in lab_nets}
+    for source in inside:
+        for target in inside:
+            wanted = inside[source] if source == target else "no"
+            require(cells.get((source, target)) == wanted,
+                    f"the matrix says {cells.get((source, target))!r} from {source} to {target}, not {wanted!r}")
     print("Network flow matrix contract: OK")
     return 0
 

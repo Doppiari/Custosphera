@@ -4,6 +4,7 @@
 {% if item.forward == 'nat' %}
   <forward mode="nat"/>
 {% endif %}
+  <port isolated="yes"/>
   <ip address="{{ item.gateway }}" netmask="255.255.255.0">
     <dhcp>
       <range start="{{ item.subnet | regex_replace('\.0/24$', '.100') }}" end="{{ item.subnet | regex_replace('\.0/24$', '.199') }}"/>

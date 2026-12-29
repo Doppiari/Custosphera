@@ -10,11 +10,11 @@ ruleset against this page.
 
 | From \ To | clean | dev | dirty | lab | services | hl-lab-testbed | internet |
 |---|---|---|---|---|---|---|---|
-| clean | same network | no | no | no | no | no | yes, NAT |
-| dev | no | same network | no | no | no | no | yes, NAT |
-| dirty | no | no | same network | no | no | no | yes, NAT |
-| lab | no | no | no | same network | no | no | **no** |
-| services | no | no | no | no | same network | no | yes, NAT |
+| clean | no (gateway only) | no | no | no | no | no | yes, NAT |
+| dev | no | no (gateway only) | no | no | no | no | yes, NAT |
+| dirty | no | no | no (gateway only) | no | no | no | yes, NAT |
+| lab | no | no | no | no (gateway only) | no | no | **no** |
+| services | no | no | no | no | no (gateway only) | no | yes, NAT |
 | hl-lab-testbed | no | no | no | no | no | same network | yes, NAT |
 
 `hl-lab-testbed` is not a product network: it is the nested lab host's own
@@ -27,6 +27,39 @@ enters or leaves its bridge through the forward hook: it is offline because
 the host says so, whatever the guest is configured to do. A reviewed service
 exposure forwards one LAN port to one service Machine
 ([`service-vm-contract.md`](service-vm-contract.md)).
+
+## Inside one network
+
+Each of the five networks isolates its guest ports: libvirt's port isolation,
+which sets the isolated flag of the kernel bridge on every guest's port. A
+Machine therefore reaches its gateway and never another Machine of its
+network. The `inet lab_isolation` table cannot do this, because it filters what
+the host routes and not what a bridge passes between two of its ports.
+
+What still works:
+
+- DHCP and DNS from the network's own gateway;
+- the internet, where the network has it;
+- the SSH connection the host opens to a Machine.
+
+What it does not cover:
+
+- a Machine that takes a neighbour's MAC or IP address still receives what the
+  host sends to that neighbour;
+- a domain the platform did not make can turn its own port isolation off, or
+  attach to the bridge directly (`type='bridge'`).
+
+`hl-lab-testbed` does not isolate its port. It holds one Machine, the nested
+lab host.
+
+A host whose networks were defined before this needs one restart of the five
+networks. Until then the role refuses, in check mode too, because the active
+networks differ from their definitions. To turn it on, stop the Machines on the
+five networks, run this once, and start them again:
+
+```bash
+ansible-playbook -K playbooks/network-domains.yml -e network_domains_restart_changed=true
+```
 
 ## Guests to the host
 

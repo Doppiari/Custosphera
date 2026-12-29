@@ -75,8 +75,8 @@ unsaved guest work and the guests' memory, often the evidence, are lost, and
 nothing can be undone. Rejected.
 
 **C. Take the host's own network down.** Cuts the internet, but Machines
-still reach each other over the bridges and still reach the host; a guest
-keeps running whatever it was running. Does not answer the question.
+still reach the host's DHCP and DNS on their own bridges, and a guest keeps
+running whatever it was running. Does not answer the question.
 
 ## Recommendation
 
