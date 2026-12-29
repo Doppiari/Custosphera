@@ -44,7 +44,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   visible as before, and other screens keep their labels.
 - **Changed:** the network label of a fullscreen window now disappears while the launcher,
   the system panel or a confirmation dialog is open on that screen, so it can never cover
-  their commands. The coloured ring stays as before, and other screens keep their labels.
+  their commands. The coloured ring stays as before. Other screens keep their labels, unless
+  the shell cannot tell which screen the dialog is on: then every label goes until it can.
   This passes the automated tests and has not been seen on a laptop.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs

@@ -1074,8 +1074,10 @@ for owner-managed networks and explicit link permissions.
       the keyboard (on the border, or on the ring of a fullscreen window that
       has the focus; a fullscreen one without it, on a second output, shows
       neither); the fullscreen ring shows by itself for three seconds with
-      the Machine and its network or Not verified and a reason, in the
-      Unknown tone for Unknown, and stays around a window the host cannot
+      the Machine and its network or Not verified and a reason (the words,
+      never the ring, give way while the launcher, the system panel or a
+      question is open on that output, or on every output while the place of
+      an open one is not known), in the Unknown tone for Unknown, and stays around a window the host cannot
       place, while a fresh keyboard confirmation for that surface, Machine
       and network is missing or when the setting says Always. It comes back
       after 20 seconds without input. The bar's focus item keeps one line.
