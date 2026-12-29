@@ -13654,3 +13654,64 @@ the provisioning verdicts with `hyperlabctl`'s own reading of receipts the
 contract writes, and the answer of `forget` is the stand-in's: neither
 `hyperlabctl` nor the destroy playbook ran, nothing asked for a password, and
 no domain was destroyed. The command was not run on Nitro.
+## The lock's name under the date
+
+`lock_contract` of `tests/product_display_name_contract.py` renders
+`roles/host_desktop_hyprland/templates/hyprlock.conf.j2` as the role does, with
+and without the keyboard option `caps:super`, and reads the result block by
+block. The texts of the lock (every label, the field's placeholder and its
+failure text) hold the `name` of `tools/product.yml` once, in a label of its
+own, and no former name or `Platform`. That label has the settings of the
+date and no other, its font, size, screens and column, lies between the date
+and the field and touches neither, and is not fainter than the date.
+
+To run it alone, from the repository root:
+
+```python
+import sys
+sys.path.insert(0, "tests")
+import product_display_name_contract as contract
+
+contract.lock_contract("Custosphera")
+```
+
+Run on 2026-12-29, each break alone in the template, the file copied first
+and restored from the copy. `python tests/product_display_name_contract.py`
+was red with the line below, and said `OK` after the last restore.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `name-removed` | The label with the name is taken out. | `the host lock shows the product name 0 times, not once` |
+| `old-name` | The label says `HyperLab`. | `host lock restored a retired wordmark` |
+| `name-shouted` | The label says `CUSTOSPHERA`. | `the host lock's name is 'CUSTOSPHERA', not the shared product name` |
+| `name-with-platform` | The label says `Custosphera Platform`. | `host lock restored a retired wordmark` |
+| `name-by-command` | The label runs `echo Custosphera` every minute. | `the host lock's name is 'cmd[update:60000] echo Custosphera', not the shared product name` |
+| `name-twice` | A second label with the name, lower. | `the host lock shows the product name 2 times, not once` |
+| `name-in-field` | The field's placeholder reads `Custosphera password`. | `the host lock shows the product name 2 times, not once` |
+| `name-in-caps-hint` | The key reminder says the name where Caps Lock is Super. | `the host lock shows the product name 2 times, not once` |
+| `name-above-date` | The label stands at 140, above the date. | `the host lock's name is not between the date and the field` |
+| `name-touches-date` | The label stands at 90, 18 px under the date's centre. | `the host lock's name touches the date` |
+| `name-touches-field` | The label stands at 12, on the field's edge. | `the host lock's name touches the field` |
+| `name-off-column` | The label stands 40 px to the right. | `the host lock's name is not in the column of the date and the field` |
+| `name-bigger` | The label is 24 points, the date 16. | `the host lock's name is not at the size of the date` |
+| `name-other-font` | The label is in JetBrainsMono Nerd Font. | `the host lock's name is not in Adwaita Sans like the date` |
+| `name-left` | The label is aligned left. | `the host lock's name, date and field are not centred on the same screens` |
+| `name-one-screen` | The label is drawn on `eDP-1` only. | `the host lock's name, date and field are not centred on the same screens` |
+| `name-text-twice` | The label has a second `text`, `Platform`. | `host lock line 52: text is set twice in one label` |
+| `name-turned` | The label has `rotate = 90`. | `the host lock's name has other settings than the date` |
+| `name-faint` | The label has the date's grey at a third of its strength. | `the host lock's name is fainter than the date or than readable text` |
+
+`python tests/host_hyprland_parity_contract.py`, which this work does not
+change, stayed `OK` under every break but `name-in-caps-hint`: it refuses
+that one too, as a lock screen that says something else than the reminder.
+
+`name-in-caps-hint` is red only because the file is rendered a second time
+with `caps:super`: on a computer without that option the name would be there
+once.
+
+Two bounds are arithmetic, not a look at a screen. A label is taken to be at
+most twice its point size tall; Pango gives Adwaita Sans at 16 points a line
+of 27 px at 96 dpi. The contrast is that of the label's colour over the
+`color` of the lock's own background block, not over the artwork. This is
+software verification only: hyprlock was not run, and the locked screen has
+not been seen on a laptop.
