@@ -1078,17 +1078,17 @@ for owner-managed networks and explicit link permissions.
       never the ring, give way while the launcher, the system panel or a
       question is open on that output, or on every output while the place of
       an open one is not known), in the Unknown tone for Unknown, and stays
-      around a window the host cannot place, while a fresh keyboard confirmation for that surface, Machine
-      and network is missing or when the setting says Always. It comes back
-      after 20 seconds without input. The bar's focus item keeps one line.
-      While the host is locked a working focus-trust keyboard shows no
-      window's network, so a network's colour at a lock screen is a reason
-      not to type a password (operator decision of 2026-12-17, ADR 0077 and
-      ADR 0039, amendments of 2026-12-18, proposed). A lock and unlock over
-      the same guest leaves the ring on until its colour is confirmed again
-      (2026-12-22). Software-verified by the focus
-      accent, key sheet, Quickshell runtime and bar contracts and the
-      fixture that runs the service for a minute.
+      around a window the host cannot place, while a fresh keyboard
+      confirmation for that surface, Machine and network is missing or when
+      the setting says Always. It comes back after 20 seconds without input.
+      The bar's focus item keeps one line. While the host is locked a working
+      focus-trust keyboard shows no window's network, so a network's colour at
+      a lock screen is a reason not to type a password (operator decision of
+      2026-12-17, ADR 0077 and ADR 0039, amendments of 2026-12-18, proposed).
+      A lock and unlock over the same guest leaves the ring on until its
+      colour is confirmed again (2026-12-22). Software-verified by the focus
+      accent, key sheet, Quickshell runtime and bar contracts and the fixture
+      that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and
       an SSH session on another and a plain terminal tiled, only the focused
       border is coloured in every focus order and the others share one
