@@ -14207,3 +14207,81 @@ green at first: the contract listed those two Machines in the order it
 expected. `search-by-provenance-alone` was first red only for the error of a
 missing row, after a minute and a half; the contract now stops at the check
 that failed. These observations are software verification only.
+## A Template may offer the GPU lease, and its Machines carry it
+
+"Lease" is `python tests/gpu_lease_template_contract.py` and "gate" is
+`python tests/template_review_gate_contract.py`. `F` is
+`tools/hyperlabctl/hyperlabctl/machine_factory.py`, `R` is
+`tools/hyperlabctl/hyperlabctl/machine_registry.py`, `T` is
+`schemas/template.v1.yml` and `S` is `schemas/machine-record.v1.yml`. Run on
+2026-12-29, each break alone on the file, both contracts each time, the saved
+copy put back and compared after it. The gate stays green unless the row
+names it.
+
+| Mutation | File | Break | Observed red |
+| --- | --- | --- | --- |
+| `class-check-dropped` | `F` | The gate does not ask the class whether it may offer the lease. | Lease: `contract 1: the gate does not refuse the lease of a server with 'a server Template cannot offer the GPU lease'`; gate: `the lease of a server Template: [...], not [...]` |
+| `class-silent-may` | `F` | A class whose row does not say it may offer the lease may. | Gate: `the lease of a class that does not say it may: []`; lease: green, every class it knows says it |
+| `services-may-lease` | `F` | The services row may offer it. | Lease: `contract 1: the gate does not refuse the lease of a services Template with vfio`; gate: `the lease of a services Template: []` |
+| `server-may-lease` | `F` | The server row may. | Lease: `contract 1: the gate does not refuse the lease of a server with 'a server Template cannot offer the GPU lease': ['a server Template offers the GPU lease without the vfio device']`; gate: the same two lists |
+| `disposable-may-lease` | `F` | The disposable row may. | Both: the same, for a disposable Template |
+| `gaming-may-not-lease` | `F` | The gaming row may not. | Lease: `contract 1: the lease of a gaming Template is refused`; gate: `a gaming Template was refused the GPU lease` |
+| `workstation-may-not-lease` | `F` | The workstation row may not. | Lease: `contract 1: the lease of a workstation on the dev image is refused`; gate: `a workstation Template was refused the GPU lease` |
+| `vfio-not-asked` | `F` | The lease is taken without the vfio device. | Lease: `contract 1: the gate does not refuse the lease of a workstation without vfio`; gate: `the lease of a server Template` lacks its second reason |
+| `any-value-in-the-gate` | `F` | The gate takes any value. | Lease: `contract 1: the lease on the value 'required' is not refused by the gate: []`; gate: `the lease on the value 'required': []` |
+| `null-is-no-lease-gate` | `F` | The gate reads an explicit null as no key. | Lease: `contract 1: the lease on the value None is not refused by the gate: []`; gate: `the lease on the value None: []` |
+| `null-is-no-lease-image` | `F` | So does the review against the image. | Lease: `contract 1: a null lease is not held to its image` |
+| `windows-image-taken` | `F` | The image need not be a Linux one. | Lease: `contract 1: the gate does not refuse the lease of a Windows image` |
+| `standard-support-not-asked` | `F` | The image need not support `standard`. | Lease: `contract 1: the gate does not refuse the lease of an image without standard support` |
+| `vfio-support-not-asked` | `F` | The image need not support `vfio`. | Lease: `contract 1: the lease on an image without vfio support is not refused` |
+| `unread-supports-is-support` | `F` | A `supports` that is not a mapping counts as support. | Lease: `contract 1: the lease is taken on an image whose manifest says {'supports': None}` |
+| `truthy-support-is-support` | `F` | A device the manifest does not name, or names with anything true, counts as supported. | Lease: `contract 1: the lease is taken on an image whose manifest says {'supports': {'vfio': True, ...}}`, the one without `standard` |
+| `catalogue-ignores-the-image` | `F` | The catalogue does not raise what the review against the image reports. | Lease: `contract 1: the catalogue does not refuse the lease of an image without standard support [...]: None` |
+| `lease-never-recorded` | `F` | A new Machine never records the lease. | Lease: `contract 2: a vfio Machine of a Template that offers the lease records None` |
+| `lease-recorded-for-standard` | `F` | A standard Machine records it too. | Lease: `contract 2: a standard Machine of a Template that offers the lease cannot be made: standard Machine cannot carry gpu_lease`. The registry refuses the record the factory made |
+| `lease-recorded-for-the-asked-device` | `F` | Only a Machine asked for with `vfio` records it, not one that is `vfio` by its Template's default. | Lease: `contract 2: a Machine that is vfio by its Template's default does not record the lease` |
+| `lease-recorded-without-an-offer` | `F` | Every `vfio` Machine records it. | Lease: `contract 2: a vfio Machine of a Template that offers no lease records [...]` |
+| `lease-projected-for-every-machine` | `F` | Every spec carries the lease. | Lease: `contract 2: the spec of a standard Machine of a Template that offers the lease carries gpu_lease` |
+| `lease-projected-for-standard` | `F` | The spec of a standard Machine carries it. | Lease: the same line |
+| `lease-projected-for-every-vfio` | `F` | The spec of every `vfio` Machine carries it. | Lease: `contract 2: the spec of a vfio Machine of a Template that offers no lease carries gpu_lease` |
+| `lease-not-projected` | `F` | No spec carries it. | Lease: `contract 2: the projected spec does not carry the lease` |
+| `lease-projected-first` | `F` | Every spec starts with `gpu_lease: null`. | Lease: `contract 2: the spec of a standard Machine [...] carries gpu_lease` |
+| `spec-without-lease-says-none` | `F` | A spec without the lease ends with `gpu_lease: null`. | Lease: the same line |
+| `spec-without-lease-reordered` | `F` | `purpose` is written before `owner`. | Lease: `contract 4: before-vfio no longer projects the bytes it projected before the lease: line 20 is 'purpose: A Machine made before any lease', not 'owner: tester'` |
+| `record-standard-takes-lease` | `R` | A record may carry the lease with the standard device. | Lease: `contract 3: the registry's validation takes the lease on a standard Machine` |
+| `record-any-value` | `R` | A record may give the lease any value. | Lease: `contract 3: the registry's validation takes the lease on the value 'required'` |
+| `record-null-is-no-lease` | `R` | An explicit null is read as no key. | Lease: `contract 3: the registry's validation takes the lease on the value None` |
+| `record-key-unknown` | `R` | The registry does not know the key. | Lease: `ContractError: Machine record contains unsupported fields: gpu_lease`, while the first leased Machine is made |
+| `record-key-required` | `R` | Every record must carry it. | Lease: `contract 2: a standard Machine of a Template that offers the lease cannot be made: Machine record is missing fields: gpu_lease` |
+| `template-schema-any-text` | `T` | The schema takes any text. | Lease: `contract 1: the schema's answer to the value 'required': []` |
+| `template-schema-without-the-key` | `T` | The schema does not know the key. | Lease: `contract 1: the validator refuses the lease of a workstation on the dev image: [... 'gpu_lease is not in schema machine-template v1']` |
+| `template-schema-requires-the-key` | `T` | Every Template must carry it. | Lease: `contract 1: the validator refuses a workstation on the dev image before it offers the lease: [... 'gpu_lease is required']` |
+| `record-schema-any-text` | `S` | The record schema takes any text. | Lease: `contract 3: the record schema does not take gpu_lease: optional as an optional key` |
+| `record-schema-without-the-key` | `S` | The record schema does not know the key. | Lease: `contract 2: the record schema refuses a lease record: [... 'gpu_lease is not in schema machine-record v1']` |
+
+All thirty-eight were red and the restored files are green in both contracts.
+
+Three were green in a first run. `server-may-lease` and
+`disposable-may-lease`: neither class offers the vfio device, so its lease was
+still refused for that, and the reason the contracts looked for, "a server
+Template cannot offer the GPU lease", was the beginning of the other reason as
+it was then worded. The contracts now compare the whole sentence, and neither
+reason is the beginning of the other any more. `truthy-support-is-support`: no fixture image
+left a device out of `supports` or named it with something other than a
+boolean; the contract now has both.
+
+A replay needs its own bytecode cache for each run, for example
+`PYTHONPYCACHEPREFIX=$(mktemp -d)`. Python keeps the bytecode of an imported
+file by its size and its modification time in whole seconds. Two breaks of
+the same length made within one second therefore ran the first one's
+bytecode: in a run without it, `server-may-lease` reported the diagnostic of
+`services-may-lease`, which had been applied and put back a moment before.
+
+What these do not hold. The schema validator applies the Template's own part
+of the gate, the value, the class and the vfio device; the image is compared
+by the factory's catalogue and by the planner for each spec, so a Template
+that offers the lease on a Windows image is refused by the catalogue and by
+this contract, not by `tests/schema_validate.py` alone. The fixture images
+are the checked-in manifests with one field changed, not built images. This
+is software verification only: no Template offers the lease, and no Machine
+was made or started with it on a laptop.
