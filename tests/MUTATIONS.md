@@ -13115,7 +13115,7 @@ for libvirt, and no stick was plugged into a running lab host for this table.
 ## One command lists which Machines have a copy
 
 [ADR 0036](../docs/adr/0036-machine-snapshots-and-backups.md) builds nothing
-yet; this command only says what exists. Run on 2026-12-28. `P` is
+yet; this command only says what exists. Run on 2026-12-29. `P` is
 `roles/host_backup/files/custosphera-backup.py`, `T` is
 `roles/host_backup/tasks/main.yml`, `B` is `group_vars/all/bricks.yml`. The
 check is `python tests/host_backup_contract.py`. Each break was made alone in
@@ -13130,6 +13130,7 @@ What a Machine row may say, and which folder counts as a backup:
 | `service-copy-called-encrypted` | `P`: the data of a service backup say `"encrypted": True`. | `contract 2: a service backup is not said to be on this same disk and not encrypted: {'name': 'svc-media', ...}` |
 | `foreign-dropped` | `P`: the domains without a record are not listed. | `contract 1: the eight rows are not the expected ones:` and six rows, without `hl-lab-host` and `win11-manual` |
 | `oldest-backup` | `P`: the oldest backup folder is shown. | the same sentence; `svc-media` says `service backup of 2026-07-28 05:00:00 UTC` |
+| `backup-link-counted` | `P`: a dated name that is a link to a folder counts. | the same sentence; `svc-media` says `service backup of 2029-01-01 00:00:00 UTC`, the name of a link |
 | `backup-file-counted` | `P`: a name of the right form counts even when it is not a folder. | the same sentence; `svc-media` says `service backup of 2028-01-01 00:00:00 UTC`, the name of a file |
 | `any-backup-name` | `P`: every folder counts, whatever its name. | `contract 2: a service backup is not said to be on this same disk and not encrypted: {'name': 'svc-dns', ..., 'copy': {'backup': '20270101T000000Z.new', ...}}` |
 | `staging-counted` | `P`: the name is matched from its start only, so the folder being staged counts. | the same |
@@ -13139,7 +13140,9 @@ What a Machine row may say, and which folder counts as a backup:
 
 Whose backup it is. A service's backup counts for one Machine only: the one
 the service's record is the registration of, when that Machine's own record
-agrees.
+agrees. A service is registered before its Machine is made, so a service
+record alone is a service without a copy; and what a record says of another
+name makes no row and hides none.
 
 | Mutation | Break | Observed red |
 | --- | --- | --- |
@@ -13152,7 +13155,10 @@ agrees.
 | `not-a-service-name` | `P`: a service record may be named after any Machine. | `contract 3: a service record for a Machine that is no service: list ended with 0, not 2:` |
 | `service-machine-lifecycle-ignored` | `P`: the Machine of a service may be disposable. | `contract 3: a service whose Machine record is disposable: list ended with 0, not 2:` |
 | `service-machine-policy-ignored` | `P`: the Machine of a service may have another policy. | `contract 3: a service whose Machine record has the policy none: list ended with 0, not 2:` |
-| `service-without-machine-record` | `P`: a service whose Machine has no record is a `service` row. | `contract 3: a service whose Machine record does not exist: list ended with 0, not 2:` |
+| `registered-service-is-a-conflict` | `P`: a registered service whose Machine has no record yet is said to disagree with its records. | `a service that is registered before its Machine is made: list ended with 2, not 0:` |
+| `backup-without-machine-record-counted` | `P`: a backup is counted for a service whose Machine has no record. | `contract 3: a service whose Machine record does not exist: list ended with 0, not 2:` |
+| `claimed-name-is-a-row` | `P`: a name that a service record gives as its Machine is a row by that alone. | `contract 3: a service record that names a domain that is no Machine: the rows are not the expected ones:`; `hl-lab-host` is `unknown`, no longer named as not covered |
+| `claimed-domain-not-named` | `P`: a domain that a service record gives as its Machine is left out of the domains without a record. | the same sentence; `hl-lab-host` has no row at all |
 | `service-machine-record-ignored` | `P`: only a Machine record that cannot be read at all stops a service's row. | `contract 3: a service whose Machine record names another Machine: list ended with 0, not 2:` |
 
 A record that cannot be trusted:
@@ -13229,24 +13235,34 @@ The role and the brick:
 | `requires-nothing` | `B`: `host_backup: []`. | `contract 8: host_backup requires [], not the image store alone` |
 | `lab-imports-it` | `playbooks/lab.yml` imports `host-backup.yml`. | `contract 8: playbooks/v1-host.yml imports host-backup.yml` |
 
-These are sixty-nine breaks. On the program as it is now every one was red,
-and the check was green again after each of the sixty-nine restores, one run
-per restore.
+These are seventy-three breaks. On the program as it is now every one was
+red, and the check was green again after each of the seventy-three restores,
+one run per restore.
 
-Two breaks were green in the replay before this one, and both were kept as
-findings. `settings-path-opened-at-once` changed no verdict because the
-contract had no settings below a link further up than their own folder; it
-has that case now, and the break is red. The other removed the check of the
-store's path where the settings are read: the same check stood a second time
-where the store is opened, so nothing changed. The program now checks the
-path once, and that break no longer exists; the five breaks of the check
-itself (`store-relative` to `store-not-text-accepted`) are red.
+Two breaks were green in an earlier replay, and both were kept as findings.
+`settings-path-opened-at-once` changed no verdict because the contract had no
+settings below a link further up than their own folder; it has that case now,
+and the break is red. The other removed the check of the store's path where
+the settings are read: the same check stood a second time where the store is
+opened, so nothing changed. The program now checks the path once, and that
+break no longer exists; the five breaks of the check itself (`store-relative`
+to `store-not-text-accepted`) are red.
 
 Five reds are the program stopping with an error of its own instead of a
 verdict of the contract: `loader-error-escapes`, `store-nul-accepted`,
 `store-not-text-accepted`, `settings-too-deep-escapes` and
 `settings-not-json`. Each is the failure the break was expected to let
 through.
+
+Four breaks came with a correction of the program itself. It had called a
+registered service whose Machine was not made yet a disagreement of records,
+and had made a row, unknown, of any name a wrong service record gave: a
+domain without a record lost its line as not covered. The contract now holds
+the state between a registration and the making of the Machine, and a wrong
+record that names a domain without a record or a name nothing else knows
+(`registered-service-is-a-conflict`, `backup-without-machine-record-counted`,
+`claimed-name-is-a-row`, `claimed-domain-not-named`). `backup-link-counted`
+was a gap of the contract only: no dated name among the backups was a link.
 
 `row-says-copied` is caught by the rule every listing of the contract is held
 to as it is made, before its rows are compared with the expected ones: a row
