@@ -14285,3 +14285,14 @@ this contract, not by `tests/schema_validate.py` alone. The fixture images
 are the checked-in manifests with one field changed, not built images. This
 is software verification only: no Template offers the lease, and no Machine
 was made or started with it on a laptop.
+
+### Lease diagnostics and the bytes of an existing projection
+
+Run on 2026-12-29 with `python tests/gpu_lease_template_contract.py`, each
+change in memory. The unmodified contract passed after each probe.
+
+| Mutation | Change | Observed |
+| --- | --- | --- |
+| `projection-crlf` | Rewrite the generated file with CRLF before contract 4 reads it. | Green with the original text read, which translated line endings. Red with the byte comparison on line 1, `'---\r\n'` instead of `'---\n'`. |
+| `validator-omits-class` | Suppress only the server class refusal in the schema validator, leaving the missing-device refusal. | Red in contract 1, which requires each reason the Template alone gives. |
+| `validator-checks-image` | Have the validator also report the result of `template_lease_problems` for the supplied manifest. | Originally red on the missing standard device. Green as intended for both image cases. The catalogue must still give the expected reason for each. |

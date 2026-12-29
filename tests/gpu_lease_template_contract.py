@@ -298,11 +298,10 @@ def check_gate() -> None:
                 f"contract 1: the gate does not refuse the lease of {label} with {reason!r}: {problems}")
         require(refusal == reason,
                 f"contract 1: the catalogue does not refuse the lease of {label} with {reason!r}: {refusal!r}")
-        own = reason in template_class_problems(offered)
-        said = any(error.endswith(": " + reason) for error in validator_errors(offered, image))
-        require(said is own,
-                f"contract 1: the validator and the Template's own review disagree on {label}: "
-                f"{validator_errors(offered, image)}")
+        errors = validator_errors(offered, image)
+        for problem in template_class_problems(offered):
+            require(any(error.endswith(": " + problem) for error in errors),
+                    f"contract 1: the validator misses {problem!r} for {label}: {errors}")
 
     # The gate reads the manifest it is given. A gaming Template that names
     # the dev image passes it; the catalogue would refuse that Template for
@@ -550,11 +549,13 @@ def check_unchanged() -> None:
         repository(root, image=manifest(sha256=PINNED_SHA, source_sha256=PINNED_SHA))
         for machine_id, expected in BEFORE.items():
             path = write_projected_vm_spec(root, before_record(machine_id, machine_id.removeprefix("before-")))
-            written = (root / path).read_text(encoding="utf-8")
-            lines = itertools.zip_longest(written.splitlines(), expected.splitlines())
-            first = next((f"line {number} is {now!r}, not {before!r}"
-                          for number, (now, before) in enumerate(lines, 1) if now != before), "the last newline")
-            require(written == expected,
+            written = (root / path).read_bytes()
+            if written != expected.encode("utf-8"):
+                text = written.decode("utf-8", errors="backslashreplace")
+                lines = itertools.zip_longest(text.splitlines(keepends=True), expected.splitlines(keepends=True))
+                first = next((f"line {number} is {now!r}, expected {before!r}"
+                              for number, (now, before) in enumerate(lines, 1) if now != before), "invalid UTF-8")
+                raise AssertionError(
                     f"contract 4: {machine_id} no longer projects the bytes it projected before the lease: {first}")
 
     templates = sorted((ROOT / "templates").glob("*.yml"))
