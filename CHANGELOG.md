@@ -39,6 +39,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   screen and the settings of its password field are the same as before, and nothing of the
   Sway session's lock was changed. This passes the automated tests; the lock screen has not
   been locked or unlocked on a laptop with this change yet.
+- **Fixed:** the fullscreen network label no longer covers commands in the
+  launcher, system panel or confirmation dialog. The coloured ring stays
+  visible as before, and other screens keep their labels.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read

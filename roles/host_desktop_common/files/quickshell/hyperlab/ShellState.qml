@@ -192,6 +192,17 @@ Scope {
     property int networksSerial: 0
     readonly property int networksBriefMs: 4000
 
+    // Only the fullscreen label uses this list from ShellSurfaces. If
+    // either output is unknown, the words give way to the host's commands.
+    property var commandSurfaceOutputs: null
+
+    function commandSurfaceOn(output) {
+        const outputs = state.commandSurfaceOutputs;
+
+        return !Array.isArray(outputs)
+            || outputs.some(name => !name || !output || name === output);
+    }
+
     // The fullscreen ring's own appearance: a few seconds whenever a window
     // not proven Host becomes fullscreen, gets the focus while fullscreen,
     // or changes its answer.

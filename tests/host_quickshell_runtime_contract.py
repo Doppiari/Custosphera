@@ -567,6 +567,7 @@ Window {
         networksViewEnabled: sharedState.networksViewEnabled
         nitroViewEnabled: sharedState.nitroViewEnabled
         liveOutputs: ["eDP-1", "HDMI-A-1"]
+        workspaceScreen: workspaceSurface.screen
         activeOutput: {
             const focused = sharedState.focusedOutput;
 
@@ -589,6 +590,11 @@ Window {
         && sharedSurfaces.subpage === "nitro"
     onNitroFixturePageVisibleChanged:
         sharedState.nitroPageVisible = nitroFixturePageVisible
+    Binding {
+        target: sharedState
+        property: "commandSurfaceOutputs"
+        value: sharedSurfaces.commandSurfaceOutputs
+    }
 
     // Transport fixtures. They record intent and perform nothing.
     QtObject {
@@ -896,6 +902,7 @@ Window {
 
     WorkspaceSurface {
         id: workspaceSurface
+        screen: ({ "name": "eDP-1" })
         anchors.fill: parent
         anchors.topMargin: sharedTokens.barHeight
         tokens: sharedTokens; theme: sharedTheme; icons: sharedIcons
@@ -997,6 +1004,9 @@ Window {
 
 
 FAILURE_BASE = 40
+
+# The scenarios that reach the state through the real ShellIpc.qml receivers.
+RECEIVER_SCENARIOS = ("fullscreen-frame", "fullscreen-label", "fullscreen-label-short")
 
 
 def number_checks(body: str) -> tuple[str, list[str]]:
@@ -5013,7 +5023,7 @@ STREAM_HEALTH = """
                   "another machine inherited the stream answer");
 """
 
-FULLSCREEN = """
+FULLSCREEN_FIXTURE = """
             const real = @@PROVENANCE@@;
             function answer(provenance) {
                 sharedState.applyProvenancePayload(JSON.stringify({
@@ -5028,6 +5038,15 @@ FULLSCREEN = """
                     snapshot.xwayland = false;
                 sharedState.applyFocusPayload(JSON.stringify(snapshot));
             }
+            // Deliver the real timers' signals without waiting for wall time.
+            function fire(clock) {
+                check(clock.running, "the expiry clock was never started");
+                clock.stop();
+                clock.triggered();
+            }
+"""
+
+FULLSCREEN = FULLSCREEN_FIXTURE + """
             const ring = window.find(fullscreenFrame, "fullscreen-frame-ring")
                 || fullscreenFrame.children[0];
 
@@ -5231,12 +5250,6 @@ FULLSCREEN = """
             check(session !== null && typeof session.locking === "function",
                   "the lock helper reaches no session.locking receiver");
             if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
-            // Deliver the real timers' signals without waiting for wall time.
-            function fire(clock) {
-                check(clock.running, "the expiry clock was never started");
-                clock.stop();
-                clock.triggered();
-            }
             for (const [refusal, explanation] of [
                     ["ssh-peer-unproven", "An SSH connection's destination cannot be proven"],
                     ["x11-pid-unverifiable", "An X11 window names its own process, which proves nothing"]]) {
@@ -5704,6 +5717,261 @@ FULLSCREEN = """
             sharedState.applyFocusPayload(JSON.stringify({
                 "pid": 901, "app_id": "x", "window_id": "0x21", "fullscreen": "yes" }));
             check(sharedState.focusSourceState === "unavailable", "a malformed fullscreen field was accepted");
+"""
+
+# Only the words give way to host commands on this output (ADR 0039).
+FULLSCREEN_LABEL = FULLSCREEN_FIXTURE + """
+            function focusedOn(output) {
+                sharedState.applyWorkspacePayload(output === null ? "unreadable" : JSON.stringify({
+                    "active": 2, "output": output, "occupied": [1, 2, 5], "urgent": [5] }));
+            }
+            // The output of the one frame the harness holds.
+            function frameOn(output) {
+                fullscreenFrame.screen = output === null ? null : { "name": output };
+            }
+            function ask() {
+                return sharedSurfaces.requestConfirmation({
+                    kind: "machine", actionId: "force-stop",
+                    targetId: "fixture-001", targetName: "fixture-001",
+                    title: "Force stop this machine?", targetProvenance: "dev",
+                    consequence: "Force stop cuts power to the guest.",
+                    confirmLabel: "Force stop", requiresName: true, generation: 1 });
+            }
+            const ring = window.find(fullscreenFrame, "fullscreen-frame-ring");
+            const label = window.find(fullscreenFrame, "fullscreen-frame-label");
+            const words = window.find(fullscreenFrame, "fullscreen-frame-words");
+            const badge = window.find(rail, "provenance-badge");
+            const networks = ipcTarget("networks");
+            const cueClock = sharedState.fixtureCueClock;
+            const showClock = sharedState.fixtureNetworksClock;
+            check(ring !== null && label !== null && words !== null && badge !== null
+                  && networks !== null && typeof networks.show === "function",
+                  "the scenario lost the ring, its label, the bar's badge or the Show networks receiver");
+            if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
+            // The ring as ADR 0039 draws it, whatever happens to its words.
+            function ringIs(colour) {
+                return fullscreenFrame.visible && ring.visible
+                    && ring.border.width === sharedTokens.fullscreenRing
+                    && Qt.colorEqual(ring.border.color, colour);
+            }
+            function says(text) {
+                return label.visible && words.text === text;
+            }
+            const devColour = sharedTheme.provenanceColor("dev");
+            const devWords = real.dev.domain + " · " + sharedTheme.provenanceLabel("dev");
+            const unknownColour = sharedTheme.textPrimary;
+            check(!Qt.colorEqual(devColour, unknownColour), "the fixture network has the Unknown tone");
+
+            // A verified guest in fullscreen, with "Show networks" held.
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            networks.show();
+            check(networks.show() === "held" && ringIs(devColour) && says(devWords),
+                  "held networks did not show a fullscreen guest's ring with its label");
+
+            check(sharedSurfaces.showOsd("audio", "") && osd.visible && says(devWords),
+                  "a passive volume display took the label away");
+
+            // The panel leaves the ring and the name in the bar alone.
+            check(ipcTarget("panel").system() === "open" && systemPanel.visible && !label.visible,
+                  "the label is drawn over the open system panel");
+            check(ringIs(devColour), "the system panel took the guest's ring or its colour away");
+            check(sharedState.focusedProvenance.domain === real.dev.domain
+                  && badge.provenance.domain === real.dev.domain
+                  && window.visibleText(badge, real.dev.domain),
+                  "the open panel changed the window the bar names");
+            check(!window.visibleText(systemPanel, real.dev.domain),
+                  "the system panel repeated the Machine name");
+            ipcTarget("panel").dismiss();
+            check(says(devWords) && ringIs(devColour),
+                  "closing the panel under held networks did not bring the label back");
+
+            // The launcher, in each of its modes.
+            for (const mode of ["", "clipboard", "keys"]) {
+                sharedSurfaces.openLauncher("", mode);
+                check(launcher.visible && sharedSurfaces.launcherMode === mode && !label.visible,
+                      "the label is drawn over the open launcher");
+                check(ringIs(devColour), "the launcher took the guest's ring or its colour away");
+                sharedSurfaces.closeLauncher();
+                check(says(devWords),
+                      "closing the launcher under held networks did not bring the label back");
+            }
+
+            // Only the question inside the workspace counts.
+            sharedSurfaces.openWorkspace("machines");
+            sharedSurfaces.selectMachine("fixture-001", 1);
+            check(says(devWords), "the product's window without a question took the label away");
+            check(ask() && window.visibleText(workspaceSurface, "Force stop this machine?")
+                  && !label.visible,
+                  "the label is drawn over an open question");
+            check(ringIs(devColour), "a question took the guest's ring or its colour away");
+            sharedSurfaces.cancelConfirmation();
+            check(says(devWords), "a cancelled question did not bring the label back");
+            check(ask() && !label.visible && sharedSurfaces.submitConfirmation() !== null
+                  && says(devWords),
+                  "an answered question did not bring the label back");
+
+            // The guest is on the external display. Switch the panel between outputs.
+            focusedOn("HDMI-A-1");
+            frameOn("HDMI-A-1");
+            check(says(devWords) && ringIs(devColour),
+                  "the ring and its label did not follow the focused output");
+            sharedSurfaces.openSystemPanel("eDP-1");
+            check(systemPanel.visible && !systemPanelExternal.visible && says(devWords),
+                  "a panel on another output took the label away");
+            sharedSurfaces.openSystemPanel("HDMI-A-1");
+            check(systemPanelExternal.visible && !systemPanel.visible && !label.visible
+                  && ringIs(devColour),
+                  "the label is drawn over a panel on the second output");
+            sharedSurfaces.openLauncher("eDP-1");
+            check(launcher.visible && !sharedSurfaces.systemPanelOpen && says(devWords),
+                  "a launcher on another output took the label away");
+            sharedSurfaces.closeLauncher();
+
+            // A question belongs to its window. Changing focus leaves it
+            // there, moving the window carries the question with it.
+            focusedOn("eDP-1");
+            frameOn("eDP-1");
+            check(ask() && !label.visible, "the label is drawn over a question on the first output");
+            focusedOn("HDMI-A-1");
+            frameOn("HDMI-A-1");
+            check(sharedSurfaces.activeOutput === "HDMI-A-1" && sharedSurfaces.confirmation !== null
+                  && says(devWords),
+                  "a question on another output took the label away");
+            workspaceSurface.screen = { "name": "HDMI-A-1" };
+            check(!label.visible && ringIs(devColour),
+                  "moving a question onto this output left the label over it");
+            workspaceSurface.screen = { "name": "eDP-1" };
+            check(says(devWords), "moving a question away did not bring the label back");
+            sharedSurfaces.cancelConfirmation();
+            check(ask() && says(devWords), "a new question followed focus to the wrong output");
+            // With no focused output known every output draws the ring, and
+            // only the one that holds the question loses the words.
+            focusedOn(null);
+            check(sharedState.focusedOutput === "" && says(devWords),
+                  "a question on another output took the label away while the focused output is unknown");
+            frameOn("eDP-1");
+            check(!label.visible && ringIs(devColour),
+                  "the label is drawn over a question while the focused output is unknown");
+            sharedSurfaces.cancelConfirmation();
+            check(says(devWords), "the question's end did not bring the label back");
+
+            // An unknown output on either side cannot rule out overlap.
+            frameOn(null);
+            check(says(devWords) && ringIs(devColour),
+                  "a frame that cannot name its output lost its label with nothing open");
+            sharedSurfaces.openSystemPanel("HDMI-A-1");
+            check(!label.visible && ringIs(devColour),
+                  "a frame that cannot name its output drew the label while a panel is open");
+            sharedSurfaces.closeSystemPanel();
+            frameOn("HDMI-A-1");
+            workspaceSurface.screen = null;
+            check(ask() && !label.visible && ringIs(devColour),
+                  "a question without a screen guessed the first live output");
+            sharedSurfaces.cancelConfirmation();
+            workspaceSurface.screen = { "name": "eDP-1" };
+            const live = sharedSurfaces.liveOutputs;
+            sharedSurfaces.liveOutputs = [];
+            check(sharedSurfaces.activeOutput === "" && ask() && !label.visible && ringIs(devColour),
+                  "a question that cannot name its output left the label on the second output");
+            frameOn("eDP-1");
+            check(!label.visible && ringIs(devColour),
+                  "a question that cannot name its output left the label on the first output");
+            sharedSurfaces.cancelConfirmation();
+            sharedSurfaces.liveOutputs = live;
+            check(says(devWords), "the label did not come back with the outputs");
+            // The screen of an open question disappears before the window moves.
+            check(ask() && !label.visible, "the label is drawn over a question asked on this output");
+            frameOn("HDMI-A-1");
+            check(says(devWords), "a question on the first output took the label away on the second");
+            sharedSurfaces.liveOutputs = ["HDMI-A-1"];
+            check(sharedSurfaces.confirmation !== null && !label.visible && ringIs(devColour),
+                  "a question whose output has gone left the label");
+            sharedSurfaces.liveOutputs = live;
+            check(says(devWords), "the question's output came back and the label did not");
+            sharedSurfaces.cancelConfirmation();
+            frameOn("eDP-1");
+            // A missing or malformed list cannot rule out overlap either.
+            for (const broken of [null, undefined, "eDP-1", ({ "eDP-1": true })]) {
+                sharedState.commandSurfaceOutputs = broken;
+                check(!label.visible && ringIs(devColour),
+                      "a list of open surfaces that cannot be read left the label");
+            }
+            sharedState.commandSurfaceOutputs = sharedSurfaces.commandSurfaceOutputs;
+            check(sharedState.commandSurfaceOutputs.length === 0 && says(devWords),
+                  "the label did not come back with a readable list");
+
+            // A window the host cannot place, with the ring's own cue: the
+            // panel takes the words and leaves the Unknown ring.
+            focusedOn("eDP-1");
+            check(networks.show() === "off" && cueClock.running && says(devWords),
+                  "the guest's own cue is not running under the networks");
+            fire(cueClock);
+            check(!label.visible && ringIs(devColour), "the guest's cue did not end with its clock");
+            focus(910, "foot", "0x10", true);
+            answer(Object.assign({}, real.windows.foot, { "transport_refusal": "ssh-peer-unproven" }));
+            const unknownWords = "Not verified · An SSH connection's destination cannot be proven";
+            check(ringIs(unknownColour) && says(unknownWords) && cueClock.running,
+                  "a window that is not verified did not get the Unknown ring with its label");
+            const cue = sharedState.fullscreenCueSerial;
+            sharedSurfaces.openSystemPanel("");
+            check(systemPanel.visible && !label.visible,
+                  "the label of a window that is not verified is drawn over the open panel");
+            check(ringIs(unknownColour) && !sharedState.fullscreenFrame.resolved,
+                  "the panel took the ring or its Unknown tone away from a window that is not verified");
+            // Closed while the cue still runs: the same cue shows its words
+            // again. Closed after it ended: nothing comes back.
+            sharedSurfaces.closeSystemPanel();
+            check(says(unknownWords) && cueClock.running,
+                  "closing the panel while the cue runs did not bring its label back");
+            sharedSurfaces.openSystemPanel("");
+            fire(cueClock);
+            check(!sharedState.fullscreenCue && !label.visible && ringIs(unknownColour),
+                  "the cue did not end under the open panel");
+            sharedSurfaces.closeSystemPanel();
+            check(!label.visible && !sharedState.fullscreenCue && !cueClock.running,
+                  "closing the panel after the cue had ended brought the label back");
+            check(sharedState.fullscreenCueSerial === cue,
+                  "a surface that opened or closed began another cue");
+            check(ringIs(unknownColour), "the ring of a window that is not verified went with the panel");
+            // The four seconds of "Show networks" end under the launcher.
+            check(networks.show() === "brief" && says(unknownWords),
+                  "Show networks did not show the label for a few seconds");
+            sharedSurfaces.openLauncher("");
+            fire(showClock);
+            sharedSurfaces.closeLauncher();
+            check(sharedState.networksShown === "off" && !label.visible && ringIs(unknownColour),
+                  "closing the launcher after Show networks had ended brought the label back");
+            // And the cue of a verified guest ends under a question.
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            check(says(devWords) && cueClock.running, "a verified guest did not get its cue");
+            check(ask() && !label.visible && ringIs(devColour),
+                  "the label of the guest's cue is drawn over an open question");
+            fire(cueClock);
+            sharedSurfaces.cancelConfirmation();
+            check(!label.visible && ringIs(devColour),
+                  "closing the question after the cue had ended brought the label back");
+            sharedSurfaces.closeWorkspace();
+
+            // With the cue over, only held networks can bring back the label.
+            networks.show();
+            check(networks.show() === "held" && says(devWords),
+                  "held networks did not show the label again");
+            sharedSurfaces.openSystemPanel("");
+            sharedSurfaces.closeSystemPanel();
+            check(!sharedState.fullscreenCue && says(devWords) && ringIs(devColour),
+                  "closing the panel lost held networks after cue expiry");
+
+            // Leave the panel open for the optional offscreen capture. The
+            // fullscreen window covers the desktop and the rail.
+            sharedSurfaces.openSystemPanel("");
+            check(systemPanel.visible && !label.visible && ringIs(devColour),
+                  "the photographed state has a label over the panel or no ring");
+            Qt.createQmlObject('import QtQuick; Rectangle { anchors.fill: parent; z: 1;'
+                               + ' color: "#14171c" }', window.contentItem, "guestWindow");
+            systemPanel.z = 2;
+            fullscreenFrame.z = 3;
 """
 
 LAUNCHER_OPEN = """
@@ -6766,6 +7034,17 @@ def check_root_wiring() -> None:
             f"mirrored by the harness is missing: {missing}"
         )
 
+    # A question lives in the workspace window even after focus moves.
+    # Check the two bindings on their actual owners, ignoring comments.
+    source = without_comments(root)
+    states = object_properties(source, "ShellState", "sharedState")
+    surfaces = object_properties(source, "ShellSurfaces", "sharedSurfaces")
+    windows = object_properties(source, "WorkspaceSurface", "workspaceSurface")
+    if (len(states) != 1 or states[0].get("commandSurfaceOutputs") != "sharedSurfaces.commandSurfaceOutputs"
+            or len(surfaces) != 1 or surfaces[0].get("workspaceScreen") != "workspaceSurface.screen"
+            or len(windows) != 1):
+        raise SystemExit("HyperLab Quickshell runtime contract: shell.qml lost the command surface outputs")
+
 
 def check_idle_wiring(root: str, state: str) -> None:
     """The shell root tells the state how long nobody gave any input.
@@ -6934,6 +7213,8 @@ def main() -> int:
 
     try:
         populated = machines(6)
+        fullscreen_label = (FULLSCREEN_LABEL.replace("@@PROVENANCE@@", json.dumps(resolver_answers()))
+                            .replace("@@BASE@@", str(FAILURE_BASE)))
 
         cases = [
             ("networks-disabled", 800, 600, populated, NETWORKS_DISABLED),
@@ -7046,6 +7327,8 @@ def main() -> int:
              FULLSCREEN.replace("@@PROVENANCE@@", json.dumps(resolver_answers()))
              .replace("@@WINDOWS@@", json.dumps(UNREGISTERED_WINDOWS))
              .replace("@@BASE@@", str(FAILURE_BASE))),
+            ("fullscreen-label", 1920, 1080, populated, fullscreen_label),
+            ("fullscreen-label-short", 1280, 720, populated, fullscreen_label),
         ]
 
         for name, width, height, inventory, body in cases:
@@ -7053,7 +7336,7 @@ def main() -> int:
             source, messages = scenario_source(
                 width, height, inventory, body, out=out
             )
-            if name == "fullscreen-frame":
+            if name in RECEIVER_SCENARIOS:
                 source = with_receivers(source, directory)
             run(runner, directory, name, source, messages)
 

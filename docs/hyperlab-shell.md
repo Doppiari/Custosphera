@@ -1442,6 +1442,18 @@ on the borders; a fullscreen window without the focus, on a second output, has
 neither border nor ring. The ring and its label take no input and reserve no space; a
 guest cannot draw over them or turn them off.
 
+While the system panel (quick settings), launcher (including search) or a
+confirmation dialog is open, the shell hides the label on that output so
+commands stay readable. The ring keeps its usual colour, width and timing.
+The bar keeps the focused window's name. Closing the surface reveals the
+label only if the three-second cue or "Show networks" is still active.
+
+The panel and launcher use the output that opened them. A question follows
+the workspace window, even when focus moves elsewhere. If the shell cannot
+locate an open surface, it hides the label on every output until it can.
+Register new command surfaces in `ShellSurfaces.commandSurfaceOutputs`.
+Each fullscreen frame checks its own output through `ShellState`.
+
 ## Durable machine operations
 
 Managed start, shutdown, reboot, force stop, power cycle and reset run through
