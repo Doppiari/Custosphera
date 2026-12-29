@@ -17,10 +17,10 @@ from typing import Any
 import yaml
 
 from .composer import generated_root, write_spec
-from .config import load_yaml
 from .errors import ContractError, Unavailable
 from .machine_registry import (
     create_machine,
+    load_machine_yaml,
     validate_machine_record,
 )
 
@@ -254,9 +254,12 @@ def _named_document(
             f"{path} must be a real file"
         )
 
-    document = load_yaml(
-        path
-    )
+    try:
+        document = load_machine_yaml(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise Unavailable(f"{path} is unreadable: {exc}") from exc
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise ContractError(f"{path} is not valid YAML: {exc}") from exc
 
     if not isinstance(document, dict):
         raise ContractError(
@@ -1546,23 +1549,6 @@ def project_vm_spec(
 MAX_SPEC_BYTES = 64 * 1024
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """safe_load, except that a key repeated in one mapping is refused."""
-
-    def construct_mapping(self, node, deep=False):
-        if isinstance(node, yaml.MappingNode):
-            self.flatten_mapping(node)
-            seen = set()
-            for key_node, _value in node.value:
-                key = self.construct_object(key_node, deep=deep)
-                if key in seen:
-                    raise yaml.constructor.ConstructorError(
-                        None, None, f"duplicate key {key!r}", key_node.start_mark
-                    )
-                seen.add(key)
-        return super().construct_mapping(node, deep=deep)
-
-
 def read_generated_spec(
     repo_root: Path | str,
     machine_id: str,
@@ -1655,13 +1641,8 @@ def read_generated_spec(
         )
 
     try:
-        document = yaml.load(  # noqa: S506 - a SafeLoader subclass
-            data.decode(
-                "utf-8"
-            ),
-            Loader=_UniqueKeyLoader,
-        )
-    except Exception as exc:  # noqa: BLE001 - tag constructors can raise native Python errors
+        document = load_machine_yaml(data.decode("utf-8"))
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ContractError(
             f"{name} is not one valid YAML document: {exc}"
         ) from exc

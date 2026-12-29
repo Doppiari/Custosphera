@@ -79,6 +79,10 @@ The schema validation refuses a wrong class, a missing `vfio` device and a
 wrong value. The image is compared by the factory's catalogue, which fails
 closed on such a Template as on any invalid one.
 
+The factory and registry reject repeated YAML keys in a Template, an image
+manifest or a Machine record, even when both values agree. This includes
+keys inside a mapping such as `supports.standard`.
+
 A Machine keeps what its Template offered on the day it was made. A Template
 that gains the field later does not give the lease to the Machines it already
 has, and a record that carries it with the `standard` device, or with another

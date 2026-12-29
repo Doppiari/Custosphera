@@ -14296,3 +14296,19 @@ change in memory. The unmodified contract passed after each probe.
 | `projection-crlf` | Rewrite the generated file with CRLF before contract 4 reads it. | Green with the original text read, which translated line endings. Red with the byte comparison on line 1, `'---\r\n'` instead of `'---\n'`. |
 | `validator-omits-class` | Suppress only the server class refusal in the schema validator, leaving the missing-device refusal. | Red in contract 1, which requires each reason the Template alone gives. |
 | `validator-checks-image` | Have the validator also report the result of `template_lease_problems` for the supplied manifest. | Originally red on the missing standard device. Green as intended for both image cases. The catalogue must still give the expected reason for each. |
+
+### Duplicate keys in the GPU lease policy
+
+Contract 5 of `tests/gpu_lease_template_contract.py` writes raw YAML with the
+valid value last. With the old readers all 18 combinations of input, values
+and reader passed through. On 2026-12-29 each break below turned contract 5
+red and the restored file passed the contract again.
+
+| Mutation | Break | First refusal lost |
+| --- | --- | --- |
+| `repeat-templates` | Read Templates with `yaml.safe_load`. | Catalogue takes `gpu_lease` twice, required then optional. |
+| `repeat-images` | Read manifests with `yaml.safe_load`. | Catalogue takes `standard` twice, false then true. |
+| `repeat-record` | Read stored records with `yaml.safe_load`. | Registry takes `gpu_lease` twice, required then optional. |
+| `repeat-projection` | Use `yaml.safe_load` for the manifest only when projecting. | Projection takes `standard` twice, false then true. |
+| `repeat-vfio` | Exempt the `vfio` key in the shared loader. | Catalogue takes `vfio` twice, false then true. |
+| `repeat-equal` | Reject a repeated key only when the scalar values differ. | Catalogue takes `gpu_lease` twice, both optional. |

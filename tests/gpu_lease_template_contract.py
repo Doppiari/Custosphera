@@ -18,6 +18,8 @@
      by the record schema too.
   4. A record without the lease projects the bytes it projected before the
      lease existed, and every checked-in Template passes the gate.
+  5. A repeated key in a Template, its image manifest or a stored Machine
+     record is refused even when both values agree.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
 
 import schema_validate  # noqa: E402
-from hyperlabctl.errors import ContractError  # noqa: E402
+from hyperlabctl.errors import ContractError, Unavailable  # noqa: E402
 from hyperlabctl.machine_factory import (  # noqa: E402
     create_from_template,
     materialize_machine,
@@ -575,11 +577,55 @@ def check_unchanged() -> None:
                 f"contract 4: a Machine of {path.name} and its Template disagree on the lease")
 
 
+def check_duplicates() -> None:
+    with tempfile.TemporaryDirectory(prefix="hyperlab-lease-duplicates-") as temporary:
+        root = Path(temporary)
+        state = root / "state"
+        template = workstation(gpu_lease="optional")
+        repository(root, template)
+        template_path = root / f"templates/{template['id']}.yml"
+        image_path = root / f"images/{DEV_IMAGE}.yml"
+
+        def make() -> dict[str, Any]:
+            return made(root, template["id"], "lease-duplicate", **VFIO)
+
+        record = make()
+        record_path = create_machine(record, state_home=state)
+        readers = {"catalogue": lambda: template_catalog(root), "materialization": make}
+        image_readers = {**readers, "projection": lambda: project_vm_spec(root, record)}
+        # Insert a repeat in the YAML itself. The valid value comes last
+        # so a reader that silently overwrites the first one would pass it.
+        for path, key, value, conflict, attempts in (
+            (template_path, "gpu_lease", "optional", "required", readers),
+            (image_path, "standard", "true", "false", image_readers),
+            (image_path, "vfio", "true", "false", image_readers),
+            (record_path, "gpu_lease", "optional", "required",
+             {"registry": lambda: read_machine(record["id"], state_home=state)}),
+        ):
+            original = path.read_text(encoding="utf-8")
+            indent = "  " if path == image_path else ""
+            line = f"{indent}{key}: {value}\n"
+            require(original.count(line) == 1, f"contract 5: missing unique {key} in {path.name}")
+            for first in (conflict, value):
+                repeated = f"{indent}{key}: {first}\n" + line
+                path.write_text(original.replace(line, repeated), encoding="utf-8")
+                for reader, attempt in attempts.items():
+                    try:
+                        attempt()
+                    except (ContractError, Unavailable) as error:
+                        require(f"duplicate key {key!r}" in str(error),
+                                f"contract 5: {reader} refuses {path.name} for another reason: {error}")
+                    else:
+                        raise AssertionError(f"contract 5: {reader} takes {key} twice in {path.name} ({first}, {value})")
+            path.write_text(original, encoding="utf-8")
+
+
 def main() -> int:
     check_gate()
     check_machines()
     check_records()
     check_unchanged()
+    check_duplicates()
     print("GPU lease Template contract: OK")
     return 0
 

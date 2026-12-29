@@ -79,6 +79,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   made from such a template remembers that it was given the choice, and Machines that
   already exist are not changed. No template offers this yet; this passes the automated
   tests and has not been seen on a laptop.
+- **Fixed:** the Machine catalogue and registry now refuse repeated keys in a template,
+  image manifest or Machine record, even when both values agree.
+- **Added:** workstation and gaming templates can give new Machines with a dedicated GPU
+  the choice to start without it on a Linux image that supports both ways of running.
+  No published template offers this yet, and existing Machines keep their settings.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read

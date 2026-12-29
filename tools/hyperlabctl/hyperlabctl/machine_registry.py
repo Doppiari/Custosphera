@@ -91,6 +91,32 @@ RUNTIME_AUTHORITY_KEYS = {
 }
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Refuse repeated keys, including those introduced by a YAML merge."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        mapping = super().construct_mapping(node, deep=deep)
+        seen = set()
+        for key_node, _value in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate key {key!r}", key_node.start_mark
+                )
+            seen.add(key)
+        return mapping
+
+
+def load_machine_yaml(text: str) -> Any:
+    """Read Templates, manifests, records and generated specs by the same rules."""
+    try:
+        return yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506 - a SafeLoader subclass
+    except yaml.YAMLError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - tag constructors can raise native Python errors
+        raise yaml.YAMLError(str(exc)) from exc
+
+
 def _require_mapping(
     value: Any,
     label: str,
@@ -1072,11 +1098,15 @@ def read_machine(
     )
 
     try:
-        document = yaml.safe_load(
+        document = load_machine_yaml(
             path.read_text(
                 encoding="utf-8"
             )
         )
+    except yaml.constructor.ConstructorError as exc:
+        raise Unavailable(
+            f"cannot read Machine record: {path}: {exc.problem}"
+        ) from exc
     except (
         OSError,
         UnicodeDecodeError,
