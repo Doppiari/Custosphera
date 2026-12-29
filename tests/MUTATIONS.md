@@ -13749,3 +13749,33 @@ red with the same lines.
 closed. `python tests/host_hyprland_parity_contract.py` stayed `OK` under
 all eight: it looks for the start of the time's line and for the reminder,
 not for the date's.
+
+## Machines on one network cannot reach each other
+
+Every declared network is rendered with `<port isolated="yes"/>`, and the
+matrix of `docs/network-flows.md` says what that leaves. "Isolation" is
+`python tests/network_port_isolation_contract.py`; "matrix" is
+`python tests/network_flow_matrix_contract.py`. Run on 2026-12-29, one break at
+a time; each file was copied first and restored from the copy. The isolation
+contract prints every wrong answer; the table names the ones that tell the
+break apart.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `line-deleted` | `net.xml.j2` has no `<port>`. | Isolation: `clean: the rendered network has the direct <port> elements []`, and `clean: render against a live copy without isolation: exit 0, not 1`; the same for the other four |
+| `isolated-no` | The template writes `isolated="no"`. | Isolation: `clean: the rendered network has the direct <port> elements [{'isolated': 'no'}]`, and `the report shows {'port_isolated': ['no', None]}` |
+| `nat-networks-only` | The line is inside the `<forward>` condition. | Isolation: `lab: the rendered network has the direct <port> elements []`; the four NAT networks stay green |
+| `second-port` | The template writes the line twice. | Isolation: `clean: the rendered network has the direct <port> elements [{'isolated': 'yes'}, {'isolated': 'yes'}]` |
+| `extra-attribute` | The element has a second attribute. | Isolation: `clean: the rendered network has the direct <port> elements [{'isolated': 'yes', 'x': '1'}]` |
+| `dirty-same-network` | The page says `same network` from `dirty` to itself. | Matrix: `the matrix says 'same network' from dirty to dirty, not 'no (gateway only)'` |
+| `lab-same-network` | The same for `lab`. | Matrix: `the matrix says 'same network' from lab to lab, not 'no (gateway only)'` |
+| `testbed-gateway-only` | The page says `no (gateway only)` from `hl-lab-testbed` to itself. | Matrix: `the matrix says 'no (gateway only)' from hl-lab-testbed to hl-lab-testbed, not 'same network'` |
+| `dev-to-dirty-open` | The page says `yes` from `dev` to `dirty`. | Matrix: `the matrix says 'yes' from dev to dirty, not 'no'` |
+| `row-twice` | The page has the `dirty` row twice. | Matrix: `the matrix says dirty to clean twice` |
+
+All ten were red, and the restored files are green. The four breaks of "A
+network's port isolation is compared" were run again, because the contract now
+starts its cases from the render without the element: all four are still red
+with the lines recorded there, and also in the new comparison of the render
+with a live copy. These observations are software verification only: no network
+was restarted and no frame was sent between two Machines.
