@@ -88,4 +88,9 @@ optional:
   # than what the Machine is for. It raises every resource profile and the
   # floor of a custom request; it never lowers the image's own size.
   minimum_disk_gib: {type: int, min: 1, max: 2048}
+  # ADR 0019: the Machines this Template makes with the vfio device may run
+  # with the GPU or without it. The review gate takes it from a workstation
+  # or a gaming Template that offers vfio, on a Linux image that supports
+  # both devices.
+  gpu_lease: {type: str, enum: [optional]}
   description: {type: str, min_length: 1}

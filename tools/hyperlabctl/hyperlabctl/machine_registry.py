@@ -79,6 +79,7 @@ REQUIRED_KEYS = {
 
 OPTIONAL_KEYS = {
     "purpose",
+    "gpu_lease",
 }
 
 RUNTIME_AUTHORITY_KEYS = {
@@ -296,6 +297,22 @@ def validate_machine_record(
             "standard Machine cannot carry "
             "gpu_handoff_profile"
         )
+
+    # ADR 0019: this Machine may run with the GPU or without it. The key
+    # being there is the request, so a null or any other value is refused,
+    # and a standard Machine has no GPU to run without.
+    if "gpu_lease" in record:
+        if record["gpu_lease"] != "optional":
+            raise ContractError(
+                "Machine gpu_lease must be "
+                "optional or absent"
+            )
+
+        if record["device_capability"] != "vfio":
+            raise ContractError(
+                "standard Machine cannot carry "
+                "gpu_lease"
+            )
 
     _require_string(
         record["network_profile"],

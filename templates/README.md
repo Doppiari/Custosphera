@@ -55,6 +55,37 @@ lifecycles and Looking Glass it may offer
 ([ADR 0029](../docs/adr/0029-template-review-gate.md)). A Template outside
 its class fails the schema validation and the factory's catalogue.
 
+## GPU lease
+
+A Template may say `gpu_lease: optional`
+([ADR 0019](../docs/adr/0019-gpu-lease.md)). A Machine made from it with the
+`vfio` device may then run with the GPU or without it: its record carries
+`gpu_lease: optional`, and so does the VM spec generated from the record. A
+Machine made from the same Template with the `standard` device carries
+nothing, and neither does any Machine of a Template without the field, whose
+VFIO Machines keep the GPU on every run.
+
+The review gate takes the field only:
+
+- from a `workstation` or a `gaming` Template; a server, services or
+  disposable Template is refused;
+- beside the `vfio` device capability;
+- on a Linux image whose manifest supports both `standard` and `vfio`, since
+  a run without the GPU is a standard guest;
+- with the value `optional`: any other value is refused, a null included,
+  because the key being there is the request.
+
+The schema validation refuses a wrong class, a missing `vfio` device and a
+wrong value. The image is compared by the factory's catalogue, which fails
+closed on such a Template as on any invalid one.
+
+A Machine keeps what its Template offered on the day it was made. A Template
+that gains the field later does not give the lease to the Machines it already
+has, and a record that carries it with the `standard` device, or with another
+value, is refused.
+
+No published Template offers the lease yet.
+
 Checked-in VM specs remain development and hardware fixtures.
 
 runtime       user-created Machine records outside Git

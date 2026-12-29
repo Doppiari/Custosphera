@@ -73,6 +73,12 @@ mean each one has been checked on a laptop. Hardware results are kept
   their commands. The coloured ring stays as before. Other screens keep their labels, unless
   the shell cannot tell which screen the dialog is on: then every label goes until it can.
   This passes the automated tests and has not been seen on a laptop.
+- **Added:** a Machine template can now say that its Machines with the dedicated GPU may also
+  be started without it. Only workstation and gaming templates may say so, and only on a
+  Linux image that can run both ways; anything else is refused with the reason. A Machine
+  made from such a template remembers that it was given the choice, and Machines that
+  already exist are not changed. No template offers this yet; this passes the automated
+  tests and has not been seen on a laptop.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read
