@@ -584,6 +584,13 @@ def check_refusals() -> None:
         fixture.pointer.unlink()
         os.mkfifo(fixture.pointer)
 
+    def pointer_written_pipe(fixture: Fixture) -> None:
+        # A pipe that answers with the checkout: this end stays open, so
+        # the line is there for whoever reads the pointer.
+        pointer_pipe(fixture)
+        fixture.pipe = os.open(fixture.pointer, os.O_RDWR | os.O_NONBLOCK)
+        os.write(fixture.pipe, f"{fixture.repo}\n".encode())
+
     def pointer_bytes(fixture: Fixture) -> None:
         fixture.pointer.write_bytes(os.fsencode(fixture.repo) + b"\xff\n")
 
@@ -691,6 +698,8 @@ def check_refusals() -> None:
     refused("a pointer that is only a newline", "checkout", pointer("\n"), inventory_read=False)
     refused("a pointer that is a directory", "checkout", pointer_directory, inventory_read=False)
     refused("a pointer that is a pipe", "checkout", pointer_pipe, inventory_read=False)
+    refused("a pointer that is a pipe holding the checkout's path", "is not a regular file",
+            pointer_written_pipe, inventory_read=False)
     refused("a pointer that is not text", "checkout", pointer_bytes, inventory_read=False)
 
     # What it is given.
@@ -886,7 +895,8 @@ def check_forget_fails() -> None:
             1, "could not be read", None),
         "a path that is not text": (
             answered(json.dumps({"machine": MACHINE, "done": [{"removed": 7}]})), 1, "could not be read", None),
-        "a forget that does not end": (slow, 1, "did not end", {"FORGET_TIMEOUT": 1}),
+        "a forget that does not end": (
+            slow, 1, "did not end in 1 seconds and was stopped: it may have removed part", {"FORGET_TIMEOUT": 1}),
     }
     for label, (change, status, message, limits) in cases.items():
         with tempfile.TemporaryDirectory() as temp:
