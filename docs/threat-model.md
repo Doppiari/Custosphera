@@ -176,6 +176,6 @@ here so a reviewer sees them in one place:
   a fullscreen guest covers the host bar's focus answer. The host ring of
   ADR 0039 shows the answer in words for a few seconds, unless the launcher,
   the system panel or a question is open on that output, or on an output the
-  shell cannot name. The ring itself does not give way. The Unknown ring stays around a window the host
-  cannot place. The keyboard light tells a verified guest's network between
+  shell cannot name. The ring itself does not give way. The Unknown ring
+  stays around a window the host cannot place. The keyboard light tells a verified guest's network between
   cues, but without the sphere's shape or a hollow Unknown.
