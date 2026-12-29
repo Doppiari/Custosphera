@@ -238,9 +238,10 @@ The same playbooks serve standard and VFIO specs:
 - `vm-guest-inventory.yml`
 - `vm-destroy.yml`
 
-Pass one VM spec. To see what an interrupted creation left behind,
-replace `NAME` with the Machine's name. Inspection uses the generated spec
-to find the expected paths even if libvirt never defined the domain.
+Pass one VM spec to each of them. To see what an interrupted creation left
+behind, run `vm-inspect.yml` with the Machine's generated spec, replacing
+`NAME` with the Machine's name. Inspection uses that spec to find the
+expected paths even if libvirt never defined the domain.
 
 ```bash
 # Report what exists without changing the Machine or taking a lock.

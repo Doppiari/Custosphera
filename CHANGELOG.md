@@ -10,13 +10,10 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-29
 
-- **Added:** you can check what an interrupted Machine creation left in
-  the image store without changing anything, even on the first attempt.
-  You can require a free name and the check fails if libvirt cannot
-  confirm whether the name is in use.
-
-## 2026-12-28
-
+- **Added:** you can check what an interrupted Machine creation left in the image store without
+  changing anything, even on the first attempt. You can require a free name, and the check
+  fails if libvirt cannot confirm whether the name is in use. This passes the automated tests;
+  it has not been run on a laptop yet.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read
@@ -52,12 +49,6 @@ mean each one has been checked on a laptop. Hardware results are kept
   is on the same disk and not encrypted. The command only reads: it makes no copy. It is
   installed by a playbook of its own, on request. This passes the automated tests; the command
   has not run on a laptop yet.
-- **Added:** you can check what an interrupted Machine creation left in
-  the image store, even when no domain exists. The check lists what it
-  found without changing anything and can fail if anything remains.
-
-## 2026-12-28
-
 - **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
   for the graphics card and then refuses the login when it was started without it. It now
   sees at once that the card is not there and opens the same desktop on the Machine's
