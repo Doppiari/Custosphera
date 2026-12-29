@@ -21,6 +21,9 @@
   5. A repeated key in a Template, its image manifest or a stored Machine
      record is refused even when both values agree. So is a repeated YAML
      merge key, even when what the two merges bring in does not overlap.
+  6. A Template must say its default GPU handoff profile, a null for a
+     standard default included. Without the key the validator, the catalogue
+     and the creation of a Machine refuse it, whatever device is chosen.
 """
 
 from __future__ import annotations
@@ -665,12 +668,49 @@ def check_duplicates() -> None:
         image_path.write_text(original, encoding="utf-8")
 
 
+def check_default_profile() -> None:
+    reason = "Template defaults must say gpu_handoff_profile, null for a standard default"
+    standard = {"device_capability": "standard"}
+    for template, request in (
+        (without_gpu(), {}),
+        (workstation(gpu_lease="optional"), {}),
+        (workstation(gpu_lease="optional"), VFIO),
+        # The device chosen does not excuse the Template: here the default is
+        # vfio, and the Machine asked for would never read the profile.
+        (workstation(gpu_lease="optional",
+                     defaults={"device_capability": "vfio", "gpu_handoff_profile": "dev"}), standard),
+    ):
+        label = f"{template['defaults']} with {request}"
+        missing = copy.deepcopy(template)
+        del missing["defaults"]["gpu_handoff_profile"]
+        require(validator_errors(missing) == [
+            f"templates/{template['id']}.yml: defaults.gpu_handoff_profile is required"],
+            f"contract 6: the schema's answer without the profile: {validator_errors(missing)}")
+        refusal = catalogue(missing, manifest())
+        require(refusal == reason, f"contract 6: the catalogue's answer without the profile, {label}: {refusal!r}")
+        with tempfile.TemporaryDirectory(prefix="hyperlab-lease-profile-") as temporary:
+            root = Path(temporary)
+            repository(root, missing)
+            try:
+                made(root, template["id"], "profile-01", **request)
+            except ContractError as error:
+                require(str(error) == reason, f"contract 6: a creation, {label}, is refused for another reason: {error}")
+            else:
+                raise AssertionError(f"contract 6: a Machine is made without the default profile, {label}")
+            # With the key back, a null included, the same request is served.
+            write_yaml(root / f"templates/{template['id']}.yml", template)
+            record = made(root, template["id"], "profile-01", **request)
+            require(record["gpu_handoff_profile"] == request.get("gpu_handoff_profile"),
+                    f"contract 6: {label} records the profile {record['gpu_handoff_profile']!r}")
+
+
 def main() -> int:
     check_gate()
     check_machines()
     check_records()
     check_unchanged()
     check_duplicates()
+    check_default_profile()
     print("GPU lease Template contract: OK")
     return 0
 

@@ -44,3 +44,18 @@ Contract 2 creates both kinds of Machine from that Template. For the
 standard choice it checks the null profile, the absence of a lease in
 the record and spec, and the planner's standard device and null lease.
 It also checks that requesting `dev` with `standard` still fails.
+
+## A missing default profile was read as null
+
+The Template schema requires `defaults.gpu_handoff_profile` and lets it be
+null. The factory did not ask for the key: it read a missing one as null,
+which is what a Template with a standard default must say. Creation still
+stopped, by accident, with a `KeyError` when it filled in the default for
+every device. Once the default was read only for `vfio`, a standard Machine
+could be made from a Template that the schema refuses.
+
+The factory's review of a Template now requires the key before it reads the
+value, so the catalogue and creation refuse the Template whatever device is
+asked for. An explicit null is still what a standard default says. Contract 6
+removes the key from Templates that default to either device, then puts it
+back and makes the same Machine.

@@ -646,9 +646,17 @@ def _validate_template(
             "is not enabled"
         )
 
-    default_gpu_handoff = defaults.get(
+    # A standard default says null. A missing key is an incomplete Template,
+    # never read as that null, whatever device a Machine then asks for.
+    if "gpu_handoff_profile" not in defaults:
+        raise ContractError(
+            "Template defaults must say gpu_handoff_profile, "
+            "null for a standard default"
+        )
+
+    default_gpu_handoff = defaults[
         "gpu_handoff_profile"
-    )
+    ]
 
     if default_device == "vfio":
         if default_gpu_handoff not in gpu_handoff_profiles:

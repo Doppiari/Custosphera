@@ -4,6 +4,10 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [GPU policy at Machine creation](machine-lease-policy.md) explains how a
+  repeated key in a Template, image manifest or Machine record could grant
+  the GPU lease, why a VFIO default could prevent standard creation and how a
+  missing default profile was read as null.
 - [Machine inspection could report a free name while libvirt was down](machine-inspection.md)
   explains how inspection confirms an absent domain and checks a new
   store without changing the store or the checkout.

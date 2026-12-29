@@ -14329,3 +14329,17 @@ the restored file passed the contract again.
 | `inherit-vfio-profile` | Fill in the Template's default profile before the device is looked at, as before. | Red: `a standard Machine overriding a vfio default cannot be made: standard Machine cannot carry gpu_handoff_profile`. |
 | `discard-standard-profile` | Drop the profile a caller names for a standard Machine. | Red: `standard accepts an explicit GPU profile`. |
 | `drop-default-profile` | Never fill in the default profile, also for `vfio`. | Red: `Template does not permit GPU handoff profile None`, at the first Machine that is `vfio` without naming a profile. |
+
+### A Template that does not say its default handoff profile
+
+Contract 6 of `tests/gpu_lease_template_contract.py` takes
+`defaults.gpu_handoff_profile` out of Templates that default to either device.
+Before the check, the catalogue took the ones that default to `standard` and a
+Machine was made from them. On 2026-12-29 each break below, alone, turned the
+contract red and the restored file passed it again.
+
+| Mutation | Break | Observed |
+| --- | --- | --- |
+| `default-profile-may-be-missing` | Read a missing key as null, as before. | Red in contract 6: the catalogue's answer for the standard default is `None`, no refusal. |
+| `missing-profile-only-for-vfio` | Ask for the key only when the default device is `vfio`. | Red in contract 6: the same line. |
+| `null-profile-is-missing` | Refuse an explicit null as if the key were missing. | Red in contract 1: `a workstation on the dev image is not a valid Template before it offers the lease`. |

@@ -93,6 +93,10 @@ When a Template offers both devices and defaults to `vfio`, choosing
 `standard` leaves the Machine's GPU handoff profile null. Supplying a
 non-null profile with `standard` is an error.
 
+`defaults.gpu_handoff_profile` must always be there, with an explicit null
+when the default device is `standard`. The factory refuses a Template without
+the key, whatever device the Machine asks for.
+
 No published Template offers the lease yet.
 
 Checked-in VM specs remain development and hardware fixtures.

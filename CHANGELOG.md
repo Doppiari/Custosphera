@@ -81,6 +81,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   tests and has not been seen on a laptop.
 - **Fixed:** choosing a standard Machine now works even when the template defaults to
   the dedicated GPU. Only a Machine created with the GPU inherits its handoff profile.
+- **Fixed:** a template that does not say its default GPU handoff profile is now refused
+  with the reason, instead of being read as if it had said none.
 - **Fixed:** the Machine catalogue and registry now refuse repeated keys in a template,
   image manifest or Machine record, even when both values agree.
 - **Added:** workstation and gaming templates can give new Machines with a dedicated GPU
