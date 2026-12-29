@@ -434,6 +434,12 @@ def desktop_surface_contract(name: str) -> None:
 LOCK = ROOT / "roles/host_desktop_hyprland/templates/hyprlock.conf.j2"
 # Every setting of the lock that draws words.
 LOCK_WORDS = ("text", "placeholder_text", "fail_text")
+# The names the product had before, and the old lock's subtitle, in any case.
+# Sfere stays the name of the networks view in the shell; the lock has no view.
+LOCK_FORMER = re.compile(r"hyperlab|sfere|platform", re.IGNORECASE)
+# The two labels that run a command: the time, and the date on one line.
+LOCK_TIME = "cmd[update:1000] date +%H:%M"
+LOCK_DATE = "cmd[update:60000] date +'%A %-d %B'"
 
 
 def lock_blocks(source: str) -> list[tuple[str, dict[str, str]]]:
@@ -504,7 +510,7 @@ def lock_contract(name: str) -> None:
         require(len(fields) == 1 and len(grounds) == 1, "host lock has not one field and one background")
         require(all("text" in label for label in labels), "a label of the host lock has no text")
         words = [part[key] for _, part in blocks for key in LOCK_WORDS if key in part]
-        require(not any(OLD.search(value) or "platform" in value.lower() for value in words),
+        require(not any(LOCK_FORMER.search(value) for value in words),
                 "host lock restored a retired wordmark")
         shown = sum(value.lower().count(name.lower()) for value in words)
         require(shown == 1, f"the host lock shows the product name {shown} times, not once")
@@ -512,11 +518,13 @@ def lock_contract(name: str) -> None:
         require(len(named) == 1, "the product name of the host lock is not in a label")
         require(named[0]["text"] == name,
                 f"the host lock's name is {named[0]['text']!r}, not the shared product name")
-        clocks = [(label, re.fullmatch(r"cmd\[update:\d+\] date \+(.+)", label["text"])) for label in labels]
-        dates = [label for label, clock in clocks if clock is not None and clock[1] != "%H:%M"]
-        require(len(dates) == 1 and sum(clock is not None for _, clock in clocks) == 2,
-                "host lock has not one time and one date")
-        date, field = dates[0], fields[0]
+        # The spacing below is that of single lines: the date is the known
+        # weekday, day and month, and nothing else on the lock runs a command.
+        commands = [label for label in labels if "cmd[" in label["text"]]
+        require(sorted(label["text"] for label in commands) == sorted((LOCK_TIME, LOCK_DATE)),
+                "the labels of the host lock that run a command are not its time and its one-line date")
+        date = next(label for label in commands if label["text"] == LOCK_DATE)
+        field = fields[0]
         # The same settings as the date: nothing turns, moves, answers a
         # click or runs a command.
         require(set(named[0]) == set(date), "the host lock's name has other settings than the date")

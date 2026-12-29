@@ -183,7 +183,8 @@ through an AST scan. The same scan checks shell-action stderr prefixes;
 the guest lock-label function and guest Ly task data pin the known
 lock/login strings. The rendered host hyprlock file is parsed block by
 block: its texts hold the current name once, in a label of its own between
-the date and the field, and no former name. Parsed host Ly defaults pin
+the date and the field, and neither `HyperLab`, `Sfere` nor `Platform` in
+any case. Parsed host Ly defaults pin
 both Host labels to the current identity. Every repository desktop source, including the guest
 template, must be inventoried with its parsed Name and Comment. The QML scan
 covers the host shell and guest workspace recursively, allowing exactly one
