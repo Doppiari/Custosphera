@@ -72,7 +72,9 @@ its requests to the adapter from 1 to 2147483647 and writes one only for
 that output, when its name is a plain connector name, and for one of the
 nine slots. The adapter's answer goes to whoever asked and never counts
 as a workspace reading. A separate reading says whether a current focus
-answer shows no window and no fullscreen surface.
+answer shows no window and says that nothing is fullscreen. An answer
+that leaves fullscreen out is still a focus answer for the rest of the
+shell, but it does not show a bare desktop.
 
 With the variable unset the state names no output, writes no request and
 starts no poll of its own. The watcher's standard input is declared

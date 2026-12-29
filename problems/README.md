@@ -4,6 +4,9 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [`guardian-fullscreen-left-unsaid.md`](guardian-fullscreen-left-unsaid.md):
+  a focus answer that did not say whether a surface is fullscreen counted as
+  a bare desktop for the Guardian; only the compositor saying false does now.
 - [`guardian-renderer-lifetime.md`](guardian-renderer-lifetime.md): the
   integrated graphics seen on one output could let the wallpaper move on
   another, and a late answer could bring that back; each answer now belongs

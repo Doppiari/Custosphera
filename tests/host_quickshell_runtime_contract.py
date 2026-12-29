@@ -4487,6 +4487,16 @@ GUARDIAN_DESKTOP = GUARDIAN_FIXTURE + r"""
             check(!sharedState.guardianDesktopExposed, "the desktop was bare before the compositor said so");
             focus(bare);
             check(sharedState.guardianDesktopExposed, "a fresh focus answer with no window is not a bare desktop");
+            // An answer that does not say whether a surface is fullscreen is
+            // still a focus answer, but it rules nothing out.
+            focus({pid: null, app_id: "", window_id: "", xwayland: false});
+            check(sharedState.focusSourceState === "ok" && sharedState.focusPayload.fullscreen === false
+                  && fresh(sharedState.focusSourceState, sharedState.focusObservedAt),
+                  "a focus answer without the fullscreen member is no longer read");
+            check(!sharedState.guardianDesktopExposed,
+                  "a focus answer that does not say whether a surface is fullscreen left the desktop bare");
+            focus(bare);
+            check(sharedState.guardianDesktopExposed, "the compositor's word that nothing is fullscreen was not taken");
             for (const covered of [{pid: 4242}, {app_id: "foot"}, {window_id: "0x1"}, {fullscreen: true},
                                    {pid: 4242, app_id: "foot", window_id: "0x1"}]) {
                 focus(bare);

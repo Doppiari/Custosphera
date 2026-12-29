@@ -762,11 +762,12 @@ Scope {
         : ""
 
     // No window has the focus and nothing is fullscreen, by a current
-    // answer of the compositor.
+    // answer of the compositor. An answer that leaves fullscreen out rules
+    // nothing out.
     readonly property bool guardianDesktopExposed:
         state.sourceState(state.focusSourceState, state.focusObservedAt) === "ok"
         && state.focusPayload.pid === null && state.focusPayload.app_id === ""
-        && state.focusPayload.window_id === "" && !state.focusPayload.fullscreen
+        && state.focusPayload.window_id === "" && state.focusPayload.fullscreen_ruled_out === true
 
     // The compositor's own identity for the focused surface. This is host
     // metadata about a host process: it names a window, and it is never a
@@ -779,6 +780,7 @@ Scope {
         "app_id": "",
         "window_id": "",
         "fullscreen": false,
+        "fullscreen_ruled_out": false,
         "xwayland": false
     })
 
@@ -3440,6 +3442,9 @@ Scope {
             "window_id":
                 typeof parsed.window_id === "string" ? parsed.window_id : "",
             "fullscreen": parsed.fullscreen === true,
+            // Only the compositor saying false: an answer without the member
+            // does not show a fullscreen surface, and does not exclude one.
+            "fullscreen_ruled_out": parsed.fullscreen === false,
             "xwayland": parsed.xwayland !== false
         };
 
