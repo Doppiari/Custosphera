@@ -13715,3 +13715,37 @@ of 27 px at 96 dpi. The contrast is that of the label's colour over the
 `color` of the lock's own background block, not over the artwork. This is
 software verification only: hyprlock was not run, and the locked screen has
 not been seen on a laptop.
+
+### Former names in any case, and the date that is a date
+
+A later reading found two gaps, each a break that stayed green. The contract
+refused three spellings of `HyperLab` only: a label that said `Sfere`, the
+name before this one, or `hyperlab` in small letters passed. And it took for
+the date any label that ran `date` with a format other than the time's: a
+second time, or a date on two lines that the spacing of single lines does
+not hold for, passed as the date.
+
+The texts of the lock now hold neither `hyperlab`, `sfere` nor `platform` in
+any case. Sfere stays the name of the networks view in the shell; the lock
+has no view. The labels that run a command are the time and the date, each
+with its exact text, and no other.
+
+Seen green on the contract as it was, then red on this one, each break alone
+with the same copy and restore; the nineteen above were run again and are
+red with the same lines.
+
+| Mutation | Break | Before | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `former-name-sfere` | One more label says `Sfere`. | green | `host lock restored a retired wordmark` |
+| `former-name-small` | One more label says `hyperlab`. | green | `host lock restored a retired wordmark` |
+| `former-name-in-field` | The field's placeholder reads `sfere password`. | green | `host lock restored a retired wordmark` |
+| `date-is-a-time` | The date's format is `'%H:%M'`. | green | `the labels of the host lock that run a command are not its time and its one-line date` |
+| `date-two-lines` | The date's format is `'%A%n%-d %B'`. | green | the same |
+| `third-command` | One more label runs `hostname` every second. | green | the same |
+| `date-other-command` | The date's label runs `uptime -p`. | red: `host lock has not one time and one date` | the same |
+| `time-other-format` | The time's format is `%H:%M:%S`. | red: `host lock has not one time and one date` | the same |
+
+`third-command` was not asked for: it was found while the two gaps were
+closed. `python tests/host_hyprland_parity_contract.py` stayed `OK` under
+all eight: it looks for the start of the time's line and for the reminder,
+not for the date's.
