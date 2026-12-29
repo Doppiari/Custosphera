@@ -13437,3 +13437,149 @@ All fifty-two were red. `pragma ComponentBehavior: Bound` has no row: the
 file declares no component of its own, and no check tells the file with the
 pragma from the file without it. These observations are software
 verification only.
+## One command deletes a shut-off Machine
+
+[ADR 0053](../docs/adr/0053-withdraw-machine-intent.md), Implementation and
+evidence. `R` is `roles/host_desktop_common/files/privatestack-machine-delete.py`
+and `T` is `roles/host_desktop_common/tasks/main.yml`. The check is
+`python tests/host_machine_delete_contract.py`: the real program in its own
+session on a PTY, in a temporary checkout, with recording stand-ins for
+`hyperlabctl` and `ansible-playbook` that write into one list. Run on
+2026-12-29, each break alone, with the file restored from a saved copy after
+it and its digest compared with the one taken before the first; the check was
+green before the first break and after the last.
+
+### The two steps
+
+| Mutation | Break in `R` | Observed red |
+| --- | --- | --- |
+| `forget-whatever-the-status` | `delete()`: the branch for a playbook that did not end with 0 is `if False`. | `after a playbook that ended with 2:` the three calls, `forget` among them |
+| `exit-two-whatever-the-playbook` | That branch returns 2. | `a playbook that ended with 4 gave exit 2` |
+| `failed-destroy-says-nothing` | That branch does not call `kept_after_destroy()`. | `a failed destroy does not say what stays and the two commands that finish it, the playbook first` |
+| `become-prompt-dropped` | `destroy_argv()` has no `-K`. | `the calls are not the inventory, the reviewed destroy and forget, in order` |
+| `confirmation-dropped` | `destroy_argv()` has no `guest_confirm_destroy`. | the same |
+| `confirmation-is-not-the-name` | `guest_confirm_destroy=yes`. | the same |
+| `prompt-before-the-playbook` | `-K` comes before the playbook: not the registry's argv. | the same |
+| `forget-without-confirm` | `forget_argv()` has no `--confirm NAME`. | the same |
+| `playbook-input-not-the-terminal` | The playbook is started with `stdin=subprocess.DEVNULL`. | `the playbook's input is not the terminal, where the become prompt is asked` |
+| `forget-has-the-terminal` | `forget` is started without `stdin=subprocess.DEVNULL`. | `forget was given the terminal as its input` |
+| `output-buffered` | `say()` uses `print()`. | `on a pipe the run or its order differs`, the playbook's output before the command |
+| `done-reversed` | The lines of `forget` are printed in reverse. | `the output is not the destroy command, the playbook's own output, every removal and move of forget in its order, then the result` |
+| `moves-not-printed` | `forgotten()` gives no line for a moved log. | the same |
+
+### What `forget` answers
+
+| Mutation | Break in `R` | Observed red |
+| --- | --- | --- |
+| `failed-forget-not-read` | `forget()`: the branch for a status other than 0 is `if False`. | `a forget that stopped half way: exit 1, not 2` |
+| `failed-forget-ends-with-zero` | That branch returns 0. | `a forget that stopped half way: exit 0, not 2` |
+| `unreadable-answer-is-done` | An answer that cannot be read counts as an empty list. | `an answer that is not JSON: exit 0, not 1` |
+| `answer-for-another-machine` | `forgotten()` does not compare the answer's Machine. | `an answer for another Machine: exit 0, not 1` |
+| `entry-shape-unchecked` | An entry that is neither a removal nor a move is printed as it is. | `an entry that is neither a removal nor a move: exit 0, not 1` |
+| `entry-values-unchecked` | The paths of an entry need not be text. | `a path that is not text: exit 0, not 1` |
+| `forget-without-limit` | `forget` runs with no time limit. | `a forget that does not end: exit 0, not 1` |
+
+### Refusals
+
+| Mutation | Break in `R` | Observed red |
+| --- | --- | --- |
+| `running-accepted` | `deletable()`: the state is not compared. | `a running Machine: a step ran` |
+| `product-membership-unchecked` | `product_managed` is not asked. | `a domain that is not a product Machine: a step ran` |
+| `domain-presence-unchecked` | `runtime_present` is not asked. | `a Machine without a domain: the refusal is not one sentence that says 'no domain'` |
+| `domain-presence-truthy` | `runtime_present` only has to be true-ish. | `a row whose presence is not a boolean: a step ran` |
+| `drift-unchecked` | `runtime_drift` is not asked. | `a drifted Machine: the refusal is not one sentence that says 'does not match its record'` |
+| `drift-falsy` | `runtime_drift` only has to be false-ish. | `a row that does not say whether it drifted: a step ran` |
+| `provisioning-unchecked` | `provisioning.running` is not asked. | `a Machine being provisioned: a step ran` |
+| `provisioning-falsy` | `provisioning.running` only has to be false-ish. | `a row that does not say whether it is being provisioned: a step ran` |
+| `first-row-judged` | `inventory_row()` takes the first row, whatever its name. | `a shut-off Machine was not deleted: 2`, refused for the running Machine listed before it |
+| `duplicate-row-accepted` | A name listed twice is taken once. | `a name listed twice: a step ran` |
+| `rows-not-judged` | The rows only have to be a list. | `an inventory with a row that is not one: not refused with exit 2: 1`, a traceback |
+| `unjudged-rows-skipped` | A row that is not one, or has no name, is skipped where the row is looked for. | green |
+| `rows-not-judged-and-skipped` | Both of the two above. | `an inventory with a row that is not one: a step ran` |
+| `inventory-status-ignored` | The status of the inventory read is not asked. | `an inventory that fails with rows: a step ran` |
+| `inventory-without-limit` | The inventory read has no time limit. | `an inventory that does not answer: a step ran` |
+| `spec-not-checked` | `main()` does not look at the generated spec. | `a missing spec: a step ran` |
+| `playbook-not-checked` | `main()` does not look at the destroy playbook. | `a missing destroy playbook: a step ran` |
+| `linked-file-followed` | `regular_file()` follows a link at the file. | `a spec that is a link: a step ran` |
+| `file-kind-unchecked` | `regular_file()` does not ask for a regular file. | the same |
+| `linked-directory-followed` | `regular_file()` follows a link at a directory. | `a linked directory of generated specs: a step ran` |
+| `runs-anywhere` | `checkout()` does not compare the working directory. | `another directory: a step ran` |
+| `pointer-not-judged` | `checkout()` takes whatever the pointer holds. | `an empty pointer: a step ran` |
+| `empty-pointer-accepted` | `checkout()` asks only for a directory. | the same |
+| `name-shape-unchecked` | `argument()` does not match the name. | `a capital: the refusal is not one sentence that says 'usage: '`, the inventory read for `Srv-Del` |
+| `name-matched-to-a-line-end` | The name is matched with `match()`, not `fullmatch()`. | `a name that ends with a newline: the refusal is not one sentence that says 'usage: '` |
+| `extra-arguments-ignored` | `argument()` takes the first of several. | `the name twice: a step ran` |
+| `another-hyperlabctl` | `CLI` is `hyperlabctl`, found on the path. | `the program runs other programs or reads another pointer` |
+| `another-ansible` | `ANSIBLE` is found on the path. | the same |
+| `not-isolated` | The first line has no `-I`. | `the program does not run isolated from the user's Python environment` |
+
+### Signals
+
+| Mutation | Break in `R` | Observed red |
+| --- | --- | --- |
+| `step-two-after-a-signal` | `delete()`: after a signal in step 1 the run goes on as if the playbook had ended with 0. | `SIGTERM:` the three calls, `forget` among them |
+| `signal-not-read-after-step-one` | The note of the signal is not read when step 1 has ended. | `SIGTERM: the output does not say what stays and how to finish`, no signal named |
+| `signal-exit-is-the-playbook-status` | After a signal the exit status is the playbook's. | `SIGINT: exit 143, not 130` |
+| `playbook-not-terminated` | `run_playbook()` sends no SIGTERM. | `SIGTERM: the playbook was not ended with SIGTERM` |
+| `no-kill-after-the-grace` | No SIGKILL when the grace is over. | `privatestack-machine-delete did not end`, after twenty seconds |
+| `wait-does-not-look-for-a-signal` | The wait for the playbook never reads the note. | `privatestack-machine-delete did not end`, after thirty seconds |
+| `last-signal-decides` | `Stop.handle()` keeps the last signal, not the first. | `a later signal took over, or a step followed: 130` |
+| `interrupted-destroy-said-gone` | Any playbook ended under a signal is said to have destroyed the domain. | `SIGTERM: the output does not say what stays and how to finish` |
+| `finished-destroy-said-kept` | A playbook that ended with 0 under a signal is said not to have. | `a destroy that ended with 0 under a signal is not said done, with forget left` |
+| `signal-before-step-one-ignored` | `main()` does not read the note before step 1. | `a step was announced after SIGTERM` |
+| `stop-before-step-one-is-a-refusal` | `entry()` answers a stop before step 1 as a refusal. | `a signal before step 1: exit 2` |
+| `forget-in-the-terminal-session` | `forget` is not started in a session of its own. | `forget received a signal meant for the program: SIGINT` |
+| `hangup-is-an-error` | `say()` lets a failed write through. | `a closed terminal: exit 120` |
+| `grace-is-shorter` | `PLAYBOOK_GRACE = 3`. | `a cancelled playbook does not get the provisioner's ten seconds: 3` |
+
+### The install
+
+Each break of `T` was run against this contract and against
+`python tests/shell_reload_after_apply_contract.py`, which computes that the
+prediction equals every copy of shell code.
+
+| Mutation | Break in `T` | This contract | The reload contract |
+| --- | --- | --- | --- |
+| `installed-0644` | The copy has mode `0644`. | red: `the install is conditional, or not the program as root 0755` | red: `the prediction does not cover exactly the shell-code copies` |
+| `installed-for-the-user` | The copy's owner is the administrator. | red: the same | red: `a shell-code copy is not root-owned like the prediction` |
+| `installed-on-a-condition` | The copy has a `when`. | red: the same | red: `a shell-code copy has another condition` |
+| `install-task-dropped` | No copy. | red: `the role installs /usr/local/bin/privatestack-machine-delete 0 times` | red: `the prediction does not cover exactly the shell-code copies`, one extra |
+| `prediction-entry-dropped` | No entry in the prediction. | red: `the prediction does not hold the program as it is installed: []` | red: the same, one missing |
+| `prediction-mode-differs` | The entry has mode `0644`. | red: `the prediction does not hold the program as it is installed` | red: the same |
+
+Sixty-eight of the sixty-nine breaks were red: sixty-two of the sixty-three
+in `R`, and all six in `T` in both contracts.
+
+`unjudged-rows-skipped` is green because it changes nothing by itself: the
+rows are judged, all of them, before the Machine's row is looked for, so a
+row that is not one never reaches the line that was broken. With that
+judgment gone too (`rows-not-judged-and-skipped`) the run goes on over such a
+row, and the contract is red.
+
+Two breaks, `domain-presence-unchecked` and `drift-unchecked`, are red for a
+refusal that came from another check than the one broken, which the contract
+tells apart by the sentence. Without the presence
+or the drift being asked, a Machine without a domain and a drifted one are
+still refused, as not shut off: the rows `hyperlabctl` gives them say so in
+their state as well. The rows that say `shut off` and contradict it in one
+field (`a shut-off row without a domain`, `a shut-off row that says it
+drifted`) are the contract's own, and no listing of the product gives them
+today; `domain-presence-truthy`, `drift-falsy` and `provisioning-falsy` are
+red only by such rows.
+
+`no-kill-after-the-grace` and `wait-does-not-look-for-a-signal` are red by
+the contract's own time limit, twenty and thirty seconds. The grace itself is
+one second there: that the installed program waits ten is held only by the
+comparison of its constant with the provisioner's (`grace-is-shorter`).
+
+The four breaks that would do the most harm are each seen red: `forget`
+whatever the playbook's status (`forget-whatever-the-status`), a running
+Machine accepted (`running-accepted`), `-K` or the confirmation dropped
+(`become-prompt-dropped`, `confirmation-dropped`) and step 2 after a signal
+(`step-two-after-a-signal`).
+
+This is software verification only. The inventory rows are built with the
+function `hyperlabctl` builds them with, from a record the contract writes,
+and the answer of `forget` is the stand-in's: neither `hyperlabctl` nor the
+destroy playbook ran, nothing asked for a password, and no domain was
+destroyed. The command was not run on Nitro.
