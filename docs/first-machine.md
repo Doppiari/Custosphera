@@ -675,30 +675,51 @@ delete this way:
 | The command refuses when | What to do |
 | --- | --- |
 | the Machine is running, paused or in any state other than `shut off` | shut it down first |
-| the Machine was not created: it has a record and no domain | nothing is there to destroy; `hyperlabctl machine forget` removes the record by hand, with the refusals listed below |
+| the Machine has a record and no domain (`not-created`) | a Machine that was never made has nothing to destroy, and `hyperlabctl machine forget` removes its record, with the refusals listed below. After a destroy that failed or was stopped it is another matter: see the first failure below before anything is forgotten |
 | the domain does not match the Machine's record (`configuration-drift`) | no command deletes such a Machine yet |
 | a provisioning of the Machine is running | wait for it to end, or stop it |
+| the creation of the Machine stopped in step 1 (its receipt reads `failed` or `interrupted` there) | `forget` keeps the record of such a Machine, as its table below says, so the disk is not destroyed first. No command discards such a Machine yet |
+| the Machine's provisioning cannot be judged: its receipt or its lock cannot be read, the receipt is not the one of this record (`stale`), or its Template has no reviewed provisioning | the sentence gives what `hyperlabctl` read. `forget` looks at the same receipt once the disk is gone and may keep the record, so nothing is destroyed on a guess |
 | no Machine of that name is in the inventory | check the name with `hyperlabctl machine list` |
-| the inventory cannot be read | the sentence says why; nothing is deleted on a guess |
+| the inventory cannot be read, or its answer writes a key twice | the sentence says why; nothing is deleted on a guess |
 | `vm-specs/.generated/dev-01.yml` or `playbooks/vm-destroy.yml` is missing, or is not a regular file | the destroy command needs both |
+| `/etc/hyperlabctl/checkout` is a link, is not a regular file, or holds anything but the checkout's path in one line | the command takes the checkout from that file alone |
 | it is run outside the checkout, or with anything but one Machine name | `cd` to the checkout |
+
+A Machine whose provisioning stopped after step 1, was verified, failed a
+verification or has no receipt at all is deleted like one that finished.
 
 When a step fails, the command says what is left and how to finish:
 
 - **The playbook does not end with 0.** `forget` is not run, and the command
   ends with the playbook's exit status. It prints `dev-01 was not deleted.
   Nothing else was removed: its record, spec, runtime inventory and receipt
-  stay.` and the two commands above, to run by hand in that order once the
-  cause is dealt with.
+  stay.` and the two commands above: run the first again once the cause is
+  dealt with, and the second only after the first has ended with 0. The
+  playbook removes the domain before the disk and the identity state. If
+  `hyperlabctl machine inventory` then shows the Machine as `not-created`,
+  the playbook stopped after it removed the domain: part of the disk or
+  identity state may be left, the destroy command no longer finds a domain
+  to work on, and the record and the spec are what that part is found by.
+  See what the playbook reported before anything else is removed, and do
+  not run `forget` to tidy up.
 - **`forget` fails after the domain is gone.** The command prints `The
-  domain of dev-01 is gone. These stay:` with what `forget` itself said,
-  then the `forget` command to run again, and ends with a status other
-  than 0.
+  domain of dev-01 is gone. These stay: its record, spec, runtime inventory,
+  receipt and provisioning logs, except what the message below says was
+  removed or moved.`, then what `forget` itself said, and ends with a status
+  other than 0. While `hyperlabctl machine list` still shows the Machine,
+  the `forget` command it prints finishes the job. Once the record is gone
+  that command finds no Machine, and what `forget` named as kept is moved
+  or removed by hand, as described at the end of this section.
 - **Ctrl-C, or a closed terminal, during the first step.** The playbook is
   ended, `forget` is not run, and the command prints the same two commands
-  and ends with 128 plus the signal's number (130 for Ctrl-C). The playbook
-  may have stopped half way. Once the domain is gone the second step is no
-  longer interrupted: it takes a moment and is not left half done.
+  with the same warning and ends with 128 plus the signal's number (130 for
+  Ctrl-C). The playbook may have stopped half way. If it had just ended
+  with 0, the command says that the domain is gone and prints the `forget`
+  command instead. Once the second step has started, Ctrl-C and a closed
+  terminal no longer stop it. Only its own limit of 120 seconds does:
+  `forget` is then stopped, may have removed part of what it removes, and
+  is reported like a `forget` that failed.
 
 The program is installed by the host apply, as
 `/usr/local/bin/privatestack-machine-delete`.

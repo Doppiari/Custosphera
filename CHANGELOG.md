@@ -19,10 +19,12 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Added:** one command, `privatestack-machine-delete NAME`, run from the checkout, now
   deletes a Machine that is shut off: it destroys the Machine with its disk, asking for the
   host password once, and then removes what still listed it for your user, keeping the output
-  of its setup runs. It refuses a Machine that is running, was never created, no longer
-  matches its record or is being set up, and when a step fails it says what is left and which
-  commands finish the job. The command arrives with the next apply of the host; this passes
-  the automated tests and has not been run on a laptop yet.
+  of its setup runs. It refuses a Machine that is running, has no domain, no longer matches
+  its record or is being set up, and also one whose creation was cut off in its first step
+  or whose setup record cannot be read, because the second step would then keep the Machine's
+  record after its disk was gone. When a step fails it says what is left, which command to
+  run again and when the other one must wait. The command arrives with the next apply of the
+  host; this passes the automated tests and has not been run on a laptop yet.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read

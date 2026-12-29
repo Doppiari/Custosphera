@@ -4,9 +4,13 @@
 Run in the reviewed checkout, with the Machine's name as the only argument.
 Before anything runs or is asked, the Machine must be the one row of that
 name in `hyperlabctl machine inventory`: a product Machine whose domain
-libvirt lists, matching its record, shut off and not being provisioned; and
-its generated spec and the destroy playbook must be regular files of the
-checkout. Anything else is a refusal in one sentence, with exit status 2.
+libvirt lists, matching its record, shut off and not being provisioned. Its
+provisioning must be one `hyperlabctl` could read and `forget` will accept:
+a receipt or a lock that cannot be read, and a creation that stopped in its
+first step, are refused here, before the disk is destroyed, because `forget`
+would keep such a Machine's record afterwards. The generated spec and the
+destroy playbook must be regular files of the checkout. Anything else is a
+refusal in one sentence, with exit status 2.
 
 Step 1 runs the reviewed destroy command, `ansible-playbook
 playbooks/vm-destroy.yml -K` on the Machine's own projection, with this
@@ -22,9 +26,15 @@ under provisioning/deleted/, and prints everything it removed or moved.
 
 SIGINT, SIGTERM or SIGHUP before or during step 1 ends the playbook
 (SIGTERM, then SIGKILL after PLAYBOOK_GRACE), never starts step 2 and ends
-this program with 128 plus the signal. Once the domain is gone, step 2 runs
-to its end whatever arrives: cut half way it would leave part of what it
-removes, and it takes no input and has a time limit of its own.
+this program with 128 plus the signal. Once the domain is gone, no signal
+stops step 2: cut half way it would leave part of what it removes. Only its
+own time limit, FORGET_TIMEOUT, stops it, and that is reported as a step 2
+that failed and may be half done.
+
+A destroy that fails or is stopped may have removed the domain and left
+part of its disk or identity state. This program cannot see that, so it
+never runs `forget` then, and says that `forget` is for after a destroy
+that ended with 0: the record and the spec are what the rest is found by.
 """
 from __future__ import annotations
 
@@ -57,6 +67,12 @@ PLAYBOOK_GRACE = 10
 # How often the wait for the playbook looks for an ending signal, in seconds.
 POLL = 0.2
 ENDING = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+# What `hyperlabctl` may read of the Machine's provisioning receipt for the
+# Machine to be deleted here. A run that is over, a verification (it looks
+# at a domain that exists), or no receipt at all: a Machine made by hand.
+SETTLED = ("finished", "verified", "verification-failed", "missing")
+# A run that stopped: only after its first step, the creation, ended with 0.
+STOPPED = ("failed", "interrupted")
 
 
 class Refused(ValueError):
@@ -110,22 +126,51 @@ def argument(args: list[str]) -> str:
     return args[0]
 
 
-def checkout() -> Path:
-    """The reviewed checkout, which must be where this program runs."""
+def pointed() -> str:
+    """What the pointer holds. It is one regular file, never a link to one."""
+    unreadable = f"{POINTER} cannot be read, so the reviewed checkout is not known"
     try:
-        named = POINTER.read_text(encoding="utf-8").strip()
+        descriptor = os.open(POINTER, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        raise Refused(unreadable) from None
+    try:
+        regular = stat.S_ISREG(os.fstat(descriptor).st_mode)
+    except OSError:
+        os.close(descriptor)
+        raise Refused(unreadable) from None
+    if not regular:
+        os.close(descriptor)
+        raise Refused(f"{POINTER} is not a regular file, so the reviewed checkout is not known")
+    try:
+        with os.fdopen(descriptor, "rb") as stream:
+            return stream.read().decode("utf-8")
     except (OSError, ValueError):
-        raise Refused(f"{POINTER} cannot be read, so the reviewed checkout is not known") from None
-    repo = Path(named)
-    require(named != "" and repo.is_absolute() and repo.is_dir(),
-            f"{POINTER} does not name the directory of the reviewed checkout")
-    repo = repo.resolve()
+        raise Refused(unreadable) from None
+
+
+def checkout() -> Path:
+    """The reviewed checkout, which must be where this program runs. The
+    pointer holds exactly one line, an absolute path, as the shell's refresh
+    requires of it; the directory itself may be named through a link."""
+    lines = pointed().splitlines()
+    require(len(lines) == 1 and Path(lines[0]).is_absolute() and Path(lines[0]).is_dir(),
+            f"{POINTER} does not name the directory of the reviewed checkout in one line")
+    repo = Path(lines[0]).resolve()
     require(Path.cwd().resolve() == repo, f"a Machine is deleted from the reviewed checkout: cd {repo}")
     return repo
 
 
 def one_line(text: str) -> str:
     return " ".join(text.split())[:300]
+
+
+def unique_object(pairs: list[tuple[str, object]]) -> dict:
+    """A JSON object whose keys are each written once. Two values for one
+    key are two answers, whichever a parser would keep."""
+    keys = [key for key, _value in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("a key is repeated")
+    return dict(pairs)
 
 
 def inventory_row(repo: Path, machine: str) -> dict:
@@ -142,9 +187,10 @@ def inventory_row(repo: Path, machine: str) -> dict:
     require(result.returncode == 0,
             f"{unreadable}: {one_line(result.stderr) or f'hyperlabctl ended with status {result.returncode}'}")
     try:
-        document = json.loads(result.stdout)
+        document = json.loads(result.stdout, object_pairs_hook=unique_object)
     except ValueError:
-        raise Refused(f"{unreadable}: the answer of hyperlabctl is not JSON") from None
+        raise Refused(f"{unreadable}: the answer of hyperlabctl is not JSON "
+                      "with every key written once") from None
     rows = document.get("machines") if isinstance(document, dict) else None
     require(isinstance(rows, list)
             and all(isinstance(row, dict) and isinstance(row.get("name"), str) for row in rows),
@@ -171,6 +217,30 @@ def deletable(machine: str, row: dict) -> None:
     require(state == "shut off", f"{machine} is not shut off (state: {shown}); shut it down first")
     require(isinstance(provisioning, dict) and provisioning.get("running") is False,
             f"a provisioning of {machine} is running, or the inventory does not say that none is")
+    settled(machine, provisioning)
+
+
+def settled(machine: str, provisioning: dict) -> None:
+    """The provisioning verdict is one this program knows, and one after
+    which `forget` does not keep the record.
+
+    "running: false" alone is also what an unreadable receipt or lock reads
+    as. And `forget` refuses a Machine whose creation stopped in step 1,
+    for as long as its record says so: destroying its disk first would
+    leave a record that no command removes.
+    """
+    receipt, step, reason = provisioning.get("receipt"), provisioning.get("step"), provisioning.get("reason")
+    word = receipt if isinstance(receipt, str) and receipt.isprintable() and len(receipt) <= 40 else "unreadable"
+    why = f": {one_line(reason)}" if isinstance(reason, str) and reason.strip() else ""
+    unjudged = (f"the provisioning of {machine} cannot be judged (receipt: {word}{why}); "
+                "it is not deleted here")
+    if receipt in STOPPED:
+        require(isinstance(step, int) and not isinstance(step, bool) and step >= 1, unjudged)
+        require(step > 1, f"the creation of {machine} stopped in step 1 ({receipt}), and "
+                          "`hyperlabctl machine forget` keeps the record of such a Machine; "
+                          "it is not deleted here")
+    else:
+        require(isinstance(receipt, str) and receipt in SETTLED, unjudged)
 
 
 def regular_file(repo: Path, relative: str) -> None:
@@ -228,28 +298,38 @@ def run_playbook(argv: list[str]) -> int:
 
 
 def kept_after_destroy(machine: str, argv: list[str]) -> None:
-    """What stays when step 1 did not end with 0, and how to finish."""
+    """What stays when step 1 did not end with 0, and how to finish. The
+    playbook removes the domain before the disk: whether it got that far is
+    not known here, so `forget` is tied to a destroy that ended with 0."""
     report(f"{machine} was not deleted. Nothing else was removed: its record, spec, runtime inventory "
            "and receipt stay.")
-    report("These two commands finish it, in this order:")
+    report("Run the first command again, and the second only after the first has ended with 0:")
     report(f"  {shlex.join(argv)}")
     report(f"  {forget_hint(machine)}")
+    report(f"Do not run the second while the first fails. If `hyperlabctl machine inventory` then shows "
+           f"{machine} as not-created, the first stopped after it removed the domain, and part of the disk "
+           "or identity state may be left: the record and the spec are what that part is found by, so see "
+           "what the playbook reports before anything else is removed.")
 
 
 def kept_after_forget(machine: str, message: str) -> None:
-    """What stays when the domain is gone and step 2 did not finish."""
+    """What stays when the domain is gone and step 2 did not finish. The
+    command finds the Machine by its record: once `forget` has removed
+    that, its own message says what is left to deal with by hand."""
     report(f"The domain of {machine} is gone. These stay: its record, spec, runtime inventory, receipt "
            "and provisioning logs, except what the message below says was removed or moved.")
     report(message)
-    report("This command finishes it:")
+    report(f"While `hyperlabctl machine list` still shows {machine}, this command finishes it:")
     report(f"  {forget_hint(machine)}")
+    report(f"Once the record of {machine} is gone that command finds no Machine: move or remove by hand "
+           "what the message above names as kept.")
 
 
 def forgotten(machine: str, text: str) -> list[str] | None:
     """One line for every entry of forget's `done` list, in its order; None
     when the answer is not the list of this Machine."""
     try:
-        answer = json.loads(text)
+        answer = json.loads(text, object_pairs_hook=unique_object)
     except ValueError:
         return None
     done = answer.get("done") if isinstance(answer, dict) else None
@@ -277,7 +357,8 @@ def forget(repo: Path, machine: str) -> int:
         result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                 timeout=FORGET_TIMEOUT, check=False, start_new_session=True)
     except subprocess.TimeoutExpired:
-        kept_after_forget(machine, f"`forget` did not end in {FORGET_TIMEOUT} seconds and was stopped.")
+        kept_after_forget(machine, f"`forget` did not end in {FORGET_TIMEOUT} seconds and was stopped: "
+                                   "it may have removed part of what it removes.")
         return 1
     except (OSError, ValueError) as exc:
         kept_after_forget(machine, f"`forget` could not be run: {one_line(str(exc))}.")

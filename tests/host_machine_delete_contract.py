@@ -12,8 +12,11 @@ the playbook's exit status and the answer of `forget` are set per case.
      removal and move is printed in its order.
   2. A playbook that does not end with 0: `forget` is not called, and the
      exit status is the playbook's.
-  3. Every refusal runs neither the playbook nor `forget`.
-  4. A `forget` that fails after the domain is gone says so.
+  3. Every refusal runs neither the playbook nor `forget`. What
+     `hyperlabctl` reads of real receipts and locks decides which
+     provisioning verdicts are refused.
+  4. A `forget` that fails after the domain is gone says so, with what
+     stays and when its command still applies.
   5. A signal while the playbook runs ends the playbook and starts nothing
      else; a signal once `forget` has started changes nothing.
   6. The role installs the program, and predicts it, as root 0755.
@@ -44,6 +47,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import host_machine_provision_contract as provision  # noqa: E402
 from hyperlabctl import registry  # noqa: E402
 from hyperlabctl.commands.machine import _intent_row  # noqa: E402
+from hyperlabctl.machine_provision import SERVER_STEP_IDS, STEP_LABELS  # noqa: E402
 
 SOURCE = ROOT / "roles/host_desktop_common/files/privatestack-machine-delete.py"
 TASKS = ROOT / "roles/host_desktop_common/tasks/main.yml"
@@ -54,14 +58,25 @@ SPEC = f"vm-specs/.generated/{MACHINE}.yml"
 FORGET_HINT = f"hyperlabctl machine forget {MACHINE} --confirm {MACHINE}"
 KEPT = (f"{MACHINE} was not deleted. Nothing else was removed: its record, spec, runtime inventory "
         "and receipt stay.")
+RETRY = "Run the first command again, and the second only after the first has ended with 0:"
+HALF = (f"Do not run the second while the first fails. If `hyperlabctl machine inventory` then shows "
+        f"{MACHINE} as not-created, the first stopped after it removed the domain, and part of the disk "
+        "or identity state may be left: the record and the spec are what that part is found by, so see "
+        "what the playbook reports before anything else is removed.")
 GONE = f"The domain of {MACHINE} is gone. These stay:"
+GONE_LINE = (f"{GONE} its record, spec, runtime inventory, receipt and provisioning logs, except what "
+             "the message below says was removed or moved.")
+WHILE = f"While `hyperlabctl machine list` still shows {MACHINE}, this command finishes it:"
+BY_HAND = (f"Once the record of {MACHINE} is gone that command finds no Machine: move or remove by hand "
+           "what the message above names as kept.")
 PLAYBOOK_SAID = "fixture playbook output"
 
 require = provision.require
 
 
-# Records its argv, directory and terminal, prints a line and exits with the
-# number in `playbook_rc` (0 when there is none). While `hold` exists it
+# Records its argv, directory and terminal, prints a line, then the text of
+# `playbook_says` if there is one, and exits with the number in
+# `playbook_rc` (0 when there is none). While `hold` exists it
 # announces itself in `ready` and waits for the program's SIGTERM, which it
 # records in `terminated`, after `linger` seconds if given: "obedient" then
 # exits 143, "finishes" exits 0 as a playbook that had just ended would,
@@ -85,6 +100,8 @@ except OSError:
 with open(os.path.join(base, "calls.jsonl"), "a") as stream:
     stream.write(json.dumps(entry) + "\n")
 print("fixture playbook output", flush=True)
+if token("playbook_says"):
+    print(token("playbook_says"), flush=True)
 hold = token("hold")
 if hold:
     def terminated(signum, frame):
@@ -171,7 +188,14 @@ def record(machine: str) -> dict:
             "image": {"id": "arch", "sha256": "ab" * 32}}
 
 
-def row(machine: str = MACHINE, state: str = "shut off", *, running: bool = False, **changes) -> dict:
+FINISHED = {"status": "finished", "receipt": "finished", "record_sha256": provision.DIGEST,
+            "step": None, "steps": 3, "label": None, "step_ids": list(SERVER_STEP_IDS),
+            "running": False, "text": "Provisioned", "resume": None, "log": None,
+            "reason": "", "checks": None, "asserted": False, "next": None}
+
+
+def row(machine: str = MACHINE, state: str = "shut off", *, running: bool | None = False,
+        provisioning: dict | None = None, **changes) -> dict:
     """One row of `hyperlabctl machine inventory --json`.
 
     A Machine without a domain and a drifted one are the rows the CLI's own
@@ -184,13 +208,41 @@ def row(machine: str = MACHINE, state: str = "shut off", *, running: bool = Fals
     elif state not in ("not-created", "runtime-unavailable"):
         value.update(runtime_present=True, runtime_drift=False, managed=True, provenance="dev",
                      network="dev", networks=["dev"], gpu="No GPU", vfio=False)
-    value["provisioning"] = {"status": "finished", "receipt": "finished", "record_sha256": "cd" * 32,
-                             "step": None, "steps": 3, "label": None,
-                             "step_ids": ["create-domain", "inventory", "close-access"],
-                             "running": running, "text": "Provisioned", "resume": None, "log": None,
-                             "reason": "", "checks": None, "asserted": False, "next": None}
+    value["provisioning"] = dict(FINISHED, running=running) if provisioning is None else provisioning
     value.update(changes)
     return value
+
+
+class Pairs(list):
+    """A JSON object written with its keys as they are given, a repeated
+    one included."""
+
+
+def written(value: object) -> str:
+    """JSON text of a value; only a Pairs can repeat a key."""
+    if isinstance(value, Pairs):
+        return "{" + ", ".join(f"{json.dumps(key)}: {written(item)}" for key, item in value) + "}"
+    if isinstance(value, dict):
+        return written(Pairs(value.items()))
+    if isinstance(value, list):
+        return "[" + ", ".join(written(item) for item in value) + "]"
+    return json.dumps(value)
+
+
+def repeated(value: dict, key: str, first: object) -> Pairs:
+    """The same object with `key` written twice: `first`, then its own."""
+    return Pairs([(key, first), *value.items()])
+
+
+def receipt(state: str, results: tuple[str, ...], reason: str = "", digest: str = provision.DIGEST) -> dict:
+    """A server's provisioning receipt, as the provisioner writes it."""
+    return {"schema": 1, "machine": MACHINE, "record_sha256": digest, "state": state,
+            "started_at": "2026-12-29T10:00:00Z",
+            "ended_at": None if state == "running" else "2026-12-29T10:05:00Z",
+            "from_step": 1, "reason": reason,
+            "steps": [{"id": step, "label": STEP_LABELS[step], "result": result,
+                       "exit": {"ok": 0, "failed": 2}.get(result)}
+                      for step, result in zip(SERVER_STEP_IDS, results, strict=True)]}
 
 
 def document(rows: list) -> dict:
@@ -233,6 +285,20 @@ class Fixture(provision.Fixture):
                 {"moved": str(logs / f"{MACHINE}.log"), "to": f"{kept}.log"},
                 {"moved": str(logs / f"{MACHINE}.log.1"), "to": f"{kept}.log.1"},
                 {"removed": str(logs / f"{MACHINE}.lock")}]
+
+    def reading(self, document: dict | str | None, *, lock: str = "") -> dict:
+        """What `hyperlabctl` itself reads of this Machine's provisioning,
+        from a receipt written here and, if asked, a lock that is a link."""
+        self.receipts.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for directory in (self.state, self.state / "hyperlab", self.receipts):
+            directory.chmod(0o700)
+        path = self.receipts / f"{MACHINE}.json"
+        if document is not None:
+            path.write_text(document if isinstance(document, str) else json.dumps(document))
+            path.chmod(0o600)
+        if lock == "link":
+            (self.receipts / f"{MACHINE}.lock").symlink_to(self.base / "elsewhere.lock")
+        return provision.reading(self, MACHINE, workstation=False)
 
     def wait_for(self, name: str, terminal: Terminal) -> int:
         """The pid a held stub announced in the file `name`."""
@@ -415,18 +481,23 @@ def check_deletes() -> None:
 
 def check_destroy_fails() -> None:
     """Contract 2: nothing follows a playbook that did not end with 0."""
-    for status in (2, 4):
+    # The second case ends after the playbook said that it removed the
+    # domain: this program cannot tell, so it says the same in both.
+    undefined = "TASK [guest : Undefine the managed domain and remove identity state] changed"
+    for status, says in ((2, ""), (4, ""), (2, undefined)):
         with tempfile.TemporaryDirectory() as temp:
             fixture = Fixture(Path(temp))
             fixture.set("playbook_rc", status)
+            fixture.set("playbook_says", says)
             code, text, calls = run(fixture)
             require(started(calls) == ["destroy"],
                     f"after a playbook that ended with {status}: {shown(calls)}")
             require(code == status, f"a playbook that ended with {status} gave exit {code}")
             command = "  " + shlex.join([str(fixture.ansible), *destroy_command(fixture)[1:]])
-            require(in_order(text, [PLAYBOOK_SAID, KEPT, command, "  " + FORGET_HINT]),
-                    "a failed destroy does not say what stays and the two commands that finish it, "
-                    f"the playbook first: {text!r}")
+            require(in_order(text, [PLAYBOOK_SAID, *([says] if says else []), KEPT, RETRY, command,
+                                    "  " + FORGET_HINT, HALF]),
+                    "a failed destroy does not say what stays, the two commands with the second only "
+                    f"after the first has ended with 0, and what a missing domain then means: {text!r}")
             require("is deleted" not in text and GONE not in text,
                     f"a failed destroy is reported as a deletion: {text!r}")
             require(fixture.spec.is_file(), "fixture: the spec is gone")
@@ -496,9 +567,25 @@ def check_refusals() -> None:
             if value is None:
                 fixture.pointer.unlink()
             else:
-                fixture.pointer.write_text(value.format(base=fixture.base))
+                fixture.pointer.write_text(value.format(base=fixture.base, repo=fixture.repo))
             (fixture.base / "other").mkdir()
         return change
+
+    def pointer_link(fixture: Fixture) -> None:
+        real = fixture.base / "pointer.real"
+        fixture.pointer.rename(real)
+        fixture.pointer.symlink_to(real)
+
+    def pointer_directory(fixture: Fixture) -> None:
+        fixture.pointer.unlink()
+        fixture.pointer.mkdir()
+
+    def pointer_pipe(fixture: Fixture) -> None:
+        fixture.pointer.unlink()
+        os.mkfifo(fixture.pointer)
+
+    def pointer_bytes(fixture: Fixture) -> None:
+        fixture.pointer.write_bytes(os.fsencode(fixture.repo) + b"\xff\n")
 
     without_running = row()
     del without_running["provisioning"]["running"]
@@ -535,6 +622,16 @@ def check_refusals() -> None:
     refused("a row without provisioning", "provisioning", inventory(without_provisioning))
     refused("a provisioning that may be running", "provisioning", inventory(row(running=None)))
     refused("a state in another case", "is not shut off", inventory(row(state="Shut off")))
+    for label, verdict in {
+        "a receipt word this program does not know": dict(FINISHED, receipt="done"),
+        "no receipt word": {key: value for key, value in FINISHED.items() if key != "receipt"},
+        "a receipt word that is not text": dict(FINISHED, receipt=None),
+        "a failed run that names no step": dict(FINISHED, status="incomplete", receipt="failed", step=None),
+        "a failed run whose step is true": dict(FINISHED, status="incomplete", receipt="failed", step=True),
+        "a failed run whose step is text": dict(FINISHED, status="incomplete", receipt="failed", step="2"),
+        "a failed run in step 0": dict(FINISHED, status="incomplete", receipt="interrupted", step=0),
+    }.items():
+        refused(label, "cannot be judged", inventory(row(provisioning=verdict)))
 
     # An inventory that cannot be read is not an empty one.
     refused("an inventory the CLI refused", "cannot be read", answer("", 2, "hyperlabctl: libvirt is away\n"))
@@ -549,6 +646,19 @@ def check_refusals() -> None:
             answer(json.dumps(document([row()])), 1, "hyperlabctl: half an answer\n"))
     refused("an inventory that does not answer", "cannot be read",
             lambda fixture: fixture.set("inventory_hold", 20), limits={"CLI_TIMEOUT": 1})
+
+    # A key written twice says two things: the answer is not read, whichever
+    # of the two a parser would keep.
+    refused("an inventory with two lists of Machines", "cannot be read",
+            answer(written(repeated(document([row()]), "machines", [row(state="running")]))))
+    refused("a row with two states", "cannot be read",
+            answer(written(document([repeated(row(), "state", "running")]))))
+    refused("a row with two names", "cannot be read",
+            answer(written(document([repeated(row(), "name", "dev-01")]))))
+    refused("a provisioning that is and is not running", "cannot be read",
+            answer(written(document([row(provisioning=repeated(FINISHED, "running", True))]))))
+    refused("a row with two provisioning verdicts", "cannot be read",
+            answer(written(document([repeated(row(), "provisioning", dict(FINISHED, running=True))]))))
 
     # The two files the playbook is given.
     refused("a missing spec", SPEC, lambda fixture: fixture.spec.unlink())
@@ -567,6 +677,21 @@ def check_refusals() -> None:
     refused("a pointer that is not absolute", "checkout", pointer("repo"), inventory_read=False)
     refused("a pointer at a file", "checkout", pointer("{base}/pointer"), inventory_read=False)
     refused("an empty pointer", "checkout", pointer(""), inventory_read=False)
+    # The pointer is one regular file that holds one line, as the shell's
+    # refresh requires of it: a link to a valid pointer is not the pointer.
+    refused("a pointer that is a link to a valid one", "checkout", pointer_link, inventory_read=False)
+    refused("a pointer with a blank line after the checkout", "checkout", pointer("{repo}\n\n"),
+            inventory_read=False)
+    refused("a pointer with a blank line before the checkout", "checkout", pointer("\n{repo}\n"),
+            inventory_read=False)
+    refused("a pointer that names the checkout twice", "checkout", pointer("{repo}\n{repo}\n"),
+            inventory_read=False)
+    refused("a pointer with a space before the checkout", "checkout", pointer(" {repo}\n"),
+            inventory_read=False)
+    refused("a pointer that is only a newline", "checkout", pointer("\n"), inventory_read=False)
+    refused("a pointer that is a directory", "checkout", pointer_directory, inventory_read=False)
+    refused("a pointer that is a pipe", "checkout", pointer_pipe, inventory_read=False)
+    refused("a pointer that is not text", "checkout", pointer_bytes, inventory_read=False)
 
     # What it is given.
     for label, args in {
@@ -577,6 +702,126 @@ def check_refusals() -> None:
         "an option first": ["--yes", MACHINE], "a confirmation": [MACHINE, "--confirm", MACHINE],
     }.items():
         refused(label, "usage: ", args=args, inventory_read=False)
+
+
+def check_provisioning_verdicts() -> None:
+    """What `hyperlabctl` reads of the Machine's receipt and lock decides.
+
+    Each verdict is the one `provisioning_status()` gives for a receipt and
+    a lock written here. A verdict that cannot be read, and a creation that
+    stopped in its first step, are refused before the disk is destroyed:
+    `forget` would keep such a Machine's record afterwards. A run that
+    stopped in a later step, and a Machine without a receipt, are deleted.
+    """
+    step_one = "stopped in step 1"
+    unjudged = "cannot be judged"
+    failed_first = receipt("failed", ("failed", "pending", "pending"), "step 1 ended with exit status 2")
+    refusals = {
+        "a lock that cannot be read": (
+            receipt("running", ("ok", "running", "pending")), "link", "unreadable", None, unjudged),
+        "a creation that failed in step 1": (
+            receipt("failed", ("failed", "pending", "pending"), "step 1 ended with exit status 2"),
+            "", "failed", 1, step_one),
+        "a creation interrupted in step 1": (
+            receipt("interrupted", ("interrupted", "pending", "pending"), "stopped by SIGTERM"),
+            "", "interrupted", 1, step_one),
+        "a run that died in step 1": (
+            receipt("running", ("running", "pending", "pending")), "", "interrupted", 1, step_one),
+        "a receipt that is not JSON": ("state: finished\n", "", "unreadable", None, unjudged),
+        "a receipt of another record of this name": (
+            receipt("finished", ("ok", "ok", "ok"), digest="cd" * 32), "", "stale", None, unjudged),
+        # `forget` keeps this one too: the creation it records failed.
+        "a receipt whose steps are not this Machine's": (
+            dict(failed_first, steps=failed_first["steps"][:2]), "", "stale", None, unjudged),
+    }
+    for label, (document_, lock, word, step, reason) in refusals.items():
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Fixture(Path(temp))
+            verdict = fixture.reading(document_, lock=lock)
+            require(verdict["receipt"] == word and verdict["step"] == step and verdict["running"] is False,
+                    f"fixture: {label} reads {verdict}")
+            fixture.inventory(row(provisioning=verdict))
+            code, text, calls = run(fixture)
+            lines = [line for line in text.splitlines() if line.strip()]
+            require(not started(calls), f"{label}: a step ran: {shown(calls)}")
+            require(code == 2 and len(lines) == 1 and lines[0].startswith(f"{PROGRAM}: ")
+                    and reason in lines[0],
+                    f"{label}: not refused in one sentence that says {reason!r}: {code} {text!r}")
+
+    # A Template without reviewed provisioning: its receipt is never read,
+    # so nothing says what `forget` will find there.
+    with tempfile.TemporaryDirectory() as temp:
+        fixture = Fixture(Path(temp))
+        verdict = provision.provisioning_status(
+            provision.record(MACHINE, "workstation-unreviewed", "dev"),
+            record_sha256=provision.DIGEST, state_home=fixture.state)
+        require(verdict["receipt"] == "unreadable" and verdict["running"] is False
+                and verdict["steps"] is None, f"fixture: an unreviewed Template reads {verdict}")
+        fixture.inventory(row(provisioning=verdict))
+        code, text, calls = run(fixture)
+        lines = [line for line in text.splitlines() if line.strip()]
+        require(code == 2 and not started(calls) and len(lines) == 1 and unjudged in lines[0]
+                and "no reviewed provisioning" in lines[0],
+                f"a Machine of a Template without reviewed provisioning: not refused in one sentence "
+                f"that gives the reason: {code} {shown(calls)} {text!r}")
+
+    deleted = {
+        "a run that failed in step 2": (
+            receipt("failed", ("ok", "failed", "pending"), "step 2 ended with exit status 2"), "failed", 2),
+        "a run interrupted in step 3": (
+            receipt("interrupted", ("ok", "ok", "interrupted"), "stopped by SIGHUP"), "interrupted", 3),
+        "a run that died in step 2": (receipt("running", ("ok", "running", "pending")), "interrupted", 2),
+        "a finished run": (receipt("finished", ("ok", "ok", "ok")), "finished", None),
+        "no receipt": (None, "missing", None),
+    }
+    for label, (document_, word, step) in deleted.items():
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Fixture(Path(temp))
+            verdict = fixture.reading(document_)
+            require(verdict["receipt"] == word and verdict["step"] == step and verdict["running"] is False,
+                    f"fixture: {label} reads {verdict}")
+            fixture.inventory(row(provisioning=verdict))
+            code, text, calls = run(fixture)
+            require(code == 0 and started(calls) == ["destroy", "forget"],
+                    f"{label}: not deleted: {code} {shown(calls)} {text!r}")
+
+    # A verification looks at a domain that exists; its verdict, a failed
+    # one included, says nothing against the creation. These two rows are
+    # written here, with the words `provisioning_status()` uses.
+    for label, verdict in {
+        "a verified Machine": dict(FINISHED, status="verified", receipt="verified"),
+        "a verification that failed at its first check": dict(
+            FINISHED, status="incomplete", receipt="verification-failed", step=1),
+    }.items():
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Fixture(Path(temp))
+            fixture.inventory(row(provisioning=verdict))
+            code, text, calls = run(fixture)
+            require(code == 0 and started(calls) == ["destroy", "forget"],
+                    f"{label}: not deleted: {code} {shown(calls)} {text!r}")
+
+
+def check_pointer_forms() -> None:
+    """The pointer may end its one line with a newline, and may name the
+    checkout through a link to its directory."""
+
+    def newline(fixture: Fixture) -> None:
+        fixture.pointer.write_text(f"{fixture.repo}\n")
+
+    def linked_directory(fixture: Fixture) -> None:
+        link = fixture.base / "checkout"
+        link.symlink_to(fixture.repo)
+        fixture.pointer.write_text(f"{link}\n")
+
+    for label, change in {"a newline after the checkout": newline,
+                          "a link to the checkout's directory": linked_directory}.items():
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Fixture(Path(temp))
+            change(fixture)
+            code, text, calls = run(fixture)
+            require(code == 0 and started(calls) == ["destroy", "forget"]
+                    and calls[0]["argv"][:2] == ["--repo", str(fixture.repo.resolve())],
+                    f"a pointer with {label} was not taken: {code} {shown(calls)} {text!r}")
 
 
 def check_forget_fails() -> None:
@@ -596,13 +841,35 @@ def check_forget_fails() -> None:
     def answered(text: str):
         return lambda fixture: fixture.set("forget.out", text)
 
+    # What `forget` says when the record went and something after it did not.
+    orphaned = (f"hyperlabctl: forgetting {MACHINE} stopped (no space left); removed: /run/user/1000/"
+                f"{MACHINE}.ini, /state/machines/{MACHINE}.yml; kept: /state/provisioning/{MACHINE}.json; "
+                f"the record of {MACHINE} is gone, so move or remove what is kept by hand")
+
+    def withdrawn(fixture: Fixture) -> None:
+        fixture.set("forget.out", "")
+        fixture.set("forget.err", orphaned + "\n")
+        fixture.set("forget_rc", 2)
+
     def slow(fixture: Fixture) -> None:
         fixture.set("forget_hold", 20)
 
     done = Fixture.done
     cases = {
         "a forget that stopped half way": (failed, 2, stopped, None),
+        "a forget that stopped after the record went": (withdrawn, 2, orphaned, None),
         "a forget that fails without a word": (silent, 3, "status 3", None),
+        "an answer with two lists": (
+            lambda f: f.set("forget.out", written(repeated({"machine": MACHINE, "done": []}, "done", done(f)))),
+            1, "could not be read", None),
+        "an answer with two Machines": (
+            lambda f: f.set("forget.out", written(repeated({"machine": MACHINE, "done": done(f)},
+                                                           "machine", "dev-01"))),
+            1, "could not be read", None),
+        "an entry with two removals": (
+            answered(written({"machine": MACHINE,
+                              "done": [repeated({"removed": "/somewhere"}, "removed", "/elsewhere")]})),
+            1, "could not be read", None),
         "an answer that is not JSON": (answered("removed everything"), 1, "could not be read", None),
         "an answer for another Machine": (
             lambda f: f.set("forget.out", json.dumps({"machine": "dev-01", "done": done(f)})),
@@ -628,10 +895,16 @@ def check_forget_fails() -> None:
             code, text, calls = run(fixture, limits=limits)
             require(started(calls) == ["destroy", "forget"], f"{label}: {shown(calls)}")
             require(code == status, f"{label}: exit {code}, not {status}: {text!r}")
-            require(GONE in text and message in text and in_order(text, ["  " + FORGET_HINT])
-                    and text.index(GONE) < text.index(message) < text.rindex(FORGET_HINT),
-                    f"{label}: the output does not say that the domain is gone, what stays, "
-                    f"forget's own message and the command, in that order: {text!r}")
+            lines = text.splitlines()
+            require(in_order(text, [GONE_LINE, WHILE, "  " + FORGET_HINT, BY_HAND])
+                    and message in text and text.index(GONE_LINE) < text.index(message) < text.index(WHILE)
+                    and lines.index("  " + FORGET_HINT) == lines.index(WHILE) + 1,
+                    f"{label}: the output does not say that the domain is gone, each thing that stays, "
+                    "forget's own message, the command for as long as the record is there and what "
+                    f"is left to do by hand afterwards, in that order: {text!r}")
+            # No line promises that the command finishes it whatever is left.
+            require(not any("finishes it" in line and line != WHILE for line in lines),
+                    f"{label}: the command is promised to finish it without its condition: {text!r}")
             require("is deleted" not in text and "was not deleted" not in text
                     and not any(line.startswith(("removed ", "moved ")) for line in text.splitlines()),
                     f"{label}: reported as a deletion, or as a destroy that failed: {text!r}")
@@ -842,6 +1115,8 @@ def main() -> int:
     check_deletes()
     check_destroy_fails()
     check_refusals()
+    check_provisioning_verdicts()
+    check_pointer_forms()
     check_forget_fails()
     check_signals()
     check_signal_before_step_one()
