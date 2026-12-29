@@ -4,6 +4,9 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [Machine inspection could report a free name while libvirt was down](machine-inspection.md)
+  explains how inspection confirms an absent domain and checks a new
+  store without changing the store or the checkout.
 - [Image export and competing files](image-export-competing-files.md)
   explains how another file could be overwritten during the final rename
   or removed during cleanup, and how the export now checks ownership.

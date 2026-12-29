@@ -18,9 +18,14 @@ TASKS = ROOT / "roles/guest/tasks"
 TOOL = ["{{ guest_python_bin }}", "{{ guest_lock_tool }}"]
 
 
+def render(expression: str, **variables: Any) -> Any:
+    return NativeEnvironment(undefined=StrictUndefined).from_string(expression).render(**variables)
+
+
 def check_inspection() -> None:
     """Inspection can observe a cut before identity creation and stops before any write."""
     main = load_unique((TASKS / "main.yml").read_text())
+    defaults = load_unique((ROOT / "roles/guest/defaults/main.yml").read_text())
     at, = [i for i, task in enumerate(main) if task.get("ansible.builtin.include_tasks") == "inspect.yml"]
     include, report, network = main[at:at + 3]
     assert set(include) == {"name", "ansible.builtin.include_tasks"}, include
@@ -44,7 +49,11 @@ def check_inspection() -> None:
     assert play["module_defaults"] == {"ansible.builtin.stat": {
         "get_checksum": False, "get_mime": False, "get_attributes": False}}
     assert set(play) == {*destroy, "gather_facts", "module_defaults"}, play
-    assert play["hosts"] == destroy["hosts"] and play["environment"] == destroy["environment"]
+    assert play["hosts"] == destroy["hosts"]
+    # Imports by the privileged schema validator must leave the checkout alone.
+    assert destroy["environment"] == {"LC_ALL": "C"}
+    assert play["environment"] == {**destroy["environment"], "PYTHONDONTWRITEBYTECODE": "1"}, (
+        "inspect can write bytecode into the checkout")
 
     inspect = load_unique((TASKS / "inspect.yml").read_text())
     guard = load_unique((ROOT / "roles/brick_guard/tasks/main.yml").read_text())
@@ -58,24 +67,41 @@ def check_inspection() -> None:
         assert len(modules) == 1 and modules <= actions, f"inspect reaches an unreviewed task: {task}"
         if "ansible.builtin.stat" in task:
             assert set(task["ansible.builtin.stat"]) == {"path"}, f"inspect overrides stat defaults: {task}"
+        if "ansible.builtin.slurp" in task:
+            # slurp reads a whole file into memory: the manifest, never a disk.
+            assert task["ansible.builtin.slurp"] == {"src": "{{ hyperlab_root }}/state/layout.yml"}, (
+                f"inspect reads a file other than the layout manifest: {task}")
+        if "ansible.builtin.debug" in task:
+            assert set(task["ansible.builtin.debug"]) == {"msg"}, f"inspect can hide its report: {task}"
         if "ansible.builtin.command" in task:
             assert task.get("changed_when") is False, f"inspect command can report a write: {task}"
+            assert set(task["ansible.builtin.command"]) == {"argv"}, task
             argv = task["ansible.builtin.command"]["argv"]
             if isinstance(argv, str):
-                argv = NativeEnvironment(undefined=StrictUndefined).from_string(argv).render(
-                    guest_python_bin="{{ guest_python_bin }}", guest_plan_tool="{{ guest_plan_tool }}",
+                argv = render(
+                    argv, guest_python_bin="{{ guest_python_bin }}", guest_plan_tool="{{ guest_plan_tool }}",
                     guest_repository_root="repo", guest_spec="spec", hyperlab_root="store",
                     guest_resource_profiles_file="profiles", guest_resource_profile="")
-            calls.append(argv[:2])
-    # changed_when alone cannot make a command read-only.
+            calls.append(argv)
+    # changed_when cannot make a command read-only. Check its target too.
+    python, virsh, name = "{{ guest_python_bin }}", "{{ guest_virsh_bin }}", "{{ guest_plan.name }}"
+    assert len(calls) == 7, calls
+    roots = calls[2][-1]
     assert calls == [
-        ["{{ guest_python_bin }}", "{{ guest_schema_validator }}"],
-        ["{{ guest_python_bin }}", "{{ guest_plan_tool }}"],
-        ["{{ guest_python_bin }}", "{{ guest_store_guard_tool }}"],
-        ["{{ guest_virsh_bin }}", "dominfo"],
-        ["{{ guest_virsh_bin }}", "domstate"],
-        ["{{ guest_virsh_bin }}", "net-info"],
+        [python, "{{ guest_schema_validator }}", "--root", "{{ guest_repository_root }}", "--spec", "{{ guest_spec }}"],
+        [python, "{{ guest_plan_tool }}", "--root", "repo", "--spec", "spec", "--store", "store",
+         "--resource-profiles", "profiles"],
+        [python, "{{ guest_store_guard_tool }}", "--layout", "{{ hyperlab_root }}/state/layout.yml",
+         "--store", "{{ hyperlab_root }}", "--require-management-roots", roots],
+        [virsh, "dominfo", name],
+        [virsh, "domstate", name],
+        [virsh, "net-info", "{{ guest_plan.network_profile }}"],
+        [virsh, "list", "--all", "--name"],
     ], calls
+    # Only create and inspect can run before the first management directories exist.
+    for operation in defaults["guest_supported_operations"]:
+        required = render(roots, guest_operation=operation)
+        assert required == ("false" if operation in ("create", "inspect") else "true"), (operation, required)
 
 
 def commands(tasks: list[dict[str, Any]]) -> Iterator[tuple[str, list[str]]]:

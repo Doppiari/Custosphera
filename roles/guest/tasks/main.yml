@@ -180,7 +180,7 @@
       - --store
       - "{{ hyperlab_root }}"
       - --require-management-roots
-      - "{{ 'false' if guest_operation == 'create' else 'true' }}"
+      - "{{ 'false' if guest_operation in ['create', 'inspect'] else 'true' }}"
   changed_when: false
   check_mode: false
 
@@ -198,6 +198,33 @@
 - name: Report the transaction without taking a lock or changing the Machine
   when: guest_operation == 'inspect'
   block:
+    # dominfo can return 1 for both an unknown domain and a connection error.
+    - name: List active and inactive domains to confirm the observation
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_virsh_bin }}"
+          - list
+          - --all
+          - --name
+      register: guest_inspect_domains
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Refuse an unreadable or conflicting domain list before reporting
+      ansible.builtin.assert:
+        that:
+          - guest_inspect_domains.rc == 0
+          - >-
+            (guest_inspect_domains.stdout_lines | map('trim')
+             | select('equalto', guest_plan.name) | list | length) == (guest_domain_defined | int)
+        fail_msg: >-
+          Cannot inspect {{ guest_plan.name }}.
+          {{ 'Failed to list libvirt domains: ' ~ guest_inspect_domains.stderr
+             if guest_inspect_domains.rc != 0
+             else 'The libvirt domain list disagrees with dominfo.' }}
+        quiet: true
+
     - name: Show the Machine's existing paths and domain
       ansible.builtin.debug:
         msg:

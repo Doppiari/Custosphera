@@ -13293,10 +13293,10 @@ libvirt.
 
 ## Inspect a Machine without changing its transaction
 
-On 2026-12-29 each break below turned the named check red. After each
-break the saved file was copied back and the checks ran again: all 30
-restored runs passed. The fixtures use temporary stores, synthetic
-observations and a stand-in for `virsh`.
+On 2026-12-29 the first 30 breaks below turned the named checks red.
+After each break the saved file was copied back and the checks passed.
+The fixtures use temporary stores, synthetic observations and a stand-in
+for `virsh`.
 
 The three checks are `python tests/guest_order_contract.py` (order), and
 the rendered and the real part of `python tests/guest_contract.py`:
@@ -13306,8 +13306,9 @@ PYTHONPATH=tests python -c 'import guest_contract as g; g.test_inspect_transacti
 PYTHONPATH=tests python -c 'import guest_contract as g; g.test_inspect_run()'
 ```
 
-The real part runs `inspect.yml` and the report block with
-`ansible-playbook`, once, for five names at a time.
+The real part runs the schema validator, the store guard, `inspect.yml`
+and the report block with `ansible-playbook` in one local run. The first
+five cases have grown to eleven, including refusals before the report.
 
 ### Stop after classification, and only for an inspection
 
@@ -13315,9 +13316,9 @@ Change `roles/guest/tasks/main.yml` unless another file is named.
 
 | Break, one at a time | Observed red |
 | --- | --- |
-| Move the report block just after acquiring the per-VM lock. | Order: the block following `inspect.yml` no longer ends inspection. Real: the four inspections reach the lifecycle. |
-| Remove the final `meta: end_host` task. | Order: inspection can reach the lifecycle locks. Rendered: the block no longer has its three tasks. Real: the inspections reach the lifecycle. |
-| Change the block's operation to `validate`. | Order: as for the moved block. Real: the four inspections reach the lifecycle and the validation is answered as an inspection. |
+| Move the report block just after acquiring the per-VM lock. | Order: the block following `inspect.yml` no longer ends inspection. Real: inspections reach the lifecycle. |
+| Remove the final `meta: end_host` task. | Order: inspection can reach the lifecycle locks. Rendered: the block loses its last task. Real: inspections reach the lifecycle. |
+| Change the block's operation to `validate`. | Order: as for the moved block. Real: inspections reach the lifecycle and the validation is answered as an inspection. |
 | Run the block for every operation but `create`. | Order: as for the moved block. Real: the validation is refused as an inspection instead of going on. |
 | Restore the identity condition `guest_operation != 'create'`. | Order: the role refuses an inspection before the QEMU account exists. |
 
@@ -13327,7 +13328,7 @@ Change `roles/guest/tasks/main.yml` unless another file is named.
 | --- | --- |
 | Insert a `file` task with `state: touch` before the include. | Order: the read-only path contains an unreviewed module. |
 | Insert a command with `argv: [touch, example]` at the same point, first without `changed_when`, then with `changed_when: false`. | Order: the first command can report a change. The second adds an unreviewed command even though it reports no change. |
-| In `roles/guest/tasks/inspect.yml`, ask libvirt for `undefine` instead of `dominfo`. | Order: the commands are no longer the reviewed six. |
+| In `roles/guest/tasks/inspect.yml`, ask libvirt for `undefine` instead of `dominfo`. | Order: the command differs from the reviewed arguments. |
 | In that file, give the disk's `stat` a `get_checksum: true`. | Order: the task overrides the play's stat defaults. |
 | In `playbooks/vm-inspect.yml`, enable `get_checksum`, `get_mime` or `get_attributes` separately. | Order: each adds a probe beyond file status. Real: the staged clone's status carries what was read from the file. |
 | In that play, remove `module_defaults`. | Order and real: the play has no stat defaults to read. |
@@ -13354,3 +13355,25 @@ In `tests/sealed_base_use_contract.py`, remove `inspect` from `NO_DISK`.
 Running `python tests/sealed_base_use_contract.py` then flags a disposable
 operation without base verification. Inspection reads only file status
 and never starts QEMU.
+
+### Confirm the domain, check a new store and show the result
+
+These twelve breaks exercise the checks before the report and the output
+of a plain run. The fixture compares the store and a writable checkout
+without bytecode caches before and after the run. It records every libvirt
+argument and decodes each report at default verbosity.
+
+| Break, one at a time | Check that rejects it |
+| --- | --- |
+| Remove the domain listing and its assertion. | Order and rendered lose the confirmation. The real run accepts an unavailable libvirt connection as a free name. |
+| Drop the listing's return code check. | The rendered and real checks catch a failed listing treated as empty. |
+| Drop the comparison with the domain name. | Both checks catch a domain missed even though it appears in the listing. |
+| Replace the count with a membership test. | The rendered check catches a duplicated name passing confirmation. |
+| Require management directories for every operation except creation. | Order and the real run catch the refusal on a new store. |
+| Pass `false` for every operation. | Order finds that validation no longer needs its directories. |
+| In `tools/guest_store_guard.py`, check existing management directories only when required. | The real run reaches libvirt through a redirected `state/vms`. |
+| In that guard, remove `nvram` from the mandatory directories. | The real run accepts a store without that directory. |
+| In `playbooks/vm-inspect.yml`, remove `PYTHONDONTWRITEBYTECODE`. | Order loses the environment setting. The real schema check leaves bytecode files in the checkout. |
+| In `roles/guest/tasks/inspect.yml`, pass `guest_plan.image` to `dominfo`. | Order and the real command log find the wrong target. |
+| Insert a `slurp` of `guest_plan.disk_path` before the include. | Order allows only the layout manifest as a source. |
+| Give the report's `debug` a `verbosity` of 1. | Order detects the extra argument. The real run lacks the expected reports. |

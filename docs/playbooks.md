@@ -252,7 +252,13 @@ ansible-playbook -K playbooks/vm-inspect.yml \
   -e guest_spec=vm-specs/.generated/NAME.yml -e guest_inspect_expect=clean
 ```
 
-Inspection lists the paths it found and says whether the domain is defined.
+Inspection works even if the first creation stopped before it made the
+guest management directories. It still checks the store layout and refuses
+redirected directories. It also checks the domain lookup against libvirt's
+list of active and inactive domains. If the list cannot be read or the two
+answers disagree, inspection fails before reporting a classification.
+
+The report lists the paths it found and says whether the domain is defined.
 `clean` means all those paths and the domain are absent. `complete` means
 the expected set is present. The UEFI variable store can still be absent
 before the first boot. Any other combination is `partial`. This checks

@@ -382,11 +382,39 @@ def test_inspect_transaction() -> None:
     main = loader.load_from_file(str(role / "tasks/main.yml"), trusted_as_template=True)
     inspect = loader.load_from_file(str(role / "tasks/inspect.yml"), trusted_as_template=True)
     report, = [task for task in main if task.get("when") == "guest_operation == 'inspect'"]
-    assert len(report["block"]) == 3, "inspect must report, check the expectation and end the host"
-    show, gate, _ = report["block"]
+    assert len(report["block"]) == 5, (
+        "inspect must list the domains, confirm its reading, report, check the expectation and end the host")
+    listing, confirm, show, gate, _ = report["block"]
+    assert set(listing) == {"name", "ansible.builtin.command", "register", "changed_when", "failed_when",
+                            "check_mode"}, listing
+    assert set(confirm) == {"name", "ansible.builtin.assert"}, confirm
     assert set(show) == {"name", "ansible.builtin.debug"}, show
     assert set(gate) == {"name", "when", "ansible.builtin.assert"}, gate
     assertion = gate["ansible.builtin.assert"]
+    # Both an unknown name and a connection error can give dominfo status 1.
+    down = "error: failed to connect to the hypervisor"
+    could_not = f"Cannot inspect debian-test. Failed to list libvirt domains: {down}"
+    conflict = "Cannot inspect debian-test. The libvirt domain list disagrees with dominfo."
+    for dominfo, listed, lines, stderr, refusal in [
+        (1, 0, ["other", ""], "", None),
+        (1, 0, [], "", None),
+        (1, 0, ["debian-test-2", "a-debian-test", ""], "", None),
+        (0, 0, ["other", " debian-test ", ""], "", None),
+        (1, 1, [], down, could_not),
+        (0, 1, [], down, could_not),
+        (1, 0, ["debian-test", ""], "", conflict),
+        (0, 0, ["other", ""], "", conflict),
+        (0, 0, ["debian-test", "debian-test"], "", conflict),
+    ]:
+        templar = Templar(loader=loader, variables={
+            "guest_plan": {"name": "debian-test"}, "guest_domain_defined": dominfo == 0,
+            listing["register"]: {"rc": listed, "stdout_lines": lines, "stderr": stderr}})
+        passed = all(templar.evaluate_conditional(condition)
+                     for condition in confirm["ansible.builtin.assert"]["that"])
+        assert passed == (refusal is None), (dominfo, listed, lines)
+        if refusal is not None:
+            actual = templar.template(confirm["ansible.builtin.assert"]["fail_msg"])
+            assert actual == refusal, (dominfo, listed, lines, actual)
     default = load_unique((role / "defaults/main.yml").read_text())["guest_inspect_expect"]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -485,57 +513,106 @@ AGENT_CONF = "/etc/qemu/qemu-ga.conf"
 AGENT_RESTART = ["systemctl", "restart", "qemu-guest-agent.service"]
 
 
-def store_tree(store: Path) -> dict[str, tuple[int, int, int, bytes]]:
-    """Every path below a fixture store with its type, mode, size, modification time and bytes."""
-    tree = {}
-    for path in sorted(store.rglob("*")):
+def tree(directory: Path) -> dict[str, tuple[int, int, int, bytes | str]]:
+    """Every path below a directory with its type, mode, size, modification time and content."""
+    found: dict[str, tuple[int, int, int, bytes | str]] = {}
+    for path in sorted(directory.rglob("*")):
         status = path.lstat()
-        content = path.read_bytes() if stat.S_ISREG(status.st_mode) else b""
-        tree[str(path.relative_to(store))] = (status.st_mode, status.st_size, status.st_mtime_ns, content)
-    return tree
+        content: bytes | str = (path.read_bytes() if stat.S_ISREG(status.st_mode)
+                                else os.readlink(path) if stat.S_ISLNK(status.st_mode) else b"")
+        found[str(path.relative_to(directory))] = (status.st_mode, status.st_size, status.st_mtime_ns, content)
+    return found
+
+
+def checkout_fixture(checkout: Path) -> None:
+    """What the role's schema validation reads of a checkout, without any bytecode cache."""
+    without_caches = shutil.ignore_patterns("__pycache__", ".generated")
+    for directory in ("schemas", "images", "templates", "vm-specs", "tools/hyperlabctl/hyperlabctl"):
+        shutil.copytree(ROOT / directory, checkout / directory, ignore=without_caches)
+    for file in ("tests/schema_validate.py", "tools/schema_select.py", "tools/guest_store_guard.py",
+                 "group_vars/all/networks.yml", "group_vars/all/looking-glass.yml"):
+        (checkout / file).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / file, checkout / file)
+
+
+def store_fixture(store: Path, *, management: bool) -> None:
+    """Lay a store out as the image-store role does; a first creation finds no management directories."""
+    layout = load_unique((ROOT / "roles/image_store/defaults/main.yml").read_text())["image_store_layout"]
+    directories = [entry["path"] for entry in layout]
+    for relative in directories + (["state/vms", "state/domains", "state/locks"] if management else []):
+        (store / relative).mkdir(parents=True, exist_ok=True)
+    write_yaml(store / "state/layout.yml", {
+        "root": str(store), "directories": directories, "administered_by": "root:root",
+        "qemu_identity": "qemu:qemu", "swtpm_identity": "swtpm:swtpm",
+    })
 
 
 def test_inspect_run() -> None:
-    """Run inspect.yml and the report block as the play does: only inspect stops there, and it writes nothing."""
+    """Run the role's own tasks as the play does: only inspect stops there, and it writes nothing."""
     role = ROOT / "roles/guest"
     main = load_unique((role / "tasks/main.yml").read_text())
     play, = load_unique((ROOT / "playbooks/vm-inspect.yml").read_text())
+    by_name = {task["name"]: task for task in main}
     # Whatever follows the include, under whatever condition it has.
     at, = [index for index, task in enumerate(main) if task.get("ansible.builtin.include_tasks") == "inspect.yml"]
     report = main[at + 1]
     content = ["checksum", "mimetype", "charset", "attributes", "attr_flags", "version"]
+    absent = {"rc": 1, "stderr": "error: failed to get domain 'debian-test'"}
+    down = {"rc": 1, "stderr": "error: failed to connect to the hypervisor"}
+    # label: operation, expectation, management directories, a cut-off clone, dominfo, the domain list
+    hosts: dict[str, tuple[str, str, bool, bool, dict[str, Any], dict[str, Any]]] = {
+        "report": ("inspect", "", True, True, absent, {"stdout": "other\n\n"}),
+        "refuse-cut": ("inspect", "clean", True, True, absent, {"stdout": "\n"}),
+        "refuse-unknown": ("inspect", "claen", False, False, absent, {"stdout": "\n"}),
+        # A first creation cut off before the role made its directories.
+        "first-store": ("inspect", "clean", False, False, absent, {"stdout": "\n"}),
+        "libvirt-down": ("inspect", "clean", False, False, down, down),
+        "listed-anyway": ("inspect", "clean", False, False, absent, {"stdout": "other\ndebian-test\n\n"}),
+        "defined": ("inspect", "", True, True, {"stdout": "Name: debian-test\n"},
+                    {"stdout": "debian-test\nother\n\n"}),
+        "redirected": ("inspect", "", False, False, absent, {"stdout": "\n"}),
+        "missing-root": ("inspect", "clean", False, False, absent, {"stdout": "\n"}),
+        "validate": ("validate", "clean", True, True, absent, {"stdout": "\n"}),
+        "validate-first-store": ("validate", "", False, False, absent, {"stdout": "\n"}),
+    }
     with tempfile.TemporaryDirectory() as td:
-        tmp = Path(td)
+        tmp = Path(td).resolve()
+        checkout = tmp / "checkout"
+        checkout_fixture(checkout)
         cases = {}
         stores = {}
+        staging = {}
         # One host per case, so one run shows who stops, who is refused and who goes on.
-        for label, operation, expect, cut in [
-            ("report", "inspect", "", True),
-            ("refuse-cut", "inspect", "clean", True),
-            ("refuse-unknown", "inspect", "claen", False),
-            ("accept-clean", "inspect", "clean", False),
-            ("validate", "validate", "clean", True),
-        ]:
+        for label, (operation, expect, management, cut, dominfo, listed) in hosts.items():
             root = tmp / label
             root.mkdir()
             spec, store = standard_fixture(root)
             write_yaml(spec, {**load_unique(spec.read_text()), "lifecycle": "permanent"})
+            store_fixture(store, management=management)
             plan = build_plan(root, spec, store)
+            staging[label] = plan["disk_path"] + ".new"
             if cut:
-                staging = Path(plan["disk_path"] + ".new")
-                staging.parent.mkdir(parents=True, exist_ok=True)
-                staging.write_bytes(b"a clone cut off before its commit\n")
-            stub = write_stub_virsh(root / "stub", {"dominfo": [{"rc": 1}], "net-info": [{"rc": 1}]})
-            cases[label] = {"operation": operation, "expect": expect, "cut": cut, "plan": plan, "virsh": str(stub)}
+                Path(staging[label]).write_bytes(b"a clone cut off before its commit\n")
+            stub = write_stub_virsh(root / "stub", {
+                "dominfo": [dominfo], "domstate": [{"stdout": "shut off\n"}], "net-info": [{"rc": 1}],
+                "list": [listed]})
+            cases[label] = {"operation": operation, "expect": expect, "cut": cut, "plan": plan,
+                            "virsh": str(stub), "store": str(store)}
             stores[label] = store
-        before = {label: store_tree(store) for label, store in stores.items()}
+        elsewhere = tmp / "elsewhere"
+        elsewhere.mkdir()
+        (stores["redirected"] / "state/vms").symlink_to(elsewhere)
+        (stores["missing-root"] / "nvram").rmdir()
+        before = {label: tree(store) for label, store in stores.items()}
+        source = tree(checkout)
         inventory = tmp / "inventory.ini"
         inventory.write_text("".join(f"{label}\n" for label in cases), encoding="utf-8")
         result = run_playbook(tmp, [{
-            "name": "Inspect at the role's own point",
+            "name": "Inspect with the role's own tasks",
             "hosts": "all",
             "connection": "local",
             "gather_facts": False,
+            "environment": play["environment"],
             "module_defaults": play["module_defaults"],
             "vars": {
                 "cases": cases,
@@ -543,8 +620,16 @@ def test_inspect_run() -> None:
                 "guest_inspect_expect": "{{ cases[inventory_hostname].expect }}",
                 "guest_plan": "{{ cases[inventory_hostname].plan }}",
                 "guest_virsh_bin": "{{ cases[inventory_hostname].virsh }}",
+                "hyperlab_root": "{{ cases[inventory_hostname].store }}",
+                "guest_python_bin": sys.executable,
+                "guest_repository_root": str(checkout),
+                "guest_spec": "vm-specs/debian-dev.yml",
+                "guest_schema_validator": str(checkout / "tools/schema_select.py"),
+                "guest_store_guard_tool": str(checkout / "tools/guest_store_guard.py"),
             },
             "tasks": [
+                by_name["Validate the selected VM spec against the repository schema"],
+                by_name["Verify managed store paths before inspecting guest-owned artefacts"],
                 {"name": "Inspect existing guest-owned state",
                  "ansible.builtin.include_tasks": str(role / "tasks/inspect.yml")},
                 {"name": "Require the file's status and nothing read from it",
@@ -556,23 +641,68 @@ def test_inspect_run() -> None:
                 {"name": "Reach the lifecycle", "ansible.builtin.fail": {"msg": "reached the lifecycle"}},
             ],
         }], {}, inventory=inventory)
-        after = {label: store_tree(store) for label, store in stores.items()}
+        after = {label: tree(store) for label, store in stores.items()}
+        left = tree(checkout)
+        asked = {label: stub_calls(tmp / label / "stub") for label in cases}
 
+    decoder = json.JSONDecoder()
+    output = result.stdout + result.stderr
     recap = {host: (int(changed), int(failed)) for host, changed, failed in re.findall(
         r"(?m)^([\w-]+)\s+: ok=\d+\s+changed=(\d+)\s+unreachable=0\s+failed=(\d+)\s", result.stdout)}
-    refusals = {failure[1]: json.JSONDecoder().raw_decode(result.stdout, failure.end())[0]["msg"]
-                for failure in re.finditer(r"(?m)^fatal: \[([\w-]+)\]: FAILED! => ", result.stdout)}
-    assert set(recap) == set(cases), result.stdout + result.stderr
+    assert set(recap) == set(cases), output
+    refusals = {}
+    for failure in re.finditer(r"(?m)^fatal: \[([\w-]+)\]: FAILED! => ", result.stdout):
+        answer = decoder.raw_decode(result.stdout, failure.end())[0]
+        refusals[failure[1]] = answer.get("stderr") or answer["msg"]
     assert refusals == {
         "refuse-cut": "The creation of debian-test was cut off: the image store holds part of it",
         "refuse-unknown": 'guest_inspect_expect must be clean or empty, not "claen"',
-        # Every other operation passes the block and goes on.
+        "libvirt-down": "Cannot inspect debian-test. Failed to list libvirt domains: "
+                        "error: failed to connect to the hypervisor",
+        "listed-anyway": "Cannot inspect debian-test. The libvirt domain list disagrees with dominfo.",
+        "redirected": "guest store refused: guest management directory state/vms is not a real directory: "
+                      f"{stores['redirected']}/state/vms",
+        "missing-root": f"guest store refused: managed store directory nvram is missing: {stores['missing-root']}/nvram",
+        # Every other operation passes the block and goes on, and still needs its directories.
         "validate": "reached the lifecycle",
-    }, result.stdout + result.stderr
-    assert recap == {host: (0, int(host in refusals)) for host in cases}, result.stdout
-    assert result.returncode == 2, result.stdout + result.stderr
-    assert after == before, "inspect changed the store"
-    assert all(len(tree) > 0 for tree in before.values()), "the fixture stores are empty"
+        "validate-first-store": "guest store refused: guest management directory is missing: "
+                                f"{stores['validate-first-store']}/state/vms",
+    }, output
+    assert recap == {host: (0, int(host in refusals)) for host in cases}, output
+    assert result.returncode == 2, output
+
+    # What a plain run shows the operator, read from the run itself.
+    sections = re.split(r"(?m)^TASK \[(.*?)\] \*+$", result.stdout)
+    debug, = [task["name"] for task in report["block"] if "ansible.builtin.debug" in task]
+    shown = dict(zip(sections[1::2], sections[2::2], strict=True))[debug]
+    reports = {answer[1]: decoder.raw_decode(shown, answer.end())[0]["msg"]
+               for answer in re.finditer(r"(?m)^ok: \[([\w-]+)\] => ", shown)}
+
+    def expected(label: str, classification: str, *, domain: bool) -> dict[str, Any]:
+        return {"name": "debian-test", "classification": classification,
+                "paths": [staging[label]] if cases[label]["cut"] else [], "domain_defined": domain}
+
+    assert reports == {
+        "report": expected("report", "partial", domain=False),
+        "refuse-cut": expected("refuse-cut", "partial", domain=False),
+        "refuse-unknown": expected("refuse-unknown", "clean", domain=False),
+        "first-store": expected("first-store", "clean", domain=False),
+        "defined": expected("defined", "partial", domain=True),
+    }, output
+
+    # The questions libvirt was really asked, and about which name.
+    dominfo, network, listing = ["dominfo", "debian-test"], ["net-info", "lab"], ["list", "--all", "--name"]
+    assert asked == {
+        **{label: [dominfo, network, listing] for label in cases},
+        "defined": [dominfo, ["domstate", "debian-test"], network, listing],
+        "redirected": [], "missing-root": [], "validate-first-store": [],
+        "validate": [dominfo, network],
+    }, asked
+
+    assert after == before, "inspect changed a store"
+    assert all("state/layout.yml" in found for found in before.values()), "the fixture stores are empty"
+    assert not any("__pycache__" in path or path.endswith(".pyc") for path in source), "the fixture has caches"
+    assert left == source, sorted(set(left) - set(source))
 
 
 def close_role_agent_conf() -> tuple[list[str], str]:
