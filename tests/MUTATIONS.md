@@ -13449,13 +13449,24 @@ session on a PTY, in a temporary checkout, with recording stand-ins for
 it and its digest compared with the one taken before the first; the check was
 green before the first break and after the last.
 
+This is the catalogue of the program as it now stands. It reads the
+provisioning verdict of the inventory before it destroys anything, takes the
+checkout pointer only as one regular file with one line, refuses JSON that
+writes a key twice, and says after a failure which command is run again and
+when the other must wait. Every break of the first catalogue was made again on
+this program, and the breaks of what was added are listed with them.
+
 ### The two steps
 
 | Mutation | Break in `R` | Observed red |
 | --- | --- | --- |
 | `forget-whatever-the-status` | `delete()`: the branch for a playbook that did not end with 0 is `if False`. | `after a playbook that ended with 2:` the three calls, `forget` among them |
 | `exit-two-whatever-the-playbook` | That branch returns 2. | `a playbook that ended with 4 gave exit 2` |
-| `failed-destroy-says-nothing` | That branch does not call `kept_after_destroy()`. | `a failed destroy does not say what stays and the two commands that finish it, the playbook first` |
+| `failed-destroy-says-nothing` | That branch does not call `kept_after_destroy()`. | `a failed destroy does not say what stays, the two commands with the second only after the first has ended with 0, and what a missing domain then means` |
+| `retry-order-not-said` | `kept_after_destroy()` does not say that the second command waits for the first to end with 0. | the same |
+| `half-done-warning-dropped` | It does not say what a Machine shown as not-created means after a failed destroy. | the same |
+| `destroy-command-not-given` | It does not print the destroy command. | the same |
+| `forget-not-given-after-a-failed-destroy` | It does not print the `forget` command. | the same |
 | `become-prompt-dropped` | `destroy_argv()` has no `-K`. | `the calls are not the inventory, the reviewed destroy and forget, in order` |
 | `confirmation-dropped` | `destroy_argv()` has no `guest_confirm_destroy`. | the same |
 | `confirmation-is-not-the-name` | `guest_confirm_destroy=yes`. | the same |
@@ -13473,7 +13484,14 @@ green before the first break and after the last.
 | --- | --- | --- |
 | `failed-forget-not-read` | `forget()`: the branch for a status other than 0 is `if False`. | `a forget that stopped half way: exit 1, not 2` |
 | `failed-forget-ends-with-zero` | That branch returns 0. | `a forget that stopped half way: exit 0, not 2` |
-| `unreadable-answer-is-done` | An answer that cannot be read counts as an empty list. | `an answer that is not JSON: exit 0, not 1` |
+| `kept-items-not-named` | `kept_after_forget()` ends its first line at `These stay:`, with nothing named. | `a forget that stopped half way: the output does not say that the domain is gone, each thing that stays, forget's own message, the command for as long as the record is there and what is left to do by hand afterwards` |
+| `forget-message-dropped` | It does not print what `forget` said. | the same |
+| `forget-retry-unconditional` | The `forget` command is given under `This command finishes it:`, whether the record is still there or not. | the same |
+| `forget-retry-not-given` | The `forget` command is not printed. | the same |
+| `by-hand-not-said` | It does not say that once the record is gone the rest is dealt with by hand. | the same |
+| `time-limit-said-clean` | A `forget` stopped by its time limit is reported with `nothing was removed.` | the same, for `a forget that does not end` |
+| `unreadable-answer-is-done` | An answer that cannot be read counts as an empty list. | `an answer with two lists: exit 0, not 1` |
+| `answer-keys-repeat` | The answer is parsed without the question about repeated keys. | the same |
 | `answer-for-another-machine` | `forgotten()` does not compare the answer's Machine. | `an answer for another Machine: exit 0, not 1` |
 | `entry-shape-unchecked` | An entry that is neither a removal nor a move is printed as it is. | `an entry that is neither a removal nor a move: exit 0, not 1` |
 | `entry-values-unchecked` | The paths of an entry need not be text. | `a path that is not text: exit 0, not 1` |
@@ -13498,20 +13516,55 @@ green before the first break and after the last.
 | `rows-not-judged-and-skipped` | Both of the two above. | `an inventory with a row that is not one: a step ran` |
 | `inventory-status-ignored` | The status of the inventory read is not asked. | `an inventory that fails with rows: a step ran` |
 | `inventory-without-limit` | The inventory read has no time limit. | `an inventory that does not answer: a step ran` |
+| `inventory-keys-repeat` | The inventory is parsed without the question about repeated keys. | `an inventory with two lists of Machines: a step ran` |
+| `repeated-key-kept` | `unique_object()` takes a key written twice. | the same |
 | `spec-not-checked` | `main()` does not look at the generated spec. | `a missing spec: a step ran` |
 | `playbook-not-checked` | `main()` does not look at the destroy playbook. | `a missing destroy playbook: a step ran` |
 | `linked-file-followed` | `regular_file()` follows a link at the file. | `a spec that is a link: a step ran` |
 | `file-kind-unchecked` | `regular_file()` does not ask for a regular file. | the same |
 | `linked-directory-followed` | `regular_file()` follows a link at a directory. | `a linked directory of generated specs: a step ran` |
-| `runs-anywhere` | `checkout()` does not compare the working directory. | `another directory: a step ran` |
-| `pointer-not-judged` | `checkout()` takes whatever the pointer holds. | `an empty pointer: a step ran` |
-| `empty-pointer-accepted` | `checkout()` asks only for a directory. | the same |
 | `name-shape-unchecked` | `argument()` does not match the name. | `a capital: the refusal is not one sentence that says 'usage: '`, the inventory read for `Srv-Del` |
 | `name-matched-to-a-line-end` | The name is matched with `match()`, not `fullmatch()`. | `a name that ends with a newline: the refusal is not one sentence that says 'usage: '` |
 | `extra-arguments-ignored` | `argument()` takes the first of several. | `the name twice: a step ran` |
 | `another-hyperlabctl` | `CLI` is `hyperlabctl`, found on the path. | `the program runs other programs or reads another pointer` |
 | `another-ansible` | `ANSIBLE` is found on the path. | the same |
 | `not-isolated` | The first line has no `-I`. | `the program does not run isolated from the user's Python environment` |
+
+### The checkout pointer
+
+| Mutation | Break in `R` | Observed red |
+| --- | --- | --- |
+| `runs-anywhere` | `checkout()` does not compare the working directory. | `another directory: a step ran` |
+| `pointer-not-judged` | `checkout()` asks only that the pointer has a line. | `a pointer with a blank line after the checkout: a step ran` |
+| `pointer-of-several-lines` | The first of several lines is taken. | the same |
+| `pointer-stripped` | Space around the pointer's content is dropped before it is read. | the same |
+| `relative-pointer-accepted` | The line need not be an absolute path. | `a pointer that is only a newline: a step ran`, the working directory taken for the checkout |
+| `pointer-link-followed` | `pointed()` opens the pointer without `O_NOFOLLOW`. | `a pointer that is a link to a valid one: a step ran` |
+| `pointer-kind-unchecked` | `pointed()` does not ask for a regular file. | `a pointer that is a pipe holding the checkout's path: a step ran` |
+| `undecodable-pointer-is-a-crash` | Bytes that are not text are not caught. | `a pointer that is not text: not refused with exit 2: 1`, a traceback |
+| `missing-pointer-is-a-crash` | A pointer that cannot be opened is not caught. | `no pointer: not refused with exit 2: 1`, a traceback |
+
+### The provisioning verdict
+
+The verdicts of these rows are the ones `provisioning_status()` of
+`hyperlabctl` gives for a receipt and a lock the contract writes, except the
+rows the contract says it writes itself.
+
+| Mutation | Break in `R` | Observed red |
+| --- | --- | --- |
+| `verdict-not-read` | `deletable()` does not call `settled()`. | `a receipt word this program does not know: a step ran` |
+| `unreadable-verdict-accepted` | `unreadable` is among the verdicts taken. | `a lock that cannot be read: a step ran` |
+| `stale-verdict-accepted` | `stale` is among them. | `a receipt of another record of this name: a step ran` |
+| `unknown-verdict-accepted` | Every word but `unreadable` and `stale` is taken. | `a receipt word this program does not know: a step ran` |
+| `missing-receipt-refused` | `missing` is not among them. | `no receipt: not deleted: 2` |
+| `verified-machine-refused` | Neither `verified` nor `verification-failed` is. | `a verified Machine: not deleted: 2` |
+| `step-one-stop-accepted` | A run that stopped is taken whatever its step. | `a creation that failed in step 1: a step ran` |
+| `stopped-run-always-refused` | A run that stopped is refused whatever its step. | `a run that failed in step 2: not deleted: 2` |
+| `interrupted-is-not-a-stop` | Only `failed` counts as a run that stopped. | `a creation interrupted in step 1: not refused in one sentence that says 'stopped in step 1'` |
+| `step-not-judged` | The step of a run that stopped is compared without asking what it is. | `a failed run that names no step: not refused with exit 2: 1`, a traceback |
+| `true-is-a-step` | `true` counts as a step. | `a failed run whose step is true: the refusal is not one sentence that says 'cannot be judged'` |
+| `step-zero-is-a-step` | A step below 1 counts as one. | `a failed run in step 0: the refusal is not one sentence that says 'cannot be judged'` |
+| `verdict-reason-not-said` | The refusal leaves out the reason `hyperlabctl` gave. | `a Machine of a Template without reviewed provisioning: not refused in one sentence that gives the reason` |
 
 ### Signals
 
@@ -13547,8 +13600,8 @@ prediction equals every copy of shell code.
 | `prediction-entry-dropped` | No entry in the prediction. | red: `the prediction does not hold the program as it is installed: []` | red: the same, one missing |
 | `prediction-mode-differs` | The entry has mode `0644`. | red: `the prediction does not hold the program as it is installed` | red: the same |
 
-Sixty-eight of the sixty-nine breaks were red: sixty-two of the sixty-three
-in `R`, and all six in `T` in both contracts.
+One hundred of the hundred and one breaks were red: ninety-four of the
+ninety-five in `R`, and all six in `T` in both contracts.
 
 `unjudged-rows-skipped` is green because it changes nothing by itself: the
 rows are judged, all of them, before the Machine's row is looked for, so a
@@ -13556,30 +13609,48 @@ row that is not one never reaches the line that was broken. With that
 judgment gone too (`rows-not-judged-and-skipped`) the run goes on over such a
 row, and the contract is red.
 
-Two breaks, `domain-presence-unchecked` and `drift-unchecked`, are red for a
-refusal that came from another check than the one broken, which the contract
-tells apart by the sentence. Without the presence
-or the drift being asked, a Machine without a domain and a drifted one are
-still refused, as not shut off: the rows `hyperlabctl` gives them say so in
-their state as well. The rows that say `shut off` and contradict it in one
-field (`a shut-off row without a domain`, `a shut-off row that says it
-drifted`) are the contract's own, and no listing of the product gives them
-today; `domain-presence-truthy`, `drift-falsy` and `provisioning-falsy` are
-red only by such rows.
+Several breaks are red for a refusal that still came, from another check than
+the one broken or in other words, which the contract tells apart by the
+sentence. Without the presence or the drift being asked
+(`domain-presence-unchecked`, `drift-unchecked`), a Machine without a domain
+and a drifted one are still refused, as not shut off: the rows `hyperlabctl`
+gives them say so in their state as well. The rows that say `shut off` and
+contradict it in one field (`a shut-off row without a domain`, `a shut-off
+row that says it drifted`) are the contract's own, and no listing of the
+product gives them today; `domain-presence-truthy`, `drift-falsy` and
+`provisioning-falsy` are red only by such rows. `true-is-a-step`,
+`step-zero-is-a-step` and `interrupted-is-not-a-stop` still refuse the Machine,
+with the sentence of the other refusal: nothing would be destroyed, and the
+operator would be told the wrong reason.
+
+Three breaks are red by a traceback and exit status 1 where the contract asks
+for a refusal with 2: `undecodable-pointer-is-a-crash`,
+`missing-pointer-is-a-crash` and `step-not-judged`. Nothing is destroyed in
+those runs either. `rows-not-judged` was already of this kind.
+
+An empty pipe in place of the pointer is refused with or without the question
+about the file's kind, because nothing can be read from it:
+`pointer-kind-unchecked` is red only by the pipe that holds the checkout's
+path. `relative-pointer-accepted` is red by an empty line, which names the
+working directory; the contract has no pointer with a relative path that
+exists.
 
 `no-kill-after-the-grace` and `wait-does-not-look-for-a-signal` are red by
 the contract's own time limit, twenty and thirty seconds. The grace itself is
 one second there: that the installed program waits ten is held only by the
 comparison of its constant with the provisioner's (`grace-is-shorter`).
 
-The four breaks that would do the most harm are each seen red: `forget`
-whatever the playbook's status (`forget-whatever-the-status`), a running
-Machine accepted (`running-accepted`), `-K` or the confirmation dropped
-(`become-prompt-dropped`, `confirmation-dropped`) and step 2 after a signal
-(`step-two-after-a-signal`).
+The breaks that would do the most harm are each seen red: `forget` whatever
+the playbook's status (`forget-whatever-the-status`), a running Machine
+accepted (`running-accepted`), `-K` or the confirmation dropped
+(`become-prompt-dropped`, `confirmation-dropped`), step 2 after a signal
+(`step-two-after-a-signal`), and a disk destroyed for a Machine whose record
+`forget` then keeps (`verdict-not-read`, `unreadable-verdict-accepted`,
+`step-one-stop-accepted`).
 
 This is software verification only. The inventory rows are built with the
 function `hyperlabctl` builds them with, from a record the contract writes,
-and the answer of `forget` is the stand-in's: neither `hyperlabctl` nor the
-destroy playbook ran, nothing asked for a password, and no domain was
-destroyed. The command was not run on Nitro.
+the provisioning verdicts with `hyperlabctl`'s own reading of receipts the
+contract writes, and the answer of `forget` is the stand-in's: neither
+`hyperlabctl` nor the destroy playbook ran, nothing asked for a password, and
+no domain was destroyed. The command was not run on Nitro.
