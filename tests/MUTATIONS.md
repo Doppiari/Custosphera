@@ -14312,6 +14312,8 @@ red and the restored file passed the contract again.
 | `repeat-projection` | Use `yaml.safe_load` for the manifest only when projecting. | Projection takes `standard` twice, false then true. |
 | `repeat-vfio` | Exempt the `vfio` key in the shared loader. | Catalogue takes `vfio` twice, false then true. |
 | `repeat-equal` | Reject a repeated key only when the scalar values differ. | Catalogue takes `gpu_lease` twice, both optional. |
+| `repeat-merge` | Let a mapping carry the YAML merge key `<<` twice, as before. | Catalogue takes `<<` twice in `supports`, one merge for `standard` and one for `vfio`. |
+| `repeat-merge-nested` | Look for a second merge key only in the mapping being built, not in the ones it merges in. | Catalogue takes `<<` twice inside the mapping that `supports` merges. |
 
 ### The handoff profile of a Machine that declines its Template's default device
 

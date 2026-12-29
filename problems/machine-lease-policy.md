@@ -21,6 +21,14 @@ conflicting and identical repeats in the Template, both device flags
 inside the manifest's `supports` mapping and the stored record. It also
 checks projection of a valid record after the manifest changes.
 
+One repeat still passed. A manifest whose `supports` had two YAML merge
+keys (`<<`), one bringing in `standard` and the other `vfio`, was accepted
+by the catalogue, by creation and by projection, and refused only by the
+guest planner. The loader replaces each merge key with what it brings in
+before it looks for repeats, and those keys did not overlap. It now counts
+the merge keys before it replaces them, also in a mapping that is itself
+merged into another.
+
 ## A VFIO default could prevent standard creation
 
 A Template fixture offered both devices and defaulted to `vfio` with the

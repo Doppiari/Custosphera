@@ -92,7 +92,18 @@ RUNTIME_AUTHORITY_KEYS = {
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
-    """Refuse repeated keys, including those introduced by a YAML merge."""
+    """Refuse repeated keys, including those introduced by a YAML merge and
+    the merge key itself."""
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        # Flattening replaces every merge key with the keys it brings in, so
+        # a second merge that overlaps nothing can only be seen before it.
+        merges = [key for key, _value in node.value if key.tag == "tag:yaml.org,2002:merge"]
+        if len(merges) > 1:
+            raise yaml.constructor.ConstructorError(
+                None, None, "duplicate key '<<'", merges[1].start_mark
+            )
+        super().flatten_mapping(node)
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         mapping = super().construct_mapping(node, deep=deep)

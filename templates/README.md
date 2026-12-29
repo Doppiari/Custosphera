@@ -81,7 +81,8 @@ closed on such a Template as on any invalid one.
 
 The factory and registry reject repeated YAML keys in a Template, an image
 manifest or a Machine record, even when both values agree. This includes
-keys inside a mapping such as `supports.standard`.
+keys inside a mapping such as `supports.standard`, and a second YAML merge
+key (`<<`) in one mapping.
 
 A Machine keeps what its Template offered on the day it was made. A Template
 that gains the field later does not give the lease to the Machines it already

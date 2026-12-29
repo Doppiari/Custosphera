@@ -19,7 +19,8 @@
   4. A record without the lease projects the bytes it projected before the
      lease existed, and every checked-in Template passes the gate.
   5. A repeated key in a Template, its image manifest or a stored Machine
-     record is refused even when both values agree.
+     record is refused even when both values agree. So is a repeated YAML
+     merge key, even when what the two merges bring in does not overlap.
 """
 
 from __future__ import annotations
@@ -635,6 +636,33 @@ def check_duplicates() -> None:
                     else:
                         raise AssertionError(f"contract 5: {reader} takes {key} twice in {path.name} ({first}, {value})")
             path.write_text(original, encoding="utf-8")
+
+        # Two merges whose keys do not overlap: no key of the resulting
+        # mapping is repeated, only the merge key itself.
+        original = image_path.read_text(encoding="utf-8")
+        start = original.index("supports:\n")
+        after = original.index("\n", start) + 1
+        while original[after:].startswith("  "):
+            after = original.index("\n", after) + 1
+        rest = "".join(f"  {key}: {str(value).lower()}\n" for key, value in manifest()["supports"].items()
+                       if key not in ("standard", "vfio"))
+        parts = ("{standard: true}", "{vfio: true}")
+        double = "supports:\n" + "".join(f"  <<: {part}\n" for part in parts) + rest
+        # The same repeat one level down, where only the merge itself reads it.
+        nested = f"supports:\n  <<: {{{', '.join(f'<<: {part}' for part in parts)}}}\n{rest}"
+        for text in (double, nested):
+            changed = original[:start] + text + original[after:]
+            require(yaml.safe_load(changed) == manifest(), f"contract 5: the merge is not the manifest: {text}")
+            image_path.write_text(changed, encoding="utf-8")
+            for reader, attempt in image_readers.items():
+                try:
+                    attempt()
+                except ContractError as error:
+                    require("duplicate key '<<'" in str(error),
+                            f"contract 5: {reader} refuses the merge for another reason: {error}")
+                else:
+                    raise AssertionError(f"contract 5: {reader} takes the merge key twice: {text!r}")
+        image_path.write_text(original, encoding="utf-8")
 
 
 def main() -> int:
