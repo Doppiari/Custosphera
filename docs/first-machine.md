@@ -626,18 +626,29 @@ moving between Desks, `ALT+H` showing the key sheet.
 
 ## Deleting a Machine
 
-By hand, in the checkout, three commands. Nothing in the shell deletes a
-Machine yet.
+One command, run in the checkout, deletes a Machine that is shut off.
+Nothing in the shell deletes a Machine yet.
 
-1. Shut the Machine down:
+```bash
+privatestack-machine-delete dev-01
+```
 
-   ```bash
-   ansible-playbook -K playbooks/vm-shutdown.yml \
-     -e guest_spec=vm-specs/.generated/dev-01.yml
-   ```
+It takes the Machine's name and nothing else, and it cannot be undone: the
+Machine's disk goes with its domain. A Machine that still runs is shut
+down first:
 
-2. Destroy its domain, with its disk and identity state. This is the step
-   that needs root, and it cannot be undone:
+```bash
+ansible-playbook -K playbooks/vm-shutdown.yml \
+  -e guest_spec=vm-specs/.generated/dev-01.yml
+```
+
+The command does two things, in this order, and prints each command before
+it runs it:
+
+1. It destroys the domain, with its disk and identity state. This is the
+   step that needs root: it asks for the host password (`BECOME password:`)
+   in the terminal, once. It runs the reviewed destroy command, the same
+   as by hand
 
    ```bash
    ansible-playbook -K playbooks/vm-destroy.yml \
@@ -645,11 +656,52 @@ Machine yet.
      -e guest_confirm_destroy=dev-01
    ```
 
-3. Remove what still names the Machine for your user:
+   and the playbook's own output follows.
+
+2. It removes what still names the Machine for your user, with
 
    ```bash
    hyperlabctl machine forget dev-01 --confirm dev-01
    ```
+
+   and prints one line for everything that was removed or moved, `removed
+   PATH` or `moved PATH to PATH`, in the order given below. It ends with
+   `dev-01 is deleted.` and exit status 0.
+
+Before it runs or asks anything, it reads `hyperlabctl machine inventory`
+and refuses, in one sentence and with exit status 2, a Machine it cannot
+delete this way:
+
+| The command refuses when | What to do |
+| --- | --- |
+| the Machine is running, paused or in any state other than `shut off` | shut it down first |
+| the Machine was not created: it has a record and no domain | nothing is there to destroy; `hyperlabctl machine forget` removes the record by hand, with the refusals listed below |
+| the domain does not match the Machine's record (`configuration-drift`) | no command deletes such a Machine yet |
+| a provisioning of the Machine is running | wait for it to end, or stop it |
+| no Machine of that name is in the inventory | check the name with `hyperlabctl machine list` |
+| the inventory cannot be read | the sentence says why; nothing is deleted on a guess |
+| `vm-specs/.generated/dev-01.yml` or `playbooks/vm-destroy.yml` is missing, or is not a regular file | the destroy command needs both |
+| it is run outside the checkout, or with anything but one Machine name | `cd` to the checkout |
+
+When a step fails, the command says what is left and how to finish:
+
+- **The playbook does not end with 0.** `forget` is not run, and the command
+  ends with the playbook's exit status. It prints `dev-01 was not deleted.
+  Nothing else was removed: its record, spec, runtime inventory and receipt
+  stay.` and the two commands above, to run by hand in that order once the
+  cause is dealt with.
+- **`forget` fails after the domain is gone.** The command prints `The
+  domain of dev-01 is gone. These stay:` with what `forget` itself said,
+  then the `forget` command to run again, and ends with a status other
+  than 0.
+- **Ctrl-C, or a closed terminal, during the first step.** The playbook is
+  ended, `forget` is not run, and the command prints the same two commands
+  and ends with 128 plus the signal's number (130 for Ctrl-C). The playbook
+  may have stopped half way. Once the domain is gone the second step is no
+  longer interrupted: it takes a moment and is not left half done.
+
+The program is installed by the host apply, as
+`/usr/local/bin/privatestack-machine-delete`.
 
 `forget` removes four files, keeps the two provisioning logs and removes
 the Machine's lock, in this order. It prints `removed PATH` or `moved PATH

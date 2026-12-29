@@ -234,6 +234,9 @@
       - src: "{{ role_path }}/files/privatestack-machine-provision.py"
         dest: /usr/local/bin/privatestack-machine-provision
         mode: "0755"
+      - src: "{{ role_path }}/files/privatestack-machine-delete.py"
+        dest: /usr/local/bin/privatestack-machine-delete
+        mode: "0755"
       - src: "{{ role_path }}/files/privatestack-session-lifecycle.sh"
         dest: /usr/local/bin/privatestack-session-lifecycle
         mode: "0755"
@@ -551,6 +554,14 @@
   ansible.builtin.copy:
     src: privatestack-machine-provision.py
     dest: /usr/local/bin/privatestack-machine-provision
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the reviewed Machine deletion command
+  ansible.builtin.copy:
+    src: privatestack-machine-delete.py
+    dest: /usr/local/bin/privatestack-machine-delete
     owner: root
     group: root
     mode: "0755"

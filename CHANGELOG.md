@@ -16,6 +16,13 @@ mean each one has been checked on a laptop. Hardware results are kept
   it has not been run on a laptop yet.
 - **Changed:** the shell can ask whether its desktop is bare and drawn on the
   integrated graphics; nothing uses it yet.
+- **Added:** one command, `privatestack-machine-delete NAME`, run from the checkout, now
+  deletes a Machine that is shut off: it destroys the Machine with its disk, asking for the
+  host password once, and then removes what still listed it for your user, keeping the output
+  of its setup runs. It refuses a Machine that is running, was never created, no longer
+  matches its record or is being set up, and when a step fails it says what is left and which
+  commands finish the job. The command arrives with the next apply of the host; this passes
+  the automated tests and has not been run on a laptop yet.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read
