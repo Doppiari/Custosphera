@@ -13863,3 +13863,64 @@ every surface in one window, so it does not show how the compositor stacks
 the ring, the launcher and the panel on the overlay layer, nor that the
 workspace window reports its screen after a move; both are seen only on a
 laptop.
+## The compositor adapter lists every window by workspace
+
+The check is `python tests/compositor_windows_list_contract.py`; the third
+column is its contract, as its first lines number them. Every break is in
+`windows_list_hyprland`, `windows_query_hyprland` or the `windows-list` case of
+`roles/host_desktop_common/files/privatestack-compositor-adapter.sh`. Run on
+2026-12-30, each break alone in a private copy of the files the check reads;
+the unbroken copy was green in the same run.
+
+| Mutation | Break | Contract | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `title-published` | The title is one more field of each window. | 1 | `contract 1: a window has the fields [... 'title', ...]` |
+| `class-published` | The reason of an unverified window is its application id. | 1 | `contract 1: the answers are ...`, with `foot` as the reason |
+| `title-asked` | The question to the resolver carries the title. | 2 | `contract 2, plain titles: the resolver is asked ...`, with `'title': '~'` |
+| `strict-text` | The compositor's bytes are decoded strictly. | 2 | `contract 2, the title b'Zq\xff\xfe': ended 1` |
+| `strict-breaks` | The JSON is read strictly, so a raw line break in a title is an error. | 2 | `contract 2, the title b'Zq\n\x07end\n': ended 1` |
+| `network-from-class` | An unverified window whose application id is a network's name takes that network. | 3 | `contract 3: window 3, which nothing proves, reads {'state': 'machine', ... 'network': 'dev'` |
+| `x11-unasked` | Every window is asked about as a Wayland one. | 3 | `contract 3: window 6, which nothing proves, reads` the registered Machine |
+| `x11-missing-is-wayland` | Only `"xwayland": true` sets the flag. | 3 | the same for window 7 |
+| `x11-answer-believed` | An answer that proves something about an X11 window is taken. | 3 | `contract 3: an X11 window reads Host` |
+| `pid-unchecked` | An answer about another process is taken. | 3 | `contract 3: a resolver that answers another process reads` Host |
+| `guest-authority` | `guest_metadata_authoritative` is not looked at. | 3 | `... a Machine called on by the guest reads` the Machine |
+| `network-unmatched` | `network_profile` need not be the network. | 3 | `... another network than its specification reads` the Machine |
+| `network-presented-unmatched` | `presentation_identity` need not be the network. | 3 | `... another network than it presents reads` the Machine |
+| `network-any-text` | Any text is a network. | 3 | `... a network that is no name reads` the Machine |
+| `host-as-network` | `host` can be a Machine's network. | 3 | `... Host as a network reads` the Machine |
+| `source-unchecked` | `trust_source` is not looked at. | 3 | `... a network from elsewhere reads` the Machine |
+| `host-any-reason` | Host is taken for any reason. | 3 | `... Host for another reason reads` Host |
+| `reason-any-text` | The reason may be any text. | 3 | `... a reason that is a sentence reads` that sentence |
+| `answer-out-of-step` | The number of the answer is not compared. | 3 | `... another question reads` Host |
+| `schema-unchecked` | The schema of the answer is not compared. | 3 | `... another schema reads` Host |
+| `host-any-age` | Host is published however old its evidence is. | 3 | `contract 3, old evidence: Host is published on evidence 1385 ms old` |
+| `asks-for-ever` | The questions have no time limit. | 3 | `contract 3: forty slow windows took 2.8 s` |
+| `one-resolver-each` | Every window gets a resolver of its own. | 3 | `contract 3: the windows there was no time for read []` |
+| `resolver-left` | The resolvers are not stopped. | 5 | `contract 5: a resolver was left running` |
+| `scale-ignored` | The screen's scale is ignored. | 1 | `contract 1: the places are ...`: 0.3333 for 0.5 |
+| `turn-ignored` | A turned screen is measured as if it were not. | 1 | the same: 0.3125 for 0.5 |
+| `screen-origin-ignored` | The place of the screen in the layout is ignored. | 1 | the same: `x` is 1.0 |
+| `edges-uncut` | A window past an edge is not cut there. | 1 | `contract 1: the places at the edges are ...`: -0.25 and 2.6042 |
+| `unmapped-listed` | A window that is not mapped is listed. | 1 | the same, with a sixth window |
+| `no-limit` | All windows are listed. | 5 | `contract 5: of 203 windows 203 are listed, 0 left out` |
+| `omitted-unsaid` | `omitted` is always 0. | 5 | `contract 5: of 203 windows 200 are listed, 0 left out` |
+| `twice-listed` | Two windows may have one address. | 4 | `contract 4: a compositor that names two windows the same gives 0` and a list |
+| `field-twice` | A field may be given twice. | 4 | `... that says a window's process twice gives 0` and a list |
+| `end-unasked` | The mark after two whole answers is not looked at. | 4 | `... that fails after three answers gives 1` and a list |
+| `failure-unseen` | A failed `hyprctl monitors` goes on. | 4 | `... whose second answer fails gives 0` and a list |
+| `compositor-waits` | `hyprctl` has five seconds. | 4 | `... that does not answer is told after 5.0 s` |
+| `compositor-asked-to-stop` | `hyprctl` is asked to stop, not killed. | 4 | `... that ignores the signal to stop is told after 20.0 s` |
+| `sway-lists` | Sway goes on to the list. | 6 | `contract 6: ('windows-list',) under sway ended 0` with a list |
+
+Two of these were green at first and the contract was at fault.
+`resolver-left`: the stand-in answered within a quarter of a second and then
+saw its input close, so it ended by itself; one that is busy for eight seconds
+does not. `end-unasked`: no case had a compositor that prints three whole lists
+and then fails.
+
+A network that no policy names is refused by the resolver, not by the adapter,
+which keeps no list of networks: `tests/host_hyprland_adapter_contract.py`
+refuses one there. The contract asks the real resolver about a Machine on such
+a network. This is software verification only: no real Hyprland was asked, and
+how long the resolver takes for the windows of a full desktop was not measured.
