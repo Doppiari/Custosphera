@@ -53,9 +53,14 @@ What it does not cover:
 lab host.
 
 A host whose networks were defined before this needs one restart of the five
-networks. Until then the role refuses, in check mode too, because the active
-networks differ from their definitions. To turn it on, stop the Machines on the
-five networks, run this once, and start them again:
+networks. Until then an apply writes the new definitions and refuses, because
+the active networks differ from them. A check mode run before that apply does
+not refuse: it reports that the definition files would change, but it compares
+the networks with the files the last apply left, so it does not say that a
+restart is needed. After the refused apply, check mode refuses too.
+
+To turn it on, stop the Machines on the five networks, run this once, and start
+them again:
 
 ```bash
 ansible-playbook -K playbooks/network-domains.yml -e network_domains_restart_changed=true

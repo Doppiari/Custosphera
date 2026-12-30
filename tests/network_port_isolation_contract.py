@@ -5,10 +5,15 @@ Every declared network is rendered from the production template, which must
 isolate the ports of the network. The render is then compared with copies
 shaped like the output of `virsh net-dumpxml --inactive`, through the
 comparator's real command line: the desired file, and the copy on stdin.
+
+The role's own render and compare tasks also run, in check mode and not, on a
+host that was applied before its networks were isolated: check mode compares
+with the definition the last apply left, so it does not see that drift.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -22,6 +27,9 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_ROOT = ROOT / "roles/network_domains/templates"
 COMPARATOR = ROOT / "roles/network_domains/files/network_xml_equivalent.py"
+ROLE_TASKS = ROOT / "roles/network_domains/tasks/main.yml"
+RENDER_TASK = "Render the desired persistent network definitions"
+COMPARE_TASK = "Compare current and desired network semantics"
 
 # The identity libvirt adds to a network that was defined without one.
 LIVE_UUID = "3e3fce45-4f53-4fa7-bb32-11f34168b82b"
@@ -38,11 +46,13 @@ def declared_networks() -> list[dict[str, str]]:
     return yaml.safe_load(path.read_text(encoding="utf-8"))["network_domains"]
 
 
+def declared_leases() -> list[dict[str, str]]:
+    path = ROOT / "group_vars/all/services.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["service_dhcp_leases"]
+
+
 def render_network(network: dict[str, str]) -> str:
     """Render one declared network as the role does."""
-    services = yaml.safe_load(
-        (ROOT / "group_vars/all/services.yml").read_text(encoding="utf-8")
-    )
     env = Environment(
         loader=FileSystemLoader(str(TEMPLATE_ROOT)),
         undefined=StrictUndefined,
@@ -52,7 +62,7 @@ def render_network(network: dict[str, str]) -> str:
     env.filters["regex_replace"] = regex_replace
     return env.get_template("net.xml.j2").render(
         item=network,
-        service_dhcp_leases=services["service_dhcp_leases"],
+        service_dhcp_leases=declared_leases(),
     )
 
 
@@ -127,9 +137,13 @@ def check_render(network: dict[str, str]) -> list[str]:
     failures: list[str] = []
     name = network["name"]
     rendered = render_network(network)
-    ports = [port.attrib for port in ET.fromstring(rendered).findall("port")]
+    found = ET.fromstring(rendered).findall("port")
+    ports = [port.attrib for port in found]
     if ports != [{"isolated": "yes"}]:
         failures.append(f"{name}: the rendered network has the direct <port> elements {ports}")
+    # libvirt's schema allows nothing inside the element.
+    if any(len(port) or (port.text or "").strip() for port in found):
+        failures.append(f"{name}: the rendered <port> is not empty")
 
     # The shape of a network that was defined before the template isolated it.
     bare = libvirt_copy(without_isolation(rendered))
@@ -207,12 +221,84 @@ def check_network(network: dict[str, str]) -> list[str]:
     return failures
 
 
+def run_role_tasks(state: Path, networks: list[dict[str, str]], *options: str) -> tuple[bool, dict[str, int]]:
+    """Run the role's render and compare tasks against networks without isolation.
+
+    Returns whether the render reported a change, and the comparator's exit
+    status for each network. Only the owner of the files differs from the role,
+    because the contract runs without privilege.
+    """
+    tasks = {task["name"]: task for task in yaml.safe_load(ROLE_TASKS.read_text(encoding="utf-8"))}
+    render, comparison = tasks[RENDER_TASK], tasks[COMPARE_TASK]
+    render["ansible.builtin.template"] |= {
+        "src": str(TEMPLATE_ROOT / "net.xml.j2"), "owner": os.getuid(), "group": os.getgid(),
+    }
+    answer = state / "answer.json"
+    play = [{
+        "hosts": "localhost", "gather_facts": False,
+        "tasks": [render | {"register": "contract_render"}, comparison, {
+            "name": "Write what the two tasks answered",
+            "ansible.builtin.copy": {
+                "content": "{{ [contract_render.changed, network_domains_comparison.results"
+                           " | map(attribute='rc') | list] | to_json }}",
+                "dest": str(answer), "mode": "0600",
+            },
+            "check_mode": False,
+        }],
+    }]
+    variables = {
+        "network_domains": networks,
+        "service_dhcp_leases": declared_leases(),
+        "network_domains_describe_only": False,
+        "network_domains_config_dir": str(state / "networks"),
+        "network_domains_compare_tool": f"{sys.executable} {COMPARATOR}",
+        "network_domains_current_xml": {"results": [
+            {"item": network, "rc": 0, "stdout": libvirt_copy(without_isolation(render_network(network)))}
+            for network in networks
+        ]},
+    }
+    (state / "play.yml").write_text(yaml.safe_dump(play, sort_keys=False), encoding="utf-8")
+    (state / "vars.json").write_text(json.dumps(variables), encoding="utf-8")
+    answer.unlink(missing_ok=True)
+    result = subprocess.run(
+        ["ansible-playbook", "-i", "localhost,", "-c", "local", "-e", f"@{state / 'vars.json'}",
+         "-e", f"ansible_python_interpreter={sys.executable}", *options, str(state / "play.yml")],
+        env=os.environ | {"ANSIBLE_LOCAL_TEMP": str(state / "local"), "ANSIBLE_REMOTE_TEMP": str(state / "remote")},
+        text=True, capture_output=True, check=False, timeout=300,
+    )
+    assert result.returncode == 0, f"the role's tasks failed: {result.stdout}{result.stderr}"
+    changed, codes = json.loads(answer.read_text(encoding="utf-8"))
+    return changed, dict(zip((network["name"] for network in networks), codes, strict=True))
+
+
+def check_upgrade(networks: list[dict[str, str]]) -> list[str]:
+    """Return what differs from the upgrade docs/network-flows.md describes."""
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory() as td:
+        state = Path(td)
+        (state / "networks").mkdir()
+        for network in networks:
+            (state / "networks" / f"{network['name']}.xml").write_text(
+                without_isolation(render_network(network)), encoding="utf-8")
+        for what, options, changed, code in (
+            ("check mode before the apply", ["--check"], True, 0),
+            ("the apply", [], True, 1),
+            ("check mode after the refused apply", ["--check"], False, 1),
+        ):
+            answer = run_role_tasks(state, networks, *options)
+            wanted = (changed, {network["name"]: code for network in networks})
+            if answer != wanted:
+                failures.append(f"{what}: the render and the comparisons answer {answer}, not {wanted}")
+    return failures
+
+
 def main() -> int:
     networks = declared_networks()
     forwards = {network["forward"] for network in networks}
     assert forwards >= {"nat", "isolated"}, f"a forward mode is not covered: {sorted(forwards)}"
     failures = [failure for network in networks
                 for failure in check_render(network) + check_network(network)]
+    failures += check_upgrade(networks)
     for failure in failures:
         print(failure, file=sys.stderr)
     if failures:

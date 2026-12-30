@@ -8,7 +8,7 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
-## 2026-12-29
+## 2026-12-30
 
 - **Changed:** Machines on the same network can no longer reach each other. Each one still
   reaches its own gateway for DHCP and DNS and the internet where its network has it, and the
@@ -16,6 +16,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   restart them once, with their Machines stopped, before its next apply goes through; the
   [network flows](docs/network-flows.md#inside-one-network) page has the command. This passes
   the automated tests; it has not been run on a laptop yet.
+
+## 2026-12-29
+
 - **Added:** you can check what an interrupted Machine creation left in the image store without
   changing anything, even on the first attempt. You can require a free name, and the check
   fails if libvirt cannot confirm whether the name is in use. This passes the automated tests;
