@@ -54,7 +54,7 @@ MONITORS = [
     {"id": 1, "name": "DP-1", "x": 1920, "y": 0, "width": 2880, "height": 1800, "scale": 1.5, "transform": 1},
 ]
 
-STAND_IN = """#!{python}
+STAND_IN = """#!{python} -IS
 import json, os, sys, time
 with open({log!r}, "a") as log:
     log.write(json.dumps({{"process": os.getpid(), "argv": sys.argv[1:]}}) + "\\n")
@@ -101,7 +101,7 @@ class Desk:
         require(source.count(BRIDGE) == 1, "the adapter does not name the installed resolver bridge once")
         require(source.count(ASKING) == 1, "the adapter does not bound its questions once")
         self.source = source.replace(BRIDGE, str(self.bridge))
-        self.adapter.write_text(self.source, encoding="utf-8")
+        self.patient(False)
         self.env = {key: value for key, value in os.environ.items()
                     if key not in ("HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK")}
         self.env.update(PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
@@ -109,6 +109,11 @@ class Desk:
         self.program(self.bridge, STAND_IN.format(python=sys.executable, log=str(self.log),
                                                   answers=str(self.answers)))
         self.compositor()
+
+    def patient(self, patient: bool) -> None:
+        """The adapter as it is, or the same one with more time to ask."""
+        self.adapter.write_text(
+            self.source.replace(ASKING, "ASKING_SECONDS = 4.0\n") if patient else self.source, encoding="utf-8")
 
     @staticmethod
     def program(path: Path, body: str) -> None:
@@ -279,6 +284,8 @@ def check_unproven(desk: Desk) -> None:
     desk.program(desk.bridge, f"""#!/bin/bash
 exec "{sys.executable}" -I -B "{RESOLVER}" --repo "{repo}" --proc-root "{proc}" "$1" --registry "{registry}"
 """)
+    # What is proven does not depend on how fast this computer is.
+    desk.patient(True)
     desk.show([
         window(1, **{"class": "kitty", "title": "personal-clean"}),
         window(2, **{"class": "arch-dev-vfio", "title": "arch-dev-vfio"}),
@@ -299,6 +306,7 @@ exec "{sys.executable}" -I -B "{RESOLVER}" --repo "{repo}" --proc-root "{proc}" 
             == ["window-without-pid", "x11-pid-unverifiable", "x11-pid-unverifiable", "unsupported-network-profile"],
             f"contract 3: the reasons are {[row['reason'] for row in rows[4:]]}")
     desk.program(desk.bridge, stand_in)
+    desk.patient(False)
 
     # Answers that say two things, or that are none.
     guest, host = SSH["provenance"], HOST["provenance"]
@@ -370,13 +378,13 @@ def check_time(desk: Desk) -> None:
 
     # The same adapter with more time to ask: what was read first is too old
     # for Host when the last answer comes. A network does not go with age.
-    desk.adapter.write_text(desk.source.replace(ASKING, "ASKING_SECONDS = 4.0\n"), encoding="utf-8")
+    desk.patient(True)
     desk.show([window(1), window(2), window(3)], {"102": SSH, "103": {**UNVERIFIED, "delay": 1.3}})
     rows = desk.listed("contract 3, old evidence")["windows"]
     require([(row["state"], row["reason"]) for row in rows] == [
         ("unverified", "host-evidence-stale"), ("machine", None), ("unverified", "datagram-destination-unproven")],
         f"contract 3: on old evidence the windows read {rows}")
-    desk.adapter.write_text(desk.source, encoding="utf-8")
+    desk.patient(False)
 
 
 def check_dead(desk: Desk) -> None:
