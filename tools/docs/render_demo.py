@@ -199,7 +199,7 @@ def stage() -> Path:
 # Injected after the harness state: the root's visibility bindings, the real
 # IPC routes, and the handler lookup every scenario uses.
 IPC = """ShellState { id: sharedState
-@@BINDINGS@@
+@@BINDING@@
     }
     ShellIpc { id: sharedIpc; shellState: sharedState; shellSurfaces: sharedSurfaces; theme: sharedTheme }
     function ipcTarget(name) {
@@ -216,17 +216,15 @@ def harness(width: int, height: int, inventory: list[dict], body: str,
             gpu: dict | None = None, trust: dict | None = None) -> tuple[str, list[str]]:
     """The runtime harness with the real ShellIpc beside the real state."""
     root = (runtime.QML / "shell.qml").read_text(encoding="utf-8")
-    bindings = []
-    for name in ("networksMachinesVisible", "networksMapVisible"):
-        match = re.search(name + r":\s*(.*?)\n\s*\w+:", root, re.S)
-        if match is None:
-            raise SystemExit(f"shell.qml lost its {name} binding")
-        bindings.append(f"        {name}: {match[1].strip()}")
+    match = re.search(r"networksMachinesVisible:\s*(.*?)\n\s*\w+:", root, re.S)
+    if match is None:
+        raise SystemExit("shell.qml lost its networksMachinesVisible binding")
+    binding = f"        networksMachinesVisible: {match[1].strip()}"
     source, messages = runtime.scenario_source(width, height, inventory, body, gpu=gpu, trust=trust)
     anchor = "ShellState { id: sharedState }"
     if source.count(anchor) != 1:
         raise SystemExit("the runtime harness lost its ShellState declaration")
-    return source.replace(anchor, IPC.replace("@@BINDINGS@@", "\n".join(bindings))), messages
+    return source.replace(anchor, IPC.replace("@@BINDING@@", binding)), messages
 
 
 SCENE = r"""
@@ -313,7 +311,11 @@ SCENE = r"""
                 steps.push({name: route, prepare: () => {
                     if (["launcher", "clipboard", "keys", "panel"].indexOf(route) >= 0)
                         open("desktop");
+                    // Machines keeps the Machine selected above; another page drops it.
+                    if (route === "machines")
+                        open("devices");
                     open(route);
+                    check(sharedSurfaces.selectedMachineId === "", "a page is drawn with a Machine selected");
                 }});
 
             let index = 0;

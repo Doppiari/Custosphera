@@ -320,8 +320,7 @@ Three rules shape everything else:
 Sfere
   Desktop                  wallpaper + rail, per output
   Top rail                 identity · workspaces | context · clock | host state
-  Workspace                one ordinary window, six destinations
-    Sfere                  host and Machines, network paths and GPU ownership
+  Workspace                one ordinary window, five destinations
     Machines               inventory, and the selected machine
     Control Center         Session · Audio and network · Input and appearance
     Diagnostics            Overview · Isolation and GPU · Inventory · Session
@@ -335,7 +334,7 @@ Sfere
   Lock                     hyprlock / swaylock, in the product language
 ```
 
-The six destinations are **native application destinations**, not renamed
+The five destinations are **native application destinations**, not renamed
 compositor workspace numbers, and they share one compositor-managed window.
 It is opened deliberately, it takes keyboard focus like any other
 application, the compositor places and stacks it normally, and closing it
@@ -410,57 +409,29 @@ readouts fit.
   holding a passthrough device the hook never saw, the boot claim reads
   **Unknown, reboot to reset** instead of the recorded rung.
 
-## Sfere seal
+## The mark and the first page
 
-**Sfere** is the first workspace tab. Clicking the product glyph in the rail,
-pressing Enter on it or using its accessible press action opens this view;
-so does `qs -c hyperlab ipc call workspace sfere`, for a compositor binding.
-The command palette keeps its existing keyboard and IPC routes.
+**Machines** is the first workspace tab and the page the shell opens by
+default. Clicking the product glyph in the rail, pressing Enter or Space on
+it or using its accessible press action opens it, from the empty desktop
+too; so does `qs -c hyperlab ipc call workspace machines`, for a compositor
+binding. The command palette keeps its existing keyboard and IPC routes.
 
-The view is the seal ([ADR 0069](adr/0069-sfere-seal.md)). An engraved seal
-lies on the floor in perspective: rings, ticks, a faint chord between every
-pair of network places, a pool of light under each network (stronger under
-a lit one) and each network's name, subnet and mode along the outer ring.
-The host stands above its centre: the containment ring of geometry B, drawn
-by `IsolationGlyph` without its blades, its core a glass `NetworkSphere`
-(character 0) lit in a luminous grey lifted from the host's provenance grey,
-over a glow of the same grey that follows the host's light, and on its ring
-one port per network of `hyperlabctl --json net list`, no more and no fewer.
-No arcs and no engraved words surround the host (operator, 2026-11-30).
+The Sfere page, which drew the same Machines as a seal around the host, was
+removed on 2026-12-30 ([ADR 0067](adr/0067-sfere-map.md),
+[ADR 0069](adr/0069-sfere-seal.md),
+[ADR 0070](adr/0070-sfere-seal-live-layer.md)). Its old routes answer like
+those of any unknown page and change nothing on screen: `ipc call workspace
+sfere` names a function the shell does not have, and `ipc call navigate open
+sfere` answers `refused`. An apply takes the page's files off the host. The
+Interactive Map component that the page could show stays in the source, with
+its [preview and tests](../tools/interactive-map/README.md); no page of the
+shell shows it.
 
-Every listed network is a `NetworkSphere` floating over its place, in its
-`dom_<name>` colour and character: clean calm, dev swirling, services
-banded, dirty flickering, lab lattice; an unknown network neutral and calm.
-Its core is lit when a managed Machine attached to it runs and the Machine
-inventory is current, dark otherwise. A spoke joins it to the host from its
-own port. An isolated network (`forward` isolated) has a sealed port and a
-broken spoke, and only an isolated one does. A spoke is not a proof of
-reachability. Under each sphere: "N machines · M running" ("lit: M
-running" when lit), "empty" or "isolated · sealed".
+### Load and traffic readings
 
-Each managed Machine is an electron on a tilted ring around its network's
-sphere: bright when running and the inventory is current, hollow otherwise,
-on a dashed ring when disposable. Past eight Machines the last ring reads
-"+N"; the GPU's holder and the focused Machine always keep a ring. Machines on
-no listed network and unmanaged domains are listed outside the seal, bottom
-left, with a dashed mark.
-
-The live layer ([ADR 0070](adr/0070-sfere-seal-live-layer.md)) shows only
-what is true now. A running Machine's electron travels its ring at one speed
-shared by every Machine, whatever its load; any other stands still. Behind it
-a tapering trail is as long as its CPU load (0.4 + 1.8 x load radians), and
-there is no trail without a load reading. Particles travel a whole spoke both
-ways, one more each way for every tenfold of bytes per second; none at rest,
-none without a reading, never on a broken spoke. A dotted beam labelled "GPU"
-runs from the host to the electron of the Machine GPU ownership names, with a
-token beside it; the token sits on the host when the host holds the GPU, and
-nothing is drawn when ownership is unknown. Two rings widen round the network
-of the Machine the focused-surface provenance names, with a ring round its
-electron, or round the host when the host has focus; none when focus is
-unrecognised. A rule between two networks would pulse from one through its
-port, the host and the other port to the other, with a caption; the flow
-matrix allows none, so no pulse is drawn
-([`../problems/sfere-seal-rules-have-no-runtime-source.md`](../problems/sfere-seal-rules-have-no-runtime-source.md)).
+No page shows these readings at present; the shell keeps them, and
+`tests/shell_inventory_rates_contract.py` checks them.
 
 Load and traffic come from raw counters: `hyperlabctl machine inventory
 --json` adds `counters` beside its rows, read with one `virsh domstats --raw
@@ -475,83 +446,13 @@ interface that cannot be placed leaves the networks it may be on out, so
 neither reads as "none". ShellState divides two consecutive samples; the
 first sample, a counter that fell, a changed vCPU count or interface set, an
 empty interface set, a gap over 90 seconds or a failed read give no reading,
-never 0. Each Machine's tooltip (on hover, or under the keyboard in
-an entered network), card and spoken line say its state, "load N%" or "load
-unavailable" while it runs, "holds the GPU" and "has focus" where true; the
-tooltip says "address unknown", because the shell has no source for it
-([`../problems/sfere-seal-machine-address-has-no-source.md`](../problems/sfere-seal-machine-address-has-no-source.md)).
-Under the keystone the host says who holds the GPU and whether it has focus;
-the panel gives the selected network's traffic.
+never 0.
 
-A click or Enter selects a network; the panel under the stage shows its
-name, subnet, gateway, DHCP range, mode, GPU level and the outbound rule of
-`docs/network-flows.md` in words, and its Machines as the Machines view's
-cards without spheres. A card opens the existing Machine pane. A second
-activation, `+` or "Enter <network>" enters the network; Esc or "← The
-whole seal" returns. Tab enters the stage at one network, arrows follow the
-seal's order and, inside an entered network, its Machines. A hidden list
-gives a screen reader the host's freshness line, every network, every
-Machine and everything outside the seal. A readable empty system offers one
-Create a Machine action; an unreadable inventory never reads as empty (the
-panel says the Machines are unknown), and a
-network inventory that is off, failing or stale draws no network and says
-why.
-
-From a window of about 1280x720, or half of a 1920x1080 screen, no label of
-the host or of a network is drawn over another; the selected network's
-details scroll to their end at every size. The words engraved on the floor
-are part of the drawing, not labels: a label may stand over them. The seal
-keeps its own proportions while its words have room. When two lines at the
-same height would meet, the words give way in this order, each step only
-when the one before is not enough: the drawing spreads sideways, as far as
-the words need and the window allows; "isolated · sealed" takes a line of
-its own; the host's "every path passes here" leaves the drawing (the hidden
-list keeps it). The freshness line always stays, no text gets smaller and
-none is shortened. The panel has up to 36 % of the page, and more only out
-of the height the drawing leaves empty. When the details still do not fit
-they scroll, by wheel, drag, Page Up and Page Down, and a thin line beside
-them says that there is more; another network starts from the top, a refresh
-of the same one does not move them. Their column is as wide as the widest
-row of any network, so an address stays on one line, and the facts go one
-under the other when a card would not fit beside two.
-
-Smaller windows have limits. In one lower than about 640 pixels the smallest
-drawing does not fit, and the nearest network's words are cut at the bottom;
-a step that would cut more of them is not taken, so there the host's sentence
-may go while "isolated · sealed" keeps its line. In one that is also narrower
-than about 640 pixels, or when a network stands straight behind the host (an
-even number of networks), some words still meet: the drawing whose lines miss
-the least room sideways is kept. A card that does not fit beside the details
-is reached by dragging the cards sideways.
-
-The host's core beats once for every successful refresh of the network
-inventory, the Machine inventory or GPU ownership. When any of them is older
-than twice the 30-second poll, failed or off, the core stops and dims and
-the host's words say it: "data from 14:02 · Machine inventory not
-answering"; otherwise "data current". With reduced motion it never beats.
-
-The atmosphere (the seal's turning rings and ticks, dust, the host's light
-rays) never carries state: it takes only the seal's geometry and a clock,
-turns once in minutes and stops with reduced motion, a hidden view or the
-**Ambient motion** setting off. One 33 ms timer drives the lit cores, the
-heartbeat, the atmosphere, the camera and the live layer, and runs only
-while the view is shown and something needs it; a locked session does not
-stop it yet
-([`../problems/sfere-seal-clock-under-session-lock.md`](../problems/sfere-seal-clock-under-session-lock.md)).
-Sphere effects drop to `textureScale` 0.5 while the GPU is lent to a
-Machine, or once 30 frames in a row miss 50 ms.
-
-Run `python tests/sfere_view_contract.py --renders DIR` to keep the five
-1920x1080 fixture captures: no Machines, five networks, thirty Machines,
-lab entered, and a stale Machine inventory, and one capture for each small
-window it checks, 1280x720, 1366x768 and 945x1037 among them. The contract
-executes the real QML with inert transports over the real net list
-formatter and the role's libvirt network template. `python tests/sfere_live_layer_contract.py
---renders DIR` does the same for the live layer over two inventory samples
-per fixture: no Machines, five networks with focus on dev, thirty Machines
-with twelve running, lab entered, and `declared-rule`, which declares a rule
-no host has and is a fixture only. Software-verified; installed Quickshell
-and Nitro/Predator acceptance remain open.
+The shell also states the rules between two different networks
+(`ShellState.networkRules`). The flow matrix allows none, so the list is
+empty, and the same check holds it equal to the flows the rendered isolation
+ruleset accepts
+([`../problems/sfere-seal-rules-have-no-runtime-source.md`](../problems/sfere-seal-rules-have-no-runtime-source.md)).
 
 ## Machines
 
@@ -630,7 +531,6 @@ the command starts at domain creation, even if a previous receipt recorded
 that step as complete. An unsafe provisioning directory or lock suppresses
 the creation command. A conflicting or unreadable spec shows
 **Check the definition file of this Machine**.
-Sfere keeps the Machine outside the seal until an attachment is observed.
 
 A current card uses its network-coloured outline whenever it has no core.
 **No machines** confirms an empty network. If a Machine's interfaces are
@@ -1113,7 +1013,7 @@ in the list. The Machines band labels the CLI's configured level **GPU level**. 
 carries the live definition's `gateway` and `dhcp` range, which `net list`
 reads with `virsh net-dumpxml` (never from `group_vars`): a value, `false`
 when the definition declares none, `null` when it could not be read. The
-Sfere seal and Machines band show them; a missing key or a value of another type refuses the
+Machines band shows them; a missing key or a value of another type refuses the
 whole answer. Configuration is
 intent, and an active libvirt network does not prove firewall rules, DNS
 separation, reachability, a VPN, a host trust claim or a GPU lease. Network
@@ -1123,8 +1023,8 @@ physical acceptance.
 `ShellState` owns the one read-only request through
 `privatestack-hyperlab network-inventory`, whose fixed command is exactly
 `hyperlabctl --json net list`. It reads on opening and on the existing
-30-second slow cadence while the enabled Networks page, Sfere workspace or Machines workspace is
-open. All three share the same reader and switch. Only one
+30-second slow cadence while the enabled Networks page or Machines workspace is
+open. Both share the same reader and switch. Only one
 bridge process may be in flight. Opening or reopening shows **Reading declared
 networks** until the first reply or completion deadline, regardless of shell
 uptime. A 15-second completion deadline marks an unanswered or failed start
@@ -1164,8 +1064,7 @@ shell's activation policy:
 ```bash
 ansible-playbook -K playbooks/host-desktop-common.yml --extra-vars '{"host_desktop_common_networks_view_enabled": false}'
 # Repeat the same command: changed=0 is required on the second pass.
-# The Networks tab must disappear, including while open, and the seal says
-# the network inventory is off.
+# The Networks tab must disappear, including while open.
 ansible-playbook -K playbooks/host-desktop-common.yml
 # Repeat: changed=0; the shipped default shows the declared networks again.
 ```
@@ -1185,8 +1084,8 @@ disabling/reopening, keyboard focus and a small viewport. They do not prove
 installed Quickshell process ordering, compositor focus or network isolation.
 `tests/host_desktop_common_contract.py` also renders the shipped defaults with
 no extra variable and holds this section's JSON example and commands to that
-render; `tests/sfere_view_contract.py` and `tests/machine_showcase_contract.py`
-open the seal and the Machines band from the rendered document.
+render; `tests/machine_showcase_contract.py` opens the Machines band from the
+rendered document.
 Nested default/off convergence and physical acceptance on Nitro, then
 Predator with the same frozen commits, remain required.
 
@@ -1960,7 +1859,7 @@ section of the navigation model by a fixed route id:
 
 | Route | Surface |
 | --- | --- |
-| `sfere`, `machines`, `workbench`, `devices` | the destination |
+| `machines`, `workbench`, `devices` | the destination |
 | `create` | the Create form inside Machines |
 | `controls-session`, `controls-audio`, `controls-appearance` | Control Center sections |
 | `controls-networks`, `controls-nitro` | the switchable pages, `unavailable` while switched off |
@@ -1989,7 +1888,7 @@ up at all, even behind another destination, the open transient and its
 output, the selected Machine and the rail; the Machines view reports the
 form to the coordinator as `createFormOpen`. GPU ownership has no page of
 its own: it is
-`diagnostics-isolation` and the Sfere view. The target is navigation only.
+`diagnostics-isolation`. The target is navigation only.
 It calls the coordinator's open, close and select functions and nothing
 else, never asks the compositor for a raise or a slot, and withdraws an
 armed confirmation the same way a click on a destination does. `create`
@@ -2046,10 +1945,11 @@ between them invents a margin, a radius or a hue.
 - **Motion** hover 100, workspace 140, entry 160, exit 120, expand 180 ms,
   OutCubic. Reduced motion is a real host setting read from
   `~/.config/hyperlab/reduced-motion`, and every duration collapses to zero
-  when it is on. There is no animation that implies progress. The only
-  ambient loop is the Sfere seal's atmosphere (its turning rings, dust and
-  light rays), which never carries state: the **Ambient motion** row of the
-  System panel writes `~/.config/hyperlab/ambient-motion` (`1` on, `0`
+  when it is on. There is no animation that implies progress. No page
+  draws an ambient loop: the only one, the atmosphere of the Sfere page,
+  left with that page on 2026-12-30. Its setting stays, and changes nothing
+  on screen until something ambient is drawn again: the **Ambient motion**
+  row of the System panel writes `~/.config/hyperlab/ambient-motion` (`1` on, `0`
   off), and the shell reads it back like reduced motion. An absent file
   means on; `0` or `false` off, `1` or `true` on; any other content, or a
   file that cannot be read, off.
@@ -2170,9 +2070,9 @@ core in the host bar does (below).
 
 ### Network spheres
 
-A network is a glass sphere with an energy core: the sphere of the Sfere
-seal. `NetworkSphere.qml` draws one; the seal uses it for every network and
-for the host's core. Its inputs:
+A network is a glass sphere with an energy core. `NetworkSphere.qml` draws
+one; the Machines band uses it, in its still form, for every network and for
+the host. Its inputs:
 
 | Property | Meaning |
 | --- | --- |
@@ -2379,7 +2279,7 @@ blocking: a refused start wakes nothing by itself, and its record is read
 at the next wake-up. Events that occur while a line is being built, between
 two `virsh event` calls, are not reported; the next read still shows their
 effect, without an event. The current QML reads only the pill keys and the
-trust projection; the new keys are there for the seal's lifecycle motion.
+trust projection; no page uses the new keys.
 
 ## Security boundaries
 

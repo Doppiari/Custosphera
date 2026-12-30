@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+The page was removed on 2026-12-30; the map is no longer shown.
+
 ## Context
 
 [ADR 0064](0064-spheres-are-machines.md) gives Machines their shared sphere

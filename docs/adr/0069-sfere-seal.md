@@ -2,6 +2,8 @@
 
 Status: Proposed
 
+The page was removed on 2026-12-30; the seal is no longer shown.
+
 **Visual composition superseded** by the 2026-12-05 owner handoff.
 This record preserves the software design and its provenance. Current
 visual acceptance is in the [V1 checklist](../roadmap.md); authoritative

@@ -184,7 +184,7 @@ PanelWindow {
                 subtitleVisible: false
 
                 onLauncherRequested: {
-                    bar.shellSurfaces.openWorkspace("sfere");
+                    bar.shellSurfaces.openWorkspace("machines");
                 }
 
                 onDiagnosticsRequested: {

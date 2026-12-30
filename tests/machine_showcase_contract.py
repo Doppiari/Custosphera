@@ -963,7 +963,7 @@ def native(output: Path | None) -> None:
     runner = shutil.which("qmlscene6") or shutil.which("qmlscene")
     require(runner is not None, "Qt QML runner is required")
     root = (runtime.QML / "shell.qml").read_text()
-    binding = re.search(r"(networksMachinesVisible:.*?networksMapVisible:.*?)\n\s*networksPageVisible:", root, re.S)
+    binding = re.search(r"(networksMachinesVisible:.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing Machines network visibility binding")
     setup = (SETUP.replace("@@NETWORKS@@", json.dumps(fixtures.network_rows()))
              .replace("@@FEATURES@@", json.dumps(common.shipped_features())))
@@ -983,16 +983,7 @@ def native(output: Path | None) -> None:
     try:
         rows = not_created_rows()
         scenario(1920, 1080, rows, NOT_CREATED, str(output / "machines-not-created.png") if output else "", "")
-        scenario(1440, 900, rows, NOT_CREATED + r'''
-            sharedSurfaces.openWorkspace("sfere");
-            if (sharedState.networksInFlight)
-                sharedState.networkFixtureComplete(JSON.stringify(networks), 0);
-            keyEvents.wait(30);
-            const view = find(workspaceSurface, "sfere-view");
-            check(nodes(view, item => item.objectName.startsWith("sfere-ring-dev-")).length === 4
-                  && visibleText(find(view, "sfere-outside"), "nd · managed · on no listed network"),
-                  "Sfere must draw four Dev rings and list nd outside");
-        ''', "", "")
+        scenario(1440, 900, rows, NOT_CREATED, "", "")
         scenario(1920, 1080, not_created_rows(projection_cases=True), r'''
             const projected = tile("nd");
             const creation = detailsFor(projected);

@@ -4,6 +4,7 @@ Author: [importriri](https://github.com/importriri).
 
 Status: deferred; the tooltip says "address unknown"
 ([ADR 0070](../docs/adr/0070-sfere-seal-live-layer.md)).
+The page was removed on 2026-12-30, so nothing needs this any more.
 
 ## Symptom
 

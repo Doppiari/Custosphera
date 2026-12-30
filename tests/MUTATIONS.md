@@ -6888,6 +6888,10 @@ case-sensitive substring of the origin URL, so a lower-case
 
 ## Sfere map sources, geometry and navigation
 
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
+
 These breaks were run against the map of ADR 0067. ADR 0069 replaced its
 picture with the seal, whose breaks follow in the next section; the map's
 `SfereView.qml` lines named below no longer exist.
@@ -6970,6 +6974,10 @@ recorded failure instead of touching the destroyed spheres. These
 observations are software verification only.
 
 ## Sfere seal: ports, spokes, heartbeat and atmosphere
+
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
 
 The check is `python tests/sfere_view_contract.py`; the geometry B break
 also runs `python tests/product_symbol_geometry_contract.py`, the fallback
@@ -7099,6 +7107,10 @@ shader render. The `stale-qsb` break edits a number on purpose: a comment
 compiles to the same bytes, so only the digest sees a comment edit.
 
 ## Sfere seal: the live layer
+
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
 
 The check is `python tests/sfere_live_layer_contract.py`; the two source
 breaks run `python tests/sfere_view_contract.py`. QML filenames below are
@@ -10735,6 +10747,10 @@ software verification only.
 
 ## Sfere in a small window
 
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
+
 `python tests/sfere_view_contract.py` opens the page at each size of `SIZES`,
 with the `small_window` machines of its fixture. Files are under
 `roles/host_desktop_common/files/quickshell/hyperlab/`. Run on 2026-12-25,
@@ -13760,8 +13776,7 @@ second time, or a date on two lines that the spacing of single lines does
 not hold for, passed as the date.
 
 The texts of the lock now hold neither `hyperlab`, `sfere` nor `platform` in
-any case. Sfere stays the name of the networks view in the shell; the lock
-has no view. The labels that run a command are the time and the date, each
+any case. The labels that run a command are the time and the date, each
 with its exact text, and no other.
 
 Seen green on the contract as it was, then red on this one, each break alone

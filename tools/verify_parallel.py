@@ -51,10 +51,6 @@ RUN_ALONE: dict[str, str] = {
         "waits a bounded time for the accent service to restart itself",
     "tests/documentation_capture_contract.py":
         "renders a 3840x2160 scene on the CPU within a fixed time limit",
-    "tests/sfere_view_contract.py":
-        "checks the resolution the view picks from the frame time it measures",
-    "tests/sfere_live_layer_contract.py":
-        "compares the movement of a live layer over real frames",
     "tests/network_sphere_contract.py":
         "starts its own Xvfb servers and expects the display numbers it picks to "
         "stay free; levels 0e and 0j both run it",

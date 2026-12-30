@@ -249,7 +249,8 @@ entered the pipeline.
 67. [`0067-sfere-map.md`](0067-sfere-map.md) — proposed: a static map of the
     host and every Machine, sharing network and GPU observations, with angular
     sectors, state orbits and accessible sector counts; ADR 0069 replaces its
-    picture and keeps its routes and sources.
+    picture and keeps its routes and sources. Its page was removed on
+    2026-12-30.
 
 68. [`0068-compiled-shell-shaders.md`](0068-compiled-shell-shaders.md) —
     proposed: shell shaders compiled in the repository with a digest
@@ -260,13 +261,15 @@ entered the pipeline.
     seal, one port and spoke per listed network, sealed and broken exactly
     when isolated, a heartbeat of source freshness and an atmosphere that
     never carries state. This composition is historical after the
-    2026-12-05 approval of the [Interactive Map](../engineering/design-handoff.md).
+    2026-12-05 approval of the [Interactive Map](../engineering/design-handoff.md);
+    its page was removed on 2026-12-30.
 
 70. [`0070-sfere-seal-live-layer.md`](0070-sfere-seal-live-layer.md) —
     proposed: the seal's live layer, where motion means running at one
     speed, load and traffic are rates the shell computes from raw libvirt
     counters, and the GPU beam, focus wave and rule pulses follow their
-    sources. The visual layer is historical. Continue the corresponding
+    sources. The visual layer is historical and left with its
+    page on 2026-12-30. Continue the corresponding
     verification requirements in the [V1 checklist](../roadmap.md).
 
 71. [`0071-machines-network-band.md`](0071-machines-network-band.md) —
@@ -809,24 +812,21 @@ remain.
 
 - [ADR 0067](0067-sfere-map.md)
   - Decision: proposed.
-  - Built: built — static Sfere map, first workspace destination, glyph entry,
-    shared opt-in network reader, current GPU ownership, retained boot limits,
-    accessible counts and existing Machine/Create navigation.
-  - Activation: default — the common desktop role installs the view; network
-    links retain the existing Networks opt-in.
-  - Source: [`SfereView.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/SfereView.qml),
-    [`sfere_view_contract.py`](../../tests/sfere_view_contract.py)
-  - Prerequisites: acceptance of the proposed composition choices; installed
-    Nitro checks on both compositors, then Predator replay.
+  - Built: none — built, then removed with its page on 2026-12-30. The mark
+    in the bar opens Machines.
+  - Activation: none — the common desktop role installs no such view and
+    takes its files off a host that had it.
+  - Source: none
+  - Prerequisites: a page that shows the map, before any acceptance on Nitro.
 
 - [ADR 0068](0068-compiled-shell-shaders.md)
   - Decision: proposed.
   - Built: built — the glass network sphere with its shader source, the
     committed `.qsb`, the digest manifest, `tools/build-shaders.sh` and the
     still form.
-  - Activation: default — the Sfere seal (ADR 0069) draws every network and
-    the host's core with it; the role installs the compiled shader with the
-    shell.
+  - Activation: default — the Machines band draws every network and the host
+    with the still form; the role installs the compiled shader with the
+    shell, and no page runs it since the Sfere page was removed.
   - Source: [`NetworkSphere.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/NetworkSphere.qml),
     [`build-shaders.sh`](../../tools/build-shaders.sh),
     [`network_sphere_contract.py`](../../tests/network_sphere_contract.py)
@@ -835,31 +835,26 @@ remain.
 
 - [ADR 0069](0069-sfere-seal.md)
   - Decision: proposed.
-  - Built: built — the seal view and its helpers, gateway and DHCP in net
-    list, source freshness in the shell and the Ambient motion setting.
-  - Activation: default — the common desktop role installs the view;
-    networks keep the existing Networks opt-in, ambient motion is on unless
-    its setting is off.
-  - Source: [`SfereView.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/SfereView.qml),
-    [`net.py`](../../tools/hyperlabctl/hyperlabctl/commands/net.py),
-    [`sfere_view_contract.py`](../../tests/sfere_view_contract.py)
-  - Prerequisites: acceptance of the proposed seal; the seal on Nitro with
-    the GPU at home and lent, then Predator replay.
+  - Built: partial — the page with the seal was removed on 2026-12-30.
+    Gateway and DHCP in net list, source freshness in the shell and the
+    Ambient motion setting stay.
+  - Activation: default — the Machines band shows gateway and DHCP; nothing
+    on screen follows the Ambient motion setting.
+  - Source: [`net.py`](../../tools/hyperlabctl/hyperlabctl/commands/net.py),
+    [`ShellState.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml)
+  - Prerequisites: a page that shows the seal, before any acceptance on Nitro.
 
 - [ADR 0070](0070-sfere-seal-live-layer.md)
   - Decision: proposed.
-  - Built: built — raw CPU and interface counters in the Machine inventory,
-    load and traffic rates in the shell, and the seal's orbits, trails,
-    traffic, GPU beam, focus wave and rule pulses.
-  - Activation: default — the common desktop role installs the view; no
-    rule pulse is drawn while the flow matrix allows no flow between
-    networks.
-  - Source: [`SfereView.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/SfereView.qml),
-    [`machine.py`](../../tools/hyperlabctl/hyperlabctl/commands/machine.py),
-    [`sfere_live_layer_contract.py`](../../tests/sfere_live_layer_contract.py)
-  - Prerequisites: acceptance of the proposed live layer; on Nitro, a loaded
-    Machine, a GPU handoff and focus changes matching `hyperlabctl` and
-    `virsh domstats`, then Predator replay.
+  - Built: partial — raw CPU and interface counters in the Machine inventory
+    and load and traffic rates in the shell. The drawing left with its page
+    on 2026-12-30.
+  - Activation: default — the shell computes the rates; no page shows them.
+  - Source: [`machine.py`](../../tools/hyperlabctl/hyperlabctl/commands/machine.py),
+    [`ShellState.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/ShellState.qml),
+    [`shell_inventory_rates_contract.py`](../../tests/shell_inventory_rates_contract.py)
+  - Prerequisites: a page that shows the live layer, before any acceptance on
+    Nitro.
 
 - [ADR 0071](0071-machines-network-band.md)
   - Decision: proposed.

@@ -29,26 +29,24 @@ def check_routes() -> None:
     }
     expected = {
         # ShellIpc: one external IPC route per destination (workspace
-        # sfere, machines, controls, diagnostics, workbench, devices). HyperLabBar:
-        # Sfere, Diagnostics and Control Center from the mark (ADR 0067),
+        # machines, controls, diagnostics, workbench, devices). HyperLabBar:
+        # Machines, Diagnostics and Control Center from the mark,
         # and Machines from the emergency stop chip (ADR 0047). ShellIpc's
         # navigate target opens pages and selects Machines state-only, and
         # ShellSurfaces opens the Create form the same way (ADR 0072).
-        "openWorkspace": {"HyperLabBar.qml": 4, "ShellIpc.qml": 6,
+        "openWorkspace": {"HyperLabBar.qml": 4, "ShellIpc.qml": 5,
                           "ShellSurfaces.qml": 1},
         "openWorkspacePage": {"HyperLabBar.qml": 2, "LauncherSurface.qml": 1,
                               "SystemPanel.qml": 1, "ShellSurfaces.qml": 4,
                               "ShellIpc.qml": 1},
-        "switchWorkspace": {"WorkspaceSurface.qml": 3},
+        "switchWorkspace": {"WorkspaceSurface.qml": 1},
         "selectMachine": {"MachineStage.qml": 2, "LauncherSurface.qml": 1,
-                          "CreateMachineView.qml": 1, "WorkspaceSurface.qml": 1,
-                          "ShellIpc.qml": 1},
+                          "CreateMachineView.qml": 1, "ShellIpc.qml": 1},
         "workspaceRaiseRequested": {"ShellSurfaces.qml": 1},
         "openSubpage": {"ControlCenterView.qml": 1, "DiagnosticsView.qml": 1},
         "toggleWorkspace": {"HyperLabBar.qml": 1},
         "forceActiveFocus": {"ConfirmationSurface.qml": 2,
-                             "LauncherSurface.qml": 1, "MachineStage.qml": 1,
-                             "SfereView.qml": 1},
+                             "LauncherSurface.qml": 1, "MachineStage.qml": 1},
         "requestActivate": {},
     }
     for method, owners in expected.items():
@@ -129,22 +127,8 @@ SCENARIO = r'''
 
             stage.query = "";
 
-            // A card under the seal is internal navigation into the same window.
-            sharedSurfaces.switchWorkspace("sfere");
-            const map = find(workspaceSurface, "sfere-view");
-            const mapSlot = findWhere(find(map, "sfere-panel-cards"), item => item.visible && item.machine
-                && typeof item.activated === "function");
-            check(mapSlot !== null, "selectable seal card missing");
-            if (mapSlot) mapSlot.activated();
-            check(sharedSurfaces.workspaceView === "machines"
-                  && sharedSurfaces.selectedMachineId === (mapSlot ? String(mapSlot.machine.name) : ""),
-                  "seal card did not open its existing pane");
-            check(raises() === baseline, "seal selection refocused");
-            sharedSurfaces.clearMachineSelection();
-
             // Native workspace tabs, including repeated clicks on active tabs.
-            // The first tab is the networks view, Sfere, not the product.
-            for (const label of ["Sfere", "Control Center", "Diagnostics", "Machines"]) {
+            for (const label of ["Control Center", "Diagnostics", "Machines"]) {
                 const tab = control(workspaceSurface, label);
                 check(tab !== null, "workspace tab missing");
                 if (tab) { tab.activated(); tab.activated(); }

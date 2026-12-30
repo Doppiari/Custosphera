@@ -321,6 +321,22 @@
     directory_mode: "0755"
   when: (host_desktop_common_shell_stage.config_root ~ '/') in host_desktop_common_shell_code_plan.differs
 
+# The copy never deletes. The page left the product on 2026-12-30; its files
+# go only after the shell that no longer uses them is in place.
+- name: Remove the shell files of the removed Sfere page
+  tags: [hyperlab_provenance]
+  ansible.builtin.file:
+    path: "{{ host_desktop_common_shell_stage.config_root }}/{{ item }}"
+    state: absent
+  loop:
+    - SfereView.qml
+    - SealFloor.qml
+    - SealAmbient.qml
+    - SealSpoke.qml
+    - SealNetwork.qml
+    - SealPanel.qml
+    - HostKeystone.qml
+
 - name: Read the recorded hardware profile, when this host has one
   ansible.builtin.slurp:
     src: "{{ host_profile_report_path }}"

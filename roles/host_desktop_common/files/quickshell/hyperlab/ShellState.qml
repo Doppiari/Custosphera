@@ -145,9 +145,10 @@ Scope {
     // shell. Absent means motion is enabled.
     property bool reducedMotion: false
 
-    // The Sfere seal's atmosphere (its turning rings, dust and light rays),
-    // which never carries state. Absent means on; 0 or false means off, 1 or
-    // true on; any other content, or a file that cannot be read, means off.
+    // Whether something may move that carries no state. Nothing draws such a
+    // thing since the Sfere page was removed. Absent means on; 0 or false
+    // means off, 1 or true on; any other content, or a file that cannot be
+    // read, means off.
     property bool ambientMotion: true
 
     // Whether the fullscreen ring stays for as long as the window is
@@ -335,7 +336,7 @@ Scope {
 
     // ---------------------------------------------------------------- seal
 
-    // The three sources the Sfere seal draws, and whether each is fresh: an
+    // Three sources of host facts, and whether each is fresh: an
     // answer that is not older than twice the slow poll. A failed, missing,
     // stale or switched-off source is not fresh. "at" is its last success.
     readonly property int sealFreshSeconds: state.slowPollSeconds * 2
@@ -368,9 +369,8 @@ Scope {
     // Injected once by the root, independent of presentation instances.
     property bool networksPageVisible: false
     property bool networksMachinesVisible: false
-    property bool networksMapVisible: false
     readonly property bool networksReadable:
-        state.networksViewEnabled && (state.networksPageVisible || state.networksMapVisible || state.networksMachinesVisible)
+        state.networksViewEnabled && (state.networksPageVisible || state.networksMachinesVisible)
 
     readonly property int networksTimeoutMs: 15000
     property int networksGeneration: 0
@@ -2233,10 +2233,9 @@ Scope {
     // The flows the host allows between two different networks, each as
     // { "from", "to", "name" }. The frozen flow matrix (docs/network-flows.md,
     // rendered into roles/lab_isolation's ruleset) declares none: every
-    // ordered pair is dropped, so this is empty and the seal draws no rule
-    // pulse. tests/sfere_live_layer_contract.py derives the allowed pairs
-    // from the rendered ruleset and holds this list equal to them; a fixture
-    // may set it to show what a declared rule would look like.
+    // ordered pair is dropped, so this is empty.
+    // tests/shell_inventory_rates_contract.py derives the allowed pairs from
+    // the rendered ruleset and holds this list equal to them.
     property var networkRules: []
 
     // -------------------------------------------------------- capabilities
@@ -4031,7 +4030,7 @@ Scope {
         }
     }
 
-    // The seal's ambient motion, read like reduced motion. Only the System
+    // The ambient-motion setting, read like reduced motion. Only the System
     // panel's toggle writes it, through setAmbientMotion.
     FileView {
         id: ambientMotionStateFile

@@ -680,11 +680,18 @@ key are kept is open.
       definitions and cards with the Machine inventory, including selection
       and keyboard navigation
 
+The Sfere page was removed on 2026-12-30: the mark in the bar opens
+Machines, which shows the same Machines. The checked boxes for the map, the
+seal and its live layer record what was built then. Their open boxes, and
+the one for the sphere's shader, which no page runs now, have nothing left
+to look at on a laptop; they stay open, and V1 qualification still names
+them.
+
 - [x] native Sfere map: neutral host centre, state orbits and angular domain
       sectors, declared network links through the shared opt-in reader, current
       GPU token and boot restrictions, sector counts above 24 and accessible
       navigation into the existing Machine pane (software-verified;
-      [ADR 0067](adr/0067-sfere-map.md), `tests/sfere_view_contract.py`)
+      [ADR 0067](adr/0067-sfere-map.md)); removed with its page
 - [ ] Sfere map accepted on Nitro under both compositors, including external
       domains, network/GPU facts and context navigation; then Predator replay
 - [x] glass network sphere for the Sfere seal: `NetworkSphere.qml` with a
@@ -700,8 +707,8 @@ key are kept is open.
       runs, spokes broken and ports sealed exactly for isolated networks,
       still Machines on their rings, the network panel with gateway and DHCP
       from libvirt, a heartbeat of source freshness and an Ambient motion
-      setting (software-verified; [ADR 0069](adr/0069-sfere-seal.md),
-      `tests/sfere_view_contract.py`)
+      setting (software-verified; [ADR 0069](adr/0069-sfere-seal.md));
+      removed with its page
 - [ ] Sfere seal accepted on Nitro with the GPU at home and lent: one port
       per real network and lab sealed, lit cores where Machines run, panel
       values equal to `net list` and `virsh net-dumpxml`, the heartbeat
@@ -713,8 +720,9 @@ key are kept is open.
       provenance answer and a pulse only for a declared rule (none today);
       load and traffic are rates the shell computes from raw counters that
       `machine inventory --json` reads with `virsh domstats`
-      (software-verified; [ADR 0070](adr/0070-sfere-seal-live-layer.md),
-      `tests/sfere_live_layer_contract.py`)
+      (software-verified; [ADR 0070](adr/0070-sfere-seal-live-layer.md));
+      the drawing was removed with its page, the rates stay
+      (`tests/shell_inventory_rates_contract.py`)
 - [ ] the seal's live layer on Nitro: a loaded Machine's electron moves and
       its trail grows, the beam lands on the Machine a GPU handoff names,
       the wave follows focus from a Machine window to the host, every mark
@@ -1127,7 +1135,7 @@ for owner-managed networks and explicit link permissions.
       `{"networks_view_enabled": true, "nitro_view_enabled": false}` and the
       guide's example and commands agree with that render
       (software-verified; `tests/host_desktop_common_contract.py`,
-      `tests/sfere_view_contract.py`, `tests/machine_showcase_contract.py`)
+      `tests/machine_showcase_contract.py`)
 - [ ] after the host apply with no extra variables, Nitro's seal and
       Machines band show the declared networks
 

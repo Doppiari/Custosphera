@@ -18,6 +18,18 @@ def require(condition: bool, message: str) -> None:
         )
 
 
+# What the Sfere page was made of; it left the product on 2026-12-30.
+REMOVED_PAGE_FILES = (
+    "SfereView.qml",
+    "SealFloor.qml",
+    "SealAmbient.qml",
+    "SealSpoke.qml",
+    "SealNetwork.qml",
+    "SealPanel.qml",
+    "HostKeystone.qml",
+)
+
+
 def text(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
@@ -150,13 +162,6 @@ def main() -> int:
             "WorkspaceFrame.qml",
             "MachineStage.qml",
             "NetworkBand.qml",
-            "SfereView.qml",
-            "SealFloor.qml",
-            "SealAmbient.qml",
-            "HostKeystone.qml",
-            "SealSpoke.qml",
-            "SealNetwork.qml",
-            "SealPanel.qml",
             "MachineTile.qml",
             "MachineListRow.qml",
             "MachineContextPane.qml",
@@ -198,7 +203,6 @@ def main() -> int:
         ],
         "workspace_surface_kind": "floating-window",
         "workspace_destinations": [
-            "sfere",
             "machines",
             "controls",
             "diagnostics",
@@ -447,6 +451,37 @@ def main() -> int:
             marker in tasks,
             f"common role deployment marker missing: {marker}",
         )
+
+    # The copy above adds and changes files and never deletes one, so the
+    # files of a removed page are taken off the host by name.
+    applied = yaml.safe_load(tasks)
+    names = [task["name"] for task in applied]
+    removal = "Remove the shell files of the removed Sfere page"
+    require(names.count(removal) == 1, "the removed page's files stay on an installed host")
+    task = applied[names.index(removal)]
+    require(
+        task["ansible.builtin.file"] == {
+            "path": "{{ host_desktop_common_shell_stage.config_root }}/{{ item }}",
+            "state": "absent",
+        }
+        and task["loop"] == list(REMOVED_PAGE_FILES)
+        and set(task) == {"name", "tags", "ansible.builtin.file", "loop"},
+        "the removal does more or less than take the page's files away",
+    )
+    require(
+        not set(REMOVED_PAGE_FILES) & {
+            path.name for path in (ROOT / "roles/host_desktop_common/files/quickshell/hyperlab").iterdir()
+        },
+        "the role removes a file that it installs",
+    )
+    # The old shell needs them until the new one is in place, and the running
+    # shell is compared with what is installed after both.
+    copy = names.index("Install the non-active shared HyperLab Quickshell source")
+    require(
+        copy < names.index(removal) < names.index("Refresh the running HyperLab shell")
+        and task["tags"] == applied[copy]["tags"],
+        "the page's files are not removed between the copy and the refresh, under the same tags",
+    )
 
     for forbidden in (
         "systemctl --user enable quickshell",
