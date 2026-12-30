@@ -39,9 +39,6 @@ mean each one has been checked on a laptop. Hardware results are kept
   screen and the settings of its password field are the same as before, and nothing of the
   Sway session's lock was changed. This passes the automated tests; the lock screen has not
   been locked or unlocked on a laptop with this change yet.
-- **Fixed:** the fullscreen network label no longer covers commands in the
-  launcher, system panel or confirmation dialog. The coloured ring stays
-  visible as before, and other screens keep their labels.
 - **Changed:** the network label of a fullscreen window now disappears while the launcher,
   the system panel or a confirmation dialog is open on that screen, so it can never cover
   their commands. The coloured ring stays as before. Other screens keep their labels, unless
