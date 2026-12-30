@@ -2439,6 +2439,21 @@ LAUNCHER = """
             check(sharedSurfaces.workspaceView === "controls",
                   "the alias did not resolve to the Control Center");
 
+            // The page that left has no result under its old name, however it is
+            // written. A Machine of that name is still found.
+            const inventory = sharedState.machines;
+            const kinds = () => JSON.stringify(launcher.results
+                .filter(row => row.kind !== "section").map(row => row.kind));
+            sharedSurfaces.openLauncher("");
+            for (const old of ["sfere", "Sfere", " SFERE "]) {
+                launcher.query = old;
+                check(kinds() === "[]", "the launcher still answers to the removed page: " + old);
+            }
+            sharedState.machines = inventory.concat([
+                Object.assign({}, inventory[0], { id: "sfere-lab", name: "sfere-lab" })]);
+            check(kinds() === '["machine"]', "a Machine named like the removed page is not found alone");
+            sharedState.machines = inventory;
+
             // A machine result selects an identifier.
             sharedSurfaces.openLauncher("");
             launcher.query = "fixture-002";
