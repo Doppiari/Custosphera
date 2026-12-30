@@ -321,7 +321,7 @@ Three rules shape everything else:
 ## Surfaces
 
 ```text
-Sfere
+Custosphera
   Desktop                  wallpaper + rail, per output
   Top rail                 identity · workspaces | context · clock | host state
   Workspace                one ordinary window, five destinations
@@ -352,7 +352,7 @@ no click is ever intercepted by something invisible.
 At full width the rail has three bounded regions:
 
 ```text
-[symbol Sfere] [workspaces]   [focused surface] | 09:41 Thu 4 Sep |   [focus] [GPU] [net audio battery] [settings]
+[symbol Custosphera] [workspaces]   [focused surface] | 09:41 Thu 4 Sep |   [focus] [GPU] [net audio battery] [settings]
 ```
 
 The clock holds the display centre while both side regions still fit beside
@@ -464,8 +464,8 @@ ruleset accepts
 ## Machines
 
 The network band sits above the registry Machines, grouped by network.
-Other libvirt domains appear in the final **Not managed · outside Sfere**
-group. Both layouts give them a neutral outline and
+Other libvirt domains appear in the final **Not managed · outside
+Custosphera** group. Both layouts give them a neutral outline and
 read-only facts. Diagnostics uses the same raw domain inventory.
 [External Machine visibility](adr/0060-external-machine-visibility.md)
 
@@ -568,7 +568,8 @@ Otherwise the footer describes the configured lifecycle and says discard
 is unknown.
 [ADR 0071](adr/0071-machines-network-band.md)
 
-The final **Not managed · outside Sfere** group is read-only and neutral.
+The final **Not managed · outside Custosphera** group is read-only and
+neutral.
 Its cards show observed allocation and interfaces. Filtering a network keeps
 external domains with a matching attachment in this group. The network's
 activity count covers registry Machines only. The raw domain source
@@ -618,7 +619,7 @@ its detail; the **Activity** section at the end of the list has all of it.
 Operations are grouped by the decision being made — **Connect**, **Power**,
 **Advanced** — and availability is never guessed. The shell asks
 `privatestack-machine-actions capabilities NAME`, which re-derives the answer
-from the live libvirt inventory, the checked Sfere spec, the strict
+from the live libvirt inventory, the checked Machine spec, the strict
 runtime SSH inventory and the reviewed action registry. A disabled control
 shows the bridge's own reason: *"Looking Glass is turned off for this
 Machine"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
@@ -1852,8 +1853,8 @@ it. The output of what `gio` starts goes to
 `~/.local/state/hyperlab/application-<id>.log`
 ([ADR 0075](adr/0075-shell-launches-in-their-own-scopes.md)). Adding an
 application is a reviewed edit of that list. Rofi stays on `SUPER + D` as a
-transitional launcher for anything outside the catalogue, with no Sfere
-route.
+transitional launcher for anything outside the catalogue, with no
+Custosphera route.
 
 ## Documentation captures
 

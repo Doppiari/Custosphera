@@ -1129,15 +1129,18 @@ for owner-managed networks and explicit link permissions.
       device per running Machine, SPICE kept as recovery only; Windows needs
       a GPU for its capture ([`study-looking-glass-without-gpu.md`](study-looking-glass-without-gpu.md);
       written; its Nitro experiment decides it)
-- [x] the seal shows the declared networks on a fresh install:
+- [x] the Machines band shows the declared networks on a fresh install:
       `host_desktop_common_networks_view_enabled` defaults to `true`, still a
       validated boolean that `false` turns off; the shipped defaults render
       `{"networks_view_enabled": true, "nitro_view_enabled": false}` and the
       guide's example and commands agree with that render
       (software-verified; `tests/host_desktop_common_contract.py`,
-      `tests/machine_showcase_contract.py`)
+      `tests/machine_showcase_contract.py`). When it was built the seal of
+      the Sfere page showed them too; that page was removed on 2026-12-30
 - [ ] after the host apply with no extra variables, Nitro's seal and
-      Machines band show the declared networks
+      Machines band show the declared networks. The band can be observed; the
+      seal left with the Sfere page on 2026-12-30, so this box stays open like
+      the four of [milestone 8](#8-vm-lifecycle-and-control-center-m10-m11)
 
 ### 12. Security plane
 

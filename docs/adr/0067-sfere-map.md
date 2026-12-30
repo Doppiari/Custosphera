@@ -2,7 +2,7 @@
 
 Status: Proposed
 
-The page was removed on 2026-12-30; the map is no longer shown.
+The page was removed on 2026-12-30; the seal is no longer shown.
 
 ## Context
 
