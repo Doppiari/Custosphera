@@ -5750,7 +5750,11 @@ FULLSCREEN_LABEL = FULLSCREEN_FIXTURE + """
             if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
             // The ring as ADR 0039 draws it, whatever happens to its words.
             function ringIs(colour) {
+                const first = ring.mapToItem(fullscreenFrame, 0, 0);
+                const last = ring.mapToItem(fullscreenFrame, ring.width, ring.height);
                 return fullscreenFrame.visible && ring.visible && ring.opacity === 1
+                    && first.x === 0 && first.y === 0 && fullscreenFrame.width > 0
+                    && last.x === fullscreenFrame.width && last.y === fullscreenFrame.height
                     && ring.border.width === sharedTokens.fullscreenRing
                     && Qt.colorEqual(ring.border.color, colour);
             }

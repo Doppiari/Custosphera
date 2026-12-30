@@ -13827,6 +13827,8 @@ root's wiring.
 | `ring-width-changes` | `FullscreenFrame.qml`: the ring is one pixel wide under a surface. | `the system panel took the guest's ring or its colour away` |
 | `ring-invisible-under-surface` | `FullscreenFrame.qml`: the ring has no opacity under a surface. | `the system panel took the guest's ring or its colour away` |
 | `unverified-ring-invisible-under-surface` | `FullscreenFrame.qml`: the same, only for a window the host cannot place. | `the panel took the ring or its Unknown tone away from a window that is not verified` |
+| `ring-scaled-away-under-surface` | `FullscreenFrame.qml`: the ring is scaled to nothing under a surface. | `the system panel took the guest's ring or its colour away` |
+| `ring-off-the-edges-under-surface` | `FullscreenFrame.qml`: the ring lies just outside the output under a surface. | `the system panel took the guest's ring or its colour away` |
 | `surface-hides-every-output` | `ShellState.qml`: `commandSurfaceOn()` says yes as soon as any output has a surface. | `a panel on another output took the label away` |
 | `launcher-not-listed` | `ShellSurfaces.qml`: `commandSurfaceOutputs` leaves out the launcher. | `the label is drawn over the open launcher` |
 | `panel-not-listed` | `ShellSurfaces.qml`: it leaves out the system panel. | `the label is drawn over the open system panel` |
@@ -13852,8 +13854,9 @@ from its copy, was byte-identical to the original, and the same checks exited
 0. `ring-goes-with-label` is stopped by the first check that looks at the
 ring, over a verified guest; `unverified-ring-goes-with-label` narrows the
 break to a window that is not verified, so that this case is seen red too.
-The two breaks that make the ring invisible stayed green until the scenario
-also read the ring's opacity: visibility, width and colour do not change then.
+The breaks that make the ring invisible, scale it away or push it off the
+output stayed green until the scenario also read the ring's opacity and where
+its corners land: visibility, width and colour do not change then.
 
 This is software verification in an offscreen Qt process. The harness draws
 every surface in one window, so it does not show how the compositor stacks
