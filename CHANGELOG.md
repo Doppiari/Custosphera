@@ -21,6 +21,9 @@ mean each one has been checked on a laptop. Hardware results are kept
   host can still open an SSH connection to it. A host that already has the five networks must
   restart them once, with their Machines stopped, before its next apply goes through; the
   [network flows](docs/network-flows.md#inside-one-network) page has the command. This passes
+- **Fixed:** a Machine whose network cable you unplugged in its saved definition keeps it
+  unplugged when a start or a reconfiguration rewrites that definition, for example to give
+  the Machine less memory. Before, the cable was plugged back in without a word. This passes
   the automated tests; it has not been run on a laptop yet.
 - **Added:** under Hyprland the desktop can now list the windows of every workspace: where
   each one stands on its screen, and whether it belongs to this computer, to a Machine and

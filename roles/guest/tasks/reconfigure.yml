@@ -169,6 +169,9 @@
           if this change fails. Nothing was changed.
           {{ guest_reconfigure_source_contract.stderr | trim }}
 
+    # The network cable is the operator's, not the template's: one unplugged in
+    # the saved definition (virsh domif-setlink --config) stays unplugged. Only
+    # this render is told, so no other definition inherits it.
     - name: Render the target managed domain XML transiently
       ansible.builtin.template:
         src: domain.xml.j2
@@ -176,6 +179,10 @@
         owner: root
         group: root
         mode: "0600"
+      vars:
+        guest_interface_unplugged: >-
+          {{ "<link state='down'/>" in guest_reconfigure_inactive_xml.stdout or
+             '<link state="down"/>' in guest_reconfigure_inactive_xml.stdout }}
       changed_when: false
       check_mode: false
 
