@@ -14101,12 +14101,25 @@ difference and the checks were green again.
 | | | `host_quickshell_desktop_cockpit_contract.py` | `unregistered or missing QML` |
 | `page-file-back` | Put `SealFloor.qml` back. | `host_quickshell_desktop_cockpit_contract.py` | `unregistered or missing QML` |
 | | | `host_quickshell_shared_shell_contract.py` | `the role removes a file that it installs` |
-| `leftover-file` | The role's removal omits `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | `the removal does more or less than take the page's files away` |
-| `removes-shipped-file` | The removal names `NetworkSphere.qml` in place of `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | the same |
-| `removal-untagged` | The removal loses its tag. | `host_quickshell_shared_shell_contract.py` | the same |
-| `removal-elsewhere` | The removal looks in a subdirectory `old`. | `host_quickshell_shared_shell_contract.py` | the same |
-| | | `shell_reload_after_apply_contract.py` | `an idle shell did not receive the new shell code` |
+| `leftover-file` | The prediction's list `removed` omits `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | `the prediction does not name exactly the removed page's files` |
+| `removes-shipped-file` | The list names `NetworkSphere.qml` in place of `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | the same |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | **Green**: its source tree holds only three QML files, so it cannot see that a shipped file is named. |
+| `removal-untagged` | The removal loses its tag. | `host_quickshell_shared_shell_contract.py` | `the removal does more or less than take the page's files away` |
+| `removal-elsewhere` | The removal adds `.old` to each path. | `host_quickshell_shared_shell_contract.py` | the same |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | `an idle shell did not receive the new shell code` |
 | `removal-before-copy` | The removal stands before the copy of the shell. | `host_quickshell_shared_shell_contract.py` | `the page's files are not removed between the copy and the refresh, under the same tags` |
+| `removal-unchecked` | The removal lists two paths itself instead of the prediction's answer. | `host_quickshell_shared_shell_contract.py` | `the removal does more or less than take the page's files away` |
+| | | `shell_reload_after_apply_contract.py` | `shell code is removed without the prediction's answer` |
+| `any-type-removed` | `shell_code_plan.py`: a removed name may hold anything. | `shell_code_plan_contract.py` | `directory: not a refusal` |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | `a directory under a removed file's name was not refused untouched` |
+| `redirected-root` | `shell_code_plan.py`: the directory of a removed file may be a link. | `shell_code_plan_contract.py` | `redirected directory: not a refusal` |
+| `removal-not-a-change` | `shell_code_plan.py`: `changed` ignores the files to remove. | `shell_code_plan_contract.py` | `file: a removal alone must be a change` |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | `a busy shell lost files of the page that is gone` |
+| `removes-installed` | `shell_code_plan.py`: a path may be both installed and removed. | `shell_code_plan_contract.py` | `installed: not a refusal` |
+| `mark-keeps-form` | `HyperLabBar.qml`: the mark no longer closes the New Machine form. | `host_quickshell_runtime_contract.py` | `the mark showed the New Machine form again` |
+| `mark-hides-creation` | `WorkspaceSurface.qml`: a creation in flight no longer keeps its form. | `host_quickshell_runtime_contract.py` | `the mark hid a creation in flight` |
+| `alias-back` | `LauncherSurface.qml`: Machines has the alias `sfere`. | `host_quickshell_runtime_contract.py` | `the launcher still answers to the removed page` |
+| | | `product_display_name_contract.py` | **Green**: it looks for the title, `Sfere`; the runtime check covers the alias. |
 | `capture-keeps-machine` | `tools/docs/capture-shell` opens Machines, not another page, before the walk. | `documentation_capture_contract.py` | `a page was captured with the Machine selected before the walk` |
 | `demo-keeps-machine` | `tools/docs/render_demo.py`: the same before the page of Machines. | `documentation_capture_contract.py` | `a page is drawn with a Machine selected` |
 
@@ -14118,11 +14131,18 @@ The facts the seal drew are checked without it, by
 | `invented-rule` | `ShellState.qml`: `networkRules` names a flow from dev to services. | `ShellState declares a rule the rendered isolation ruleset does not accept, or misses one` |
 | `ruleset-accepts` | `lab-isolation.nft.j2` accepts dev to services before every drop. | `an accept after the matching drop is counted as declared`: the check of the derivation itself stops first |
 | `load-per-host` | `ShellState.qml`: the load is not divided by the vCPUs. | `a Machine's load differs from its two counter samples` |
+| `load-cap-low` | `ShellState.qml`: a load stops at 0.75 instead of 1. | `a load above all its vCPUs is not read as full` |
+| `load-cap-fixture` | The same, with that check taken out. | `thirty: a Machine's load differs from its two counter samples` |
+| `load-uncapped` | `ShellState.qml`: a load has no upper limit. | `a load above all its vCPUs is not read as full` |
 | `stale-rates` | `ShellState.qml`: `machineLoad` ignores the age of the inventory. | `a stale inventory kept a load or a traffic rate` |
 | `quiet-is-missing` | `ShellState.qml`: a counter that did not move gives no traffic. | `a network's traffic differs from its two counter samples` |
 
 `quiet-is-missing` first ended in an uncaught error instead of a message; the
-check of the rates now says what is wrong. No mutation stayed green.
+check of the rates now says what is wrong. Two single checks stayed green, as
+the table says; another check catches each of those mutations. The mutations
+of the removal, the open form, the alias and the load limit ran each in its
+own temporary copy of the commit, with only the isolated apply or the named
+scenario of a long contract.
 
 What this does not prove: the answer of an installed Quickshell to a function
 that its IPC target no longer has, and the look of the pages on a laptop.
