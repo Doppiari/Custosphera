@@ -211,9 +211,11 @@ class Start(Bench):
         self.reconfigure(guest_operation="reconfigure", guest_confirm_reconfigure="dev-01")
         (self.root / "manual").touch()
         (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
-        captured = cable(self.source_xml(10240), "<link state='down'/>")
-        self.assertEqual(self.start(size=10240, inactive=captured), "", self.output)
-        self.interface_defined(16384, '<link state="down"/>')
+        for link in ("<link state='down'/>", '<link state="down"/>'):
+            with self.subTest(link):
+                self.again()
+                self.assertEqual(self.start(size=10240, inactive=cable(self.source_xml(10240), link)), "", self.output)
+                self.interface_defined(16384, '<link state="down"/>')
 
     def test_plugged_cable_is_not_written(self) -> None:
         """No link, or one that is up, is a plugged cable: the document says nothing about it."""
@@ -222,6 +224,31 @@ class Start(Bench):
                 self.again()
                 self.assertEqual(self.start(inactive=cable(self.source_xml(16384), link)), "", self.output)
                 self.interface_defined(10240, "")
+
+    def test_only_the_interface_says_where_the_cable_is(self) -> None:
+        """A link somewhere else in the document is not the cable, and the spelling of the XML is not the answer."""
+        for link, elsewhere, defined in (
+            ("<link state='up'/>", "<link state='down'/><link state=\"down\"/>", ""),
+            ("", "<link state='down'/><link state=\"down\"/>", ""),
+            ("<link  state = 'down' ></link>", "<link state='up'/>", '<link state="down"/>'),
+        ):
+            with self.subTest(link):
+                self.again()
+                captured = cable(self.source_xml(16384), link)
+                self.assertEqual(captured.count("  <metadata>\n"), 1)
+                captured = captured.replace(
+                    "  <metadata>\n", f'  <metadata>\n    <note xmlns="urn:example:note">{elsewhere}</note>\n')
+                self.assertEqual(self.start(inactive=captured), "", self.output)
+                self.interface_defined(10240, defined)
+
+    def test_unknown_cable_is_refused(self) -> None:
+        """Neither up nor down is no answer: the start stops before it defines anything."""
+        for link in ("<link state='sideways'/>", "<link/>", "<link state='up'/><link state='down'/>"):
+            with self.subTest(link):
+                self.again()
+                self.assertTrue(self.start(inactive=cable(self.source_xml(16384), link)))
+                self.assertIn("neither plugged in nor unplugged", self.output)
+                self.untouched()
 
     def test_only_one_render_is_told_of_the_cable(self) -> None:
         """The answer belongs to the render of the target: a fact would follow every later render of the run."""

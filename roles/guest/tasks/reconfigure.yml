@@ -171,7 +171,28 @@
 
     # The network cable is the operator's, not the template's: one unplugged in
     # the saved definition (virsh domif-setlink --config) stays unplugged. Only
-    # this render is told, so no other definition inherits it.
+    # the interface says so: a link in the metadata, say, is not the cable.
+    - name: Read whether the network cable is unplugged in the inactive domain
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_python_bin }}"
+          - -I
+          - -c
+          - |
+            import sys
+            import xml.etree.ElementTree as ET
+
+            links = ET.parse(sys.argv[1]).findall("./devices/interface/link")
+            states = [link.get("state") for link in links]
+            if states not in ([], ["up"], ["down"]):
+                sys.exit(f"The network cable is neither plugged in nor unplugged: {states}. Nothing was changed.")
+            print("unplugged" if states == ["down"] else "plugged in")
+          - "{{ guest_reconfigure_workspace.path }}/inactive.xml"
+      register: guest_reconfigure_cable
+      changed_when: false
+      check_mode: false
+
+    # Told in the task's own vars, so no other render inherits it.
     - name: Render the target managed domain XML transiently
       ansible.builtin.template:
         src: domain.xml.j2
@@ -180,9 +201,7 @@
         group: root
         mode: "0600"
       vars:
-        guest_interface_unplugged: >-
-          {{ "<link state='down'/>" in guest_reconfigure_inactive_xml.stdout or
-             '<link state="down"/>' in guest_reconfigure_inactive_xml.stdout }}
+        guest_interface_unplugged: "{{ guest_reconfigure_cable.stdout == 'unplugged' }}"
       changed_when: false
       check_mode: false
 

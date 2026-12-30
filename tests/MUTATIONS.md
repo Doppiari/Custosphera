@@ -10278,6 +10278,40 @@ which exits 0 on the unbroken files.
 
 All seven were red and the restored files are green. This is software
 verification only.
+## A new definition keeps the cable the operator unplugged
+
+`virsh domif-setlink --config` saves an unplugged network cable in a Machine's
+definition. `roles/guest/tasks/reconfigure.yml` renders that definition again,
+for a start that reduces the memory and for the confirmed reconfiguration, and
+the template alone always gives a plugged cable. The checks are
+`python tests/guest_memory_start_contract.py` and, for the return to the
+captured definition, `python tests/guest_memory_rollback_contract.py`: the
+real tasks and the real template against a recording libvirt.
+
+Run on 2026-12-30, each break alone in a disposable copy of the tree, with the
+tests named below. The same copy without a break was green.
+
+| Mutation | Break | Red |
+| --- | --- | --- |
+| `render-not-told` | The `vars` of the render task are removed. | `test_unplugged_cable_survives_a_reduction` and `test_unplugged_cable_survives_a_confirmed_reconfiguration` with both quotes, `test_only_the_interface_says_where_the_cable_is` and `test_only_one_render_is_told_of_the_cable` |
+| `whole-document-text` | The text `<link state='down'/>`, with either quote, is looked for in the whole document. | `test_only_the_interface_says_where_the_cable_is`: a link in the metadata unplugs a cable that is up, and an unplugged one spelled with other spaces is plugged in |
+| `double-quotes-only` | The same, with double quotes only. | The reduction and the confirmed reconfiguration, with the single quotes libvirt writes |
+| `single-quotes-only` | The same, with single quotes only. | The reduction and the confirmed reconfiguration, with double quotes |
+| `double-quotes-at-a-start-only` | The same, with double quotes only when the operation is `start`. | The confirmed reconfiguration with double quotes |
+| `any-link` | Any link of the interface counts as unplugged. | `test_plugged_cable_is_not_written` with `<link state='up'/>` |
+| `unknown-is-plugged` | A state that is neither up nor down, or two links, is not refused. | `test_unknown_cable_is_refused`, all three cases |
+| `no-default` | The template has no `default(false)`. | Every render that is not told: `'guest_interface_unplugged' is undefined` in `guest_contract.py`, `graphics_exposure_contract.py`, `key_vault_domain_contract.py`, the three contracts of the next row and the start contract |
+| `ansible-filter` | The template reads the answer with Ansible's `bool` filter. | `arch_dev_vfio_hardware_gate_contract.py`, `gpu_handoff_xml_contract.py` and `looking_glass_linux_contract.py`, which render it with plain Jinja: `No filter named 'bool' found.` |
+| `told-by-set-fact` | A `set_fact` before the render replaces its `vars`. | `test_only_one_render_is_told_of_the_cable`: `Remember the cable` is not the render |
+| `rollback-to-managed` | A failed commit defines the managed file's copy instead of the captured definition. | `test_rollback_keeps_the_cable_unplugged`: libvirt's definition has no link |
+
+`whole-document-text` was the first form of this change, and green with the
+tests it came with. `told-by-set-fact` was green with every test that starts a
+Machine: nothing that compares a definition reads the link.
+`test_rollback_keeps_the_cable_unplugged` was green before this change too: the
+return already defined the captured document. This is software verification
+only.
+
 ## The guide's section on the Machines for your accounts
 
 The section "Machines for your accounts" of `docs/first-machine.md`, held by

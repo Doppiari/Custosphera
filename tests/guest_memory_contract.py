@@ -578,6 +578,7 @@ PARTS: dict[str, dict[str, tuple[str, ...]]] = {
             "test_unplugged_cable_survives_a_reduction",
             "test_unplugged_cable_survives_a_confirmed_reconfiguration",
             "test_plugged_cable_is_not_written", "test_only_one_render_is_told_of_the_cable",
+            "test_only_the_interface_says_where_the_cable_is", "test_unknown_cable_is_refused",
         ),
     },
     "guest_memory_rollback_contract.py": {
