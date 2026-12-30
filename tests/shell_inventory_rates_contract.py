@@ -11,8 +11,9 @@ The shell states them as facts, whatever a page draws with them:
   2. ShellState's declared rules equal the flows between two different
      networks that the rendered isolation ruleset accepts: none today.
 
-The real ShellState runs over inert transports; the ruleset is rendered from
-the role's own template. Nothing on the host is read.
+The real ShellState runs over inert transports, once for the inventory below
+and once for each one in `fixtures/shell-inventory-rates.json`, from no Machine
+to thirty; the ruleset is rendered from the role's own template. Nothing on the host is read.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ import yaml
 import host_quickshell_runtime_contract as runtime
 
 ROOT = Path(__file__).resolve().parents[1]
+INVENTORIES = ROOT / "tests/fixtures/shell-inventory-rates.json"
 POLL_NS = 30 * 10**9
 # dev-runner starts between the two samples, so it has no load yet; services
 # has a running Machine and no traffic at all, which is a reading of 0.
@@ -216,6 +218,8 @@ RATES = r'''
             check(!own(sharedState.machineLoad, "dev-desk")
                   && own(sharedState.machineLoad, "dirty-web"),
                   "a CPU counter that fell gave a load");
+            again(next => next.machines["dev-desk"].cpu_time_ns += 1e12);
+            check(sharedState.machineLoad["dev-desk"] === 1, "a load above all its vCPUs is not read as full");
             again(next => next.machines["dev-desk"].vcpus = 2);
             check(!own(sharedState.machineLoad, "dev-desk"),
                   "a changed vCPU count gave a load");
@@ -269,15 +273,24 @@ def main() -> int:
     runner = shutil.which("qmlscene6") or shutil.which("qmlscene")
     require(runner is not None, "Qt QML runner is required")
     networks = yaml.safe_load((ROOT / "group_vars/all/networks.yml").read_text())["network_domains"]
-    body = ((READINGS + RATES).replace("@@LIVE@@", json.dumps(CASE["live"]))
-            .replace("@@MACHINES@@", json.dumps([row["name"] for row in CASE["machines"]]))
-            .replace("@@NETWORKS@@", json.dumps([entry["name"] for entry in networks]))
-            .replace("@@SAMPLES@@", json.dumps(samples(CASE)))
-            .replace("@@DECLARED@@", json.dumps(declared)))
+    inventories = json.loads(INVENTORIES.read_text())["cases"]
+    require([case["id"] for case in inventories] == ["no-machines", "five-networks", "thirty", "isolated"],
+            "an inventory of the rates is missing")
+    thirty = inventories[2]["machines"]
+    require(len(thirty) == 30 and sum(row["state"] == "running" for row in thirty) == 12,
+            "the thirty fixture must hold 30 Machines, 12 running")
+    require(max(load for case in inventories for load in case["live"]["loads"].values()) >= 0.85,
+            "no inventory has a Machine under a high load")
     directory = runtime.stage()
     try:
-        source, messages = runtime.scenario_source(1920, 1080, rows_for(CASE), body)
-        runtime.run(runner, directory, CASE["id"], source, messages)
+        for case in [CASE, *inventories]:
+            body = ((READINGS + (RATES if case is CASE else "")).replace("@@LIVE@@", json.dumps(case["live"]))
+                    .replace("@@MACHINES@@", json.dumps([row["name"] for row in case["machines"]]))
+                    .replace("@@NETWORKS@@", json.dumps([entry["name"] for entry in networks]))
+                    .replace("@@SAMPLES@@", json.dumps(samples(case)))
+                    .replace("@@DECLARED@@", json.dumps(declared)))
+            source, messages = runtime.scenario_source(1920, 1080, rows_for(case), body)
+            runtime.run(runner, directory, case["id"], source, messages)
     finally:
         shutil.rmtree(directory)
     print("Shell inventory rates contract: OK")
