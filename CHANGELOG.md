@@ -31,7 +31,8 @@ mean each one has been checked on a laptop. Hardware results are kept
   application name, because a Machine can write anything there. Nothing shows the list yet;
   this passes the automated tests and has not been run on a laptop.
 - **Removed:** the Sfere page, which showed the same Machines as the Machines page. Machines is
-  now the first page, and a click on the Custosphera mark in the bar opens it. The old
+  now the first page, and a click on the Custosphera mark in the bar opens its list, also when
+  a New Machine form was left open; a Machine that is being created keeps its form. The old
   `workspace sfere` shell command no longer exists. The next apply also takes the page's files
   off the computer: like any other change of the shell it waits until no Machine connection is
   open, and it stops, deleting nothing, when something else has one of their names. The **Ambient motion** switch in the System panel stays but has nothing to

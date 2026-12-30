@@ -418,8 +418,11 @@ readouts fit.
 **Machines** is the first workspace tab and the page the shell opens by
 default. Clicking the product glyph in the rail, pressing Enter or Space on
 it or using its accessible press action opens it, from the empty desktop
-too; so does `qs -c hyperlab ipc call workspace machines`, for a compositor
-binding. The command palette keeps its existing keyboard and IPC routes.
+too, and shows the list of Machines: a **New Machine** form left open closes,
+unless its Machine is being created. `qs -c hyperlab ipc call workspace
+machines` also opens the page, for a compositor binding, and leaves an open
+form where it was. The command palette keeps its existing keyboard and IPC
+routes.
 
 The Sfere page, which drew the same Machines as a seal around the host, was
 removed on 2026-12-30 ([ADR 0067](adr/0067-sfere-map.md),

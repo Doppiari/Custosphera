@@ -2060,7 +2060,8 @@ IDENTITY_MARK = """
             function machinesShown() {
                 return sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === "machines"
                     && sharedSurfaces.subpage === "inventory" && workspaceSurface.visible
-                    && find(workspaceSurface, "machine-stage").visible;
+                    && !sharedSurfaces.createFormOpen
+                    && find(workspaceSurface, "machine-inventory-summary").visible;
             }
             check(mark.Accessible.description === "Open Machines", "the mark does not say that it opens Machines");
             check(sharedSurfaces.workspaceView === "machines" && sharedSurfaces.destinations[0] === "machines"
@@ -2094,6 +2095,35 @@ IDENTITY_MARK = """
             sharedSurfaces.closeWorkspace();
             mark.Accessible.pressAction();
             check(machinesShown(), "the accessible press of the mark did not open Machines");
+            sharedSurfaces.closeWorkspace();
+
+            // A New Machine form left open is not what the mark opens: not from
+            // the empty desktop, not from another page, not over the form.
+            function leaveForm(place) {
+                sharedSurfaces.openCreateForm();
+                check(sharedSurfaces.createFormOpen && !find(workspaceSurface, "machine-inventory-summary").visible,
+                      "the New Machine form did not open");
+                if (place === "desktop") sharedSurfaces.closeWorkspace();
+                else if (place !== "form") sharedSurfaces.openWorkspace(place);
+            }
+            for (const place of ["desktop", "diagnostics", "form"]) {
+                leaveForm(place);
+                input.mouseClick(mark, mark.width / 2, mark.height / 2);
+                check(machinesShown(), "the mark showed the New Machine form again");
+            }
+            // A creation in flight keeps its form, and the mark still opens Machines.
+            for (const place of ["desktop", "diagnostics"]) {
+                leaveForm(place);
+                sharedMachineActions.creating = true;
+                input.mouseClick(mark, mark.width / 2, mark.height / 2);
+                check(sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === "machines"
+                      && workspaceSurface.visible && sharedSurfaces.createFormOpen
+                      && !find(workspaceSurface, "machine-inventory-summary").visible,
+                      "the mark hid a creation in flight");
+                sharedMachineActions.creating = false;
+                input.mouseClick(mark, mark.width / 2, mark.height / 2);
+                check(machinesShown(), "the form stayed after the creation ended");
+            }
             sharedSurfaces.closeWorkspace();
 """
 
