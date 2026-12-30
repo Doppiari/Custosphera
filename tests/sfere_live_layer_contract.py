@@ -41,6 +41,7 @@ import yaml
 import host_quickshell_runtime_contract as runtime
 import sfere_view_contract as seal
 from product_symbol_geometry_contract import EXPECTED as GEOMETRY_B
+from shell_network_fixtures import network_rows
 from trust_pool_v3_generated_contract import png_pixels
 
 ROOT = runtime.ROOT
@@ -552,7 +553,7 @@ def main() -> int:
     declared = declared_rules()
     require(declared == [], "the isolation ruleset now accepts a flow between two networks: "
             "ShellState.networkRules must read it from the same data, and this check must change with it")
-    networks = seal.network_rows()
+    networks = network_rows()
     palette = json.loads(runtime.PALETTE.read_text())
     levels = yaml.safe_load((ROOT / "group_vars/all/networks.yml").read_text())["gpu_trust_levels"]
     ladder = [{"name": name, "level": level} for name, level in levels.items()]

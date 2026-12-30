@@ -343,7 +343,7 @@ SCENE = r"""
 
 def scene(fixture: dict, out: Path, size: str, wallpaper: Path) -> tuple[str, list[str]]:
     import host_quickshell_create_view_contract as create
-    import sfere_view_contract as seal
+    import shell_network_fixtures as fixtures
 
     inventory = rows(fixture)
     domain_of = {row["name"]: row["domain"] for row in fixture["machines"]}
@@ -361,7 +361,7 @@ def scene(fixture: dict, out: Path, size: str, wallpaper: Path) -> tuple[str, li
     workbench = dict(runtime.WORKBENCH_ANSWER, errors=[])
     body = (SCENE.replace("@@FIXTURE@@", json.dumps(fixture))
             .replace("@@ROWS@@", json.dumps(inventory))
-            .replace("@@NETWORKS@@", json.dumps(seal.network_rows()))
+            .replace("@@NETWORKS@@", json.dumps(fixtures.network_rows()))
             .replace("@@FOCUS@@", json.dumps(answers))
             .replace("@@LADDER@@", json.dumps(gpu_ladder()))
             .replace("@@OUT@@", json.dumps(str(out)))

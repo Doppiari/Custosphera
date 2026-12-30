@@ -27,17 +27,11 @@ small window.
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stdout
-import io
 import json
 from pathlib import Path
 import re
 import shutil
-import sys
-from types import SimpleNamespace
-from unittest.mock import patch
 
-import jinja2
 import yaml
 
 import host_desktop_common_contract as common
@@ -45,13 +39,10 @@ import host_quickshell_runtime_contract as runtime
 from host_quickshell_qml_wiring_contract import blocks, strip_noise
 from machine_sphere_contract import string_literals
 from product_symbol_geometry_contract import EXPECTED as GEOMETRY_B
+from shell_network_fixtures import INVENTORIES, network_rows, rows_for
 from trust_pool_v3_generated_contract import png_pixels
 
 ROOT = runtime.ROOT
-sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
-from hyperlabctl.commands.net import NetCommand  # noqa: E402
-
-FIXTURE = ROOT / "tests/fixtures/sfere-view.json"
 VIEW_FILES = ("SfereView.qml", "SealFloor.qml", "SealAmbient.qml", "HostKeystone.qml",
               "SealSpoke.qml", "SealNetwork.qml", "SealPanel.qml")
 # The atmosphere's whole interface: the seal's geometry and one clock.
@@ -103,32 +94,6 @@ FULL_SIZE = {
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise SystemExit("Sfere view contract: " + message)
-
-
-def definitions() -> dict[str, str]:
-    """Each declared network rendered by the role's own libvirt template."""
-    config = yaml.safe_load((ROOT / "group_vars/all/networks.yml").read_text())
-    leases = yaml.safe_load((ROOT / "group_vars/all/services.yml").read_text())["service_dhcp_leases"]
-    environment = jinja2.Environment(undefined=jinja2.StrictUndefined)
-    environment.filters["regex_replace"] = lambda value, pattern, replacement: re.sub(pattern, replacement, value)
-    template = environment.from_string((ROOT / "roles/network_domains/templates/net.xml.j2").read_text())
-    return {entry["name"]: template.render(item=entry, service_dhcp_leases=leases)
-            for entry in config["network_domains"]}
-
-
-def network_rows() -> list[dict]:
-    """The real net list formatter, with a declared and active network fixture."""
-    config = yaml.safe_load((ROOT / "group_vars/all/networks.yml").read_text())
-    xml = definitions()
-    ctx = SimpleNamespace(config=SimpleNamespace(var=lambda key, default: config.get(key, default)),
-                          virsh=lambda verb, name: SimpleNamespace(ok=verb == "net-dumpxml" and name in xml,
-                                                                    stdout=xml.get(name, "")))
-    with patch("hyperlabctl.commands.net.doc.build", return_value={
-        "networks": {"missing": [], "inactive": []}
-    }), redirect_stdout(io.StringIO()) as out:
-        require(NetCommand().run(SimpleNamespace(net_action="list", json=True), ctx) == 0,
-                "net list fixture failed")
-    return json.loads(out.getvalue())
 
 
 def object_literal(source: str, name: str) -> dict:
@@ -813,15 +778,6 @@ SMALL = r'''
 '''
 
 
-def rows_for(case: dict) -> list[dict]:
-    return [dict(runtime.MACHINE_TEMPLATE, name=row["name"], provenance=row["domain"],
-                 state=row["state"], networks=row["networks"], network=(row["networks"] or [None])[0],
-                 lifecycle="disposable" if row["disposable"] else "permanent",
-                 gpu_relation="held" if row["name"] == case["gpu_owner"] else "none",
-                 gpu="", vfio=False)
-            for row in case["machines"]]
-
-
 # The shared setup enables the network read by hand for the contracts that
 # reuse it; this one feeds it the document the role renders from the shipped
 # defaults, so a default that hides the networks leaves the seal empty.
@@ -853,7 +809,7 @@ def main() -> int:
     palette = json.loads(runtime.PALETTE.read_text())
     levels = yaml.safe_load((ROOT / "group_vars/all/networks.yml").read_text())["gpu_trust_levels"]
     ladder = [{"name": name, "level": level} for name, level in levels.items()]
-    cases = json.loads(FIXTURE.read_text())["cases"]
+    cases = json.loads(INVENTORIES.read_text())["cases"]
     # A network the palette does not know: neutral, calm, still one port.
     unknown = dict(cases[1], id="unknown-network")
     unknown_rows = networks + [{"name": "staging", "state": "active", "subnet": "10.10.8.0/24",
@@ -913,7 +869,7 @@ def main() -> int:
                 if label == "render" and (not args.renders or case["id"] == "unknown-network"):
                     continue
                 play(case["id"] + " " + label, case, (1920, 1080), scenario, destination)
-        small = json.loads(FIXTURE.read_text())["small_window"]
+        small = json.loads(INVENTORIES.read_text())["small_window"]
         for width, height, expected, stale in SIZES:
             case = dict(small, stale="machines") if stale else small
             if (width, height) == CROWDED:
