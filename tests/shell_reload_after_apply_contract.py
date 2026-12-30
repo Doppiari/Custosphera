@@ -34,6 +34,7 @@ SCRIPT = COMMON / "handlers/refresh.py"
 SHELL_NOTICE = "Refresh the running HyperLab shell"
 PLAN_NOTICE = "Predict whether this apply changes the running shell's code"
 COPY_NOTICE = "Install the non-active shared HyperLab Quickshell source"
+REMOVAL_NOTICE = "Remove the shell files of the removed Sfere page"
 PREFLIGHT_NOTICE = "Refuse a shell code change while the shell has busy children"
 CONFIG_ROOT = "{{ host_desktop_common_shell_stage.config_root }}"
 FEATURES = CONFIG_ROOT + "/features.json"
@@ -1194,8 +1195,9 @@ def tree_hashes(root: Path) -> dict[str, str]:
 def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) -> None:
     """The role's own prediction, preflight and copies, in role order.
 
-    The role's shell directory task is kept too, and the Sway role's copy of
-    the bridges the shell reads runs after it as a second role. Only destinations move into a
+    The role's shell directory task and its removal of a page that is gone are
+    kept too, and the Sway role's copy of the bridges the shell reads runs
+    after them as a second role. Only destinations move into a
     temporary tree, ownership is dropped and the preflight's script transport
     becomes a local command. The source tree holds every real bridge and three
     real QML files: copying all QML once per apply would only add minutes.
@@ -1206,6 +1208,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
     plan = next(task for task in common if task.get("name") == PLAN_NOTICE)
     check = next(task for task in common if task.get("name") == PREFLIGHT_NOTICE)
     copies = shell_code_copies(common)
+    removal = next(task for task in common if task.get("name") == REMOVAL_NOTICE)
     root = directory / "preflight"
     installed, bins, cgroup = root / "installed", root / "installed/bin", root / "cgroup/shell"
     for path in (bins, cgroup):
@@ -1263,7 +1266,7 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                 fixture["shell_code_plan"].update(owner=pwd.getpwuid(os.geteuid()).pw_name,
                                                   group=grp.getgrgid(os.getegid()).gr_name)
                 tasks.append(fixture)
-            elif (any(task is copy for copy in copies)
+            elif (any(task is copy for copy in copies) or task is removal
                   or task.get("ansible.builtin.file", {}).get("path") == CONFIG_ROOT):
                 tasks.append(rewrite(task, replacements))
         (role / "tasks/main.yml").write_text(yaml.safe_dump(tasks))
@@ -1315,8 +1318,13 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
             if source is not None:
                 (installed / name).write_bytes(source.read_bytes())
                 require(tree_hashes(installed) == shipped, "the fixture did not put back " + name)
+        # An older release also left the files of a page that is gone.
+        for name in removal["loop"]:
+            require(f"shell/{name}" not in shipped, "the role installs a file that it removes: " + name)
+            (installed / "shell" / name).write_text("previous release\n")
         # The same state with an idle shell is brought up to date: one stale
-        # file of the directory is enough to start the directory's copy.
+        # file of the directory is enough to start the directory's copy, and
+        # the files of the page that is gone leave.
         succeeded, output = apply(busy=False)
         require(succeeded and tree_hashes(installed) == shipped,
                 "an idle shell did not receive the new shell code: " + output)
