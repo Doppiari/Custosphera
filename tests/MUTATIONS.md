@@ -14113,11 +14113,14 @@ difference and the checks were green again.
 | `any-type-removed` | `shell_code_plan.py`: a removed name may hold anything. | `shell_code_plan_contract.py` | `directory: not a refusal` |
 | | | `shell_reload_after_apply_contract.py`, isolated apply | `a directory under a removed file's name was not refused untouched` |
 | `redirected-root` | `shell_code_plan.py`: the directory of a removed file may be a link. | `shell_code_plan_contract.py` | `redirected directory: not a refusal` |
+| `redirected-above` | `shell_code_plan.py`: only the directory of a removed file is checked, not those above it. | `shell_code_plan_contract.py` | `redirected ancestor: not a refusal` |
+| `indirect-path` | `shell_code_plan.py`: the path of a removed file may hold `..`. | `shell_code_plan_contract.py` | `indirect: not a refusal` |
 | `removal-not-a-change` | `shell_code_plan.py`: `changed` ignores the files to remove. | `shell_code_plan_contract.py` | `file: a removal alone must be a change` |
 | | | `shell_reload_after_apply_contract.py`, isolated apply | `a busy shell lost files of the page that is gone` |
 | `removes-installed` | `shell_code_plan.py`: a path may be both installed and removed. | `shell_code_plan_contract.py` | `installed: not a refusal` |
 | `mark-keeps-form` | `HyperLabBar.qml`: the mark no longer closes the New Machine form. | `host_quickshell_runtime_contract.py` | `the mark showed the New Machine form again` |
 | `mark-hides-creation` | `WorkspaceSurface.qml`: a creation in flight no longer keeps its form. | `host_quickshell_runtime_contract.py` | `the mark hid a creation in flight` |
+| `mark-drops-selection` | `HyperLabBar.qml`: the mark also clears the selected Machine. | `host_quickshell_runtime_contract.py`, wide and narrow | `the mark lost the selected Machine, or shows other parts of the page with it` |
 | `alias-back` | `LauncherSurface.qml`: Machines has the alias `sfere`. | `host_quickshell_runtime_contract.py` | `the launcher still answers to the removed page` |
 | | | `product_display_name_contract.py` | **Green**: it looks for the title, `Sfere`; the runtime check covers the alias. |
 | `capture-keeps-machine` | `tools/docs/capture-shell` opens Machines, not another page, before the walk. | `documentation_capture_contract.py` | `a page was captured with the Machine selected before the walk` |
@@ -14140,7 +14143,7 @@ The facts the seal drew are checked without it, by
 `quiet-is-missing` first ended in an uncaught error instead of a message; the
 check of the rates now says what is wrong. Two single checks stayed green, as
 the table says; another check catches each of those mutations. The mutations
-of the removal, the open form, the alias and the load limit ran each in its
+of the removal, the open form, the selection, the alias and the load limit ran each in its
 own temporary copy of the commit, with only the isolated apply or the named
 scenario of a long contract.
 

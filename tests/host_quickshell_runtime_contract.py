@@ -2125,7 +2125,7 @@ IDENTITY_MARK = """
                 check(machinesShown(), "the form stayed after the creation ended");
             }
             // A selected Machine stays selected: beside the list in a wide
-            // window, in its place in a narrow one until Back.
+            // window, in its place in a narrow one until the back arrow.
             const stage = find(workspaceSurface, "machine-stage");
             check(sharedSurfaces.selectMachine("fixture-001", sharedState.machinesGeneration),
                   "the fixture Machine was not selected");

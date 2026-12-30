@@ -95,8 +95,8 @@ next `hyperlabctl open manager` loads the installed code; `--reload-theme`
 only changes the existing interpreter's appearance. Unrelated helper
 changes do not retire it. The GTK task does not inspect its children.
 
-A refusal must not leave new code under the old shell
-([ADR 0074](adr/0074-refuse-before-shell-code-changes.md)). Before its first
+A refusal must not leave new code under the old shell ([ADR
+0074](adr/0074-refuse-before-shell-code-changes.md)). Before its first
 package, directory or file task, `host_desktop_common` predicts, writing
 nothing, whether any of its shell-code copies would change: the shell tree,
 `product.yml`, every bridge it installs under `/usr/local/bin`, and the
@@ -106,14 +106,14 @@ the removed Sfere page that are still on the host count too: the apply takes
 them away, and only them. If a directory, a link or anything else but a
 regular file has one of their names, or a link stands in place of the shell
 directory or of one above it, the apply stops before its first change; look
-at what is there and move it yourself. A regular file with one of those names
-is removed whatever it holds. If something would change,
-the refresh script's `quickshell-preflight` runs the same busy test and wait
-as the refresh and fails the apply with the same refusal before anything is
-copied. An unchanged apply does not inspect the shell and skips the copy of
-the shell tree, check mode runs no preflight, and an inactive shell or
-absent session passes. Both tasks are tagged `always`, so no tag selection
-skips them while untagged bridge copies run.
+at what is there and move it yourself. A regular file with one of those
+names is removed whatever it holds. If something would change, the refresh
+script's `quickshell-preflight` runs the same busy test and wait as the
+refresh and fails the apply with the same refusal before anything is copied.
+An unchanged apply does not inspect the shell and skips the copy of the
+shell tree, check mode runs no preflight, and an inactive shell or absent
+session passes. Both tasks are tagged `always`, so no tag selection skips
+them while untagged bridge copies run.
 
 The refresh after the copies still refuses a child that appeared later.
 When it refuses the exact resident its checkpoint recorded for an older
@@ -422,11 +422,10 @@ default. Clicking the product glyph in the rail, pressing Enter or Space on
 it or using its accessible press action opens it, from the empty desktop
 too. A **New Machine** form left open closes, unless its Machine is being
 created, and the list of Machines returns. A Machine that was selected stays
-selected: beside the list in a wide window, in its place in a narrow one until
-**Back**. `qs -c hyperlab ipc call workspace
-machines` also opens the page, for a compositor binding, and leaves an open
-form where it was. The command palette keeps its existing keyboard and IPC
-routes.
+selected: beside the list in a wide window, in its place in a narrow one
+until the back arrow closes it. `qs -c hyperlab ipc call workspace machines`
+also opens the page, for a compositor binding, and leaves an open form where
+it was. The command palette keeps its existing keyboard and IPC routes.
 
 The Sfere page, which drew the same Machines as a seal around the host, was
 removed on 2026-12-30 ([ADR 0067](adr/0067-sfere-map.md),
