@@ -2124,6 +2124,20 @@ IDENTITY_MARK = """
                 input.mouseClick(mark, mark.width / 2, mark.height / 2);
                 check(machinesShown(), "the form stayed after the creation ended");
             }
+            // A selected Machine stays selected: beside the list in a wide
+            // window, in its place in a narrow one until Back.
+            const stage = find(workspaceSurface, "machine-stage");
+            check(sharedSurfaces.selectMachine("fixture-001", sharedState.machinesGeneration),
+                  "the fixture Machine was not selected");
+            sharedSurfaces.closeWorkspace();
+            input.mouseClick(mark, mark.width / 2, mark.height / 2);
+            check(sharedSurfaces.workspaceOpen && sharedSurfaces.workspaceView === "machines"
+                  && sharedSurfaces.selectedMachineId === "fixture-001"
+                  && stage.wide === (window.width > 1000)
+                  && find(workspaceSurface, "machine-inventory-summary").visible === stage.wide,
+                  "the mark lost the selected Machine, or shows other parts of the page with it");
+            sharedSurfaces.clearMachineSelection();
+            check(machinesShown(), "the list did not return after the selection");
             sharedSurfaces.closeWorkspace();
 """
 

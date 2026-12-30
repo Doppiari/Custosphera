@@ -420,8 +420,10 @@ readouts fit.
 **Machines** is the first workspace tab and the page the shell opens by
 default. Clicking the product glyph in the rail, pressing Enter or Space on
 it or using its accessible press action opens it, from the empty desktop
-too, and shows the list of Machines: a **New Machine** form left open closes,
-unless its Machine is being created. `qs -c hyperlab ipc call workspace
+too. A **New Machine** form left open closes, unless its Machine is being
+created, and the list of Machines returns. A Machine that was selected stays
+selected: beside the list in a wide window, in its place in a narrow one until
+**Back**. `qs -c hyperlab ipc call workspace
 machines` also opens the page, for a compositor binding, and leaves an open
 form where it was. The command palette keeps its existing keyboard and IPC
 routes.
