@@ -104,8 +104,10 @@ status bridge `privatestack-hyperlab` and the theme controller
 `privatestack-theme` that `host_desktop_sway` installs later. The files of
 the removed Sfere page that are still on the host count too: the apply takes
 them away, and only them. If a directory, a link or anything else but a
-regular file has one of their names, the apply stops before its first change;
-look at what is there and move it yourself. If something would change,
+regular file has one of their names, or a link stands in place of the shell
+directory or of one above it, the apply stops before its first change; look
+at what is there and move it yourself. A regular file with one of those names
+is removed whatever it holds. If something would change,
 the refresh script's `quickshell-preflight` runs the same busy test and wait
 as the refresh and fails the apply with the same refusal before anything is
 copied. An unchanged apply does not inspect the shell and skips the copy of

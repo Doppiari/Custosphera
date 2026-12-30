@@ -332,13 +332,21 @@ def removal_contract(directory: Path) -> None:
         (target / "tree").symlink_to(target / "elsewhere")
         (target / "elsewhere/Old.qml").write_text("old")
     case("redirected directory", redirect, None)
+
+    def redirect_above(target: Path, old: bool = True) -> None:
+        if old:
+            (target / "tree/Old.qml").write_text("old")
+        target.rename(target.parent / "elsewhere")
+        target.symlink_to(target.parent / "elsewhere")
+    case("redirected ancestor", redirect_above, None)
+    case("redirected ancestor and nothing to remove", lambda target: redirect_above(target, old=False), None)
     case("missing directory", lambda target: shutil.rmtree(target / "tree"), ())
-    for name, listed in (("relative", ["tree/Old.qml"]), ("repeated", None), ("installed", None)):
+    # A path through ".." can pass a link that its shortened form does not show.
+    for name, listed in (("relative", ["tree/Old.qml"]), ("repeated", ["{}/tree/Old.qml"] * 2),
+                         ("indirect", ["{}/tree/shaders/../Old.qml"]), ("installed", ["{}/bridge.sh"])):
         source, target = build(directory / name)
         task = prediction(name, entries(source, target))
-        task["shell_code_plan"]["removed"] = listed or (
-            [f"{target}/tree/Old.qml", f"{target}/tree/./Old.qml"] if name == "repeated"
-            else [f"{target}/bridge.sh"])
+        task["shell_code_plan"]["removed"] = [path.format(target) for path in listed]
         tasks.append(dict(task, ignore_errors=True))
         wanted[name], trees[name] = None, directory / name
 
@@ -400,7 +408,7 @@ def module_start_contract(directory: Path) -> None:
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="shell-code-plan-") as temporary:
-        directory = Path(temporary)
+        directory = Path(temporary).resolve()  # A linked temporary directory is no part of a case.
         for contract in (copy_answer_contract, failure_contract, redirected_directory_contract,
                          directory_for_file_contract, removal_contract, module_start_contract):
             (directory / contract.__name__).mkdir()

@@ -105,9 +105,12 @@ Proposed:
    change: the busy test runs also when nothing else differs, as after an
    apply that stopped between the copies and the removal. The removal takes
    only what the module answered. A directory, a link or anything else but
-   a regular file under one of those names, or a link in place of the shell
-   directory, stops the apply before its first change: Ansible's removal
-   would delete a directory with everything in it.
+   a regular file under one of those names stops the apply before its first
+   change, because Ansible's removal would delete a directory with
+   everything in it. So does a link in place of the shell directory or of
+   any directory above it, which would lead the removal somewhere else. A
+   regular file under one of those names is taken to be the old one,
+   whatever it holds.
 
 The refresh after the copies is unchanged and still refuses a child that
 appeared after the preflight. Item 3 reports that window, and a refusal by

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import grp
 import os
+from pathlib import Path
 import pwd
 import re
 import stat
@@ -37,7 +38,7 @@ options:
   removed:
     description:
       - Files of an older release, by absolute path, that the apply takes away.
-      - Anything but a regular file in a real directory under such a name fails the task.
+      - Anything but a regular file under such a name fails the task, and so does a link above it.
     type: list
     elements: path
     default: []
@@ -162,12 +163,14 @@ def removable(path: str) -> bool:
 
     The removal deletes a directory with everything in it, so what is not the
     file of an older release must stop the apply before it changes anything.
+    Nor may a link at any level above it lead the removal somewhere else.
     """
-    parent = installed(os.path.dirname(path))
-    if parent is None:
-        return False
-    if not stat.S_ISDIR(parent.st_mode):
-        raise PlanError(f"not a directory: {os.path.dirname(path)}")
+    for parent in reversed(Path(path).parents):
+        above = installed(str(parent))
+        if above is None:
+            return False
+        if not stat.S_ISDIR(above.st_mode):
+            raise PlanError(f"to remove, but not below a real directory: {parent}")
     info = installed(path)
     if info is not None and not stat.S_ISREG(info.st_mode):
         raise PlanError(f"to remove, but not a regular file: {path}")
@@ -176,10 +179,11 @@ def removable(path: str) -> bool:
 
 def removing(paths: list[str], entries: list[dict[str, Any]]) -> list[str]:
     """The files of an older release that are there; every path is checked."""
-    named = [os.path.normpath(path) for path in paths]
-    if not all(os.path.isabs(path) for path in paths) or len(set(named)) != len(named):
-        raise PlanError("a file to remove has no absolute path or is repeated")
-    if set(named) & {os.path.normpath(entry["dest"]) for entry in entries}:
+    if not all(os.path.isabs(path) and os.path.normpath(path) == path for path in paths):
+        raise PlanError("a file to remove has no plain absolute path")
+    if len(set(paths)) != len(paths):
+        raise PlanError("a file to remove is repeated")
+    if set(paths) & {os.path.normpath(entry["dest"]) for entry in entries}:
         raise PlanError("a file to remove is also installed")
     return [path for path in paths if removable(path)]
 
