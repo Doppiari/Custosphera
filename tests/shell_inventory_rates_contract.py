@@ -197,7 +197,7 @@ READINGS = r'''
                 const expected = live.traffic[name];
                 const rate = sharedState.networkInterfaceRates[name];
                 return expected === undefined ? rate === undefined
-                    : Math.abs(rate.rx - expected * 0.75) < 1e-3
+                    : rate !== undefined && Math.abs(rate.rx - expected * 0.75) < 1e-3
                       && Math.abs(rate.tx - expected * 0.25) < 1e-3;
             }), "an interface's received and sent rates differ from its verified sample pair");
 '''

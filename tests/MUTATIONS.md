@@ -14080,3 +14080,49 @@ added for it.
 `test_rollback_keeps_the_cable_unplugged` was green before this change too: the
 return already defined the captured document. This is software verification
 only.
+## The Sfere page leaves the shell
+
+QML names below are under
+`roles/host_desktop_common/files/quickshell/hyperlab/`, and "the role" is
+`roles/host_desktop_common/tasks/main.yml`. Each file was copied aside, broken
+alone, checked, and put back from the copy; afterwards the tree had no
+difference and the checks were green again.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `page-back` | `ShellSurfaces.qml`: `sfere` first in the destinations, with its page `map`. | `host_quickshell_runtime_contract.py` | `Machines is not the first page and the default one` |
+| | | `documentation_capture_contract.py` | `no IPC route for sfere` |
+| `route-back` | `ShellIpc.qml`: the `workspace` target has a function `sfere` again. | `documentation_capture_contract.py` | `the workspace target opens [...], not every page and close` |
+| `tab-back` | `WorkspaceSurface.qml`: a first tab with the old identifier. | `host_quickshell_runtime_contract.py` | `Machines is not the first page and the default one` |
+| `mark-opens-old` | `HyperLabBar.qml`: the mark opens `sfere`. | `host_quickshell_runtime_contract.py` | `a click on the mark over the empty desktop did not open Machines` |
+| `mark-says-old` | `IdentityMark.qml`: the description is `Open the Sfere map`. | `host_quickshell_runtime_contract.py` | `the mark does not say that it opens Machines` |
+| | | `product_display_name_contract.py` | `IdentityMark.qml: names the removed networks view` |
+| `type-in-use-removed` | Remove `NetworkSphere.qml`, which the Machines band draws. | `host_quickshell_runtime_contract.py` | `Type WorkspaceSurface unavailable`, down to `NetworkBand` |
+| | | `host_quickshell_desktop_cockpit_contract.py` | `unregistered or missing QML` |
+| `page-file-back` | Put `SealFloor.qml` back. | `host_quickshell_desktop_cockpit_contract.py` | `unregistered or missing QML` |
+| | | `host_quickshell_shared_shell_contract.py` | `the role removes a file that it installs` |
+| `leftover-file` | The role's removal omits `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | `the removal does more or less than take the page's files away` |
+| `removes-shipped-file` | The removal names `NetworkSphere.qml` in place of `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | the same |
+| `removal-untagged` | The removal loses its tag. | `host_quickshell_shared_shell_contract.py` | the same |
+| `removal-elsewhere` | The removal looks in a subdirectory `old`. | `host_quickshell_shared_shell_contract.py` | the same |
+| | | `shell_reload_after_apply_contract.py` | `an idle shell did not receive the new shell code` |
+| `removal-before-copy` | The removal stands before the copy of the shell. | `host_quickshell_shared_shell_contract.py` | `the page's files are not removed between the copy and the refresh, under the same tags` |
+| `capture-keeps-machine` | `tools/docs/capture-shell` opens Machines, not another page, before the walk. | `documentation_capture_contract.py` | `a page was captured with the Machine selected before the walk` |
+| `demo-keeps-machine` | `tools/docs/render_demo.py`: the same before the page of Machines. | `documentation_capture_contract.py` | `a page is drawn with a Machine selected` |
+
+The facts the seal drew are checked without it, by
+`python tests/shell_inventory_rates_contract.py`:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `invented-rule` | `ShellState.qml`: `networkRules` names a flow from dev to services. | `ShellState declares a rule the rendered isolation ruleset does not accept, or misses one` |
+| `ruleset-accepts` | `lab-isolation.nft.j2` accepts dev to services before every drop. | `an accept after the matching drop is counted as declared`: the check of the derivation itself stops first |
+| `load-per-host` | `ShellState.qml`: the load is not divided by the vCPUs. | `a Machine's load differs from its two counter samples` |
+| `stale-rates` | `ShellState.qml`: `machineLoad` ignores the age of the inventory. | `a stale inventory kept a load or a traffic rate` |
+| `quiet-is-missing` | `ShellState.qml`: a counter that did not move gives no traffic. | `a network's traffic differs from its two counter samples` |
+
+`quiet-is-missing` first ended in an uncaught error instead of a message; the
+check of the rates now says what is wrong. No mutation stayed green.
+
+What this does not prove: the answer of an installed Quickshell to a function
+that its IPC target no longer has, and the look of the pages on a laptop.
