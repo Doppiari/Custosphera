@@ -13867,7 +13867,7 @@ laptop.
 
 The check is `python tests/compositor_windows_list_contract.py`; the third
 column is its contract, as its first lines number them. Every break is in
-`windows_list_hyprland`, `windows_query_hyprland` or the `windows-list` case of
+`windows_list_hyprland` or the `windows-list` case of
 `roles/host_desktop_common/files/privatestack-compositor-adapter.sh`. Run on
 2026-12-30, each break alone in a private copy of the files the check reads;
 the unbroken copy was green in the same run.
@@ -13894,8 +13894,8 @@ the unbroken copy was green in the same run.
 | `reason-any-text` | The reason may be any text. | 3 | `... a reason that is a sentence reads` that sentence |
 | `answer-out-of-step` | The number of the answer is not compared. | 3 | `... another question reads` Host |
 | `schema-unchecked` | The schema of the answer is not compared. | 3 | `... another schema reads` Host |
-| `host-any-age` | Host is published however old its evidence is. | 3 | `contract 3, old evidence: Host is published on evidence 1385 ms old` |
-| `asks-for-ever` | The questions have no time limit. | 3 | `contract 3: forty slow windows took 2.8 s` |
+| `host-any-age` | Host is published however old its evidence is. | 3 | `contract 3: on old evidence the windows read` Host first |
+| `asks-for-ever` | The questions have no time limit. | 3 | `contract 3: forty slow windows took 2.6 s` |
 | `one-resolver-each` | Every window gets a resolver of its own. | 3 | `contract 3: the windows there was no time for read []` |
 | `resolver-left` | The resolvers are not stopped. | 5 | `contract 5: a resolver was left running` |
 | `scale-ignored` | The screen's scale is ignored. | 1 | `contract 1: the places are ...`: 0.3333 for 0.5 |
@@ -13907,17 +13907,42 @@ the unbroken copy was green in the same run.
 | `omitted-unsaid` | `omitted` is always 0. | 5 | `contract 5: of 203 windows 200 are listed, 0 left out` |
 | `twice-listed` | Two windows may have one address. | 4 | `contract 4: a compositor that names two windows the same gives 0` and a list |
 | `field-twice` | A field may be given twice. | 4 | `... that says a window's process twice gives 0` and a list |
-| `end-unasked` | The mark after two whole answers is not looked at. | 4 | `... that fails after three answers gives 1` and a list |
-| `failure-unseen` | A failed `hyprctl monitors` goes on. | 4 | `... whose second answer fails gives 0` and a list |
+| `failure-unseen` | The exit status of `hyprctl` is not looked at. | 4 | `... that fails after its answer gives 0` and a list |
 | `compositor-waits` | `hyprctl` has five seconds. | 4 | `... that does not answer is told after 5.0 s` |
 | `compositor-asked-to-stop` | `hyprctl` is asked to stop, not killed. | 4 | `... that ignores the signal to stop is told after 20.0 s` |
+| `answers-in-one` | The two answers are read from one stream, without their exit status. | 4 | the same |
+| `screen-twice` | Two screens may have one number. | 4 | `... that names two screens the same gives 0` and a list, with a width of 0.25 for 0.5 |
+| `screen-unnumbered` | A screen need not have a number. | 4 | `... that does not number a screen gives 0` and a list |
+| `hidden-dropped` | A window with `"hidden": true` is left out. | 1 | `contract 1: the places at the edges are ...`, with six windows for eight |
+| `invisible-dropped` | A window with `"visible": false` is left out. | 1 | the same |
+| `host-presents-anything` | `presentation_identity` is not looked at for Host. | 3 | `... Host that presents a network reads` Host |
+| `unproven-presents-anything` | It is not looked at when nothing is proven. | 3 | `... nothing proven that presents a network reads` the reason of that answer |
+| `inner-schema-unchecked` | The schema of the provenance is not compared. | 3 | `... Host in another schema reads` Host |
+| `types-unchecked` | `true` counts as 1. | 3 | `... Host in a schema that is no number reads` Host |
+| `missing-is-nothing` | A field that is missing counts as null. | 3 | `... Host that says nothing of a network reads` Host |
+| `refusal-ignored` | A proof may come with a `transport_refusal`. | 3 | `... Host with a refusal reads` Host |
+| `empty-refusal-ignored` | A null refusal gives way to the reason. | 3 | `... a refusal of nothing reads` that reason |
+| `answer-field-twice` | The resolver's answer may give a field twice. | 3 | `... whether it is resolved twice reads` Host |
+| `host-for-good` | A window's Host may grant the wallpaper and the keyboard. | 3 | `... Host for good reads` Host |
+| `machine-without-colour` | A Machine's answer need not grant them. | 3 | `... a Machine that may not show its colour reads` the Machine |
+| `machine-any-reason` | The reason need not be the one of its class. | 3 | `... a Machine for a reason of another reads` the Machine |
+| `deep-answer-uncaught` | An answer nested too deep ends the thread with an error. | 3 | `contract 3, too deep a list: ended 0` with a traceback on standard error |
+| `long-question-asked` | A question longer than the resolver reads is sent. | 3 | `contract 3: after four names too long, the registered window reads` not verified |
+| `long-question-ends-worker` | After one, its resolver is asked nothing more. | 3 | the same |
+| `question-limit-short` | The limit is one character lower. | 3 | `contract 3: a question 0 characters over the limit is asked 0 times` |
+| `question-limit-long` | The limit is one character higher. | 3 | `contract 3: a question 1 characters over the limit is asked 1 times` |
+| `time-of-the-answer` | `asked_ms` is the time of the answer. | 3 | `contract 3: Host is shown 0.567 s after its proof ended` |
+| `age-for-time` | `asked_ms` is the age of the answer when the list is written. | 3 | the same, 0.261 s |
+| `time-from-the-windows` | `asked_ms` counts from the compositor's answer. | 3 | `contract 3: the question is said to come 0 ms after the start` |
+| `unanswered-timed` | A window nobody answered for has the time 0. | 3 | `contract 3: the windows with names too long read ...`, with a time |
+| `unanswered-asked` | A question without its answer has its time. | 3 | `... that answers nothing reads ...`, with a time |
 | `sway-lists` | Sway goes on to the list. | 6 | `contract 6: ('windows-list',) under sway ended 0` with a list |
 
-Two of these were green at first and the contract was at fault.
-`resolver-left`: the stand-in answered within a quarter of a second and then
-saw its input close, so it ended by itself; one that is busy for eight seconds
-does not. `end-unasked`: no case had a compositor that prints three whole lists
-and then fails.
+`resolver-left` was green at first and the contract was at fault: the stand-in
+answered within a quarter of a second and then saw its input close, so it ended
+by itself; one that is busy for eight seconds does not. `missing-is-nothing`
+was red first for the type of another field, which it also broke; broken alone
+it needed a case of its own.
 
 A network that no policy names is refused by the resolver, not by the adapter,
 which keeps no list of networks: `tests/host_hyprland_adapter_contract.py`

@@ -11,7 +11,8 @@ a temporary directory; nothing touches a real compositor.
      answer, whatever a Machine writes there; the resolver gets no title;
   3. a window the resolver does not prove is not verified, whatever network
      its name suggests, and so is one whose answer is not consistent, late or
-     missing; no Host answer is published on evidence a second old;
+     missing; no Host answer is published on evidence a second old, and what
+     is published says when its second ends, however late it is delivered;
   4. a compositor that fails or does not answer gives an error and no list,
      within two seconds;
   5. the list has at most 200 windows with fixed fields on one line, and
@@ -44,7 +45,7 @@ RESOLVER = ROOT / "tools/surface_provenance.py"
 BRIDGE = "/usr/local/bin/privatestack-surface-provenance"
 ASKING = "ASKING_SECONDS = 0.9\n"
 
-FIELDS = {"workspace", "x", "y", "width", "height", "state", "machine", "network", "reason", "age_ms"}
+FIELDS = {"workspace", "x", "y", "width", "height", "state", "machine", "network", "reason", "asked_ms"}
 NOBODY = {"machine": None, "network": None}
 
 # A plain screen, and one scaled and turned on its side: 1920x1200 logical
@@ -62,7 +63,7 @@ answers = json.load(open({answers!r}))
 for line in sys.stdin:
     message = json.loads(line)
     with open({log!r}, "a") as log:
-        log.write(json.dumps(message) + "\\n")
+        log.write(json.dumps(dict(message, at=time.monotonic())) + "\\n")
     answer = answers.get(str(message["surface"]["pid"]), answers["any"])
     time.sleep(answer.get("delay", 0))
     if answer.get("dies"):
@@ -155,10 +156,10 @@ esac
         require(set(answer) == {"windows", "omitted"}, f"{what}: the answer has the fields {sorted(answer)}")
         for row in answer["windows"]:
             require(set(row) == FIELDS, f"{what}: a window has the fields {sorted(row)}")
-            require(row["age_ms"] is None or type(row["age_ms"]) is int and row["age_ms"] >= 0,
-                    f"{what}: the age {row['age_ms']!r} is not one")
-            require(row["state"] != "host" or row["age_ms"] is not None and row["age_ms"] < 1000,
-                    f"{what}: Host is published on evidence {row['age_ms']} ms old")
+            require(row["asked_ms"] is None or type(row["asked_ms"]) is int and row["asked_ms"] >= 0,
+                    f"{what}: the time of the question {row['asked_ms']!r} is not one")
+            require(row["state"] == "unverified" or row["asked_ms"] is not None,
+                    f"{what}: a {row['state']} answer does not say when it was asked for")
         return answer
 
     def questions(self) -> list[dict]:
@@ -216,13 +217,21 @@ def check_places(desk: Desk) -> None:
         window(4, monitor=-1),
         window(5, workspace=None, at=None),
         window(6, mapped=False),
-    ], {"101": PANEL})
+        # Behind another of its group, and on a workspace no screen shows.
+        window(7, hidden=True, workspace={"id": 7, "name": "7"}),
+        window(8, visible=False, workspace={"id": 8, "name": "8"}),
+        window(9, hidden=True, visible=False, workspace={"id": 9, "name": "9"}),
+    ], {"101": PANEL, "107": SSH, "108": SSH})
     answer = desk.listed("contract 1")
     require([place(row) for row in answer["windows"]] == [
         (1, 0.0, 0.5, 0.25, 0.5), (1, 1.0, 0.0, 0.0, 0.0), (-98, 0.0, 0.0, 0.5, 1.0),
-        (1, None, None, None, None), (None, None, None, None, None)],
+        (1, None, None, None, None), (None, None, None, None, None),
+        (7, 0.0, 0.0, 0.5, 1.0), (8, 0.0, 0.0, 0.5, 1.0), (9, 0.0, 0.0, 0.5, 1.0)],
         f"contract 1: the places at the edges are {[place(row) for row in answer['windows']]}")
     require(answer["windows"][0]["state"] == "host", "contract 1: the platform's own panel is not Host")
+    require([row["network"] for row in answer["windows"][5:]] == ["dev", "dev", None]
+            and answer["windows"][7]["state"] == "host",
+            f"contract 1: the windows nobody sees read {[told(row) for row in answer['windows'][5:]]}")
     require("notes" not in desk.said, "contract 1: the name of a workspace is in the answer")
 
     desk.show([])
@@ -236,7 +245,7 @@ def check_names(desk: Desk) -> None:
         require(all(set(question["surface"]) == {"pid", "app_id", "window_id", "xwayland"}
                     for question in desk.questions()) and len(desk.questions()) == 3,
                 f"contract 2, {what}: the resolver is asked {desk.questions()}")
-        return json.dumps([{**row, "age_ms": 0} for row in rows])
+        return json.dumps([{**row, "asked_ms": 0} for row in rows])
 
     plain = same([window(1), window(2), window(3)], "plain titles")
     for number, name in enumerate((
@@ -305,8 +314,29 @@ exec "{sys.executable}" -I -B "{RESOLVER}" --repo "{repo}" --proc-root "{proc}" 
     require([row["reason"] for row in rows[4:]]
             == ["window-without-pid", "x11-pid-unverifiable", "x11-pid-unverifiable", "unsupported-network-profile"],
             f"contract 3: the reasons are {[row['reason'] for row in rows[4:]]}")
+
+    # A name a Machine makes so long that the resolver refuses the question,
+    # and answers without its number, takes no other window's answer away:
+    # one such window for every resolver, then the registered one.
+    long = "\x7f" * 3000
+    desk.show([*(window(number, **{"class": long}) for number in range(2, 6)), window(1)])
+    listed = desk.listed("contract 3, names too long to ask about")["windows"]
+    require([told(row) for row in listed[:4]]
+            == [{"state": "unverified", **NOBODY, "reason": "resolver-unavailable"}] * 4
+            and all(row["asked_ms"] is None for row in listed[:4]),
+            f"contract 3: the windows with names too long read {listed[:4]}")
+    require(told(listed[4]) == rows[0], f"contract 3: after four names too long, the registered window reads {listed[4]}")
     desk.program(desk.bridge, stand_in)
     desk.patient(False)
+
+    # The longest question the resolver takes is asked, one more is not.
+    room = resolver.STREAM_LINE_LIMIT - len(json.dumps({"request": 1, "surface": {
+        "pid": 101, "app_id": "", "window_id": "0x1", "xwayland": False}}))
+    for spare, asked in ((0, 1), (1, 0)):
+        desk.show([window(1, **{"class": "a" * (room + spare)})])
+        desk.listed("contract 3, the longest name")
+        require(len(desk.questions()) == asked,
+                f"contract 3: a question {spare} characters over the limit is asked {len(desk.questions())} times")
 
     # Answers that say two things, or that are none.
     guest, host = SSH["provenance"], HOST["provenance"]
@@ -324,20 +354,56 @@ exec "{sys.executable}" -I -B "{RESOLVER}" --repo "{repo}" --proc-root "{proc}" 
         "unresolved with a network": {"provenance": {**guest, "resolved": False}},
         "Host for another reason": {"provenance": {**host, "reason": "no-focused-client"}},
         "Host with a Machine": {"provenance": {**host, "domain": "arch-dev-vfio"}},
+        "Host that presents a network": {"provenance": {**host, "presentation_identity": "dev"}},
+        "Host that presents nothing": {"provenance": {
+            key: value for key, value in host.items() if key != "presentation_identity"}},
+        "Host that says nothing of a network": {"provenance": {
+            key: value for key, value in host.items() if key != "network_profile"}},
+        "Host with a refusal": {"provenance": {**host, "transport_refusal": "host-evidence-stale"}},
+        "Host with a refusal of nothing": {"provenance": {**host, "transport_refusal": None}},
+        "Host for good": {"provenance": {**host, "rgb_allowed": True}},
+        "Host in another schema": {"provenance": {**host, "schema": 2}},
+        "Host in a schema that is no number": {"provenance": {**host, "schema": True}},
+        "a Machine with a refusal": {"provenance": {**guest, "transport_refusal": "sockets-unreadable"}},
+        "a Machine for a reason of another": {"provenance": {**guest, "reason": "managed-surface-resolved"}},
+        "a Machine that may not show its colour": {"provenance": {**guest, "rgb_allowed": False}},
+        "a Machine in another schema": {"provenance": {**guest, "schema": 2}},
+        "nothing proven that presents a network": {"provenance": {
+            **UNVERIFIED["provenance"], "presentation_identity": "dev"}},
         "a reason that is a sentence": {"provenance": {**UNVERIFIED["provenance"], "transport_refusal": "Zq Zq"}},
+        "a refusal of nothing": {"provenance": {**UNVERIFIED["provenance"], "transport_refusal": None}},
         "another process": {"reply": {"provenance": {**host, "pid": 4242}}},
-        "another question": {**HOST, "reply": {"request": 4242}},
-        "another schema": {**HOST, "reply": {"schema": 2}},
         "a refusal": {"reply": {"status": "unavailable", "reason": "Zq", "provenance": None}},
-        "no JSON": {"raw": "Zq"},
-        "a number": {"raw": "7"},
-        "nothing": {"dies": True},
     }
     for what, answer in broken.items():
         desk.show([window(1)], {"101": answer})
         row = desk.listed(f"contract 3, {what}")["windows"][0]
         require(told(row) == {"state": "unverified", **NOBODY, "reason": "resolver-unavailable"},
                 f"contract 3: a resolver that answers {what} reads {row}")
+
+    # Without an answer to this very question there is no time of it either.
+    good = json.dumps({"schema": 1, "request": 1, "status": "ok", "provenance": {**host, "pid": 101}})
+    for what, answer in {
+            "nothing": {"dies": True},
+            "no JSON": {"raw": "Zq"},
+            "a number": {"raw": "7"},
+            "too deep a list": {"raw": "[" * 60000},
+            "another question": {**HOST, "reply": {"request": 4242}},
+            "a question that is no number": {**HOST, "reply": {"request": True}},
+            "another schema": {**HOST, "reply": {"schema": 2}},
+            "a schema that is no number": {**HOST, "reply": {"schema": True}},
+            "whether it is resolved twice": {
+                "raw": good.replace('"resolved": true', '"resolved": false, "resolved": true')},
+            "its number twice": {"raw": good.replace('"request": 1', '"request": 2, "request": 1')},
+            "a field nobody reads twice": {"raw": good.replace('"status"', '"Zq": 1, "Zq": 2, "status"')},
+    }.items():
+        desk.show([window(1)], {"101": answer})
+        row = desk.listed(f"contract 3, {what}")["windows"][0]
+        require(told(row) == {"state": "unverified", **NOBODY, "reason": "resolver-unavailable"}
+                and row["asked_ms"] is None,
+                f"contract 3: a resolver that answers {what} reads {row}")
+    desk.show([window(1)], {"101": {"raw": good}})
+    require(desk.listed("contract 3")["windows"][0]["state"] == "host", "contract 3: the whole answer is not Host")
     # An X11 window has no Host answer, whatever comes back.
     desk.show([window(1, xwayland=True)])
     require(desk.listed("contract 3")["windows"][0]["state"] == "unverified", "contract 3: an X11 window reads Host")
@@ -387,6 +453,42 @@ def check_time(desk: Desk) -> None:
     desk.patient(False)
 
 
+def check_expiry(desk: Desk) -> None:
+    """Host ends one second after its question, however late the list comes.
+
+    A surface starts a clock when it runs the verb and takes Host away when
+    the clock says `asked_ms` plus a second. The list can be held back on its
+    way for any time: what the surface shows as Host is never older than a
+    second, because the clock was already running.
+    """
+    desk.compositor(clients=f'sleep 0.3; cat "{desk.scratch}/clients"')
+    desk.show([window(1), window(2)], {"any": {**HOST, "delay": 0.6}})
+    invoked = time.monotonic()
+    rows = desk.listed("contract 3, a late delivery")["windows"]
+    received = time.monotonic()
+    desk.compositor()
+    proven = {question["surface"]["pid"] - 100: question["at"] for question in desk.questions()}
+    require([row["state"] for row in rows] == ["host", "host"], f"contract 3: the late windows read {rows}")
+    for number, row in enumerate(rows, 1):
+        until = invoked + row["asked_ms"] / 1000 + 1
+        # The resolver reads nothing before the question reaches it.
+        require(until <= proven[number] + 1,
+                f"contract 3: Host is shown {until - proven[number] - 1:.3f} s after its proof ended")
+        require(row["asked_ms"] >= 300,
+                f"contract 3: the question is said to come {row['asked_ms']} ms after the start, before the windows")
+        for held in (0.0, 0.2, 1.0, 5.0):
+            now = received + held
+            require(not now < until or now < proven[number] + 1,
+                    f"contract 3: a list held back {held} s shows Host on a proof that ended")
+
+
+def screens(*numbers: Any, turned: bool = False) -> str:
+    """A command that answers these screens, of two different widths."""
+    rows = [{**MONITORS[0], "id": number, "width": width}
+            for number, width in zip(numbers, (1920, 3840), strict=True)]
+    return f"echo '{json.dumps(rows[::-1] if turned else rows)}'"
+
+
 def check_dead(desk: Desk) -> None:
     desk.show([window(1)])
     whole = f'cat "{desk.scratch}/clients"; exit 1'
@@ -403,6 +505,15 @@ def check_dead(desk: Desk) -> None:
             "that lists no window": {"clients": "echo '[7]'"},
             "that answers twice": {"clients": twice},
             "that fails after three answers": {"clients": f'{twice} "{desk.scratch}/clients"; exit 1'},
+            "that fails after all the adapter waits for": {"clients": """echo '[][]"end"'; exit 1"""},
+            "that says all the adapter waits for at once": {"clients": """echo '[][]"end"'""", "monitors": ":"},
+            "that answers twice, then nothing": {"clients": "echo '[][]'", "monitors": ":"},
+            "that answers nothing, then twice": {"clients": ":", "monitors": "echo '[][]'"},
+            "that names two screens the same": {"monitors": screens(0, 0)},
+            "that names two screens the same, the other first": {"monitors": screens(0, 0, turned=True)},
+            "that does not number a screen": {"monitors": screens(0, None)},
+            "that numbers a screen with a word": {"monitors": screens(0, "Zq")},
+            "that numbers a screen with a truth": {"monitors": screens(0, True)},
             "that says a window's process twice": {
                 "clients": """echo '[{"address":"0x1","mapped":true,"pid":1,"pid":2}]'"""},
             "that names two windows the same": {
@@ -444,7 +555,7 @@ def check_sway(desk: Desk) -> None:
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="custosphera-windows-") as name:
         desk = Desk(Path(name))
-        for check in (check_places, check_names, check_unproven, check_time, check_dead, check_bound, check_sway):
+        for check in (check_places, check_names, check_unproven, check_time, check_expiry, check_dead, check_bound, check_sway):
             check(desk)
     print("Compositor windows list contract: OK")
     return 0

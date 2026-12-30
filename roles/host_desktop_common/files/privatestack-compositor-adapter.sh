@@ -711,13 +711,6 @@ windows_watch_hyprland() {
     done < <(hyprland_events "${socket_path}")
 }
 
-# One of the two answers behind the list of windows. Whoever asks for it is
-# looking for a window now: both must fail well inside two seconds, and a
-# client that ignores the request to stop is killed.
-windows_query_hyprland() {
-    command timeout --signal=KILL 0.7s hyprctl "$1" -j
-}
-
 # Every mapped window: its workspace, its place and size as shares of its own
 # screen, and what the surface provenance resolver answers for it. The titles
 # and names a window gives itself stay in here: the class goes to the
@@ -728,27 +721,26 @@ windows_query_hyprland() {
 # answer holds for one second only. A window without an answer by then is not
 # verified.
 windows_list_hyprland() {
-    {
-        windows_query_hyprland clients || return 1
-        windows_query_hyprland monitors || return 1
-        # Only two whole answers are followed by this.
-        printf '"end"\n' || return 1
-    } |
-        python3 -c '
+    python3 -c '
 import collections
 import json
-import math
 import re
 import subprocess
 import sys
 import threading
 import time
 
+# Whoever shows the list started its own clock before this one, so a time
+# counted from here is never later on that clock than the thing it is about.
+STARTED = time.monotonic()
 RESOLVER = "/usr/local/bin/privatestack-surface-provenance"
 WINDOW_LIMIT = 200
 RESOLVERS = 4
 ASKING_SECONDS = 0.9
 HOST_SECONDS = 1.0
+# The longest line the resolver reads. It refuses a longer one without saying
+# which question it was, and a Machine chooses how long its names are.
+QUESTION_LIMIT = 16384
 READ = {
     "address", "mapped", "at", "size", "workspace", "monitor", "pid", "class", "initialClass",
     "xwayland", "id", "x", "y", "width", "height", "scale", "transform",
@@ -758,6 +750,12 @@ READ = {
 def fields(pairs):
     names = [name for name, _ in pairs if name in READ]
     if len(set(names)) != len(names):
+        raise ValueError("a field is given twice")
+    return dict(pairs)
+
+
+def once(pairs):
+    if len({name for name, _ in pairs}) != len(pairs):
         raise ValueError("a field is given twice")
     return dict(pairs)
 
@@ -774,28 +772,42 @@ def pair(value):
     return value if isinstance(value, list) and [type(part) for part in value] == [int, int] else None
 
 
-def read_compositor(raw):
-    """The mapped windows and the screens; ValueError unless both are whole."""
+def compositor_rows(what):
+    """One whole answer of the compositor; ValueError or OSError without it.
+
+    Each answer has its own output and its own exit status, so nothing one
+    command prints can stand for the other. Whoever asks is looking for a
+    window now: both must fail well inside two seconds, and a client that
+    ignores the request to stop is killed.
+    """
+    answer = subprocess.run(
+        ["timeout", "--signal=KILL", "0.7s", "hyprctl", what, "-j"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=False)
+    if answer.returncode != 0:
+        raise ValueError("the compositor failed")
     # A title can hold any byte a client sends, a line break included.
-    text = raw.decode("utf-8", errors="replace")
-    decoder = json.JSONDecoder(strict=False, object_pairs_hook=fields, parse_constant=no_number)
-    documents = []
-    for _ in range(3):
-        document, end = decoder.raw_decode(text.lstrip())
-        documents.append(document)
-        text = text.lstrip()[end:]
-    clients, monitors, last = documents
-    if last != "end" or text.strip() or not all(
-            isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
-            for rows in (clients, monitors)):
-        raise ValueError("not two lists")
+    rows = json.loads(answer.stdout.decode("utf-8", errors="replace"), strict=False,
+                      object_pairs_hook=fields, parse_constant=no_number)
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("not a list")
+    return rows
+
+
+def read_compositor():
+    """The mapped windows, and the screens by number."""
+    clients, monitors = compositor_rows("clients"), compositor_rows("monitors")
     windows = [node for node in clients if node.get("mapped", True) is True]
     names = [node.get("address") for node in windows]
     if not all(isinstance(name, str) and re.fullmatch(r"0x[0-9a-f]{1,16}", name) for name in names):
         raise ValueError("a window without an address")
     if len(set(names)) != len(names):
         raise ValueError("a window is listed twice")
-    return windows, {whole(monitor.get("id")): monitor for monitor in monitors}
+    numbers = [whole(monitor.get("id")) for monitor in monitors]
+    if None in numbers:
+        raise ValueError("a screen without a number")
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("a screen is listed twice")
+    return windows, dict(zip(numbers, monitors))
 
 
 def place(node, monitors):
@@ -840,6 +852,12 @@ def question(node):
     }
 
 
+def agrees(said, **expected):
+    """Every one of these is there, with this value and of this type."""
+    return all(name in said and type(said[name]) is type(value) and said[name] == value
+               for name, value in expected.items())
+
+
 def ask(waiting, started, answers):
     """One resolver: ask about the next window until none waits."""
     try:
@@ -854,52 +872,62 @@ def ask(waiting, started, answers):
             index, surface = waiting.popleft()
         except IndexError:
             return
+        line = json.dumps({"request": index + 1, "surface": surface})
+        if len(line) > QUESTION_LIMIT:
+            answers[index] = None
+            continue
         asked = time.monotonic()
-        reply = None
         try:
-            resolver.stdin.write(json.dumps({"request": index + 1, "surface": surface}).encode() + b"\n")
-            reply = json.loads(resolver.stdout.readline(65536))
-        except (OSError, ValueError):
-            pass
-        in_step = isinstance(reply, dict) and reply.get("schema") == 1 and reply.get("request") == index + 1
-        answers[index] = (asked, reply if in_step else None)
-        if not in_step:
+            resolver.stdin.write(line.encode() + b"\n")
+            reply = json.loads(resolver.stdout.readline(65536), object_pairs_hook=once, parse_constant=no_number)
+        except (OSError, ValueError, RecursionError):
+            reply = None
+        if not isinstance(reply, dict) or not agrees(reply, schema=1, request=index + 1):
             # What it says next could be about another window.
+            answers[index] = None
             return
+        answers[index] = (asked, reply)
 
 
 def judge(surface, reply):
-    """State, Machine, network and reason: the word of the resolver or none."""
+    """State, Machine, network and reason: the word of the resolver or none.
+
+    An answer that says two things proves neither.
+    """
     nothing = ("unverified", None, None, "resolver-unavailable")
-    said = reply.get("provenance") if reply is not None and reply.get("status") == "ok" else None
-    if (not isinstance(said, dict) or said.get("guest_metadata_authoritative") is not False
-            or said.get("pid") != surface["pid"]):
+    said = reply.get("provenance") if agrees(reply, status="ok") else None
+    if not isinstance(said, dict) or not agrees(
+            said, schema=1, guest_metadata_authoritative=False, pid=surface["pid"]):
         return nothing
-    trust, source, domain = said.get("trust"), said.get("trust_source"), said.get("domain")
-    if said.get("resolved") is False:
-        reason = said.get("transport_refusal", said.get("reason"))
-        if (trust, source, domain, said.get("network_profile")) == (None,) * 4 and isinstance(
-                reason, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", reason):
+    trust, domain, reason = said.get("trust"), said.get("domain"), said.get("reason")
+    if agrees(said, resolved=False, presentation_identity="host", trust=None, trust_source=None,
+              domain=None, network_profile=None, wallpaper_allowed=False, rgb_allowed=False):
+        reason = said.get("transport_refusal", reason)
+        if isinstance(reason, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", reason):
             return "unverified", None, None, reason
         return nothing
-    if said.get("resolved") is not True or surface["pid"] is None or surface["xwayland"]:
+    if surface["pid"] is None or surface["xwayland"] or "transport_refusal" in said:
         return nothing
-    if said.get("surface_class") == "host-native":
-        proven = (trust, source, domain, said.get("network_profile")) == ("host", "host-native", None, None)
-        if proven and said.get("reason") in ("host-process-no-vm-access", "host-shell-panel"):
+    if agrees(said, resolved=True, surface_class="host-native", presentation_identity="host", trust="host",
+              trust_source="host-native", domain=None, network_profile=None,
+              wallpaper_allowed=False, rgb_allowed=False):
+        if reason in ("host-process-no-vm-access", "host-shell-panel"):
             return "host", None, None, None
         return nothing
-    if (said.get("surface_class") in ("managed-guest", "detected-guest") and source == "host-owned-vm-spec"
-            and isinstance(trust, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,31}", trust) and trust != "host"
-            and said.get("network_profile") == trust and said.get("presentation_identity") == trust
-            and isinstance(domain, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", domain)):
+    if (isinstance(trust, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,31}", trust) and trust != "host"
+            and isinstance(domain, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", domain)
+            and agrees(said, resolved=True, presentation_identity=trust, network_profile=trust,
+                       trust_source="host-owned-vm-spec", wallpaper_allowed=True, rgb_allowed=True)
+            and (said.get("surface_class"), reason) in (
+                ("managed-guest", "managed-surface-resolved"),
+                ("detected-guest", "detected-transport-resolved"))):
         return "machine", domain, trust, None
     return nothing
 
 
 try:
-    windows, monitors = read_compositor(sys.stdin.buffer.read())
-except (ValueError, RecursionError):
+    windows, monitors = read_compositor()
+except (OSError, ValueError, RecursionError):
     raise SystemExit("the compositor gave no window list")
 
 listed = windows[:WINDOW_LIMIT]
@@ -923,18 +951,21 @@ now = time.monotonic()
 rows = []
 for index, node in enumerate(listed):
     workspace = node.get("workspace")
-    age = None
+    asked_ms = None
     state, machine, network, reason = "unverified", None, None, missing
     if index in answered:
+        reason = "resolver-unavailable"
+    if answered.get(index) is not None:
         asked, reply = answered[index]
         state, machine, network, reason = judge(surfaces[index], reply)
-        age = math.ceil((now - asked) * 1000)
-        if state == "host" and age >= HOST_SECONDS * 1000:
+        # Rounded down: a proof may end early, never late.
+        asked_ms = int((asked - STARTED) * 1000)
+        if state == "host" and now - asked >= HOST_SECONDS:
             state, reason = "unverified", "host-evidence-stale"
     rows.append({
         "workspace": whole(workspace.get("id")) if isinstance(workspace, dict) else None,
         **place(node, monitors),
-        "state": state, "machine": machine, "network": network, "reason": reason, "age_ms": age,
+        "state": state, "machine": machine, "network": network, "reason": reason, "asked_ms": asked_ms,
     })
 print(json.dumps({"windows": rows, "omitted": len(windows) - len(listed)}, separators=(",", ":")), flush=True)
 for resolver in list(started):

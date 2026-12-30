@@ -99,7 +99,7 @@ how many more there are. Every window has the same fields:
 | `state` | `host`, `machine` or `unverified`. |
 | `machine`, `network` | The Machine and its network, for `machine` only. |
 | `reason` | Why the window is not verified, for `unverified` only. |
-| `age_ms` | Milliseconds from the question about this window to the list; null when it was not answered. |
+| `asked_ms` | Milliseconds from the start of the command to the question about this window; null when it was not answered. |
 
 The answer is the one that colours the borders: the list asks the same
 resolver, with the process, the application id, the window address and the
@@ -108,16 +108,23 @@ text are never in the list, because a Machine can write anything there, and
 the title does not reach the resolver either.
 
 Host is bound here as everywhere else. The list stops asking after 0.9
-seconds and never says `host` on evidence a second old; a surface that shows
-it takes `host` away when `age_ms` and the time since the list came make one
-second. The reason is the resolver's own code, or one of these:
-`not-read-in-time` for a window there was no time to ask about,
-`host-evidence-stale` for a Host answer that came too late, and
-`resolver-unavailable` when the resolver is missing or refuses, or its answer
-does not hold together.
+seconds and never says `host` on evidence a second old. A surface that shows
+it starts a monotonic clock when it runs the command, not when the list
+comes, and takes `host` away when that clock reaches `asked_ms` plus 1000: a
+list that is late on its way is then late on the clock too, and one that comes
+after that time never shows `host`. The clock starts a little before the
+command counts, so Host can end early and never late.
 
-A compositor that fails or does not answer gives an error and no list, within
-two seconds. Under Sway the verb ends with status 3: the list is not
+The reason is the resolver's own code, or one of these: `not-read-in-time`
+for a window there was no time to ask about, `host-evidence-stale` for a Host
+answer that came too late, and `resolver-unavailable` when the resolver is
+missing or refuses, when its answer does not hold together, or when the
+application id is too long for it to read. Such a window takes no answer away
+from the others.
+
+A compositor that fails, does not answer, or answers something else than one
+list of windows and one of screens, each named once, gives an error and no
+list, within two seconds. Under Sway the verb ends with status 3: the list is not
 available there.
 
 ## Keyboard RGB
