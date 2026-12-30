@@ -13779,3 +13779,30 @@ starts its cases from the render without the element: all four are still red
 with the lines recorded there, and also in the new comparison of the render
 with a live copy. These observations are software verification only: no network
 was restarted and no frame was sent between two Machines.
+
+### Inside the element, around the matrix and in check mode
+
+Run on 2026-12-30, in the same way, after the isolation contract began to look
+inside the element and to run the role's own render and compare tasks through
+`ansible-playbook`, and the matrix contract to read the table as a Markdown
+reader sees it: every line down to the first blank one, with or without
+padding and outer pipes.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `nested-element` | The template writes `<port isolated="yes"><bad/></port>`. | Isolation: `clean: the rendered <port> is not empty` |
+| `text-inside` | The template writes `<port isolated="yes">no</port>`. | Isolation: the same |
+| `render-in-check-mode` | The role's render task has `check_mode: false`. | Isolation: `check mode before the apply`: every comparison answers 1, not 0, and the apply finds nothing to change |
+| `compare-not-in-check-mode` | The role's compare task loses `check_mode: false`. | Isolation: `check mode after the refused apply`: every comparison answers 0, not 1 |
+| `row-twice-unpadded` | A second row, `\|dirty \| no \| no \| same network \| ...`, ends the matrix. | Matrix: `the matrix says dirty to clean twice` |
+| `row-twice-no-pipe` | The same row without its first pipe. | Matrix: the same |
+| `row-twice-indented` | The same row after two spaces. | Matrix: the same |
+| `row-elsewhere` | Another table on the page has a row `\|dirty \| yes \|`. | Matrix: `a row of dirty is outside the matrix` |
+| `second-matrix` | The page has a second table under `\|From \ To\|clean\|`. | Matrix: `the page has 2 matrices` |
+| `unknown-row` | The matrix has a row for `guests`. | Matrix: `the matrix page lists different domains` |
+
+All ten were red, and the restored files are green. `line-deleted`,
+`row-twice`, `dirty-same-network`, `lab-same-network`, `testbed-gateway-only`
+and `dev-to-dirty-open` were run again and are red as recorded above.
+`line-deleted` is now red in the role's tasks too: the apply finds no drift.
+The first contract had accepted `nested-element` and `row-twice-unpadded`.
