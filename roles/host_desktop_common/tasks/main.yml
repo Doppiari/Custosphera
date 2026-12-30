@@ -183,7 +183,8 @@
 
 # ADR 0074: a running shell with busy children cannot be replaced (ADR
 # 0061), so its code must not change under it either. Predict, writing
-# nothing, whether this apply replaces any shell source or bridge, and
+# nothing, whether this apply replaces any shell source or bridge or takes
+# away a file of an older release, and
 # refuse before the first change with the refresh's own busy test and
 # words. The list equals every shell-code copy below plus the status
 # bridge and the theme controller the Sway role installs later
@@ -246,6 +247,15 @@
       - src: "{{ role_path }}/../host_desktop_sway/files/privatestack-theme.sh"
         dest: /usr/local/bin/privatestack-theme
         mode: "0755"
+    # The Sfere page left the product on 2026-12-30.
+    removed:
+      - "{{ host_desktop_common_shell_stage.config_root }}/SfereView.qml"
+      - "{{ host_desktop_common_shell_stage.config_root }}/SealFloor.qml"
+      - "{{ host_desktop_common_shell_stage.config_root }}/SealAmbient.qml"
+      - "{{ host_desktop_common_shell_stage.config_root }}/SealSpoke.qml"
+      - "{{ host_desktop_common_shell_stage.config_root }}/SealNetwork.qml"
+      - "{{ host_desktop_common_shell_stage.config_root }}/SealPanel.qml"
+      - "{{ host_desktop_common_shell_stage.config_root }}/HostKeystone.qml"
   register: host_desktop_common_shell_code_plan
 
 - name: Refuse a shell code change while the shell has busy children
@@ -321,21 +331,14 @@
     directory_mode: "0755"
   when: (host_desktop_common_shell_stage.config_root ~ '/') in host_desktop_common_shell_code_plan.differs
 
-# The copy never deletes. The page left the product on 2026-12-30; its files
-# go only after the shell that no longer uses them is in place.
+# The copy never deletes. Only what the prediction found to be a file goes,
+# and only after the shell that no longer uses it is in place.
 - name: Remove the shell files of the removed Sfere page
   tags: [hyperlab_provenance]
   ansible.builtin.file:
-    path: "{{ host_desktop_common_shell_stage.config_root }}/{{ item }}"
+    path: "{{ item }}"
     state: absent
-  loop:
-    - SfereView.qml
-    - SealFloor.qml
-    - SealAmbient.qml
-    - SealSpoke.qml
-    - SealNetwork.qml
-    - SealPanel.qml
-    - HostKeystone.qml
+  loop: "{{ host_desktop_common_shell_code_plan.removes }}"
 
 - name: Read the recorded hardware profile, when this host has one
   ansible.builtin.slurp:

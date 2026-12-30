@@ -298,6 +298,66 @@ def directory_for_file_contract(directory: Path) -> None:
             "a directory in place of a file passed: " + json.dumps(answers["swapped"]))
 
 
+def removal_contract(directory: Path) -> None:
+    """What the apply takes away: named only when it is a file, never touched here."""
+    kinds: dict[str, Callable[[Path], Any]] = {
+        "file": lambda path: path.write_text("old"),
+        "directory": lambda path: (path.mkdir(), (path / "sentinel").write_text("kept")),
+        "link": lambda path: path.symlink_to(path.parent / "shell.qml"),
+        "broken link": lambda path: path.symlink_to(path.parent / "nothing"),
+        "pipe": os.mkfifo,
+    }
+    tasks, wanted, trees = [], {}, {}
+
+    def case(name: str, make: Callable[[Path], Any], answer: Any) -> None:
+        source, target = build(directory / f"removal{len(trees)}")
+        make(target)
+        task = prediction(name, entries(source, target))
+        # The first name is never there; the last is a file in every case.
+        paths = [f"{target}/tree/{item}" for item in ("Absent.qml", "Old.qml", "Older.qml")]
+        task["shell_code_plan"]["removed"] = paths
+        tasks.append(dict(task, ignore_errors=True))
+        wanted[name] = None if answer is None else [paths[index] for index in answer]
+        trees[name] = directory / f"removal{len(trees)}"
+
+    case("nothing there", lambda target: None, ())
+    for kind, make in kinds.items():
+        def both(target: Path, make: Callable[[Path], Any] = make) -> None:
+            make(target / "tree/Old.qml")
+            (target / "tree/Older.qml").write_text("old")
+        case(kind, both, (1, 2) if kind == "file" else None)
+
+    def redirect(target: Path) -> None:
+        (target / "tree").rename(target / "elsewhere")
+        (target / "tree").symlink_to(target / "elsewhere")
+        (target / "elsewhere/Old.qml").write_text("old")
+    case("redirected directory", redirect, None)
+    case("missing directory", lambda target: shutil.rmtree(target / "tree"), ())
+    for name, listed in (("relative", ["tree/Old.qml"]), ("repeated", None), ("installed", None)):
+        source, target = build(directory / name)
+        task = prediction(name, entries(source, target))
+        task["shell_code_plan"]["removed"] = listed or (
+            [f"{target}/tree/Old.qml", f"{target}/tree/./Old.qml"] if name == "repeated"
+            else [f"{target}/bridge.sh"])
+        tasks.append(dict(task, ignore_errors=True))
+        wanted[name], trees[name] = None, directory / name
+
+    before = {name: snapshot(tree) for name, tree in trees.items()}
+    for options in (("--check",), ()):
+        answers = plays(directory, [[task] for task in tasks], *options)
+        for name, paths in wanted.items():
+            answer = answers[name]
+            require(snapshot(trees[name]) == before[name], f"{name}: the prediction of a removal wrote")
+            if paths is None:
+                require(answer.get("failed") is True and "removes" not in answer
+                        and answer["msg"].startswith(FAILURE), f"{name}: not a refusal: {json.dumps(answer)}")
+                continue
+            require(answer.get("removes") == paths, f"{name}: another removal: {json.dumps(answer)}")
+            missing = name == "missing directory"
+            require(bool(answer["differs"]) is missing and answer["changed"] is (missing or bool(paths)),
+                    f"{name}: a removal alone must be a change: {json.dumps(answer)}")
+
+
 def module_start_contract(directory: Path) -> None:
     """Contract 6: the role's own task and list start one module.
 
@@ -342,7 +402,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="shell-code-plan-") as temporary:
         directory = Path(temporary)
         for contract in (copy_answer_contract, failure_contract, redirected_directory_contract,
-                         directory_for_file_contract, module_start_contract):
+                         directory_for_file_contract, removal_contract, module_start_contract):
             (directory / contract.__name__).mkdir()
             contract(directory / contract.__name__)
     print("Shell code plan contract: OK")

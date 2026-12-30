@@ -260,7 +260,7 @@ def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, 
     require(set(plan) == {"name", "tags", "shell_code_plan", "register"},
             "the shell-code prediction must be one unconditional call of the role's module")
     arguments = plan["shell_code_plan"]
-    require(set(arguments) == {"owner", "group", "entries"} and arguments["owner"] == "root"
+    require(set(arguments) == {"owner", "group", "entries", "removed"} and arguments["owner"] == "root"
             and arguments["group"] == "root", "the prediction must compare exactly what the copies install")
     copies = shell_code_copies(common)
     # The role's own shell-code copies, and every copy a later role makes of
@@ -277,6 +277,14 @@ def preflight_contract_tasks(common: list[dict[str, Any]], sway: list[dict[str, 
             "a shell-code copy is not root-owned like the prediction")
     plan_result = plan.get("register")
     require(isinstance(plan_result, str), "the prediction must be registered")
+    # A removal changes the shell's code too. It takes away only what the
+    # prediction answered, which is the only place that names the files.
+    removals = [task for task in common if task.get("ansible.builtin.file", {}).get("state") == "absent"
+                and (CONFIG_ROOT in json.dumps(task) or plan_result in json.dumps(task))]
+    require([(task["name"], task["ansible.builtin.file"], task.get("loop")) for task in removals]
+            == [(REMOVAL_NOTICE, {"path": "{{ item }}", "state": "absent"},
+                 "{{ " + plan_result + ".removes }}")],
+            "shell code is removed without the prediction's answer: " + json.dumps(removals))
     # Only the directory copy is worth skipping; without an answer it fails.
     for task in copies:
         condition = ("(host_desktop_common_shell_stage.config_root ~ '/') in " + plan_result + ".differs"
@@ -1319,7 +1327,9 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                 (installed / name).write_bytes(source.read_bytes())
                 require(tree_hashes(installed) == shipped, "the fixture did not put back " + name)
         # An older release also left the files of a page that is gone.
-        for name in removal["loop"]:
+        gone = [Path(path).name for path in plan["shell_code_plan"]["removed"]]
+        require(len(gone) == 7, "the prediction names other files of the page that is gone: " + json.dumps(gone))
+        for name in gone:
             require(f"shell/{name}" not in shipped, "the role installs a file that it removes: " + name)
             (installed / "shell" / name).write_text("previous release\n")
         # The same state with an idle shell is brought up to date: one stale
@@ -1330,12 +1340,48 @@ def preflight_ansible_contract(common: list[dict[str, Any]], directory: Path) ->
                 "an idle shell did not receive the new shell code: " + output)
         require(outcome(output, COPY_NOTICE) == "changed",
                 "a different file did not start the directory copy: " + output)
+        require(outcome(output, REMOVAL_NOTICE) == "changed", "the removal did not run: " + output)
+        # An upgrade that stopped after its copies left only those files.
+        # Taking them away changes the running shell's code as much as a copy.
+        for present in (gone[:1], gone):
+            for item in present:
+                (installed / "shell" / item).write_text("previous release\n")
+            before = tree_hashes(installed)
+            for options in ((), ("--tags", "hyperlab_provenance")):
+                succeeded, output = apply(True, *options)
+                require(tree_hashes(installed) == before,
+                        "a busy shell lost files of the page that is gone: " + output)
+                require(not succeeded and f"Shell refresh refused: shell children [{child.pid} sleep] are not "
+                        "read-only observers" in output,
+                        "the removal alone did not reach the busy preflight: " + output)
+        succeeded, output = apply(busy=False)
+        # Two changes: the prediction itself and the removal.
+        require(succeeded and tree_hashes(installed) == shipped and " changed=2 " in output
+                and outcome(output, REMOVAL_NOTICE) == "changed" and outcome(output, COPY_NOTICE) == "skipping",
+                "an idle shell kept files of the page that is gone, or changed more: " + output)
+        # Something else under one of those names is not the role's to delete:
+        # the apply stops before it copies or removes anything.
+        (installed / "shell" / gone[0]).write_text("previous release\n")
+        (installed / "shell/ShellState.qml").write_text("previous release\n")
+        unexpected = installed / "shell" / gone[1]
+        unexpected.mkdir()
+        (unexpected / "sentinel").write_text("the operator's own\n")
+        before = tree_hashes(installed)
+        for options in ((), ("--tags", "hyperlab_provenance")):
+            succeeded, output = apply(False, *options)
+            require(tree_hashes(installed) == before and not succeeded and "not a regular file" in output,
+                    "a directory under a removed file's name was not refused untouched: " + output)
+        (unexpected / "sentinel").unlink()
+        unexpected.rmdir()
+        succeeded, output = apply(busy=False)
+        require(succeeded and tree_hashes(installed) == shipped, "the shell did not recover: " + output)
         # The second pass changes nothing, starts no directory copy, and an
         # open connection does not block it.
         succeeded, output = apply(busy=True)
         require(succeeded and outcome(output, PREFLIGHT_NOTICE) == "skipping",
                 "an unchanged apply inspected the busy shell: " + output)
-        require(outcome(output, COPY_NOTICE) == "skipping" and " changed=0 " in output,
+        require(outcome(output, COPY_NOTICE) == outcome(output, REMOVAL_NOTICE) == "skipping"
+                and " changed=0 " in output,
                 "an unchanged apply copied the shell directory: " + output)
     finally:
         child.kill()

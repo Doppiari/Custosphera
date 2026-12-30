@@ -101,7 +101,11 @@ package, directory or file task, `host_desktop_common` predicts, writing
 nothing, whether any of its shell-code copies would change: the shell tree,
 `product.yml`, every bridge it installs under `/usr/local/bin`, and the
 status bridge `privatestack-hyperlab` and the theme controller
-`privatestack-theme` that `host_desktop_sway` installs later. If one would,
+`privatestack-theme` that `host_desktop_sway` installs later. The files of
+the removed Sfere page that are still on the host count too: the apply takes
+them away, and only them. If a directory, a link or anything else but a
+regular file has one of their names, the apply stops before its first change;
+look at what is there and move it yourself. If something would change,
 the refresh script's `quickshell-preflight` runs the same busy test and wait
 as the refresh and fails the apply with the same refusal before anything is
 copied. An unchanged apply does not inspect the shell and skips the copy of

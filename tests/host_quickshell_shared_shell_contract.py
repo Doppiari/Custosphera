@@ -461,12 +461,21 @@ def main() -> int:
     task = applied[names.index(removal)]
     require(
         task["ansible.builtin.file"] == {
-            "path": "{{ host_desktop_common_shell_stage.config_root }}/{{ item }}",
+            "path": "{{ item }}",
             "state": "absent",
         }
-        and task["loop"] == list(REMOVED_PAGE_FILES)
+        and task["loop"] == "{{ host_desktop_common_shell_code_plan.removes }}"
         and set(task) == {"name", "tags", "ansible.builtin.file", "loop"},
         "the removal does more or less than take the page's files away",
+    )
+    plans = [item["shell_code_plan"] for item in applied if "shell_code_plan" in item]
+    require(
+        len(plans) == 1
+        and plans[0].get("removed") == [
+            "{{ host_desktop_common_shell_stage.config_root }}/" + name
+            for name in REMOVED_PAGE_FILES
+        ],
+        "the prediction does not name exactly the removed page's files",
     )
     require(
         not set(REMOVED_PAGE_FILES) & {

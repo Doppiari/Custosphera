@@ -894,7 +894,7 @@ remain.
 
 - [ADR 0074](0074-refuse-before-shell-code-changes.md)
   - Decision: proposed.
-  - Built: built — the busy-shell preflight before the first copy, unknown
+  - Built: built — the busy-shell preflight before the first copy or removal, unknown
     capability verbs skipped, and the older-shell notice.
   - Activation: default — every `host_desktop_common` apply that would
     change shell code runs the preflight; the notice shows only after a
