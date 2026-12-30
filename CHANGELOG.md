@@ -16,6 +16,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   restart them once, with their Machines stopped, before its next apply goes through; the
   [network flows](docs/network-flows.md#inside-one-network) page has the command. This passes
   the automated tests; it has not been run on a laptop yet.
+- **Added:** under Hyprland the desktop can now list the windows of every workspace: where
+  each one stands on its screen, and whether it belongs to this computer, to a Machine and
+  its network, or is not verified and why. The list never holds a window's title or
+  application name, because a Machine can write anything there. Nothing shows the list yet;
+  this passes the automated tests and has not been run on a laptop.
 
 ## 2026-12-29
 

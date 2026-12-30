@@ -85,6 +85,41 @@ Where Sway cannot express the intended border semantics directly, the trust
 signal belongs in an adjacent indicator owned by the HyperLab UI rather than in
 a misleading compositor rule.
 
+## The list of windows
+
+`privatestack-compositor-adapter windows-list` says, under Hyprland, which
+windows stand on each workspace, the hidden ones included. No surface shows
+it yet. It is one line of JSON: `windows`, at most 200 of them, and `omitted`,
+how many more there are. Every window has the same fields:
+
+| Field | Value |
+| --- | --- |
+| `workspace` | The compositor's number; negative for a special workspace. |
+| `x`, `y`, `width`, `height` | The part of its own screen the window covers, from 0 to 1, cut at the edges; null when its screen is not known. |
+| `state` | `host`, `machine` or `unverified`. |
+| `machine`, `network` | The Machine and its network, for `machine` only. |
+| `reason` | Why the window is not verified, for `unverified` only. |
+| `age_ms` | Milliseconds from the question about this window to the list; null when it was not answered. |
+
+The answer is the one that colours the borders: the list asks the same
+resolver, with the process, the application id, the window address and the
+X11 flag, and keeps no rule of its own. A window's title, application id and
+text are never in the list, because a Machine can write anything there, and
+the title does not reach the resolver either.
+
+Host is bound here as everywhere else. The list stops asking after 0.9
+seconds and never says `host` on evidence a second old; a surface that shows
+it takes `host` away when `age_ms` and the time since the list came make one
+second. The reason is the resolver's own code, or one of these:
+`not-read-in-time` for a window there was no time to ask about,
+`host-evidence-stale` for a Host answer that came too late, and
+`resolver-unavailable` when the resolver is missing or refuses, or its answer
+does not hold together.
+
+A compositor that fails or does not answer gives an error and no list, within
+two seconds. Under Sway the verb ends with status 3: the list is not
+available there.
+
 ## Keyboard RGB
 
 The Nitro keyboard is another output for the same semantic model, but it is not

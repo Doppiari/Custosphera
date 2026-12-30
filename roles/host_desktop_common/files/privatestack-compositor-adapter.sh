@@ -5,7 +5,9 @@ set -euo pipefail
 #
 # Owns compositor IPC translation only.
 # Theme order, keyboard policy, trust, wallpaper selection and application
-# opacity policy deliberately remain in their high-level controllers.
+# opacity policy deliberately remain in their high-level controllers. The list
+# of windows repeats what the surface provenance resolver answers and decides
+# nothing about trust itself.
 
 readonly backend_timeout=${HYPERLAB_COMPOSITOR_TIMEOUT_SECONDS:-5}
 
@@ -122,6 +124,7 @@ usage:
   privatestack-compositor-adapter opacity-set VALUE
   privatestack-compositor-adapter window-identities-json
   privatestack-compositor-adapter windows-watch
+  privatestack-compositor-adapter windows-list
   privatestack-compositor-adapter focus-accent-set WINDOW_ID #RRGGBB STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter focus-accent-clear WINDOW_ID #ACTIVE STABLE_ID [#INACTIVE]
   privatestack-compositor-adapter dpms enable|disable
@@ -706,6 +709,237 @@ windows_watch_hyprland() {
                 ;;
         esac
     done < <(hyprland_events "${socket_path}")
+}
+
+# One of the two answers behind the list of windows. Whoever asks for it is
+# looking for a window now: both must fail well inside two seconds, and a
+# client that ignores the request to stop is killed.
+windows_query_hyprland() {
+    command timeout --signal=KILL 0.7s hyprctl "$1" -j
+}
+
+# Every mapped window: its workspace, its place and size as shares of its own
+# screen, and what the surface provenance resolver answers for it. The titles
+# and names a window gives itself stay in here: the class goes to the
+# resolver, as for the borders, and nothing of either is published.
+#
+# Reading one window can take the resolver a third of a second, so up to four
+# of them share the questions, and none is asked after ASKING_SECONDS: a Host
+# answer holds for one second only. A window without an answer by then is not
+# verified.
+windows_list_hyprland() {
+    {
+        windows_query_hyprland clients || return 1
+        windows_query_hyprland monitors || return 1
+        # Only two whole answers are followed by this.
+        printf '"end"\n' || return 1
+    } |
+        python3 -c '
+import collections
+import json
+import math
+import re
+import subprocess
+import sys
+import threading
+import time
+
+RESOLVER = "/usr/local/bin/privatestack-surface-provenance"
+WINDOW_LIMIT = 200
+RESOLVERS = 4
+ASKING_SECONDS = 0.9
+HOST_SECONDS = 1.0
+READ = {
+    "address", "mapped", "at", "size", "workspace", "monitor", "pid", "class", "initialClass",
+    "xwayland", "id", "x", "y", "width", "height", "scale", "transform",
+}
+
+
+def fields(pairs):
+    names = [name for name, _ in pairs if name in READ]
+    if len(set(names)) != len(names):
+        raise ValueError("a field is given twice")
+    return dict(pairs)
+
+
+def no_number(_name):
+    raise ValueError("not a number")
+
+
+def whole(value):
+    return value if type(value) is int else None
+
+
+def pair(value):
+    return value if isinstance(value, list) and [type(part) for part in value] == [int, int] else None
+
+
+def read_compositor(raw):
+    """The mapped windows and the screens; ValueError unless both are whole."""
+    # A title can hold any byte a client sends, a line break included.
+    text = raw.decode("utf-8", errors="replace")
+    decoder = json.JSONDecoder(strict=False, object_pairs_hook=fields, parse_constant=no_number)
+    documents = []
+    for _ in range(3):
+        document, end = decoder.raw_decode(text.lstrip())
+        documents.append(document)
+        text = text.lstrip()[end:]
+    clients, monitors, last = documents
+    if last != "end" or text.strip() or not all(
+            isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
+            for rows in (clients, monitors)):
+        raise ValueError("not two lists")
+    windows = [node for node in clients if node.get("mapped", True) is True]
+    names = [node.get("address") for node in windows]
+    if not all(isinstance(name, str) and re.fullmatch(r"0x[0-9a-f]{1,16}", name) for name in names):
+        raise ValueError("a window without an address")
+    if len(set(names)) != len(names):
+        raise ValueError("a window is listed twice")
+    return windows, {whole(monitor.get("id")): monitor for monitor in monitors}
+
+
+def place(node, monitors):
+    """What the window covers of its screen, cut at the edges; else nulls."""
+    unknown = dict.fromkeys(("x", "y", "width", "height"))
+    at, size = pair(node.get("at")), pair(node.get("size"))
+    number = whole(node.get("monitor"))
+    monitor = monitors.get(number) if number is not None else None
+    if at is None or size is None or min(size) < 0 or monitor is None:
+        return unknown
+    corner = [whole(monitor.get(key)) for key in ("x", "y")]
+    pixels = [whole(monitor.get(key)) for key in ("width", "height")]
+    scale, transform = monitor.get("scale"), whole(monitor.get("transform"))
+    if (None in corner or None in pixels or min(pixels) <= 0 or type(scale) not in (int, float)
+            or not 0.01 <= scale <= 100 or transform not in range(8)):
+        return unknown
+    # The mode is in pixels of the panel; windows stand in the scaled layout,
+    # and every odd transform turns the screen on its side.
+    if transform % 2:
+        pixels.reverse()
+    edges = []
+    for axis in (0, 1):
+        extent = pixels[axis] / scale
+        start = (at[axis] - corner[axis]) / extent
+        edges.append([round(min(1.0, max(0.0, edge)), 4) for edge in (start, start + size[axis] / extent)])
+    return {
+        "x": edges[0][0], "y": edges[1][0],
+        "width": round(edges[0][1] - edges[0][0], 4),
+        "height": round(edges[1][1] - edges[1][0], 4),
+    }
+
+
+def question(node):
+    pid = whole(node.get("pid"))
+    app_id = node.get("class") or node.get("initialClass") or ""
+    return {
+        "pid": pid if pid is not None and pid > 0 else None,
+        "app_id": app_id if isinstance(app_id, str) else "",
+        "window_id": node["address"],
+        # Only Hyprland saying false clears the flag, as for the focused one.
+        "xwayland": node.get("xwayland") is not False,
+    }
+
+
+def ask(waiting, started, answers):
+    """One resolver: ask about the next window until none waits."""
+    try:
+        resolver = subprocess.Popen(
+            [RESOLVER, "stream"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, bufsize=0)
+    except OSError:
+        return
+    started.append(resolver)
+    while True:
+        try:
+            index, surface = waiting.popleft()
+        except IndexError:
+            return
+        asked = time.monotonic()
+        reply = None
+        try:
+            resolver.stdin.write(json.dumps({"request": index + 1, "surface": surface}).encode() + b"\n")
+            reply = json.loads(resolver.stdout.readline(65536))
+        except (OSError, ValueError):
+            pass
+        in_step = isinstance(reply, dict) and reply.get("schema") == 1 and reply.get("request") == index + 1
+        answers[index] = (asked, reply if in_step else None)
+        if not in_step:
+            # What it says next could be about another window.
+            return
+
+
+def judge(surface, reply):
+    """State, Machine, network and reason: the word of the resolver or none."""
+    nothing = ("unverified", None, None, "resolver-unavailable")
+    said = reply.get("provenance") if reply is not None and reply.get("status") == "ok" else None
+    if (not isinstance(said, dict) or said.get("guest_metadata_authoritative") is not False
+            or said.get("pid") != surface["pid"]):
+        return nothing
+    trust, source, domain = said.get("trust"), said.get("trust_source"), said.get("domain")
+    if said.get("resolved") is False:
+        reason = said.get("transport_refusal", said.get("reason"))
+        if (trust, source, domain, said.get("network_profile")) == (None,) * 4 and isinstance(
+                reason, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", reason):
+            return "unverified", None, None, reason
+        return nothing
+    if said.get("resolved") is not True or surface["pid"] is None or surface["xwayland"]:
+        return nothing
+    if said.get("surface_class") == "host-native":
+        proven = (trust, source, domain, said.get("network_profile")) == ("host", "host-native", None, None)
+        if proven and said.get("reason") in ("host-process-no-vm-access", "host-shell-panel"):
+            return "host", None, None, None
+        return nothing
+    if (said.get("surface_class") in ("managed-guest", "detected-guest") and source == "host-owned-vm-spec"
+            and isinstance(trust, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,31}", trust) and trust != "host"
+            and said.get("network_profile") == trust and said.get("presentation_identity") == trust
+            and isinstance(domain, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", domain)):
+        return "machine", domain, trust, None
+    return nothing
+
+
+try:
+    windows, monitors = read_compositor(sys.stdin.buffer.read())
+except (ValueError, RecursionError):
+    raise SystemExit("the compositor gave no window list")
+
+listed = windows[:WINDOW_LIMIT]
+surfaces = [question(node) for node in listed]
+waiting = collections.deque(enumerate(surfaces))
+started, answers = [], {}
+until = time.monotonic() + ASKING_SECONDS
+threads = [threading.Thread(target=ask, args=(waiting, started, answers), daemon=True)
+           for _ in range(min(RESOLVERS, len(listed)))]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join(max(0.0, until - time.monotonic()))
+# A thread that still waits for its answer has run out of time; without one,
+# a window nobody answered for had no resolver to ask.
+missing = "not-read-in-time" if any(thread.is_alive() for thread in threads) else "resolver-unavailable"
+waiting.clear()
+answered = dict(answers)
+now = time.monotonic()
+
+rows = []
+for index, node in enumerate(listed):
+    workspace = node.get("workspace")
+    age = None
+    state, machine, network, reason = "unverified", None, None, missing
+    if index in answered:
+        asked, reply = answered[index]
+        state, machine, network, reason = judge(surfaces[index], reply)
+        age = math.ceil((now - asked) * 1000)
+        if state == "host" and age >= HOST_SECONDS * 1000:
+            state, reason = "unverified", "host-evidence-stale"
+    rows.append({
+        "workspace": whole(workspace.get("id")) if isinstance(workspace, dict) else None,
+        **place(node, monitors),
+        "state": state, "machine": machine, "network": network, "reason": reason, "age_ms": age,
+    })
+print(json.dumps({"windows": rows, "omitted": len(windows) - len(listed)}, separators=(",", ":")), flush=True)
+for resolver in list(started):
+    resolver.kill()
+'
 }
 
 workspace_snapshot_sway() {
@@ -1308,6 +1542,15 @@ case ${operation} in
         # Without per-window borders there is nothing to follow.
         [[ ${backend} == hyprland ]] || exit 3
         windows_watch_hyprland
+        ;;
+
+    windows-list)
+        [[ $# -eq 1 ]] || { usage; exit 2; }
+        [[ ${backend} == hyprland ]] || {
+            printf 'the list of windows is not available under Sway\n' >&2
+            exit 3
+        }
+        windows_list_hyprland
         ;;
 
     window-identities-json)
