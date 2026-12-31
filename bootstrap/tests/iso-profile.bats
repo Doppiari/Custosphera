@@ -13,32 +13,164 @@ setup() {
 	[ "$status" -eq 0 ]
 }
 
-@test "the approved planner artwork is tracked but excluded from the headless ISO archive" {
+@test "source archives carry the approved planner artwork and only the headless ISO archive leaves it out" {
 	python3 - "$REPO" "$FIXTURE" <<'PY'
+import io
+import os
 from pathlib import Path
 import runpy
-import shutil
 import subprocess
 import sys
+import tarfile
 
 repo, root = map(Path, sys.argv[1:])
 api = runpy.run_path(str(repo / 'iso/build'))
-asset = root / api['PLANNER_ARTWORK']
-asset.parent.mkdir(parents=True)
-shutil.copyfile(repo / api['PLANNER_ARTWORK'], asset)
-subprocess.run(['git', 'init', '-q', str(root)], check=True)
-subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
-assert any('is artwork' in error for error in api['check_profile'](root))
+artwork = api['PLANNER_ARTWORK']
+asset = root / artwork
+attributes = root / '.gitattributes'
+original = (repo / artwork).read_bytes()
+mark = (repo / '.gitattributes').read_text()
+count = 0
 
-shutil.copyfile(repo / '.gitattributes', root / '.gitattributes')
-subprocess.run(['git', '-C', str(root), 'add', '.gitattributes'], check=True)
+
+def git(*arguments):
+    return subprocess.run(['git', '-C', str(root), '-c', 'user.name=ISO fixture',
+                           '-c', 'user.email=fixture@invalid.example', '-c', 'commit.gpgsign=false',
+                           *arguments], check=True, capture_output=True).stdout
+
+
+def commit(message):
+    git('add', '-A')
+    git('commit', '-qm', message)
+    return git('rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
+
+
+def scratch():
+    global count
+    count += 1
+    return root.parent / f'archive-{count}'
+
+
+def refused(label, revision):
+    try:
+        api['archive_tree'](root, revision, scratch())
+    except api['Refusal'] as error:
+        assert 'contains artwork' in str(error), f'{label}: {error}'
+    else:
+        raise AssertionError(f'the ISO archive accepted {label}')
+
+
+def left_out(label, revision):
+    exported = scratch()
+    api['archive_tree'](root, revision, exported)
+    assert not os.path.lexists(exported / artwork), f'{label}: the ISO archive carries the avatar'
+    assert (exported / '.gitattributes').read_text() == mark, label
+    assert (exported / 'iso/build').read_bytes() == (repo / 'iso/build').read_bytes(), label
+    return exported
+
+
+def profile_calls_it_artwork():
+    return any(f'{artwork} is artwork' in error for error in api['check_profile'](root))
+
+
+asset.parent.mkdir(parents=True)
+asset.write_bytes(original)
+git('init', '-q')
+git('add', '.')
+assert profile_calls_it_artwork()
+unmarked = commit('An avatar without the mark')
+refused('an avatar without the mark', unmarked)
+
+# A mark that came after the commit is not in it: neither in the working
+# tree nor staged.
+attributes.write_text(mark)
+assert profile_calls_it_artwork(), 'a mark outside the index passed the profile'
+refused('a mark that is only in the working tree', unmarked)
+git('add', '.gitattributes')
+refused('a mark that is only staged', unmarked)
+marked = commit('The marked avatar')
+
+# The regression: an ordinary source archive carries the avatar.
+with tarfile.open(fileobj=io.BytesIO(git('archive', '--format=tar', 'HEAD'))) as source:
+    names = source.getnames()
+    assert artwork in names, f'a source archive lacks the avatar: {names}'
+    member = source.getmember(artwork)
+    assert member.isfile(), member
+    assert source.extractfile(member).read() == original
 assert api['check_profile'](root) == []
-subprocess.run(['git', '-C', str(root), '-c', 'user.name=ISO fixture',
-                '-c', 'user.email=fixture@invalid.example', 'commit', '-qm', 'Fixture'], check=True)
-exported = root.parent / 'exported'
-api['archive_tree'](root, 'HEAD', exported)
-assert not (exported / api['PLANNER_ARTWORK']).exists()
-assert api['check_profile'](exported) == []
+
+# The headless ISO archive of the same commit leaves out that one file.
+assert api['check_profile'](left_out('the marked commit', marked)) == []
+
+# What the commit says holds when the mark is later taken away.
+attributes.unlink()
+left_out('a mark removed from the working tree', marked)
+git('add', '-A')
+assert profile_calls_it_artwork(), 'the profile kept a mark that left the index'
+left_out('a mark removed from the index', marked)
+git('reset', '-q', '--hard', marked)
+
+# A mark that carries a value is not the mark.
+attributes.write_text(mark.rstrip('\n') + '=headless\n')
+refused('a mark with a value', commit('A mark with a value'))
+git('reset', '-q', '--hard', marked)
+
+# No other artwork goes the same way, marked or not.
+for label, line in [('a second artwork', ''), ('a second marked artwork', '/tools/assets/second.svg iso-export-ignore\n')]:
+    asset.with_name('second.svg').write_bytes(original)
+    attributes.write_text(mark + line)
+    refused(label, commit(label))
+    git('reset', '-q', '--hard', marked)
+
+# Only a regular file is left out: not a link and not a directory.
+predicate = api['archive_tree'].__globals__
+
+
+def link():
+    asset.unlink()
+    asset.symlink_to('../../iso/build')
+
+
+def directory():
+    asset.unlink()
+    asset.mkdir()
+    (asset / 'inner').write_text('fixture\n')
+
+
+for label, replace in [('a link in the place of the avatar', link),
+                       ('a directory in the place of the avatar', directory)]:
+    replace()
+    git('add', '-A')
+    assert not api['planner_artwork_is_excluded'](root), f'{label}: accepted in the index'
+    # What is staged says nothing about an earlier commit.
+    assert api['planner_artwork_is_excluded'](root, marked), f'{label}: the index answered for a commit'
+    if replace is link:
+        assert profile_calls_it_artwork(), 'a marked link passed the profile'
+    revision = commit(label)
+    assert not api['planner_artwork_is_excluded'](root, revision), f'{label}: accepted in the commit'
+    refused(label, revision)
+    # The archive member is judged by itself too.
+    genuine = predicate['planner_artwork_is_excluded']
+    predicate['planner_artwork_is_excluded'] = lambda *_arguments: True
+    try:
+        refused(label + ', with the mark taken for granted', revision)
+    finally:
+        predicate['planner_artwork_is_excluded'] = genuine
+    git('reset', '-q', '--hard', marked)
+
+# An avatar the index holds in conflict is not one regular file.
+blob = git('rev-parse', '--verify', f'{marked}:{artwork}').decode().strip()
+conflict = f'0 {"0" * len(blob)}\t{artwork}\n' + ''.join(
+    f'100644 {blob} {stage}\t{artwork}\n' for stage in (2, 3))
+subprocess.run(['git', '-C', str(root), 'update-index', '--index-info'], input=conflict.encode(), check=True)
+staged = git('ls-files', '--stage', '--', artwork).decode().splitlines()
+assert [entry.split()[2] for entry in staged] == ['2', '3'], staged
+assert not api['planner_artwork_is_excluded'](root), 'an avatar in conflict was accepted'
+assert profile_calls_it_artwork(), 'an avatar in conflict passed the profile'
+git('reset', '-q', '--hard', marked)
+
+assert api['planner_artwork_is_excluded'](root) and api['planner_artwork_is_excluded'](root, marked)
+left_out('the marked commit, after every refusal', marked)
 PY
 }
 
@@ -389,9 +521,13 @@ PY
     python3 - "$REPO" "$BATS_TEST_TMPDIR" <<'PYTHON'
 import importlib.machinery
 import importlib.util
+import io
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tarfile
 
 repo, tmp = map(Path, sys.argv[1:])
 builder = repo / "iso/build"
@@ -409,6 +545,11 @@ def fixture(name, nested):
     (component / "iso/profile").mkdir(parents=True)
     (component / "iso/profile/fixture").write_text("expected")
     (component / "installer").write_text("bootstrap-only")
+    # The avatar and its mark, where the component keeps them.
+    asset = component / module.PLANNER_ARTWORK
+    asset.parent.mkdir(parents=True)
+    shutil.copyfile(repo / module.PLANNER_ARTWORK, asset)
+    shutil.copyfile(repo / ".gitattributes", component / ".gitattributes")
     if nested:
         (checkout / "evidence").mkdir()
         (checkout / "evidence/preserved").write_text("do not embed")
@@ -425,7 +566,14 @@ def fixture(name, nested):
     module.archive_tree(component, commit, output)
     assert (output / "iso/profile/fixture").read_text() == "expected"
     assert (output / "installer").read_text() == "bootstrap-only"
-    assert sorted(p.name for p in output.iterdir()) == ["installer", "iso"]
+    assert sorted(p.name for p in output.iterdir()) == [".gitattributes", "installer", "iso", "tools"]
+    assert not os.path.lexists(output / module.PLANNER_ARTWORK)
+    # The same commit, exported by Git alone, carries the avatar.
+    source = subprocess.run(["git", "-C", str(checkout), "archive", "--format=tar", commit],
+                            check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(source)) as archive:
+        member = archive.extractfile(asset.relative_to(checkout).as_posix())
+        assert member.read() == asset.read_bytes()
 
 
 fixture("standalone", False)

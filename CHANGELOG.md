@@ -8,8 +8,325 @@ mean each one has been checked on a laptop. Hardware results are kept
 [separately](evidence/hardware/compatibility.yml), and the
 [draft notes for version 1](docs/release-notes-v1.md) say what is still missing.
 
+## 2026-12-30
+
+- **Changed:** Machines on the same network can no longer reach each other. Each one still
+  reaches its own gateway for DHCP and DNS and the internet where its network has it, and the
+  host can still open an SSH connection to it. A host that already has the five networks must
+  restart them once, with their Machines stopped, before its next apply goes through; the
+  [network flows](docs/network-flows.md#inside-one-network) page has the command. This passes
+  the automated tests; it has not been run on a laptop yet.
+- **Added:** under Hyprland the desktop can now list the windows of every workspace: where
+  each one stands on its screen, and whether it belongs to this computer, to a Machine and
+  its network, or is not verified and why. The list never holds a window's title or
+  application name, because a Machine can write anything there. Nothing shows the list yet;
+  this passes the automated tests and has not been run on a laptop.
+
+## 2026-12-29
+
+- **Added:** you can check what an interrupted Machine creation left in the image store without
+  changing anything, even on the first attempt. You can require a free name, and the check
+  fails if libvirt cannot confirm whether the name is in use. This passes the automated tests;
+  it has not been run on a laptop yet.
+- **Changed:** the shell can ask whether its desktop is bare and drawn on the
+  integrated graphics; nothing uses it yet.
+- **Added:** one command, `privatestack-machine-delete NAME`, run from the checkout, now
+  deletes a Machine that is shut off: it destroys the Machine with its disk, asking for the
+  host password once, and then removes what still listed it for your user, keeping the output
+  of its setup runs. It refuses a Machine that is running, has no domain, no longer matches
+  its record or is being set up, and also one whose creation was cut off in its first step
+  or whose setup record cannot be read, because the second step would then keep the Machine's
+  record after its disk was gone. When a step fails it says what is left, which command to
+  run again and when the other one must wait. The command arrives with the next apply of the
+  host; this passes the automated tests and has not been run on a laptop yet.
+- **Added:** the lock screen of the Hyprland session now shows the name Custosphera under
+  the date, above the password field, as in the approved design. The program that locks the
+  screen and the settings of its password field are the same as before, and nothing of the
+  Sway session's lock was changed. This passes the automated tests; the lock screen has not
+  been locked or unlocked on a laptop with this change yet.
+- **Changed:** the network label of a fullscreen window now disappears while the launcher,
+  the system panel or a confirmation dialog is open on that screen, so it can never cover
+  their commands. The coloured ring stays as before. Other screens keep their labels, unless
+  the shell cannot tell which screen the dialog is on: then every label goes until it can.
+  This passes the automated tests and has not been seen on a laptop.
+- **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
+  GPU line of its card in the Machines view: **Running without the GPU** while it runs
+  without it, and **Starts with or without the GPU** while it does not run. Before, it read
+  like a Machine that never has the GPU, or like one that always has it. With the GPU it
+  still reads **GPU held**. No Machine template offers this choice yet; this passes the
+  automated tests and has not been seen on a laptop.
+- **Changed:** forgetting a destroyed Machine now keeps the output of its setup runs instead
+  of leaving it where the next Machine of the same name would overwrite it or show it as its
+  own. `hyperlabctl machine forget` moves it into a `deleted` folder beside it, named with
+  the Machine and the date and time, never over something already there, and no longer
+  leaves an empty leftover file of the Machine behind. Nothing empties that folder: remove
+  from it by hand what is no longer wanted. This passes the automated tests; it has not been
+  run on a laptop yet.
+- **Changed:** a setup run or a check that was waiting for a Machine while that Machine was
+  being forgotten now stops with nothing started, instead of going on for a Machine that is
+  no longer there. This passes the automated tests; it has not been run on a laptop yet.
+- **Added:** the nested test lab can now have two emulated USB sticks plugged in and pulled
+  out while it runs, so handing a USB device to a Machine can be tried without real
+  hardware. A stick is never part of the lab as it is saved: when the lab stops, it comes
+  back without one. This passes the automated tests; it has not yet been tried in the lab.
+- **Fixed:** the check that keeps real hardware out of the nested test lab now refuses a
+  lab description it would only read in part: extra arguments handed straight to QEMU, a
+  second list of devices or a second name. Any of them could have carried a USB disk or
+  a device of the computer past the check.
+
+## 2026-12-28
+
+- **Added:** one command, `sudo custosphera-backup list`, now says for every Machine whether a
+  copy of it exists, and names what is not covered at all: the libvirt domains that are not
+  Machines of Custosphera, home folders, Machine records and specs, host settings, Secure Boot
+  keys, the disk's encryption header, Golden Images and ISO files. Today a Machine has no copy
+  unless it runs a registered service that was backed up, and the list says that such a backup
+  is on the same disk and not encrypted. The command only reads: it makes no copy. It is
+  installed by a playbook of its own, on request. This passes the automated tests; the command
+  has not run on a laptop yet.
+- **Fixed:** a workstation set up for the dedicated GPU no longer waits a minute and a half
+  for the graphics card and then refuses the login when it was started without it. It now
+  sees at once that the card is not there and opens the same desktop on the Machine's
+  ordinary virtual display; with the card it starts exactly as before. This reaches a
+  workstation when its setup is applied again. It passes the automated tests; no
+  workstation has been started without its GPU on a laptop yet.
+- **Added:** a sealed workstation image can be copied out of the image store into a folder
+  you name, for example on a USB stick, to bring it to your own second computer, which
+  imports it with the two usual commands. The copy is read back from the stick and compared
+  before it gets its name, nothing already on the stick is replaced, and a Windows image, an
+  image with personal data in it and an image that can simply be downloaded are refused.
+  This passes the automated tests; no image has been carried between two laptops yet.
+- **Added:** you can carry a sealed Linux workstation capture to your own
+  second computer on a USB stick. The export reads back and verifies the
+  copy before giving it a final name and refuses to overwrite existing files,
+  even if they appear during the copy.
+- **Fixed:** after an interrupted setup, the next run now rebuilds missing or
+  outdated boot images before making GPU passthrough the default. If the rebuild
+  fails, setup keeps the current boot entry and retries on the next run.
+- **Changed:** on the second laptop, the virtual CPUs of a Machine that uses the graphics
+  card are now kept on whole CPU cores, the two threads of each core together, with at
+  least one core never given to the Machine and the same layout shown inside it. Before,
+  they could run on any thread. This only says where the Machine runs: the laptop's own
+  programs can still use those cores, and the gaming mode that keeps them away exists on
+  the first laptop only. Which threads share a core is taken from that laptop's own
+  hardware report, never assumed: without that part of the report the Machine is refused
+  and told to run the hardware check again, and so is a number of virtual CPUs other than
+  2, 4, 6, 8 or 10 on its six cores. A Machine with the graphics card that was created on
+  the second laptop before this change is refused at its next start, because its saved
+  record has no such layout; it gets one only by being destroyed and created again, which
+  removes its disk. The first laptop keeps its two reviewed layouts unchanged. This passes
+  the automated tests; no Machine has started this way on the second laptop yet.
+- **Fixed:** importing a Linux image that says it carries the QEMU Guest Agent now installs
+  the tool that looks inside the image before it downloads or copies anything. On a host
+  that had never sealed an image the tool was missing: the import copied the whole image,
+  was refused at its last check and deleted it. If the tool cannot be installed, the import
+  now stops before it downloads or copies anything and leaves nothing behind. Checking an
+  image that is already there still installs nothing. This passes the automated tests; no
+  import has run on such a host yet.
+- **Changed:** the ready-made Machines that use the graphics card, the accelerated
+  development workstation and the two gaming ones, no longer ask for a fixed 16 GB of
+  memory. Creating one gives it what fits the computer at that moment, up to its limit:
+  16 GB on an idle laptop with 32 GB, usually 8 or 9 GB on one with 16 GB, where a fixed
+  16 GB was always refused. A later start can make it smaller when less memory is free and
+  never larger; only a confirmed reconfiguration sizes it again. The two gaming ones were
+  refused on every computer and are now accepted. A workstation already created with the
+  fixed size is refused at its next start until it is reconfigured once, with the confirmed
+  command the playbook guide gives. This passes the automated tests; no laptop has started
+  these Machines with the new sizes yet.
+- **Added:** a Machine that can run with or without the dedicated GPU now has two start
+  buttons in the Machines view, **Start with the GPU** and **Start without the GPU**, in
+  place of the single **Start**. The first is greyed out, with the reason beside it, while
+  another Machine is using the GPU or when the GPU was already used at a lower trust level
+  since the computer was switched on. No Machine template offers this choice yet, so the
+  buttons appear only for a Machine whose definition was written by hand; this passes the
+  automated tests and has not been tried on a laptop.
+- **Added:** the hardware report of a host now says which CPU threads share a core, as its
+  own kernel numbers them, so that a CPU plan for a new laptop need not assume the numbering
+  of the first one. When the kernel's lists are missing or do not agree with the number of
+  threads, the report records that they could not be read, and the setup says why and goes
+  on; nothing is guessed. No CPU plan uses the new line yet. This passes the automated tests
+  and has not been run on a laptop.
+- **Changed:** setting up a host now checks, before it changes the boot menu, that the
+  computer's early boot image is built to open the encrypted disk the way the Custosphera
+  installer sets it up. A computer encrypted another way is refused with what was found, and
+  nothing about how it starts is changed. Before, it was given a default boot entry that
+  could not open its disk. This passes the automated tests; it has not been applied to a
+  laptop yet.
+- **Changed:** the proposed decision on backups now records five answers of the operator and
+  chooses an encrypted history kept on the laptop plus a copy on a second laptop, which the
+  first can add to and never erase. The state of a stopped Machine would be kept as a cheap
+  clone beside it, to undo a mistake. Nothing is built: Machines still have no backup, and one
+  question, where the paper copies of the recovery key are kept, is open.
+- **Added:** one command removes what is left of a Machine once it has been destroyed:
+  `hyperlabctl machine forget NAME --confirm NAME` takes it out of the list of Machines
+  and frees its name, where two commands were needed before and a leftover file stayed.
+  It refuses while the Machine still exists, while it is being set up or checked, and
+  when its creation stopped at the first step, because part of its disk may then be
+  left where the command cannot look. This passes the automated tests; it has not been
+  run on a laptop yet.
+- **Changed:** closing the lid, the suspend and hibernate keys and an idle session now do
+  nothing on a Custosphera host. Setting up the host tells the system to ignore them, has it
+  read that setting without ending any session, and stops with the name of the setting if
+  the system still reports another value. Before, only the first laptop had this, set by
+  hand, and on a fresh install each lid close asked for a sleep that was then refused. This
+  passes the automated tests; the new setup has not been applied to a laptop yet.
+- **Added:** a proposed decision on how a second laptop can become a laboratory that the
+  first one reaches over SSH: which computer may listen, the three keys that may connect
+  (one for checks, one for each direction of the encrypted copies), the short list of
+  commands each accepts instead of a shell, and how the connection is seen and closed.
+  Nothing is built and no computer listens for SSH; the decision waits for the operator's
+  answers.
+- **Fixed:** a source archive of the repository now contains the installer's avatar. Only
+  the headless ISO leaves it out.
+- **Added:** a computer that never had Custosphera now makes the SSH key it enters its
+  Machines with, so the first Machine can be created without preparing a key by hand. A
+  key that is already there is never replaced: if only half of one is found, the setup
+  goes on and says what to settle.
+- **Added:** a Machine that can use the graphics card can now be started with it or
+  without it in the same guarded way as every other start: in its own window, with the
+  password asked there. One Machine never has two starts under way, whichever of the three
+  was asked. Machines does not show the two new starts yet, and no Template offers that
+  choice.
+- **Changed:** setting up a host now checks the disk layout before it changes the boot
+  menu. On a disk that the Custosphera installer did not prepare, the run stops with the
+  reason before the boot menu, its entries and the settings of the early boot image are
+  touched. What is set up before the check stays in place: the basic system settings, and
+  the virtualization packages and services.
+
+## 2026-12-27
+
+- **Changed:** a Machine that can use the graphics card, when it is set up or running
+  without it, is now recognised as the same Machine. It keeps its place in Machines, the
+  health check verifies its graphics card policy instead of asking to remove it, and its
+  diagnostics can be collected. No Template offers that choice yet, so the Machines of
+  today read as before.
+- **Changed:** in Machines, **Shut down** on a throwaway (disposable) Machine now asks
+  first and says that everything in it is deleted, or may be deleted when the host cannot
+  tell. A permanent Machine is shut down at once, as before. Every question about a
+  Machine also shows its network beside its name.
+- **Changed:** on its card and in its details, a Machine whose setup was never checked
+  reads "Setup not checked" instead of "Not verified yet", and one checked after a setup
+  by hand reads "Setup checked · done by hand".
+- **Changed:** **Force stop** is offered for every running Machine Custosphera manages,
+  also one without the graphics card, so a Machine that hangs can be stopped from its
+  pane. It still asks for the name to be written again.
+- **Changed:** when an action on a Machine is not available, the reason is in plain words,
+  such as "Start the Machine first" or "This Machine has no fast screen: use the console".
+- **Changed:** a disposable Machine now starts with a fresh copy of its firmware settings,
+  so nothing a program stored there in one boot is found at the next. After it is shut down
+  or stopped, the host checks that its temporary disk is really gone and says so; while one
+  is still there, the stop fails and the next start is refused, with what to do. This passes
+  the automated tests; no real Machine has been started this way yet.
+- **Fixed:** a start asked to give a Machine the GPU could save that form before noticing
+  that the host's hardware settings gave two answers about the graphics card. The reviewed
+  graphics card and CPU settings are now read strictly before anything is saved, and two
+  answers are refused.
+- **Fixed:** a start could report success when a running Machine changed between its two
+  checks. If the latest GPU setting differs from the one requested, the start now refuses
+  and says which one it found.
+- **Fixed:** after a kernel update, an apply now builds the Looking Glass memory module for
+  the kernel that is running when only a build for another kernel exists. When the running
+  kernel's own files are already gone it stops and says "The system was updated and waits
+  for a restart. Restart, then apply again." Before, any build of the module counted, and
+  the apply failed later, at loading it, without naming the cause. This passes the
+  automated tests; no kernel update has gone through it on a laptop yet.
+- **Changed:** a Custosphera host no longer goes to sleep. Setting up the host now switches
+  off suspend, hibernation and their two combined forms, then asks the system whether it
+  would still sleep and stops with the answer if it would. Before, only the first laptop had
+  this, set by hand, and a fresh install could suspend. Suspend in the Control Center is
+  still shown, and the system refuses it. This passes the automated tests; the new setup has
+  not been applied to a laptop yet.
+
 ## 2026-12-26
 
+- **Added:** the host now offers virtual machine firmware with Secure Boot on and Microsoft's
+  keys in it, which every Windows Machine asks for. Before, no installed firmware had those
+  keys, so a Windows Machine could not be created. Linux Machines keep the firmware they
+  have. This passes the automated tests; no Windows Machine has started with it yet.
+- **Fixed:** the host now loads updated firewall rules even when a running
+  Machine prevents installation of the start guard. If libvirt could not
+  restart to load the guard, the next apply retries once all Machines stop.
+- **Fixed:** in Machines, the answer to **Start**, **Shut down**, **Reboot guest** and
+  **Restart capture** is now read at the bottom of the Machine's pane without scrolling,
+  and follows the operation until it ends or fails. It stood only at the end of the list,
+  out of sight. The whole detail is still there, under Activity.
+- **Added:** a Machine whose specification says `gpu_lease: optional` can now be started
+  with or without the GPU: add `-e guest_start_gpu=with` or `without` to
+  `playbooks/vm-start.yml`. The start without it works while another Machine uses the GPU. A
+  running Machine is never changed, and a start that asks for nothing keeps the last form.
+  No Template offers this yet, and it has not been tried on a laptop.
+- **Fixed:** a hardware report that names the host or its graphics card twice is now
+  refused by Create, Reset, Start, Power Cycle and Validate, when they check the host's
+  graphics card. Before, the last of the two answers was used without a word.
+- **Fixed:** the laptop's volume, mute and brightness keys now change the host's sound and
+  screen also while a Machine's window has the keyboard. Before, they went to the Machine
+  and nothing happened. A Linux Machine still gets its own volume with Alt and the volume
+  keys.
+- **Fixed:** after a power loss, the temporary disk of a disposable Machine that was
+  running is removed at the next boot of the host, before any Machine starts. Before, what
+  that Machine wrote stayed on disk until the same Machine was started again. This passes
+  the automated tests; it has not been tried with a real power loss yet.
+- **Fixed:** the threat model and the draft notes for version 1 no longer say that a
+  disposable Machine keeps an open guest agent and an old SSH key after a restart. Managed
+  Start and Power Cycle already close the agent again and record the new key; this passes
+  the automated tests, but no disposable Machine has been tried on a laptop yet.
+- **Added:** a Machine whose specification says `gpu_lease: optional` is now recognised in
+  both of its forms, with the GPU and without it, and every operation says which one it
+  holds. A difference from both in anything Custosphera checks is refused, a host device or
+  CPU pinning left in the form without the GPU included. A start without an explicit
+  choice keeps the form it finds.
+- **Added:** the host desktop and the desktop of a Linux Machine now install Waypipe, and
+  the host also installs bubblewrap, to prepare for a Machine's applications as windows on
+  the host. Nothing uses them yet, and an existing Machine gets Waypipe when its desktop
+  profile is applied again.
+- **Added:** New Machine offers **Gaming (dirty)**: a Machine with the graphics card for
+  mods and third-party launchers, with Lutris and Wine installed and a disk of at least
+  100 GiB in every size. Never sign in there with an account that owns purchases. After it
+  has used the graphics card, clean and dev Machines need a restart of the computer to use
+  it. It passes the automated tests, but nobody has played on one yet. See
+  [the guide](docs/first-machine.md#mods-and-other-launchers).
+- **Fixed:** connecting to a Machine with an ordinary `ssh` no longer breaks its next
+  start. Custosphera now keeps the Machines' host keys in a file of its own,
+  `~/.ssh/hyperlab_known_hosts`, and neither needs nor changes your `~/.ssh/known_hosts`.
+- **Added:** the host can tell which Machine an application window belongs to, from the
+  program it started for that Machine, and never from the window's title or name. No
+  command opens such a window yet, so a Machine still opens as a whole desktop.
+- **Changed:** when a Machine that may use the GPU received it while already running, and
+  the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
+  the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
+  it were still right.
+- **Added:** New Machine offers **Gaming (clean)**: a Machine with the graphics card for
+  the official stores, with Steam and Heroic installed and a disk of at least 100 GiB in
+  every size. You sign in by yourself. It passes the automated tests, but nobody has
+  played on one yet. See [the guide](docs/first-machine.md#a-machine-for-games).
+- **Added:** the program that will let the application windows of a Linux Machine draw and
+  type on the host, and nothing else: what is copied in a Machine can be pasted in its
+  other windows, and never on the host or in another Machine. No command uses it yet, so a
+  Machine still opens as a whole desktop.
+- **Changed:** when a Machine that may use the GPU received it while already running, and
+  the recorded trust level is not that Machine's own, `hyperlabctl doctor` now names it and
+  the GPU state reads unknown, reboot to reset. Before, the recorded level was shown as if
+  it were still right.
+- **Changed:** new and reconfigured Machines cannot suspend themselves to memory or to disk:
+  a Machine asleep that way cannot be asked to shut down. An existing Machine takes this
+  when the platform next redefines it, for example at a reconfigure or reset. A Machine may
+  still idle by itself in ways this does not cover.
+- **Changed:** a Machine that may use the GPU but starts without any host device no
+  longer changes which Machines may use the GPU until the next reboot, and is not refused
+  because of an earlier one. No Machine starts that way yet: this prepares the choice of
+  starting with or without the GPU.
+- **Added:** a hand-written Machine specification may say `gpu_lease: optional`, for a Linux
+  Machine meant to run with the GPU or without it. Both forms of its virtual machine are
+  now defined, but such a Machine is still always created with the GPU: there is no choice yet.
+- **Changed:** the plan for opening a Linux Machine's terminal, files and browser as
+  windows on the host is decided, with what it costs in security. Nothing of it is built
+  yet: a Machine still opens as a whole desktop.
+- **Changed:** creating a graphical Machine with its own GPU no longer stops half way when
+  its new kernel or the NVIDIA driver needs a restart. The profile restarts the Machine by
+  itself, at most twice, so its screen can go black. Once the creation has ended and its
+  access is closed, the profile never restarts it: it stops and asks you to. A Machine set
+  up by hand and never closed still counts as being created: close its access, or save your
+  work, before you apply a profile to it.
 - **Changed:** a network whose port isolation was changed outside the platform, for
   example with `virsh net-edit`, now counts as drift. While that network is active the
   apply refuses until the maintenance run, as for any other change.
@@ -20,12 +337,23 @@ mean each one has been checked on a laptop. Hardware results are kept
 - **Changed:** a Machine on clean, dirty, dev or services reaches the internet but no
   longer the home network: the router, phones, printers and anything else at a private
   address. A service published to the home network still answers.
+- **Fixed:** a power loss or a killed run during a Machine start no longer blocks the
+  starts that follow a reboot. The locks that keep two Machine operations apart now end
+  with the boot that took them. Update a host only while no Machine operation runs: the
+  older and the newer code do not see each other's locks. See
+  [the write-up](problems/start-locks-outlived-a-boot.md#updating-a-host-that-ran-the-older-code).
+- **Changed:** the domain checks refuse a Machine whose network interface turns port
+  isolation off, because its neighbours could then reach it even on a network that
+  isolates its ports. Before, that setting was not looked at.
 
 ## 2026-12-25
 
 - **Fixed:** applying the host configuration no longer fails now and then while the
   desktop shell restarts. If the shell does not come back within 30 seconds, the apply
   says that, instead of an error about a missing process.
+- **Added:** a Machine does not start while the firewall rules that isolate the guests
+  are not loaded: the start is refused with one line that says how to load them.
+  Installing this restarts libvirt, so stop every Machine before the next apply.
 - **Changed:** on the Predator, whose Super key does not work, Caps Lock is a second
   Super key and no longer toggles capitals. The lock screen and the key sheet say so
   there; every other computer keeps its keys.

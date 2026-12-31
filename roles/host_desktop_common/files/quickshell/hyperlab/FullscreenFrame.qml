@@ -85,7 +85,8 @@ PanelWindow {
 
     Rectangle {
         objectName: "fullscreen-frame-label"
-        visible: frame.state.labelled
+        // Only the words give way. The ring and both clocks keep running.
+        visible: frame.state.labelled && !frame.shellState.commandSurfaceOn(frame.output)
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: frame.tokens.fullscreenRing + frame.tokens.spaceSm

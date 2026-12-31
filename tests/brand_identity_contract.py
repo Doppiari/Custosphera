@@ -45,32 +45,41 @@ def builder():
     return module
 
 
-def exported_away(relative: str) -> bool:
-    """True when a .gitattributes beside the copy keeps it out of `git archive`.
+def left_out_of_archives(relative: str) -> list[str]:
+    """The path and its directories that `git archive` would leave out.
 
-    bootstrap/iso/build requires the installer's copy to be tracked and
-    export-ignored, so a tree made with `git archive` (the nested lab gate)
-    has no such file: that absence is the rule, not a missing copy.
+    Git drops a file, or a whole directory, whose `export-ignore` attribute
+    is set. A directory is asked for with its trailing slash, as Git asks.
     """
     path = Path(relative)
-    for parent in path.parents:
-        attributes = ROOT / parent / ".gitattributes"
-        if attributes.is_file():
-            pattern = "/" + path.relative_to(parent).as_posix()
-            return any(line.split()[:2] == [pattern, "export-ignore"]
-                       for line in attributes.read_text().splitlines())
-    return False
+    asked = [relative, *(f"{parent.as_posix()}/" for parent in path.parents if parent != Path("."))]
+    result = subprocess.run(["git", "-C", str(ROOT), "check-attr", "-z", "export-ignore", "--", *asked],
+                            capture_output=True, text=True, check=False)
+    require(result.returncode == 0, f"git check-attr failed for {relative}: {result.stderr.strip()}")
+    fields = result.stdout.split("\0")[:-1]
+    answers = dict(zip(fields[0::3], fields[2::3], strict=True))
+    require(len(fields) == 3 * len(asked) and set(answers) == set(asked),
+            f"git check-attr did not answer for {relative} and each of its directories")
+    return [name for name in asked if answers[name] == "set"]
 
 
 def avatar_contract(build) -> None:
     source = build.canonical()
     build.shapes(source)
-    for relative in yaml.safe_load(MANIFEST.read_text())["guardian-avatar"]["copies"]:
-        if not (ROOT / relative).exists():
-            require(exported_away(relative), f"{relative} is missing")
-            print(f"Brand identity contract: {relative} is export-ignored and absent from this tree")
-            continue
-        require((ROOT / relative).read_bytes() == source, f"{relative} is not the canonical avatar 01")
+    avatar = yaml.safe_load(MANIFEST.read_text())["guardian-avatar"]
+    copies = avatar["copies"]
+    require(isinstance(copies, list) and copies and all(isinstance(copy, str) for copy in copies),
+            "the manifest names no copy of the avatar")
+    for relative in copies:
+        path = ROOT / relative
+        require(path.is_file() and not path.is_symlink(), f"{relative} is missing or is not a regular file")
+        require(path.read_bytes() == source, f"{relative} is not the canonical avatar 01")
+    # A source archive carries the avatar and every copy: only the headless
+    # ISO leaves the installer's out, and it does so in bootstrap/iso/build.
+    for relative in (avatar["source"], *copies):
+        ignored = left_out_of_archives(relative)
+        require(not ignored,
+                f"export-ignore keeps {relative} out of every source archive (set on {', '.join(ignored)})")
     # The geometry check must refuse a single moved point.
     moved = source.replace(b"M75 101 Q79 48", b"M75 101 Q79 49")
     require(moved != source, "the mutation did not change the avatar")

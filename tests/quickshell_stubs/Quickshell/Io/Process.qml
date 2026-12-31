@@ -10,7 +10,17 @@ QtObject {
     property QtObject stdout: null
     property QtObject stderr: null
 
+    // Standard input: every line the shell wrote, in order, for a contract
+    // to read back. Nothing is sent anywhere. Quickshell 0.3.1 writes to a
+    // process whose stdinEnabled was never set, so this does not look at it.
+    property bool stdinEnabled: false
+    property var written: []
+
     signal exited(int exitCode, int exitStatus)
+
+    function write(data) {
+        process.written = process.written.concat([String(data)]);
+    }
 
     function finish() {
         const reply = QsHarness.answer(process.command);

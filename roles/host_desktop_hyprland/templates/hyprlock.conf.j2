@@ -2,8 +2,8 @@
 # Physical-host candidate only. Not activated by the render gate.
 #
 # The original Guardian sleeps at the bottom of a dedicated static lock
-# image, below the clock, the date and the input. This surface uses only that
-# approved artwork and the local clock.
+# image, below the clock, the date, the product's name and the input. This
+# surface uses only that approved artwork, the local clock and that name.
 # Hyprlock owns the session lock and authenticates through PAM.
 
 general {
@@ -39,6 +39,20 @@ label {
     font_size = 16
     color = rgba(154, 167, 181, 0.90)
     position = 0, 108
+    halign = center
+    valign = center
+}
+
+# The product's name, 34 px under the date as in the approved composition.
+# It is the name in tools/product.yml, in the silver of the Host; a line of
+# this size is 27 px tall, so 7 px stay free above it and 59 below.
+label {
+    monitor =
+    text = Custosphera
+    font_family = Adwaita Sans
+    font_size = 16
+    color = rgba(200, 206, 214, 0.92)
+    position = 0, 74
     halign = center
     valign = center
 }

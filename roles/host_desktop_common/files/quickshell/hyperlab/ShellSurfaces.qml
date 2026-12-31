@@ -122,6 +122,26 @@ QtObject {
 
     property var confirmation: null
 
+    // A confirmation moves with the workspace window, independently of focus.
+    property var workspaceScreen: null
+
+    // Register command surfaces here. The passive OSD and a workspace
+    // without a question leave the fullscreen label alone (ADR 0039).
+    readonly property var commandSurfaceOutputs: {
+        const outputs = [];
+
+        if (surfaces.launcherOpen)
+            outputs.push(surfaces.launcherOrigin);
+        if (surfaces.systemPanelOpen)
+            outputs.push(surfaces.panelOrigin);
+        if (surfaces.confirmation && surfaces.confirmation.open)
+            outputs.push(surfaces.workspaceScreen ? surfaces.workspaceScreen.name : "");
+
+        // An open surface whose screen is missing or gone could be anywhere.
+        const live = surfaces.liveOutputs || [];
+        return outputs.map(name => live.indexOf(name) >= 0 ? name : "");
+    }
+
     signal workspaceOpened(string view)
 
     // The workspace was asked for while it was already open, possibly behind
@@ -523,6 +543,12 @@ QtObject {
             "actionId": identifier,
             "targetId": String(record.targetId),
             "targetName": String(record.targetName),
+            // The network of a Machine target, shown beside its name; empty
+            // for a target that is not a Machine.
+            "targetProvenance":
+                typeof record.targetProvenance === "string"
+                ? record.targetProvenance
+                : "",
             "title": String(record.title),
             "consequence": String(record.consequence),
             "confirmLabel": String(record.confirmLabel),

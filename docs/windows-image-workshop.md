@@ -33,14 +33,48 @@ remain one transaction.
 Create one unmanaged domain with a name beginning `workshop-`. Keep its qcow2
 outside the managed image store. Use:
 
-- Q35 and UEFI;
-- TPM 2.0 and Secure Boot for Windows 11;
+- Q35 and UEFI with Secure Boot and Microsoft's keys, as shown below;
+- TPM 2.0 for Windows 11;
 - Windows 11 ISO plus the reviewed virtio-win ISO;
 - SPICE as the recovery display and input path;
 - the reviewed workload network (`clean` or `dirty`);
 - the dGPU functions and the same 64 MiB ivshmem/kvmfr contract used by the
   final spec;
 - memory that fits the physical host budget.
+
+Before the first start, choose to customise the configuration and give the
+domain this `<os>`, the same request a managed Windows Machine makes. libvirt
+adds the loader and the variable store itself:
+
+```xml
+<os firmware="efi">
+  <type arch="x86_64" machine="q35">hvm</type>
+  <firmware>
+    <feature enabled="yes" name="secure-boot"/>
+    <feature enabled="yes" name="enrolled-keys"/>
+  </firmware>
+</os>
+```
+
+`foundation.yml` installs the firmware that answers it
+(`/etc/qemu/firmware/51-custosphera-ovmf-microsoft-keys.json`). If libvirt finds
+no firmware for the domain, apply `foundation.yml` first; do not turn
+`enrolled-keys` off. With an empty variable store Windows installs, but Secure
+Boot stays off and the evidence is refused. A domain that has started once keeps
+its own variable store, so one created without the keys has to be created again.
+In the guest, an administrator's PowerShell must answer `True` to:
+
+```powershell
+Confirm-SecureBootUEFI
+```
+
+The store holds the certificates a new PC trusts, those of 2011 and 2023, and an
+empty list of revoked ones: Windows Update brings the revocations. To list them:
+
+```bash
+python tools/build_microsoft_vars.py \
+  --list /usr/local/share/custosphera/firmware/OVMF_VARS.microsoft.4m.fd
+```
 
 Do not add HyperLab metadata to the workshop domain. It is disposable and is
 removed after the source qcow2 has been sealed.

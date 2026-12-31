@@ -5,14 +5,15 @@ The qemu hook acts only at prepare. A device attached to a running domain
 than the GPU's real history. These tests read each live domain XML, the way
 `hyperlabctl doctor` and the shell's trust field do, against the policy the
 hook actually reads (the installed static file and `domains.d`, never the
-checkout), and require that such a holder, or anything that cannot be read,
-is never reported as clean.
+checkout), and require that such a holder, a mapped holder whose own level is
+not the recorded one, or anything that cannot be read, is never reported as
+clean.
 """
 
 import errno
 import io
 import json
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -387,6 +388,145 @@ def test_a_qemu_extension_without_a_device_is_unknown_not_a_holder():
     _live(ctx, "win11clean-valley", "<hostdev type='pci'/>", " xmlns:q='%s'" % QEMU,
           "<q:commandline><q:arg value='-device'/></q:commandline>")
     equals("extension_mapped_recorded",
+           document.build(ctx, only={"trust"})["trust"]["ladder_state"], "recorded")
+
+
+def test_a_mapped_holder_the_hook_never_ranked_is_outside_and_named():
+    # A mapped Machine that started without passthrough left the rung alone;
+    # the GPU attached to it afterwards is a use the hook never ranked.
+    built = document.build(_holder("win11clean-valley", trust=None))
+    trust = built["trust"]
+    equals("never_recorded_state", trust["ladder_state"], "outside-policy")
+    equals("never_recorded_names", trust["outside_policy"], ["win11clean-valley"])
+    equals("never_recorded_reason", trust.get("outside_reasons"),
+           {"win11clean-valley": "holds the GPU at a rung the hook never recorded for it"})
+    equals("never_recorded_cannot_ascend", trust["can_ascend"], False)
+    equals("never_recorded_field", waybar_field(built, "trust")["text"], "?")
+    code, output = _run(["--json", "trust"], _holder("win11clean-valley", trust=None))
+    payload = json.loads(output)
+    equals("never_recorded_trust", (code, payload["known"], payload["ladder"],
+                                    payload["outside_policy"]),
+           (1, False, [], ["win11clean-valley"]))
+
+
+def test_a_mapped_holder_away_from_its_own_level_is_outside():
+    # Both directions: the hook writes exactly the holder's level, so a lower
+    # rung is as wrong as a higher one.
+    for label, name, profile, rung in (
+        ("below", "win11clean-valley", "clean", 1),
+        ("above", "win11dirty-disposable", "dirty", 3),
+        ("lab_above", "lab-gpu", "lab", 1),
+        ("no_such_rung", "win11clean-valley", "clean", 7),
+    ):
+        for surface in ("static", "managed"):
+            policy = ({"installed_static": {name: profile}} if surface == "static" else
+                      {"installed_static": {}, "installed_managed": {name: profile}})
+            for state in ("running", "paused"):
+                built = document.build(_holder(name, state=state, trust=rung, **policy),
+                                       only={"trust"})
+                case = "%s_%s_%s" % (label, surface, state)
+                equals("%s_state" % case, built["trust"]["ladder_state"], "outside-policy")
+                equals("%s_names" % case, built["trust"]["outside_policy"], [name])
+                equals("%s_claim" % case, trust_claim(built)["known"], False)
+
+
+def test_every_profile_at_its_own_level_is_recorded():
+    for profile, rung in (("clean", 3), ("dev", 2), ("dirty", 1), ("lab", 0)):
+        built = document.build(_holder("gpu-one", trust=rung,
+                                       installed_static={"gpu-one": profile}), only={"trust"})
+        equals("own_level_%s_state" % profile, built["trust"]["ladder_state"], "recorded")
+        equals("own_level_%s_lists" % profile,
+               (built["trust"]["outside_policy"], built["trust"].get("outside_reasons"),
+                built["trust"]["unverified"]), ([], {}, []))
+        equals("own_level_%s_problems" % profile, _ids(built), [])
+
+
+def test_doctor_words_an_unranked_holder_apart_from_an_unmapped_one():
+    ctx = world.build(domains=[
+        {"name": "win11clean-valley", "state": "running", "memory_mb": 1024, "vfio": True},
+        {"name": "rogue-tmp", "state": "running", "memory_mb": 1024, "vfio": True},
+    ], trust=1)
+    code, output = _run(["--json", "doctor"], ctx)
+    messages = [entry["message"] for entry in json.loads(output)
+                if entry["id"] == "trust.gpu_outside_policy"]
+    equals("worded_exit", code, 2)
+    equals("worded_count", len(messages), 2)
+    mapped = [text for text in messages if text.startswith("win11clean-valley ")]
+    unmapped = [text for text in messages if text.startswith("rogue-tmp ")]
+    equals("worded_unmapped", unmapped, [
+        "rogue-tmp holds a PCI passthrough device but is in neither the installed static GPU "
+        "policy nor domains.d: the recorded rung no longer describes the GPU; GPU state "
+        "unknown, reboot to reset"])
+    equals("worded_mapped", mapped, [
+        "win11clean-valley holds the GPU at a rung the hook never recorded for it: the "
+        "recorded rung no longer describes the GPU; GPU state unknown, reboot to reset"])
+
+
+def test_a_mapped_holder_beside_an_unreadable_rung_is_unknown():
+    for label, error, trust in (
+        ("permission", PermissionError(errno.EACCES, "Permission denied"), 3),
+        ("io", OSError(errno.EIO, "Input/output error"), 3),
+        ("nonnumeric", None, "garbage"),
+    ):
+        ctx = _holder("win11clean-valley", trust=trust)
+        with (_failing_read(ctx, error) if error else nullcontext()):
+            built = document.build(ctx)
+        section = built["trust"]
+        check("unread_rung_%s_section" % label, section is not None, built["problems"])
+        equals("unread_rung_%s_state" % label, section["ladder_state"], "unverified")
+        equals("unread_rung_%s_lists" % label,
+               (section["outside_policy"], section["unverified"]), ([], ["win11clean-valley"]))
+        equals("unread_rung_%s_claim" % label, trust_claim(built),
+               {"known": False, "claimed": False, "identity": None, "level": None,
+                "ladder": "unverified"})
+        equals("unread_rung_%s_problems" % label, _ids(built), ["trust.gpu_holders_unverified"])
+        check("unread_rung_%s_failure_kept" % label,
+              any(p["id"] == "hyperlab.unavailable" and p["provider"] == "trust"
+                  for p in built["problems"]), built["problems"])
+        check("unread_rung_%s_renders" % label,
+              "unknown (run hyperlabctl doctor)" in as_text(built, color=False)
+              and "unknown" in as_waybar(built)["tooltip"]
+              and waybar_field(built, "trust")["text"] == "?")
+    # A holder already confirmed outside still wins over the unknown one.
+    ctx = world.build(domains=[
+        {"name": "win11clean-valley", "state": "running", "memory_mb": 1024, "vfio": True},
+        {"name": "rogue-tmp", "state": "running", "memory_mb": 1024, "vfio": True},
+    ], trust="garbage")
+    section = document.build(ctx, only={"trust"})["trust"]
+    equals("unread_rung_confirmed_wins",
+           (section["ladder_state"], section["outside_policy"], section["unverified"]),
+           ("outside-policy", ["rogue-tmp"], ["win11clean-valley"]))
+
+
+def test_a_profile_without_a_level_is_unknown_never_recorded():
+    for label, rung in (("claimed", 2), ("unclaimed", None)):
+        built = document.build(_holder("gpu-one", trust=rung,
+                                       installed_static={"gpu-one": "services"}),
+                               only={"trust"})
+        trust = built["trust"]
+        equals("no_level_%s_state" % label, trust["ladder_state"], "unverified")
+        equals("no_level_%s_lists" % label, (trust["outside_policy"], trust["unverified"]),
+               ([], ["gpu-one"]))
+        equals("no_level_%s_known" % label, trust_claim(built)["known"], False)
+        check("no_level_%s_reason" % label,
+              "services" in trust["unverified_reasons"].get("gpu-one", ""), trust)
+
+
+def test_a_mapped_domain_that_holds_nothing_never_counts():
+    for label, state, vfio in (("shut_off", "shut off", True), ("idle", "running", False)):
+        for rung in (None, 1):
+            ctx = world.build(domains=[{"name": "win11clean-valley", "state": state,
+                                        "memory_mb": 1024, "vfio": vfio}], trust=rung)
+            trust = document.build(ctx, only={"trust"})["trust"]
+            equals("mapped_%s_%s" % (label, rung),
+                   (trust["ladder_state"], trust["outside_policy"], trust["unverified"]),
+                   ("recorded", [], []))
+    # Running without the GPU, but with the reviewed Looking Glass block.
+    ctx = world.build(domains=[{"name": "win11clean-valley", "state": "running",
+                                "memory_mb": 1024}], trust=1)
+    _live(ctx, "win11clean-valley", "", " xmlns:q='%s'" % QEMU,
+          "<q:commandline><q:arg value='-device'/></q:commandline>")
+    equals("mapped_extension_only",
            document.build(ctx, only={"trust"})["trust"]["ladder_state"], "recorded")
 
 

@@ -1,5 +1,6 @@
 ---
 guest_supported_operations:
+  - inspect
   - validate
   - create
   - start
@@ -20,6 +21,7 @@ guest_existing_state_sha256: ""
 guest_vfio: {}
 guest_windows_workshop: {}
 guest_service_reservations: {reserved_mb: 0, reservations: {}}
+guest_inspect_expect: ""
 guest_confirm_resize: ""
 guest_confirm_reconfigure: ""
 guest_confirm_power_cycle: ""
@@ -28,6 +30,9 @@ guest_confirm_power_cycle: ""
 # through the reviewed profile map and is committed into managed VM state.
 guest_resource_profile: ""
 guest_memory_request_override: null
+# ADR 0019: whether this Start runs a Machine that leases the GPU `with` or
+# `without` it. Empty starts the definition the Machine already has.
+guest_start_gpu: ""
 guest_resource_profiles_file: >-
   {{ guest_repository_root }}/group_vars/all/vm-resource-profiles.yml
 
@@ -53,14 +58,17 @@ guest_host_profiles_file: "{{ guest_repository_root }}/group_vars/all/hardware.y
 guest_receipt_tool: "{{ guest_repository_root }}/tools/guest_receipt.py"
 guest_state_guard_tool: "{{ guest_repository_root }}/tools/guest_state_guard.py"
 guest_xml_contract_tool: "{{ guest_repository_root }}/tools/guest_xml_contract.py"
+guest_lock_tool: "{{ guest_repository_root }}/roles/guest/files/guest-lock.py"
 guest_store_guard_tool: "{{ guest_repository_root }}/tools/guest_store_guard.py"
 guest_schema_validator: "{{ guest_repository_root }}/tools/schema_select.py"
 guest_host_profile_report_path: "{{ host_profile_report_path }}"
 guest_runtime_state_root: "{{ hyperlab_root }}/state/vms"
 guest_runtime_xml_root: "{{ hyperlab_root }}/state/domains"
+# The store's own lock directory, for the image, service and workshop roles and
+# the store guard. The guest lifecycle's locks are not in it: guest_plan.py puts
+# them below /run, so that a power loss never leaves one to the next boot.
 guest_runtime_lock_root: "{{ hyperlab_root }}/state/locks"
 guest_service_receipt_root: "{{ hyperlab_root }}/state/services"
-guest_registry_lock_path: "{{ guest_runtime_lock_root }}/registry.lock"
 # Existing system runtime parent; validation workspaces are removed in always.
 guest_tmp_root: /run
 

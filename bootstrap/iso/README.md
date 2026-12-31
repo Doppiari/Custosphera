@@ -59,6 +59,10 @@ or privilege. Signature tests create disposable keyrings; they do not use
 an existing signing identity. [The mutation catalogue](../tests/MUTATIONS.md)
 names the controls and the checks that detect their removal.
 
+`--check-profile` needs a Git checkout. It reads the avatar's
+`iso-export-ignore` mark from the index, so in a source archive unpacked
+without its history it refuses the avatar as artwork.
+
 ## Explicit development gate
 
 Prepare two separate disposable Arch VMs with no host devices, passthrough or
@@ -93,7 +97,10 @@ python3 iso/build --work /srv/build-work --output /srv/build-output --verify-use
 The source must have no modified or untracked files. Generated files go to
 those separate directories. The build validates the profile, versions and
 virtual-machine context, runs `bash verify.sh` as the normal account at `C`,
-embeds `git archive C`, fixes the epoch/environment and runs mkarchiso. It
+embeds `git archive C` without the one file marked `iso-export-ignore`,
+fixes the epoch/environment and runs mkarchiso. That file is the planner's
+avatar: an ordinary source archive carries it, the headless image carries no
+artwork, and the mark is read from `C` itself. The build
 checks the installed pacman database against package-file identities and
 archiso's package list, records exact package-file SHA-256 values, and probes
 the live cryptsetup for Argon2id. A full closure, including transitive

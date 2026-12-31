@@ -212,11 +212,15 @@ every Host window on screen twice a second.
    lists of windows at once: it takes in every list, in order, before it paints.
    Hyprland takes the key also while a guest viewer holds the
    keyboard or inhibits shortcuts (`dont_inhibit`), so a fullscreen guest
-   cannot keep it away; it is the only key that does. A fullscreen window
-   without the focus, on a second output, shows nothing: it has no border,
-   and the ring is drawn for the focused window only. The key runs
-   `privatestack-focus-accent show-networks`, which signals the accent
-   service's main process (`SIGUSR1`) and asks the shell to show the
+   cannot keep it away. Since 2026-12-26 the laptop's volume up, volume down,
+   mute, brightness up and brightness down keys pass the same way: the
+   speakers and the panel belong to the host, and a guest has nothing of its
+   own to change with them when they are pressed alone (a managed Linux guest
+   uses Alt with the volume keys, which still reaches it). No other key does.
+   A fullscreen window without the focus, on a second output, shows nothing:
+   it has no border, and the ring is drawn for the focused window only.
+   Super+N runs `privatestack-focus-accent show-networks`, which signals the
+   accent service's main process (`SIGUSR1`) and asks the shell to show the
    fullscreen ring. Sway has no per-window colour and no ring, so the key
    is not bound there. The service and the shell each keep the cycle on
    their own four-second clock. A press within a moment of the end of a

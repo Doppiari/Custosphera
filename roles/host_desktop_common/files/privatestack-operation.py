@@ -30,7 +30,11 @@ from pathlib import Path
 SELF = "/usr/local/bin/privatestack-operation"
 CLI = "/usr/local/bin/hyperlabctl"
 POINTER = Path("/etc/hyperlabctl/checkout")
-ACTIONS = {"vm.managed-start": "start", "vm.managed-shutdown": "shutdown",
+# The two starts that choose the GPU for a Machine leasing it (ADR 0019) are
+# starts: with vm.managed-start they are held on the Machine, so one Machine
+# never has two unfinished starts, whichever action each of them used.
+ACTIONS = {"vm.managed-start": "start", "vm.managed-start-gpu": "start",
+           "vm.managed-start-no-gpu": "start", "vm.managed-shutdown": "shutdown",
            "vm.managed-reboot": "reboot", "vm.force-stop": "force-stop",
            "vm.power-cycle": "power-cycle", "vm.reset": "reset",
            "machine.verify-existing": "verify-existing", "machine.close-access": "close-access",

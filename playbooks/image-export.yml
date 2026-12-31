@@ -1,0 +1,16 @@
+---
+# Copy one sealed workstation image out of the store into a directory, for the
+# owner's other computer. The store is only read; nothing in the directory is
+# replaced; the import there checks the image against the manifest in Git.
+- name: Export one sealed workstation image for the owner's other computer
+  hosts: hypervisor
+  become: true
+  environment:
+    LC_ALL: C
+  vars:
+    image_factory_operation: export
+  roles:
+    - role: brick_guard
+      vars:
+        brick_guard_brick: image_factory
+    - image_factory

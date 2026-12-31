@@ -60,6 +60,25 @@
           {{ image_factory_required_free_bytes }} free bytes; only
           {{ image_factory_available_free_bytes }} are available.
 
+    # Validation looks inside a Linux image that claims the QEMU Guest Agent
+    # only after the commit, and a base it cannot look into is rolled back.
+    # What it looks with is therefore installed here, while a failure still
+    # leaves no lock, no staging file and no base. Check mode only predicts.
+    - name: Read the guest agent claim before anything is acquired
+      when: image_factory_plan.os_family == 'linux'
+      ansible.builtin.set_fact:
+        image_factory_claims_guest_agent: >-
+          {{ (lookup('ansible.builtin.file', image_factory_plan.manifest_path)
+              | from_yaml).supports.qemu_guest_agent | default(false) | bool }}
+
+    - name: Install what inspects the guest agent claim before acquiring the image
+      when:
+        - image_factory_plan.os_family == 'linux'
+        - image_factory_claims_guest_agent | bool
+      community.general.pacman:
+        name: "{{ image_factory_guestfish_package }}"
+        state: present
+
     - name: Predict verified acquisition and sealing in check mode
       when: ansible_check_mode
       ansible.builtin.debug:

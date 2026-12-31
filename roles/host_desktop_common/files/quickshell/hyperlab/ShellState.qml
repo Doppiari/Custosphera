@@ -25,6 +25,7 @@
 //   * a claim is only accepted when the host names one of the reviewed
 //     identities at its canonical rung.
 
+pragma ComponentBehavior: Bound
 import Quickshell
 import Quickshell.Io
 import QtQuick
@@ -107,6 +108,35 @@ Scope {
     property var keyboardState: ({ "value": "", "known": false })
     property var themeState: ({ "value": "", "known": false })
     property var wallpaperState: ({ "value": "", "known": false })
+
+    // Whether the Guardian on the product wallpaper may move: subtle or
+    // full, read once from the unit's environment. Anything else, and no
+    // variable at all, is off: the watcher gets no request, the renderer is
+    // not asked for and no output is named below.
+    readonly property string guardianMode: Quickshell.env("CUSTOSPHERA_GUARDIAN_MOTION") ?? ""
+    readonly property bool guardianMotion:
+        state.guardianMode === "subtle" || state.guardianMode === "full"
+
+    // One numbered question to the compositor adapter: is this output's
+    // desktop bare on this slot, and where is the pointer. The answer comes
+    // back on the watcher's output with the same number. 0 means that
+    // nothing was asked.
+    property int guardianSequence: 0
+    signal guardianSample(int requestId, var observation)
+
+    function requestGuardian(includeCursor) {
+        const output = state.guardianOutput;
+        const slot = state.workspacePayload.active;
+        if (!workspaceProcess.running || !/^[A-Za-z0-9._-]{1,64}$/.test(output)
+                || !Number.isInteger(slot) || slot < 1 || slot > 9)
+            return 0;
+
+        state.guardianSequence = state.guardianSequence % 2147483647 + 1;
+        workspaceProcess.write(state.guardianSequence + " " + output + " " + slot
+                               + (includeCursor ? " 1\n" : " 0\n"));
+        return state.guardianSequence;
+    }
+
     // What keyboard RGB follows. The file is written by the theme
     // controller; absent is the reviewed default, off.
     property var rgbModeState: ({ "value": "", "known": false })
@@ -161,6 +191,17 @@ Scope {
     property string networksShown: "off"
     property int networksSerial: 0
     readonly property int networksBriefMs: 4000
+
+    // Only the fullscreen label uses this list from ShellSurfaces. If
+    // either output is unknown, the words give way to the host's commands.
+    property var commandSurfaceOutputs: null
+
+    function commandSurfaceOn(output) {
+        const outputs = state.commandSurfaceOutputs;
+
+        return !Array.isArray(outputs)
+            || outputs.some(name => !name || !output || name === output);
+    }
 
     // The fullscreen ring's own appearance: a few seconds whenever a window
     // not proven Host becomes fullscreen, gets the focus while fullscreen,
@@ -695,6 +736,50 @@ Scope {
         ? state.workspacePayload.output
         : ""
 
+    // A renderer reading belongs to the desktop configuration at poll
+    // launch. A replacement must never inherit an outstanding answer.
+    property int guardianGeneration: 0
+    property bool guardianGpuObserved: false
+
+    function invalidateGuardianRenderer() {
+        state.guardianGeneration++;
+        state.guardianGpuObserved = false;
+    }
+
+    function refreshGuardianRenderer() {
+        if (!state.guardianGpuObserved && state.focusedOutput !== ""
+                && state.wallpaperState.known && state.wallpaperState.value === "product"
+                && !state.reducedMotion && state.guardianMotion)
+            state.refreshTelemetry();
+    }
+
+    onFocusedOutputChanged: {
+        state.invalidateGuardianRenderer();
+        Qt.callLater(state.refreshGuardianRenderer);
+    }
+
+    // The focused output, when the Guardian may move on it: the shell's
+    // renderer was verified for this generation, both readings are current
+    // and the adapter names the same output. Empty otherwise. Quickshell
+    // writes to a process whose standard input was never enabled, so the
+    // setting is a term here too: off names no output and asks nothing.
+    readonly property string guardianOutput:
+        state.guardianMotion
+        && state.guardianGpuObserved
+        && state.sourceState(state.telemetrySourceState, state.telemetryObservedAt) === "ok"
+        && state.sourceState(state.workspaceSourceState, state.workspaceObservedAt) === "ok"
+        && state.workspacePayload.guardian_output === state.focusedOutput
+        ? state.focusedOutput
+        : ""
+
+    // No window has the focus and nothing is fullscreen, by a current
+    // answer of the compositor. An answer that leaves fullscreen out rules
+    // nothing out.
+    readonly property bool guardianDesktopExposed:
+        state.sourceState(state.focusSourceState, state.focusObservedAt) === "ok"
+        && state.focusPayload.pid === null && state.focusPayload.app_id === ""
+        && state.focusPayload.window_id === "" && state.focusPayload.fullscreen_ruled_out === true
+
     // The compositor's own identity for the focused surface. This is host
     // metadata about a host process: it names a window, and it is never a
     // provenance or trust decision. The PID is only a lookup key for the
@@ -706,6 +791,7 @@ Scope {
         "app_id": "",
         "window_id": "",
         "fullscreen": false,
+        "fullscreen_ruled_out": false,
         "xwayland": false
     })
 
@@ -765,6 +851,8 @@ Scope {
             "Process identity changed since registration",
         "registered-executable-mismatch":
             "Process is not the reviewed transport",
+        "registered-arguments-mismatch":
+            "Process was not started as this machine's application filter",
         "registered-domain-spec-unavailable":
             "VM specification is unavailable",
         "registered-domain-spec-drift":
@@ -1493,7 +1581,7 @@ Scope {
         const guestClasses = {
             "managed-guest": {
                 "code": "managed-surface-resolved",
-                "kinds": ["looking-glass", "spice-console", "ssh"]
+                "kinds": ["looking-glass", "spice-console", "ssh", "guest-app"]
             },
             "detected-guest": {
                 "code": "detected-transport-resolved",
@@ -2164,6 +2252,8 @@ Scope {
 
     readonly property var capabilityVerbNames: [
         "start",
+        "start-gpu",
+        "start-no-gpu",
         "shutdown",
         "reboot",
         "console",
@@ -2284,7 +2374,10 @@ Scope {
                 "name": machine,
                 "state": typeof facts.state === "string" ? facts.state : "unknown",
                 "managed": typeof facts.managed === "boolean" ? facts.managed : null,
-                "vfio": typeof facts.vfio === "boolean" ? facts.vfio : null
+                "vfio": typeof facts.vfio === "boolean" ? facts.vfio : null,
+                // Whether its definition lets a start choose the GPU
+                // (ADR 0019). Only the bridge's own true is a lease.
+                "gpuLease": facts.gpu_lease === true
             }
         };
     }
@@ -3328,6 +3421,7 @@ Scope {
         state.workspacePayload = {
             "active": parsed.active,
             "output": typeof parsed.output === "string" ? parsed.output : "",
+            "guardian_output": typeof parsed.guardian_output === "string" ? parsed.guardian_output : "",
             "occupied": parsed.occupied,
             "urgent": parsed.urgent
         };
@@ -3359,6 +3453,9 @@ Scope {
             "window_id":
                 typeof parsed.window_id === "string" ? parsed.window_id : "",
             "fullscreen": parsed.fullscreen === true,
+            // Only the compositor saying false: an answer without the member
+            // does not show a fullscreen surface, and does not exclude one.
+            "fullscreen_ruled_out": parsed.fullscreen === false,
             "xwayland": parsed.xwayland !== false
         };
 
@@ -3367,7 +3464,7 @@ Scope {
         state.requestProvenance();
     }
 
-    function applyTelemetryPayload(raw) {
+    function applyTelemetryPayload(raw, generation) {
         const parsed = state.parseJson(raw);
 
         if (parsed === null) {
@@ -3410,6 +3507,7 @@ Scope {
             ? { "present": battery.present, "known": true }
             : { "present": false, "known": false };
 
+        state.guardianGpuObserved = generation === state.guardianGeneration && parsed.guardian_gpu === true;
         state.telemetrySourceState = "ok";
         state.telemetryObservedAt = state.clockNow();
     }
@@ -3679,12 +3777,15 @@ Scope {
         state.startPoll(gpuProcess);
         state.startPoll(vmProcess);
         state.startPoll(outsideDomainsProcess);
-        state.startPoll(telemetryProcess);
+        state.refreshTelemetry();
         state.requestNetworks();
         state.requestNitro();
     }
 
     function refreshTelemetry() {
+        if (!telemetryProcess.running)
+            telemetryProcess.generation = state.guardianGeneration;
+
         state.startPoll(telemetryProcess);
     }
 
@@ -4018,6 +4119,7 @@ Scope {
     // translation to Sway or Hyprland and emits one JSON snapshot per event.
     Process {
         id: workspaceProcess
+        stdinEnabled: state.guardianMotion
 
         running: true
 
@@ -4028,7 +4130,11 @@ Scope {
 
         stdout: SplitParser {
             onRead: data => {
-                state.applyWorkspacePayload(data);
+                const reply = state.parseJson(data);
+                if (Number.isInteger(reply?.guardian_request))
+                    state.guardianSample(reply.guardian_request, reply.observation);
+                else
+                    state.applyWorkspacePayload(data);
             }
         }
 
@@ -4318,8 +4424,13 @@ Scope {
 
     Process {
         id: telemetryProcess
-
+        property int generation: -1
         property real startedAt: 0
+
+        onExited: {
+            if (generation !== state.guardianGeneration)
+                Qt.callLater(state.refreshGuardianRenderer);
+        }
 
         command: [
             state.telemetryBridge,
@@ -4328,7 +4439,7 @@ Scope {
 
         stdout: StdioCollector {
             onStreamFinished: {
-                state.applyTelemetryPayload(this.text);
+                state.applyTelemetryPayload(this.text, telemetryProcess.generation);
             }
         }
     }

@@ -10,11 +10,11 @@ ruleset against this page.
 
 | From \ To | clean | dev | dirty | lab | services | hl-lab-testbed | internet |
 |---|---|---|---|---|---|---|---|
-| clean | same network | no | no | no | no | no | yes, NAT |
-| dev | no | same network | no | no | no | no | yes, NAT |
-| dirty | no | no | same network | no | no | no | yes, NAT |
-| lab | no | no | no | same network | no | no | **no** |
-| services | no | no | no | no | same network | no | yes, NAT |
+| clean | no (gateway only) | no | no | no | no | no | yes, NAT |
+| dev | no | no (gateway only) | no | no | no | no | yes, NAT |
+| dirty | no | no | no (gateway only) | no | no | no | yes, NAT |
+| lab | no | no | no | no (gateway only) | no | no | **no** |
+| services | no | no | no | no | no (gateway only) | no | yes, NAT |
 | hl-lab-testbed | no | no | no | no | no | same network | yes, NAT |
 
 `hl-lab-testbed` is not a product network: it is the nested lab host's own
@@ -63,6 +63,44 @@ the host, this shows them with a counter for each drop:
 sudo nft list chain inet lab_isolation home_network
 ```
 
+## Inside one network
+
+Each of the five networks isolates its guest ports: libvirt's port isolation,
+which sets the isolated flag of the kernel bridge on every guest's port. A
+Machine therefore reaches its gateway and never another Machine of its
+network. The `inet lab_isolation` table cannot do this, because it filters what
+the host routes and not what a bridge passes between two of its ports.
+
+What still works:
+
+- DHCP and DNS from the network's own gateway;
+- the internet, where the network has it;
+- the SSH connection the host opens to a Machine.
+
+What it does not cover:
+
+- a Machine that takes a neighbour's MAC or IP address still receives what the
+  host sends to that neighbour;
+- a domain the platform did not make can turn its own port isolation off, or
+  attach to the bridge directly (`type='bridge'`).
+
+`hl-lab-testbed` does not isolate its port. It holds one Machine, the nested
+lab host.
+
+A host whose networks were defined before this needs one restart of the five
+networks. Until then an apply writes the new definitions and refuses, because
+the active networks differ from them. A check mode run before that apply does
+not refuse: it reports that the definition files would change, but it compares
+the networks with the files the last apply left, so it does not say that a
+restart is needed. After the refused apply, check mode refuses too.
+
+To turn it on, stop the Machines on the five networks, run this once, and start
+them again:
+
+```bash
+ansible-playbook -K playbooks/network-domains.yml -e network_domains_restart_changed=true
+```
+
 ## Guests to the host
 
 Default deny. From each guest bridge the host accepts only:
@@ -76,11 +114,47 @@ Everything else a guest sends to the host is dropped, IPv4 and IPv6 alike:
 host services listening on every address (LLMNR, mDNS and the like) are
 not reachable from any guest.
 
-The guest-to-guest and guest-to-host chains fail closed. A `virbr*` bridge that
-is not one of the declared networks reaches nothing on the host, not even DHCP,
-and no packet is routed from any guest bridge to another
-([`../problems/guest-isolation-skipped-unknown-bridges.md`](../problems/guest-isolation-skipped-unknown-bridges.md)). The host itself reaches guests as it decides
-(SSH over the pinned channel, the guest agent over its virtio port).
+The host itself reaches guests as it decides (SSH over the pinned channel, the
+guest agent over its virtio port).
+
+### What fail closed covers
+
+Two things, and no more:
+
+1. **A bridge nobody declared.** While the table is loaded, a `virbr*` bridge
+   that is not one of the declared networks reaches nothing on the host, not
+   even DHCP, and no packet is routed from any guest bridge to another
+   ([`../problems/guest-isolation-skipped-unknown-bridges.md`](../problems/guest-isolation-skipped-unknown-bridges.md)).
+2. **A table that is not there when a Machine starts.** The chains accept by
+   policy and drop what this page forbids, so without the table every guest
+   reaches the host. Before each start, a libvirt hook
+   (`/etc/libvirt/hooks/qemu.d/10-hyperlab-lab-isolation`) asks the kernel for
+   `inet lab_isolation` and two of its base chains, `forward` and `input`. If
+   one is missing, if the table is dormant, or if `nft` fails or does not
+   answer, the start is refused with one line that says why
+   ([`../problems/guests-started-without-the-isolation-table.md`](../problems/guests-started-without-the-isolation-table.md)).
+
+The start check takes effect once libvirt has loaded the hook. If a domain
+starts during installation and prevents the restart, or the restart fails,
+stop all domains and apply the configuration again before starting another
+Machine. The next apply in the same boot retries the pending restart even
+if the hook file is unchanged.
+
+To load the table again, run `sudo nft -f /etc/nftables.conf`. It replaces only
+this table and leaves the rules libvirt keeps for NAT.
+
+What it does not cover:
+
+- a Machine that already runs when the table goes away keeps running, and
+  nothing filters it until the table is back;
+- the hook asks for the table and those two chains, not for `home_network`. It
+  does not read the rules in them, so a chain emptied by hand passes;
+- the VMs of a user session (`qemu:///session`): their libvirt runs without
+  privilege and cannot ask the kernel. They are not Machines and the platform
+  gives them none of these networks;
+- libvirt runs every hook even after one refuses, and the GPU hook comes
+  first. A start refused here can therefore still have lowered the GPU's
+  class until the next reboot, as a start that went through would have.
 
 ## The host to the internet
 

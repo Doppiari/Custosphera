@@ -137,6 +137,48 @@
     hardware_probe_gpu_audio_pci: "{{ hardware_probe_vfio_devices[1].pci if hardware_probe_gpu_passthrough | bool else none }}"
     hardware_probe_cpu_threads: "{{ ansible_facts['processor_vcpus'] | int }}"
 
+# How a kernel numbers the threads of a core is its own and the firmware's
+# matter: six cores may be 0,6 1,7 ... or 0,1 2,3 ... The lists are the
+# kernel's, read without privilege and in check mode too. They are kept only
+# when every thread appears once and they are as many as cpu_threads;
+# otherwise the report says null and the run says why. A CPU plan is never
+# built on a guess, and a host profile never waits for the lists.
+- name: Read which CPU threads share a core
+  ansible.builtin.command:
+    argv:
+      - "{{ hardware_probe_python_bin }}"
+      - "{{ hardware_probe_cpu_cores_tool }}"
+      - --root
+      - "{{ hardware_probe_cpu_topology_root }}"
+      - --threads
+      - "{{ hardware_probe_cpu_threads }}"
+  register: hardware_probe_cpu_cores_read
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Keep the CPU cores only as the tool answered them
+  vars:
+    hardware_probe_cpu_cores_answer: '^\{"cpu_cores": \[\[[0-9]+(, [0-9]+)*\](, \[[0-9]+(, [0-9]+)*\])*\]\}$'
+  ansible.builtin.set_fact:
+    hardware_probe_cpu_cores: >-
+      {{ (hardware_probe_cpu_cores_read.stdout | from_json).cpu_cores
+         if hardware_probe_cpu_cores_read.rc | default(1) == 0
+            and hardware_probe_cpu_cores_read.stdout | default('') is match(hardware_probe_cpu_cores_answer)
+         else none }}
+
+- name: Say that the CPU cores could not be read
+  when: hardware_probe_cpu_cores is none
+  ansible.builtin.debug:
+    msg: >-
+      The CPU threads that share a core could not be read
+      ({{ ((hardware_probe_cpu_cores_read.stderr | default('') | trim)
+           or (hardware_probe_cpu_cores_read.msg | default(''))
+           or 'tools/cpu_cores.py gave no lists and no reason')
+          | regex_replace('^cpu_cores: ', '') | regex_replace('[.]$', '') }}).
+      The report records cpu_cores: null. Nothing is guessed, and the host
+      profile is selected without them.
+
 - name: Record the selected host profile without serial numbers
   ansible.builtin.copy:
     content: |-
@@ -148,6 +190,7 @@
       gpu_pci: {{ hardware_probe_gpu_pci | to_json }}
       gpu_audio_pci: {{ hardware_probe_gpu_audio_pci | to_json }}
       cpu_threads: {{ hardware_probe_cpu_threads }}
+      cpu_cores: {{ hardware_probe_cpu_cores | to_json }}
       detected_pci_ids: {{ hardware_probe_detected_ids | to_json }}
     dest: "{{ hardware_probe_host_profile_report_path }}"
     owner: root

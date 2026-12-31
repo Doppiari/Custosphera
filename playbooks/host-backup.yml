@@ -1,0 +1,12 @@
+---
+# The command that says which Machines have a copy and what is not covered
+# (ADR 0036): `sudo custosphera-backup list`. It only reads; nothing here
+# makes, restores or deletes a copy.
+- name: Install the backup listing on the host
+  hosts: hypervisor
+  become: true
+  roles:
+    - role: brick_guard
+      vars:
+        brick_guard_brick: host_backup
+    - host_backup

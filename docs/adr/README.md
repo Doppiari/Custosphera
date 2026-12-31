@@ -54,8 +54,13 @@ entered the pipeline.
     Machine chooses at each start whether this run owns the GPU; initially
     `workstation-dev-standard` only, default without the dedicated NVIDIA
     GPU (operator's decision, 2026-11-05; unpublished source in the record).
-    Not built; image readiness, Create acceptance and the physical
-    GPU → no-GPU → GPU test remain open (see the record's preconditions).
+    The qemu hook's part, the spec key, the two rendered shapes, their
+    validation, the choice at start, the inventory's reading of a Machine
+    without the GPU, the two starts as reviewed host operations and their
+    two rows in the Machines pane are built, and no Template offers the
+    lease; image
+    readiness, Create acceptance and the physical GPU → no-GPU → GPU test
+    remain open (see the record's preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —
     host-to-guest clipboard is one host action aimed at one Machine, over
     the pinned SSH channel to a fixed receiver.
@@ -105,8 +110,9 @@ entered the pipeline.
     proposed: capture streams linked by the host on demand, with a host
     indicator.
 36. [`0036-machine-snapshots-and-backups.md`](0036-machine-snapshots-and-backups.md)
-    — proposed: offline independent snapshots with retention, and restic
-    backups to a host-only target.
+    — proposed: a stopped Machine's state kept as a clone beside it, and an
+    encrypted restic history on this laptop, sent append-only to the
+    laboratory laptop.
 37. [`0037-qemu-process-confinement.md`](0037-qemu-process-confinement.md)
     — accepted: per-Machine DAC identities plus one AppArmor profile for
     every QEMU process; Arch's libvirt has no AppArmor driver.
@@ -136,8 +142,12 @@ entered the pipeline.
     correlation shown in Diagnostics, and logs shipped off the host to an
     append-only receiver.
 41. [`0041-seamless-guest-applications.md`](0041-seamless-guest-applications.md)
-    — proposed: whole desktops for now; later waypipe per application,
-    confined and without clipboard forwarding.
+    — accepted for Linux Machines, operator's decision of 2026-12-25: a
+    Machine's applications as windows on the host, through Waypipe and one
+    host filter per Machine, each in a cage, with the clipboard kept inside
+    the Machine. Built: the filter and the host's answer for its windows;
+    nothing starts it yet — a Machine is still a whole desktop. Windows
+    Machines (option B) stay proposed.
 42. [`0042-network-device-machine.md`](0042-network-device-machine.md) —
     proposed: a sys-net Machine owns the Wi-Fi card; the host routes the five
     networks through it and keeps their isolation.
@@ -291,8 +301,9 @@ entered the pipeline.
     keyboard grab.
 78. [`0078-living-guardian-wallpaper.md`](0078-living-guardian-wallpaper.md)
     — proposed: draw the living Guardian on the Hyprland host desktop from
-    the shader of the committed stills; so far the shell carries it and the
-    compositor adapter can say whether the desktop is bare.
+    the shader of the committed stills; so far the shell carries it, the
+    compositor adapter can say whether the desktop is bare, the telemetry
+    bridge which graphics draw the shell, and the shell's state can ask both.
 80. [`0080-border-service-follows-its-own-file.md`](0080-border-service-follows-its-own-file.md)
     — proposed: the border and keyboard service replaces itself with its
     checked file from the checkout the host names, and the apply has no
@@ -302,6 +313,13 @@ entered the pipeline.
     profile list and internal disks, by the first start's own rule, and its
     test flag waives compatibility limits and an unreadable Secure Boot
     state, never another failed reading.
+82. [`0082-laboratory-host-reached-from-the-first-host.md`](0082-laboratory-host-reached-from-the-first-host.md)
+    — proposed: a second laptop may accept SSH from the operator's first
+    host only, with three dedicated keys, one for the laboratory and one
+    for each of the two accounts that receive and hand out copies, each
+    bound to its own fixed commands; the laboratory is closed off from the
+    copies and Machines that laptop keeps; nothing is built and no host
+    listens.
 
 The pre-VM baseline that led to these decisions remains available as
 [`../historical-audit-m0.md`](../historical-audit-m0.md); it is archival evidence,
@@ -347,7 +365,7 @@ remain.
   - Built: built — the two fields, the ladder in the qemu hook, the ceiling
     rule in the factory, the guest planner and the root policy tool, and
     GPU-capable services through a reviewed handoff profile. The per-run
-    lease it refers to is ADR 0019 and is not built.
+    lease it refers to is ADR 0019 and is not finished.
   - Activation: default — `playbooks/foundation.yml` installs the hook and
     its rotation through `gpu_handoff` on a host profile that passes a GPU
     through; the factory and the planner apply the ceiling rule to every
@@ -438,24 +456,19 @@ remain.
     then the on-demand capture link and the host-drawn indicator.
 
 - [ADR 0036](0036-machine-snapshots-and-backups.md)
-  - Decision: proposed; the operator chooses before any of it is built.
+  - Decision: proposed; the operator chooses before a Machine is copied by
+    itself, and before data leaves this laptop. Five of its six questions
+    were answered on 2026-12-23.
   - Built: none — only registered services have backups, offline, local and
-    unencrypted, under ADR 0011; Machines have neither snapshots nor
-    encrypted backups.
+    unencrypted, under ADR 0011; Machines have neither kept states nor an
+    encrypted history, and nothing is copied to another computer.
   - Activation: none — there is no code to activate.
   - Source: none
-  - Prerequisites: the choice of snapshot and backup options; the backup
-    target, which ADR 0043 constrains if it is a USB disk; the restore drill
-    on a clean host.
-
-- [ADR 0041](0041-seamless-guest-applications.md)
-  - Decision: proposed; future work in the roadmap's "Later".
-  - Built: none — a Machine is a whole desktop.
-  - Activation: none — there is no code to activate.
-  - Source: none
-  - Prerequisites: the host frame holding in every case (ADR 0039) and QEMU
-    confinement in force (ADR 0037); then the confined waypipe client and a
-    tested clipboard and drag-and-drop filter.
+  - Prerequisites: the answer to D5, where the paper copies of the second
+    key are kept; before data leaves this laptop, Machine locks that end
+    with the boot, no Machine able to reach the home network, ADR 0082
+    accepted, restic 0.20.0 and rclone 1.76.1 or newer, and the lab tests of
+    the append-only channel; then the restore drill on a clean host.
 
 - [ADR 0042](0042-network-device-machine.md)
   - Decision: proposed; the hardware test decides it.
@@ -935,16 +948,18 @@ remain.
 - [ADR 0078](0078-living-guardian-wallpaper.md)
   - Decision: proposed.
   - Built: partial — the shader of the stills and the component that draws
-    it are in the shell, and the compositor adapter can answer whether the
-    desktop is bare; the desktop uses neither.
-  - Activation: not established — nothing in the shell draws the component
-    or asks the adapter yet.
+    it are in the shell, the compositor adapter can answer whether the
+    desktop is bare, the telemetry bridge whether the shell draws on the
+    integrated graphics, and the shell's state can ask both; the desktop
+    uses none of it.
+  - Activation: not established — nothing sets the motion setting, and
+    nothing in the shell draws the component or asks the adapter yet.
   - Source: [`GuardianArtwork.qml`](../../roles/host_desktop_common/files/quickshell/hyperlab/GuardianArtwork.qml),
     [`guardian.frag`](../../roles/host_desktop_common/files/quickshell/hyperlab/shaders/guardian.frag),
     [`privatestack-compositor-adapter.sh`](../../roles/host_desktop_common/files/privatestack-compositor-adapter.sh),
     [`render_guardian_stills.py`](../../tools/wallpaper/render_guardian_stills.py),
     [`guardian_desktop_contract.py`](../../tests/guardian_desktop_contract.py)
-  - Prerequisites: slices 04 to 08 of the living wallpaper, and the
+  - Prerequisites: slices 06 to 08 of the living wallpaper, and the
     operator's acceptance on the Nitro.
 
 - [ADR 0080](0080-border-service-follows-its-own-file.md)
@@ -984,3 +999,14 @@ remain.
     Nitro, which must go on, and on a computer outside the list, which must
     stop before any disk page; the bus the Nitro and the Predator report
     for their internal disks.
+
+- [ADR 0082](0082-laboratory-host-reached-from-the-first-host.md)
+  - Decision: proposed.
+  - Built: none — a decision record; no profile key, account, server,
+    firewall rule or key exists, and no host listens for SSH.
+  - Activation: none — there is nothing to activate.
+  - Source: none
+  - Prerequisites: the operator's decision on the questions the record
+    leaves to them; then the record's steps in order, with Machines kept
+    off the home network on both hosts before the door opens, and the
+    hardware checks of each step on the Nitro and the Predator.

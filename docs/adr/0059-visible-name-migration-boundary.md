@@ -119,14 +119,12 @@ discoveries to both records before closing the physical presentation gate.
 - `privatestack-theme.sh`: product-wallpaper mode tooltips.
 - `privatestack-controls.sh`: rofi title, entries and matching dispatch.
   These five files are under `roles/host_desktop_sway/files/`.
-- `privatestack-machine-actions.py`: bridge refusal reasons under
-  `roles/host_desktop_common/files/`, displayed by the native Machines pane:
-  `invalid HyperLab spec inventory`,
-  `machine maps to more than one HyperLab spec`,
-  `managed action has no HyperLab spec`,
-  `this managed machine's HyperLab spec is unavailable`,
-  `machine metadata and HyperLab spec disagree`, and `invalid HyperLab checkout`.
-  The command-line refusal prefix also retains the previous name.
+- `privatestack-machine-actions.py`: one bridge refusal reason under
+  `roles/host_desktop_common/files/`, `invalid HyperLab checkout`. The
+  command-line refusal prefix also retains the previous name. The five
+  refusals about a Machine's definition that the native Machines pane
+  displayed were rewritten in plain words on 2026-12-27 and no longer carry
+  it.
 - `privatestack-operation.py`: terminal title, reviewed-operation transcript
   header and completion text under `roles/host_desktop_common/files/`.
 - `hyperlab-vault-confirm.py`: vault confirmation dialog title under
@@ -140,6 +138,10 @@ discoveries to both records before closing the physical presentation gate.
   under `roles/host_desktop_hyprland/templates/`. Its deployment and label
   reader were initially deferred. The approved Guardian design replaces
   those two labels with the sleeping Guardian and preserves the lock controls.
+  Since 2026-12-29 the lock shows the current name: one label under the date
+  holds the `name` of `tools/product.yml`, written in the template and held
+  equal to that value by the product contract. Seeing it on a locked screen
+  is a physical check.
 - `privatestack-shell-actions.py`: stderr carried through ShellActions into
   Diagnostics operation details under `roles/host_desktop_common/files/`.
   ShellSurfaces also retains it in failure-OSD state; the OSD displays
@@ -176,10 +178,13 @@ discoveries to both records before closing the physical presentation gate.
 ## Evidence and consequences
 
 The product contract requires the exact session-label sentence, every file
-in this inventory in the open roadmap item, and these bridge refusal literals
+in this inventory in the open roadmap item, and this bridge refusal literal
 through an AST scan. The same scan checks shell-action stderr prefixes;
-parsed host hyprlock label blocks, the guest lock-label function and guest
-Ly task data pin the known lock/login strings. Parsed host Ly defaults pin
+the guest lock-label function and guest Ly task data pin the known
+lock/login strings. The rendered host hyprlock file is parsed block by
+block: its texts hold the current name once, in a label of its own between
+the date and the field, and neither `HyperLab`, `Sfere` nor `Platform` in
+any case. Parsed host Ly defaults pin
 both Host labels to the current identity. Every repository desktop source, including the guest
 template, must be inventoried with its parsed Name and Comment. The QML scan
 covers the host shell and guest workspace recursively, allowing exactly one

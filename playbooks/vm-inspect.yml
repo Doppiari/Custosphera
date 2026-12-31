@@ -1,0 +1,21 @@
+---
+- name: Inspect one Machine's image store paths and libvirt domain
+  hosts: hypervisor
+  become: true
+  gather_facts: false
+  environment:
+    LC_ALL: C
+    PYTHONDONTWRITEBYTECODE: "1"
+  # A plain stat would checksum the whole disk and probe its contents.
+  module_defaults:
+    ansible.builtin.stat:
+      get_checksum: false
+      get_mime: false
+      get_attributes: false
+  vars:
+    guest_operation: inspect
+  roles:
+    - role: brick_guard
+      vars:
+        brick_guard_brick: guest
+    - guest

@@ -106,10 +106,14 @@ or work that is not on `main` does not raise it.
 - **GPU lease (5b):** [ADR 0019](adr/0019-gpu-lease.md) accepted by the
   operator on 2026-11-05: initially `workstation-dev-standard` only, default
   without the dedicated NVIDIA GPU. The record names the unpublished
-  decision source. The lease is not built; image readiness, Create hardware
-  acceptance and the physical GPU → no-GPU → GPU test remain open. What it
-  builds on, the shared definition, the ladder and GPU-capable services, is
-  software-verified.
+  decision source. The two shapes, their validation, the choice at start,
+  the inventory's reading of a Machine without the GPU, the two starts as
+  reviewed host operations and their two rows in the Machines pane are
+  software-verified,
+  as is what they build on: the shared definition, the ladder and GPU-capable
+  services. No Template offers the lease, so no Machine shows those rows yet;
+  image readiness, Create hardware acceptance and the physical GPU → no-GPU
+  → GPU test remain open.
 - **Showcase:** the storyboard is written and the read-only demo script is
   software-verified; the lease shot waits for ADR 0019's prerequisites and
   implementation, and the recording and its privacy review are open.
@@ -182,8 +186,8 @@ until then the VM specs below are the reviewed definitions.
 |---|---|---|---|---|---|---|
 | `arch-dev-vfio` | arch (sealed upstream base) | dev | dev | permanent | NVIDIA, kvmfr, Looking Glass, Workspace Shell accepted on Nitro | pre-login and input gate, audio proof, seal as `workstation-dev` |
 | `arch-dev` | arch | dev | none | permanent | Nitro lifecycle gate passed; shared workstation roles | capture as `arch-dev-standard` for `workstation-dev-standard` |
-| `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
-| `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software) | build from the sealed workstation image |
+| `arch-gaming-clean` | arch | clean | clean | permanent | profile, playbook, spec (software); the `gaming-clean` Template makes the same Machine from the upstream image, not played on yet | create one on Nitro and play; a capture later, for a faster creation |
+| `arch-gaming-dirty` | arch | dirty | dirty | permanent | profile, playbook, spec (software); the `gaming-dirty` Template makes the same Machine from the upstream image, not played on yet | create one on Nitro and play; a capture later, for a faster creation |
 | `arch-browser` | arch | dirty | none | permanent (candidate) | profile, playbook, spec (software) | capture as `arch-browser` for `browser-disposable` |
 | `debian-dev` | debian-server (not built) | dev | none | permanent | spec only | capture `debian-server`, first boot on the shared roles |
 | `fedora-dev` | fedora (sealed upstream base) | dev | none | permanent | spec only | first boot on the shared roles |
@@ -305,6 +309,12 @@ Procedure: [`golden-image-workbench.md`](golden-image-workbench.md).
       operation that opens its overlay, a permanent one is an independent
       clone of a verified base, a derivation checks it first
       (`tests/sealed_base_use_contract.py`, software-verified)
+- [x] a sealed workstation image leaves the store for the owner's other
+      computer: `image-export.yml` validates it, copies it into a directory,
+      reads it back and replaces nothing
+      (`tests/image_export_contract.py`, software-verified)
+- [ ] `arch-dev-20261003` carried on a stick from Nitro to Predator, imported
+      and validated there
 
 ### 4. Templates
 
@@ -336,8 +346,9 @@ Machine. Every Template still pins one sealed image:
 | services | `svc-*` | `svc-*` | | per Template | no |
 | disposable | `browser-disposable` | | | no | minimal |
 
-`server-arch` and `server-fedora` need no Workbench capture: they use the
-sealed upstream cloud images with cloud-init. `server-debian` does: the
+`server-arch`, `server-fedora`, `workstation-personal`, `gaming-clean` and
+`gaming-dirty` need no Workbench capture: they use the sealed upstream cloud
+images with cloud-init. `server-debian` does: the
 upstream Debian image has no QEMU Guest Agent, so it waits, as a draft, for
 the `debian-server` capture. At creation the operator chooses name, network
 and resources (profile or custom RAM, vCPUs and disk) within what the
@@ -402,11 +413,20 @@ optional lease does not make the Template runnable with the GPU.
       with its `personal` profile and `playbooks/guest-arch-personal.yml`
       (software-verified)
 - [ ] a Machine from `workstation-personal` created and used on Nitro
-- [x] Linux `gaming-clean` and `gaming-dirty` draft Templates, with the
-      placeholder manifests that reserve their Workbench captures and their
-      reviewed profile playbooks (software-verified)
-- [ ] `gaming-clean` and `gaming-dirty` ready on sealed captures of
-      `arch-gaming-clean` and `arch-gaming-dirty`
+- [x] Linux `gaming-clean` and `gaming-dirty` Templates, first as drafts,
+      with the placeholder manifests that reserve their Workbench captures
+      and their reviewed profile playbooks (software-verified)
+- [x] `gaming-clean` ready on the upstream `arch` image, with a disk of at
+      least 100 GiB in every size (`minimum_disk_gib`); it can be created and
+      was not played on yet (software-verified)
+- [ ] a Machine from `gaming-clean` created on Nitro and played on; the memory
+      it gets on the 16 GB laptop written down
+- [x] `gaming-dirty` ready the same way, on `dirty` only; it can be created
+      and was not played on yet (software-verified)
+- [ ] a Machine from `gaming-dirty` created on Nitro and played on, after the
+      clean one or after a restart of the computer
+- [ ] sealed captures of `arch-gaming-clean` and `arch-gaming-dirty`, for a
+      faster creation
 - [ ] `gaming-offline` (needs its own rice profile) and the Windows gaming
       Templates, pinned to sealed images of those profiles
 - [x] `browser-disposable` draft Template (class disposable, dirty network,
@@ -491,16 +511,16 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
         still being started, only after that playbook is stopped and reaped
         ([ADR 0017](adr/0017-shell-machine-creation.md), accepted 2026-11-05;
         software-verified within the limits that ADR lists)
-  - [x] Machines finished by hand: a Machine without a receipt reads "Not
-        verified yet" with one Verify action; a passing Verify records the
-        earlier steps as operator-asserted and reads "Verified · set up by
-        hand", never a factory receipt, and a failed check records no
+  - [x] Machines finished by hand: a Machine without a receipt reads "Setup
+        not checked" with one Verify action; a passing Verify records the
+        earlier steps as operator-asserted and reads "Setup checked · done
+        by hand", never a factory receipt, and a failed check records no
         assertion; access found open offers the reviewed close-access step
         behind its own confirmation; Start and Looking Glass warn, never
         refuse ([ADR 0073 amendment](adr/0073-existing-machine-verification.md),
         proposed; software-verified)
   - [ ] Verify on `sid` from the pane on Nitro, with the administrator
-        password, until its card reads "Verified · set up by hand"
+        password, until its card reads "Setup checked · done by hand"
 - [ ] Create view accepted on Nitro: a server and a workstation created
       from the shell
 
@@ -542,9 +562,13 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       The image must have a working session on both shapes, and the
       physical GPU → no-GPU → GPU define-then-start test must show Looking
       Glass, SPICE and the ladder level after each run. All remain open;
-      dual-shape planning, validation, the hook and Start require separate
-      reviewed work. Future workstation and services Templates remain
-      outside the initial rollout.
+      the hook's part, the planner, the two rendered shapes, their
+      validation, the choice at start, the inventory's reading of a
+      Machine without the GPU, the two starts as reviewed host operations,
+      their two rows in the Machines pane and the card's GPU line for a run
+      without the GPU are software-verified, while no Template offers the
+      lease. Future workstation
+      and services Templates remain outside the initial rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff
       profile; the static rule that excludes them is replaced: a service spec
       names `gpu_handoff_profile` (null by default) and its VM spec must match
@@ -609,6 +633,8 @@ platform, recorded on the host:
 ### 7. Snapshots, backups and recovery (M12, second half)
 
 Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (proposed).
+Five of its six questions are answered; where the paper copies of the second
+key are kept is open.
 
 - [ ] snapshots for permanent Machines, from the shell, with retention
 - [ ] encrypted backups of Machines, the Machine registry and host
@@ -748,6 +774,14 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       `tests/network_sphere_contract.py`, software-verified)
 - [ ] the same on Nitro: after several `verify.sh` runs a new X11 client
       still opens on the Hyprland session's Xwayland
+- [x] a power loss or a kill during a Machine start blocks no start after
+      the next boot: the guest lifecycle's locks live in `/run`, and a lock
+      of the current boot refuses with its path, age and remedy
+      ([problem](../problems/start-locks-outlived-a-boot.md);
+      `tests/guest_contract.py`, `tests/guest_order_contract.py`,
+      software-verified)
+- [ ] the same on Nitro: a start killed while it holds its locks, the
+      refusal read, then a start that works after a reboot
 - [x] Looking Glass stream health in the host shell: the guest agent's
       answer, the sender and the stream state on the selected Machine's pane,
       and a capture restart (sender and portals, the guest keeps running)
@@ -760,8 +794,13 @@ Decision pending: [ADR 0036](adr/0036-machine-snapshots-and-backups.md) (propose
       keys, lid) for each running domain with a PCI hostdev
       (`roles/host_sleep_guard`, `tests/host_sleep_guard_contract.py`,
       software-verified)
-- [ ] the same seen on Nitro: Suspend from the shell refused while `dev-01`
-      holds the GPU, accepted after it stops
+- [x] a Custosphera host never sleeps: suspend, hibernation, hybrid sleep
+      and suspend-then-hibernate are switched off by a file the repository
+      writes, and every apply reads logind's refusal back
+      (`roles/host_sleep_guard`, `tests/host_sleep_guard_contract.py`,
+      software-verified)
+- [ ] the same seen on Nitro: Suspend from the shell refused, with and
+      without `dev-01` running
 - [x] "collect diagnostics": one private archive of a Machine's host and
       guest logs, redacted (keys, passwords, hashes, tokens, emails), with a
       manifest of what was and was not collected (`hyperlabctl diagnostics
@@ -809,6 +848,13 @@ for owner-managed networks and explicit link permissions.
 - [x] host firewall default deny for guest-to-host traffic, with the reviewed
       exceptions listed: replies, DHCP, DNS to the own gateway
       ([`network-flows.md`](network-flows.md), software-verified)
+- [x] a Machine start refused while the isolation table or one of its base
+      chains is not in the kernel
+      ([`network-flows.md`](network-flows.md#what-fail-closed-covers),
+      `tests/lab_isolation_start_guard.bats`,
+      `tests/lab_isolation_start_guard_contract.py`, software-verified)
+- [ ] that refusal, and a start after the table is loaded again, observed
+      with a real Machine
 
 ### 10. Hypervisor hardening
 
@@ -1028,19 +1074,21 @@ for owner-managed networks and explicit link permissions.
       the keyboard (on the border, or on the ring of a fullscreen window that
       has the focus; a fullscreen one without it, on a second output, shows
       neither); the fullscreen ring shows by itself for three seconds with
-      the Machine and its network or Not verified and a reason, in the
-      Unknown tone for Unknown, and stays around a window the host cannot
-      place, while a fresh keyboard confirmation for that surface, Machine
-      and network is missing or when the setting says Always. It comes back
-      after 20 seconds without input. The bar's focus item keeps one line.
-      While the host is locked a working focus-trust keyboard shows no
-      window's network, so a network's colour at a lock screen is a reason
-      not to type a password (operator decision of 2026-12-17, ADR 0077 and
-      ADR 0039, amendments of 2026-12-18, proposed). A lock and unlock over
-      the same guest leaves the ring on until its colour is confirmed again
-      (2026-12-22). Software-verified by the focus
-      accent, key sheet, Quickshell runtime and bar contracts and the
-      fixture that runs the service for a minute.
+      the Machine and its network or Not verified and a reason (the words,
+      never the ring, give way while the launcher, the system panel or a
+      question is open on that output, or on every output while the place of
+      an open one is not known), in the Unknown tone for Unknown, and stays
+      around a window the host cannot place, while a fresh keyboard
+      confirmation for that surface, Machine and network is missing or when
+      the setting says Always. It comes back after 20 seconds without input.
+      The bar's focus item keeps one line. While the host is locked a working
+      focus-trust keyboard shows no window's network, so a network's colour at
+      a lock screen is a reason not to type a password (operator decision of
+      2026-12-17, ADR 0077 and ADR 0039, amendments of 2026-12-18, proposed).
+      A lock and unlock over the same guest leaves the ring on until its
+      colour is confirmed again (2026-12-22). Software-verified by the focus
+      accent, key sheet, Quickshell runtime and bar contracts and the fixture
+      that runs the service for a minute.
 - [ ] on Nitro, with a console and an SSH session on one network, a viewer and
       an SSH session on another and a plain terminal tiled, only the focused
       border is coloured in every focus order and the others share one
@@ -1164,15 +1212,15 @@ Measured with the complete security plane active.
       drawer tooltip in `waybar.jsonc`; the native Sway bar brand in
       `privatestack-swaybar-status.py`; wallpaper product tooltips in
       `privatestack-theme.sh`; rofi's title, entries and matching dispatch in
-      `privatestack-controls.sh`; machine spec refusal reasons in
-      `privatestack-machine-actions.py` shown by the native Machines pane,
-      plus its checkout refusal and command-line refusal prefix;
+      `privatestack-controls.sh`; the checkout refusal and command-line
+      refusal prefix of `privatestack-machine-actions.py`;
       the operation terminal title, transcript header and completion text in
       `privatestack-operation.py`; the vault confirmation dialog title in
       `hyperlab-vault-confirm.py`; guest clipboard notification application name
       and refusal prefix in `hyperlab-clipboard-receive.py`; runtime hardware
       diagnostic reasons from `hyperlabctl doctor --hardware` in `hardware.py`.
-      Host lock wordmark and subtitle in `hyprlock.conf.j2`; Diagnostics action stderr in
+      The host lock in `hyprlock.conf.j2` shows the current name under the date
+      (software-verified; seeing it locked is a physical check); Diagnostics action stderr in
       `privatestack-shell-actions.py`; provisioning refusal/cancellation/stopping
       stderr in `privatestack-machine-provision.py`; Gaming Mode help in
       `hyperlab-gaming-mode.py`; session shutdown refusal in
@@ -1479,6 +1527,8 @@ together with the repository transition of
       session contents private with the new artwork.
       The candidate stages the static host and sleeping assets, keeps the
       existing native lockers and has separate headless rendering evidence.
+      Hyprlock shows the product's name under the date; swaylock draws no
+      text of its own.
 - [ ] **Host desktop and lock hardware acceptance.** On Nitro, observe the
       desktop and independently validate lock privacy with both compositors,
       with the GPU at home and lent. Check motion and reduced motion,
@@ -1558,7 +1608,9 @@ The [sys-usb gate in milestone 10](#sys-usb-gate) remains in force.
 
 - **M13 — seamless guest applications:** future work, and never described as
   providing Qubes OS security properties; its shape is
-  [ADR 0041](adr/0041-seamless-guest-applications.md), proposed.
+  [ADR 0041](adr/0041-seamless-guest-applications.md), accepted for Linux
+  Machines; its filter and the host's answer for the filter's windows are
+  built, and nothing starts it. Windows Machines stay proposed.
 - Sway native parity acceptance (Sway remains the recovery session)
 
 ## Owner requirements and acceptance evidence
@@ -1767,7 +1819,7 @@ sequence substitutes for the other.
 | R1. Looking Glass B8-rc1 for no-GPU Windows | [Milestone 11](#11-visual-provenance-and-trust-model); **missing reference** for this release candidate | Research | Pin Sender, Client and transport versions, test real Windows video and verify opt-in/disabled LGMP or fallback file and clipboard paths. Linux needs its own proof. |
 | R2. mkosi for a Fedora Server Image Factory pilot | **Missing reference**; [Image Factory](adr/0021-product-lifecycle.md) | Research | Reproduce and inspect the sealed Fedora Server Image Factory image and verify boot, SSH and provenance. |
 | R3. VirtIO-Win | [Windows workshop](windows-image-workshop.md) | Research candidate for the selected guided configuration | Verify revision, signatures, redistribution terms and boot with approved drivers. |
-| R4. Waypipe | [ADR 0041](adr/0041-seamless-guest-applications.md) | Research | Isolated Linux single-window trial with restricted client and explicit proof of disabled implicit transfers. |
+| R4. Waypipe | [ADR 0041](adr/0041-seamless-guest-applications.md) | Accepted for Linux Machines; the filter and the host's answer for its windows are built, nothing starts it, proof open | Isolated Linux single-window trial with restricted client and explicit proof of disabled implicit transfers. |
 | R5. WSLg | **Missing reference**; [ADR 0041](adr/0041-seamless-guest-applications.md) | Research | Check applicability to the actual guest/backend and evaluate app, origin and crossing boundaries. |
 | R6. WinApps / FreeRDP | [ADR 0041](adr/0041-seamless-guest-applications.md) for RemoteApp; **missing reference** for WinApps | Research | Prove compatible single-app Windows output, host-owned origin, confinement and disabled implicit redirection. |
 | R7. qrexec as a policy reference | **Missing reference**; [security rules](#security-rules-every-milestone-keeps) | Research | Compare request, explicit authorization, destination binding, refusal and revocation without importing privileges. |

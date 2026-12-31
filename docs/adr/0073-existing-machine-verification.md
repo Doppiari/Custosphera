@@ -144,3 +144,13 @@ plus an observation of the present, and the shell says so. The difference
 from a factory run stays visible for as long as the receipt stands. Whether
 the wording and the close-access path hold on real hardware is the
 operator's check of `sid` on Nitro.
+
+Since 2026-12-27 the shell has its own words for these readings, and
+`hyperlabctl` keeps the ones written above. The card and Details read
+`Setup not checked`, `Setup checked · done by hand` and `Setup unknown`; the
+rows of Start and Looking Glass say `setup not checked` for a missing
+receipt, `setup not complete` for a run or a check that did not pass, and
+`setup unknown` for evidence that cannot be read; and the pane and the card
+name the check `Domain matches spec` "Machine matches its definition". "Not
+verified" is left to a window whose owner is unknown
+([the shell's Machine pane](../hyperlab-shell.md)).

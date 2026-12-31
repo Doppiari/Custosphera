@@ -77,6 +77,8 @@ def main() -> int:
             str(ROOT / "tools/vfio_plan.py"),
             "--report",
             str(report_path),
+            "--profiles-file",
+            str(ROOT / "group_vars/all/hardware.yml"),
             "--profiles-json",
             json.dumps(hardware["host_profiles"]),
             "--trust-levels-json",

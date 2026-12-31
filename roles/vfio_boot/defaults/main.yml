@@ -8,6 +8,16 @@ vfio_boot_mode_tool: "{{ (vfio_boot_repository_root, 'tools/esp_file_mode.py') |
 vfio_boot_python_bin: /usr/bin/python
 vfio_boot_findmnt_bin: /usr/bin/findmnt
 
+# What mkinitcpio reads to choose the hooks of the initramfs, and the drop-in
+# this role adds to it. tools/initramfs_hooks.py reads them before the first
+# boot file is written: the entries below open the disk with rd.luks.name,
+# which an initramfs without systemd and sd-encrypt ignores.
+vfio_boot_hooks_tool: "{{ (vfio_boot_repository_root, 'tools/initramfs_hooks.py') | path_join }}"
+vfio_boot_initramfs_drop_in: "{{ (vfio_boot_repository_root, 'roles/vfio_boot/files/10-vfio.conf') | path_join }}"
+vfio_boot_mkinitcpio_config: /etc/mkinitcpio.conf
+vfio_boot_mkinitcpio_presets: /etc/mkinitcpio.d
+vfio_boot_mkinitcpio_bin: /usr/bin/mkinitcpio
+
 # The boot profiles, ONE options line per logical group.
 #
 # Option groups are verbatim from arch-hypervisor-lab/configs/boot (the

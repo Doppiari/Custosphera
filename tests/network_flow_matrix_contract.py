@@ -13,7 +13,9 @@ network domains and checks, rule by rule, that:
      DNS to that bridge's own gateway, then drops, and no rule accepts DNS
      on another domain's gateway; both chains end by dropping every other
      guest bridge (fail closed);
-  4. the matrix page lists the same domains.
+  4. the matrix page lists the same domains;
+  5. on that page a domain reaches itself only through its gateway, the nested
+     lab host's network is not isolated, and no network reaches another one.
 """
 
 from __future__ import annotations
@@ -37,6 +39,31 @@ def chain(ruleset: str, name: str) -> list[str]:
     body = ruleset.split(f"chain {name} {{", 1)[1].split("\n    }", 1)[0]
     return [line.strip() for line in body.splitlines()
             if line.strip() and not line.strip().startswith(("#", "type "))]
+
+
+def table_cells(line: str) -> list[str]:
+    """The cells of one Markdown table row; the outer pipes and the padding are optional."""
+    return [cell.strip() for cell in line.strip().removeprefix("|").removesuffix("|").split("|")]
+
+
+def matrix_rows(page: str) -> tuple[list[str], list[list[str]]]:
+    """The column names of the matrix, and every row a reader sees under them.
+
+    A Markdown table goes on to the first blank line, so each line until there
+    is a row, whatever it looks like. A row of a network anywhere else on the
+    page would be a second answer, and is refused.
+    """
+    lines = page.splitlines()
+    tops = [i for i, line in enumerate(lines) if table_cells(line)[0] == "From \\ To"]
+    require(len(tops) == 1, f"the page has {len(tops)} matrices")
+    top = tops[0]
+    end = next((i for i in range(top, len(lines)) if not lines[i].strip()), len(lines))
+    columns = table_cells(lines[top])[1:]
+    require(re.fullmatch(r"[\s|:-]+", lines[top + 1]) is not None, "the matrix has no line under its header")
+    for line in lines[:top] + lines[end:]:
+        require("|" not in line or table_cells(line)[0] not in columns,
+                f"a row of {table_cells(line)[0]} is outside the matrix")
+    return columns, [table_cells(line) for line in lines[top + 2:end]]
 
 
 def main() -> int:
@@ -96,14 +123,26 @@ def main() -> int:
                 require(f'ip daddr {d["gateway"]} ' in line, f"{d['name']} may query another resolver")
 
     page = (ROOT / "docs/network-flows.md").read_text()
-    header = next(line for line in page.splitlines() if line.startswith("| From"))
+    columns, rows = matrix_rows(page)
     names = {d["name"] for d in guests}
-    rows = {line.split("|")[1].strip() for line in page.splitlines()
-            if line.startswith("| ") and line.split("|")[1].strip() in names | {"From \\ To"}} - {"From \\ To"}
-    require({cell.strip() for cell in header.split("|")[2:-2]} == names and rows == names,
+    require(columns[-1] == "internet" and set(columns[:-1]) == names and {row[0] for row in rows} == names,
             "the matrix page lists different domains")
     require(re.search(r"^\| lab \|.*\| \*\*no\*\* \|$", page, re.M) is not None,
             "the matrix page no longer says lab has no internet")
+    cells: dict[tuple[str, str], str] = {}
+    for row in rows:
+        require(len(row) == len(columns) + 1, f"the matrix row of {row[0]} has another number of cells")
+        for column, cell in zip(columns, row[1:], strict=True):
+            require((row[0], column) not in cells, f"the matrix says {row[0]} to {column} twice")
+            cells[row[0], column] = cell
+    # roles/network_domains isolates the ports of the domains, not of the lab
+    # network (tests/network_port_isolation_contract.py).
+    inside = {d["name"]: "no (gateway only)" for d in domains} | {n["name"]: "same network" for n in lab_nets}
+    for source in inside:
+        for target in inside:
+            wanted = inside[source] if source == target else "no"
+            require(cells.get((source, target)) == wanted,
+                    f"the matrix says {cells.get((source, target))!r} from {source} to {target}, not {wanted!r}")
     print("Network flow matrix contract: OK")
     return 0
 

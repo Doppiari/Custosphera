@@ -1,0 +1,54 @@
+---
+# ADR 0018: libvirt keeps what a running disposable Machine writes in
+# <disk>.TRANSIENT-<name>, beside the disk, and deletes that file when it sees
+# the Machine stop. The callers come here only while the Machine is off: a
+# file with that name is then what its last boot wrote, still on the host.
+# libvirt may need a moment after a stop, so the look is repeated for a few
+# seconds. Nothing here removes the file: one that a QEMU process still has
+# open is worse removed than left.
+- name: Look for what the last boot of the disposable Machine left on the host
+  vars:
+    guest_disposable_leftover_seconds: 10
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - -c
+      - |
+        import json
+        import os
+        import sys
+        import time
+
+        folder, prefix, seconds = sys.argv[1:]
+        deadline = time.monotonic() + float(seconds)
+        while True:
+            left = sorted(entry for entry in os.listdir(folder) if entry.startswith(prefix))
+            if not left or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        print(json.dumps([os.path.join(folder, entry) for entry in left]))
+      - "{{ guest_plan.disk_path | dirname }}"
+      - "{{ guest_plan.disk_path | basename }}.TRANSIENT-"
+      - "{{ guest_disposable_leftover_seconds }}"
+  register: guest_disposable_leftover
+  changed_when: false
+  check_mode: false
+
+- name: Refuse a disposable Machine whose last boot is still on the host
+  ansible.builtin.assert:
+    that:
+      - guest_disposable_leftover.stdout | from_json | length == 0
+    fail_msg: >-
+      {{ guest_plan.name }} is shut off, but the file that holds what it wrote
+      since its last start is still on the host:
+      {{ guest_disposable_leftover.stdout | from_json | join(', ') }}.
+      libvirt deletes it when the Machine stops, and has not. Nothing was
+      removed. Check that no QEMU process of this Machine is left
+      (pgrep -af 'guest={{ guest_plan.name }},' prints nothing), remove the
+      file as root, then repeat this operation.
+    quiet: true
+
+- name: Say that the stopped disposable Machine kept nothing it wrote
+  when: guest_disposable_leftover_stopped | default(false) | bool
+  ansible.builtin.debug:
+    msg: "Everything written in {{ guest_plan.name }} since its start is gone."

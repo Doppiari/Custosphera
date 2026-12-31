@@ -114,6 +114,9 @@
 - name: Keep the host clock right
   ansible.builtin.import_tasks: clock.yml
 
+- name: Make the key this host enters its Machines with
+  ansible.builtin.import_tasks: guest-key.yml
+
 - name: Record that the base brick landed
   ansible.builtin.include_role:
     name: brick_guard

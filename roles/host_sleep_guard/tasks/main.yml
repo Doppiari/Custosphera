@@ -1,4 +1,151 @@
 ---
+# A Custosphera host never sleeps. Nothing is reloaded after the file is
+# written: the questions that follow show whether logind already obeys it.
+# These tasks come first: a refusal after the hook and its unit would lose
+# their handlers.
+- name: Create the sleep configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/sleep.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Switch off every kind of host sleep
+  ansible.builtin.copy:
+    src: sleep-always-on.conf
+    dest: /etc/systemd/sleep.conf.d/90-hyperlab-always-on.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Ask logind which kinds of sleep it still allows
+  when: not ansible_check_mode
+  ansible.builtin.command:
+    argv:
+      - busctl
+      - call
+      - org.freedesktop.login1
+      - /org/freedesktop/login1
+      - org.freedesktop.login1.Manager
+      - "{{ item }}"
+  loop:
+    - CanSleep
+    - CanSuspend
+    - CanHibernate
+    - CanHybridSleep
+    - CanSuspendThenHibernate
+  register: host_sleep_guard_logind
+  changed_when: false
+
+# "na" is a kind of sleep this computer cannot do, "no" one that is switched
+# off. Any other answer means that logind does not obey the file above.
+- name: Refuse a host that logind would still let sleep
+  when: not ansible_check_mode
+  ansible.builtin.assert:
+    that: item.stdout in ['s "na"', 's "no"']
+    fail_msg: >-
+      logind would still allow {{ item.item }} ({{ item.stdout }}): another
+      sleep.conf file wins
+    quiet: true
+  loop: "{{ host_sleep_guard_logind.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# Closing the lid, a sleep key and idleness would each ask logind for a sleep
+# that it now refuses: a failed action every time, instead of nothing. logind
+# reads this file when it starts or is reloaded, so it is reloaded when the
+# file changed or when it does not obey it yet. A reload ends no session;
+# logind is never restarted. The second reading is judged on every apply.
+- name: Make the lid, the sleep keys and idleness do nothing
+  vars:
+    # Each property with the answer of `busctl get-property` that obeys the
+    # file. StopIdleSessionUSec shows "infinity" as the largest 64-bit number.
+    host_sleep_guard_logind_expected:
+      HandleSuspendKey: s "ignore"
+      HandleHibernateKey: s "ignore"
+      HandleLidSwitch: s "ignore"
+      HandleLidSwitchExternalPower: s "ignore"
+      HandleLidSwitchDocked: s "ignore"
+      IdleAction: s "ignore"
+      StopIdleSessionUSec: t 18446744073709551615
+  block:
+    - name: Create the logind configuration directory
+      ansible.builtin.file:
+        path: /etc/systemd/logind.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Tell logind to ignore the lid, the sleep keys and idleness
+      ansible.builtin.copy:
+        src: logind-always-on.conf
+        dest: /etc/systemd/logind.conf.d/90-hyperlab-always-on.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: host_sleep_guard_logind_policy
+
+    - name: Read what logind does with the lid, the sleep keys and idleness
+      when: not ansible_check_mode
+      ansible.builtin.command:
+        argv:
+          - busctl
+          - get-property
+          - org.freedesktop.login1
+          - /org/freedesktop/login1
+          - org.freedesktop.login1.Manager
+          - "{{ item }}"
+      loop: "{{ host_sleep_guard_logind_expected | list }}"
+      register: host_sleep_guard_logind_before
+      changed_when: false
+
+    # Check mode comes first: a reading it skipped has no answer to compare.
+    # The defaults keep the condition defined for a reader that evaluates it
+    # before any task has run (tests/playbook_topology_contract.py).
+    - name: Reload logind so that it reads the file
+      when:
+        - not ansible_check_mode
+        - >-
+          host_sleep_guard_logind_policy | default({}) is changed
+          or (host_sleep_guard_logind_before | default({})).results
+          | default([]) | map(attribute='stdout') | list
+          != host_sleep_guard_logind_expected.values() | list
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - reload
+          - systemd-logind.service
+      changed_when: true
+
+    - name: Read again what logind does with them
+      when: not ansible_check_mode
+      ansible.builtin.command:
+        argv:
+          - busctl
+          - get-property
+          - org.freedesktop.login1
+          - /org/freedesktop/login1
+          - org.freedesktop.login1.Manager
+          - "{{ item }}"
+      loop: "{{ host_sleep_guard_logind_expected | list }}"
+      register: host_sleep_guard_logind_after
+      changed_when: false
+
+    - name: Refuse a host whose logind would still act on one of them
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that: item.stdout == host_sleep_guard_logind_expected[item.item]
+        fail_msg: >-
+          logind reports {{ item.item }} as {{ item.stdout }}, expected
+          {{ host_sleep_guard_logind_expected[item.item] }}: another
+          logind.conf file wins
+        quiet: true
+      loop: "{{ host_sleep_guard_logind_after.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
 - name: Create the libvirt hook directory
   ansible.builtin.file:
     path: "{{ item }}"

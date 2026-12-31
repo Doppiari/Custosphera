@@ -80,13 +80,19 @@ The runtime registry must not claim running state, trust, provenance, GPU
 ownership or transport availability.
 
 Materialization reuses the existing planners, locks, confirmations and libvirt
-transactions instead of creating a second VM engine.
+transactions instead of creating a second VM engine. The lifecycle locks live
+in `/run/hyperlab-guest-locks` and end with the boot that took them; what an
+interrupted operation left half done is recorded by the Machine's own state
+and artefacts, never by a lock. Earlier revisions kept these locks on the
+image store: [update such a host while no operation
+runs](../problems/start-locks-outlived-a-boot.md#updating-a-host-that-ran-the-older-code).
 
 The resources a record receives come from one factory function. The creation
 plan reports what each profile resolves to and the custom limits through the
 same code (`custom_limits`), and the factory holds every custom request to
 those limits itself: memory at least the image's `min_memory_mb`, disk at
-least the sealed image, vCPUs within the factory's ceiling (the plan narrows
+least the sealed image and at least the Template's optional
+`minimum_disk_gib`, which the ready sizes obey too, vCPUs within the factory's ceiling (the plan narrows
 it to the host's).
 
 `machine create --project` records and projects a Machine as one staged
@@ -164,12 +170,14 @@ included where required
 ([ADR 0073](adr/0073-existing-machine-verification.md)); it never writes
 `finished`. The pane's **Verify** adds `--asserted-earlier-steps`: when
 every check passes, the receipt also records the earlier steps as
-`operator-asserted`, read "Verified · set up by hand". A check that finds the
+`operator-asserted`, read "Verified · set up by hand" ("Setup checked · done
+by hand" in the shell). A check that finds the
 access open names `machine close-access ID` (the pane's **Close access**)
 as the next action. A failed run or check reads "Provisioning incomplete:
 step N of M (label)"; a run in progress reads "Provisioning: step N of M
 (label)" on the card and in the pane, not as a warning; a missing receipt
-reads "Not verified yet" and unreadable evidence "Provisioning unknown". In
+reads "Not verified yet" and unreadable evidence "Provisioning unknown"
+("Setup not checked" and "Setup unknown" in the shell). In
 the inventory, a Machine without a domain reads "Not created", or "Not
 created: its domain is gone" when its receipt is `finished`, `verified` or
 `verification-failed`.

@@ -45,6 +45,11 @@ The VFIO guest therefore creates `HEADLESS-0` once from `hyprland.start`; the
 existing monitor rule then owns mode, position and scale. Keeping creation and
 policy separate avoids timing loops and runtime-only monitor commands.
 
+A run that started without the NVIDIA card creates no `HEADLESS-0`: Hyprland
+then has the emulated display, as
+[the session without the GPU](guest-workspace-shell.md#the-session-without-the-gpu)
+describes.
+
 The opt-in Linux Looking Glass role also installs a root-owned XDPH picker and
 points `~/.config/hypr/xdph.conf` at it. The picker refuses a missing or disabled
 `HEADLESS-0` and otherwise returns that exact output through the upstream

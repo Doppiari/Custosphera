@@ -1,0 +1,206 @@
+---
+# The key this host enters its Machines with: .ssh/hyperlab_ed25519 in the
+# administrator's home, the one pair that hyperlabctl and
+# playbooks/vm-guest-inventory.yml read. A host that has neither half gets a
+# new pair. Whatever is already there, complete or not, is never replaced,
+# followed or shown: ssh-keygen itself replaces a public half that stands
+# alone and writes through a link to a missing file.
+#
+# The key has no passphrase, on purpose: the platform uses it with nobody at
+# the keyboard, and the disk under the home is encrypted. evidence/SETUP.md
+# says how to add one.
+
+# ssh-keygen comes with openssh. The package enables and starts no unit.
+- name: Install the OpenSSH tools
+  community.general.pacman:
+    name: openssh
+    state: present
+
+# The home is what the account database says, never a path built from the
+# account's name.
+- name: Read the administrator's entry in the account database
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ admin_user }}"
+    fail_key: false
+
+# The account was created a few tasks ago. Only a check mode run on a host
+# that never had it may pass without an entry.
+- name: Require one entry for the administrator
+  vars:
+    base_guest_key_entry: "{{ ansible_facts.getent_passwd[admin_user] }}"
+  ansible.builtin.assert:
+    that:
+      - base_guest_key_entry is not none or ansible_check_mode
+      - base_guest_key_entry is none or base_guest_key_entry | length == 6
+      - base_guest_key_entry is none or base_guest_key_entry | select('string') | list | length == 6
+    fail_msg: >-
+      The account database has no single entry for {{ admin_user }}, whose
+      home holds the Machine key.
+    quiet: true
+
+- name: Say what a check mode run before the account exists cannot look at
+  when: ansible_facts.getent_passwd[admin_user] is none
+  ansible.builtin.debug:
+    msg: >-
+      Check mode: the account {{ admin_user }} does not exist yet, so its
+      home cannot be looked at. An apply makes the Machine key there unless
+      one is already present.
+
+# Everything below the home is done as the administrator, never as root.
+# Ansible leaves out a become to the account it believes it already is, and
+# it believes the environment: after a plain `su` that is root under the
+# administrator's name. So the block first asks who it is, and as anybody
+# else it neither looks nor writes.
+- name: Make the Machine key on a host that has none
+  when: ansible_facts.getent_passwd[admin_user] is not none
+  become: true
+  become_user: "{{ admin_user }}"
+  vars:
+    base_guest_key_home: "{{ ansible_facts.getent_passwd[admin_user][4] }}"
+    base_guest_key_dir: "{{ base_guest_key_home }}/.ssh"
+    base_guest_key_path: "{{ base_guest_key_dir }}/hyperlab_ed25519"
+    base_guest_key_as_owner: >-
+      {{ base_guest_key_runner.stdout | default('') | trim
+         == ansible_facts.getent_passwd[admin_user][1] }}
+    # With no obstacle the halves are both there or both absent.
+    base_guest_key_wanted: >-
+      {{ base_guest_key_obstacle is falsy
+         and not base_guest_key_seen.results[2].stat.exists }}
+  block:
+    - name: Read which account runs these tasks
+      ansible.builtin.command:
+        argv: [id, -u]
+      register: base_guest_key_runner
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # The names and kinds only, and no link followed: a link is something
+    # in the way, wherever it points.
+    - name: Look at the home, its SSH directory and both halves of the key
+      when: base_guest_key_as_owner | bool
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop:
+        - "{{ base_guest_key_home }}"
+        - "{{ base_guest_key_dir }}"
+        - "{{ base_guest_key_path }}"
+        - "{{ base_guest_key_path }}.pub"
+      register: base_guest_key_seen
+      failed_when: false
+
+    # Empty when the pair is complete, or when nothing at all is there and
+    # the directory is missing or is the account's own. A path that could
+    # not be looked at is in the way too. A new key also needs a place that
+    # the account can write to and nobody else can: otherwise ssh-keygen
+    # fails, or another account can put a link there after the look.
+    - name: Find what is in the way of a new Machine key
+      ansible.builtin.set_fact:
+        base_guest_key_obstacle: >-
+          {%- set home, dir, private, public = base_guest_key_seen.results -%}
+          {%- set owner = ansible_facts.getent_passwd[admin_user][1] -%}
+          {%- if base_guest_key_home is not match('/') -%}
+          The home of {{ admin_user }} in the account database is not an absolute path
+          {%- elif not base_guest_key_as_owner | bool -%}
+          {{ base_guest_key_home }} would be written by another account than {{ admin_user }}
+          (uid {{ base_guest_key_runner.stdout | default('', true) | trim | default('unknown', true) }})
+          {%- elif home.stat is not defined -%}
+          {{ home.item }} could not be looked at ({{ home.msg | default('no reason given', true) }})
+          {%- elif not (home.stat.exists and home.stat.isdir and not home.stat.islnk
+                        and home.stat.uid | string == owner) -%}
+          {{ home.item }} is not a directory that belongs to {{ admin_user }}
+          {%- elif dir.stat is not defined -%}
+          {{ dir.item }} could not be looked at ({{ dir.msg | default('no reason given', true) }})
+          {%- elif dir.stat.exists and not (dir.stat.isdir and not dir.stat.islnk
+                                            and dir.stat.uid | string == owner) -%}
+          {{ dir.item }} is not a real directory that belongs to {{ admin_user }}
+          {%- elif private.stat is not defined -%}
+          {{ private.item }} could not be looked at ({{ private.msg | default('no reason given', true) }})
+          {%- elif public.stat is not defined -%}
+          {{ public.item }} could not be looked at ({{ public.msg | default('no reason given', true) }})
+          {%- elif private.stat.exists and not public.stat.exists -%}
+          {{ private.item }} is there without {{ public.item }}
+          {%- elif public.stat.exists and not private.stat.exists -%}
+          {{ public.item }} is there without {{ private.item }}
+          {%- elif private.stat.exists and not (private.stat.isreg and not private.stat.islnk) -%}
+          {{ private.item }} is not a regular file
+          {%- elif public.stat.exists and not (public.stat.isreg and not public.stat.islnk) -%}
+          {{ public.item }} is not a regular file
+          {%- elif not private.stat.exists
+                   and (home.stat.wgrp or home.stat.woth
+                        or (not dir.stat.exists and not (home.stat.writeable and home.stat.executable))) -%}
+          {{ home.item }} is not a directory that only {{ admin_user }} can write to
+          {%- elif not private.stat.exists and dir.stat.exists
+                   and not (dir.stat.writeable and dir.stat.executable
+                            and not dir.stat.wgrp and not dir.stat.woth) -%}
+          {{ dir.item }} is not a directory that only {{ admin_user }} can write to
+          {%- endif -%}
+
+    # An existing directory is left as it is. A link that appeared since the
+    # look is refused, not followed.
+    - name: Create the administrator's SSH directory
+      when:
+        - base_guest_key_wanted | bool
+        - not base_guest_key_seen.results[1].stat.exists
+      ansible.builtin.file:
+        path: "{{ base_guest_key_dir }}"
+        state: directory
+        mode: "0700"
+        follow: false
+
+    # The command module passes its own standard input on, so the shell
+    # closes it: ssh-keygen asks before it overwrites, and nobody answers.
+    # With -q it prints nothing.
+    - name: Make the Machine key
+      when: base_guest_key_wanted | bool
+      ansible.builtin.command:
+        argv:
+          - /bin/sh
+          - -c
+          - exec "$@" </dev/null
+          - ssh-keygen
+          - "{{ base_guest_key_keygen_path }}"
+          - -q
+          - -t
+          - ed25519
+          - -N
+          - ""
+          - -C
+          - custosphera-machines
+          - -f
+          - "{{ base_guest_key_path }}"
+      changed_when: true
+
+    - name: Say that the Machine key was made
+      when:
+        - base_guest_key_wanted | bool
+        - not ansible_check_mode
+      ansible.builtin.debug:
+        msg: >-
+          Made the Machine key {{ base_guest_key_path }} and its public half
+          {{ base_guest_key_path }}.pub, without a passphrase:
+          evidence/SETUP.md says why, and how to add one.
+
+    - name: Say what a check mode run would make
+      when:
+        - ansible_check_mode
+        - base_guest_key_wanted | bool
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: nothing was made. An apply makes
+          {{ ('the directory %s (mode 0700) and in it ' | format(base_guest_key_dir))
+             if not base_guest_key_seen.results[1].stat.exists else '' }}the
+          Machine key {{ base_guest_key_path }} and its public half
+          {{ base_guest_key_path }}.pub, without a passphrase.
+
+    - name: Say why the Machine key was left as it is
+      when: base_guest_key_obstacle is truthy
+      ansible.builtin.debug:
+        msg: >-
+          {{ base_guest_key_obstacle }}: nothing was changed, and Machines
+          cannot be entered until this is settled.

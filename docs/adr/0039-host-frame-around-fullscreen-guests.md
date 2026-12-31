@@ -1127,3 +1127,16 @@ a late proof is ruled out: it would break the bound.
 Software-verified by `tests/focus_provenance_accent_contract.py`
 (`check_host_return`). How often the keyboard still changes on a busy Nitro
 remains to be observed there.
+
+## Note: keeping host commands readable (2026-12-29)
+
+The fullscreen label yields to the host's launcher, system panel and
+confirmation dialog on the same output, so that commands stay readable. The
+ring keeps its colour, width and visibility rules. Closing the surface
+reveals the label only while its cue or "Show networks" is still active.
+
+When the output of an open surface is not known, the label yields on every
+output. A question that waits unanswered behind a fullscreen guest counts as
+open too. In both cases words are lost, never the colour (software-verified,
+`fullscreen-label` and `fullscreen-label-short` in
+`tests/host_quickshell_runtime_contract.py`).

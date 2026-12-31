@@ -16,8 +16,15 @@ image_factory_python_bin: /usr/bin/python
 image_factory_qemu_img_bin: /usr/bin/qemu-img
 # Read-only libguestfs inspection of a Linux image's guest agent claim.
 image_factory_guestfish_bin: /usr/bin/guestfish
+# The Arch package that provides it. An import installs it before it acquires a
+# Linux image that claims the agent; validation alone installs nothing.
+image_factory_guestfish_package: libguestfs
 # Re-receipt after a manifest policy change (ADR 0024): the exact image id.
 image_factory_confirm_rereceipt: ""
+# Export of a sealed workstation image for the owner's other computer: the
+# existing directory the image, its manifest and its checksum are copied to,
+# for example where a stick is mounted. Empty refuses; nothing is replaced.
+image_factory_export_dir: ""
 # Existing system runtime parent for the transient checksum workspace.
 image_factory_tmp_root: /run
 image_factory_mv_bin: /usr/bin/mv

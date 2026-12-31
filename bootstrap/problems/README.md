@@ -45,3 +45,6 @@ the check that now prevents a regression.
 - [`iso-profile-and-release-guard-gaps.md`](iso-profile-and-release-guard-gaps.md)
   records missing content checks in enumerated overlays and the offline
   regression coverage for build and release refusals.
+- [`planner-avatar-missing-from-source-archives.md`](planner-avatar-missing-from-source-archives.md)
+  records why the avatar's exclusion from the headless ISO no longer uses
+  the attribute that Git applies to every archive.

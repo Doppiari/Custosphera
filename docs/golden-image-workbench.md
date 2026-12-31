@@ -166,6 +166,80 @@ ansible-playbook -K playbooks/workbench-derive.yml -e workbench_image_id=debian-
    `ready`. `playbooks/workbench-discard.yml -e workbench_image_id=debian-server`
    removes the staging afterwards.
 
+## Carry it to your other computer
+
+A workstation capture has no public source: its manifest says
+`source_type: local` and gives no address. Your other computer gets the
+manifest from Git and no image. `image-export.yml` copies the sealed image out
+of the store into a directory you name, for example where a USB stick is
+mounted:
+
+```bash
+ansible-playbook -K playbooks/image-export.yml --check \
+  -e image_factory_manifest=images/arch-dev-20261003.yml \
+  -e image_factory_export_dir=/run/media/USER/STICK
+ansible-playbook -K playbooks/image-export.yml \
+  -e image_factory_manifest=images/arch-dev-20261003.yml \
+  -e image_factory_export_dir=/run/media/USER/STICK
+```
+
+Check mode writes nothing and says which files would be written, the room
+they take and the room there is.
+
+- Only a Linux image that is in the store, `status: sealed`, with
+  `generalized: true` and `contains_personal_data: false`, is exported. An
+  image with a public source is refused with the `image-prepare.yml` command
+  that downloads and checks it on the other computer. A Windows image stays
+  where it is.
+- The image is validated first, exactly as `image-validate.yml` does: a base
+  that no longer equals its digest, or whose receipt no longer matches,
+  never leaves. The store is only read; no lock, receipt or staging file
+  changes.
+- The directory must exist, be named by its absolute path, not be a link or
+  be reached through one, and be outside the image store. Finding,
+  formatting, mounting and encrypting the device are yours.
+- Use a private directory and leave it alone during the copy. The export
+  stops before writing if any of the three names or their `.partial` names
+  already exist. It also refuses to overwrite a file that appears during
+  the copy. The filesystem must support a rename that refuses an existing
+  destination or a hard link.
+- Too little room refuses with the bytes needed and the bytes free. FAT
+  cannot hold a file of 4 GiB or more: use exFAT, ext4 or Btrfs.
+- The export flushes each `<name>.partial` file, asks the kernel to drop its
+  cached pages, then reads it back and compares its SHA-256. Only after all
+  three checks pass do the files get their final names, the image last.
+  On failure the export tries to remove its own files. It reports the first
+  error along with any file it could not remove or whose name now refers to
+  another file. After a power loss or interruption, inspect any leftovers
+  before retrying. Never import a `.partial` file.
+- Beside `<id>.qcow2` are the manifest as it is in the checkout and
+  `<id>.qcow2.sha256` for `sha256sum -c`. They help a person. The import
+  trusts neither: it compares the image with the manifest in the other
+  computer's own checkout.
+- The files are `0600` and root's where the filesystem keeps modes and
+  owners.
+
+**Treat the stick as private.** The image is for your own computers only.
+The Workbench removes ordinary user accounts and their home directories,
+clears machine identity and removes keys from known locations. It scans
+the copy for leftovers, but a secret stored in an unusual system path can
+escape that scan (see [Limits](#limits)). The playbook does not encrypt
+the device. Keep it with you or use a device you encrypted yourself.
+Unmount it before removing it.
+
+On the other computer, with its checkout up to date:
+
+```bash
+ansible-playbook -K playbooks/image-prepare.yml \
+  -e image_factory_manifest=images/arch-dev-20261003.yml \
+  -e image_factory_local_source=/run/media/USER/STICK/arch-dev-20261003.qcow2
+ansible-playbook -K playbooks/image-validate.yml \
+  -e image_factory_manifest=images/arch-dev-20261003.yml
+```
+
+The export prints these two commands when it ends. This passes the automated
+tests; no image has been carried between the two laptops yet.
+
 ## What a Machine from this image looks like
 
 No user, no home, no rice and no identity of the source: cloud-init creates

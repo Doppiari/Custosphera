@@ -4,6 +4,26 @@ These notes keep the failures that changed a HyperLab contract. Start from the
 symptom; each page records what was actually wrong, the fix and the regression
 proof.
 
+- [Machine inspection could report a free name while libvirt was down](machine-inspection.md)
+  explains how inspection confirms an absent domain and checks a new
+  store without changing the store or the checkout.
+- [`guardian-fullscreen-left-unsaid.md`](guardian-fullscreen-left-unsaid.md):
+  a focus answer that did not say whether a surface is fullscreen counted as
+  a bare desktop for the Guardian; only the compositor saying false does now.
+- [`guardian-renderer-lifetime.md`](guardian-renderer-lifetime.md): the
+  integrated graphics seen on one output could let the wallpaper move on
+  another, and a late answer could bring that back; each answer now belongs
+  to the output its poll started on.
+- [`quickshell-stdin-open-when-not-enabled.md`](quickshell-stdin-open-when-not-enabled.md):
+  Quickshell 0.3.1 writes to a process whose standard input was never
+  enabled, so that flag kept nothing silent; with the living wallpaper off
+  the shell's state now names no output and writes no request.
+- [Image export and competing files](image-export-competing-files.md)
+  explains how another file could be overwritten during the final rename
+  or removed during cleanup, and how the export now checks ownership.
+- [`guests-started-without-the-isolation-table.md`](guests-started-without-the-isolation-table.md):
+  the isolation chains accept by policy, so without their table every guest
+  reached the host and nothing noticed; a libvirt hook now refuses the start.
 - [`guardian-workspace-evidence.md`](guardian-workspace-evidence.md): a repeated
   field could make a covered workspace look bare, and a first repair read a
   broken answer as an empty workspace, so the shell called the source healthy;
@@ -57,6 +77,10 @@ proof.
 - [`qcow2-file-references.md`](qcow2-file-references.md) describes how
   disk growth or capture could affect another host file and why the host
   now checks the header before a disk tool follows any reference.
+- [`start-locks-outlived-a-boot.md`](start-locks-outlived-a-boot.md):
+  a power loss during a Machine start left its lock directories on the image
+  store, and every later start was refused, reboots included; the guest
+  lifecycle's locks now live in `/run`, which a boot empties.
 - [`session-vm-asked-a-password-when-it-stopped.md`](session-vm-asked-a-password-when-it-stopped.md):
   a VM of the user session that stopped made the desktop ask for a password,
   because the sleep guard hook stopped its unit for every domain and for any
@@ -88,6 +112,11 @@ proof.
   an apply with nothing to change failed because the network was away: the
   Looking Glass checkout was fetched on every run; the role now asks the
   origin only when the checkout on disk differs from the pin.
+- [`looking-glass-module-of-another-kernel.md`](looking-glass-module-of-another-kernel.md):
+  any line of `dkms status` that named kvmfr counted as the module, so after
+  a kernel upgrade the build was skipped and the apply failed at modprobe;
+  the role now asks for the pinned version installed for the running kernel,
+  builds it when the headers are there, and asks for a restart when not.
 - [`ci-download-gave-up-on-an-unlisted-status.md`](ci-download-gave-up-on-an-unlisted-status.md):
   a CI release download was answered with status 618, which
   `curl --retry` does not count as transient, and the toolchain step stopped;
@@ -267,6 +296,9 @@ proof.
 - [`vfio-boot-modes-on-vfat-esp.md`](vfio-boot-modes-on-vfat-esp.md):
   vfio_boot asked for 0644 on the vfat ESP, whose mount gives 0755, so
   every apply on Nitro changed the boot entries; the mount now decides.
+- [`vfio-boot-initramfs-not-rebuilt-after-a-broken-apply.md`](vfio-boot-initramfs-not-rebuilt-after-a-broken-apply.md):
+  a later failure dropped the pending rebuild. The next run now checks
+  the preset images and retries before making VFIO the default.
 - [`diagnostics-redaction-retained-secret-fragments.md`](diagnostics-redaction-retained-secret-fragments.md):
   quoted secret suffixes and a PEM body survived redaction; complete inputs
   are now redacted before truncation and acceptance shares the redactor.
@@ -341,6 +373,10 @@ proof.
 - [`guest-kvmfr-owner-before-account.md`](guest-kvmfr-owner-before-account.md):
   on a new Machine udev resolved the kvmfr owner before cloud-init created
   the account; the role re-reads the rules when that happened.
+- [`ordinary-ssh-broke-next-start.md`](ordinary-ssh-broke-next-start.md): an
+  ordinary `ssh` added a Machine's other host keys to the operator's
+  `known_hosts`, and the next start refused them; the pins now live in a file
+  only the platform writes.
 - [`guest-host-key-unknown-after-first-boot.md`](guest-host-key-unknown-after-first-boot.md):
   a new Machine's SSH host key is now read through QEMU Guest Agent and
   pinned, never accepted from the network.
@@ -538,6 +574,10 @@ proof.
 - [`hyperlabctl-deadline-tests-timed-the-host.md`](hyperlabctl-deadline-tests-timed-the-host.md):
   two fullscreen deadline tests failed on a loaded host; they now check the
   outcome, not the wall clock.
+- [`hl-lab-check-read-part-of-a-definition.md`](hl-lab-check-read-part-of-a-definition.md):
+  the lab host checker read the first devices section and no QEMU
+  command-line addition, so a USB disk or a host device outside them passed;
+  it now refuses a definition it does not read whole.
 - [`hl-lab-vol-list-name-option.md`](hl-lab-vol-list-name-option.md): the lab
   host tool asked virsh's vol-list for a --name option it does not have.
 - [`hl-lab-virtio-video-model.md`](hl-lab-virtio-video-model.md): the lab host
@@ -773,5 +813,12 @@ proof.
   a program that inhibited idle for a moment while the panel was off started
   the idle rules again, so the one that turns the panel on had nothing to
   resume; the compositor now does it at any key or pointer movement.
+- [`hardware-report-last-answer-won.md`](hardware-report-last-answer-won.md):
+  the device plan could accept the last of two answers from the hardware
+  report or host profile. It now reads both files with the memory
+  resolver's strict reader before a definition can change.
+- [A running Machine changed GPU shape between checks](running-gpu-choice.md).
+  Start now compares the requested shape with both observations, even when
+  the receipt stays the same.
 
 Author: [importriri](https://github.com/importriri).

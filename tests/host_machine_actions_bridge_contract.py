@@ -14,7 +14,11 @@ agree with what the backend will actually enforce:
     runtime-inventory validator does;
   * connection transports report their own mode, so the shell can track them
     apart from serialized lifecycle operations;
-  * a capability answer carries tri-state managed/vfio facts.
+  * a capability answer carries tri-state managed/vfio facts;
+  * a Machine whose definition leases the GPU is offered a start with it and
+    a start without it (ADR 0019): the start with it only while no other
+    Machine holds the GPU and the ladder still reaches this Machine's GPU
+    profile, and a Machine without the lease costs no extra reading.
 
 The real bridge module is loaded under a non-main name with its CLI calls
 replaced by inert fixtures. Nothing here runs hyperlabctl, virsh or a
@@ -23,9 +27,13 @@ terminal, and nothing is written outside a temporary directory.
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import re
 import signal
 import stat
 import sys
@@ -42,10 +50,16 @@ sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
 
 from hyperlabctl.commands import open as open_command  # noqa: E402
 from hyperlabctl.commands import diagnostics as collector  # noqa: E402
+from hyperlabctl.commands import trust as trust_command  # noqa: E402
 from hyperlabctl.errors import Unavailable  # noqa: E402
 from hyperlabctl.registry import resolve as registry_resolve  # noqa: E402
 
 FAILURES: list[str] = []
+
+PRODUCT = json.loads((ROOT / "tools/product.yml").read_text(encoding="utf-8"))["name"]
+# Words of the implementation, not of the person at the Machine pane. "spec"
+# counts as a whole word: "inspect" is plain English.
+JARGON = re.compile(r"vfio|managed|\bspecs?\b|transport", re.IGNORECASE)
 
 
 def check(condition: bool, message: str) -> None:
@@ -137,11 +151,25 @@ def choose_action_cases(bridge) -> None:
           "an external running domain lost direct shutdown")
     check(outcome(bridge, "shutdown", running_managed, SPEC_WINDOWS) == "vm.managed-shutdown",
           "a managed running domain lost managed shutdown")
-    check(outcome(bridge, "force-stop", running_managed, SPEC_WINDOWS) == "vm.force-stop",
-          "a managed VFIO guest lost force stop")
-    check(outcome(bridge, "force-stop", dict(running_managed, vfio=False),
-                  SPEC_WINDOWS).startswith("refused"),
-          "force stop was offered to a non-VFIO guest")
+    # Force stop is for every running Machine the platform manages. The
+    # graphics card decides nothing here: the stop behind it is the same.
+    for label, card in (("with the card", True), ("without the card", False),
+                        ("whose card could not be read", None)):
+        check(outcome(bridge, "force-stop", dict(running_managed, vfio=card),
+                      SPEC_WINDOWS) == "vm.force-stop",
+              "a running Machine %s lost force stop" % label)
+    for label, machine, spec_row in (
+            ("off", dict(running_managed, vfio=False, state="shut off"), SPEC_WINDOWS),
+            ("paused", dict(running_managed, vfio=False, state="paused"), SPEC_WINDOWS),
+            ("in an unknown state", dict(running_managed, state="unknown"), SPEC_WINDOWS),
+            ("external", running_external, None),
+            ("external, with the card", dict(running_external, vfio=True), None),
+            ("external under the name of a definition", dict(running_external, name="win"),
+             SPEC_WINDOWS),
+            ("ours without its definition", dict(running_managed, vfio=False), None),
+            ("of unreadable identity", dict(running_managed, managed=None), SPEC_WINDOWS)):
+        check(outcome(bridge, "force-stop", machine, spec_row).startswith("refused"),
+              "force stop was offered to a Machine that is %s" % label)
     check(outcome(bridge, "looking-glass", running_managed, SPEC_WINDOWS) == "vm.looking-glass",
           "an approved Windows VFIO guest lost Looking Glass")
     linux = dict(SPEC_WINDOWS, image={"os_family": "linux"},
@@ -175,6 +203,175 @@ def choose_action_cases(bridge) -> None:
           "restarting the capture is not a plain foreground operation")
     check(outcome(bridge, "reboot", running_external, None).startswith("refused"),
           "guest reboot was offered to an external domain")
+
+
+def refusal_sentences() -> list[tuple[int, str]]:
+    """Every sentence the bridge can refuse with, read from its source.
+
+    The literal parts of each `Refused(...)` are taken as written; a name
+    stands for the module constant it is bound to, a call to a function of
+    the bridge for the sentences that function returns, and the SSH
+    preflight for the sentences it returns.
+    """
+    tree = ast.parse(BRIDGE.read_text(encoding="utf-8"))
+    constants = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in node.targets if isinstance(target, ast.Name)
+    }
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    found: list[tuple[int, str]] = []
+
+    def said(expression: ast.AST, line: int, inside: tuple[str, ...] = ()) -> None:
+        for part in ast.walk(expression):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                found.append((line, part.value))
+            elif isinstance(part, ast.Name) and part.id in constants:
+                found.append((line, constants[part.id]))
+            elif (isinstance(part, ast.Call) and isinstance(part.func, ast.Name)
+                  and part.func.id in functions and part.func.id not in inside):
+                for answer in ast.walk(functions[part.func.id]):
+                    if isinstance(answer, ast.Return) and answer.value is not None:
+                        said(answer.value, answer.lineno, (*inside, part.func.id))
+
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "Refused"):
+            for argument in node.args:
+                said(argument, node.lineno)
+        elif isinstance(node, ast.FunctionDef) and node.name == "runtime_ssh_problem":
+            found.extend(
+                (part.lineno, part.value.value) for part in ast.walk(node)
+                if isinstance(part, ast.Return) and isinstance(part.value, ast.Constant)
+                and isinstance(part.value.value, str))
+    return found
+
+
+def plain_refusal_cases(bridge) -> None:
+    """A refusal is read by the person at the pane: plain words, and one
+    sentence for one cause wherever it is met."""
+    sentences = refusal_sentences()
+    check(len(sentences) > 60, "the bridge's refusals could not be read from its source")
+    for line, sentence in sentences:
+        check(not JARGON.search(sentence),
+              "a refusal is written for programmers (line %d): %s" % (line, sentence))
+
+    # The product is named as the shared input names it.
+    not_ours = "%s does not manage this Machine" % PRODUCT
+    start_first = "Start the Machine first"
+    not_running = "The Machine is not running"
+    no_fast_screen = "This Machine has no fast screen: use the console"
+    named = [sentence for _, sentence in sentences if "does not manage" in sentence]
+    check(named and set(named) == {not_ours},
+          "the refusal for a Machine that is not ours does not name the product: %r" % named)
+
+    ours = {"name": "win", "state": "running", "managed": True, "vfio": True}
+    plain = dict(ours, vfio=False)
+    external = {"name": "ext", "state": "running", "managed": False, "vfio": False}
+    linux = dict(SPEC_WINDOWS, image={"os_family": "linux"},
+                 spec={"name": "win", "looking_glass": True,
+                       "looking_glass_mode": "linux-experimental"})
+    product = dict(plain, name="dev-01", product_managed=True)
+    generated = {"path": "vm-specs/.generated/dev-01.yml", "spec": {"name": "dev-01"}}
+
+    def refusal(verb, machine, spec_row):
+        result = outcome(bridge, verb, machine, spec_row)
+        return result.removeprefix("refused: ") if result.startswith("refused: ") else None
+
+    # Not ours comes first: an off Machine the platform does not manage is
+    # never told to start, only to be refused again once it runs.
+    for verb in ("reboot", "ssh", "looking-glass", "restart-capture", "force-stop"):
+        for state in ("running", "shut off"):
+            said = refusal(verb, dict(external, state=state), None)
+            check(said == not_ours,
+                  "%s on a %s Machine that is not ours says %r" % (verb, state, said))
+    for verb, machine, spec_row in (
+            ("console", dict(external, state="shut off"), None),
+            ("console", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("ssh", dict(plain, state="shut off"), SPEC_WINDOWS),
+            ("looking-glass", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("verify-existing", dict(product, state="shut off"), generated),
+            ("close-access", dict(product, state="shut off"), generated)):
+        said = refusal(verb, machine, spec_row)
+        check(said == start_first, "%s on a Machine that is off says %r" % (verb, said))
+    for verb, machine, spec_row in (
+            ("shutdown", dict(external, state="shut off"), None),
+            ("shutdown", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("reboot", dict(ours, state="shut off"), SPEC_WINDOWS),
+            ("restart-capture", dict(ours, state="shut off"), linux),
+            ("force-stop", dict(plain, state="shut off"), SPEC_WINDOWS)):
+        said = refusal(verb, machine, spec_row)
+        check(said == not_running,
+              "%s on a Machine that is off says %r" % (verb, said))
+    for verb, spec_row in (("looking-glass", SPEC_WINDOWS), ("restart-capture", linux)):
+        for state in ("running", "shut off"):
+            said = refusal(verb, dict(plain, state=state), spec_row)
+            check(said == no_fast_screen,
+                  "%s on a %s Machine without the card says %r" % (verb, state, said))
+
+    # "Start the Machine first" is an instruction, so it is given only where
+    # Start is offered. A Machine that is paused (an emergency stop leaves it
+    # so), going down, suspended or unread is not running, and is not told to
+    # do what its own Start row refuses.
+    needs_running = ("console", "ssh", "looking-glass", "verify-existing", "close-access")
+    states = ("shut off", "crashed", "paused", "in shutdown", "pmsuspended", "idle",
+              "unknown", "")
+    told = 0
+    for state in states:
+        for machine, spec_row in ((dict(ours, state=state), SPEC_WINDOWS),
+                                  (dict(plain, state=state), SPEC_WINDOWS),
+                                  (dict(external, state=state), None),
+                                  (dict(product, state=state), generated)):
+            startable = refusal("start", machine, spec_row) is None
+            check(startable == (state in ("shut off", "crashed")),
+                  "the fixture for a %r Machine is not what Start decides" % state)
+            for verb in bridge.VERBS:
+                if verb in ("diagnostics", "start"):
+                    continue
+                said = refusal(verb, machine, spec_row)
+                told += said == start_first
+                check(startable or said != start_first,
+                      "%s on a Machine that is %r says %r, and Start is refused"
+                      % (verb, state, said))
+                check(said != start_first or verb in needs_running,
+                      "%s on a Machine that is %r says %r" % (verb, state, said))
+    check(told >= 12, "no Machine that is off was told to start: the check is empty")
+    for state in ("paused", "in shutdown", "pmsuspended", "unknown"):
+        for verb, machine, spec_row in (
+                ("console", dict(external, state=state), None),
+                ("console", dict(ours, state=state), SPEC_WINDOWS),
+                ("ssh", dict(plain, state=state), SPEC_WINDOWS),
+                ("looking-glass", dict(ours, state=state), SPEC_WINDOWS),
+                ("verify-existing", dict(product, state=state), generated),
+                ("close-access", dict(product, state=state), generated)):
+            said = refusal(verb, machine, spec_row)
+            check(said == not_running,
+                  "%s on a Machine that is %s says %r" % (verb, state, said))
+    for verb, machine, spec_row in (
+            ("console", dict(ours, state="crashed"), SPEC_WINDOWS),
+            ("ssh", dict(plain, state="crashed"), SPEC_WINDOWS),
+            ("verify-existing", dict(product, state="crashed"), generated)):
+        said = refusal(verb, machine, spec_row)
+        check(said == start_first, "%s on a Machine that crashed says %r" % (verb, said))
+
+    # Every reason a pane can show for these Machines, as the bridge gives it.
+    for machine, spec_row in ((ours, SPEC_WINDOWS), (plain, SPEC_WINDOWS), (ours, linux),
+                              (ours, None), (external, None), (dict(external, name="win"),
+                                                               SPEC_WINDOWS),
+                              (dict(ours, managed=None), SPEC_WINDOWS), (product, generated),
+                              (dict(product, product_managed=False), generated),
+                              (dict(ours, state="shut off"), SPEC_WINDOWS),
+                              (dict(ours, state="paused"), SPEC_WINDOWS),
+                              (ours, dict(SPEC_WINDOWS, spec={"name": "win"})),
+                              (ours, dict(SPEC_WINDOWS, image=None))):
+        for verb in bridge.VERBS:
+            if verb == "diagnostics":
+                continue
+            said = refusal(verb, machine, spec_row)
+            check(said is None or (said and not JARGON.search(said)),
+                  "%s on %r is refused in the words of the code: %r" % (verb, machine, said))
 
 
 def ssh_parity_cases(bridge) -> None:
@@ -235,10 +432,14 @@ def capability_cases(bridge) -> None:
     """The real capabilities() answer, with inert inventory fixtures."""
     live_rows = [
         {"name": "win", "state": "running", "managed": True, "vfio": True},
+        {"name": "srv", "state": "running", "managed": True, "vfio": False},
+        {"name": "ext", "state": "running", "managed": False, "vfio": False},
         {"name": "orphan", "state": "running", "managed": True, "vfio": True},
         {"name": "gone", "state": "unknown", "managed": None, "vfio": None},
     ]
-    spec_rows = [dict(SPEC_WINDOWS, spec={"name": "win", "looking_glass": True})]
+    spec_rows = [dict(SPEC_WINDOWS, spec={"name": "win", "looking_glass": True}),
+                 {"path": "specs/srv.yml", "spec": {"name": "srv"},
+                  "image": {"os_family": "linux"}}]
 
     def fake_cli_json(*args):
         if args[:2] == ("vm", "list"):
@@ -273,6 +474,19 @@ def capability_cases(bridge) -> None:
             check(answer["verbs"]["start"]["available"] is False,
                   "start offered for a running machine")
 
+            # Force stop is answered for the Machine, not for its card.
+            for name, offered in (("win", True), ("srv", True), ("ext", False)):
+                entry = bridge.capabilities(name)["verbs"]["force-stop"]
+                check(entry["available"] is offered
+                      and entry["action_id"] == ("vm.force-stop" if offered else None)
+                      and entry["destructive"] is True,
+                      "the capability answer for force stop on %s is %r" % (name, entry))
+            for name in ("win", "srv", "ext", "orphan", "gone"):
+                for verb, entry in bridge.capabilities(name)["verbs"].items():
+                    check(not JARGON.search(entry["reason"]),
+                          "%s on %s is refused in the words of the code: %s"
+                          % (verb, name, entry["reason"]))
+
             orphan = bridge.capabilities("orphan")
             for verb in ("shutdown", "reboot", "force-stop", "ssh", "looking-glass"):
                 check(orphan["verbs"][verb]["available"] is False,
@@ -290,6 +504,391 @@ def capability_cases(bridge) -> None:
                 os.environ.pop("XDG_RUNTIME_DIR", None)
             else:
                 os.environ["XDG_RUNTIME_DIR"] = previous
+
+
+GPU_LEVELS = {"clean": 3, "dev": 2, "dirty": 1, "lab": 0}
+NO_LEASE = "This Machine has no GPU lease"
+HOLDER_UNREAD = "Who holds the GPU could not be read"
+TRUST_UNKNOWN = "The GPU trust state is unknown"
+PROFILE_UNREAD = "The GPU profile of this Machine could not be read"
+
+
+def trust_answer(section) -> tuple[int, str]:
+    """What the real `hyperlabctl --json trust` exits with and prints for one
+    trust section, so the bridge is held to the command's own answer."""
+    built = {"trust": section, "problems": []}
+    printed = io.StringIO()
+    with patch.object(trust_command.doc, "build", return_value=built), \
+            contextlib.redirect_stdout(printed):
+        code = trust_command.TrustCommand().run(SimpleNamespace(json=True, color=False), None)
+    return code, printed.getvalue()
+
+
+def ladder_at(level: str | None) -> tuple[int, str]:
+    """The trust answer of a boot whose GPU was last used at `level`."""
+    return trust_answer({"level": None if level is None else GPU_LEVELS[level], "name": level,
+                         "claimed": level is not None, "ladder": dict(GPU_LEVELS),
+                         "ladder_state": "recorded"})
+
+
+def gpu_start_cases() -> None:
+    """The two starts that choose the GPU (ADR 0019), through the real
+    `cli_json` and the real registry: only the `hyperlabctl` process is a
+    fixture, answering each argv as the command would."""
+    bridge = load_bridge()
+    name = "arch-dev-vfio"
+    path = "vm-specs/arch-dev-vfio.yml"
+    machine = {"name": name, "state": "shut off", "managed": True, "vfio": True,
+               "device_profile": "vfio", "gpu_lease": "with"}
+    leased = {"path": path, "image": {"os_family": "linux"},
+              "spec": {"name": name, "device_profile": "vfio", "network_profile": "dev",
+                       "gpu_lease": "optional"}}
+    host = {"others": [], "machine": machine, "spec": leased, "trust": ladder_at(None),
+            "second_list": None}
+    calls: list[tuple[str, ...]] = []
+    launched: list[list[str]] = []
+
+    class Done:
+        def __init__(self, returncode, stdout, stderr=""):
+            self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+    def hyperlabctl(argv, **kwargs):
+        check(argv[:2] == [bridge.HYPERLABCTL, "--json"] and kwargs.get("check") is False
+              and isinstance(kwargs.get("timeout"), int),
+              "the bridge ran something else than a bounded hyperlabctl --json: %r" % (argv,))
+        args = tuple(argv[2:])
+        calls.append(args)
+        if args == ("vm", "list"):
+            if calls.count(args) > 1 and host["second_list"] is not None:
+                answer = host["second_list"]
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+            return Done(0, json.dumps([host["machine"], *host["others"]]))
+        if args == ("compose", "list"):
+            return Done(0, json.dumps([host["spec"]] if host["spec"] else []))
+        if args == ("trust",):
+            if isinstance(host["trust"], BaseException):
+                raise host["trust"]
+            return Done(*host["trust"])
+        if args[:2] == ("actions", "--resolve"):
+            options = dict(zip(args[3::2], args[4::2]))
+            return Done(0, json.dumps(registry_resolve(
+                args[2], repo_root=ROOT, spec=options.get("--spec"),
+                domain=options.get("--domain"))))
+        raise AssertionError("unexpected hyperlabctl call %r" % (args,))
+
+    def answer(**changes):
+        """The capability answer for the Machine on a host changed this way."""
+        saved = dict(host)
+        host.update(changes)
+        calls.clear()
+        try:
+            return bridge.capabilities(name)
+        finally:
+            host.update(saved)
+
+    def readings() -> tuple[int, int]:
+        return calls.count(("vm", "list")), calls.count(("trust",))
+
+    def run(verb, **changes):
+        """The bridge's own entry point for one verb, up to the launcher."""
+        saved = dict(host)
+        host.update(changes)
+        calls.clear()
+        launched.clear()
+        try:
+            with patch.object(sys, "argv", [str(BRIDGE), verb, name]):
+                bridge.main()
+            return "launched"
+        except bridge.Refused as exc:
+            return "refused: " + str(exc)
+        finally:
+            host.update(saved)
+
+    def other(**facts):
+        return {"name": "win", "state": "running", "managed": True, "vfio": True, **facts}
+
+    with patch.object(bridge.subprocess, "run", hyperlabctl), \
+            patch.object(bridge.os, "execv", lambda program, argv: launched.append(list(argv))), \
+            patch.object(bridge, "runtime_ssh_problem", return_value=None):
+        # Contract 1: shut off, leased, nobody holds the GPU, the profile reachable.
+        free = answer()
+        with_gpu, without_gpu = free["verbs"].get("start-gpu"), free["verbs"].get("start-no-gpu")
+        check(isinstance(with_gpu, dict) and isinstance(without_gpu, dict),
+              "the capability answer has no start with the GPU or no start without it")
+        if not isinstance(with_gpu, dict) or not isinstance(without_gpu, dict):
+            return
+        check(with_gpu == {"available": True, "reason": "", "action_id": "vm.managed-start-gpu",
+                           "destructive": False},
+              "a shut-off leased Machine with a free GPU is not offered the start with it: %r"
+              % (with_gpu,))
+        check(without_gpu == {"available": True, "reason": "",
+                              "action_id": "vm.managed-start-no-gpu", "destructive": False},
+              "a shut-off leased Machine is not offered the start without the GPU: %r"
+              % (without_gpu,))
+        check(free["machine"].get("gpu_lease") is True,
+              "the capability answer does not say that the Machine leases the GPU")
+        check(free["verbs"]["start"]["action_id"] == "vm.managed-start"
+              and free["verbs"]["start"]["available"] is True,
+              "the plain start of a leased Machine no longer starts the defined shape")
+        check(readings() == (2, 1),
+              "a leased Machine cost other readings than its rows and the ladder, once: %r"
+              % (calls,))
+        resolved = [call[2] for call in calls if call[:2] == ("actions", "--resolve")]
+        check(resolved[:3] == ["vm.managed-start", "vm.managed-start-gpu",
+                               "vm.managed-start-no-gpu"]
+              and all(("--spec", path) == call[3:5] for call in calls
+                      if call[:2] == ("actions", "--resolve") and "start" in call[2]),
+              "the starts were not resolved for the Machine's own definition: %r" % (calls,))
+        check({"start-gpu", "start-no-gpu"} <= set(bridge.VERBS)
+              and not {"start-gpu", "start-no-gpu"} & set(bridge.DESTRUCTIVE_VERBS)
+              and not {"start-gpu", "start-no-gpu"} & set(bridge.CONNECTION_VERBS)
+              and bridge.detached("vm.managed-start-gpu")
+              and bridge.detached("vm.managed-start-no-gpu"),
+              "the two starts are not plain durable operations")
+
+        # What does not hold the GPU, and a ladder that still reaches the profile.
+        for label, changes in (
+                ("another Machine defined with the GPU and shut off",
+                 {"others": [other(state="shut off")]}),
+                ("another Machine that crashed without the GPU",
+                 {"others": [other(state="crashed", vfio=False)]}),
+                ("another Machine running without the GPU", {"others": [other(vfio=False)]}),
+                ("a domain that is not ours running without the GPU",
+                 {"others": [other(managed=False, vfio=False)]}),
+                ("the GPU last used at its own level", {"trust": ladder_at("dev")}),
+                ("the GPU last used at a cleaner level", {"trust": ladder_at("clean")}),
+                ("an explicit GPU profile below its network, last used there",
+                 {"trust": ladder_at("dirty"),
+                  "spec": {**leased, "spec": {**leased["spec"],
+                                              "gpu_handoff_profile": "dirty"}}})):
+            entry = answer(**changes)["verbs"]["start-gpu"]
+            check(entry["available"] is True and entry["action_id"] == "vm.managed-start-gpu",
+                  "the start with the GPU was refused with %s: %r" % (label, entry))
+
+        # Contract 2: each refusal of the start with the GPU, by its reason,
+        # and the start without it still offered.
+        unreadable = {"name": "gone", "state": "unknown", "managed": None, "vfio": None}
+        outside = trust_answer({"ladder_state": "outside-policy", "outside_policy": ["win"],
+                                "ladder": dict(GPU_LEVELS)})
+        unverified = trust_answer({"ladder_state": "unverified", "unverified": ["win"],
+                                   "ladder": dict(GPU_LEVELS)})
+        free_rows = json.loads(ladder_at(None)[1])
+        used_rows = json.loads(ladder_at("dirty")[1])
+
+        def rows(document, change):
+            changed = json.loads(json.dumps(document))
+            change(changed)
+            return 0, json.dumps(changed)
+
+        check(trust_answer(None)[0] == 1 and outside[0] == 1 and unverified[0] == 1
+              and json.loads(outside[1]).get("known") is False and ladder_at(None)[0] == 0,
+              "fixture: the trust command no longer answers an unknown state with exit 1")
+        refused = (
+            ("another running Machine holds the GPU", {"others": [other()]},
+             "The GPU is in use by win"),
+            ("a domain that is not ours holds the GPU", {"others": [other(managed=False)]},
+             "The GPU is in use by win"),
+            ("a paused Machine holds the GPU", {"others": [other(state="paused")]},
+             "The GPU is in use by win"),
+            ("a Machine going down holds the GPU", {"others": [other(state="in shutdown")]},
+             "The GPU is in use by win"),
+            # Only shut off is known to hold nothing: a crashed domain may
+            # still have the devices it was started with.
+            ("a crashed Machine holds the GPU", {"others": [other(state="crashed")]},
+             "The GPU is in use by win"),
+            ("a crashed Machine does not say whether it holds the GPU",
+             {"others": [other(state="crashed", vfio=None)]}, HOLDER_UNREAD),
+            ("a holder is listed beside a row that could not be read",
+             {"others": [unreadable, other()]}, "The GPU is in use by win"),
+            ("a running row does not say whether it holds the GPU",
+             {"others": [other(vfio=None)]}, HOLDER_UNREAD),
+            ("a running row says it in another type", {"others": [other(vfio="no")]},
+             HOLDER_UNREAD),
+            ("a domain could not be read", {"others": [unreadable]}, HOLDER_UNREAD),
+            ("a row is not a row", {"others": ["win"]}, HOLDER_UNREAD),
+            ("a holder has no name", {"others": [other(name=None)]}, HOLDER_UNREAD),
+            ("the second reading of the rows is not a list",
+             {"second_list": Done(0, json.dumps({"rows": []}))}, HOLDER_UNREAD),
+            ("the second reading of the rows failed",
+             {"second_list": Done(1, "", "error: failed to connect to the hypervisor")},
+             HOLDER_UNREAD),
+            ("the second reading of the rows timed out",
+             {"second_list": bridge.subprocess.TimeoutExpired(["hyperlabctl"], 15)},
+             HOLDER_UNREAD),
+            ("the trust state could not be read", {"trust": trust_answer(None)}, TRUST_UNKNOWN),
+            ("a domain outside the policy holds a device", {"trust": outside}, TRUST_UNKNOWN),
+            ("the holders could not be verified", {"trust": unverified}, TRUST_UNKNOWN),
+            ("the trust command failed", {"trust": (2, "", )}, TRUST_UNKNOWN),
+            ("the trust command timed out",
+             {"trust": bridge.subprocess.TimeoutExpired(["hyperlabctl"], 15)}, TRUST_UNKNOWN),
+            ("the trust command could not run", {"trust": OSError("not executable")},
+             TRUST_UNKNOWN),
+            ("the trust answer is not JSON", {"trust": (0, "GPU unclaimed this boot")},
+             TRUST_UNKNOWN),
+            ("the trust answer is a list", {"trust": (0, "[]")}, TRUST_UNKNOWN),
+            ("the trust answer has no ladder", {"trust": (0, json.dumps({"claimed": False}))},
+             TRUST_UNKNOWN),
+            ("the trust answer has an empty ladder",
+             {"trust": (0, json.dumps({"claimed": False, "level": None, "ladder": []}))},
+             TRUST_UNKNOWN),
+            ("an unknown answer left with exit 0", {"trust": (0, trust_answer(None)[1])},
+             TRUST_UNKNOWN),
+            ("a ladder said to be unknown",
+             {"trust": rows(free_rows, lambda doc: doc.update(known=False))}, TRUST_UNKNOWN),
+            ("a level that says reachable in another type",
+             {"trust": rows(free_rows, lambda doc: doc["ladder"][1].update(reachable="yes"))},
+             TRUST_UNKNOWN),
+            ("a level without a name",
+             {"trust": rows(free_rows, lambda doc: doc["ladder"][0].pop("name"))},
+             TRUST_UNKNOWN),
+            ("the profile listed twice",
+             {"trust": rows(free_rows, lambda doc: doc["ladder"].append(doc["ladder"][1]))},
+             TRUST_UNKNOWN),
+            ("an unreachable profile and no level in use",
+             {"trust": rows(used_rows, lambda doc: doc["ladder"][2].update(current=False))},
+             TRUST_UNKNOWN),
+            ("an unreachable profile and two levels in use",
+             {"trust": rows(used_rows, lambda doc: doc["ladder"][3].update(current=True))},
+             TRUST_UNKNOWN),
+            ("the GPU last used at a dirtier level", {"trust": ladder_at("dirty")},
+             "The GPU was used at dirty in this boot; dev needs a host restart"),
+            ("the GPU last used at the lowest level", {"trust": ladder_at("lab")},
+             "The GPU was used at lab in this boot; dev needs a host restart"),
+            ("a network the ladder does not rank and no GPU profile",
+             {"spec": {**leased, "spec": {**leased["spec"], "network_profile": "services"}}},
+             PROFILE_UNREAD),
+            ("no network and no GPU profile",
+             {"spec": {**leased, "spec": {key: value for key, value in leased["spec"].items()
+                                          if key != "network_profile"}}}, PROFILE_UNREAD),
+            ("a GPU profile that is not a word",
+             {"spec": {**leased, "spec": {**leased["spec"], "gpu_handoff_profile": 2}}},
+             PROFILE_UNREAD),
+        )
+        for label, changes, reason in refused:
+            verbs = answer(**changes)["verbs"]
+            entry = verbs["start-gpu"]
+            check(entry["available"] is False and entry["reason"] == reason
+                  and entry["action_id"] is None,
+                  "the start with the GPU when %s answered %r" % (label, entry))
+            check(not JARGON.search(entry["reason"]),
+                  "the start with the GPU is refused in the words of the code: %s"
+                  % entry["reason"])
+            check(verbs["start-no-gpu"]["available"] is True
+                  and verbs["start-no-gpu"]["action_id"] == "vm.managed-start-no-gpu",
+                  "the start without the GPU was lost when %s: %r"
+                  % (label, verbs["start-no-gpu"]))
+            check(verbs["start"]["available"] is True,
+                  "the plain start was lost when %s" % label)
+
+        # Contract 3: without the lease neither start, and no reading for them.
+        plain = dict(machine, gpu_lease=None)
+
+        def unleased(value=...):
+            spec = {key: item for key, item in leased["spec"].items() if key != "gpu_lease"}
+            if value is not ...:
+                spec["gpu_lease"] = value
+            return {**leased, "spec": spec}
+
+        baseline = None
+        for label, spec_row in (("no lease", unleased()), ("an empty lease", unleased(None)),
+                                ("a truthy lease", unleased(True)),
+                                ("the word of a run", unleased("with")),
+                                ("another spelling", unleased("Optional")),
+                                ("a list", unleased(["optional"]))):
+            reply = answer(machine=plain, spec=spec_row)
+            for verb in ("start-gpu", "start-no-gpu"):
+                check(reply["verbs"][verb] == {"available": False, "reason": NO_LEASE,
+                                               "action_id": None, "destructive": False},
+                      "%s on a Machine with %s answered %r" % (verb, label, reply["verbs"][verb]))
+            check(reply["machine"].get("gpu_lease") is False,
+                  "a Machine with %s is said to lease the GPU" % label)
+            check(readings() == (1, 0),
+                  "a Machine with %s cost a reading of the other rows or of the ladder: %r"
+                  % (label, calls))
+            check(reply["verbs"]["start"]["action_id"] == "vm.managed-start",
+                  "a Machine with %s lost its start" % label)
+            baseline = baseline or list(calls)
+            check(calls == baseline, "the probe cost of a Machine with %s changed: %r"
+                  % (label, calls))
+        check(baseline is not None and not any(
+            call[:2] == ("actions", "--resolve") and call[2] != "vm.managed-start"
+            and "start" in call[2] for call in baseline),
+              "a start that chooses the GPU was resolved for a Machine without the lease")
+        # The lease is the definition's. What the live domain says of its
+        # last run neither gives it nor takes it away.
+        for word in ("with", "without", None):
+            reply = answer(machine=dict(machine, gpu_lease=word))
+            check(reply["machine"].get("gpu_lease") is True
+                  and reply["verbs"]["start-gpu"]["available"] is True
+                  and reply["verbs"]["start-no-gpu"]["available"] is True,
+                  "a leased definition beside a domain that says %r is not a lease" % (word,))
+            reply = answer(machine=dict(machine, gpu_lease=word), spec=unleased())
+            check(reply["machine"].get("gpu_lease") is False
+                  and reply["verbs"]["start-gpu"]["reason"] == NO_LEASE
+                  and reply["verbs"]["start-no-gpu"]["reason"] == NO_LEASE,
+                  "a domain that says %r was given a lease its definition does not have"
+                  % (word,))
+        # A holder elsewhere costs a Machine without the lease nothing either.
+        answer(machine=plain, spec=unleased(), others=[other()], trust=trust_answer(None))
+        check(calls == baseline, "another Machine changed the probe cost of one without the lease")
+        for label, changes, reason in (
+                ("not ours", {"machine": dict(machine, managed=False), "spec": None},
+                 "%s does not manage this Machine" % PRODUCT),
+                ("ours without its definition", {"spec": None},
+                 "The definition of this Machine is missing"),
+                ("of unreadable identity", {"machine": dict(machine, managed=None)},
+                 "Who manages this Machine could not be read"),
+                ("not ours under the name of a leased definition",
+                 {"machine": dict(machine, managed=False)},
+                 "This Machine and its definition disagree about who manages it")):
+            reply = answer(**changes)
+            for verb in ("start-gpu", "start-no-gpu"):
+                entry = reply["verbs"][verb]
+                check(entry["available"] is False and entry["reason"] == reason,
+                      "%s on a Machine that is %s answered %r" % (verb, label, entry))
+            check(readings() == (1, 0),
+                  "a Machine that is %s cost a reading of the other rows or the ladder" % label)
+
+        # Contract 4: a Machine that runs, or is in any state Start refuses.
+        for state, reason in (("running", "The Machine is already running"),
+                              ("paused", "The Machine is paused, not shut off"),
+                              ("in shutdown", "The Machine is in shutdown, not shut off"),
+                              ("unknown", "The Machine is unknown, not shut off")):
+            reply = answer(machine=dict(machine, state=state), others=[other()])
+            for verb in ("start-gpu", "start-no-gpu"):
+                entry = reply["verbs"][verb]
+                check(entry["available"] is False and entry["reason"] == reason
+                      and entry["reason"] == reply["verbs"]["start"]["reason"],
+                      "%s on a leased Machine that is %s answered %r" % (verb, state, entry))
+            check(readings() == (1, 0),
+                  "a leased Machine that is %s cost a reading it cannot use" % state)
+            check(reply["machine"].get("gpu_lease") is True,
+                  "a leased Machine that is %s is not said to lease the GPU" % state)
+        crashed = answer(machine=dict(machine, state="crashed"))["verbs"]
+        check(crashed["start-gpu"]["available"] and crashed["start-no-gpu"]["available"],
+              "a leased Machine that crashed cannot be started either way")
+
+        # Contract 5: the verb launches its own operation, after the bridge
+        # has read everything again; a refusal launches nothing.
+        for verb, action in (("start-gpu", "vm.managed-start-gpu"),
+                             ("start-no-gpu", "vm.managed-start-no-gpu")):
+            check(run(verb) == "launched"
+                  and launched == [[bridge.OPERATION, "launch", action, name]],
+                  "%s did not hand %s to the operation launcher: %r" % (verb, action, launched))
+            check(readings() == ((2, 1) if verb == "start-gpu" else (1, 0)),
+                  "%s did not read again what it depends on, or read more: %r" % (verb, calls))
+            check(run(verb, machine=dict(machine, state="running")).startswith("refused")
+                  and not launched, "%s was launched for a running Machine" % verb)
+            check(run(verb, machine=plain, spec=unleased()) == "refused: " + NO_LEASE
+                  and not launched, "%s was launched for a Machine without the lease" % verb)
+        for label, changes, reason in refused:
+            check(run("start-gpu", **changes) == "refused: " + reason and not launched,
+                  "the start with the GPU was launched when %s: %r" % (label, launched))
+        check(run("start-no-gpu", others=[other()], trust=trust_answer(None)) == "launched"
+              and launched == [[bridge.OPERATION, "launch", "vm.managed-start-no-gpu", name]],
+              "the start without the GPU was refused while another Machine holds it")
 
 
 def static_cases(bridge) -> None:
@@ -853,16 +1452,18 @@ def diagnostics_cases() -> None:
                     expected += [("actions", "--resolve", action, "--domain", "dev-01")
                                  for action in ("vm.console", "vm.ssh")]
                     # A running product Machine may verify its provisioning
-                    # and close its access.
+                    # and close its access, and any running Machine of ours
+                    # may be force-stopped, this one without a card too.
                     expected += [("actions", "--resolve", action, "--spec", spec["path"], "--domain", "dev-01")
-                                 for action in ("machine.verify-existing", "machine.close-access")]
+                                 for action in ("machine.verify-existing", "machine.close-access",
+                                                "vm.force-stop")]
                 else:
                     expected += [("actions", "--resolve", "vm.managed-start", "--spec", spec["path"],
                                   "--domain", "dev-01")]
                 expected += [("machine", "inventory"), ("actions", "--resolve",
                              "machine.diagnostics" if state == "running" else "machine.diagnostics-host",
                              "--domain", "dev-01")]
-                check(calls == expected and len(calls) == (10 if state == "running" else 5),
+                check(calls == expected and len(calls) == (11 if state == "running" else 5),
                       "diagnostics capability CLI probe cost changed: %r" % (calls,))
                 result = execute()
                 check(result is not None, "valid diagnostics did not return saved metadata")
@@ -918,6 +1519,65 @@ def diagnostics_cases() -> None:
                 check(execute() is None and len(launches) == before,
                       "execution recheck allowed a stale capability for " + label)
                 inventories[key] = old
+
+            # A GPU-capable Machine is itself with the GPU, and without it
+            # only when its own live row says it is defined without (ADR 0019).
+            capable = {
+                "live": {**live, "device_profile": "vfio", "gpu_handoff_profile": "dev",
+                         "gpu_trust_profile": "dev", "gpu_policy_state": "verified"},
+                "product": {**product, "device_capability": "vfio", "gpu_handoff_profile": "dev"},
+                "spec": {**spec, "spec": {**spec["spec"], "device_profile": "vfio",
+                                          "gpu_handoff_profile": "dev"}},
+            }
+            standard = dict(inventories)
+            for label, accepted, facts in (
+                ("holding the GPU", True, {"vfio": True, "gpu_lease": None}),
+                ("leased and holding the GPU", True, {"vfio": True, "gpu_lease": "with"}),
+                ("leased and defined without the GPU", True, {"vfio": False, "gpu_lease": "without"}),
+                ("without the GPU and no row key", False, {"vfio": False}),
+                ("without the GPU and no lease", False, {"vfio": False, "gpu_lease": None}),
+                ("said to hold the GPU without a host device", False,
+                 {"vfio": False, "gpu_lease": "with"}),
+                ("without the GPU and an unknown lease word", False,
+                 {"vfio": False, "gpu_lease": "optional"}),
+                ("without the GPU and a truthy lease", False, {"vfio": False, "gpu_lease": True}),
+                ("leased with unreadable host devices", False, {"vfio": None, "gpu_lease": "without"}),
+                ("leased without the GPU and no policy", False,
+                 {"vfio": False, "gpu_lease": "without", "gpu_policy_state": "missing",
+                  "gpu_trust_profile": None}),
+                ("leased without the GPU and a leftover policy", False,
+                 {"vfio": False, "gpu_lease": "without", "gpu_policy_state": "unexpected"}),
+                ("leased without the GPU and another policy", False,
+                 {"vfio": False, "gpu_lease": "without", "gpu_trust_profile": "dirty"}),
+            ):
+                inventories.update({key: [row] for key, row in capable.items()})
+                inventories["live"] = [{**capable["live"], **facts}]
+                before = len(launches)
+                try:
+                    try:
+                        available = offered()["available"]
+                    except bridge.Refused:
+                        available = False
+                    check(available is accepted,
+                          "a GPU-capable Machine %s was %s diagnostics"
+                          % (label, "refused" if accepted else "offered"))
+                    result = execute()
+                    check((result is not None and len(launches) == before + 1) if accepted
+                          else (result is None and len(launches) == before),
+                          "the execution recheck %s a GPU-capable Machine %s"
+                          % ("refused" if accepted else "allowed", label))
+                finally:
+                    inventories.update(standard)
+            # The lease's word gives a standard Machine no host device.
+            inventories["live"] = [{**live, "vfio": True, "gpu_lease": "without"}]
+            before = len(launches)
+            try:
+                check(not offered()["available"], "a standard Machine holding a host device was offered diagnostics")
+            except bridge.Refused:
+                pass
+            check(execute() is None and len(launches) == before,
+                  "the execution recheck allowed a standard Machine holding a host device")
+            inventories.update(standard)
 
             # A state change after capability is read selects host-only at execution.
             check(offered()["available"], "fixture capability not ready")
@@ -977,8 +1637,10 @@ def diagnostics_cases() -> None:
 def main() -> int:
     bridge = load_bridge()
     choose_action_cases(bridge)
+    plain_refusal_cases(bridge)
     ssh_parity_cases(bridge)
     capability_cases(bridge)
+    gpu_start_cases()
     static_cases(bridge)
     creation_cases(bridge)
     workbench_cases(bridge)

@@ -107,7 +107,8 @@ def domains(ctx):
                      "managed": None, "product_managed": None,
                      "image": None, "image_sha256": None,
                      "device_profile": None, "lifecycle": None,
-                     "network_profile": None, "gpu_handoff_profile": None}
+                     "network_profile": None, "gpu_handoff_profile": None,
+                     "gpu_lease": None}
                 )
         ctx.cache["inventory.domains"] = collected
     return ctx.cache["inventory.domains"]

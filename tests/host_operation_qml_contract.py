@@ -247,6 +247,46 @@ BODY = r'''
             check(recovery.records[0].phase === "completed",
                   "a fresh Workbench reading did not verify the candidate's Start");
 
+            // A Machine that may hold the GPU is started with it or without
+            // it by two actions of their own (ADR 0019). Each is a Start of
+            // that Machine: busy while it runs, and verified only by a fresh
+            // reading that shows it running.
+            const gpuStart = "6".repeat(32);
+            const started = () => recovery.records.find(r => r.id === gpuStart) || {};
+            for (const action of ["vm.managed-start-gpu", "vm.managed-start-no-gpu"]) {
+                recovery.records = [];
+                recovery.workbench = [];
+                recovery.inventory = [{name: "one", state: "shut off"}];
+                recovery.inventoryObservedAt = (epoch + 1) * 1000;
+                recovery.now = (epoch + 1) * 1000;
+                check(recovery.snapshot({schema: 1, operations: [
+                    payload(gpuStart, "one", "running", 1, null, action)]}),
+                      action + ": its record made the operation snapshot unknown");
+                check(recovery.known && recovery.busyFor("one") && !recovery.busyFor("two")
+                      && recovery.records.length === 1 && started().verb === "start",
+                      action + ": not tracked as a Start of its Machine");
+                recovery.apply(payload(gpuStart, "one", "succeeded", 2, 0, action), gpuStart);
+                check(started().phase === "verifying" && recovery.busyFor("one"),
+                      action + ": rc zero claimed a running Machine");
+                recovery.inventoryObservedAt = (epoch + 2.5) * 1000;
+                check(started().phase === "verifying",
+                      action + ": a Machine read shut off verified its Start");
+                recovery.inventory = [{name: "one", state: "running"}];
+                recovery.inventoryObservedAt = (epoch + 3) * 1000;
+                check(started().phase === "completed" && !recovery.busyFor("one")
+                      && String(started().detail).indexOf("backend state verified: running") >= 0,
+                      action + ": a fresh Running reading did not verify the Start");
+            }
+            // An id that only resembles a start is no known operation.
+            for (const action of ["vm.managed-start-gpus", "vm.managed-start-",
+                                  "vm.managed-start-with-gpu", "vm.managed-start-nogpu"]) {
+                recovery.records = [];
+                check(!recovery.snapshot({schema: 1, operations: [
+                    payload(gpuStart, "one", "running", 1, null, action)]})
+                      && !recovery.known && recovery.records.length === 0,
+                      action + ": an unknown action was tracked");
+            }
+
             // The host's clock may be corrected backwards at any moment. What
             // is on screen is verified by a reading that came after the end
             // was seen, within a minute of real time, whatever the dates say.
@@ -364,6 +404,68 @@ BODY = r'''
                   "a failed Workbench read did not say why");
             check(lifecycle.applyWorkbench(JSON.stringify(Object.assign({}, bench, {candidates: []})), 0, "")
                   && lifecycle.workbenchState === "empty", "an empty Workbench was not empty");
+
+            // The Machine pane asks for a start that chooses the GPU by its
+            // own verb (ADR 0019). The bridge is run with that verb, and the
+            // answer is the record of the action that verb launches, no
+            // other: the tracker reads both actions as a Start, so only the
+            // verb tells them apart. An adopted record holds the Machine; a
+            // dispatch that ends without one is said to have failed.
+            const gpuStarts = {"start-gpu": "vm.managed-start-gpu",
+                               "start-no-gpu": "vm.managed-start-no-gpu"};
+            const gpuTracker = lifecycle.trackerFixture;
+            let gpuSettled = [];
+            lifecycle.settled.connect((verb, machine, phase, detail) => {
+                gpuSettled.push([verb, machine, phase].join(":"));
+            });
+            let gpuCase = 0;
+            for (const verb of Object.keys(gpuStarts)) {
+                for (const action of ["vm.managed-start-gpu", "vm.managed-start-no-gpu",
+                                      "vm.managed-start", "vm.managed-shutdown"]) {
+                    const id = "0123456789abcdef"[gpuCase++].repeat(32);
+                    const own = action === gpuStarts[verb];
+                    lifecycle.runnerFixture.running = false;
+                    lifecycle.pendingVerb = "";
+                    lifecycle.pendingMachine = "";
+                    gpuTracker.records = [];
+                    check(gpuTracker.snapshot({schema: 1, operations: []}),
+                          "the fixture snapshot of the starts was refused");
+                    gpuSettled = [];
+                    check(lifecycle.invoke(verb, "four"), verb + " was not dispatched");
+                    check(JSON.stringify(lifecycle.runnerFixture.command)
+                          === JSON.stringify([lifecycle.bridge, verb, "four"]),
+                          verb + " did not run the bridge with its own verb");
+                    check(!lifecycle.invoke(verb, "four") && !lifecycle.invoke("start", "four"),
+                          "a second start was dispatched beside " + verb);
+                    lifecycle.applyOperationLine(JSON.stringify(
+                        payload(id, "four", "dispatched", 0, null, action)));
+                    lifecycle.runnerFixture.running = false;
+                    lifecycle.runnerFixture.exited(0, 0);
+                    check(gpuTracker.records.some(r => r.id === id && r.machine === "four"
+                                                       && r.verb === "start") === own,
+                          verb + (own ? " did not adopt the record of " : " adopted the record of ")
+                          + action);
+                    check(lifecycle.busyFor("four") === own,
+                          verb + " answered by " + action + (own ? " does not hold" : " holds")
+                          + " its Machine");
+                    check(gpuSettled.join(",") === (own ? "" : verb + ":four:failed"),
+                          verb + " answered by " + action + " settled as: " + gpuSettled.join(","));
+                }
+            }
+            check(gpuCase === 8, "the starts that choose the GPU were not all tried");
+            check(lifecycle.labelFor("start-gpu") === "Start with the GPU"
+                  && lifecycle.labelFor("start-no-gpu") === "Start without the GPU"
+                  && !lifecycle.destructive("start-gpu") && !lifecycle.destructive("start-no-gpu")
+                  && !lifecycle.isConnection("start-gpu") && !lifecycle.isConnection("start-no-gpu"),
+                  "the two starts are not named, or are not plain lifecycle operations");
+            // The Power rows the pane may show, the starts that choose first.
+            check(JSON.stringify(lifecycle.powerVerbs)
+                  === JSON.stringify(["start-gpu", "start-no-gpu", "start", "shutdown", "reboot"])
+                  && JSON.stringify(lifecycle.gpuStartVerbs)
+                     === JSON.stringify(Object.keys(gpuStarts))
+                  && lifecycle.gpuStartVerbs.every(verb => lifecycle.verbs.indexOf(verb) >= 0),
+                  "the Power rows do not list the start with the GPU, the start without it, "
+                  + "Start, Shut down and Reboot");
 
             // Allowing a USB device (ADR 0038) is its own operation, bound to
             // the vendor:product the operator saw: one per port whatever its

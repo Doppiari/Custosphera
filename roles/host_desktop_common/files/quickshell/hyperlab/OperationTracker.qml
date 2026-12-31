@@ -26,7 +26,8 @@ QtObject {
     // ticks every two seconds.
     readonly property int datingMs: 5000
     readonly property var actionVerbs: ({
-        "vm.managed-start": "start", "vm.managed-shutdown": "shutdown",
+        "vm.managed-start": "start", "vm.managed-start-gpu": "start",
+        "vm.managed-start-no-gpu": "start", "vm.managed-shutdown": "shutdown",
         "vm.managed-reboot": "reboot", "vm.force-stop": "force-stop",
         "vm.power-cycle": "power-cycle", "vm.reset": "reset",
         "machine.verify-existing": "verify-existing", "machine.close-access": "close-access",

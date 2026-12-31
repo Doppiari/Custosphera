@@ -1,0 +1,51 @@
+---
+# custosphera-backup runs as root. The operator's account can write the
+# checkout, and so can anything that runs as him, so nothing root executes or
+# imports stays there: the program and the two modules it imports are copied
+# into folders that only root writes.
+- name: Create the settings and library folders of custosphera-backup
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /etc/custosphera-backup, mode: "0700"}
+    - {path: /usr/local/lib/custosphera-backup, mode: "0755"}
+
+- name: Name the Machine store it reads
+  ansible.builtin.copy:
+    content: "{{ {'store': hyperlab_root} | to_json }}\n"
+    dest: /etc/custosphera-backup/store.json
+    owner: root
+    group: root
+    mode: "0600"
+
+# The strict reader of a Machine record and the loader it needs: the same
+# two files every lifecycle operation reads a record with.
+- name: Install the record reader it imports
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../tools/{{ item }}"
+    dest: "/usr/local/lib/custosphera-backup/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - guest_plan.py
+    - guest_receipt.py
+
+- name: Install custosphera-backup
+  ansible.builtin.copy:
+    src: custosphera-backup.py
+    dest: /usr/local/bin/custosphera-backup
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Record that the host_backup brick landed
+  ansible.builtin.include_role:
+    name: brick_guard
+    tasks_from: stamp
+  vars:
+    brick_guard_brick: host_backup

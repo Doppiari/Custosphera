@@ -399,6 +399,9 @@ hl.bind(
 -- HYPERLAB_PARITY_ROUTE: hyperlabctl open console
 
 -- Reviewed physical-host audio ceiling.
+-- The speakers and the panel are the host's, so the host takes these five keys
+-- also while a guest viewer has grabbed the keyboard or inhibits shortcuts.
+-- With ALT they still reach a managed guest, whose own volume keys use it.
 hl.bind(
     "XF86AudioRaiseVolume",
     hl.dsp.exec_cmd(
@@ -407,6 +410,7 @@ hl.bind(
     ),
     {
         locked = true,
+        dont_inhibit = true,
         repeating = true,
     }
 )
@@ -419,6 +423,7 @@ hl.bind(
     ),
     {
         locked = true,
+        dont_inhibit = true,
         repeating = true,
     }
 )
@@ -431,6 +436,7 @@ hl.bind(
     ),
     {
         locked = true,
+        dont_inhibit = true,
     }
 )
 
@@ -441,6 +447,7 @@ hl.bind(
     ),
     {
         locked = true,
+        dont_inhibit = true,
         repeating = true,
     }
 )
@@ -452,6 +459,7 @@ hl.bind(
     ),
     {
         locked = true,
+        dont_inhibit = true,
         repeating = true,
     }
 )

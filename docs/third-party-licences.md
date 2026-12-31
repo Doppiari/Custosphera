@@ -287,7 +287,9 @@ The roles install Arch packages with `community.general.pacman` (or
 version. Arch Linux is a rolling distribution: an apply installs whatever the
 enabled mirrors serve that day. The versions below are those of the official
 package records (`core`, `extra`, `multilib`) on 2026-10-27, read from the
-JSON search API (`https://archlinux.org/packages/search/json/?name=<name>`).
+JSON search API (`https://archlinux.org/packages/search/json/?name=<name>`);
+`bubblewrap`, `virt-firmware` and `waypipe` were added later and read there on
+2026-12-26, and `libguestfs` and `openssh` on 2026-12-28.
 The licence column copies the record; the record names the package's own
 licence and does not inventory everything it embeds. The dependency closure
 of these packages was not resolved: it is an explicit requirement of any
@@ -297,8 +299,9 @@ Classes:
 
 - **H** host default: `playbooks/lab.yml` (`foundation.yml` plus
   `host_desktop_common`, `host_desktop_sway` and `looking_glass`);
-- **M** host, on a Machine operation: `guest` (create and reset) and
-  `workbench` (seal and derive);
+- **M** host, on a Machine operation: `guest` (create and reset),
+  `workbench` (seal and derive) and `image_factory` (the import of a Linux
+  image that claims the QEMU Guest Agent);
 - **O** optional host bricks with their own playbooks:
   `host_desktop_hyprland`, `host_audit`, `host_usbguard`, `qemu_apparmor`,
   `measured_boot`, `nitro_sense` (its out-of-tree build is disabled by
@@ -328,6 +331,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [binutils](https://archlinux.org/packages/core/x86_64/binutils/) | core 2.47-4 | FSFAP; GFDL-1.3; GPL-2.0-or-later; GPL-3.0-or-later; LGPL-2.0-or-later; LGPL-3.0-or-later | H | looking_glass |
 | [brightnessctl](https://archlinux.org/packages/extra/x86_64/brightnessctl/) | extra 0.5.1-3 | MIT | H | host_desktop_sway |
 | [btop](https://archlinux.org/packages/extra/x86_64/btop/) | extra 1.4.7-1 | Apache-2.0 | H | host_desktop_sway |
+| [bubblewrap](https://archlinux.org/packages/extra/x86_64/bubblewrap/) | extra 0.13.1-1 | LGPL-2.1-or-later | H | host_desktop_sway |
 | [celluloid](https://archlinux.org/packages/extra/x86_64/celluloid/) | extra 0.30-2 | GPL-3.0-or-later | H | host_desktop_sway |
 | [cmake](https://archlinux.org/packages/extra/x86_64/cmake/) | extra 4.4.4-1 | BSD-3-Clause | HG | looking_glass, guest_looking_glass_linux |
 | [dkms](https://archlinux.org/packages/extra/any/dkms/) | extra 3.4.4-1 | GPL-2.0-or-later | HOG | looking_glass, nitro_sense, guest_looking_glass_linux |
@@ -377,6 +381,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [nettle](https://archlinux.org/packages/core/x86_64/nettle/) | core 4.0-1 | LGPL-3.0-or-later OR GPL-2.0-or-later | H | looking_glass |
 | [nftables](https://archlinux.org/packages/extra/x86_64/nftables/) | extra 1.1.7-3 | GPL-2.0-only | HO | lab_isolation, service_exposure |
 | [noto-fonts](https://archlinux.org/packages/extra/any/noto-fonts/) | extra 2026.10.01-1 | OFL-1.1-no-RFN | HG | host_desktop_sway, guest_desktop_hyprland |
+| [openssh](https://archlinux.org/packages/core/x86_64/openssh/) | core 10.6p2-1 | 0BSD; BSD-2-Clause; BSD-3-Clause; ISC; LicenseRef-Public-Domain; MIT | H | base |
 | [pamixer](https://archlinux.org/packages/extra/x86_64/pamixer/) | extra 1.6-4 | GPL-3.0-or-later | HG | host_desktop_sway, guest_desktop_hyprland |
 | [papirus-icon-theme](https://archlinux.org/packages/extra/any/papirus-icon-theme/) | extra 20260801-1 | GPL-3.0 | HG | host_desktop_sway, guest_desktop_hyprland |
 | [pavucontrol](https://archlinux.org/packages/extra/x86_64/pavucontrol/) | extra 6.2-2 | GPL-2.0-or-later | H | host_desktop_sway |
@@ -406,6 +411,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [ttf-dejavu](https://archlinux.org/packages/extra/any/ttf-dejavu/) | extra 2.37+18+g9b5d1b2f-8 | custom | H | looking_glass |
 | [ttf-jetbrains-mono-nerd](https://archlinux.org/packages/extra/any/ttf-jetbrains-mono-nerd/) | extra 3.5.1-2 | OFL-1.1-no-RFN | HG | host_desktop_sway, guest_desktop_hyprland |
 | [udisks2](https://archlinux.org/packages/extra/x86_64/udisks2/) | extra 2.11.2-1 | GPL-2.0-or-later; LGPL-2.0-or-later | H | host_desktop_sway |
+| [virt-firmware](https://archlinux.org/packages/extra/any/virt-firmware/) | extra 26.12.1-1 | GPL-2.0-or-later | H | kvm_host |
 | [virt-viewer](https://archlinux.org/packages/extra/x86_64/virt-viewer/) | extra 11.0-4 | GPL | H | host_desktop_sway |
 | [vulkan-intel](https://archlinux.org/packages/extra/x86_64/vulkan-intel/) | extra 26.2.5-1 | MIT AND BSD-3-Clause AND SGI-B-2.0 | H | host_desktop_sway |
 | [vulkan-tools](https://archlinux.org/packages/extra/x86_64/vulkan-tools/) | extra 1.4.363.0-1 | Apache-2.0 | H | host_desktop_sway |
@@ -413,6 +419,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [wayland](https://archlinux.org/packages/extra/x86_64/wayland/) | extra 1.26.0-1 | MIT | H | looking_glass |
 | [wayland-protocols](https://archlinux.org/packages/extra/any/wayland-protocols/) | extra 1.49-1 | MIT | H | looking_glass |
 | [wayland-utils](https://archlinux.org/packages/extra/x86_64/wayland-utils/) | extra 1.3.0-1 | MIT | H | host_desktop_sway |
+| [waypipe](https://archlinux.org/packages/extra/x86_64/waypipe/) | extra 0.11.3-1 | MIT | HG | host_desktop_sway, guest_desktop_hyprland |
 | [wireplumber](https://archlinux.org/packages/extra/x86_64/wireplumber/) | extra 0.5.18-1 | MIT | HG | host_desktop_sway, guest_desktop_hyprland |
 | [wl-clipboard](https://archlinux.org/packages/extra/x86_64/wl-clipboard/) | extra 2.3.0-1 | GPL-3.0-or-later | HG | host_desktop_sway, guest_desktop_hyprland |
 | [xdg-desktop-portal-gtk](https://archlinux.org/packages/extra/x86_64/xdg-desktop-portal-gtk/) | extra 1.15.3-2 | LGPL-2.0-or-later | HOG | host_desktop_sway, host_desktop_hyprland, guest_desktop_hyprland |
@@ -421,6 +428,7 @@ packages (`host_desktop_sway_removed_packages`,
 | [zoxide](https://archlinux.org/packages/extra/x86_64/zoxide/) | extra 0.10.0-1 | MIT | H | host_desktop_sway |
 | [cloud-image-utils](https://archlinux.org/packages/extra/any/cloud-image-utils/) | extra 0.34-1 | GPL-3.0-only | M | guest |
 | [guestfs-tools](https://archlinux.org/packages/extra/x86_64/guestfs-tools/) | extra 1.56.1-1 | GPL-2.0-or-later; LGPL-2.1-or-later | M | workbench |
+| [libguestfs](https://archlinux.org/packages/extra/x86_64/libguestfs/) | extra 1.60.1-3 | GPL-2.0-or-later; LGPL-2.1-or-later | M | image_factory |
 | [qemu-audio-spice](https://archlinux.org/packages/extra/x86_64/qemu-audio-spice/) | extra 11.1.2-1 | BSD-2-Clause; BSD-2-Clause-Patent; BSD-3-Clause; CC0-1.0; FSFAP; GPL-1.0-or-later; GPL-2.0-only; GPL-2.0-only WITH Linux-syscall-note; GPL-2.0-only WITH Linux-syscall-note OR BSD-2-Clause; GPL-2.0-only WITH Linux-syscall-note OR BSD-3-Clause; GPL-2.0-or-later; GPL-2.0-or-later OR BSD-3-Clause; GPL-2.0-or-later WITH Linux-syscall-note; ISC; LGPL-2.0-or-later; LGPL-2.1-only OR BSD-3-Clause; LGPL-2.1-or-later; LicenseRef-Public-Domain; MIT | M | guest |
 | [qemu-chardev-spice](https://archlinux.org/packages/extra/x86_64/qemu-chardev-spice/) | extra 11.1.2-1 | BSD-2-Clause; BSD-2-Clause-Patent; BSD-3-Clause; CC0-1.0; FSFAP; GPL-1.0-or-later; GPL-2.0-only; GPL-2.0-only WITH Linux-syscall-note; GPL-2.0-only WITH Linux-syscall-note OR BSD-2-Clause; GPL-2.0-only WITH Linux-syscall-note OR BSD-3-Clause; GPL-2.0-or-later; GPL-2.0-or-later OR BSD-3-Clause; GPL-2.0-or-later WITH Linux-syscall-note; ISC; LGPL-2.0-or-later; LGPL-2.1-only OR BSD-3-Clause; LGPL-2.1-or-later; LicenseRef-Public-Domain; MIT | M | guest |
 | [qemu-ui-spice-core](https://archlinux.org/packages/extra/x86_64/qemu-ui-spice-core/) | extra 11.1.2-1 | BSD-2-Clause; BSD-2-Clause-Patent; BSD-3-Clause; CC0-1.0; FSFAP; GPL-1.0-or-later; GPL-2.0-only; GPL-2.0-only WITH Linux-syscall-note; GPL-2.0-only WITH Linux-syscall-note OR BSD-2-Clause; GPL-2.0-only WITH Linux-syscall-note OR BSD-3-Clause; GPL-2.0-or-later; GPL-2.0-or-later OR BSD-3-Clause; GPL-2.0-or-later WITH Linux-syscall-note; ISC; LGPL-2.0-or-later; LGPL-2.1-only OR BSD-3-Clause; LGPL-2.1-or-later; LicenseRef-Public-Domain; MIT | M | guest |
@@ -489,6 +497,15 @@ packages (`host_desktop_sway_removed_packages`,
 `iptables-nft` in `kvm_host_packages` has no package record of that name:
 core `iptables` 1.8.13-1 provides and replaces it. This is a package-name
 finding, not a licence one ([section 11](#11-findings-outside-licensing)).
+
+`kvm_host` uses `virt-firmware` on the host to put Microsoft's Secure Boot keys
+into a copy of the empty variable store of `edk2-ovmf`. The certificates come
+with that package; on 2026-12-26 each one was byte for byte the file Microsoft
+publishes in
+[microsoft/secureboot_objects](https://github.com/microsoft/secureboot_objects)
+at `81b51ff1a4bcbba9f61464df6c2d9413b86f687d` (BSD-2-Clause-Patent). Neither the
+store nor a certificate is in this repository; an image that carried the store
+would redistribute both.
 
 ### Debian conditional default
 

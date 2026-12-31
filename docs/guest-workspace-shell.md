@@ -23,6 +23,15 @@ the same rice without being riced again by hand.
 | `gaming-dirty` | `guest-arch-gaming-dirty.yml` | dirty | `hyperlab-gaming-dirty`, `dirty/02` | Lutris, Wine, winetricks, GameMode, MangoHud | Play, Modding, Launchers, System |
 | `personal` | `guest-arch-personal.yml` | clean | `hyperlab-gaming-clean`, `clean/02` | Firefox, KeePassXC | Accounts, Mail, Documents, System |
 
+While a new Machine with the `dev`, `gaming-clean` or `gaming-dirty` profile is
+being created, its screen can go black twice, and it is right so: the profile
+restarts it once into the Zen kernel and once for the NVIDIA driver, and only
+when they are waiting for it. `personal` keeps the stock kernel and never
+restarts. Once the creation has ended and the Machine's access is closed, a
+profile restarts nothing; it stops and asks you to. A Machine set up by hand
+and never closed still counts as being created: close its access, or save your
+work, before applying a profile ([the first Machine](first-machine.md#3-the-rice)).
+
 Store accounts that own purchases live only in `gaming-clean`; `gaming-dirty`
 never installs a store client. The VM specs `arch-gaming-clean` and
 `arch-gaming-dirty` place them on their networks, take the GPU at their own
@@ -314,6 +323,31 @@ Nothing depends on the shell being up:
 The role installs the shell only for the reviewed Quickshell API series
 (`guest_desktop_hyprland_quickshell_series`, currently 0.3).
 
+## The session without the GPU
+
+A workstation set up for a passed NVIDIA card
+(`guest_desktop_hyprland_nvidia_only`) can also be started without it. Its
+login hook first reads the guest's own PCI bus. When the bus has no NVIDIA
+display function (vendor `0x10de`, class `0x03xxxx`; the card's audio function
+alone does not count), the hook does not wait for the card: it starts the
+session at once with `HYPERLAB_GUEST_GPU=absent` and without `AQ_DRM_DEVICES`
+and `AQ_NO_KMS_REQUIREMENT`, so Hyprland takes the emulated display. The
+startup command that creates `HEADLESS-0` checks that marker in its own shell
+and then creates nothing; the emulated output has no monitor rule of its own,
+so Hyprland gives it its preferred mode. With the display function on the bus
+nothing changes: the hook waits for the card and its driver and refuses the
+login when they do not come. A bus that cannot be read completely (a missing
+or empty root, a device without a readable vendor or class) is not taken for
+a bus without the card, and the wait stays. The marker only tells the guest's
+own session which display it has; the host never reads it, and still decides
+from the domain it observes which run holds the GPU. A session without the
+GPU keeps the look and the idle policy of the session with it. The Machine
+has no Looking Glass device in that run, so the session is reached on its
+emulated console. This is software-verified in
+`tests/guest_login_without_gpu_contract.py`; no workstation has yet been
+started without its GPU on hardware, so whether Hyprland draws on the
+emulated display is still a physical check.
+
 ## Verification
 
 | Contract | Proves |
@@ -321,7 +355,9 @@ The role installs the shell only for the reviewed Quickshell API series
 | `tests/guest_desk_helper_contract.py` | Desk arithmetic, slot memory, project slots and launches, remembered applications, quiet Desks, focus, time tracking, refused configuration |
 | `tests/guest_workspace_shell_runtime_contract.py` | the real QML in an offscreen scene: readouts, Desks, overview, launcher, refusals |
 | `tests/guest_workspace_shell_contract.py` | no trust or host knowledge in the guest, lock in hyprlock, keys and fallbacks, role wiring |
+| `tests/guest_profile_restart_contract.py` | when a profile restarts the Machine: only while it is being created, at most twice, never in a second pass |
 | `tests/guest_presentation_contract.py` | exactly one bar, fullscreen and tearing policy |
+| `tests/guest_login_without_gpu_contract.py` | the login hook starts the session at once when the PCI bus has no NVIDIA display function and waits as before when it has one; the headless output is created only with the GPU |
 | `tests/keybinding_namespace_security_contract.py` | every guest key stays in `ALT` |
 
 With `HYPERLAB_RENDER_OUT=dir`, the runtime contract saves a capture of each

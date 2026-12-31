@@ -17,11 +17,11 @@
     name: "{{ kvm_host_packages }}"
     state: present
 
-# A check mode run on a host without libvirt cannot preview its sockets or
-# its group: the packages are only "would be installed", so the units and
-# the libvirt group do not exist yet. It says so instead of failing, and
-# skips only what needs the packages. A run that changes the host always
-# has them by now.
+# A check mode run on a host without libvirt cannot preview its sockets, its
+# group or its firmware: the packages are only "would be installed", so the
+# units, the libvirt group and edk2-ovmf's files do not exist yet. It says so
+# instead of failing, and skips only what needs the packages. A run that
+# changes the host always has them by now.
 - name: Look for the libvirt socket unit
   ansible.builtin.stat:
     path: /usr/lib/systemd/system/libvirtd.socket
@@ -37,8 +37,9 @@
     msg: >-
       Check mode: libvirt is not installed yet, so its sockets and its group
       cannot be previewed. When applied, the role installs the stack, enables
-      and starts libvirtd.socket and virtlogd.socket, and adds
-      {{ admin_user }} to the libvirt group.
+      and starts libvirtd.socket and virtlogd.socket, adds {{ admin_user }}
+      to the libvirt group, and installs the Secure Boot firmware with
+      Microsoft's keys.
 
 - name: Enable socket activation
   when: not kvm_host_describe_only | bool
@@ -56,6 +57,145 @@
     name: "{{ admin_user }}"
     groups: libvirt
     append: true
+
+# Windows Machines ask libvirt for Secure Boot with enrolled keys, and Arch's
+# edk2-ovmf ships its Secure Boot firmware with an empty variable store. The
+# role makes a store with Microsoft's keys and installs the descriptor through
+# which libvirt finds it. The store decides what a Machine trusts at boot, so
+# only the reviewed bytes are installed: a newer virt-firmware that enrols
+# other certificates stops the role. A store already in place is not rebuilt.
+- name: Offer Secure Boot with Microsoft's keys
+  when: not kvm_host_describe_only | bool
+  block:
+    - name: Look at Arch's Secure Boot firmware
+      ansible.builtin.stat:
+        path: "{{ kvm_host_ovmf_code }}"
+        get_checksum: false
+      register: kvm_host_ovmf_firmware
+
+    - name: Look at Arch's empty variable store
+      ansible.builtin.stat:
+        path: "{{ kvm_host_ovmf_empty_store }}"
+        checksum_algorithm: sha256
+      register: kvm_host_ovmf_empty
+
+    - name: Refuse a firmware the reviewed store was not made for
+      ansible.builtin.assert:
+        that:
+          - kvm_host_ovmf_firmware.stat.exists
+          - kvm_host_ovmf_firmware.stat.isreg
+          - kvm_host_ovmf_empty.stat.exists
+          - kvm_host_ovmf_empty.stat.isreg
+          - kvm_host_ovmf_empty.stat.checksum == kvm_host_ovmf_empty_store_sha256
+        fail_msg: >-
+          edk2-ovmf does not have the Secure Boot firmware and the empty
+          variable store that the store with Microsoft's keys was reviewed for
+          ({{ kvm_host_ovmf_code }}, {{ kvm_host_ovmf_empty_store }}), so
+          nothing was installed for Windows Machines. Review the new firmware
+          with tools/build_microsoft_vars.py.
+        quiet: true
+
+    - name: Look at the installed variable store
+      ansible.builtin.stat:
+        path: "{{ kvm_host_ovmf_microsoft_store }}"
+        checksum_algorithm: sha256
+      register: kvm_host_ovmf_installed
+
+    - name: Create the directories of the store and its descriptor
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ kvm_host_ovmf_microsoft_store | dirname | dirname }}"
+        - "{{ kvm_host_ovmf_microsoft_store | dirname }}"
+        - "{{ kvm_host_ovmf_descriptor_directory }}"
+      register: kvm_host_ovmf_directories
+
+    - name: Say that the variable store would be built
+      when:
+        - ansible_check_mode
+        - kvm_host_ovmf_installed.stat.checksum | default('') != kvm_host_ovmf_microsoft_store_sha256
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: the variable store with Microsoft's keys is missing or
+          differs. When applied, the role builds it and installs it at
+          {{ kvm_host_ovmf_microsoft_store }}.
+
+    - name: Build the variable store with Microsoft's keys
+      when:
+        - not ansible_check_mode
+        - kvm_host_ovmf_installed.stat.checksum | default('') != kvm_host_ovmf_microsoft_store_sha256
+      block:
+        - name: Create a private directory for the build
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: .ovmf
+          register: kvm_host_ovmf_build
+
+        - name: Enrol Microsoft's keys in a copy of the empty store
+          ansible.builtin.command:
+            argv: >-
+              {{ ['/usr/bin/virt-fw-vars', '--input', kvm_host_ovmf_empty_store]
+                 + kvm_host_ovmf_enrol_options
+                 + ['--output', kvm_host_ovmf_build.path ~ '/store.fd'] }}
+          changed_when: true
+
+        - name: Look at the variable store that was built
+          ansible.builtin.stat:
+            path: "{{ kvm_host_ovmf_build.path }}/store.fd"
+            checksum_algorithm: sha256
+          register: kvm_host_ovmf_built
+
+        - name: Refuse a variable store that is not the reviewed one
+          ansible.builtin.assert:
+            that:
+              - kvm_host_ovmf_built.stat.exists
+              - kvm_host_ovmf_built.stat.isreg
+              - kvm_host_ovmf_built.stat.checksum == kvm_host_ovmf_microsoft_store_sha256
+            fail_msg: >-
+              virt-fw-vars did not build the reviewed variable store with
+              Microsoft's Secure Boot keys, so nothing was installed for
+              Windows Machines. virt-firmware may enrol other certificates
+              now: review them with tools/build_microsoft_vars.py.
+            quiet: true
+
+        - name: Install the variable store with Microsoft's keys
+          ansible.builtin.copy:
+            src: "{{ kvm_host_ovmf_build.path }}/store.fd"
+            dest: "{{ kvm_host_ovmf_microsoft_store }}"
+            remote_src: true
+            owner: root
+            group: root
+            mode: "0644"
+
+      always:
+        - name: Remove the private directory of the build
+          when: kvm_host_ovmf_build.path is defined
+          ansible.builtin.file:
+            path: "{{ kvm_host_ovmf_build.path }}"
+            state: absent
+
+    - name: Keep the installed variable store closed to other writers
+      when: kvm_host_ovmf_installed.stat.checksum | default('') == kvm_host_ovmf_microsoft_store_sha256
+      ansible.builtin.file:
+        path: "{{ kvm_host_ovmf_microsoft_store }}"
+        state: file
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Check mode cannot preview a copy into a directory it only announced.
+    - name: Install the descriptor that pairs the store with the firmware
+      when: not (ansible_check_mode and kvm_host_ovmf_directories is changed)
+      ansible.builtin.copy:
+        src: 51-custosphera-ovmf-microsoft-keys.json
+        dest: "{{ kvm_host_ovmf_descriptor_directory }}/51-custosphera-ovmf-microsoft-keys.json"
+        owner: root
+        group: root
+        mode: "0644"
 
 - name: Record that the kvm_host brick landed
   ansible.builtin.include_role:

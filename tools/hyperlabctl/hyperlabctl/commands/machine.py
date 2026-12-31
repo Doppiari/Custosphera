@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import document as doc
+from ..composer import generated_root, remove_spec
 from ..errors import ContractError, HyperlabError, Unavailable
 from ..inventory import bridge_networks, domain_names
 from ..machine_factory import (
@@ -38,9 +39,11 @@ from ..machine_provision import (
     check_existing_provisioning,
     close_access_step,
     creation_plan,
+    keep_deleted_logs,
     provision_steps,
     provisioning_running,
     provisioning_status,
+    read_receipt,
     same_document,
     sudo_verdict,
     validate_pinned_ssh,
@@ -51,6 +54,8 @@ from ..machine_provision import (
 )
 from ..machine_registry import (
     PublishedRecord,
+    _machine_path,
+    _registry_directory,
     interruption,
     list_machines,
     publish_machine,
@@ -63,6 +68,11 @@ from ..machine_registry import (
 )
 from ..render import DomainSpheres, machine_cards
 from .base import Command
+
+
+# How long forget waits for one libvirt domain list, in seconds: what the
+# command runner gives a virsh call by default.
+FORGET_VIRSH_TIMEOUT = 15
 
 
 def _identify(
@@ -130,6 +140,142 @@ def _remove_staged_spec(
         )
 
     return None
+
+
+def _own_file(
+    path: Path,
+    what: str,
+) -> bool:
+    """True for a regular file of this user, False when nothing is there.
+
+    Anything else at that path, a link included, is a refusal: `forget`
+    removes only what the platform wrote for the Machine.
+    """
+
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise Unavailable(
+            f"cannot inspect the {what} {path}: {exc.strerror}"
+        ) from exc
+
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.getuid()
+    ):
+        raise ContractError(
+            f"the {what} {path} is not a regular file of this user"
+        )
+
+    return True
+
+
+def _domain_names_now(
+    ctx,
+) -> list[str]:
+    """The libvirt domain list as it is at this moment.
+
+    `ctx.virsh` answers a repeated call from the first one's result, so a
+    second look through `domain_names()` in the same process would only
+    read the first again.
+    """
+
+    result = ctx.virsh_uncached(
+        "list",
+        "--all",
+        "--name",
+        timeout=FORGET_VIRSH_TIMEOUT,
+    )
+
+    if result.rc == 127:
+        raise Unavailable(
+            "virsh is not installed on this host"
+        )
+
+    if not result.ok:
+        raise Unavailable(
+            f"virsh could not list domains: {result.stderr.strip()}"
+        )
+
+    return result.lines()
+
+
+def _forget_stopped(
+    name: str,
+    reason: str,
+    present: list[Path],
+    record: Path,
+    logs: list[tuple[Path, Path]],
+    lock: Path,
+) -> str:
+    """What a forget that stopped half way removed, moved and kept, and how
+    to finish.
+
+    Read from the directories themselves, not from what the steps reported:
+    a removal that was made and then could not be synced is still made. A
+    log is moved when it is gone from where it was and its kept name is
+    there; one that is still where it was is kept, whatever became of the
+    other name.
+    """
+
+    removed = [
+        str(path)
+        for path in present
+        if not os.path.lexists(path)
+    ]
+    kept = [
+        str(path)
+        for path in present
+        if os.path.lexists(path)
+    ]
+    moved = []
+
+    for source, destination in logs:
+        if os.path.lexists(source):
+            kept.append(
+                str(source)
+            )
+        elif os.path.lexists(destination):
+            moved.append(
+                f"{source} to {destination}"
+            )
+        else:
+            removed.append(
+                str(source)
+            )
+
+    # Taken by this command, so it was there: it is the last to go.
+    (kept if os.path.lexists(lock) else removed).append(
+        str(lock)
+    )
+
+    said = (
+        f"forgetting {name} stopped ({reason}); "
+        f"removed: {', '.join(removed) or 'nothing'}; "
+        + (
+            f"moved: {', '.join(moved)}; "
+            if moved
+            else ""
+        )
+        + f"kept: {', '.join(kept) or 'nothing'}"
+    )
+
+    if os.path.lexists(record):
+        # The record is what the command finds the Machine by.
+        return (
+            f"{said}; to finish, run "
+            f"hyperlabctl machine forget {name} --confirm {name}"
+        )
+
+    if kept:
+        return (
+            f"{said}; the record of {name} is gone, so move or remove "
+            "what is kept by hand"
+        )
+
+    return said
 
 
 def _undo_creation(
@@ -909,6 +1055,24 @@ class MachineCommand(Command):
             required=True,
         )
 
+        forget = sub.add_parser(
+            "forget",
+            help=(
+                "once its domain is destroyed, remove what still names a "
+                "Machine: its runtime inventory, generated spec, record "
+                "and provisioning receipt; its provisioning logs are kept "
+                "under provisioning/deleted/"
+            ),
+        )
+        forget.add_argument(
+            "machine_id",
+        )
+        forget.add_argument(
+            "--confirm",
+            metavar="NAME",
+            help="the Machine's name again, exactly",
+        )
+
         sub.add_parser(
             "create-plan",
             help="what the shell may offer when it creates a Machine (JSON)",
@@ -987,6 +1151,12 @@ class MachineCommand(Command):
 
         if action == "withdraw":
             return self._withdraw(
+                args,
+                ctx,
+            )
+
+        if action == "forget":
+            return self._forget(
                 args,
                 ctx,
             )
@@ -1379,6 +1549,288 @@ class MachineCommand(Command):
                 indent=2,
             )
         )
+
+        return 0
+
+    def _forget(self, args, ctx):
+        """Remove what still names a Machine whose domain is gone.
+
+        The root-only image store cannot be seen from here, so this runs
+        after `vm-destroy.yml` succeeded and refuses whatever says the
+        Machine may be more than files of this user: a domain, a run in
+        progress, a creation that stopped in its first step.
+
+        The provisioning logs are not removed: they are kept under
+        provisioning/deleted/ with the time of this command, and the
+        Machine's lock is the last thing to go, while it is still held.
+        """
+
+        from .open import _runtime_inventory_path
+
+        name = args.machine_id
+
+        if args.confirm != name:
+            raise ContractError(
+                f"forget removes what names {name}; "
+                f"repeat it with --confirm {name}"
+            )
+
+        root = _repo_root(
+            ctx
+        )
+
+        with registry_lock():
+            # Refuses an unknown Machine, and a name that is not one,
+            # before any path is built from it.
+            record = read_machine(
+                name
+            )
+
+            # Names this record, and no other, to withdraw_machine().
+            digest = record_sha256(
+                name
+            )
+
+            record_path = _machine_path(
+                _registry_directory(
+                    create=False,
+                ),
+                name,
+            )
+
+            # A domain keeps everything that names it, and so does a
+            # libvirt list that cannot be read.
+            if name in _domain_names_now(
+                ctx
+            ):
+                raise ContractError(
+                    f"a libvirt domain named {name} exists; destroy it "
+                    f"with vm-destroy.yml before forgetting {name}"
+                )
+
+            # Never waited for: a provisioning or a verification holds it
+            # for as long as it runs.
+            with verification_lock(
+                name
+            ) as receipt_path:
+                receipt, problem = read_receipt(
+                    name
+                )
+
+                # Only a missing receipt says nothing ran. One that cannot
+                # be read may hide a creation that stopped in step 1.
+                if receipt is None and problem != "missing":
+                    raise ContractError(
+                        f"{name} is kept: {problem} ({receipt_path})"
+                    )
+
+                # Read under the Machine's lock, "running" is a run that
+                # died. Step 1 writes to the image store as root; cut off
+                # there, the record and the spec are all that is left to
+                # find those files with.
+                if (
+                    receipt is not None
+                    and receipt["record_sha256"] == digest
+                    and receipt["state"] in ("failed", "interrupted", "running")
+                    and receipt["steps"][0]["result"] != "ok"
+                ):
+                    raise ContractError(
+                        f"The creation of {name} stopped in step 1; the "
+                        "image store may still hold part of it, so "
+                        f"{name} is kept."
+                    )
+
+                inventory = _runtime_inventory_path(
+                    name
+                )
+
+                # An empty or relative XDG_RUNTIME_DIR would name a file
+                # of the working directory, which is nobody's inventory.
+                if not inventory.is_absolute():
+                    raise Unavailable(
+                        "the runtime directory is not an absolute path: "
+                        f"{inventory.parent}"
+                    )
+
+                spec = generated_root(
+                    root
+                ) / f"{name}.yml"
+
+                present = [
+                    path
+                    for path, what in (
+                        (inventory, "runtime inventory"),
+                        (spec, "generated spec"),
+                        (record_path, "Machine record"),
+                        (receipt_path, "provisioning receipt"),
+                    )
+                    if _own_file(
+                        path,
+                        what,
+                    )
+                ]
+
+                # As withdraw reads it: a spec or a generated directory
+                # that cannot be read is a refusal, never "no spec".
+                read_generated_spec(
+                    root,
+                    name,
+                )
+
+                # One time names both logs. Judged now, with nothing
+                # moved: a log or a deleted/ that is not safe, or a kept
+                # log of this very second, refuses before any removal.
+                stamp = datetime.datetime.now(
+                    datetime.timezone.utc
+                ).strftime(
+                    "%Y%m%dT%H%M%SZ"
+                )
+                logs = keep_deleted_logs(
+                    name,
+                    stamp,
+                    move=False,
+                )
+
+                # The file verification_lock() holds, beside the receipt.
+                lock = receipt_path.with_name(
+                    f"{name}.lock"
+                )
+
+                done: list[dict[str, str]] = []
+
+                def removed(path: Path) -> None:
+                    done.append(
+                        {
+                            "removed": str(path),
+                        }
+                    )
+
+                    if not args.json:
+                        print(
+                            f"removed {path}",
+                            flush=True,
+                        )
+
+                # From here on something is removed. The record goes after
+                # the files it is found by, and its receipt after it.
+                try:
+                    if _own_file(
+                        inventory,
+                        "runtime inventory",
+                    ):
+                        os.unlink(
+                            inventory
+                        )
+                        removed(
+                            inventory
+                        )
+
+                    if _own_file(
+                        spec,
+                        "generated spec",
+                    ):
+                        remove_spec(
+                            root,
+                            name,
+                            name,
+                        )
+                        removed(
+                            spec
+                        )
+
+                    # Withdraw's two checks, once more and now with the
+                    # spec gone: a spec put back meanwhile, or a domain
+                    # that appeared, keeps the record.
+                    existing = read_generated_spec(
+                        root,
+                        name,
+                    )
+
+                    if existing is not None and existing == project_vm_spec(
+                        root,
+                        record,
+                    ):
+                        raise ContractError(
+                            f"{name} is projected again; "
+                            "its record is not withdrawn"
+                        )
+
+                    if name in _domain_names_now(
+                        ctx
+                    ):
+                        raise ContractError(
+                            f"a libvirt domain named {name} exists; "
+                            "its record is not withdrawn"
+                        )
+
+                    withdraw_machine(
+                        name,
+                        digest,
+                    )
+                    removed(
+                        record_path
+                    )
+
+                    if _own_file(
+                        receipt_path,
+                        "provisioning receipt",
+                    ):
+                        os.unlink(
+                            receipt_path
+                        )
+                        removed(
+                            receipt_path
+                        )
+
+                    # Nothing names the Machine now but its logs, which
+                    # are kept, and the lock this command holds.
+                    for source, destination in keep_deleted_logs(
+                        name,
+                        stamp,
+                    ):
+                        done.append(
+                            {
+                                "moved": str(source),
+                                "to": str(destination),
+                            }
+                        )
+
+                        if not args.json:
+                            print(
+                                f"moved {source} to {destination}",
+                                flush=True,
+                            )
+
+                    # Last, and still held: until here a provisioning or
+                    # a verification of this name finds it taken.
+                    os.unlink(
+                        lock
+                    )
+                    removed(
+                        lock
+                    )
+                except (HyperlabError, OSError) as exc:
+                    raise Unavailable(
+                        _forget_stopped(
+                            name,
+                            str(exc),
+                            present,
+                            record_path,
+                            logs,
+                            lock,
+                        )
+                    ) from exc
+
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "machine": name,
+                        "done": done,
+                    },
+                    indent=2,
+                )
+            )
 
         return 0
 

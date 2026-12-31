@@ -212,12 +212,15 @@ says that nothing is left; it never prints a negative amount.
 - An automatic Machine created or started on a busy host keeps the smaller
   size on an idle one. It grows back only when the operator reconfigures
   it, never as a side effect of a start.
-- A start may redefine a domain without the reconfiguration confirmation in
-  one case: a size that the receipt and the spec both record as automatic
+- A start may change the memory of a domain without the reconfiguration
+  confirmation in one case: a size that the receipt and the spec both record as automatic
   and that became smaller, same profile and vCPUs, under the capacity lock.
   A Machine created before the receipt recorded the request needs one
-  confirmed reconfiguration before a start may reduce it. The definition is rendered again from the current
-  device contract, as in a confirmed reconfiguration.
+  confirmed reconfiguration before a start may reduce it. The definition is
+  rendered again from the current device contract, as in a confirmed
+  reconfiguration. The only other redefinition a start makes is the GPU shape
+  it was asked for ([ADR 0019](0019-gpu-lease.md)), which never changes the
+  size or the receipt.
 - The budget shown in diagnostics is still the commitment budget alone. It
   can exceed what a start resolves from live availability.
 - CI validates consistency without pretending to validate fit.

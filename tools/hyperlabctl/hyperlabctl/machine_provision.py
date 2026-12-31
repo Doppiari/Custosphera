@@ -45,7 +45,7 @@ from .machine_factory import (
     read_generated_spec,
     template_catalog,
 )
-from .machine_registry import _state_home, read_machine
+from .machine_registry import _fsync_directory, _state_home, read_machine
 
 # The one guest key of this host. Only the public half is ever read.
 GUEST_KEY = Path(".ssh/hyperlab_ed25519.pub")
@@ -153,15 +153,17 @@ def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[
         if not entry["ready"]:
             continue
         image = _image(root, entry["image"]["id"])
+        smallest_disk = entry["minimum_disk_gib"]
         profiles = {}
         for profile in entry["resource_profiles"]:
             if profile != "custom":
                 profiles[profile] = _resource_values(image, profile, memory_mb=None,
-                                                     vcpus=None, disk_gib=None)
+                                                     vcpus=None, disk_gib=None,
+                                                     minimum_disk_gib=smallest_disk)
         custom = None
         if "custom" in entry["resource_profiles"]:
             # The same bounds the factory holds a custom request to.
-            custom = custom_limits(image, cpu_count=cpu_count)
+            custom = custom_limits(image, minimum_disk_gib=smallest_disk, cpu_count=cpu_count)
         provision = _provision(entry["id"], entry["presentation"]["workspace_profile"])
         blocked = provision.pop("blocked_reason", None)
         if blocked is None and not key_entry["available"]:
@@ -348,6 +350,67 @@ def _owned_directory(path: Path, *, exact_mode: int | None = None) -> bool:
     return True
 
 
+def keep_deleted_logs(machine_id: str, stamp: str, *, state_home: Path | None = None,
+                      move: bool = True) -> list[tuple[Path, Path]]:
+    """Move a deleted Machine's logs to provisioning/deleted/, under `stamp`.
+
+    NAME.log and NAME.log.1 become deleted/NAME-<stamp>.log and
+    deleted/NAME-<stamp>.log.1, so the next Machine of that name neither
+    rotates them away nor reads them as its own. `stamp` is a UTC time,
+    YYYYMMDDTHHMMSSZ. The caller holds the Machine's lock.
+
+    Everything is judged before anything moves, and nothing is ever
+    replaced. A log that is not a regular file of this user, a deleted/ that
+    is not a real 0700 directory of this user and a destination that exists
+    are refusals. deleted/ is made, 0700, only when there is a log to move;
+    a log that is not there is skipped. Returns the moves in order; with
+    `move` false, the moves it would make, and it changes nothing.
+    """
+    if MACHINE_ID_RE.fullmatch(machine_id) is None or re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", stamp) is None:
+        raise ContractError("a kept log is named by a Machine name and a UTC time, YYYYMMDDTHHMMSSZ")
+    directory = receipt_directory(state_home)
+    deleted = directory / "deleted"
+    moves: list[tuple[Path, Path]] = []
+    try:
+        if not (_owned_directory(directory.parent) and _owned_directory(directory, exact_mode=0o700)):
+            return moves
+        for suffix in ("log", "log.1"):
+            source = directory / f"{machine_id}.{suffix}"
+            try:
+                info = source.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                raise Unavailable(f"the provisioning log {source} is not a regular file of this user")
+            moves.append((source, deleted / f"{machine_id}-{stamp}.{suffix}"))
+        # Judged also with no log to move: an unsafe deleted/ is never passed over.
+        made = _owned_directory(deleted, exact_mode=0o700)
+        for _source, destination in moves:
+            if made and os.path.lexists(destination):
+                raise Unavailable(f"{destination} exists; a kept log is never replaced")
+        if not move or not moves:
+            return moves
+        if not made:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(deleted, 0o700)
+            if not _owned_directory(deleted, exact_mode=0o700):
+                raise Unavailable(f"{deleted} disappeared")
+        for source, destination in moves:
+            try:
+                # A link, never a rename: it fails where a name is taken.
+                os.link(source, destination, follow_symlinks=False)
+            except FileExistsError as exc:
+                raise Unavailable(f"{destination} exists; a kept log is never replaced") from exc
+            # The new name is on disk before the old one goes.
+            _fsync_directory(deleted)
+            os.unlink(source)
+        _fsync_directory(directory)
+    except OSError as exc:
+        where = f" ({exc.filename})" if exc.filename else ""
+        raise Unavailable(f"cannot keep the provisioning logs of {machine_id}: {exc.strerror}{where}") from exc
+    return moves
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     keys = [key for key, _value in pairs]
     if len(keys) != len(set(keys)):
@@ -481,7 +544,8 @@ def verification_lock(machine_id: str) -> Iterator[Path]:
         path.mkdir(mode=0o700, exist_ok=True)
         if not _owned_directory(path, exact_mode=0o700 if path == directory else None):
             raise Unavailable("the provisioning directory disappeared")
-    fd = os.open(directory / f"{machine_id}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    lock = directory / f"{machine_id}.lock"
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
@@ -491,6 +555,16 @@ def verification_lock(machine_id: str) -> Iterator[Path]:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise Unavailable("another provisioning or verification is running") from exc
+        # The lock is the file at this path. `machine forget` removes it
+        # while it holds it, so the file taken here may be one that no
+        # provisioning, verification or reader can find any more.
+        try:
+            there = os.lstat(lock)
+        except FileNotFoundError:
+            there = None
+        if there is None or (there.st_dev, there.st_ino) != (info.st_dev, info.st_ino):
+            raise Unavailable(f"the provisioning lock of {machine_id} was removed or replaced "
+                              "while it was taken; nothing was changed, run the command again")
         yield directory / f"{machine_id}.json"
     finally:
         os.close(fd)
@@ -654,7 +728,7 @@ def validate_pinned_ssh(hostvars: dict[str, Any], argv: list[str]) -> None:
         raise Unavailable("SSH inventory lacks the Machine account")
     key_dir = Path.home() / ".ssh"
     expected = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                "-o", f"UserKnownHostsFile={key_dir / 'known_hosts'}", "-o", "IdentitiesOnly=yes",
+                "-o", f"UserKnownHostsFile={key_dir / 'hyperlab_known_hosts'}", "-o", "IdentitiesOnly=yes",
                 "-i", str(key_dir / "hyperlab_ed25519"), f"{user}@{host}"]
     if argv != expected:
         raise Unavailable("SSH inventory differs from the managed identity or host-key settings")

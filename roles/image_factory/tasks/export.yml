@@ -1,0 +1,151 @@
+---
+# Copy one sealed workstation image out of the store, for the owner's other
+# computer. The store is only read: no lock, no staging file and no receipt
+# change. What leaves is what the manifest's digest names, validated before
+# the copy and read back from the device after it. The import on the other
+# computer trusts none of it: it has the manifest from Git.
+
+- name: Require the directory the image is exported to
+  ansible.builtin.assert:
+    that:
+      - image_factory_export_dir is string
+      - image_factory_export_dir | length > 0
+    fail_msg: >-
+      Name the directory the image is copied to with
+      -e image_factory_export_dir=/absolute/path, for example where a USB
+      stick is mounted. It must exist; nothing in it is ever replaced.
+
+- name: Refuse to export an image that has a public source
+  ansible.builtin.assert:
+    that:
+      - image_factory_plan.source_type == 'local'
+    fail_msg: >-
+      {{ image_factory_plan.id }} has a public source, so it is not carried.
+      Prepare it on the other computer, which downloads and checks it itself:
+      ansible-playbook -K playbooks/image-prepare.yml
+      -e image_factory_manifest=images/{{ image_factory_plan.id }}.yml
+
+- name: Refuse to export anything but a sealed, generalized Linux image in the store
+  vars:
+    image_factory_export_manifest: >-
+      {{ lookup('ansible.builtin.file', image_factory_plan.manifest_path) | from_yaml }}
+  ansible.builtin.assert:
+    that:
+      - image_factory_transaction_complete
+      - image_factory_plan.manifest_status == 'sealed'
+      - image_factory_plan.os_family == 'linux'
+      - image_factory_export_manifest.generalized | default(none) is sameas true
+      - image_factory_export_manifest.contains_personal_data | default(none) is sameas false
+    fail_msg: >-
+      Only a Linux image that is in the store, sealed in its manifest, and
+      whose manifest says generalized: true and contains_personal_data: false
+      is exported. {{ image_factory_plan.id }} is not one. A Windows image, an
+      image with an account or personal data in it and an image that was never
+      sealed stay on this computer.
+
+# A base that no longer equals its digest, or whose receipt no longer
+# matches, never leaves.
+- name: Validate the sealed image before it leaves the store
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Export the validated image
+  vars:
+    image_factory_export_request:
+      base: "{{ image_factory_plan.base_path }}"
+      sha256: "{{ image_factory_plan.manifest_artifact_sha256 }}"
+      manifest: "{{ image_factory_plan.manifest_path }}"
+      manifest_sha256: "{{ image_factory_plan.manifest_sha256 }}"
+      directory: "{{ image_factory_export_dir }}"
+      store: "{{ hyperlab_root }}"
+  block:
+    # The request goes to the tool's standard input: a mounted stick is named
+    # after an account, and Ansible shows a command line with -v and whenever
+    # the command fails. The tool is below the checkout, which is below a home,
+    # so its answer is judged by the task that follows it: a refusal then shows
+    # the tool's own words and no command line.
+    - name: Plan the export without writing anything
+      ansible.builtin.command:
+        argv:
+          - "{{ image_factory_python_bin }}"
+          - "{{ image_factory_export_tool }}"
+          - --plan-only
+        stdin: "{{ image_factory_export_request | to_json }}"
+      register: image_factory_export_plan_command
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Refuse what the tool refuses before anything is written
+      ansible.builtin.assert:
+        that:
+          - image_factory_export_plan_command.rc == 0
+        fail_msg: >-
+          {{ image_factory_export_plan_command.stderr | trim
+             | default('The export tool ended with code ' ~ image_factory_export_plan_command.rc, true) }}
+
+    - name: Publish what the export writes and the room it takes
+      ansible.builtin.set_fact:
+        image_factory_export_planned: "{{ image_factory_export_plan_command.stdout | from_json }}"
+
+    - name: Predict the export in check mode
+      when: ansible_check_mode
+      vars:
+        image_factory_export_listing: >-
+          {{ image_factory_export_planned.files | map(attribute='name')
+             | zip(image_factory_export_planned.files | map(attribute='bytes'))
+             | map('join', ' (') | map('regex_replace', '$', ' bytes)') | join(', ') }}
+      ansible.builtin.debug:
+        msg: >-
+          CHECK MODE: would write {{ image_factory_export_listing }} into the
+          export directory, each first as a .partial file that is read back and
+          compared before it gets its name. The export needs
+          {{ image_factory_export_planned.required_bytes }} bytes; the directory
+          is on a {{ image_factory_export_planned.filesystem }} filesystem with
+          {{ image_factory_export_planned.available_bytes }} bytes free. Nothing
+          was written.
+      changed_when: true
+
+    - name: Copy the image, read it back and place it beside its manifest and checksum
+      when: not ansible_check_mode
+      ansible.builtin.command:
+        argv:
+          - "{{ image_factory_python_bin }}"
+          - "{{ image_factory_export_tool }}"
+        stdin: "{{ image_factory_export_request | to_json }}"
+      register: image_factory_export_command
+      changed_when: image_factory_export_command.rc == 0
+      failed_when: false
+
+    - name: Stop on a copy that failed, with the tool's own words
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that:
+          - image_factory_export_command.rc == 0
+        fail_msg: >-
+          {{ image_factory_export_command.stderr | trim
+             | default('The export tool ended with code ' ~ image_factory_export_command.rc, true) }}
+
+    - name: Say how the other computer imports the image
+      when: not ansible_check_mode
+      vars:
+        image_factory_export_written: "{{ (image_factory_export_command.stdout | from_json).files[0] }}"
+      ansible.builtin.debug:
+        msg:
+          - >-
+            Exported {{ image_factory_plan.id }}: {{ image_factory_export_written.name }},
+            {{ image_factory_export_written.bytes }} bytes, SHA-256
+            {{ image_factory_export_written.sha256 }}, read back from the device, with
+            its manifest and {{ image_factory_export_written.name }}.sha256 beside it.
+          - >-
+            It is a private capture for your own computers: give it to nobody
+            else. Unmount the device before you remove it.
+          - >-
+            On the other computer, with its checkout up to date and
+            /run/media/USER/STICK replaced by where the device is mounted there:
+          - >-
+            ansible-playbook -K playbooks/image-prepare.yml
+            -e image_factory_manifest=images/{{ image_factory_plan.id }}.yml
+            -e image_factory_local_source=/run/media/USER/STICK/{{ image_factory_export_written.name }}
+          - >-
+            ansible-playbook -K playbooks/image-validate.yml
+            -e image_factory_manifest=images/{{ image_factory_plan.id }}.yml

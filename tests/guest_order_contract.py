@@ -1,15 +1,221 @@
 #!/usr/bin/env python3
 """Protect guest refusal, store, VFIO, network and lock ordering."""
+from collections.abc import Iterator
 from pathlib import Path
 import re
+from typing import Any
 
 import yaml
+from jinja2 import StrictUndefined
+from jinja2.nativetypes import NativeEnvironment
+
+from guest_contract import load_unique
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / "roles/guest/tasks"
 
 
+TOOL = ["{{ guest_python_bin }}", "{{ guest_lock_tool }}"]
+
+
+def render(expression: str, **variables: Any) -> Any:
+    return NativeEnvironment(undefined=StrictUndefined).from_string(expression).render(**variables)
+
+
+def check_inspection() -> None:
+    """Inspection can observe a cut before identity creation and stops before any write."""
+    main = load_unique((TASKS / "main.yml").read_text())
+    defaults = load_unique((ROOT / "roles/guest/defaults/main.yml").read_text())
+    at, = [i for i, task in enumerate(main) if task.get("ansible.builtin.include_tasks") == "inspect.yml"]
+    include, report, network = main[at:at + 3]
+    assert set(include) == {"name", "ansible.builtin.include_tasks"}, include
+    assert report.get("when") == "guest_operation == 'inspect'", "inspect must stop immediately after inspect.yml"
+    assert set(report) == {"name", "when", "block"}, report
+    assert network["name"] == "Refuse a missing or inactive selected network before VM operations", network
+    end = report["block"][-1]
+    assert set(end) == {"name", "ansible.builtin.meta"} and end["ansible.builtin.meta"] == "end_host", (
+        "inspect can fall through to the lifecycle locks")
+    identity, = [task for task in main[:at] if task["name"] == "Refuse a per-machine Machine without its identity"]
+    assert identity["when"] == [
+        "hyperlab_qemu_identity_mode == 'per-machine'", "guest_operation not in ['create', 'inspect']"
+    ], identity
+
+    play, = load_unique((ROOT / "playbooks/vm-inspect.yml").read_text())
+    destroy, = load_unique((ROOT / "playbooks/vm-destroy.yml").read_text())
+    assert play["become"] is True and play["gather_facts"] is False
+    assert play["roles"] == destroy["roles"] == [
+        {"role": "brick_guard", "vars": {"brick_guard_brick": "guest"}}, "guest"]
+    assert play["vars"] == {"guest_operation": "inspect"}
+    assert play["module_defaults"] == {"ansible.builtin.stat": {
+        "get_checksum": False, "get_mime": False, "get_attributes": False}}
+    assert set(play) == {*destroy, "gather_facts", "module_defaults"}, play
+    assert play["hosts"] == destroy["hosts"]
+    # Imports by the privileged schema validator must leave the checkout alone.
+    assert destroy["environment"] == {"LC_ALL": "C"}
+    assert play["environment"] == {**destroy["environment"], "PYTHONDONTWRITEBYTECODE": "1"}, (
+        "inspect can write bytecode into the checkout")
+
+    inspect = load_unique((TASKS / "inspect.yml").read_text())
+    guard = load_unique((ROOT / "roles/brick_guard/tasks/main.yml").read_text())
+    actions = {"ansible.builtin." + action for action in
+               ("stat", "slurp", "getent", "set_fact", "assert", "debug", "command")}
+    keywords = {"name", "when", "register", "changed_when", "failed_when", "check_mode",
+                "loop", "loop_control", "vars"}
+    calls = []
+    for task in [*guard, *main[:at], *inspect, *report["block"][:-1]]:
+        modules = set(task) - keywords
+        assert len(modules) == 1 and modules <= actions, f"inspect reaches an unreviewed task: {task}"
+        if "ansible.builtin.stat" in task:
+            assert set(task["ansible.builtin.stat"]) == {"path"}, f"inspect overrides stat defaults: {task}"
+        if "ansible.builtin.slurp" in task:
+            # slurp reads a whole file into memory: the manifest, never a disk.
+            assert task["ansible.builtin.slurp"] == {"src": "{{ hyperlab_root }}/state/layout.yml"}, (
+                f"inspect reads a file other than the layout manifest: {task}")
+        if "ansible.builtin.debug" in task:
+            assert set(task["ansible.builtin.debug"]) == {"msg"}, f"inspect can hide its report: {task}"
+        if "ansible.builtin.command" in task:
+            assert task.get("changed_when") is False, f"inspect command can report a write: {task}"
+            assert set(task["ansible.builtin.command"]) == {"argv"}, task
+            argv = task["ansible.builtin.command"]["argv"]
+            if isinstance(argv, str):
+                argv = render(
+                    argv, guest_python_bin="{{ guest_python_bin }}", guest_plan_tool="{{ guest_plan_tool }}",
+                    guest_repository_root="repo", guest_spec="spec", hyperlab_root="store",
+                    guest_resource_profiles_file="profiles", guest_resource_profile="")
+            calls.append(argv)
+    # changed_when cannot make a command read-only. Check its target too.
+    python, virsh, name = "{{ guest_python_bin }}", "{{ guest_virsh_bin }}", "{{ guest_plan.name }}"
+    assert len(calls) == 7, calls
+    roots = calls[2][-1]
+    assert calls == [
+        [python, "{{ guest_schema_validator }}", "--root", "{{ guest_repository_root }}", "--spec", "{{ guest_spec }}"],
+        [python, "{{ guest_plan_tool }}", "--root", "repo", "--spec", "spec", "--store", "store",
+         "--resource-profiles", "profiles"],
+        [python, "{{ guest_store_guard_tool }}", "--layout", "{{ hyperlab_root }}/state/layout.yml",
+         "--store", "{{ hyperlab_root }}", "--require-management-roots", roots],
+        [virsh, "dominfo", name],
+        [virsh, "domstate", name],
+        [virsh, "net-info", "{{ guest_plan.network_profile }}"],
+        [virsh, "list", "--all", "--name"],
+    ], calls
+    # Only create and inspect can run before the first management directories exist.
+    for operation in defaults["guest_supported_operations"]:
+        required = render(roots, guest_operation=operation)
+        assert required == ("false" if operation in ("create", "inspect") else "true"), (operation, required)
+
+
+def commands(tasks: list[dict[str, Any]]) -> Iterator[tuple[str, list[str]]]:
+    """Every (task name, argv) of a task file, nested blocks included, in order."""
+    for task in tasks:
+        argv = task.get("ansible.builtin.command", {}).get("argv")
+        if isinstance(argv, list):
+            yield task["name"], [str(item) for item in argv]
+        for section in ("block", "rescue", "always"):
+            yield from commands(task.get(section, []))
+
+
+def check_locks() -> None:
+    """Each lock of the plan is taken once, by the lock tool, and given back by rmdir."""
+    taken, released = [], []
+    for path in sorted(TASKS.glob("*.yml")):
+        for name, argv in commands(yaml.safe_load(path.read_text(encoding="utf-8")) or []):
+            if argv[:3] == [*TOOL, "acquire"]:
+                assert argv[3] == "--lock" and len(argv) == 5, f"{path.name}: {name}: {argv}"
+                taken.append(argv[4])
+            elif argv[0] == "{{ guest_rmdir_bin }}":
+                released.append(argv[1])
+            # The owner's publication lock has another account and its own contract.
+            elif argv[0] == "{{ guest_mkdir_bin }}":
+                assert argv[1:] == ["{{ guest_identity_lock_path }}"], f"{path.name}: {name} takes a lock by hand"
+    # Only the operation that took a lock gives it back.
+    for filename, name, register in (
+        ("start.yml", "Release the global start-capacity lock", "guest_capacity_lock_acquire"),
+        ("start.yml", "Release the global GPU start lock", "guest_gpu_lock_acquire"),
+        ("main.yml", "Release the global guest registry lock owned by this operation", "guest_registry_lock_acquire"),
+        ("main.yml", "Release the per-VM operation lock", "guest_operation_lock_acquire"),
+    ):
+        tasks = yaml.safe_load((TASKS / filename).read_text(encoding="utf-8"))
+        release = [task for outer in tasks for task in outer.get("always", []) if task["name"] == name]
+        assert len(release) == 1, f"{filename}: {name} is not in an always section"
+        assert f"{register}.rc == 0" in release[0]["when"], f"{filename}: {name} runs for a lock it did not take"
+    # Neither validation nor a dry run takes the Machine's own lock: the check
+    # that writes nothing is what refuses them, so it runs for every operation
+    # that reaches the lock, before the acquisition.
+    main = yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))
+    names = [task["name"] for task in main]
+    assert names.count("Check whether the operation lock already exists") == 1, "main.yml: no check of the lock"
+    at = names.index("Check whether the operation lock already exists")
+    check, refuse, acquire = main[at:at + 3]
+    assert check["ansible.builtin.command"]["argv"] == [*TOOL, "check", "--lock", "{{ guest_plan.lock_path }}"], check
+    assert "when" not in check and check.get("check_mode") is False and check["changed_when"] is False, (
+        f"the check of the lock skips an operation or a dry run: {check}")
+    assert "when" not in refuse and refuse.get("ansible.builtin.assert", {}).get("that") == [
+        f"{check['register']}.rc == 0"], f"the check of the lock is not enforced at once: {refuse}"
+    assert acquire["name"] == "Acquire the per-VM operation lock", "the lock is taken before it is checked"
+    plan_locks = [f"{{{{ guest_plan.{key} }}}}" for key in
+                  ("lock_path", "registry_lock_path", "gpu_lock_path", "capacity_lock_path")]
+    assert taken == plan_locks, taken
+    assert sorted(released) == sorted([*plan_locks, "{{ guest_identity_lock_path }}"]), released
+
+
+def check_gpu_choice() -> None:
+    """A start defines the shape it was asked for under both locks, before anything is checked against it."""
+    tasks = yaml.safe_load((TASKS / "start.yml").read_text(encoding="utf-8"))
+    names = [task["name"] for task in tasks]
+    gate = names.index("Gate and start the shut-off domain atomically against other starts")
+    # What a choice alone can be refused for is refused before a store is
+    # looked at, and what needs the running Machine before its lock is.
+    main = [task["name"] for task in yaml.safe_load((TASKS / "main.yml").read_text(encoding="utf-8"))]
+    preflight = [
+        "Publish the deterministic guest plan",
+        "Refuse a GPU choice this operation cannot honour",
+        "Verify managed store paths before inspecting guest-owned artefacts",
+        "Load existing managed state when present",
+        "Rebuild the live VFIO contract for hardware-sensitive operations",
+        "Validate a running Machine that is asked for a GPU shape",
+        "Refuse to change the GPU of a running Machine",
+        "Check whether the operation lock already exists",
+        "Acquire the per-VM operation lock",
+    ]
+    assert [name for name in main if name in preflight] == preflight, f"main.yml: a GPU choice is judged late: {main}"
+    block = tasks[gate]["block"]
+    order = [task["name"] for task in block]
+    wanted = [
+        "Acquire the global GPU start lock",
+        "Acquire the global start-capacity lock",
+        "Read the domain power state again under the locks",
+        "Refuse a domain that is no longer shut off",
+        "Refuse a GPU that a domain outside HyperLab already defines",
+        "Choose the GPU shape this start defines",
+        "Define the chosen GPU shape",
+        "Recheck exclusive PCI and SPICE ownership under the GPU lock",
+        "Recheck live memory while holding the capacity lock",
+        "Reduce an automatic allocation that no longer fits",
+        "Start QEMU and verify that it stayed up",
+    ]
+    assert [name for name in order if name in wanted] == wanted, (
+        f"start.yml: the chosen GPU shape is defined out of order: {order}")
+    define = block[order.index("Define the chosen GPU shape")]
+    assert define["ansible.builtin.include_tasks"] == "reconfigure.yml", define
+    assert define["vars"] == {"guest_reconfigure_gpu_shape_only": True}, define
+    # The transaction has two doors in a start and no third one anywhere in it.
+    included = [name for task in tasks for name in includes(task, "reconfigure.yml")]
+    assert included == ["Define the chosen GPU shape", "Reduce an automatic allocation that no longer fits"], included
+
+
+def includes(task: dict[str, Any], filename: str) -> Iterator[str]:
+    """The names of the tasks that include a file, nested blocks included, in order."""
+    if task.get("ansible.builtin.include_tasks") == filename:
+        yield task["name"]
+    for section in ("block", "rescue", "always"):
+        for inner in task.get(section, []):
+            yield from includes(inner, filename)
+
+
 def main() -> int:
+    check_inspection()
+    check_locks()
+    check_gpu_choice()
     main_text = (TASKS / "main.yml").read_text(encoding="utf-8")
 
     plan = main_text.index("- name: Build the deterministic guest plan without side effects")
@@ -285,6 +491,8 @@ def main() -> int:
     )
     assert "resize" in defaults["guest_supported_operations"]
     assert "reconfigure" in defaults["guest_supported_operations"]
+    assert "inspect" in defaults["guest_supported_operations"]
+    assert defaults["guest_inspect_expect"] == ""
     key_pattern = re.compile(defaults["guest_ssh_public_key_pattern"])
     assert key_pattern.fullmatch("ssh-ed25519 AAAA workstation")
     assert key_pattern.fullmatch("sk-ssh-ed25519@openssh.com AAAA token")

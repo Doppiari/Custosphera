@@ -629,7 +629,7 @@ generated spec is missing. With a matching spec and an idle provisioner,
 the command starts at domain creation, even if a previous receipt recorded
 that step as complete. An unsafe provisioning directory or lock suppresses
 the creation command. A conflicting or unreadable spec shows
-**Check generated spec**.
+**Check the definition file of this Machine**.
 Sfere keeps the Machine outside the seal until an attachment is observed.
 
 A current card uses its network-coloured outline whenever it has no core.
@@ -704,16 +704,53 @@ The pane holds a backend identifier, not a copied snapshot, and resolves it
 against every new inventory. A machine that disappears keeps its name and
 becomes "No longer available" with every operation disabled.
 
+The latest answer to an operation on this Machine also stands in a strip at the
+bottom of the pane, under the list and not over it, with at most two lines of
+its detail; the **Activity** section at the end of the list has all of it.
+
 Operations are grouped by the decision being made — **Connect**, **Power**,
 **Advanced** — and availability is never guessed. The shell asks
 `privatestack-machine-actions capabilities NAME`, which re-derives the answer
 from the live libvirt inventory, the checked Sfere spec, the strict
 runtime SSH inventory and the reviewed action registry. A disabled control
-shows the bridge's own reason: *"Looking Glass is disabled by the machine
-spec"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
+shows the bridge's own reason: *"Looking Glass is turned off for this
+Machine"*, *"runtime SSH inventory has the wrong mode"*. For a Machine the
 inventory reads as not created the shell asks nothing, because the bridge
 answers only for a live domain: every operation is disabled with *"Not
 created"*.
+
+The bridge's reasons are written for the person at the pane, one sentence
+for one cause under every operation:
+
+| Reason | Cause |
+| --- | --- |
+| *Start the Machine first* | Console, SSH, Looking Glass, Verify or Close access on a Machine that is shut off or crashed, which **Start** can start |
+| *The Machine is not running* | Shut down, Reboot guest, Restart capture or Force stop on a Machine that does not run; and Console, SSH, Looking Glass, Verify or Close access on one that **Start** cannot start (paused, as an emergency stop leaves it, in shutdown, suspended, or in a state that could not be read) |
+| *Custosphera does not manage this Machine* | an operation that needs the Machine's spec, on an external domain |
+| *This Machine has no fast screen: use the console* | Looking Glass or Restart capture on a Machine without a passed-through GPU |
+| *Looking Glass is turned off for this Machine* | the spec has `looking_glass` off |
+| *This Machine was not created from a Template* | Verify or Close access on a Machine that is not a product Machine with its generated spec |
+| *This Machine has no GPU lease* | Start with the GPU or Start without the GPU on a Machine whose spec has no `gpu_lease` |
+| *The GPU is in use by NAME* | Start with the GPU while another domain that is not shut off holds a passed-through device |
+| *Who holds the GPU could not be read* | Start with the GPU while a domain that is not shut off could not be read |
+| *The GPU trust state is unknown* | Start with the GPU while `hyperlabctl trust` cannot say which levels this boot still reaches |
+| *The GPU was used at LEVEL in this boot; PROFILE needs a host restart* | Start with the GPU on a Machine whose GPU profile ranks above the level the GPU was last used at |
+| *The GPU profile of this Machine could not be read* | Start with the GPU on a Machine whose spec names no GPU profile the ladder ranks |
+
+What a Machine is comes before whether it runs, so an external domain that
+is shut off reads *Custosphera does not manage this Machine* and is never
+told to start first. *Start the Machine first* is an instruction, so it is
+said only where **Start** is offered: a paused Machine is not told to do
+what its own Start row refuses. No reason of the bridge, and no text of the
+pane or of a Machine card, says "VFIO", "managed", "spec" or "transport".
+That holds for what they show, not only for what they write: `hyperlabctl`
+names one check of a verification `Domain matches spec`, and the pane and
+the card read that label and say *Machine matches its definition*, in the
+list under **Verify** and in the line of a check that failed. The
+identifiers do not change: the verbs, the action ids and
+`operation-in-progress` are the same. The product is named in that one
+sentence as `tools/product.yml` names it, and the bridge contract holds the
+two equal.
 
 The Machine pane's Connect header and every disabled action show that cause,
 never a generic sentence in its place. Capability failures preserve a
@@ -754,6 +791,79 @@ treated as external, and an unreadable domain is neither. Start is offered
 only from shut off or crashed. The SSH preflight applies exactly the
 validation `hyperlabctl open ssh` enforces.
 
+A Machine whose spec says `gpu_lease: optional` runs with the GPU or without
+it ([ADR 0019](adr/0019-gpu-lease.md)). For such a Machine **Power** shows
+**Start with the GPU** and **Start without the GPU**, in that order, and no
+**Start**; every other Machine shows **Start** as before. The bridge says
+which Machine it is, as `machine.gpu_lease` in its capability answer, read
+from the spec and never from the domain's last run. Only its own `true` is a
+lease, and until it has answered for the selected Machine the pane shows the
+one **Start**, disabled like every other row. The two rows are the bridge
+verbs `start-gpu` and `start-no-gpu`, which launch the reviewed operations
+`vm.managed-start-gpu` and `vm.managed-start-no-gpu`; the shell adopts only
+the record of the operation its verb launches. Both need a Machine of ours
+with its spec, the lease, and a state **Start** starts from. The plain
+`start` verb is still answered for such a Machine and starts the shape it is
+defined in.
+
+**Start with the GPU** is also refused while it could not succeed:
+
+- another domain that is not shut off holds a passed-through device:
+  running, paused or crashed, ours or not. One defined with the GPU and shut
+  off holds nothing;
+- a domain that is not shut off could not be read;
+- `hyperlabctl --json trust` does not answer with a ladder it trusts, or
+  could not be run;
+- the Machine's GPU profile, the spec's `gpu_handoff_profile` or else its
+  network, is a level this boot no longer reaches.
+
+**Start without the GPU** stays offered in each of those cases. For these
+answers the bridge reads the live inventory a second time and the trust
+ladder once, and only for a shut-off Machine with the lease: the capability
+answer of every other Machine costs what it did. This is advice for the
+pane. The start playbook checks the holders again under the GPU lock, and
+the qemu hook decides the ladder.
+
+The pane's **GPU** row is the card's own line: `hyperlabctl` writes it from
+what the host observes of the domain, never from the guest, and the pane
+shows it as it is. The first line that applies is the one shown:
+
+| GPU row | When |
+| --- | --- |
+| *GPU held* | the host's GPU reading names this Machine as the running holder |
+| *GPU assignment unknown* | the Machine's state could not be read |
+| *Starts with or without the GPU* | a Machine with the lease that does not run (shut off, crashed, paused, in shutdown or suspended), in whichever shape it is defined |
+| *Running without the GPU* | a Machine with the lease that is running, defined without the GPU, with no passed-through device in its live definition |
+| *Passthrough configured* | any other Machine whose definition has a passed-through device |
+| *No passthrough configured* | any other Machine |
+
+For this row a Machine has the lease when its own definition says so (the
+`gpu-lease` word of its metadata, `with` or `without`, which the inventory
+publishes as `gpu_lease`); the two starts above ask the spec. A Machine
+that does not run is not said to have run in the shape it is defined in: a
+start that was refused leaves the Machine defined in the shape that was
+asked for, so the definition is not a record of the last run, and nothing
+else records one. That line says what the Machine can do, not what it
+holds, and not that it can start now: the pane offers the two starts only
+from shut off or crashed. A Machine paused or crashed with the GPU may
+still hold the device, which the GPU reading names only while it runs. It
+reads *Starts with or without the GPU* too, while **Start with the GPU** on
+another Machine is still refused with *The GPU is in use by NAME*. A
+Machine running with the GPU reads *GPU held*, or *Passthrough configured*
+when the GPU reading does not name it. The Machines list and the tiles are
+unchanged: their words follow the passed-through device alone, so a run
+without the GPU reads **No passthrough** there, and a Machine paused with
+the GPU **Passthrough configured**.
+
+The console of a run without the GPU is the Machine's primary display, not
+a recovery one: the live definition has no passed-through device, so the
+bridge answers `display: primary` and the row is named **Console**. That
+run has no Looking Glass device, and its session is reached there
+([the session without the GPU](guest-workspace-shell.md#the-session-without-the-gpu)).
+The row's words are software-verified
+(`tools/hyperlabctl/tests/test_render.py`); no Machine has been started
+without its GPU on hardware yet.
+
 The answer is an observation in `ShellState`, not a second model in the
 transport: it is accepted only for the outstanding request serial, only if
 it names the machine that was asked about, and only if every entry has the
@@ -787,9 +897,48 @@ for the outstanding request. Restart capture stops the sender, restarts the
 guest's screen-cast portals and starts the sender again; the guest keeps
 running and the Looking Glass window reconnects by itself.
 
-Destructive operations stop at the shared confirmation and require the exact
-machine name. That is an interaction safeguard, not a privilege boundary: the
-reviewed backend remains the enforcement layer.
+**Force stop** is offered for every running Machine Custosphera manages,
+with a passed-through GPU or without: the stop behind it
+(`playbooks/vm-stop.yml`) is the same for both, and no decision or problem
+note gave a reason for the earlier limit to Machines with the GPU. It is
+refused for a Machine that does not run, for an external domain, and for a
+Machine whose spec is missing or belongs to another domain. A Machine that
+is paused or stuck in shutdown is not *running* and is still not offered it.
+For a running Machine without the GPU each capability probe now resolves
+this action too, one more registry read bounded at 15 seconds.
+
+What a press loses is said before it is sent, in the shared confirmation:
+
+| Press | Question | Name typed again |
+| --- | --- | --- |
+| **Shut down** on a disposable Machine | *Shut down NAME? It is a throwaway Machine: everything in it is deleted.* | no |
+| **Shut down** on a permanent Machine | none: it is sent at once | |
+| **Reboot guest** | none: the guest restarts inside the same QEMU process, so a disposable disk is kept ([ADR 0018](adr/0018-disposable-discards-on-stop.md)) | |
+| **Force stop** | *Force stop this machine?* Unsaved guest data is lost; with a passed-through GPU, its devices may need to be attached again; when the inventory could not say whether it has one, *If it has the graphics card, its devices may need to be attached again*; on a disposable Machine, the throwaway sentence too | yes |
+| **Close access** | what the step changes in the guest | no |
+
+*is deleted* is said only when the runtime matches the Machine's record, the
+same condition as the card's *discarded at shutdown* footer. Otherwise the
+words are *may be deleted*. The graphics card is treated the same way: a
+Machine whose runtime is not the recorded one is listed from its record,
+without what libvirt says of its card, so the question names the devices as
+a possibility instead of passing them over. Cancel sends nothing. The typed name is an
+interaction safeguard, not a privilege boundary: the reviewed backend
+remains the enforcement layer.
+
+The setup check has its own words on the card and in Details: **Setup not
+checked** for a Machine with no receipt, **Setup checked · done by hand**
+after a Verify that recorded the earlier steps as set up by hand, and
+**Setup unknown** for evidence that cannot be read. Start and Looking Glass
+stay available on a Machine whose setup is neither finished nor verified,
+and their rows say which of three it is: *setup not checked* only when
+there is no receipt, *setup not complete* when a run stopped half way or a
+check ran and failed, and *setup unknown* when the evidence cannot be read.
+"Not verified" is left to the focus segment, where it means a window whose
+owner is unknown.
+`hyperlabctl machine show` and `machine inventory` keep their own text
+(`Not verified yet`, `Verified · set up by hand`, `Provisioning unknown`);
+the shell reads the receipt's state, not that text.
 
 **Collect diagnostics**, under **Private diagnostics**, explicitly collects
 one local archive for the selected product Machine. Selection, inventory
@@ -853,7 +1002,8 @@ only what the Machine factory allows: the ready Templates, the lifecycles
 [ADR 0018](adr/0018-disposable-discards-on-stop.md)) and networks of the
 chosen Template, its resource profiles with what each resolves to, and
 for custom resources the limits they are checked against (memory floor of
-the image, vCPUs up to the host's, disk at least the sealed image). A
+the image, vCPUs up to the host's, disk at least the sealed image, or the
+smallest disk the Template asks for when that is larger). A
 Template that cannot be created stays visible, disabled, with the reason.
 
 `ShellState` validates the plan and turns the form into positional values;
@@ -885,6 +1035,9 @@ One reusable dialog, owned by `ShellSurfaces`, living inside the workspace.
 - The record is captured whole when the dialog opens and is the record
   executed. Selecting a different machine while it is open cannot redirect
   the operation.
+- A question about a Machine shows the Machine's network beside its name,
+  with the same mark and word as its card. A name that fills the line
+  leaves the network the line below; a question about the host shows none.
 - Cancel is default and holds focus. Escape cancels. Opening executes
   nothing.
 - It is modal: while it is open the whole workspace behind it is disabled,
@@ -1289,6 +1442,18 @@ on the borders; a fullscreen window without the focus, on a second output, has
 neither border nor ring. The ring and its label take no input and reserve no space; a
 guest cannot draw over them or turn them off.
 
+While the system panel (quick settings), launcher (including search) or a
+confirmation dialog is open, the shell hides the label on that output so
+commands stay readable. The ring keeps its usual colour, width and timing.
+The bar keeps the focused window's name. Closing the surface reveals the
+label only if the three-second cue or "Show networks" is still active.
+
+The panel and launcher use the output that opened them. A question follows
+the workspace window, even when focus moves elsewhere. If the shell cannot
+locate an open surface, it hides the label on every output until it can.
+Register new command surfaces in `ShellSurfaces.commandSurfaceOutputs`.
+Each fullscreen frame checks its own output through `ShellState`.
+
 ## Durable machine operations
 
 Managed start, shutdown, reboot, force stop, power cycle and reset run through
@@ -1512,9 +1677,13 @@ border states for four seconds. Press again to keep them visible until the
 next press. The key leaves the focused window's regular checks running.
 Its answer stays in place. The other visible windows read Unknown until
 each gets a fresh answer. Hyprland takes the key even while a guest viewer
-holds the keyboard or inhibits shortcuts (`dont_inhibit`). No other host
-key does. A fullscreen window shows the ring only if it has the focus.
-Sway does not bind this shortcut.
+holds the keyboard or inhibits shortcuts (`dont_inhibit`). Five other keys
+pass the same way: volume up, volume down, mute, brightness up and
+brightness down. The speakers and the panel belong to the host, and a guest
+has nothing of its own to change with them when they are pressed alone: a
+managed Linux guest uses Alt with the volume keys, which still reaches it. No
+other host key passes. A fullscreen window shows the ring only if it has the
+focus. Sway does not bind Show networks.
 
 `focus_accent.py` paints them, not the shell. While the networks show, it
 asks about a window without focus when it opens, comes on screen or

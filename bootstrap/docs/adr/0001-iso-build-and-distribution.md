@@ -214,7 +214,7 @@ redistributed set small.
 | Item | Where it comes from | Authenticated by |
 | --- | --- | --- |
 | live packages | embedded at build time from the Arch Linux Archive snapshot | package signatures, required for every package (`SigLevel = Required DatabaseOptional`, see [reproducibility](#reproducibility)), checked against the `archlinux-keyring` of the same snapshot; digests in the package manifest |
-| this repository at commit `C` | embedded: `git archive C` under `/root/arch-bootstrap/` | the release signature over `SHA256SUMS`, which covers the image; `C` is in the build record |
+| this repository at commit `C` | embedded: `git archive C`, without the one file marked `iso-export-ignore` at `C`, under `/root/arch-bootstrap/` | the release signature over `SHA256SUMS`, which covers the image; `C` is in the build record |
 | stage-2 pin | embedded: `/usr/local/share/hyperlab-installer/release.json` with `C`, the stage-2 repository URL and its 40-character commit `S`, the archive date, `SOURCE_DATE_EPOCH` and the build mode | the same release signature |
 | `archlinux-keyring` refresh on the live medium | fetched by `pacstrap_base` from the mirrors | its package signature, against the image's keyring |
 | target packages (`PACSTRAP_PACKAGES` and their closure) | fetched by `pacstrap` from the current mirrors | package signatures against the refreshed keyring, as today |

@@ -620,43 +620,42 @@ remains your chosen account. The default-account examples are not mandatory
 usernames. Cloud-init follows `guest_cloud_init_user`, while workstation roles
 use `admin_user`; the local file deliberately sets both to the same chosen name.
 
-Create a dedicated ed25519 SSH key as your administrator if absent, using
-`ssh-keygen -t ed25519 -f "$HOME/.ssh/hyperlab_ed25519"`, with a private
-passphrase prompt. Never overwrite an existing key. Make its signing capability
-available to your normal SSH client before guest provisioning (for example in
-your login's SSH agent). Only the `.pub` key enters cloud-init; private keys
-stay with you. Confirm the public fingerprint with
+The host makes the SSH key it enters its Machines with; you only check it. On
+a host that has neither half, an apply of `playbooks/foundation.yml` or
+`playbooks/v1-host.yml` writes the ed25519 pair `~/.ssh/hyperlab_ed25519` and
+`~/.ssh/hyperlab_ed25519.pub` as your administrator and says so in its output.
+Whatever is already there stays byte for byte, and a complete pair is used as
+it is. With one half alone, a link, a directory, or a home or `~/.ssh` that
+is not a real directory of your account which only you can write to, the
+apply goes on and says in one sentence which path it is, that nothing was
+changed, and that Machines cannot be entered until you settle it. It says the
+same when it would write there as another account, as root does under your
+name after a plain `su`. Settle it yourself, and never overwrite an existing
+key. The key has no passphrase, on purpose: the platform uses it
+with nobody at the keyboard, and the disk under your home is encrypted. To
+add one, run `ssh-keygen -p -f "$HOME/.ssh/hyperlab_ed25519"`; from then on
+the key must be in your login's SSH agent before any guest step, because
+those steps never ask for a passphrase. Only the `.pub` key enters
+cloud-init; private keys stay with you. Confirm the public fingerprint with
 `ssh-keygen -lf "$HOME/.ssh/hyperlab_ed25519.pub"`.
 
-The inventory step below also needs `~/.ssh/known_hosts`, and nothing in
-stage 2 creates it. `vm-guest-inventory.yml` refuses to pin a guest unless the
-private key and that file are both regular, non-symlink files owned by you.
-As your administrator, inspect without following links:
+`vm-guest-inventory.yml` refuses to pin a guest unless that private key is a
+regular, non-symlink file owned by you. As your administrator, inspect without
+following links:
 
 ```bash
 test ! -L "$HOME/.ssh"
 stat -c '%U %a %F %n' "$HOME/.ssh" "$HOME/.ssh/hyperlab_ed25519"
-stat -c '%U %a %F %n' "$HOME/.ssh/known_hosts"
 ```
 
-Expect your account, `700 directory` and `600 regular file`. If `known_hosts`
-exists, the last `stat` must show your account, `regular file` or `regular
-empty file`, and no group/other write bit: keep its contents and create
-nothing. A symbolic link, another owner or type, or an unreadable file is a
-stop for review, never a reason to delete or replace it. Only when that `stat`
-reports `No such file or directory` (and exits 1, expected here), create an
-empty file, one command at a time, stopping on any nonzero exit:
-
-```bash
-test ! -e "$HOME/.ssh/known_hosts"
-test ! -L "$HOME/.ssh/known_hosts"
-install -m 0600 /dev/null "$HOME/.ssh/known_hosts"
-stat -c '%U %a %F %n' "$HOME/.ssh/known_hosts"
-```
-
-Expect your account and `600 regular empty file`. Leave it empty: do not fill
-it with `ssh-keyscan` or by accepting an SSH prompt. Guest host keys enter it
-only through the inventory step, which reads them with the QEMU Guest Agent.
+Expect your account, `700 directory` and `600 regular file`. The inventory step
+keeps the guests' host keys in `~/.ssh/hyperlab_known_hosts` and creates that
+file, mode `0600`, the first time: prepare nothing. A symbolic link, another owner or
+another type in its place is a stop for review, never a reason to delete or
+replace it. Do not fill it with `ssh-keyscan` or point an SSH prompt at it.
+Guest host keys enter it only through the inventory step, which reads them with
+the QEMU Guest Agent. Your own `~/.ssh/known_hosts` is not used or changed, and
+need not exist.
 
 Follow the [first-Machine procedure](https://github.com/Doppiari/Custosphera/blob/main/docs/first-machine.md)
 only when its prerequisites are met. `hyperlabctl machine templates` and
@@ -671,7 +670,7 @@ can leave a record/spec/domain; inspect it before retrying instead of deleting
 unknown state. Never rerun host convergence as a workload reset.
 
 **SSH prerequisite:** a running managed Linux guest with working QEMU Guest
-Agent, plus the key and `known_hosts` file prepared above.
+Agent, plus the key prepared above.
 `playbooks/vm-guest-inventory.yml` (host `-K`, selected `guest_spec`, local
 overrides) obtains the address and new host key through the agent, pins that key
 and writes an operator-owned regular `0600` runtime inventory under

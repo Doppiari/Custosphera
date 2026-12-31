@@ -2,16 +2,24 @@
 schema_version: 1
 id: gaming-clean
 display_name: Gaming (clean)
-version: "1.0"
-# Draft until arch-gaming-clean is captured and sealed through the Workbench.
-status: draft
+version: "1.1"
+status: ready
 class: gaming
-image: arch-gaming-clean
+# The upstream Arch image: the first profile pass installs the desktop, the
+# driver and the stores. arch-gaming-clean stays reserved for a Workbench
+# capture, which would only make a creation faster.
+image: arch
+# The image is 2 GiB and the ready sizes alone would give 20 or 40: one game
+# of today does not fit.
+minimum_disk_gib: 100
 description: >-
-  Arch gaming on the clean network with the dedicated GPU: official stores with real accounts (Steam, Heroic for Epic and GOG), nothing else installed.
-  The account comes from cloud-init and the rice from the gaming-clean profile
-  playbook.
+  Arch gaming on the clean network with the dedicated graphics card, for the
+  official stores with your real accounts and nothing else. Steam and Heroic
+  are installed (Heroic opens Epic and GOG); you sign in by yourself. Of all
+  Machines, only one Machine at a time has the graphics card.
 
+# Permanent only: the desktop and the games are written after the first boot
+# and a disposable Machine would lose them at every stop.
 lifecycles:
   permanent: true
   disposable: false
@@ -28,6 +36,7 @@ gpu_handoff_profiles:
 
 network_allowlist: [clean]
 
+# No minimum: it would give 2 vCPUs and 2 GiB of memory, too little for games.
 resource_profiles:
   minimum: false
   balanced: true

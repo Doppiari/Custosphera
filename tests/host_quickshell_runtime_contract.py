@@ -152,6 +152,17 @@ def adapt_state(source: str) -> str:
     """Keep every truth rule; remove only the process and file transport."""
     source = source.replace("import Quickshell\nimport Quickshell.Io\n", "")
     source = source.replace("Scope {", "Item {", 1)
+    # The Guardian's motion setting comes from the unit's environment and is
+    # read once. Here a scenario sets it, and it starts empty, as on a host
+    # where nothing sets the variable: every other scenario runs with it off.
+    motion = ('    readonly property string guardianMode: '
+              'Quickshell.env("CUSTOSPHERA_GUARDIAN_MOTION") ?? ""\n')
+    if source.count(motion) != 1:
+        raise SystemExit("HyperLab Quickshell runtime contract: ShellState does not read the "
+                         "Guardian's motion setting once, from CUSTOSPHERA_GUARDIAN_MOTION")
+    source = source.replace(motion, '    property string guardianMode: ""\n')
+    telemetry_process = re.search(r"    Process \{\n        id: telemetryProcess\n.*?^    \}\n",
+                                  source, re.M | re.S)
     network_process = re.search(r"    Process \{\n        id: networksProcess\n.*?^    \}\n",
                                 source, re.M | re.S)
     features_file = re.search(r"    FileView \{\n        id: featuresFile\n.*?^    \}\n",
@@ -231,7 +242,7 @@ def adapt_state(source: str) -> str:
     )
     if (network_process and features_file and network_deadline
             and nitro_process and nitro_deadline and ring_file and wallpaper_process
-            and workspace_process and workspace_restart):
+            and workspace_process and workspace_restart and telemetry_process):
         process = process_stand_in(network_process[0], "networksProcess")
         nitro = process_stand_in(nitro_process[0], "nitroProcess")
         wallpaper = process_stand_in(wallpaper_process[0], "wallpaperModeProcess")
@@ -251,11 +262,15 @@ def adapt_state(source: str) -> str:
             wallpaper = wallpaper.replace(old, new)
         # The workspace watcher runs from the start and gives one line per
         # snapshot; its handlers and the timer that starts it again are real.
+        # So is the rule that opens its standard input; a line written to it
+        # is recorded, never sent.
         workspace = workspace_process[0]
         for old, new in (("    Process {\n", "    QtObject {\n"),
                          ("        id: workspaceProcess\n",
                           "        id: workspaceProcess\n        property var command\n"
-                          "        property QtObject stdout\n"),
+                          "        property QtObject stdout\n        property var written: []\n"
+                          "        function write(data) { written = written.concat([data]); }\n"),
+                         ("        stdinEnabled: ", "        property bool stdinEnabled: "),
                          ("        running: true\n", "        property bool running: true\n"),
                          ("SplitParser {\n", "QtObject {\n            signal read(string data)\n")):
             if workspace.count(old) != 1:
@@ -291,15 +306,18 @@ def adapt_state(source: str) -> str:
         function text() { return contents; }
         function setText(text) { writes = writes.concat([text]); }
 """)
-        sources = ""
+        # The telemetry poll keeps its generation, its collector and its exit
+        # handler; a scenario answers it by hand.
+        sources = process_stand_in(telemetry_process[0], "telemetryProcess")
         for identifier in ("ramProcess", "gpuProcess", "vmProcess",
-                           "outsideDomainsProcess", "telemetryProcess"):
+                           "outsideDomainsProcess"):
             sources += ("    QtObject { id: " + identifier
                         + "; property bool running: false; property real startedAt: 0 }\n")
         source = source.replace("    id: state\n", "    id: state\n" + sources + process + nitro + wallpaper + features + ring
                                 + workspace + workspace_restart[0] + """
     readonly property var workspaceFixtureProcess: workspaceProcess
     readonly property var workspaceFixtureRestart: workspaceRestart
+    readonly property var telemetryFixtureProcess: telemetryProcess
     readonly property var wallpaperFixtureLaunches: wallpaperModeProcess.launches
     function wallpaperFixtureComplete(raw, code) { wallpaperModeProcess.complete(raw, code); }
     function wallpaperFixtureFailedStart() { wallpaperModeProcess.running = false; }
@@ -549,6 +567,7 @@ Window {
         networksViewEnabled: sharedState.networksViewEnabled
         nitroViewEnabled: sharedState.nitroViewEnabled
         liveOutputs: ["eDP-1", "HDMI-A-1"]
+        workspaceScreen: workspaceSurface.screen
         activeOutput: {
             const focused = sharedState.focusedOutput;
 
@@ -571,6 +590,11 @@ Window {
         && sharedSurfaces.subpage === "nitro"
     onNitroFixturePageVisibleChanged:
         sharedState.nitroPageVisible = nitroFixturePageVisible
+    Binding {
+        target: sharedState
+        property: "commandSurfaceOutputs"
+        value: sharedSurfaces.commandSurfaceOutputs
+    }
 
     // Transport fixtures. They record intent and perform nothing.
     QtObject {
@@ -641,7 +665,7 @@ Window {
             sharedState.applyDiagnostics(request.id, request.machine, raw, code, detail || "");
         }
 
-        readonly property var verbs: ["start", "shutdown", "reboot",
+        readonly property var verbs: ["start", "start-gpu", "start-no-gpu", "shutdown", "reboot",
             "console", "ssh", "looking-glass", "restart-capture", "verify-existing", "close-access", "force-stop"]
         readonly property var connectVerbs: ["console", "ssh", "looking-glass"]
         readonly property var streamVerbs: ["restart-capture"]
@@ -665,7 +689,8 @@ Window {
                                               "fixture bridge unavailable");
             return true;
         }
-        readonly property var powerVerbs: ["start", "shutdown", "reboot"]
+        readonly property var powerVerbs: ["start-gpu", "start-no-gpu", "start", "shutdown", "reboot"]
+        readonly property var gpuStartVerbs: ["start-gpu", "start-no-gpu"]
         readonly property var advancedVerbs: ["force-stop"]
 
         // Active durable operations by machine, shaped like the tracker's
@@ -691,6 +716,8 @@ Window {
         function labelFor(verb) {
             switch (String(verb)) {
             case "start": return "Start";
+            case "start-gpu": return "Start with the GPU";
+            case "start-no-gpu": return "Start without the GPU";
             case "shutdown": return "Shut down";
             case "reboot": return "Reboot guest";
             case "console": return "Console";
@@ -707,11 +734,18 @@ Window {
 
         function destructive(verb) { return ["force-stop", "close-access"].indexOf(String(verb)) >= 0; }
 
+        // The Machines whose definition leases the GPU (ADR 0019), and what
+        // the bridge says of the lease; a scenario may give it another type.
+        property var gpuLeased: []
+        property var gpuLeaseWord: true
+
         function reply(machine) {
             return JSON.stringify({
                 phase: "capabilities",
                 machine: { name: String(machine), state: "running",
-                           managed: true, vfio: true },
+                           managed: true, vfio: true,
+                           gpu_lease: gpuLeased.indexOf(String(machine)) >= 0
+                               ? gpuLeaseWord : false },
                 verbs: capabilityVerbs
             });
         }
@@ -868,6 +902,7 @@ Window {
 
     WorkspaceSurface {
         id: workspaceSurface
+        screen: ({ "name": "eDP-1" })
         anchors.fill: parent
         anchors.topMargin: sharedTokens.barHeight
         tokens: sharedTokens; theme: sharedTheme; icons: sharedIcons
@@ -970,6 +1005,9 @@ Window {
 
 FAILURE_BASE = 40
 
+# The scenarios that reach the state through the real ShellIpc.qml receivers.
+RECEIVER_SCENARIOS = ("fullscreen-frame", "fullscreen-label", "fullscreen-label-short")
+
 
 def number_checks(body: str) -> tuple[str, list[str]]:
     """Replace each check message with an index, keeping the text."""
@@ -1030,6 +1068,8 @@ def scenario_source(
 ) -> tuple[str, list[str]]:
     verbs = capability_verbs or json.dumps({
         "start": {"available": False, "reason": "machine is already running"},
+        "start-gpu": {"available": False, "reason": "This Machine has no GPU lease"},
+        "start-no-gpu": {"available": False, "reason": "This Machine has no GPU lease"},
         "shutdown": {"available": True, "reason": ""},
         "reboot": {"available": True, "reason": ""},
         "console": {"available": True, "reason": ""},
@@ -4015,6 +4055,8 @@ TRUST_PROVIDER_PATH = """
 
 
 LONG_TARGET = "x" * 255
+# A Machine name too long for one line of a question, as one word.
+LONG_NAME = "m" + "0123456789" * 12
 
 LONG_CONFIRM = """
             sharedSurfaces.openWorkspace("machines");
@@ -4024,7 +4066,7 @@ LONG_CONFIRM = """
                 title: "Force stop this machine?",
                 consequence: "Force stop cuts power to the guest without "
                     + "asking it to shut down. Unsaved guest data is lost, "
-                    + "and a VFIO guest may need its devices re-attached.",
+                    + "and its devices may need to be attached again.",
                 confirmLabel: "Force stop", requiresName: true, generation: -1
             });
             const footer = window.find(workspaceSurface, "confirmation-footer");
@@ -4087,6 +4129,436 @@ WORKSPACE_SOURCE = r"""
             watcher.stdout.read(snapshot);
             check(sharedState.workspaceSourceState === "ok" && sharedState.workspaceObservedAt >= seen + 20000,
                   "a snapshot after the restart did not recover the source");
+"""
+
+# What the shell's state knows about the Guardian's desktop (ADR 0078). No
+# surface reads it yet. The scenarios answer the telemetry poll and the
+# workspace watcher by hand.
+GUARDIAN_FIXTURE = r"""
+            const watcher = sharedState.workspaceFixtureProcess;
+            const restart = sharedState.workspaceFixtureRestart;
+            const telemetry = sharedState.telemetryFixtureProcess;
+            const polls = () => telemetry.launches.length;
+            const answer = reading => telemetry.complete(JSON.stringify(reading), 0);
+            const poll = reading => {
+                sharedState.refreshTelemetry();
+                answer(reading);
+            };
+            const snapshot = (slot, output, named) => watcher.stdout.read(JSON.stringify(
+                {active: slot, output: output, occupied: [], urgent: [], guardian_output: named}));
+            const fresh = (declared, observedAt) => sharedState.sourceState(declared, observedAt) === "ok";
+            const done = () => Qt.exit(window.firstFailure < 0 ? 0 : @@BASE@@ + window.firstFailure);
+            function at(shift) {
+                sharedState.wallFixtureShift = shift;
+                sharedState.observationNow = sharedState.clockNow();
+            }
+"""
+
+# Nothing sets the motion setting yet, so this is the shell as it is installed.
+GUARDIAN_OFF = GUARDIAN_FIXTURE + r"""
+            check(sharedState.guardianMode === "", "the harness sets a motion setting by itself");
+            check(watcher.stdinEnabled === false, "the watcher's standard input is open with no motion setting");
+            sharedState.applyWallpaperMode("product");
+            check(sharedState.focusedOutput === "eDP-1" && sharedState.wallpaperState.value === "product"
+                  && !sharedState.reducedMotion && !sharedState.guardianGpuObserved,
+                  "the fixture is not a desktop whose wallpaper could move");
+            sharedState.refreshGuardianRenderer();
+            check(polls() === 0, "the renderer was asked for with no motion setting");
+
+            // Only the two reviewed settings move anything.
+            for (const mode of ["off", "banana", "SUBTLE", "subtle ", " full", "subtle\n", "1", "true"]) {
+                sharedState.guardianMode = mode;
+                sharedState.refreshGuardianRenderer();
+                check(!watcher.stdinEnabled && polls() === 0,
+                      "a setting that is not subtle or full opened standard input or asked for the renderer: "
+                      + JSON.stringify(mode));
+            }
+            for (const mode of ["subtle", "full"]) {
+                sharedState.guardianMode = mode;
+                check(watcher.stdinEnabled, "a moving setting left standard input closed: " + mode);
+            }
+            sharedState.guardianMode = "";
+            check(!watcher.stdinEnabled, "standard input stayed open after the setting went");
+
+            // Quickshell 0.3.1 writes to a process whose standard input was
+            // never enabled, so the shell's own rule has to refuse. Answers
+            // that an adapter and a bridge without the setting never give
+            // still name no output and ask nothing.
+            snapshot(2, "eDP-1", "eDP-1");
+            poll({guardian_gpu: true});
+            check(polls() === 1 && sharedState.guardianGpuObserved
+                  && sharedState.workspacePayload.guardian_output === "eDP-1"
+                  && fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt)
+                  && fresh(sharedState.workspaceSourceState, sharedState.workspaceObservedAt),
+                  "the fixture's answers were not taken");
+            check(sharedState.guardianOutput === "", "an output was named with no motion setting");
+            check(sharedState.requestGuardian(true) === 0 && sharedState.requestGuardian(false) === 0
+                  && watcher.written.length === 0 && sharedState.guardianSequence === 0,
+                  "a request was written with no motion setting");
+
+            // A new focused output starts nothing either, and the ordinary
+            // poll goes on as before.
+            snapshot(3, "HDMI-A-1", "HDMI-A-1");
+            settleTimer.callback = function() {
+                check(polls() === 1 && !telemetry.running,
+                      "a new focused output asked for the renderer with no motion setting");
+                sharedState.refreshSlowMetrics();
+                check(polls() === 2 && telemetry.running, "the ordinary telemetry poll no longer starts");
+                check(JSON.stringify(telemetry.launches[1])
+                      === JSON.stringify([sharedState.telemetryBridge, "snapshot"]),
+                      "the telemetry poll runs another command");
+                done();
+            };
+            settleTimer.restart();
+            return;
+"""
+
+GUARDIAN_RENDERER = GUARDIAN_FIXTURE + r"""
+            sharedState.guardianMode = "subtle";
+            sharedState.applyWallpaperMode("product");
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.focusedOutput === "eDP-1" && polls() === 0,
+                  "the fixture does not start on a quiet eDP-1");
+
+            // The renderer must have been verified by a poll.
+            check(sharedState.guardianOutput === "", "an output was named before any renderer answer");
+            for (const reading of [{}, {guardian_gpu: "true"}, {guardian_gpu: 1}, {guardian_gpu: null},
+                                   {guardian_gpu: false}]) {
+                poll(reading);
+                check(sharedState.guardianOutput === "",
+                      "an output was named without a verified renderer: " + JSON.stringify(reading));
+            }
+            sharedState.applyTelemetryPayload(JSON.stringify({guardian_gpu: true}));
+            check(sharedState.guardianOutput === "", "an answer that belongs to no poll verified the renderer");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "a verified renderer on the adapter's output was not named");
+
+            // An answer that no longer verifies the renderer takes the output
+            // away at once, on the same output, and no request is written.
+            for (const reading of [{guardian_gpu: false}, {}, {guardian_gpu: "true"}]) {
+                poll({guardian_gpu: true});
+                const asked = sharedState.requestGuardian(false);
+                const written = watcher.written.length;
+                check(sharedState.guardianGpuObserved && sharedState.guardianOutput === "eDP-1" && asked > 0,
+                      "the fixture's renderer was not verified again");
+                poll(reading);
+                check(!sharedState.guardianGpuObserved && sharedState.guardianOutput === ""
+                      && sharedState.requestGuardian(true) === 0 && watcher.written.length === written,
+                      "a renderer that is no longer verified kept its output or wrote a request: "
+                      + JSON.stringify(reading));
+            }
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "a renderer verified again did not name the output");
+
+            // The adapter must name the focused output, as a string.
+            for (const named of ["", "HDMI-A-1", "edp-1", "eDP-1 "]) {
+                snapshot(2, "eDP-1", named);
+                check(sharedState.guardianOutput === "" && sharedState.workspacePayload.guardian_output === named,
+                      "an output the adapter did not name was named: " + JSON.stringify(named));
+            }
+            for (const named of [undefined, null, true, 1, ["eDP-1"], {"output": "eDP-1"}]) {
+                snapshot(2, "eDP-1", named);
+                check(sharedState.guardianOutput === "" && sharedState.workspacePayload.guardian_output === "",
+                      "an answer of the adapter that is not a string was kept: " + JSON.stringify(named));
+            }
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.guardianOutput === "eDP-1", "the same output read again lost its renderer");
+
+            // Both readings must be fresh, each by itself.
+            at(100000);
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.guardianGpuObserved
+                  && fresh(sharedState.workspaceSourceState, sharedState.workspaceObservedAt),
+                  "the fixture's workspace reading is not the fresh one");
+            check(sharedState.guardianOutput === "", "an output was named on old telemetry");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "fresh telemetry did not name the output again");
+            at(200000);
+            poll({guardian_gpu: true});
+            check(sharedState.guardianGpuObserved
+                  && fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt),
+                  "the fixture's telemetry is not the fresh one");
+            check(sharedState.guardianOutput === "", "an output was named on an old workspace reading");
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.guardianOutput === "eDP-1", "a fresh workspace reading did not name the output again");
+            sharedState.refreshTelemetry();
+            telemetry.complete("not json", 0);
+            check(sharedState.guardianOutput === "", "an output was named after telemetry could not be read");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "telemetry that came back did not name the output again");
+
+            // A renderer answer belongs to the output its poll started on.
+            sharedState.refreshTelemetry();
+            const started = telemetry.generation;
+            const running = polls();
+            check(telemetry.running && started === sharedState.guardianGeneration,
+                  "a poll does not take the generation it starts in");
+            snapshot(3, "HDMI-A-1", "HDMI-A-1");
+            check(sharedState.guardianGeneration !== started && !sharedState.guardianGpuObserved
+                  && sharedState.guardianOutput === "", "the renderer seen on one output was used on another");
+            sharedState.refreshTelemetry();
+            sharedState.refreshGuardianRenderer();
+            sharedState.refreshSlowMetrics();
+            check(polls() === running && telemetry.running && telemetry.generation === started,
+                  "a running poll took the new generation, or another started beside it");
+            check(sharedState.temperatureObserved.text !== "71\u00b0C" && !sharedState.audioLevelObserved.known,
+                  "the fixture already holds the readings of the late answer");
+            answer({guardian_gpu: true,
+                    temperature: {"text": "71\u00b0C", "class": "", "detail": "cpu"},
+                    audio: {"text": "35%", "class": "", "detail": "default sink",
+                            "percent": 35, "muted": false, "maximum": 125}});
+            check(sharedState.guardianOutput === "" && !sharedState.guardianGpuObserved,
+                  "an answer started before the output changed was used after it");
+            check(fresh(sharedState.telemetrySourceState, sharedState.telemetryObservedAt)
+                  && sharedState.temperatureObserved.text === "71\u00b0C"
+                  && sharedState.audioLevelObserved.known && sharedState.audioLevelObserved.percent === 35,
+                  "the rest of that answer was thrown away with its renderer");
+            poll({guardian_gpu: false});
+            check(sharedState.guardianOutput === "", "a fresh answer that is not the integrated graphics named the output");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "HDMI-A-1", "a fresh verified renderer did not name the new output");
+
+            // The ordinary poll carries the generation too.
+            snapshot(4, "DP-2", "DP-2");
+            sharedState.refreshSlowMetrics();
+            check(polls() === running + 3 && telemetry.running
+                  && telemetry.generation === sharedState.guardianGeneration,
+                  "the ordinary poll does not carry the generation");
+            answer({guardian_gpu: true});
+            check(sharedState.guardianOutput === "DP-2", "the ordinary poll cannot verify the renderer");
+
+            // The renderer is asked for only where the wallpaper could move.
+            const asks = () => {
+                const before = polls();
+                sharedState.refreshGuardianRenderer();
+                if (polls() === before)
+                    return false;
+                answer({});
+                return true;
+            };
+            check(!asks(), "a verified renderer was asked for again");
+            poll({});
+            check(asks(), "the renderer of a product wallpaper that may move was not asked for");
+            sharedState.guardianMode = "full";
+            check(asks(), "the renderer was not asked for with the full setting");
+            sharedState.reducedMotion = true;
+            check(!asks(), "the renderer was asked for under reduced motion");
+            sharedState.reducedMotion = false;
+            for (const mode of ["personal", "public", "banana"]) {
+                sharedState.applyWallpaperMode(mode);
+                check(!asks(), "the renderer was asked for behind another wallpaper: " + mode);
+            }
+            sharedState.applyWallpaperMode("product");
+            sharedState.guardianMode = "off";
+            check(!asks(), "the renderer was asked for with the setting off");
+            sharedState.guardianMode = "subtle";
+            watcher.running = false;
+            check(sharedState.focusedOutput === "" && !asks(), "the renderer was asked for with no focused output");
+            restart.triggered();
+            snapshot(4, "DP-2", "DP-2");
+            check(asks(), "the renderer was not asked for after the watcher came back");
+
+            // A poll that never returns is still ended.
+            sharedState.refreshTelemetry();
+            sharedState.wallFixtureShift += sharedState.pollTimeoutMs - 5000;
+            sharedState.refreshTelemetry();
+            check(telemetry.running, "a telemetry poll was ended before its time limit");
+            sharedState.wallFixtureShift += 5001;
+            const limited = polls();
+            sharedState.refreshTelemetry();
+            check(!telemetry.running && polls() === limited, "a telemetry poll that never returns was not ended");
+            answer({});
+            at(sharedState.wallFixtureShift);
+            snapshot(2, "eDP-1", "eDP-1");
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1", "the fixture did not come back to a verified eDP-1");
+
+            // What was left for the end of the turn runs first; then a new
+            // focused output asks for its renderer by itself.
+            settleTimer.callback = function() {
+                const quiet = polls();
+                check(!telemetry.running, "a verified desktop asked for its renderer again");
+                snapshot(5, "HDMI-A-1", "HDMI-A-1");
+                settleTimer.callback = function() {
+                    check(polls() === quiet + 1 && telemetry.running
+                          && telemetry.generation === sharedState.guardianGeneration,
+                          "a new focused output did not ask for its renderer");
+                    // The output changes again during that poll.
+                    snapshot(6, "eDP-1", "eDP-1");
+                    settleTimer.callback = function() {
+                        check(polls() === quiet + 1 && telemetry.generation !== sharedState.guardianGeneration,
+                              "a poll started beside the running one, or the running one took the new generation");
+                        answer({guardian_gpu: true});
+                        check(sharedState.guardianOutput === "", "the answer of the outdated poll was used");
+                        settleTimer.callback = function() {
+                            check(polls() === quiet + 2 && telemetry.running
+                                  && telemetry.generation === sharedState.guardianGeneration,
+                                  "the end of an outdated poll did not ask again");
+                            answer({guardian_gpu: true});
+                            check(sharedState.guardianOutput === "eDP-1", "the poll asked again did not verify the renderer");
+                            settleTimer.callback = function() {
+                                check(polls() === quiet + 2 && !telemetry.running,
+                                      "the end of a current poll asked again");
+                                done();
+                            };
+                            settleTimer.restart();
+                        };
+                        settleTimer.restart();
+                    };
+                    settleTimer.restart();
+                };
+                settleTimer.restart();
+            };
+            settleTimer.restart();
+            return;
+"""
+
+GUARDIAN_DESKTOP = GUARDIAN_FIXTURE + r"""
+            const verify = (slot, output) => {
+                snapshot(slot, output, output);
+                poll({guardian_gpu: true});
+            };
+            const lines = () => watcher.written;
+            const last = () => lines()[lines().length - 1];
+            const refused = () => {
+                const before = lines().length;
+                const number = sharedState.guardianSequence;
+                return sharedState.requestGuardian(true) === 0 && lines().length === before
+                    && sharedState.guardianSequence === number;
+            };
+            // The line the adapter's observer reads; any other ends it.
+            const accepted = /^[1-9][0-9]{0,9} [A-Za-z0-9._-]{1,64} [1-9] [01]\n$/;
+            sharedState.guardianMode = "subtle";
+            sharedState.applyWallpaperMode("product");
+            check(watcher.stdinEnabled && lines().length === 0, "the watcher cannot be asked with the subtle setting");
+
+            // A request names a verified output and a managed slot.
+            check(refused(), "a request was written before the output was verified");
+            verify(2, "eDP-1");
+            check(sharedState.guardianOutput === "eDP-1", "the fixture's output was not verified");
+            check(sharedState.requestGuardian(true) === 1 && sharedState.requestGuardian(false) === 2
+                  && sharedState.requestGuardian() === 3, "requests are not numbered from 1");
+            check(JSON.stringify(lines()) === JSON.stringify(["1 eDP-1 2 1\n", "2 eDP-1 2 0\n", "3 eDP-1 2 0\n"]),
+                  "the request lines are not the adapter's: " + JSON.stringify(lines()));
+            sharedState.guardianSequence = 2147483646;
+            check(sharedState.requestGuardian(true) === 2147483647 && last() === "2147483647 eDP-1 2 1\n"
+                  && sharedState.requestGuardian(true) === 1 && last() === "1 eDP-1 2 1\n",
+                  "the request number does not go from 2147483647 back to 1");
+            for (let slot = 1; slot <= 9; slot++) {
+                snapshot(slot, "eDP-1", "eDP-1");
+                const number = sharedState.requestGuardian(false);
+                check(number === slot + 1 && last() === number + " eDP-1 " + slot + " 0\n",
+                      "a managed slot was not asked for: " + slot);
+            }
+            for (const slot of [0, 10, -1, 1.5, 100]) {
+                snapshot(slot, "eDP-1", "eDP-1");
+                check(sharedState.guardianOutput === "eDP-1" && refused(),
+                      "a request was written for a workspace outside 1 to 9: " + slot);
+            }
+            for (const name of ["eDP 1", "eDP-1\n", "eDP-1\n9 eDP-1 1 1", "eDP/1", "eDP-1;", "\u00e9DP-1",
+                                "a".repeat(65)]) {
+                verify(2, name);
+                check(sharedState.guardianOutput === name && refused(),
+                      "a request was written for an output that is not a plain connector name: "
+                      + JSON.stringify(name));
+            }
+            for (const name of ["a".repeat(64), "DP-1.2_b"]) {
+                verify(2, name);
+                const number = sharedState.requestGuardian(true);
+                check(number > 0 && last() === number + " " + name + " 2 1\n",
+                      "a plain connector name was refused: " + name);
+            }
+            check(lines().length === 16 && lines().every(line => accepted.test(line)),
+                  "a written line is not one the adapter reads: " + JSON.stringify(lines()));
+
+            // Each refusal by itself: here only the watcher's own state says
+            // that nobody would read the line.
+            verify(2, "eDP-1");
+            watcher.running = false;
+            sharedState.workspaceSourceState = "ok";
+            poll({guardian_gpu: true});
+            check(sharedState.guardianOutput === "eDP-1" && refused(),
+                  "a request was written to a watcher that is not running");
+            restart.triggered();
+            verify(2, "eDP-1");
+            check(watcher.running && sharedState.requestGuardian(false) > 0 && lines().length === 17,
+                  "the watcher that started again cannot be asked");
+
+            // The full setting names the output and asks as the subtle one does.
+            sharedState.guardianMode = "full";
+            verify(2, "eDP-1");
+            const full = sharedState.requestGuardian(true);
+            check(watcher.stdinEnabled && sharedState.guardianOutput === "eDP-1" && full > 0
+                  && lines().length === 18 && last() === full + " eDP-1 2 1\n",
+                  "the full setting names no output or cannot ask");
+            sharedState.guardianMode = "subtle";
+            check(sharedState.guardianOutput === "eDP-1", "the subtle setting lost the output the full one had");
+
+            // The adapter's answer goes to whoever asked, and is not a
+            // reading of the workspaces.
+            const samples = [];
+            sharedState.guardianSample.connect((request, observation) => samples.push([request, observation]));
+            const seen = sharedState.workspaceObservedAt;
+            at(10000);
+            watcher.stdout.read('{"guardian_request":7,"observation":{}}');
+            check(samples.length === 1 && samples[0][0] === 7 && JSON.stringify(samples[0][1]) === "{}",
+                  "an observation line did not reach whoever asked");
+            check(sharedState.workspaceSourceState === "ok" && sharedState.workspaceObservedAt === seen
+                  && sharedState.workspacePayload.active === 2,
+                  "an observation line renewed or ended the workspace reading");
+            watcher.stdout.read(JSON.stringify({guardian_request: 8, observation: {output: "eDP-1", x: 3, y: -4},
+                                                active: 5, output: "HDMI-A-1", occupied: [5], urgent: []}));
+            check(samples.length === 2 && samples[1][0] === 8 && samples[1][1].output === "eDP-1"
+                  && samples[1][1].x === 3 && samples[1][1].y === -4, "an observation lost its number or its content");
+            check(sharedState.workspaceObservedAt === seen && sharedState.workspacePayload.active === 2
+                  && sharedState.focusedOutput === "eDP-1", "an observation line was read as a workspace snapshot");
+            snapshot(2, "eDP-1", "eDP-1");
+            check(sharedState.workspaceSourceState === "ok" && sharedState.workspaceObservedAt >= seen + 10000
+                  && samples.length === 2, "a snapshot line no longer renews the workspace reading");
+            for (const request of ["7", 7.5, null, true, [7]]) {
+                snapshot(2, "eDP-1", "eDP-1");
+                watcher.stdout.read(JSON.stringify({guardian_request: request, observation: {}}));
+                check(samples.length === 2 && sharedState.workspaceSourceState === "unavailable",
+                      "a line without a whole request number was taken for an observation: "
+                      + JSON.stringify(request));
+            }
+            snapshot(2, "eDP-1", "eDP-1");
+
+            // The desktop is bare only on a fresh focus answer with no window
+            // and no fullscreen.
+            const focus = reading => sharedState.applyFocusPayload(JSON.stringify(reading));
+            const bare = {pid: null, app_id: "", window_id: "", fullscreen: false, xwayland: false};
+            check(!sharedState.guardianDesktopExposed, "the desktop was bare before the compositor said so");
+            focus(bare);
+            check(sharedState.guardianDesktopExposed, "a fresh focus answer with no window is not a bare desktop");
+            // An answer that does not say whether a surface is fullscreen is
+            // still a focus answer, but it rules nothing out.
+            focus({pid: null, app_id: "", window_id: "", xwayland: false});
+            check(sharedState.focusSourceState === "ok" && sharedState.focusPayload.fullscreen === false
+                  && fresh(sharedState.focusSourceState, sharedState.focusObservedAt),
+                  "a focus answer without the fullscreen member is no longer read");
+            check(!sharedState.guardianDesktopExposed,
+                  "a focus answer that does not say whether a surface is fullscreen left the desktop bare");
+            focus(bare);
+            check(sharedState.guardianDesktopExposed, "the compositor's word that nothing is fullscreen was not taken");
+            for (const covered of [{pid: 4242}, {app_id: "foot"}, {window_id: "0x1"}, {fullscreen: true},
+                                   {pid: 4242, app_id: "foot", window_id: "0x1"}]) {
+                focus(bare);
+                focus(Object.assign({}, bare, covered));
+                check(!sharedState.guardianDesktopExposed,
+                      "a desktop with a window or a fullscreen surface is bare: " + JSON.stringify(covered));
+            }
+            focus(bare);
+            sharedState.applyFocusPayload("{");
+            check(!sharedState.guardianDesktopExposed, "a focus answer that could not be read left the desktop bare");
+            focus(bare);
+            sharedState.observationNow = sharedState.focusObservedAt + 90000;
+            check(sharedState.guardianDesktopExposed, "a focus answer was old before its time");
+            sharedState.observationNow = sharedState.focusObservedAt + 90001;
+            check(!sharedState.guardianDesktopExposed, "an old focus answer left the desktop bare");
+            sharedState.observationNow = sharedState.clockNow();
+            done();
+            return;
 """
 
 WALLPAPER_CHOICE = r"""
@@ -4551,7 +5023,7 @@ STREAM_HEALTH = """
                   "another machine inherited the stream answer");
 """
 
-FULLSCREEN = """
+FULLSCREEN_FIXTURE = """
             const real = @@PROVENANCE@@;
             function answer(provenance) {
                 sharedState.applyProvenancePayload(JSON.stringify({
@@ -4566,6 +5038,15 @@ FULLSCREEN = """
                     snapshot.xwayland = false;
                 sharedState.applyFocusPayload(JSON.stringify(snapshot));
             }
+            // Deliver the real timers' signals without waiting for wall time.
+            function fire(clock) {
+                check(clock.running, "the expiry clock was never started");
+                clock.stop();
+                clock.triggered();
+            }
+"""
+
+FULLSCREEN = FULLSCREEN_FIXTURE + """
             const ring = window.find(fullscreenFrame, "fullscreen-frame-ring")
                 || fullscreenFrame.children[0];
 
@@ -4769,12 +5250,6 @@ FULLSCREEN = """
             check(session !== null && typeof session.locking === "function",
                   "the lock helper reaches no session.locking receiver");
             if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
-            // Deliver the real timers' signals without waiting for wall time.
-            function fire(clock) {
-                check(clock.running, "the expiry clock was never started");
-                clock.stop();
-                clock.triggered();
-            }
             for (const [refusal, explanation] of [
                     ["ssh-peer-unproven", "An SSH connection's destination cannot be proven"],
                     ["x11-pid-unverifiable", "An X11 window names its own process, which proves nothing"]]) {
@@ -5244,6 +5719,265 @@ FULLSCREEN = """
             check(sharedState.focusSourceState === "unavailable", "a malformed fullscreen field was accepted");
 """
 
+# Only the words give way to host commands on this output (ADR 0039).
+FULLSCREEN_LABEL = FULLSCREEN_FIXTURE + """
+            function focusedOn(output) {
+                sharedState.applyWorkspacePayload(output === null ? "unreadable" : JSON.stringify({
+                    "active": 2, "output": output, "occupied": [1, 2, 5], "urgent": [5] }));
+            }
+            // The output of the one frame the harness holds.
+            function frameOn(output) {
+                fullscreenFrame.screen = output === null ? null : { "name": output };
+            }
+            function ask() {
+                return sharedSurfaces.requestConfirmation({
+                    kind: "machine", actionId: "force-stop",
+                    targetId: "fixture-001", targetName: "fixture-001",
+                    title: "Force stop this machine?", targetProvenance: "dev",
+                    consequence: "Force stop cuts power to the guest.",
+                    confirmLabel: "Force stop", requiresName: true, generation: 1 });
+            }
+            const ring = window.find(fullscreenFrame, "fullscreen-frame-ring");
+            const label = window.find(fullscreenFrame, "fullscreen-frame-label");
+            const words = window.find(fullscreenFrame, "fullscreen-frame-words");
+            const badge = window.find(rail, "provenance-badge");
+            const networks = ipcTarget("networks");
+            const cueClock = sharedState.fixtureCueClock;
+            const showClock = sharedState.fixtureNetworksClock;
+            check(ring !== null && label !== null && words !== null && badge !== null
+                  && networks !== null && typeof networks.show === "function",
+                  "the scenario lost the ring, its label, the bar's badge or the Show networks receiver");
+            if (window.firstFailure >= 0) { Qt.exit(@@BASE@@ + window.firstFailure); return; }
+            // The ring as ADR 0039 draws it, whatever happens to its words.
+            function ringIs(colour) {
+                const first = ring.mapToItem(fullscreenFrame, 0, 0);
+                const last = ring.mapToItem(fullscreenFrame, ring.width, ring.height);
+                return fullscreenFrame.visible && ring.visible && ring.opacity === 1
+                    && first.x === 0 && first.y === 0 && fullscreenFrame.width > 0
+                    && last.x === fullscreenFrame.width && last.y === fullscreenFrame.height
+                    && ring.border.width === sharedTokens.fullscreenRing
+                    && Qt.colorEqual(ring.border.color, colour);
+            }
+            function says(text) {
+                return label.visible && words.text === text;
+            }
+            const devColour = sharedTheme.provenanceColor("dev");
+            const devWords = real.dev.domain + " · " + sharedTheme.provenanceLabel("dev");
+            const unknownColour = sharedTheme.textPrimary;
+            check(!Qt.colorEqual(devColour, unknownColour), "the fixture network has the Unknown tone");
+
+            // A verified guest in fullscreen, with "Show networks" held.
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            networks.show();
+            check(networks.show() === "held" && ringIs(devColour) && says(devWords),
+                  "held networks did not show a fullscreen guest's ring with its label");
+
+            check(sharedSurfaces.showOsd("audio", "") && osd.visible && says(devWords),
+                  "a passive volume display took the label away");
+
+            // The panel leaves the ring and the name in the bar alone.
+            check(ipcTarget("panel").system() === "open" && systemPanel.visible && !label.visible,
+                  "the label is drawn over the open system panel");
+            check(ringIs(devColour), "the system panel took the guest's ring or its colour away");
+            check(sharedState.focusedProvenance.domain === real.dev.domain
+                  && badge.provenance.domain === real.dev.domain
+                  && window.visibleText(badge, real.dev.domain),
+                  "the open panel changed the window the bar names");
+            check(!window.visibleText(systemPanel, real.dev.domain),
+                  "the system panel repeated the Machine name");
+            ipcTarget("panel").dismiss();
+            check(says(devWords) && ringIs(devColour),
+                  "closing the panel under held networks did not bring the label back");
+
+            // The launcher, in each of its modes.
+            for (const mode of ["", "clipboard", "keys"]) {
+                sharedSurfaces.openLauncher("", mode);
+                check(launcher.visible && sharedSurfaces.launcherMode === mode && !label.visible,
+                      "the label is drawn over the open launcher");
+                check(ringIs(devColour), "the launcher took the guest's ring or its colour away");
+                sharedSurfaces.closeLauncher();
+                check(says(devWords),
+                      "closing the launcher under held networks did not bring the label back");
+            }
+
+            // Only the question inside the workspace counts.
+            sharedSurfaces.openWorkspace("machines");
+            sharedSurfaces.selectMachine("fixture-001", 1);
+            check(says(devWords), "the product's window without a question took the label away");
+            check(ask() && window.visibleText(workspaceSurface, "Force stop this machine?")
+                  && !label.visible,
+                  "the label is drawn over an open question");
+            check(ringIs(devColour), "a question took the guest's ring or its colour away");
+            sharedSurfaces.cancelConfirmation();
+            check(says(devWords), "a cancelled question did not bring the label back");
+            check(ask() && !label.visible && sharedSurfaces.submitConfirmation() !== null
+                  && says(devWords),
+                  "an answered question did not bring the label back");
+
+            // The guest is on the external display. Switch the panel between outputs.
+            focusedOn("HDMI-A-1");
+            frameOn("HDMI-A-1");
+            check(says(devWords) && ringIs(devColour),
+                  "the ring and its label did not follow the focused output");
+            sharedSurfaces.openSystemPanel("eDP-1");
+            check(systemPanel.visible && !systemPanelExternal.visible && says(devWords),
+                  "a panel on another output took the label away");
+            sharedSurfaces.openSystemPanel("HDMI-A-1");
+            check(systemPanelExternal.visible && !systemPanel.visible && !label.visible
+                  && ringIs(devColour),
+                  "the label is drawn over a panel on the second output");
+            sharedSurfaces.openLauncher("eDP-1");
+            check(launcher.visible && !sharedSurfaces.systemPanelOpen && says(devWords),
+                  "a launcher on another output took the label away");
+            sharedSurfaces.closeLauncher();
+
+            // A question belongs to its window. Changing focus leaves it
+            // there, moving the window carries the question with it.
+            focusedOn("eDP-1");
+            frameOn("eDP-1");
+            check(ask() && !label.visible, "the label is drawn over a question on the first output");
+            focusedOn("HDMI-A-1");
+            frameOn("HDMI-A-1");
+            check(sharedSurfaces.activeOutput === "HDMI-A-1" && sharedSurfaces.confirmation !== null
+                  && says(devWords),
+                  "a question on another output took the label away");
+            workspaceSurface.screen = { "name": "HDMI-A-1" };
+            check(!label.visible && ringIs(devColour),
+                  "moving a question onto this output left the label over it");
+            workspaceSurface.screen = { "name": "eDP-1" };
+            check(says(devWords), "moving a question away did not bring the label back");
+            sharedSurfaces.cancelConfirmation();
+            check(ask() && says(devWords), "a new question followed focus to the wrong output");
+            // With no focused output known every output draws the ring, and
+            // only the one that holds the question loses the words.
+            focusedOn(null);
+            check(sharedState.focusedOutput === "" && says(devWords),
+                  "a question on another output took the label away while the focused output is unknown");
+            frameOn("eDP-1");
+            check(!label.visible && ringIs(devColour),
+                  "the label is drawn over a question while the focused output is unknown");
+            sharedSurfaces.cancelConfirmation();
+            check(says(devWords), "the question's end did not bring the label back");
+
+            // An unknown output on either side cannot rule out overlap.
+            frameOn(null);
+            check(says(devWords) && ringIs(devColour),
+                  "a frame that cannot name its output lost its label with nothing open");
+            sharedSurfaces.openSystemPanel("HDMI-A-1");
+            check(!label.visible && ringIs(devColour),
+                  "a frame that cannot name its output drew the label while a panel is open");
+            sharedSurfaces.closeSystemPanel();
+            frameOn("HDMI-A-1");
+            workspaceSurface.screen = null;
+            check(ask() && !label.visible && ringIs(devColour),
+                  "a question without a screen guessed the first live output");
+            sharedSurfaces.cancelConfirmation();
+            workspaceSurface.screen = { "name": "eDP-1" };
+            const live = sharedSurfaces.liveOutputs;
+            sharedSurfaces.liveOutputs = [];
+            check(sharedSurfaces.activeOutput === "" && ask() && !label.visible && ringIs(devColour),
+                  "a question that cannot name its output left the label on the second output");
+            frameOn("eDP-1");
+            check(!label.visible && ringIs(devColour),
+                  "a question that cannot name its output left the label on the first output");
+            sharedSurfaces.cancelConfirmation();
+            sharedSurfaces.liveOutputs = live;
+            check(says(devWords), "the label did not come back with the outputs");
+            // The screen of an open question disappears before the window moves.
+            check(ask() && !label.visible, "the label is drawn over a question asked on this output");
+            frameOn("HDMI-A-1");
+            check(says(devWords), "a question on the first output took the label away on the second");
+            sharedSurfaces.liveOutputs = ["HDMI-A-1"];
+            check(sharedSurfaces.confirmation !== null && !label.visible && ringIs(devColour),
+                  "a question whose output has gone left the label");
+            sharedSurfaces.liveOutputs = live;
+            check(says(devWords), "the question's output came back and the label did not");
+            sharedSurfaces.cancelConfirmation();
+            frameOn("eDP-1");
+            // A missing or malformed list cannot rule out overlap either.
+            for (const broken of [null, undefined, "eDP-1", ({ "eDP-1": true })]) {
+                sharedState.commandSurfaceOutputs = broken;
+                check(!label.visible && ringIs(devColour),
+                      "a list of open surfaces that cannot be read left the label");
+            }
+            sharedState.commandSurfaceOutputs = sharedSurfaces.commandSurfaceOutputs;
+            check(sharedState.commandSurfaceOutputs.length === 0 && says(devWords),
+                  "the label did not come back with a readable list");
+
+            // A window the host cannot place, with the ring's own cue: the
+            // panel takes the words and leaves the Unknown ring.
+            focusedOn("eDP-1");
+            check(networks.show() === "off" && cueClock.running && says(devWords),
+                  "the guest's own cue is not running under the networks");
+            fire(cueClock);
+            check(!label.visible && ringIs(devColour), "the guest's cue did not end with its clock");
+            focus(910, "foot", "0x10", true);
+            answer(Object.assign({}, real.windows.foot, { "transport_refusal": "ssh-peer-unproven" }));
+            const unknownWords = "Not verified · An SSH connection's destination cannot be proven";
+            check(ringIs(unknownColour) && says(unknownWords) && cueClock.running,
+                  "a window that is not verified did not get the Unknown ring with its label");
+            const cue = sharedState.fullscreenCueSerial;
+            sharedSurfaces.openSystemPanel("");
+            check(systemPanel.visible && !label.visible,
+                  "the label of a window that is not verified is drawn over the open panel");
+            check(ringIs(unknownColour) && !sharedState.fullscreenFrame.resolved,
+                  "the panel took the ring or its Unknown tone away from a window that is not verified");
+            // Closed while the cue still runs: the same cue shows its words
+            // again. Closed after it ended: nothing comes back.
+            sharedSurfaces.closeSystemPanel();
+            check(says(unknownWords) && cueClock.running,
+                  "closing the panel while the cue runs did not bring its label back");
+            sharedSurfaces.openSystemPanel("");
+            fire(cueClock);
+            check(!sharedState.fullscreenCue && !label.visible && ringIs(unknownColour),
+                  "the cue did not end under the open panel");
+            sharedSurfaces.closeSystemPanel();
+            check(!label.visible && !sharedState.fullscreenCue && !cueClock.running,
+                  "closing the panel after the cue had ended brought the label back");
+            check(sharedState.fullscreenCueSerial === cue,
+                  "a surface that opened or closed began another cue");
+            check(ringIs(unknownColour), "the ring of a window that is not verified went with the panel");
+            // The four seconds of "Show networks" end under the launcher.
+            check(networks.show() === "brief" && says(unknownWords),
+                  "Show networks did not show the label for a few seconds");
+            sharedSurfaces.openLauncher("");
+            fire(showClock);
+            sharedSurfaces.closeLauncher();
+            check(sharedState.networksShown === "off" && !label.visible && ringIs(unknownColour),
+                  "closing the launcher after Show networks had ended brought the label back");
+            // And the cue of a verified guest ends under a question.
+            focus(901, "looking-glass-client", "0x21", true);
+            answer(real.dev);
+            check(says(devWords) && cueClock.running, "a verified guest did not get its cue");
+            check(ask() && !label.visible && ringIs(devColour),
+                  "the label of the guest's cue is drawn over an open question");
+            fire(cueClock);
+            sharedSurfaces.cancelConfirmation();
+            check(!label.visible && ringIs(devColour),
+                  "closing the question after the cue had ended brought the label back");
+            sharedSurfaces.closeWorkspace();
+
+            // With the cue over, only held networks can bring back the label.
+            networks.show();
+            check(networks.show() === "held" && says(devWords),
+                  "held networks did not show the label again");
+            sharedSurfaces.openSystemPanel("");
+            sharedSurfaces.closeSystemPanel();
+            check(!sharedState.fullscreenCue && says(devWords) && ringIs(devColour),
+                  "closing the panel lost held networks after cue expiry");
+
+            // Leave the panel open for the optional offscreen capture. The
+            // fullscreen window covers the desktop and the rail.
+            sharedSurfaces.openSystemPanel("");
+            check(systemPanel.visible && !label.visible && ringIs(devColour),
+                  "the photographed state has a label over the panel or no ring");
+            Qt.createQmlObject('import QtQuick; Rectangle { anchors.fill: parent; z: 1;'
+                               + ' color: "#14171c" }', window.contentItem, "guestWindow");
+            systemPanel.z = 2;
+            fullscreenFrame.z = 3;
+"""
+
 LAUNCHER_OPEN = """
             sharedSurfaces.openLauncher("");
             launcher.query = "f";
@@ -5294,9 +6028,10 @@ CONFIRM_OPEN = """
                 kind: "machine", actionId: "force-stop",
                 targetId: "fixture-001", targetName: "fixture-001",
                 title: "Force stop this machine?",
+                targetProvenance: "dev",
                 consequence: "Force stop cuts power to the guest without "
                     + "asking it to shut down. Unsaved guest data is lost, "
-                    + "and a VFIO guest may need its devices re-attached.",
+                    + "and its devices may need to be attached again.",
                 confirmLabel: "Force stop",
                 requiresName: true, generation: 1
             });
@@ -5313,27 +6048,78 @@ MACHINE_VERIFICATION = r"""
             sharedSurfaces.openWorkspace("machines");
             sharedSurfaces.selectMachine("fixture-000");
             const details = find(workspaceSurface, "machine-provisioning-details");
-            check(details && details.visible && details.text === "Not verified yet\n"
+            // The reading says "Not verified yet" (hyperlabctl's words); the
+            // pane says what it means for a setup check, and keeps "Not
+            // verified" for a window whose owner is unknown.
+            check(sharedState.machineById("fixture-000").provisioning.text === "Not verified yet",
+                  "the fixture no longer reads as hyperlabctl writes it: the check is empty");
+            check(details && details.visible && details.text === "Setup not checked\n"
                   + "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps",
-                  "a Machine without a receipt does not read Not verified yet with its command");
+                  "a Machine without a receipt does not read Setup not checked with its command");
+            function texts(item) {
+                if (!item || item.visible === false) return [];
+                let found = [item.text, item.title, item.hint, item.description, item.disabledReason]
+                    .filter(value => typeof value === "string" && value.length > 0);
+                for (const child of item.children || []) found = found.concat(texts(child));
+                return found;
+            }
+            function saysNotVerified() {
+                return texts(workspaceSurface).some(value => /not verified/i.test(value));
+            }
+            // What the pane and the cards say on the screen, not what their
+            // source holds: a label that hyperlabctl wrote is a text of the
+            // pane once the pane shows it.
+            function described(item, found) {
+                if (!item || item.visible === false) return found;
+                if (typeof item.setupNote === "string" || String(item.objectName).startsWith("machine-tile-"))
+                    return found.concat(texts(item));
+                for (const child of item.children || []) found = described(child, found);
+                return found;
+            }
+            function jargon() {
+                return described(workspaceSurface, []).filter(value => /@@JARGON@@/i.test(value));
+            }
+            check(described(workspaceSurface, []).indexOf("Setup not checked") >= 0
+                  && described(workspaceSurface, []).indexOf("Verify") >= 0
+                  && described(workspaceSurface, []).indexOf("fixture-005") >= 0,
+                  "the words of the pane and of the cards could not be told from the rest: the check is empty");
+            // The note of a row, not the status line of another Machine's card.
+            function notChecked() {
+                return texts(workspaceSurface).filter(value => value === "setup not checked");
+            }
+            // The note beside Start and Looking Glass for the selected Machine.
+            function notes() {
+                const start = find(workspaceSurface, "machine-power-start");
+                const glass = find(workspaceSurface, "machine-connect-looking-glass");
+                return [start ? start.hint : "", glass ? glass.hint : ""].join(" | ");
+            }
+            check(texts(workspaceSurface).indexOf("Setup not checked") >= 0,
+                  "the words of the pane and the tiles could not be read: the check is empty");
+            check(!saysNotVerified(), "a setup that was never checked reads Not verified");
             const verify = find(workspaceSurface, "machine-verify-provisioning");
             check(verify && verify.visible && verify.enabled && verify.title === "Verify"
                   && verify.hint === "password needed",
                   "the one Verify action is unavailable or does not say it asks for the password");
             const explained = find(workspaceSurface, "machine-verify-explanation");
+            check(sharedState.machineById("fixture-000").provisioning.checks[0] === "Domain matches spec",
+                  "the fixture no longer names the check as hyperlabctl writes it: the check is empty");
             check(explained && explained.visible && explained.text
-                  === "Verify checks: Domain matches spec, SSH with the pinned key, Guest execution disabled. "
+                  === "Verify checks: Machine matches its definition, SSH with the pinned key, "
+                  + "Guest execution disabled. "
                   + "When every check passes, it records the earlier steps as set up by hand. "
                   + "It asks for the administrator password.",
                   "the pane does not say what Verify checks and records");
+            check(jargon().length === 0,
+                  "a Machine whose setup was not checked is described in the words of the code: "
+                  + jargon().join(" | "));
             const closing = find(workspaceSurface, "machine-close-access");
             check(closing && !closing.visible, "close-access was offered before a verification found access open");
             // Start and Looking Glass warn, never refuse.
             const start = find(workspaceSurface, "machine-power-start");
             const glass = find(workspaceSurface, "machine-connect-looking-glass");
-            check(start && start.hint === "not verified yet"
-                  && glass && glass.enabled && glass.hint === "not verified yet",
-                  "Start or Looking Glass on an unverified Machine has no note, or is refused");
+            check(start && start.hint === "setup not checked"
+                  && glass && glass.enabled && glass.hint === "setup not checked",
+                  "Start or Looking Glass on a Machine whose setup was not checked has no note, or is refused");
             if (verify) verify.activate();
             check(sharedMachineActions.operations.join(",") === "verify-existing:fixture-000",
                   "verification was not dispatched for the selected Machine");
@@ -5353,6 +6139,9 @@ MACHINE_VERIFICATION = r"""
                   "close-access is not offered after a verification found access open");
             check(find(workspaceSurface, "machine-verify-provisioning").visible,
                   "Verify is not offered again after a failed verification");
+            // The check ran and failed: nothing says it never ran.
+            check(notes() === "setup not complete | setup not complete" && notChecked().length === 0,
+                  "a setup whose check failed is called not checked: " + notes());
             if (next) next.activate();
             const asked = sharedSurfaces.confirmation;
             check(asked !== null && asked.actionId === "close-access" && asked.targetId === "fixture-003"
@@ -5369,7 +6158,8 @@ MACHINE_VERIFICATION = r"""
             // Verified with the operator's assertion: set up by hand, nothing to do.
             sharedSurfaces.selectMachine("fixture-004");
             const hand = find(workspaceSurface, "machine-provisioning-details");
-            check(hand && hand.text === "Verified · set up by hand", "an asserted verification is not set up by hand");
+            check(hand && hand.text === "Setup checked · done by hand" && !saysNotVerified(),
+                  "an asserted verification does not read Setup checked, done by hand");
             check(!find(workspaceSurface, "machine-verify-provisioning").visible
                   && !find(workspaceSurface, "machine-close-access").visible
                   && !find(workspaceSurface, "machine-access-finding").visible
@@ -5381,8 +6171,8 @@ MACHINE_VERIFICATION = r"""
                 {start: {available: true, reason: ""}});
             sharedSurfaces.selectMachine("fixture-005");
             const stopped = find(workspaceSurface, "machine-power-start");
-            check(stopped && stopped.enabled && stopped.hint === "not verified yet",
-                  "Start on an unverified Machine that is shut off is refused or has no note");
+            check(stopped && stopped.enabled && stopped.hint === "setup not checked" && !saysNotVerified(),
+                  "Start on a Machine that is shut off and was not checked is refused or has no note");
             if (stopped) stopped.activate();
             check(sharedSurfaces.confirmation === null
                   && sharedMachineActions.operations.slice(2).join(",") === "start:fixture-005",
@@ -5397,13 +6187,314 @@ MACHINE_VERIFICATION = r"""
                   "the resume command is missing from Details or names the checkout");
             const offered = find(workspaceSurface, "machine-verify-provisioning");
             check(offered && !offered.visible, "a stopped provisioning run offered verification");
+            check(notes() === "setup not complete | setup not complete" && notChecked().length === 0,
+                  "a setup that stopped half way is called not checked: " + notes());
             sharedSurfaces.selectMachine("fixture-002");
             const legacy = find(workspaceSurface, "machine-provisioning-details");
             check(legacy && legacy.visible && legacy.text
                   === "Provisioning incomplete: step 2 of 3 (Inventory)\n"
                   + "cd <checkout> && privatestack-machine-provision fixture-002 --from 2",
                   "Details exposed the legacy checkout path");
+            // Evidence that cannot be read is unknown, in the same words.
+            const unread = sharedState.machines.map(row => row.name === "fixture-002"
+                ? Object.assign({}, row, {provisioning: {status: "unknown", receipt: "unreadable",
+                    text: "Provisioning unknown", resume: null}}) : row);
+            sharedState.applyMachinePayload(JSON.stringify({machines_available: true, machines: unread}));
+            sharedSurfaces.selectMachine("fixture-002");
+            check(find(workspaceSurface, "machine-provisioning-details").text === "Setup unknown"
+                  && texts(workspaceSurface).filter(value => value === "Setup unknown").length === 2
+                  && !saysNotVerified(),
+                  "a setup that cannot be read does not read Setup unknown in Details and on its tile");
+            check(notes() === "setup unknown | setup unknown" && notChecked().length === 0,
+                  "a setup that cannot be read is called not checked: " + notes());
+            // hyperlabctl names some of its checks for the code. A check that
+            // failed is shown on the card and in Details, and the list of
+            // checks under Verify: none of them in those words.
+            const written = @@JARGON_LABELS@@;
+            check(written.indexOf("Domain matches spec") >= 0,
+                  "no label of hyperlabctl is written for the code: the check is empty");
+            for (const label of written) {
+                const failed = sharedState.machines.map(row => row.name === "fixture-002"
+                    ? Object.assign({}, row, {provisioning: {status: "incomplete", receipt: "verification-failed",
+                        step: 1, text: "Provisioning incomplete: step 1 of 3 (" + label + ")",
+                        checks: written.concat(["SSH with the pinned key"]),
+                        resume: "hyperlabctl machine verify-existing fixture-002 --asserted-earlier-steps"}}) : row);
+                sharedState.applyMachinePayload(JSON.stringify({machines_available: true, machines: failed}));
+                sharedSurfaces.selectMachine("fixture-002");
+                check(sharedState.machineById("fixture-002").provisioning.text.indexOf(label) >= 0
+                      && find(workspaceSurface, "machine-provisioning-details").text.indexOf("step 1 of 3") >= 0
+                      && find(workspaceSurface, "machine-verify-explanation").visible,
+                      "the failed check is not on the screen: the check is empty");
+                check(jargon().length === 0,
+                      "a check hyperlabctl names for the code reaches the screen as written: "
+                      + jargon().join(" | "));
+                if (label !== "Domain matches spec") continue;
+                const said = "Provisioning incomplete: step 1 of 3 (Machine matches its definition)";
+                check(find(workspaceSurface, "machine-provisioning-details").text === said + "\n"
+                      + "hyperlabctl machine verify-existing fixture-002 --asserted-earlier-steps"
+                      && texts(workspaceSurface).filter(value => value === said).length === 1
+                      && find(workspaceSurface, "machine-verify-explanation").text
+                         .indexOf("Verify checks: Machine matches its definition, ") === 0,
+                      "the check that compares a Machine with its definition is not said in the pane's words");
+            }
 """
+
+
+# What a press loses is said before it is sent (contracts 1, 3 and the shared
+# question's network): the rows are activated as a click activates them, and
+# the question is answered with its own buttons.
+MACHINE_QUESTIONS = r"""
+            sharedSurfaces.openWorkspace("machines");
+            const sent = () => sharedMachineActions.operations.join(",");
+            const row = name => find(workspaceSurface, name);
+            function select(name) {
+                sharedSurfaces.selectMachine(name, sharedState.machinesGeneration);
+            }
+            function press(machine, name) {
+                select(machine);
+                const target = row(name);
+                check(target !== null && target.visible && target.enabled, "a row is not offered: " + name);
+                if (target) target.activate();
+                return sharedSurfaces.confirmation;
+            }
+            const surface = name => find(workspaceSurface, name);
+            function shown(item) {
+                for (let node = item; node; node = node.parent) if (node.visible === false) return false;
+                return item !== null;
+            }
+            // The network stands beside the name: on its line, after it.
+            function networkShown(machine, identity, word) {
+                const name = surface("confirmation-target-name"), tag = surface("confirmation-network");
+                if (!name || !tag || !shown(name) || !shown(tag)) return false;
+                // Both are laid out with the next frame, which this does not wait for.
+                tag.forceLayout();
+                tag.parent.forceLayout();
+                const at = tag.mapToItem(name, 0, 0);
+                return name.text === machine && tag.identity === identity && tag.word === word
+                    && visibleText(tag, word) && at.x >= name.width
+                    && at.y >= -0.5 && at.y + tag.height <= name.height + 0.5;
+            }
+            const loss = "It is a throwaway Machine: everything in it is deleted.";
+            const maybe = "It is a throwaway Machine: everything in it may be deleted.";
+            const force = "Force stop cuts power to the guest without asking it to shut down. "
+                + "Unsaved guest data is lost";
+            const devices = ", and its devices may need to be attached again.";
+            const unread = ". If it has the graphics card, its devices may need to be attached again.";
+
+            // Contract 1. A permanent Machine is shut down at once, as before.
+            check(press("perm-01", "machine-power-shutdown") === null && sent() === "shutdown:perm-01",
+                  "Shut down on a permanent Machine was not sent at once");
+
+            // A throwaway one asks first, and sends nothing until answered.
+            let asked = press("throw-01", "machine-power-shutdown");
+            check(sent() === "shutdown:perm-01",
+                  "Shut down on a throwaway Machine was sent before the question was answered");
+            check(asked !== null && asked.kind === "machine" && asked.actionId === "shutdown"
+                  && asked.targetId === "throw-01" && asked.title === "Shut down throw-01?"
+                  && asked.consequence === loss && asked.confirmLabel === "Shut down",
+                  "Shut down on a throwaway Machine does not say what is deleted");
+            if (window.firstFailure >= 0) { Qt.exit(40 + window.firstFailure); return; }
+            check(visibleText(workspaceSurface, "Shut down throw-01?") && visibleText(workspaceSurface, loss),
+                  "the question about a throwaway Machine is not on the screen");
+            check(asked.requiresName === false && !shown(surface("confirmation-name"))
+                  && surface("confirmation-confirm").enabled,
+                  "Shut down on a throwaway Machine asks for its name to be written again");
+            check(networkShown("throw-01", "lab", "Lab"),
+                  "the question does not show the Machine's network beside its name");
+            surface("confirmation-cancel").activate();
+            check(sharedSurfaces.confirmation === null && sent() === "shutdown:perm-01",
+                  "Cancel sent the shutdown of a throwaway Machine");
+            press("throw-01", "machine-power-shutdown");
+            surface("confirmation-confirm").activate();
+            surface("confirmation-confirm").activate();
+            check(sharedSurfaces.confirmation === null && sent() === "shutdown:perm-01,shutdown:throw-01",
+                  "answering the question did not send one shutdown to the Machine it named");
+
+            // A runtime that does not say the disk is discarded: possible, not certain.
+            for (const name of ["throw-02", "throw-03", "throw-04"]) {
+                asked = press(name, "machine-power-shutdown");
+                check(asked !== null && asked.consequence === maybe && asked.title === "Shut down " + name + "?",
+                      "an unknown discard is promised or passed over in silence: " + name);
+                sharedSurfaces.cancelConfirmation();
+            }
+            check(sent() === "shutdown:perm-01,shutdown:throw-01", "a cancelled question sent a shutdown");
+
+            // A guest reboot keeps the Machine's process and so its disk.
+            check(press("throw-01", "machine-power-reboot") === null
+                  && sent() === "shutdown:perm-01,shutdown:throw-01,reboot:throw-01",
+                  "Reboot guest on a throwaway Machine asked a question about a loss it does not cause");
+
+            // Contract 3. Force stop always asks, with the name to write
+            // again and the network; devices only with the card, and the
+            // loss of everything only on a throwaway Machine. A card that
+            // was not read is neither: the devices are a possibility, said
+            // as one. A Machine whose runtime is not the recorded one is
+            // such a row, whatever card it has.
+            const drifted = sharedState.machineById("throw-02");
+            check(drifted !== null && drifted.state === "configuration-drift" && drifted.vfio === null
+                  && drifted.runtime_drift === true && drifted.observed_state === "running",
+                  "the fixture is not a drifted Machine as the inventory writes it: the check is empty");
+            for (const [name, identity, word, consequence] of [
+                    ["perm-01", "clean", "Clean", force + devices],
+                    ["plain-01", "services", "Services", force + "."],
+                    ["throw-01", "lab", "Lab", force + ". " + loss],
+                    ["throw-02", "unclassified", "Unclassified", force + unread + " " + maybe],
+                    ["odd-01", "unclassified", "Unclassified", force + unread]]) {
+                asked = press(name, "machine-advanced-force-stop");
+                check(asked !== null && asked.actionId === "force-stop" && asked.targetId === name
+                      && asked.title === "Force stop this machine?" && asked.requiresName === true,
+                      "Force stop does not ask with the name to write again: " + name);
+                check(asked !== null && asked.consequence === consequence,
+                      "the question for force stop names the wrong loss for " + name + ": "
+                      + (asked ? asked.consequence : ""));
+                check(consequence.includes(devices) === (name === "perm-01")
+                      && consequence.includes(unread) === (name === "throw-02" || name === "odd-01")
+                      && consequence.includes("devices") === (name !== "plain-01" && name !== "throw-01"),
+                      "the fixture no longer tells a card that is there, one that is not and one "
+                      + "that was not read: " + name);
+                check(networkShown(name, identity, word),
+                      "the question for force stop does not show the network of " + name);
+                check(shown(surface("confirmation-name")) && !surface("confirmation-confirm").enabled,
+                      "Force stop can be confirmed without the name: " + name);
+                sharedSurfaces.cancelConfirmation();
+            }
+            check(sent() === "shutdown:perm-01,shutdown:throw-01,reboot:throw-01",
+                  "a question about force stop sent something");
+            press("plain-01", "machine-advanced-force-stop");
+            surface("confirmation-name").text = "plain-01";
+            surface("confirmation-confirm").activate();
+            check(sent() === "shutdown:perm-01,shutdown:throw-01,reboot:throw-01,force-stop:plain-01",
+                  "a confirmed force stop of a Machine without the card was not sent");
+
+            // A question that is not about a Machine shows no network, and a
+            // name too long for one line keeps the title inside the card.
+            sharedSurfaces.openWorkspacePage("controls", "session");
+            sharedSurfaces.requestConfirmation({ kind: "session", actionId: "session-poweroff",
+                targetId: "host", targetName: "This host", targetProvenance: "clean",
+                title: "t", consequence: "c",
+                confirmLabel: "Power off", requiresName: false, generation: -1 });
+            check(shown(surface("confirmation-target-name")) && !shown(surface("confirmation-network")),
+                  "a question about the host shows a Machine's network");
+            sharedSurfaces.cancelConfirmation();
+            sharedSurfaces.openWorkspace("machines");
+            asked = press("@@LONG@@", "machine-power-shutdown");
+            const title = surface("confirmation-title");
+            check(asked !== null && title !== null && title.lineCount > 1
+                  && title.contentWidth <= title.width + 0.5,
+                  "a long name takes the title of the question out of its card");
+            check(shown(surface("confirmation-network")) && surface("confirmation-network").identity === "dev",
+                  "a long name takes the network out of the question");
+            sharedSurfaces.cancelConfirmation();
+"""
+
+
+def drifted_row(name: str) -> dict:
+    """A running disposable Machine with the graphics card, attached to a
+    network that is not the recorded one, as the product inventory writes it:
+    the row is the record's, and says nothing of the card."""
+    from types import SimpleNamespace
+    from unittest import mock
+
+    sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
+    from hyperlabctl.commands import machine as inventory
+
+    record = {"id": name, "display_name": name, "resources": {"memory_mb": 8192, "vcpus": 4},
+              "lifecycle": "disposable", "device_capability": "vfio", "network_profile": "dirty",
+              "gpu_handoff_profile": "fixture", "template": {"id": "fixture"},
+              "image": {"id": "fixture", "sha256": "0" * 64}}
+    runtime = {"name": name, "state": "running", "managed": True, "product_managed": True,
+               "vfio": True, "trust_profile": "lab", "networks": ["lab"]}
+    reading = {"status": "finished", "receipt": "finished", "step_ids": ["fixture"],
+               "running": False, "text": "Provisioned", "resume": None}
+    with (mock.patch.object(inventory, "list_machines", return_value=[record]),
+          mock.patch.object(inventory.doc, "build", return_value={"domains": [runtime], "gpu": {}}),
+          mock.patch.object(inventory, "machine_provisioning", return_value=reading),
+          mock.patch.object(inventory, "image_os_label", return_value="Arch Linux")):
+        rows = inventory.build_product_inventory(
+            SimpleNamespace(config=SimpleNamespace(repo_root=None)))["machines"]
+    if len(rows) != 1 or rows[0].get("runtime_drift") is not True or rows[0].get("vfio") is not None:
+        raise SystemExit("HyperLab Quickshell runtime contract: the inventory no longer writes a "
+                         "drifted Machine without its card: the fixture is empty")
+    return rows[0]
+
+
+def hyperlabctl_labels() -> set[str]:
+    """The labels hyperlabctl can put in a setup reading: the steps of a run
+    and the checks of a verification."""
+    sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
+    from hyperlabctl import machine_provision as provision
+
+    labels = set(provision.STEP_LABELS.values())
+    for workspace in (provision.SERVER_WORKSPACE, "fixture-workstation"):
+        for capability, mode in (("vfio", "linux-experimental"), ("standard", "")):
+            record = {"device_capability": capability,
+                      "presentation": {"workspace_profile": workspace, "looking_glass_mode": mode}}
+            labels.add(provision.verify_label(record))
+            labels.update(provision.verification_checks(record).values())
+    if len(labels) < 12:
+        raise SystemExit("HyperLab Quickshell runtime contract: hyperlabctl's labels could not be read")
+    return labels
+
+
+def hyperlabctl_jargon() -> list[str]:
+    """Those of hyperlabctl's labels that hold a word of the code."""
+    return sorted(label for label in hyperlabctl_labels() if MACHINE_JARGON.search(label))
+
+
+def question_rows() -> list[dict]:
+    """Machines that differ in what a stop loses: lifecycle, what the runtime
+    says about the discard, the graphics card and the network."""
+    def row(name: str, **facts: object) -> dict:
+        return dict(MACHINE_TEMPLATE, name=name, **facts)
+
+    plain = {"vfio": False, "gpu": "No passthrough configured", "gpu_relation": "none",
+             "device_profile": "standard"}
+    return [
+        row("perm-01"),
+        row("plain-01", provenance="services", **plain),
+        row("throw-01", provenance="lab", lifecycle="disposable", runtime_present=True,
+            runtime_drift=False, **plain),
+        drifted_row("throw-02"),
+        row("throw-03", provenance="lab", lifecycle="disposable", **plain),
+        row("throw-04", provenance="lab", lifecycle="disposable", runtime_present=False,
+            runtime_drift=False, **plain),
+        # The card could not be read: no device is promised, and none is ruled out.
+        row("odd-01", provenance="unclassified", vfio=None, gpu="GPU assignment unknown",
+            gpu_relation="unknown"),
+        row(LONG_NAME, provenance="dev", lifecycle="disposable", runtime_present=True,
+            runtime_drift=False, **plain),
+    ]
+
+
+def verification_rows(populated: list[dict]) -> list[dict]:
+    """Product Machines as the inventory reads their setup: never checked, a
+    stopped run (two forms), access found open, checked by hand, and never
+    checked while shut off."""
+    return [
+        dict(populated[0], product_managed=True,
+             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
+                           "checks": ["Domain matches spec", "SSH with the pinned key", "Guest execution disabled"],
+                           "resume": "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps"}),
+        dict(populated[1], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "failed", "step": 3,
+                           "text": "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)",
+                           "resume": "privatestack-machine-provision fixture-001 --from 3"}),
+        dict(populated[2], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "failed", "step": 2,
+                           "text": "Provisioning incomplete: step 2 of 3 (Inventory)",
+                           "resume": "cd '/home/example/old checkout' && privatestack-machine-provision fixture-002 --from 2"}),
+        dict(populated[3], product_managed=True,
+             provisioning={"status": "incomplete", "receipt": "verification-failed", "step": 3,
+                           "text": "Provisioning incomplete: step 3 of 3 (Guest execution disabled)",
+                           "reason": "Access is still open: close-access has not run on this Machine.",
+                           "next": "close-access", "resume": "hyperlabctl machine close-access fixture-003"}),
+        dict(populated[4], product_managed=True,
+             provisioning={"status": "verified", "receipt": "verified", "asserted": True,
+                           "text": "Verified · set up by hand", "resume": None}),
+        dict(populated[5], product_managed=True, state="shut off",
+             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
+                           "resume": "hyperlabctl machine verify-existing fixture-005 --asserted-earlier-steps"}),
+    ]
 
 
 # A live run and a stopped one, in the selected Machine's pane.
@@ -5568,6 +6659,148 @@ MACHINE_NOT_CREATED = r"""
 """
 
 
+MACHINE_GPU_STARTS = r"""
+            // A Machine whose definition leases the GPU is started with it or
+            // without it (ADR 0019): the pane shows those two rows, "with"
+            // first, and no Start. Every other Machine shows Start, as before.
+            sharedSurfaces.openWorkspace("machines");
+            const power = ["start-gpu", "start-no-gpu", "start", "shutdown", "reboot"];
+            const row = verb => find(workspaceSurface, "machine-power-" + verb);
+            const sent = () => sharedMachineActions.operations.join(",");
+            function shown(item) {
+                for (let node = item; node; node = node.parent) if (node.visible === false) return false;
+                return item !== null;
+            }
+            // The Power rows on the screen, from the top.
+            function rows() {
+                const found = power.map(row).filter(item => shown(item));
+                found.forEach(item => item.parent.forceLayout());
+                return found.sort((a, b) => a.y - b.y).map(item => item.title).join(" | ");
+            }
+            // A row that is not shown leaves no room where it would be: the
+            // rows on the screen follow each other from the top of Power.
+            function packed() {
+                const found = power.map(row).filter(item => shown(item));
+                found.forEach(item => item.parent.forceLayout());
+                found.sort((a, b) => a.y - b.y);
+                return found.length > 0 && found[0].y === 0 && found.every((item, index) =>
+                    index === 0 || item.y === found[index - 1].y + found[index - 1].height + 2);
+            }
+            function select(name) {
+                sharedSurfaces.selectMachine(name, sharedState.machinesGeneration);
+            }
+            function offers(changes) {
+                sharedMachineActions.capabilityVerbs =
+                    Object.assign({}, sharedMachineActions.capabilityVerbs, changes);
+            }
+            // The bridge answers again for the selected Machine.
+            function asked(name) {
+                sharedMachineActions.probe(name, sharedState.machinesGeneration);
+            }
+            const yes = { available: true, reason: "" };
+            const both = "Start with the GPU | Start without the GPU | Shut down | Reboot guest";
+            const one = "Start | Shut down | Reboot guest";
+
+            select("fixture-001");
+            check(power.every(verb => row(verb) !== null),
+                  "a Power row is missing: the check is empty");
+            check(sharedState.machineCapabilities.state === "ok"
+                  && sharedState.machineCapabilities.facts.gpuLease === false,
+                  "a Machine without the lease is not read as one");
+            check(rows() === one, "a Machine without the lease does not show Start alone: " + rows());
+            check(packed(), "the Power rows of a Machine without the lease leave room for hidden ones");
+
+            // The same Machine, shut off, once its definition leases the GPU.
+            sharedMachineActions.gpuLeased = ["fixture-001"];
+            offers({ "start": yes, "start-gpu": yes, "start-no-gpu": yes,
+                     "shutdown": { available: false, reason: "The Machine is not running" },
+                     "reboot": { available: false, reason: "The Machine is not running" } });
+            asked("fixture-001");
+            check(sharedState.machineCapabilities.facts.gpuLease === true,
+                  "the lease the bridge reports did not reach the shell's state");
+            check(rows() === both,
+                  "a GPU-capable Machine does not show the two starts, with the GPU first: " + rows());
+            check(!shown(row("start")), "a GPU-capable Machine still shows Start");
+            check(packed(), "the Power rows of a GPU-capable Machine leave room for the hidden Start");
+            check(row("start-gpu").enabled && row("start-no-gpu").enabled
+                  && row("start-gpu").hint === "run" && row("start-no-gpu").hint === "run",
+                  "an offered start of a GPU-capable Machine cannot be pressed");
+            // Start is not on the screen, and does nothing if it is reached.
+            row("start").activate();
+            check(sent() === "", "a hidden Start acted on a GPU-capable Machine");
+            row("start-gpu").activate();
+            check(sent() === "start-gpu:fixture-001" && sharedSurfaces.confirmation === null,
+                  "Start with the GPU did not run the bridge with its verb, at once: " + sent());
+            row("start-no-gpu").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001"
+                  && sharedSurfaces.confirmation === null,
+                  "Start without the GPU did not run the bridge with its verb, at once: " + sent());
+
+            // What the bridge refuses is disabled with its reason; the other
+            // start is still offered.
+            offers({ "start-gpu": { available: false, reason: "The GPU is in use by fixture-000" } });
+            asked("fixture-001");
+            check(rows() === both && !row("start-gpu").enabled
+                  && row("start-gpu").disabledReason === "The GPU is in use by fixture-000"
+                  && row("start-no-gpu").enabled,
+                  "a refused start with the GPU is not shown disabled with the bridge's reason");
+            row("start-gpu").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001",
+                  "a refused start with the GPU acted");
+            offers({ "start-gpu": yes });
+
+            // A setup that was not checked is noted on both, as on Start.
+            sharedState.applyMachinePayload(JSON.stringify({ machines_available: true,
+                machines: sharedState.machines.map(entry => entry.name !== "fixture-001" ? entry
+                    : Object.assign({}, entry, { product_managed: true,
+                        provisioning: { status: "unknown", receipt: "missing", running: false,
+                                        resume: null, text: "Setup not checked" } })) }));
+            select("fixture-001");
+            check(sharedState.machineCapabilities.generation === sharedState.machinesGeneration
+                  && rows() === both && row("start-gpu").hint === "setup not checked"
+                  && row("start-no-gpu").hint === "setup not checked"
+                  && row("start-gpu").enabled && row("start-no-gpu").enabled,
+                  "the starts of a GPU-capable Machine whose setup was not checked have no note, "
+                  + "or are refused");
+
+            // Another Machine keeps nothing of it.
+            select("fixture-002");
+            check(sharedState.machineCapabilities.machine === "fixture-002"
+                  && sharedState.machineCapabilities.facts.gpuLease === false && rows() === one
+                  && !shown(row("start-gpu")) && !shown(row("start-no-gpu")),
+                  "a Machine without the lease shows a start that chooses the GPU: " + rows());
+            row("start-gpu").activate();
+            row("start-no-gpu").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001",
+                  "a hidden start acted on a Machine without the lease");
+            row("start").activate();
+            check(sent() === "start-gpu:fixture-001,start-no-gpu:fixture-001,start:fixture-002",
+                  "Start on a Machine without the lease did not run: " + sent());
+
+            // Only the bridge's own true is a lease.
+            select("fixture-001");
+            check(rows() === both, "the GPU-capable Machine lost its two starts: " + rows());
+            for (const word of ["optional", "true", 1, null, ({}), ["fixture-001"]]) {
+                sharedMachineActions.gpuLeaseWord = word;
+                asked("fixture-001");
+                check(sharedState.machineCapabilities.state === "ok"
+                      && sharedState.machineCapabilities.facts.gpuLease === false && rows() === one,
+                      "a lease said in another type was taken as one: " + JSON.stringify(word));
+            }
+            sharedMachineActions.gpuLeaseWord = true;
+            asked("fixture-001");
+            check(rows() === both, "a true lease after another type was not read: " + rows());
+
+            // Until the bridge answers for it, a Machine shows the one Start,
+            // disabled like every other row.
+            sharedMachineActions.capabilityState = "unavailable";
+            asked("fixture-001");
+            check(rows() === one && !row("start").enabled
+                  && row("start").disabledReason === "fixture bridge unavailable",
+                  "a Machine the bridge did not answer for shows a start that chooses the GPU");
+"""
+
+
 MACHINE_DIAGNOSTICS = r'''
             sharedSurfaces.openWorkspace("machines");
             sharedSurfaces.selectMachine("fixture-001");
@@ -5718,6 +6951,83 @@ def check_host_window_vocabulary() -> None:
             "is not the resolver's one second")
 
 
+# Words of the implementation, not of the person at the Machine pane. "spec"
+# counts as a whole word: "inspect" is plain English.
+MACHINE_JARGON = re.compile(r"vfio|managed|\bspecs?\b|transport", re.IGNORECASE)
+QML_TOKEN = re.compile(
+    r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`', re.S)
+
+
+def qml_strings(source: str) -> list[tuple[int, str]]:
+    """Every string of a QML source with its line; comments are not strings."""
+    return [(source.count("\n", 0, token.start()) + 1, token.group()[1:-1])
+            for token in QML_TOKEN.finditer(source)
+            if not token.group().startswith(("//", "/*"))]
+
+
+def read_words(name: str, source: str) -> tuple[dict[str, str], set[tuple[int, str]]]:
+    """The labels a file reads from hyperlabctl with the words it shows for
+    each (its one `checkWords` table), and where those labels stand in it.
+
+    A label in that table is a text the file reads, never one it shows: it is
+    the only string that may hold a word of the code, and only there."""
+    tables = list(re.finditer(r"(?m)^    readonly property var checkWords: \(\{(.*?)\}\)$", source, re.S))
+    if len(tables) != 1:
+        raise SystemExit(
+            f"HyperLab Quickshell runtime contract: {name} does not hold one table of the "
+            "labels it reads from hyperlabctl")
+    first = source.count("\n", 0, tables[0].start(1)) + 1
+    parts = qml_strings(tables[0].group(1))
+    pairs = re.fullmatch(r'\s*(?:"[^"\\]*"\s*:\s*"[^"\\]*"\s*,?\s*)+', tables[0].group(1))
+    labels = [(first + line - 1, value) for line, value in parts[0::2]]
+    words = dict(zip((value for _, value in labels), (value for _, value in parts[1::2])))
+    if pairs is None or len(parts) % 2 or len(words) != len(labels):
+        raise SystemExit(
+            f"HyperLab Quickshell runtime contract: the table of labels in {name} could not be read")
+    return words, set(labels)
+
+
+def check_machine_words() -> None:
+    """No string of the Machine pane or of a Machine tile is written for the
+    code, and none calls a setup that was never checked "not verified": those
+    are the words of a window whose owner is unknown.
+
+    hyperlabctl writes some labels for the code. The pane and the tile read
+    exactly those, each in one table, and show other words for them."""
+    written, tables = hyperlabctl_labels(), {}
+    for name in ("MachineContextPane.qml", "MachineTile.qml"):
+        source = (QML / name).read_text(encoding="utf-8")
+        strings = qml_strings(source)
+        if len(strings) < 40:
+            raise SystemExit(
+                f"HyperLab Quickshell runtime contract: the strings of {name} could not be read")
+        tables[name], read = read_words(name, source)
+        for label in tables[name]:
+            if label not in written or [value for _, value in strings].count(label) != 1:
+                raise SystemExit(
+                    "HyperLab Quickshell runtime contract: a text hyperlabctl does not write, or "
+                    f"one that {name} also shows, stands among the labels it reads: {label}")
+        if sorted(tables[name]) != hyperlabctl_jargon():
+            raise SystemExit(
+                f"HyperLab Quickshell runtime contract: {name} does not put into plain words "
+                f"exactly the labels hyperlabctl writes for the code: {sorted(tables[name])}")
+        for line, value in strings:
+            if (line, value) in read:
+                continue
+            if MACHINE_JARGON.search(value):
+                raise SystemExit(
+                    "HyperLab Quickshell runtime contract: a text of the Machine pane or tile "
+                    f"is written for programmers ({name}:{line}): {value}")
+            if re.search(r"not verified", value, re.IGNORECASE):
+                raise SystemExit(
+                    "HyperLab Quickshell runtime contract: a Machine's setup is called "
+                    f"not verified ({name}:{line}): {value}")
+    if tables["MachineContextPane.qml"] != tables["MachineTile.qml"]:
+        raise SystemExit(
+            "HyperLab Quickshell runtime contract: the Machine pane and the Machine tile do not "
+            "say hyperlabctl's labels in the same words")
+
+
 def check_root_wiring() -> None:
     root = (QML / "shell.qml").read_text(encoding="utf-8")
     missing = [marker for marker in ROOT_WIRING if marker not in root]
@@ -5727,6 +7037,17 @@ def check_root_wiring() -> None:
             "HyperLab Quickshell runtime contract: shell.qml wiring "
             f"mirrored by the harness is missing: {missing}"
         )
+
+    # A question lives in the workspace window even after focus moves.
+    # Check the two bindings on their actual owners, ignoring comments.
+    source = without_comments(root)
+    states = object_properties(source, "ShellState", "sharedState")
+    surfaces = object_properties(source, "ShellSurfaces", "sharedSurfaces")
+    windows = object_properties(source, "WorkspaceSurface", "workspaceSurface")
+    if (len(states) != 1 or states[0].get("commandSurfaceOutputs") != "sharedSurfaces.commandSurfaceOutputs"
+            or len(surfaces) != 1 or surfaces[0].get("workspaceScreen") != "workspaceSurface.screen"
+            or len(windows) != 1):
+        raise SystemExit("HyperLab Quickshell runtime contract: shell.qml lost the command surface outputs")
 
 
 def check_idle_wiring(root: str, state: str) -> None:
@@ -5862,6 +7183,7 @@ def main() -> int:
                            (QML / "ShellState.qml").read_text(encoding="utf-8"),
                            (ROOT / "tools/focus_accent.py").read_text(encoding="utf-8"))
     check_host_window_vocabulary()
+    check_machine_words()
 
     runner = (
         shutil.which("qmlscene", path="/usr/lib/qt6/bin")
@@ -5895,6 +7217,8 @@ def main() -> int:
 
     try:
         populated = machines(6)
+        fullscreen_label = (FULLSCREEN_LABEL.replace("@@PROVENANCE@@", json.dumps(resolver_answers()))
+                            .replace("@@BASE@@", str(FAILURE_BASE)))
 
         cases = [
             ("networks-disabled", 800, 600, populated, NETWORKS_DISABLED),
@@ -5917,36 +7241,21 @@ def main() -> int:
             ("idle", 1920, 1080, populated, IDLE),
             ("destinations", 1920, 1080, populated, DESTINATIONS),
             ("selection", 1920, 1080, populated, SELECTION),
-            ("machine-verification", 1920, 1080, [dict(populated[0], product_managed=True,
-             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
-                           "checks": ["Domain matches spec", "SSH with the pinned key", "Guest execution disabled"],
-                           "resume": "hyperlabctl machine verify-existing fixture-000 --asserted-earlier-steps"}),
-             dict(populated[1], product_managed=True,
-             provisioning={"status": "incomplete", "receipt": "failed", "step": 3,
-                           "text": "Provisioning incomplete: step 3 of 6 (Apply the profile and set the password)",
-                           "resume": "privatestack-machine-provision fixture-001 --from 3"}),
-             dict(populated[2], product_managed=True,
-             provisioning={"status": "incomplete", "receipt": "failed", "step": 2,
-                           "text": "Provisioning incomplete: step 2 of 3 (Inventory)",
-                           "resume": "cd '/home/example/old checkout' && privatestack-machine-provision fixture-002 --from 2"}),
-             dict(populated[3], product_managed=True,
-             provisioning={"status": "incomplete", "receipt": "verification-failed", "step": 3,
-                           "text": "Provisioning incomplete: step 3 of 3 (Guest execution disabled)",
-                           "reason": "Access is still open: close-access has not run on this Machine.",
-                           "next": "close-access", "resume": "hyperlabctl machine close-access fixture-003"}),
-             dict(populated[4], product_managed=True,
-             provisioning={"status": "verified", "receipt": "verified", "asserted": True,
-                           "text": "Verified · set up by hand", "resume": None}),
-             dict(populated[5], product_managed=True, state="shut off",
-             provisioning={"status": "unknown", "text": "Not verified yet", "receipt": "missing",
-                           "resume": "hyperlabctl machine verify-existing fixture-005 --asserted-earlier-steps"})],
-             MACHINE_VERIFICATION),
+            ("machine-verification", 1920, 1080, verification_rows(populated),
+             MACHINE_VERIFICATION.replace("@@JARGON@@", MACHINE_JARGON.pattern)
+             .replace("@@JARGON_LABELS@@", json.dumps(hyperlabctl_jargon()))),
+            ("machine-questions", 1920, 1080, question_rows(),
+             MACHINE_QUESTIONS.replace("@@LONG@@", LONG_NAME)),
+            ("machine-questions-narrow", 800, 600, question_rows(),
+             MACHINE_QUESTIONS.replace("@@LONG@@", LONG_NAME)),
             ("machine-provisioning", 1920, 1080, provisioning_rows(), MACHINE_PROVISIONING),
             ("machine-not-created", 1920, 1080, [*populated, dict(
                 MACHINE_TEMPLATE, name="absent-01", state="not-created", product_managed=True,
                 projection="matching", create_command="privatestack-machine-provision absent-01",
                 provisioning={"status": "finished", "receipt": "finished", "running": False, "resume": None,
                               "text": "Not created: its domain is gone"})], MACHINE_NOT_CREATED),
+            ("machine-gpu-starts", 1920, 1080, populated, MACHINE_GPU_STARTS),
+            ("machine-gpu-starts-narrow", 800, 600, populated, MACHINE_GPU_STARTS),
             ("machine-diagnostics", 1920, 1080, populated, MACHINE_DIAGNOSTICS),
             ("confirmation", 1920, 1080, populated, CONFIRMATION),
             ("launcher", 1920, 1080, populated, LAUNCHER),
@@ -5954,6 +7263,12 @@ def main() -> int:
             ("truth", 1920, 1080, populated, TRUTH),
             ("workspace-source", 1920, 1080, populated, WORKSPACE_SOURCE),
             ("wallpaper-choice", 1920, 1080, populated, WALLPAPER_CHOICE),
+            ("guardian-off", 1920, 1080, populated,
+             GUARDIAN_OFF.replace("@@BASE@@", str(FAILURE_BASE))),
+            ("guardian-renderer", 1920, 1080, populated,
+             GUARDIAN_RENDERER.replace("@@BASE@@", str(FAILURE_BASE))),
+            ("guardian-desktop", 1920, 1080, populated,
+             GUARDIAN_DESKTOP.replace("@@BASE@@", str(FAILURE_BASE))),
             ("capabilities", 1920, 1080, populated, CAPABILITIES),
             ("shell-outdated", 1920, 1080, populated, SHELL_OUTDATED),
             ("shell-current", 1920, 1080, populated, SHELL_CURRENT),
@@ -6016,6 +7331,8 @@ def main() -> int:
              FULLSCREEN.replace("@@PROVENANCE@@", json.dumps(resolver_answers()))
              .replace("@@WINDOWS@@", json.dumps(UNREGISTERED_WINDOWS))
              .replace("@@BASE@@", str(FAILURE_BASE))),
+            ("fullscreen-label", 1920, 1080, populated, fullscreen_label),
+            ("fullscreen-label-short", 1280, 720, populated, fullscreen_label),
         ]
 
         for name, width, height, inventory, body in cases:
@@ -6023,7 +7340,7 @@ def main() -> int:
             source, messages = scenario_source(
                 width, height, inventory, body, out=out
             )
-            if name == "fullscreen-frame":
+            if name in RECEIVER_SCENARIOS:
                 source = with_receivers(source, directory)
             run(runner, directory, name, source, messages)
 

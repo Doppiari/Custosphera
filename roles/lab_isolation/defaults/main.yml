@@ -16,3 +16,10 @@ lab_isolation_guest_networks: "{{ network_domains + lab_host_networks }}"
 # off the home network (docs/network-flows.md). The nested lab host's network
 # (lab_host_networks) is not in this list.
 lab_isolation_nat_domains: "{{ network_domains | selectattr('forward', 'equalto', 'nat') | list }}"
+
+# The libvirt hook that refuses a start while that table is not in the
+# kernel. libvirt runs the hooks of this directory in alphabetical order.
+lab_isolation_guard_hook: /etc/libvirt/hooks/qemu.d/10-hyperlab-lab-isolation
+lab_isolation_libvirt_service: libvirtd.service
+# A reboot starts libvirt with the installed hook, so this lasts one boot.
+lab_isolation_guard_pending: /run/hyperlab-isolation-restart-pending

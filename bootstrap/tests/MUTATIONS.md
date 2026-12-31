@@ -71,6 +71,26 @@ the sort key; change, remove or add file permission entries. Each edit must
 refuse and each restored profile must pass. Removing the corresponding
 validator guard must make this fixture fail.
 
+P40–P50 check that a source archive carries the planner's avatar and that
+only the headless ISO archive leaves it out. Each was made on 2026-12-28 in
+`.gitattributes` or `iso/build`, alone; the two archive tests of
+`tests/iso-profile.bats` were red as written below and passed again with the
+saved file back.
+
+| Mutation | Edit | Red |
+| --- | --- | --- |
+| P40 | `.gitattributes` marks the avatar with Git's `export-ignore` again | `a source archive lacks the avatar`, and the layout test finds no avatar in Git's archive of either layout |
+| P41 | `archive_tree` leaves out every artwork member when the mark is set | `the ISO archive accepted a second artwork` |
+| P42 | `archive_tree` leaves the avatar out without asking for the mark | `the ISO archive accepted an avatar without the mark` |
+| P43 | `planner_artwork_is_excluded` reads the mark from the index when given a commit | `the ISO archive accepted a mark that is only staged` |
+| P44 | the same, from the working tree | `the ISO archive accepted a mark that is only in the working tree` |
+| P45 | without a commit, the mark is read from the working tree | `a mark outside the index passed the profile` |
+| P46 | given a commit, the file's kind is read from the index | `a link in the place of the avatar: the index answered for a commit` |
+| P47 | `planner_artwork_is_excluded` does not read the file's mode | `a link in the place of the avatar: accepted in the index` |
+| P48 | `archive_tree` does not ask whether the member is a regular file | `the ISO archive accepted a link in the place of the avatar, with the mark taken for granted` |
+| P49 | one index entry is enough, whatever their number | `an avatar in conflict was accepted` |
+| P50 | any value of the attribute counts as the mark | `the ISO archive accepted a mark with a value` |
+
 R13–R16 exercise the same pure guards called by the builder: archiso and
 keyring pins, cryptsetup's successful Argon2id probe, successful VM detection,
 and agreement of pacman query, installed database, archiso pkglist and cache.

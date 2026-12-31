@@ -4,18 +4,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
-
-import yaml
 
 PCI_RE = re.compile(
     r"^(?:(?P<domain>[0-9a-fA-F]{4}):)?"
     r"(?P<bus>[0-9a-fA-F]{2}):(?P<slot>[0-9a-fA-F]{2})\."
     r"(?P<function>[0-7])$"
 )
+# What a profile writes instead of plans when nobody has read how its
+# computer numbers the threads of a core: the plans are then built from the
+# hardware report.
+BY_CORE = "by-core"
+PREFLIGHT = "run playbooks/preflight.yml and look at its report"
+# The rule those plans are built with, in the checkout this planner runs from.
+RULE = ("hyperlabctl", "hyperlabctl", "hardware.py")
 
 
 class VfioError(ValueError):
@@ -28,25 +36,49 @@ def require(condition: bool, message: str) -> None:
 
 
 def load_mapping(path: Path, label: str) -> dict[str, Any]:
+    """Read the report and the reviewed profiles as strictly as the memory resolver does."""
+    from guest_memory import BudgetError, read_yaml_once
+
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise VfioError(f"{label} does not exist: {path}") from exc
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise VfioError(f"{label} cannot be read as YAML: {exc}") from exc
+        data = read_yaml_once(str(path), label)
+    except BudgetError as exc:
+        raise VfioError(str(exc)) from exc
     if not isinstance(data, dict):
         raise VfioError(f"{label} root must be a mapping")
     return data
 
 
 def parse_json(value: str, label: str) -> dict[str, Any]:
+    from guest_memory import BudgetError, unique_object
+
     try:
-        data = json.loads(value)
-    except json.JSONDecodeError as exc:
+        data = json.loads(value, object_pairs_hook=unique_object)
+    except (BudgetError, json.JSONDecodeError) as exc:
         raise VfioError(f"{label} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise VfioError(f"{label} root must be a mapping")
     return data
+
+
+def reviewed_profiles(path: Path, name: Any, supplied: dict[str, Any]) -> dict[str, Any]:
+    """Check the selected device policy before a start can write a new definition.
+
+    Ansible may already have collapsed repeated keys in the supplied profiles.
+    Read the file itself and compare the two fields used by the VFIO plan.
+    """
+    profiles = load_mapping(path, "the reviewed host profile file").get("host_profiles")
+    require(isinstance(name, str) and isinstance(profiles, dict) and isinstance(profiles.get(name), dict),
+            "hardware report names an unknown reviewed host profile")
+    require(isinstance(supplied.get(name), dict), f"no host profile supplied for {name}")
+    for field in ("vfio_ids", "cpu_pinning"):
+        # A boolean and a CPU number can compare equal in Python.
+        try:
+            reviewed = json.dumps(profiles[name].get(field), sort_keys=True)
+        except TypeError as exc:
+            raise VfioError(f"invalid reviewed {field} for {name}") from exc
+        require(json.dumps(supplied[name].get(field), sort_keys=True) == reviewed,
+                f"{field} for {name} differs from the reviewed host profile file")
+    return profiles
 
 
 def parse_bdf(value: Any, label: str) -> dict[str, Any]:
@@ -86,6 +118,92 @@ def cpu_id_list(value: Any, label: str) -> list[int]:
     return value
 
 
+# roles/hardware_probe/filter_plugins/host_profiles.py has this same function;
+# the pinning contract keeps the two identical.
+def policy_bytes(path: Path) -> bytes:
+    """Pin each directory while opening its child. Never follow a policy link."""
+    path = path.absolute()
+    if ".." in path.parts:
+        raise ValueError("Invalid policy path")
+    directory = os.open(path.anchor, os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected one regular policy file")
+        return stream.read()
+
+
+def pinning_rule() -> Any:
+    """The rule hyperlabctl proposes plans with (ADR 0050): run from its file, never copied here.
+
+    The guest role runs this planner as root. The rule is therefore the file
+    beside this planner and no other: it is opened without following a link,
+    must be one regular file with one name, and the bytes that were checked
+    are the bytes that run. Nothing is imported by name, so a copy that Python
+    could find elsewhere never stands in for a missing or redirected one, and
+    no compiled copy is left in the checkout.
+    """
+    path = Path(__file__).absolute().parent.joinpath(*RULE)
+    where = "/".join(("tools", *RULE))
+    rule = ModuleType("hyperlabctl_hardware")
+    try:
+        exec(compile(policy_bytes(path), str(path), "exec"), vars(rule))
+    except (OSError, ValueError, SyntaxError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else exc.msg if isinstance(exc, SyntaxError) else exc
+        raise VfioError("the rule for CPU plans by core cannot be read from this checkout as one regular "
+                        f"file that is not a link ({where}: {reason})") from exc
+    plans = getattr(rule, "pinning_plans", None)
+    require(callable(plans) and not isinstance(plans, type),
+            f"the rule for CPU plans by core defines no pinning_plans ({where})")
+    return plans
+
+
+def plans_by_core(report: dict[str, Any], host_threads: int) -> dict[str, Any]:
+    """The plans of a profile that says `plans: by-core`, from the report's cpu_cores.
+
+    How a kernel numbers the threads of a core is known only once
+    playbooks/preflight.yml has read it on that computer. The report must
+    hold every thread of the computer once, in cores of one size, written as
+    preflight writes them. Anything else is refused: a plan is never
+    completed by a guess.
+    """
+    require("cpu_cores" in report, f"the hardware report has no cpu_cores line: {PREFLIGHT}")
+    cores = report["cpu_cores"]
+    require(cores is not None,
+            f"the hardware report says cpu_cores: null, the cores could not be read: {PREFLIGHT}")
+    require(
+        isinstance(cores, list) and bool(cores)
+        and all(isinstance(core, list) and core for core in cores)
+        and all(isinstance(thread, int) and not isinstance(thread, bool) and thread >= 0
+                for core in cores for thread in core),
+        "hardware report cpu_cores must be lists of CPU thread numbers, one list for each core",
+    )
+    seen: set[int] = set()
+    for core in cores:
+        for thread in core:
+            require(thread not in seen, f"hardware report cpu_cores names thread {thread} twice")
+            seen.add(thread)
+    expected = set(range(host_threads))
+    require(seen <= expected, "hardware report cpu_cores names threads this computer does not have: "
+            + ", ".join(str(thread) for thread in sorted(seen - expected)))
+    require(expected <= seen, "hardware report cpu_cores leaves out threads of this computer: "
+            + ", ".join(str(thread) for thread in sorted(expected - seen)))
+    require(len({len(core) for core in cores}) == 1,
+            "hardware report cpu_cores has cores of different sizes: a plan by core needs cores of one kind")
+    require(cores == sorted(sorted(core) for core in cores),
+            "hardware report cpu_cores is not in the order playbooks/preflight.yml writes it: "
+            "the threads of a core ascending, the cores by their first thread")
+    return pinning_rule()(cores)
+
+
 def build_cpu_pinning(
     profile: dict[str, Any],
     report: dict[str, Any],
@@ -114,8 +232,19 @@ def build_cpu_pinning(
         "guest vCPU count must be an integer",
     )
     plans = raw.get("plans")
+    by_core = isinstance(plans, str) and plans == BY_CORE
+    if by_core:
+        plans = plans_by_core(report, host_threads)
     require(isinstance(plans, dict), "cpu_pinning.plans must be a mapping")
     selected = plans.get(str(guest_vcpus))
+    if by_core:
+        offered = [str(count) for count in sorted(int(count) for count in plans)]
+        require(
+            isinstance(selected, dict),
+            f"no CPU pinning plan by core exists for {guest_vcpus} vCPUs: the cores of this computer allow "
+            + (" or ".join([", ".join(offered[:-1]), offered[-1]] if len(offered) > 1 else offered) + " vCPUs"
+               if offered else "none, one whole core must stay with the host"),
+        )
     require(
         isinstance(selected, dict),
         f"no reviewed CPU pinning plan exists for {guest_vcpus} vCPUs",
@@ -311,9 +440,12 @@ def build_vfio_plan(
 
 
 def parse_args() -> argparse.Namespace:
+    from guest_memory import Once
+
     parser = argparse.ArgumentParser()
-    parser.add_argument("--report", required=True)
-    parser.add_argument("--profiles-json", required=True)
+    parser.add_argument("--report", required=True, action=Once)
+    parser.add_argument("--profiles-file", required=True, action=Once, type=Path)
+    parser.add_argument("--profiles-json", required=True, action=Once)
     parser.add_argument("--trust-levels-json", required=True)
     parser.add_argument("--looking-glass-build", required=True)
     parser.add_argument("--looking-glass-device", required=True)
@@ -329,8 +461,9 @@ def main() -> int:
         plan = json.load(sys.stdin)
         if not isinstance(plan, dict):
             raise VfioError("guest plan JSON root must be a mapping")
-        report = load_mapping(Path(args.report), "hardware profile report")
-        profiles = parse_json(args.profiles_json, "host profiles")
+        report = load_mapping(Path(args.report), "the hardware profile report")
+        profiles = reviewed_profiles(args.profiles_file, report.get("host_profile"),
+                                     parse_json(args.profiles_json, "host profiles"))
         trust_levels = parse_json(args.trust_levels_json, "GPU trust levels")
         result = build_vfio_plan(
             plan,

@@ -394,8 +394,11 @@
           - render_nft_matrix | regex_findall('flush set inet lab_isolation nonpublic_v6') | length == 1
           - render_nft_conf | regex_findall('(?m)^\s*flush ruleset') | length == 0
           - "'include \"/etc/nftables.d/*.nft\"' in render_nft_conf"
-          - "'state: reloaded' in render_nft_handlers"
-          - "'state: restarted' not in render_nft_handlers"
+          # nftables is only ever reloaded. The one restart is libvirt's, for
+          # the hook that refuses a start without the table.
+          - render_nft_handlers | regex_findall('name. nftables\n    state. ([a-z]+)') == ['reloaded']
+          - render_nft_handlers | regex_findall('state. restarted') | length == 1
+          - render_nft_handlers | regex_findall('lab_isolation_libvirt_service[^\n]*\n    state. restarted') | length == 1
           - "'state: restarted' not in render_nft_tasks"
           - "'state: started' not in render_nft_tasks"
           - "'nft list table' in render_nft_tasks"

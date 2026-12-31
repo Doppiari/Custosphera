@@ -681,20 +681,22 @@ def main():
     bridge.cli_json = lambda *args: {'devices': [
         {'port': '1-2', 'vendor_id': '0781', 'product_id': '5581', 'authorized': 0,
          'interfaces': ['08'], 'hid': False}]}
-    for args, expected in (
-        (['start', 'one'], ['launch', 'vm.managed-start', 'one']),
-        (['shutdown', 'one'], ['launch', 'vm.managed-shutdown', 'one']),
-        (['reboot', 'one'], ['launch', 'vm.managed-reboot', 'one']),
-        (['force-stop', 'one'], ['launch', 'vm.force-stop', 'one']),
+    # The graphics card decides no dispatch: a Machine without one is
+    # force-stopped through the same runner as one with it.
+    for args, expected, card in (
+        (['start', 'one'], ['launch', 'vm.managed-start', 'one'], True),
+        (['shutdown', 'one'], ['launch', 'vm.managed-shutdown', 'one'], True),
+        (['reboot', 'one'], ['launch', 'vm.managed-reboot', 'one'], True),
+        (['force-stop', 'one'], ['launch', 'vm.force-stop', 'one'], True),
+        (['force-stop', 'two'], ['launch', 'vm.force-stop', 'two'], False),
         (['usb-allow', '1-2', 'permanent', '0781:5581'],
-         ['launch', 'usb.allow', 'usb:1-2:permanent:0781:5581']),
-        (['operation', 'a' * 32], ['operation', 'a' * 32]),
-        (['operations'], ['operations']),
-        (['operation-view', 'a' * 32], ['view', 'a' * 32]),
+         ['launch', 'usb.allow', 'usb:1-2:permanent:0781:5581'], True),
+        (['operation', 'a' * 32], ['operation', 'a' * 32], True),
+        (['operations'], ['operations'], True),
+        (['operation-view', 'a' * 32], ['view', 'a' * 32], True),
     ):
-        bridge.live_machine = lambda name, state='shut off' if args[0] == 'start' else 'running': {
-                                            'name': name, 'managed': True, 'state': state,
-                                            'vfio': True}
+        bridge.live_machine = lambda name, state='shut off' if args[0] == 'start' else 'running', \
+            card=card: {'name': name, 'managed': True, 'state': state, 'vfio': card}
         with patch.object(sys, 'argv', ['bridge', *args]), patch.object(bridge.os, 'execv', execv), \
                 patch.object(bridge.subprocess, 'Popen', side_effect=AssertionError('managed dispatch spawned a child')), \
                 patch.object(bridge.os, 'execvp', side_effect=AssertionError('managed dispatch escaped the runner')):
@@ -703,6 +705,33 @@ def main():
             except ExecObserved:
                 pass
         assert observed[-1] == (bridge.OPERATION, [bridge.OPERATION, *expected])
+
+    # A force stop the bridge refuses reaches no runner: a Machine that is
+    # off, one the platform does not manage, and one whose definition is
+    # missing or belongs to an external domain of the same name.
+    held = bridge.managed_spec
+    for label, machine, spec_row in (
+        ('off', {'managed': True, 'state': 'shut off', 'vfio': False}, held('one')),
+        ('external', {'managed': False, 'state': 'running', 'vfio': False}, None),
+        ('ours without its definition', {'managed': True, 'state': 'running', 'vfio': True}, None),
+        ('external under a definition', {'managed': False, 'state': 'running', 'vfio': True}, held('one')),
+    ):
+        bridge.live_machine = lambda name, machine=machine: dict(machine, name=name)
+        bridge.managed_spec = lambda name, spec_row=spec_row: spec_row
+        before = len(observed)
+        with patch.object(sys, 'argv', ['bridge', 'force-stop', 'one']), patch.object(bridge.os, 'execv', execv), \
+                patch.object(bridge.os, 'execvp', side_effect=AssertionError('a refused force stop ran')):
+            try:
+                bridge.main()
+            except bridge.Refused:
+                pass
+            except ExecObserved:
+                raise AssertionError(
+                    f'force stop reached the runner for a Machine that is {label}') from None
+            else:
+                raise AssertionError(f'force stop was accepted for a Machine that is {label}')
+        assert len(observed) == before, f'a refused force stop reached the runner: {label}'
+    bridge.managed_spec = held
 
     source = path.read_text()
     tree = ast.parse(source)

@@ -56,6 +56,7 @@ ShellRoot {
             && sharedSurfaces.workspaceView === "controls"
             && sharedSurfaces.subpage === "nitro"
         inputIdle: inputRest.isIdle
+        commandSurfaceOutputs: sharedSurfaces.commandSurfaceOutputs
     }
 
     // A keyboard can go dark by itself when nobody types, so the fullscreen
@@ -90,6 +91,7 @@ ShellRoot {
         }
 
         liveOutputs: Quickshell.screens.map(screen => String(screen.name))
+        workspaceScreen: workspaceSurface.screen
 
         // The launcher named one Machine; only the machine bridge sends.
         onClipboardSendRequested: machine => {
@@ -271,6 +273,8 @@ ShellRoot {
     // The product workspace is one ordinary compositor-managed window, not a
     // surface mirrored onto every output.
     WorkspaceSurface {
+        id: workspaceSurface
+
         tokens: sharedTokens
         theme: sharedTheme
         icons: sharedIcons

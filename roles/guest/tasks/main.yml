@@ -107,6 +107,24 @@
   ansible.builtin.set_fact:
     guest_plan: "{{ guest_plan_command.stdout | from_json }}"
 
+# ADR 0019: only a Start chooses the GPU, for a Machine that leases it. Any
+# other operation would read the choice after it had already changed or stopped
+# something, so it is refused here, before anything is written, locked or asked
+# of the Machine.
+- name: Refuse a GPU choice this operation cannot honour
+  ansible.builtin.assert:
+    that:
+      - guest_start_gpu in ['', 'with', 'without']
+      - guest_start_gpu == '' or guest_operation == 'start'
+      - guest_start_gpu == '' or guest_plan.gpu_lease | default(none) is not none
+    fail_msg: >-
+      {% if guest_start_gpu not in ['', 'with', 'without'] -%}
+      guest_start_gpu must be with, without or empty, not {{ guest_start_gpu | to_json }}.{%- elif guest_operation != 'start' -%}
+      guest_start_gpu chooses the GPU for one Start, and only a Start takes it:
+      nothing was done to {{ guest_plan.name }}. Run {{ guest_operation }} without it.{%- else -%}
+      {{ guest_plan.name }} has no GPU lease: it cannot choose to run
+      {{ guest_start_gpu }} the GPU.{%- endif %}
+
 # ADR 0037 part 2: in per-machine mode the Machine's own identity owns its
 # disk, seed and NVRAM, and its domain carries that identity as a static DAC
 # label. The identity is created only by the create operation.
@@ -143,7 +161,7 @@
 - name: Refuse a per-machine Machine without its identity
   when:
     - hyperlab_qemu_identity_mode == 'per-machine'
-    - guest_operation != 'create'
+    - guest_operation not in ['create', 'inspect']
   ansible.builtin.assert:
     that:
       - (ansible_facts.getent_passwd | default({})).get(guest_plan.qemu_identity) is not none
@@ -162,7 +180,7 @@
       - --store
       - "{{ hyperlab_root }}"
       - --require-management-roots
-      - "{{ 'false' if guest_operation == 'create' else 'true' }}"
+      - "{{ 'false' if guest_operation in ['create', 'inspect'] else 'true' }}"
   changed_when: false
   check_mode: false
 
@@ -176,6 +194,68 @@
 
 - name: Inspect existing guest-owned state
   ansible.builtin.include_tasks: inspect.yml
+
+- name: Report the transaction without taking a lock or changing the Machine
+  when: guest_operation == 'inspect'
+  block:
+    # dominfo can return 1 for both an unknown domain and a connection error.
+    - name: List active and inactive domains to confirm the observation
+      ansible.builtin.command:
+        argv:
+          - "{{ guest_virsh_bin }}"
+          - list
+          - --all
+          - --name
+      register: guest_inspect_domains
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Refuse an unreadable or conflicting domain list before reporting
+      ansible.builtin.assert:
+        that:
+          - guest_inspect_domains.rc == 0
+          - >-
+            (guest_inspect_domains.stdout_lines | map('trim')
+             | select('equalto', guest_plan.name) | list | length) == (guest_domain_defined | int)
+        fail_msg: >-
+          Cannot inspect {{ guest_plan.name }}.
+          {{ 'Failed to list libvirt domains: ' ~ guest_inspect_domains.stderr
+             if guest_inspect_domains.rc != 0
+             else 'The libvirt domain list disagrees with dominfo.' }}
+        quiet: true
+
+    - name: Show the Machine's existing paths and domain
+      ansible.builtin.debug:
+        msg:
+          name: "{{ guest_plan.name }}"
+          classification: >-
+            {{ 'clean' if guest_transaction_clean else 'complete' if guest_transaction_complete else 'partial' }}
+          paths: >-
+            {{ [guest_state_stat.stat, guest_disk_stat.stat, guest_disk_new_stat.stat,
+                guest_xml_stat.stat, guest_seed_dir_stat.stat, guest_seed_user_data_stat.stat,
+                guest_seed_meta_data_stat.stat, guest_seed_image_stat.stat, guest_seed_new_stat.stat,
+                guest_nvram_stat.stat, guest_tpm_stat.stat]
+               | selectattr('exists') | map(attribute='path') | list }}
+          domain_defined: "{{ guest_domain_defined }}"
+
+    # A misspelt expectation is refused: read as no expectation, it would
+    # tell a caller that trusts the exit status that the name is clean.
+    - name: Require an empty transaction when requested
+      when: guest_inspect_expect != ''
+      ansible.builtin.assert:
+        that:
+          - guest_inspect_expect == 'clean'
+          - guest_transaction_clean
+        fail_msg: >-
+          {{ 'guest_inspect_expect must be clean or empty, not ' ~ (guest_inspect_expect | to_json)
+             if guest_inspect_expect != 'clean'
+             else guest_plan.name ~ ' has a complete transaction in the image store'
+             if guest_transaction_complete
+             else 'The creation of ' ~ guest_plan.name ~ ' was cut off: the image store holds part of it' }}
+
+    - name: Finish inspection before lifecycle operations
+      ansible.builtin.meta: end_host
 
 - name: Refuse a missing or inactive selected network before VM operations
   when: guest_operation in ['create', 'reset', 'start', 'power-cycle', 'validate']
@@ -340,28 +420,61 @@
   changed_when: false
   check_mode: false
 
+# HyperLab never redefines a running domain, so the shape validation observes
+# in its inactive definition is the one it runs in. Asked for that one, a start
+# has nothing to change and takes no lock; the other one is refused before any
+# lock is looked at.
+- name: Validate a running Machine that is asked for a GPU shape
+  when:
+    - guest_start_gpu != ''
+    - guest_domain_state == 'running'
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Refuse to change the GPU of a running Machine
+  when:
+    - guest_start_gpu != ''
+    - guest_domain_state == 'running'
+  ansible.builtin.assert:
+    that:
+      - guest_start_gpu == guest_domain_gpu_run
+    fail_msg: >-
+      {{ guest_plan.name }} is running {{ guest_domain_gpu_run }} the GPU; shut
+      it down before starting it {{ guest_start_gpu }} the GPU.
+
 - name: Check whether the operation lock already exists
-  ansible.builtin.stat:
-    path: "{{ guest_plan.lock_path }}"
-  register: guest_operation_lock_stat
+  ansible.builtin.command:
+    argv:
+      - "{{ guest_python_bin }}"
+      - "{{ guest_lock_tool }}"
+      - check
+      - --lock
+      - "{{ guest_plan.lock_path }}"
+  register: guest_operation_lock_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
 
 - name: Refuse a concurrent operation on the same VM
   ansible.builtin.assert:
     that:
-      - not guest_operation_lock_stat.stat.exists
+      - guest_operation_lock_check.rc == 0
     fail_msg: >-
-      {{ guest_plan.name }} already has an operation lock at
-      {{ guest_plan.lock_path }}. Another lifecycle operation may still be
-      running; inspect it before removing a stale lock.
+      {{ guest_plan.name }} cannot take its operation lock.
+      {{ guest_operation_lock_check.stderr | default(guest_operation_lock_check.msg, true) }}
 
 - name: Acquire the per-VM operation lock
   when:
     - guest_operation != 'validate'
     - not ansible_check_mode
+    - guest_start_gpu == '' or guest_domain_state != 'running'
   ansible.builtin.command:
     argv:
-      - "{{ guest_mkdir_bin }}"
+      - "{{ guest_python_bin }}"
+      - "{{ guest_lock_tool }}"
+      - acquire
+      - --lock
       - "{{ guest_plan.lock_path }}"
+  register: guest_operation_lock_acquire
   changed_when: true
 
 # ADR 0018: a Start or Power Cycle of a disposable Machine makes a new boot
@@ -428,8 +541,11 @@
         - not ansible_check_mode
       ansible.builtin.command:
         argv:
-          - "{{ guest_mkdir_bin }}"
-          - "{{ guest_registry_lock_path }}"
+          - "{{ guest_python_bin }}"
+          - "{{ guest_lock_tool }}"
+          - acquire
+          - --lock
+          - "{{ guest_plan.registry_lock_path }}"
       register: guest_registry_lock_acquire
       changed_when: guest_registry_lock_acquire.rc == 0
 
@@ -513,15 +629,15 @@
       ansible.builtin.command:
         argv:
           - "{{ guest_rmdir_bin }}"
-          - "{{ guest_registry_lock_path }}"
+          - "{{ guest_plan.registry_lock_path }}"
       register: guest_registry_lock_release
       changed_when: guest_registry_lock_release.rc == 0
       failed_when: guest_registry_lock_release.rc != 0
 
     - name: Release the per-VM operation lock
       when:
-        - guest_operation != 'validate'
-        - not ansible_check_mode
+        - guest_operation_lock_acquire is not skipped
+        - guest_operation_lock_acquire.rc == 0
       ansible.builtin.command:
         argv:
           - "{{ guest_rmdir_bin }}"

@@ -14,6 +14,15 @@ brick exists; task files remain the source for implementation details.
   local cockpit.
 - **`vfio_boot`** renders the managed boot profiles and makes VFIO the normal
   laboratory path. Host graphics and recovery remain explicit alternatives.
+  Its entries open the encrypted disk the way the Custosphera installer sets
+  it up, so before it writes anything it reads the hooks `mkinitcpio` would
+  build the initramfs from, as data. A computer that opens its disk another
+  way is refused with what was found, and nothing about how it starts is
+  changed. Before making VFIO the default, the role runs `mkinitcpio -P` if
+  the VFIO drop-in changed, a preset image is missing or older than the
+  drop-in, or a previous rebuild did not finish. A failure leaves the
+  current default and the installer's entry in place. Check mode reports
+  why a rebuild would run without building anything.
 - **`network_domains`** owns the five libvirt networks and their stable identity.
 - **`lab_isolation`** enforces the cross-domain drop policy independently from
   libvirt's generated NAT rules.
@@ -35,8 +44,9 @@ brick exists; task files remain the source for implementation details.
 
 - **`bootstrap_storage`** checks that stage 1 and stage 2 agree on mapper,
   mountpoint, Btrfs root and inherited `+C` before VM data is written.
-- **`image_store`** creates only the verified directory layout. It never imports
-  images or defines domains.
+- **`image_store`** creates only the verified directory layout, and installs the
+  boot-only rule that removes the temporary overlays a power loss left in
+  `disposable/` (ADR 0018). It never imports images or defines domains.
 - **`windows_workshop`** binds privacy-safe guest evidence to a Windows image
   policy without storing accounts, paths or signed binaries in Git.
 - **`image_factory`** acquires or imports bytes, verifies qcow2 properties and

@@ -75,6 +75,125 @@
     name: nftables
     state: reloaded
 
+# A live table can still contain the old matrix. If a running domain stops
+# the hook install below, the pending reload would be lost and the next
+# run would find the new file unchanged.
+- name: Apply pending changes before the start guard can refuse installation
+  ansible.builtin.meta: flush_handlers
+
+# The table must also be there each time a Machine starts, not only when this
+# role runs: a libvirt hook asks the kernel again and refuses the start. It is
+# installed after the table is loaded, so it never refuses for a table that
+# this run was about to load. A check mode run on a host without libvirt has
+# no domains to ask about and no service to restart.
+- name: Look for virsh
+  ansible.builtin.stat:
+    path: /usr/bin/virsh
+  register: lab_isolation_virsh
+
+- name: Decide whether this run can only describe the start guard
+  ansible.builtin.set_fact:
+    lab_isolation_guard_describe_only: "{{ ansible_check_mode and not lab_isolation_virsh.stat.exists }}"
+
+- name: Say what a check mode run on a host without libvirt cannot preview
+  when: lab_isolation_guard_describe_only | bool
+  ansible.builtin.debug:
+    msg: >-
+      Check mode: libvirt is not installed yet, so its running domains cannot
+      be listed. When applied, the role installs {{ lab_isolation_guard_hook }}
+      and restarts {{ lab_isolation_libvirt_service }} to load it.
+
+- name: Create the libvirt hook directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/libvirt/hooks
+    - /etc/libvirt/hooks/qemu.d
+
+# Avoid writing the hook at all when a domain is already running.
+- name: Ask whether the start guard would change
+  ansible.builtin.copy:
+    src: lab-isolation-start-guard.py
+    dest: "{{ lab_isolation_guard_hook }}"
+    owner: root
+    group: root
+    mode: "0755"
+  register: lab_isolation_guard_drift
+  check_mode: true
+  diff: false
+
+- name: Read active domains before the start guard changes
+  when:
+    - not lab_isolation_guard_describe_only | bool
+    - lab_isolation_guard_drift is changed
+  ansible.builtin.command:
+    argv: [virsh, --connect, qemu:///system, list, --name]
+  register: lab_isolation_domains_before_guard
+  changed_when: false
+  check_mode: false
+
+- name: Refuse to change the start guard while any domain is active
+  when:
+    - not lab_isolation_guard_describe_only | bool
+    - lab_isolation_guard_drift is changed
+  ansible.builtin.assert:
+    that:
+      - lab_isolation_domains_before_guard.stdout_lines | reject('equalto', '') | list | length == 0
+    fail_msg: >-
+      Stop every libvirt domain, then run this again: libvirt must restart to
+      load the hook that refuses a start without the isolation table.
+      This run did not write the hook.
+
+# A domain can start between the two checks, or the restart itself can
+# fail. Record the need for a restart before the copy so that the next
+# run still notifies the handler even if the hook is already in place.
+- name: Look for a pending libvirt restart
+  ansible.builtin.stat:
+    path: "{{ lab_isolation_guard_pending }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  register: lab_isolation_restart_marker
+
+- name: Refuse an unsafe restart marker
+  when: lab_isolation_restart_marker.stat.exists
+  ansible.builtin.assert:
+    that:
+      - lab_isolation_restart_marker.stat.isreg
+      - lab_isolation_restart_marker.stat.nlink == 1
+      - lab_isolation_restart_marker.stat.uid == 0
+      - lab_isolation_restart_marker.stat.mode == '0600'
+    fail_msg: "Refusing an unsafe restart marker at {{ lab_isolation_guard_pending }}"
+
+- name: Remember that libvirt must load the new hook
+  when:
+    - lab_isolation_guard_drift is changed
+    - not lab_isolation_restart_marker.stat.exists
+  ansible.builtin.file:
+    path: "{{ lab_isolation_guard_pending }}"
+    state: touch
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Install the start guard (a hook that cannot execute guards nothing)
+  ansible.builtin.copy:
+    src: lab-isolation-start-guard.py
+    dest: "{{ lab_isolation_guard_hook }}"
+    owner: root
+    group: root
+    mode: "0755"
+  register: lab_isolation_guard_install
+  changed_when: lab_isolation_guard_install is changed or lab_isolation_restart_marker.stat.exists
+  notify: Restart libvirt for the start guard
+
+- name: Load the start guard now, not at the end of the play
+  ansible.builtin.meta: flush_handlers
+
 - name: Record that the lab_isolation brick landed
   ansible.builtin.include_role:
     name: brick_guard

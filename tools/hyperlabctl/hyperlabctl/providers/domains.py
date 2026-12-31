@@ -302,7 +302,7 @@ def installed_gpu_policy(ctx):
 
 
 def observe_pci_holders(ctx):
-    """Which live domains hold a passthrough device outside the GPU policy.
+    """Which live domains hold a passthrough device, against the GPU policy.
 
     The qemu hook decides only at prepare. A device attached to a running
     domain never reaches it, so the rung it recorded may be cleaner than the
@@ -318,8 +318,14 @@ def observe_pci_holders(ctx):
     policy could not be read, or an unmapped domain carries a QEMU
     command-line extension whose device effects are unknown: unknown, never
     clean. `reasons` says why each unverified domain is unknown.
+
+    `mapped_holders` gives each holder the policy names, with its profile.
+    Being mapped does not prove that the hook ranked this use, and the rung
+    is not read here: whoever reads it must compare the two before it
+    believes "recorded".
     """
-    result = {"state": "recorded", "outside_policy": [], "unverified": [], "reasons": {}}
+    result = {"state": "recorded", "outside_policy": [], "unverified": [], "reasons": {},
+              "mapped_holders": {}}
 
     def unknown(name, reason):
         result["unverified"].append(name)
@@ -351,7 +357,8 @@ def observe_pci_holders(ctx):
         if policy["state"] != "ok":
             unknown(name, "the installed GPU policy is unusable (%s)" % policy["state"])
         elif name in policy["mapping"]:
-            continue
+            if devices:
+                result["mapped_holders"][name] = policy["mapping"][name]
         elif devices:
             result["outside_policy"].append(name)
         else:
@@ -363,6 +370,23 @@ def observe_pci_holders(ctx):
     elif result["unverified"]:
         result["state"] = "unverified"
     return result
+
+
+def answers_to_gpu_policy(domain):
+    """Whether a product Machine's root-owned GPU policy is checked.
+
+    A Machine that holds a PCI host device, and a leased Machine defined
+    without the GPU (ADR 0019): its metadata still says `vfio` and says
+    `without`, and its start installed the same policy. Either word alone
+    is not enough, so a standard Machine keeps no policy. Read from the
+    parsed domain and from the row built from it, which carry the same keys.
+    """
+    if domain.get("vfio"):
+        return True
+    return (
+        domain.get("device_profile") == "vfio"
+        and domain.get("gpu_lease") == "without"
+    )
 
 
 class DomainProvider(Provider):
@@ -439,7 +463,7 @@ class DomainProvider(Provider):
 
                 observed_handoff = dynamic_handoff
 
-                if domain["vfio"]:
+                if answers_to_gpu_policy(domain):
                     if managed_policy_surface != "ok":
                         gpu_policy_state = managed_policy_surface
                     elif requested_handoff is None:
@@ -490,6 +514,9 @@ class DomainProvider(Provider):
                 "vfio": domain["vfio"],
                 "managed": domain.get("managed"),
                 "device_profile": domain.get("device_profile"),
+                # with | without for a leased Machine, as its metadata says;
+                # None for every other domain.
+                "gpu_lease": domain.get("gpu_lease"),
                 "lifecycle": domain.get("lifecycle"),
                 "network_profile": domain.get("network_profile"),
                 "image": domain.get("image"),
@@ -523,8 +550,10 @@ class DomainProvider(Provider):
             )
 
             if product_managed:
+                policy_checked = answers_to_gpu_policy(domain)
+
                 if (
-                    domain["vfio"]
+                    policy_checked
                     and policy_state != "verified"
                 ):
                     found.append({
@@ -543,7 +572,7 @@ class DomainProvider(Provider):
                     })
 
                 if (
-                    not domain["vfio"]
+                    not policy_checked
                     and policy_state == "unexpected"
                 ):
                     found.append({

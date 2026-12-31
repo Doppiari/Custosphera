@@ -1306,6 +1306,54 @@ def check_lock(module) -> None:
             release.join()
         require(rc == 0 and len(calls) == 5, f"a reader's probe of the lock refused a run: {rc}")
 
+    # The lock is the file at its path. `machine forget` removes it while it
+    # holds it, and the next command of that name makes another. A run that
+    # waited meanwhile holds a file nobody else will ever find: it is refused
+    # before it asks, writes a receipt or opens a log.
+    for case, replaced in (("removed", False), ("replaced", True)):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Fixture(Path(temp), steps("dev-w", True, Path(temp) / "runtime"))
+            fixture.receipts.mkdir(parents=True, mode=0o700)
+            lock = fixture.receipts / "dev-w.lock"
+            fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+
+            def forgotten(lock=lock, fd=fd, replaced=replaced) -> None:
+                lock.unlink()
+                if replaced:
+                    # Made while the old file is still open: another inode.
+                    os.close(os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
+                os.close(fd)
+
+            waited = WaitedFor(forgotten)
+            with patch.object(module, "time", waited):
+                rc, calls, prompts, _ = run(module, fixture, ["dev-w"], passwords=[SECRET, SECRET])
+            require(not waited.pending, f"fixture: the run never waited for the lock that was {case}")
+            left = sorted(path.name for path in fixture.receipts.iterdir())
+            require(isinstance(rc, str) and "removed or replaced while this run waited" in rc
+                    and not calls and not prompts and left == (["dev-w.lock"] if replaced else []),
+                    f"a run went on with a lock that was {case} while it waited: {rc} {argvs(calls)} {left}")
+            if replaced:
+                # The file that is there now is a lock like any other.
+                rc, calls, _, _ = run(module, fixture, ["dev-w"], passwords=[SECRET, SECRET])
+                require(rc == 0 and len(calls) == 5, f"the lock made after a forget refuses a run: {rc}")
+
+
+class WaitedFor:
+    """The provisioner's `time`, which calls `then` once, the first time the
+    run sleeps: a run sleeps only while another process holds its lock."""
+
+    def __init__(self, then) -> None:
+        self.pending = [then]
+
+    def __getattr__(self, name: str):
+        return getattr(time, name)
+
+    def sleep(self, seconds: float) -> None:
+        if self.pending:
+            self.pending.pop()()
+        time.sleep(seconds)
+
 
 def check_reader(module) -> None:
     """Whatever cannot be read as this record's finished receipt is never
@@ -1811,7 +1859,7 @@ def check_existing_case(server: bool, failure: str, *, server_status: str = "L",
         mock(connections, "_runtime_inventory", return_value=base / "guest.ini")
         mock(connections, "_executable", return_value="ansible-inventory")
         key = str(Path.home() / ".ssh/hyperlab_ed25519")
-        hosts = str(Path.home() / ".ssh/known_hosts")
+        hosts = str(Path.home() / ".ssh/hyperlab_known_hosts")
         options = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                    "-o", f"UserKnownHostsFile={hosts}", "-o", "IdentitiesOnly=yes"]
         ssh = ["ssh", "-F", "/dev/null", "-o", "GlobalKnownHostsFile=/dev/null", *options, "-i", key, "test@192.0.2.1"]
@@ -2182,24 +2230,28 @@ def check_card() -> None:
                   "wrong verified or absent card status");
             check(sid.accessibleName.indexOf("Provisioning incomplete") >= 0,
                   "the card's accessible name hides the incomplete provisioning");
-            check(window.visibleText(old, "Provisioning unknown"),
+            check(window.visibleText(old, "Setup unknown"),
                   "a product Machine without a reading is not unknown");
-            check(window.visibleText(odd, "Provisioning unknown") && !window.visibleText(odd, "Ready"),
+            check(window.visibleText(odd, "Setup unknown") && !window.visibleText(odd, "Ready"),
                   "a malformed reading is shown as given");
             check(outside.provisioningText === "",
                   "a domain that is not a product Machine shows provisioning");
             const riri = tiles.itemAt(8), hand = tiles.itemAt(9), claim = tiles.itemAt(10);
             const stale = tiles.itemAt(11);
-            check(window.visibleText(riri, "Not verified yet") && !window.visibleText(riri, "Provisioning unknown")
-                  && riri.accessibleName.indexOf("Not verified yet") >= 0,
-                  "a Machine without a receipt does not read Not verified yet");
-            check(window.visibleText(hand, "Verified · set up by hand")
-                  && hand.accessibleName.indexOf("Verified · set up by hand") >= 0,
-                  "an asserted verification is not shown as set up by hand");
+            // The card has its own words for the setup check; the reading's
+            // "Not verified yet" stays hyperlabctl's.
+            check(window.visibleText(riri, "Setup not checked") && !window.visibleText(riri, "Setup unknown")
+                  && !window.visibleText(riri, "Not verified yet")
+                  && riri.accessibleName.indexOf("Setup not checked") >= 0
+                  && riri.accessibleName.indexOf("Not verified") < 0,
+                  "a Machine without a receipt does not read Setup not checked");
+            check(window.visibleText(hand, "Setup checked · done by hand")
+                  && hand.accessibleName.indexOf("Setup checked · done by hand") >= 0,
+                  "an asserted verification is not shown as done by hand");
             check(claim.provisioningText === "",
-                  "a malformed assertion is shown as set up by hand");
-            check(window.visibleText(stale, "Provisioning unknown"),
-                  "a stale receipt reads Not verified yet, which Verify cannot replace");
+                  "a malformed assertion is shown as done by hand");
+            check(window.visibleText(stale, "Setup unknown") && !window.visibleText(stale, "Not verified yet"),
+                  "a stale receipt reads as a setup that was not checked, which Verify cannot replace");
             function line(name) {
                 function walk(item) {
                     if (item.objectName === "machine-provisioning-" + name) return item;
@@ -2234,7 +2286,7 @@ def check_card() -> None:
                   "a Machine whose domain is gone does not read Not created alone");
             check(!line("gone-02").visible && window.visibleText(tiles.itemAt(18), "Not created"),
                   "a failed verification still warns on the card of a Machine whose domain is gone");
-            check(line("odd-02").text === "Provisioning unknown" && Qt.colorEqual(line("odd-02").color, warning),
+            check(line("odd-02").text === "Setup unknown" && Qt.colorEqual(line("odd-02").color, warning),
                   "a malformed running reading is shown as work in progress");
     """
     numbered, messages = runtime.number_checks(checks)
