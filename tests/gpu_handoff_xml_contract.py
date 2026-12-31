@@ -194,6 +194,8 @@ def template_domain_xml(directory: Path, transport: dict[str, Any]) -> tuple[str
     template = yaml.safe_load(template_path.read_text())
     assert template["presentation"]["looking_glass_mode"] == "disabled", template
     assert template["defaults"]["gpu_handoff_profile"] is None, template
+    # As a real promotion does: a ready Template waits for nothing.
+    del template["draft_reason"]
     template["status"] = "ready"
     template_path.write_text(yaml.safe_dump(template, sort_keys=False))
     image_path = directory / f"images/{template['image']}.yml"
