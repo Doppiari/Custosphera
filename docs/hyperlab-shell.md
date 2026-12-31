@@ -2132,13 +2132,13 @@ nothing beyond its own edge, from 12 to 256 pixels. Domain, light and the
 pause cuts hold at every size; the disposable dashes and the GPU token are
 promised only from 32 pixels, so a surface drawing a smaller sphere writes
 `disposable` and `GPU` beside it. Its accessible name reads
-`dev-01, dev, running`, extended with `disposable` and `owns the GPU`;
-`domainWord` is the word a surface writes beside it: the domain, `external`
-for an external domain, `unclassified` when no identity resolved. A Machine
-in a state outside the table (`crashed`, `unknown`) is drawn as the outline
-with its domain still in the accessible name; a surface writes the state
-word beside it, because the outline alone reads as external. The
-component reads nothing from the host and has no pointer handler: it changes
+`dev-01, Dev, running`, extended with `disposable` and `owns the GPU`;
+`domainWord` is the word a surface writes beside it: the
+[name](#network-names) of the domain, `external` for an external domain,
+`unclassified` when no identity resolved. A Machine in a state outside the
+table (`crashed`, `unknown`) is drawn as the outline with that name still in
+the accessible name; a surface writes the state word beside it, because the
+outline alone reads as external. The component reads nothing from the host and has no pointer handler: it changes
 only when its caller reports a state the bridge, GPU ownership or inventory
 confirmed. The arcs and ring of the product symbol still carry no claim; its
 core in the host bar does (below).

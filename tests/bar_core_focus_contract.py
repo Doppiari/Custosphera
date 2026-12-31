@@ -215,6 +215,7 @@ SCENARIO = r"""
                     "sphere": [ball.x, ball.y], "sphereSize": sphere.size,
                     "classified": sphere.classified, "sphereDomain": sphere.domain,
                     "sphereTone": String(sphere.tone),
+                    "sphereName": sphere.Accessible.name,
                     "isHost": sphere.isHost, "sphereState": String(sphere.state),
                     "words": visibleWords(), "wordsVisible": words.visible,
                     "wordsColour": String(words.color), "text": String(sharedTheme.textPrimary),
@@ -868,6 +869,13 @@ def check_render(compositor: str, state: dict, record: dict, image: bytes, palet
     else:
         require(record["classified"] and hue_nearest(sphere, palette) == domain,
                 f"{where}: the focus sphere is drawn {sphere}, not in the {domain} colour")
+    # A screen reader hears the same network from the sphere as from the words.
+    if domain != "host":
+        machine = identity_words.removeprefix("Focus: ").split(" · ")[0]
+        heard = f"{machine}, {DISPLAY_NAMES[domain]}, "
+        require(record["sphereName"].startswith(heard)
+                and ("machine_state" in state or record["sphereName"] == heard + "running"),
+                f"{where}: the focus sphere is read aloud as {record['sphereName']!r}")
     # Colour never stands alone: a coloured sphere has its domain as a word.
     require(identity_words == "Focus: Host" if domain == "host"
             else identity_words.endswith(" · " + DISPLAY_NAMES[domain]),

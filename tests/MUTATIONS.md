@@ -14262,6 +14262,14 @@ The search has its breaks in `LauncherSurface.qml` too, and the scenario
 | `launcher-provenance-id-only` | A provenance answers only to its id. | `a provenance the row says does not find its Machine` |
 | `launcher-provenance-name-only` | It answers only to its name. | the same |
 
+The sphere beside the focused Machine says its network to a screen reader. One
+break in `MachineSphere.qml` is seen by two contracts:
+
+| Mutation | Check | Observed red diagnostic |
+| --- | --- | --- |
+| `sphere-id`: it says the id. | `tests/machine_sphere_contract.py` | `accessible name or role: host/running/12` |
+| | `tests/bar_core_focus_contract.py` | `the focus sphere is read aloud as 'dev-01, dev, running'` |
+
 A longer name takes room from the rail. One more break is in
 `HyperLabBar.qml`, and `tests/bar_core_focus_contract.py` sees it:
 
