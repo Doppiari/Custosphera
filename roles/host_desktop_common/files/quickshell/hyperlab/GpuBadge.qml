@@ -31,6 +31,10 @@ ShellControl {
     // unavailable. The claim itself is only current when this is "ok".
     required property string claimState
 
+    // Set by a narrow rail: beside the word GPU the icon says nothing more,
+    // and its width goes to the warnings that share the rail.
+    property bool compact: false
+
     signal detailsRequested()
 
     readonly property bool unreadable:
@@ -149,7 +153,9 @@ ShellControl {
 
     content: [
         ShellIcon {
+            objectName: "gpu-badge-icon"
             anchors.verticalCenter: parent.verticalCenter
+            visible: !(badge.compact && badge.ownershipLeads)
             tokens: badge.tokens
             text: badge.icons.gpu
             color: badge.theme.textSecondary

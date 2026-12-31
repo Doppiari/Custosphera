@@ -370,7 +370,8 @@ while its domain and state words remain unelided. If focus recovers while the
 other sources are stale, the Host label can wrap below its prefix. A Machine
 with unconfirmed state and a refused viewer each need a second line for their
 warning. The workspace warning can then wrap at a word boundary so both
-readouts fit.
+readouts fit. The GPU field leaves out its icon there while it starts with
+the word GPU, which says the same.
 
 - **Workspace chips** show only what the compositor reported: active,
   occupied or urgent. An empty or unreadable snapshot says

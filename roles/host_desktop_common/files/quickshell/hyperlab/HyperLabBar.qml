@@ -324,6 +324,7 @@ PanelWindow {
                 payload: bar.shellState.gpuPayload
                 claim: bar.shellState.trustClaim
                 claimState: bar.shellState.trustClaimState
+                compact: bar.narrowRail
                 ownership: bar.shellState.gpuOwnership
                 sourceState:
                     bar.shellState.sourceState(
