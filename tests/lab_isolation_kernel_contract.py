@@ -22,14 +22,18 @@ address.
      for a ruleset that does not load, and never for root.
 
 Everything that needs the kernel runs again from this file, under `unshare
---user --map-root-user --net`. Those modes refuse to start anywhere else, so
-they never touch the host's interfaces or tables.
+--user --map-root-user --net`. Each of those modes is told which network the
+contract started from, and refuses to act in it.
 """
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import io
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -38,13 +42,19 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
+from typing import NamedTuple
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "Lab isolation kernel contract"
 TOOLS = ("unshare", "nsenter", "ip", "nft")
 NAMESPACE = ("unshare", "--user", "--map-root-user", "--net", "--")
+GUARD = "this mode runs only in the namespace the contract makes for it"
 REFUSED = 3  # exit status of --probe when the kernel refuses a step
+DENIED = (errno.EACCES, errno.EPERM, errno.EROFS)
 
 DROP_WAIT = 1.5  # seconds, where a drop is expected
 ANSWER_WAIT = 20  # seconds, where an answer is expected: the lab can be slow
@@ -55,6 +65,20 @@ DIRTY, DIRTY_GATEWAY, DIRTY_GUEST = "virbr-dirty", "10.10.2.1", "10.10.2.50"
 LAB, LAB_GATEWAY, LAB_GUEST = "virbr-hl-lab", "10.10.9.1", "10.10.9.50"
 UPLINK, ROUTER, PUBLIC = "192.168.1.20", "192.168.1.1", "198.51.100.7"
 PUBLIC_RANGE = "198.51.100.0/24"
+
+# Every connection of the run and what it must give. The run is complete only
+# with all of them, and with a counted drop for each timeout.
+EXPECTED = {
+    "dirty to the internet": "connected public",
+    "dirty to the home router": "timeout",
+    "dirty to its gateway's DNS": "connected echo",
+    "home network to the host's uplink": "connected uplink",
+    "dirty to the host's uplink": "timeout",
+    "home network to a published service": "connected published",
+    "nested lab to the home router": "connected router",
+    "dirty to the copy's extra range": "timeout",
+    "dirty to the internet after a reload": "connected public",
+}
 
 TEST_NAT = f"""
 table ip hl_test_nat {{
@@ -87,8 +111,15 @@ table ip hl_probe_nat {
 """
 
 
-class StepError(Exception):
-    """A command of the harness failed."""
+class Refused(Exception):
+    """This computer does not allow a step. Before the run it means NOT RUN."""
+
+
+class Place(NamedTuple):
+    """A network namespace: the command that enters it, and its identity."""
+
+    enter: tuple[str, ...]
+    network: str
 
 
 def require(condition: bool, message: str) -> None:
@@ -96,43 +127,72 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+@contextlib.contextmanager
+def refusals(step: str) -> Iterator[None]:
+    """A denied permission is a refusal. Any other system error is a failure."""
+    try:
+        yield
+    except OSError as error:
+        if error.errno in DENIED:
+            raise Refused(f"{step}: {error.strerror}") from error
+        raise AssertionError(f"{step}: {error}") from error
+
+
+def call(argv: list[str], label: str, stdin: str = "", timeout: float = ANSWER_WAIT,
+         cwd: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run a command to its own end. One that crashes or hangs did not refuse anything."""
+    with refusals(label):
+        try:
+            result = subprocess.run(argv, input=stdin, cwd=cwd, capture_output=True, text=True,
+                                    timeout=timeout, check=False)
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError(f"{label}: no end after {timeout} seconds") from error
+    require(result.returncode >= 0, f"{label}: killed by signal {-result.returncode}")
+    return result
+
+
+def network(pid: str = "self") -> str:
+    with refusals(f"the network namespace of {pid}"):
+        return os.readlink(f"/proc/{pid}/ns/net")
+
+
+def user_map() -> str:
+    with refusals("/proc/self/uid_map"):
+        return Path("/proc/self/uid_map").read_text()
+
+
 # --- inside the throwaway namespace ----------------------------------------
+
+def refuse_the_host(host: str, intended: str) -> None:
+    """Pass only in a network that is not the host's, and is the intended one if named.
+
+    The user map alone would not do: it says who runs, not on which network.
+    """
+    users, current = user_map().split(), network()
+    require(len(users) == 3 and users[0] == "0" and users[2] == "1"
+            and re.fullmatch(r"net:\[\d+\]", host) is not None
+            and current != host and intended in ("", current), GUARD)
+
 
 def run(*argv: str, stdin: str = "") -> str:
     require(argv[0] in TOOLS, f"the harness does not use {argv[0]}")
-    try:
-        result = subprocess.run(argv, input=stdin, capture_output=True, text=True,
-                                timeout=ANSWER_WAIT, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise StepError(f"{' '.join(argv)}: {error}") from error
+    result = call(list(argv), " ".join(argv), stdin)
     if result.returncode:
         said = result.stderr.strip().splitlines() or [f"exit {result.returncode}"]
-        raise StepError(f"{' '.join(argv)}: {said[0]}")
+        raise Refused(f"{' '.join(argv)}: {said[0]}")
     return result.stdout
 
 
-def throwaway(uid_map: str) -> bool:
-    """Only a user namespace made by --map-root-user maps root and nobody else."""
-    fields = uid_map.split()
-    return len(fields) == 3 and fields[0] == "0" and fields[2] == "1"
-
-
-def refuse_the_host() -> None:
-    require(throwaway(Path("/proc/self/uid_map").read_text()),
-            "this mode runs only in the namespace the contract makes for it")
-
-
 def enable_forwarding() -> None:
-    try:
+    with refusals("net.ipv4.ip_forward"):
         Path("/proc/sys/net/ipv4/ip_forward").write_text("1\n")
-    except OSError as error:
-        raise StepError(f"net.ipv4.ip_forward: {error}") from error
 
 
 class Children:
     """The namespaces and listeners of one run, killed when it ends."""
 
-    def __init__(self) -> None:
+    def __init__(self, host: str) -> None:
+        self.host = host
         self.started: list[subprocess.Popen[str]] = []
 
     def __enter__(self) -> Children:
@@ -145,38 +205,37 @@ class Children:
             child.communicate()
 
     def start(self, *argv: str) -> subprocess.Popen[str]:
-        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, text=True)
+        with refusals(" ".join(argv)):
+            child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True)
         self.started.append(child)
         return child
 
-    def namespace(self) -> str:
-        """The PID that holds a new network namespace."""
-        own = os.readlink("/proc/self/ns/net")
+    def namespace(self) -> Place:
+        """A new network namespace, held by a sleeping child."""
+        own = network()
         child = self.start("unshare", "--net", "sleep", str(LIFETIME))
         deadline = time.monotonic() + ANSWER_WAIT
         while time.monotonic() < deadline:
-            if child.poll() is not None:
-                raise StepError(f"unshare --net: {child.communicate()[0].strip()}")
-            if os.readlink(f"/proc/{child.pid}/ns/net") != own:
-                return str(child.pid)
+            status = child.poll()
+            if status is not None:
+                require(status >= 0, f"unshare --net: killed by signal {-status}")
+                raise Refused(f"unshare --net: {child.communicate()[0].strip()}")
+            theirs = network(str(child.pid))
+            if theirs != own:
+                return Place(("nsenter", "-t", str(child.pid), "-n", "--"), theirs)
             time.sleep(0.01)
-        raise StepError("unshare --net: no new namespace appeared")
+        raise AssertionError("unshare --net: no new namespace appeared")
 
-    def listen(self, where: tuple[str, ...], protocol: str, address: str, port: int,
-               word: str) -> None:
-        child = self.start(*where, sys.executable, __file__, "--listen", protocol, address,
-                           str(port), word)
+    def listen(self, place: Place, protocol: str, address: str, port: int, word: str) -> None:
+        child = self.start(*place.enter, sys.executable, __file__, "--listen", self.host,
+                           place.network, protocol, address, str(port), word)
         require(bool(select.select([child.stdout], [], [], ANSWER_WAIT)[0]),
                 f"the listener on {address}:{port} never said it was ready")
         line = child.stdout.readline()
         if line != "listening\n":
             child.kill()
-            raise StepError(f"listener on {address}:{port}: {line}{child.communicate()[0]}")
-
-
-def inside_of(pid: str) -> tuple[str, ...]:
-    return ("nsenter", "-t", pid, "-n", "--")
+            raise AssertionError(f"listener on {address}:{port}: {line}{child.communicate()[0]}")
 
 
 def bridge(name: str, address: str) -> None:
@@ -185,46 +244,41 @@ def bridge(name: str, address: str) -> None:
     run("ip", "link", "set", name, "up")
 
 
-def cable(near: str, pid: str, address: str) -> None:
+def cable(near: str, place: Place, address: str) -> None:
     """A veth pair from `near` here to eth0, with an address, in that namespace."""
+    pid = place.enter[2]
     run("ip", "link", "add", "name", near, "type", "veth", "peer", "name", "eth0", "netns", pid)
     run("ip", "link", "set", near, "up")
-    run(*inside_of(pid), "ip", "link", "set", "lo", "up")
-    run(*inside_of(pid), "ip", "address", "add", address, "dev", "eth0")
-    run(*inside_of(pid), "ip", "link", "set", "eth0", "up")
+    run(*place.enter, "ip", "link", "set", "lo", "up")
+    run(*place.enter, "ip", "address", "add", address, "dev", "eth0")
+    run(*place.enter, "ip", "link", "set", "eth0", "up")
 
 
-def guest(pid: str, tap: str, on: str, address: str, gateway: str) -> None:
-    cable(tap, pid, f"{address}/24")
+def guest(place: Place, tap: str, on: str, address: str, gateway: str) -> None:
+    cable(tap, place, f"{address}/24")
     run("ip", "link", "set", tap, "master", on)
-    run(*inside_of(pid), "ip", "route", "add", "default", "via", gateway)
+    run(*place.enter, "ip", "route", "add", "default", "via", gateway)
 
 
-def probe() -> int:
+def probe(host: str) -> None:
     """Every kernel feature the harness uses, with none of the product's rules."""
-    refuse_the_host()
-    try:
-        with Children() as children:
-            pid = children.namespace()
-            enable_forwarding()
-            bridge("probe-br", "192.0.2.1/24")
-            guest(pid, "probe-tap", "probe-br", "192.0.2.2", "192.0.2.1")
-            run("nft", "-f", "-", stdin=PROBE_RULES)
-            json.loads(run("nft", "-j", "list", "ruleset"))
-    except StepError as error:
-        print(error)
-        return REFUSED
-    return 0
+    with Children(host) as children:
+        place = children.namespace()
+        enable_forwarding()
+        bridge("probe-br", "192.0.2.1/24")
+        guest(place, "probe-tap", "probe-br", "192.0.2.2", "192.0.2.1")
+        run("nft", "-f", "-", stdin=PROBE_RULES)
+        json.loads(run("nft", "-j", "list", "ruleset"))
 
 
-def listen(protocol: str, address: str, port: str, word: str) -> int:
+def listen(protocol: str, address: str, port: str, word: str) -> None:
     """Answer every connection with a word, or every datagram with itself."""
-    signal.alarm(LIFETIME)
     kind = socket.SOCK_STREAM if protocol == "tcp" else socket.SOCK_DGRAM
     with socket.socket(socket.AF_INET, kind) as server:
         server.bind((address, int(port)))
         if protocol == "tcp":
             server.listen()
+        signal.alarm(LIFETIME)
         print("listening", flush=True)
         while True:
             if protocol == "tcp":
@@ -236,60 +290,55 @@ def listen(protocol: str, address: str, port: str, word: str) -> int:
                 server.sendto(data, sender)
 
 
-def connect(protocol: str, address: str, port: str, seconds: str) -> int:
-    """Print what happened: `connected` and the answer, `timeout` or `refused`."""
+def connect(protocol: str, address: str, port: str, seconds: str) -> str:
+    """What happened: `connected` and the answer, `timeout`, `refused` or the error."""
     kind = socket.SOCK_STREAM if protocol == "tcp" else socket.SOCK_DGRAM
+    reached = ""
     with socket.socket(socket.AF_INET, kind) as client:
         client.settimeout(float(seconds))
-        reached = "connected, then " if protocol == "tcp" else ""
         try:
             client.connect((address, int(port)))
-        except TimeoutError:
-            print("timeout")
-            return 0
-        except ConnectionRefusedError:
-            print("refused")
-            return 0
-        except OSError as error:
-            print(error)
-            return 0
-        try:
-            if protocol == "udp":
+            if protocol == "tcp":
+                reached = "connected, then "
+            else:
                 client.sendall(b"echo")
-            print(f"connected {client.recv(64).decode()}")
+            return f"connected {client.recv(64).decode()}"
         except TimeoutError:
-            print(f"{reached}timeout")
+            return f"{reached}timeout"
         except ConnectionRefusedError:
-            print(f"{reached}refused")
+            return f"{reached}refused"
         except OSError as error:
-            print(f"{reached}{error}")
-    return 0
+            return f"{reached}{error}"
 
 
-def ask(where: tuple[str, ...], protocol: str, address: str, port: int, seconds: float) -> str:
-    result = subprocess.run(
-        [*where, sys.executable, __file__, "--connect", protocol, address, str(port), str(seconds)],
-        capture_output=True, text=True, timeout=2 * ANSWER_WAIT + 5, check=False)
-    require(result.returncode == 0, f"the client for {address}:{port} failed: {result.stderr}")
-    return result.stdout.strip()
+class Evidence:
+    """What the packets did, kept for the side that decides."""
 
+    def __init__(self, host: str) -> None:
+        self.host = host
+        self.answers: dict[str, str] = {}
+        self.drops: dict[str, int] = {}
 
-def answers(where: tuple[str, ...], address: str, port: int, word: str, claim: str,
+    def ask(self, name: str, place: Place, address: str, port: int,
             protocol: str = "tcp") -> None:
-    got = ask(where, protocol, address, port, ANSWER_WAIT)
-    require(got == f"connected {word}", f"{claim}: {address}:{port} gave {got!r}")
+        expected = EXPECTED[name]
+        seconds = DROP_WAIT if expected == "timeout" else ANSWER_WAIT
+        result = call([*place.enter, sys.executable, __file__, "--connect", self.host,
+                       place.network, protocol, address, str(port), str(seconds)],
+                      name, timeout=2 * ANSWER_WAIT + 5)
+        require(result.returncode == 0, f"{name}: the client failed: {last_line(result)}")
+        got = result.stdout.strip()
+        require(got == expected, f"{name}: {address}:{port} gave {got!r}, not {expected!r}")
+        self.answers[name] = got
 
-
-def dropped(where: tuple[str, ...], address: str, port: int, chain: str, to: str | None,
-            claim: str) -> int:
-    """The connection times out, and it is this chain's rule for dirty that drops it."""
-    before = drop_counter(chain, to)
-    got = ask(where, "tcp", address, port, DROP_WAIT)
-    require(got == "timeout", f"{claim}: {address}:{port} gave {got!r}")
-    packets = drop_counter(chain, to) - before
-    require(packets > 0, f"{claim}: {address}:{port} timed out, but the drop in the {chain} "
-                         "chain counted no packet")
-    return packets
+    def dropped(self, name: str, place: Place, address: str, chain: str, to: str | None) -> None:
+        """The connection times out, and it is this chain's rule for dirty that drops it."""
+        before = drop_counter(chain, to)
+        self.ask(name, place, address, 8080)
+        packets = drop_counter(chain, to) - before
+        require(packets > 0, f"{name}: {address}:8080 timed out, but the drop in the {chain} "
+                             "chain counted no packet")
+        self.drops[name] = packets
 
 
 def drop_counter(chain: str, to: str | None) -> int:
@@ -319,70 +368,59 @@ def set_elements(name: str) -> list[str]:
 def load(ruleset: str, which: str) -> None:
     try:
         run("nft", "-f", "-", stdin=ruleset)
-    except StepError as error:
+    except Refused as error:
         raise AssertionError(f"{which} does not load: {error}") from error
 
 
-def inside(ruleset: str, wider: str, nonpublic_v4: list[str]) -> str:
+def inside(host: str, ruleset: str, wider: str) -> dict:
     """Contracts 1 to 5, on this namespace's own kernel tables."""
-    refuse_the_host()
     # Twice, as a reload does on a host that already has the table.
     load(ruleset, "the rendered ruleset")
     load(ruleset, "the rendered ruleset, a second time,")
     load(TEST_NAT, "the test's own NAT")
 
-    with Children() as children:
-        dirty_pid, lab_pid, world_pid = (children.namespace() for _ in range(3))
-        dirty, lab, world = map(inside_of, (dirty_pid, lab_pid, world_pid))
+    seen, here = Evidence(host), Place((), network())
+    with Children(host) as children:
+        dirty, lab, world = (children.namespace() for _ in range(3))
         enable_forwarding()
         run("ip", "link", "set", "lo", "up")
         bridge(DIRTY, f"{DIRTY_GATEWAY}/24")
         bridge(LAB, f"{LAB_GATEWAY}/24")
-        guest(dirty_pid, "tap-dirty", DIRTY, DIRTY_GUEST, DIRTY_GATEWAY)
-        guest(lab_pid, "tap-lab", LAB, LAB_GUEST, LAB_GATEWAY)
-        cable("wan0", world_pid, f"{ROUTER}/24")
+        guest(dirty, "tap-dirty", DIRTY, DIRTY_GUEST, DIRTY_GATEWAY)
+        guest(lab, "tap-lab", LAB, LAB_GUEST, LAB_GATEWAY)
+        cable("wan0", world, f"{ROUTER}/24")
         run("ip", "address", "add", f"{UPLINK}/24", "dev", "wan0")
         run("ip", "route", "add", "default", "via", ROUTER)
-        run(*world, "ip", "address", "add", f"{PUBLIC}/32", "dev", "lo")
-        run(*world, "ip", "route", "add", "10.10.0.0/16", "via", UPLINK)
+        run(*world.enter, "ip", "address", "add", f"{PUBLIC}/32", "dev", "lo")
+        run(*world.enter, "ip", "route", "add", "10.10.0.0/16", "via", UPLINK)
 
         children.listen(world, "tcp", ROUTER, 8080, "router")
         children.listen(world, "tcp", PUBLIC, 8080, "public")
-        children.listen((), "tcp", UPLINK, 8080, "uplink")
-        children.listen((), "udp", DIRTY_GATEWAY, 53, "-")
+        children.listen(here, "tcp", UPLINK, 8080, "uplink")
+        children.listen(here, "udp", DIRTY_GATEWAY, 53, "-")
         children.listen(dirty, "tcp", DIRTY_GUEST, 8096, "published")
 
-        answers(dirty, PUBLIC, 8080, "public", "dirty does not reach the internet")
-        home = dropped(dirty, ROUTER, 8080, "home_network", "nonpublic_v4",
-                       "dirty is not kept off the home network")
-
-        answers(dirty, DIRTY_GATEWAY, 53, "echo", "dirty lost its own gateway's DNS", "udp")
+        seen.ask("dirty to the internet", dirty, PUBLIC, 8080)
+        seen.dropped("dirty to the home router", dirty, ROUTER, "home_network", "nonpublic_v4")
+        seen.ask("dirty to its gateway's DNS", dirty, DIRTY_GATEWAY, 53, "udp")
         # The home network reaches this listener, so dirty's timeout is the rule's.
-        answers(world, UPLINK, 8080, "uplink", "the host's uplink listener is not reachable")
-        host = dropped(dirty, UPLINK, 8080, "input", None,
-                       "dirty is not kept off the host's uplink address")
-
-        answers(world, UPLINK, 8096, "published", "a published service does not answer")
-        answers(lab, ROUTER, 8080, "router", "the nested lab's network changed")
+        seen.ask("home network to the host's uplink", world, UPLINK, 8080)
+        seen.dropped("dirty to the host's uplink", dirty, UPLINK, "input", None)
+        seen.ask("home network to a published service", world, UPLINK, 8096)
+        seen.ask("nested lab to the home router", lab, ROUTER, 8080)
 
         load(wider, f"the copy with {PUBLIC_RANGE}")
-        dropped(dirty, PUBLIC, 8080, "home_network", "nonpublic_v4",
-                f"the copy with {PUBLIC_RANGE} does not drop it")
+        seen.dropped("dirty to the copy's extra range", dirty, PUBLIC, "home_network",
+                     "nonpublic_v4")
         load(ruleset, "the rendered ruleset, after the copy,")
-        answers(dirty, PUBLIC, 8080, "public", "a reload kept an address the file does not list")
-        elements = set_elements("nonpublic_v4")
-        require(elements == sorted(nonpublic_v4),
-                f"nonpublic_v4 differs from the reviewed ranges after a reload: {elements}")
-
-    return (f"dirty to the internet connected, to the home router timeout ({home} packets "
-            f"dropped), to its own DNS answered, to the host's uplink timeout ({host} packets "
-            "dropped); published service answered; nested lab to the home router connected; "
-            f"reload left {len(elements)} ranges")
+        seen.ask("dirty to the internet after a reload", dirty, PUBLIC, 8080)
+        ranges = set_elements("nonpublic_v4")
+    return {"answers": seen.answers, "drops": seen.drops, "ranges": ranges}
 
 
 # --- outside it ------------------------------------------------------------
 
-def rerun(mode: str, path: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+def rerun(mode: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
     """This file again, in a throwaway namespace.
 
     It runs a private copy. Root in a user namespace has no rights over
@@ -391,9 +429,8 @@ def rerun(mode: str, path: str, stdin: str = "") -> subprocess.CompletedProcess[
     """
     with tempfile.TemporaryDirectory(prefix="hl-kernel-contract-") as directory:
         copy = shutil.copy(__file__, directory)
-        return subprocess.run([*NAMESPACE, sys.executable, copy, mode], input=stdin, cwd=directory,
-                              env={**os.environ, "PATH": path}, capture_output=True, text=True,
-                              timeout=INSIDE_WAIT, check=False)
+        return call([*NAMESPACE, sys.executable, copy, mode, network(), ""], f"the {mode} run",
+                    stdin, INSIDE_WAIT, directory)
 
 
 def last_line(result: subprocess.CompletedProcess[str]) -> str:
@@ -401,75 +438,238 @@ def last_line(result: subprocess.CompletedProcess[str]) -> str:
     return lines[-1].removeprefix(f"{NAME}: FAIL - ") if lines else f"exit {result.returncode}"
 
 
-def why_not(path: str) -> str | None:
+def why_not() -> str | None:
     """Why this computer cannot run the harness, or None when it can."""
-    missing = [tool for tool in TOOLS if shutil.which(tool, path=path) is None]
+    missing = [tool for tool in TOOLS if shutil.which(tool) is None]
     if missing:
         return f"missing {', '.join(missing)}"
-    empty = subprocess.run([*NAMESPACE, sys.executable, "-c", ""], env={**os.environ, "PATH": path},
-                           cwd="/", capture_output=True, text=True, timeout=INSIDE_WAIT, check=False)
-    if empty.returncode:
-        return f"no user and network namespace: {last_line(empty)}"
-    result = rerun("--probe", path)
+    try:
+        empty = call([*NAMESPACE, sys.executable, "-c", ""], "unshare", cwd="/")
+        if empty.returncode:
+            return f"no user and network namespace: {last_line(empty)}"
+        result = rerun("--probe")
+    except Refused as error:
+        return f"refused: {error}"
     if result.returncode == REFUSED:
         return f"the fixed probe was refused: {last_line(result)}"
     require(result.returncode == 0, f"the fixed probe broke: {last_line(result)}")
     return None
 
 
-def verdict(uid: int, path: str, ruleset: str, wider: str, nonpublic_v4: list[str]) -> str:
-    reason = why_not(path)
-    if reason is not None:
-        require(uid != 0, f"root can always run this contract, and it did not run: {reason}")
-        return f"NOT RUN - {reason}"
-    result = rerun("--inside", path, json.dumps(
-        {"ruleset": ruleset, "wider": wider, "nonpublic_v4": nonpublic_v4}))
-    require(result.returncode == 0, last_line(result))
-    return f"OK - {result.stdout.strip()}"
-
-
-def red(message: str, *arguments: object) -> None:
-    """verdict() refuses these arguments, and says this."""
+def complete(said: str, nonpublic_v4: list[str]) -> str:
+    """The run's evidence in one line. A run that skipped a packet proves nothing."""
     try:
-        said = verdict(*arguments)
-    except AssertionError as error:
-        require(message in str(error), f"red for another reason than {message!r}: {error}")
-        return
-    raise AssertionError(f"not red ({message}): {said}")
+        found = json.loads(said)
+        answers, drops, ranges = found["answers"], found["drops"], found["ranges"]
+    except (ValueError, KeyError, TypeError) as error:
+        raise AssertionError(f"the run gave no evidence: {said.strip()!r}") from error
+    require(answers == EXPECTED, "the run did not prove: " + ", ".join(
+        name for name in EXPECTED if answers.get(name) != EXPECTED[name]))
+    timeouts = {name for name, answer in EXPECTED.items() if answer == "timeout"}
+    require(set(drops) == timeouts and all(count > 0 for count in drops.values()),
+            f"the run did not count a drop for each timeout: {drops}")
+    require(ranges == nonpublic_v4,
+            f"nonpublic_v4 differs from the reviewed ranges after a reload: {ranges}")
+    parts = [f"{name}: {answer}" + (f" ({drops[name]} packets dropped)" if name in drops else "")
+             for name, answer in answers.items()]
+    return "; ".join([*parts, f"{len(ranges)} ranges after a reload"])
 
 
-def not_run_is_only_for_a_missing_kernel(path: str, able: bool, rules: tuple) -> None:
-    """Contract 6, with a faked user and faked tools."""
-    ruleset, wider, elements = rules
-    with tempfile.TemporaryDirectory(prefix="hl-kernel-contract-") as directory:
-        bare, refusing = Path(directory, "bare"), Path(directory, "refusing")
-        bare.mkdir()
-        refusing.mkdir()
-        cases = [(str(bare), "NOT RUN - missing unshare, nsenter, ip, nft")]
-        for tool in TOOLS:
-            fake = refusing / tool
-            fake.write_text("#!/bin/sh\necho 'Operation not permitted' >&2\nexit 1\n")
-            fake.chmod(0o755)
-        cases.append((str(refusing), "NOT RUN - no user and network namespace: "
-                                     "Operation not permitted"))
-        if able:
-            # Only nft refuses, inside a namespace that works.
-            only_nft = Path(directory, "nft-refuses")
-            only_nft.mkdir()
-            shutil.copy(refusing / "nft", only_nft)
-            cases.append((f"{only_nft}{os.pathsep}{path}",
-                          "NOT RUN - the fixed probe was refused: nft -f -: Operation not permitted"))
-        for faked, line in cases:
-            said = verdict(1000, faked, ruleset, wider, elements)
-            require(said == line, f"expected {line!r}, not {said!r}")
-            red("root can always run this contract", 0, faked, ruleset, wider, elements)
+def verdict(uid: int, ruleset: str, wider: str, nonpublic_v4: list[str]) -> tuple[int, str]:
+    """The exit status and the one line of a run by this user."""
+    try:
+        reason = why_not()
+        if reason is not None:
+            require(uid != 0, f"root can always run this contract, and it did not run: {reason}")
+            return 0, f"{NAME}: NOT RUN - {reason}"
+        result = rerun("--inside", json.dumps({"ruleset": ruleset, "wider": wider}))
+        require(result.returncode == 0, last_line(result))
+        return 0, f"{NAME}: OK - {complete(result.stdout, nonpublic_v4)}"
+    except (AssertionError, Refused) as failure:
+        return 1, f"{NAME}: FAIL - {failure}"
 
-    if able:
-        start, chain = ruleset.split("    chain home_network {\n")
-        require("counter drop" in chain, "home_network has no counted drop to misspell")
-        broken = f"{start}    chain home_network {{\n{chain.replace('counter drop', 'counter dorp', 1)}"
+
+# --- the contract's own tests, on a computer in memory ----------------------
+
+class Computer:
+    """Answers for the kernel and the tools, so that no refusal needs a real one.
+
+    `step` sees each command first: it returns an exit status with a message,
+    raises, or returns None for success. The probe runs in this process, on
+    these answers; the packet run gives `result`.
+    """
+
+    def __init__(self, step: Callable[[list[str]], tuple[int, str] | None] = lambda argv: None,
+                 missing: tuple[str, ...] = (), inspect: OSError | None = None,
+                 forwarding: OSError | None = None, result: str = "") -> None:
+        self.step, self.missing, self.result = step, missing, result
+        self.inspect, self.forwarding = inspect, forwarding
+        self.inside = False
+
+    def which(self, tool: str) -> str | None:
+        return None if tool in self.missing else f"/usr/bin/{tool}"
+
+    def run(self, argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        worker = argv[len(NAMESPACE) + 2:] if tuple(argv[:len(NAMESPACE)]) == NAMESPACE else []
+        if worker[:1] == ["--inside"]:
+            return subprocess.CompletedProcess(argv, 0, self.result, "")
+        if worker[:1] == ["--probe"]:
+            out, err = io.StringIO(), io.StringIO()
+            self.inside = True
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    status = entry(worker)
+            finally:
+                self.inside = False
+            return subprocess.CompletedProcess(argv, status, out.getvalue(), err.getvalue())
+        status, message = self.step(argv) or (0, "")
+        return subprocess.CompletedProcess(argv, status, "{}", message)
+
+    def start(self, argv: tuple[str, ...], **_: object) -> SimpleNamespace:
+        self.step(list(argv))
+        return SimpleNamespace(pid=7, poll=lambda: None, kill=lambda: None,
+                               communicate=lambda: ("", None))
+
+    def readlink(self, path: str) -> str:
+        if path == "/proc/self/ns/net":
+            return "net:[2]" if self.inside else "net:[1]"
+        if self.inspect is not None:
+            raise self.inspect
+        return "net:[3]"
+
+    def write(self, *_: object) -> int:
+        if self.forwarding is not None:
+            raise self.forwarding
+        return 0
+
+    @contextlib.contextmanager
+    def running(self) -> Iterator[None]:
+        with mock.patch.object(shutil, "which", self.which), \
+                mock.patch.object(subprocess, "run", self.run), \
+                mock.patch.object(subprocess, "Popen", self.start), \
+                mock.patch.object(os, "readlink", self.readlink), \
+                mock.patch.object(Path, "write_text", self.write), \
+                mock.patch.dict(globals(), user_map=lambda: "0 1000 1\n"):
+            yield
+
+
+def denied(number: int = errno.EPERM) -> OSError:
+    return OSError(number, os.strerror(number))
+
+
+def on(tool: str, outcome: OSError | tuple[int, str]) -> Callable[[list[str]], tuple[int, str] | None]:
+    """A step answer for the commands that start with this tool."""
+    def step(argv: list[str]) -> tuple[int, str] | None:
+        if argv[0] != tool:
+            return None
+        if isinstance(outcome, OSError):
+            raise outcome
+        return outcome
+    return step
+
+
+def not_run_is_only_for_a_refusal(rules: tuple) -> None:
+    """Contract 6: a normal user gets NOT RUN and 0, root gets a failure."""
+    no = "Operation not permitted"
+    for computer, reason in (
+            (Computer(missing=TOOLS), "missing unshare, nsenter, ip, nft"),
+            (Computer(missing=("nft",)), "missing nft"),
+            (Computer(on("unshare", (1, f"unshare: unshare failed: {no}"))),
+             f"no user and network namespace: unshare: unshare failed: {no}"),
+            (Computer(on("unshare", denied())), f"refused: unshare: {no}"),
+            (Computer(on("ip", denied())),
+             f"the fixed probe was refused: ip link add name probe-br type bridge: {no}"),
+            (Computer(on("nft", (1, no))), f"the fixed probe was refused: nft -f -: {no}"),
+            (Computer(inspect=denied(errno.EACCES)),
+             "the fixed probe was refused: the network namespace of 7: Permission denied"),
+            (Computer(forwarding=denied(errno.EROFS)),
+             "the fixed probe was refused: net.ipv4.ip_forward: Read-only file system")):
+        with computer.running():
+            user, root = verdict(1000, *rules), verdict(0, *rules)
+        require(user == (0, f"{NAME}: NOT RUN - {reason}"), f"expected NOT RUN - {reason}: {user}")
+        require(root == (1, f"{NAME}: FAIL - root can always run this contract, and it did not "
+                            f"run: {reason}"), f"root did not fail on {reason}: {root}")
+
+
+def a_crash_is_not_a_refusal(rules: tuple) -> None:
+    for computer, reason in (
+            (Computer(on("unshare", (-signal.SIGSEGV, ""))), "unshare: killed by signal 11"),
+            (Computer(on("nft", (-signal.SIGSEGV, ""))),
+             "the fixed probe broke: nft -f -: killed by signal 11"),
+            (Computer(on("nft", denied(errno.ENOMEM))),
+             "the fixed probe broke: nft -f -: [Errno 12] Cannot allocate memory")):
         for uid in (1000, 0):
-            red("the rendered ruleset does not load", uid, path, broken, wider, elements)
+            with computer.running():
+                said = verdict(uid, *rules)
+            require(said == (1, f"{NAME}: FAIL - {reason}"), f"expected {reason}: {said}")
+
+
+def only_complete_evidence_is_ok(rules: tuple) -> None:
+    ranges = rules[2]
+    drops = {name: 2 for name, answer in EXPECTED.items() if answer == "timeout"}
+    whole = {"answers": EXPECTED, "drops": drops, "ranges": ranges}
+    partial = [{**whole, "answers": {k: v for k, v in EXPECTED.items() if k != name}}
+               for name in EXPECTED]
+    partial += [{**whole, "drops": {**drops, name: 0}} for name in drops]
+    partial += [{**whole, "drops": {}}, {**whole, "ranges": ranges[1:]}, {}]
+    for result, status in [(json.dumps(whole), 0), ("", 1), *((json.dumps(p), 1) for p in partial)]:
+        for uid in (1000, 0):
+            with Computer(result=result).running():
+                said = verdict(uid, *rules)
+            require(said[0] == status, f"the evidence {result!r} gave {said}")
+
+
+class Reached(Exception):
+    """A worker went past its guard."""
+
+
+def workers_refuse_the_host() -> None:
+    """Every mode, before any socket, command or write, even with a throwaway user map."""
+    tcp = ("tcp", "127.0.0.1", "9", "1")
+    modes = {"--probe": (), "--inside": (), "--listen": tcp, "--connect": tcp}
+    root_here, everyone = "0 1000 1\n", "0 0 4294967295\n"
+
+    def tried(mode: str, users: str, current: str, intended: str) -> str:
+        said = io.StringIO()
+        reached = mock.Mock(side_effect=Reached)
+        with mock.patch.object(socket, "socket", reached), \
+                mock.patch.object(subprocess, "run", reached), \
+                mock.patch.object(subprocess, "Popen", reached), \
+                mock.patch.object(Path, "write_text", reached), \
+                mock.patch.object(os, "readlink", lambda _: current), \
+                mock.patch.object(sys, "stdin", io.StringIO('{"ruleset": "", "wider": ""}')), \
+                mock.patch.dict(globals(), user_map=lambda: users), \
+                contextlib.redirect_stderr(said):
+            try:
+                status = entry([mode, "net:[1]", intended, *modes[mode]])
+            except Reached:
+                return "acted"
+        return "refused" if status == 1 and GUARD in said.getvalue() else said.getvalue()
+
+    for mode, arguments in modes.items():
+        own = "net:[2]" if arguments else ""
+        cases = [(root_here, "net:[2]", own, "acted"),
+                 (root_here, "net:[1]", own and "net:[1]", "refused"),
+                 (everyone, "net:[2]", own, "refused")]
+        if arguments:
+            cases += [(root_here, "net:[2]", "net:[3]", "refused"),
+                      (root_here, "net:[2]", "", "refused")]
+        for users, current, intended, expected in cases:
+            got = tried(mode, users, current, intended)
+            require(got == expected, f"{mode} in {current} for {intended or 'any'}, with the "
+                                     f"users {users.strip()!r}: {got}, not {expected}")
+
+
+def a_broken_ruleset_is_red(rules: tuple) -> None:
+    """On the real kernel, once it has passed the probe."""
+    ruleset, wider, ranges = rules
+    start, chain = ruleset.split("    chain home_network {\n")
+    require("counter drop" in chain, "home_network has no counted drop to misspell")
+    broken = f"{start}    chain home_network {{\n{chain.replace('counter drop', 'counter dorp', 1)}"
+    for uid in (1000, 0):
+        status, line = verdict(uid, broken, wider, ranges)
+        require(status == 1 and "FAIL - the rendered ruleset does not load" in line,
+                f"a ruleset that does not load gave {status}, {line}")
 
 
 def rendered() -> tuple[str, str, list[str]]:
@@ -491,28 +691,45 @@ def rendered() -> tuple[str, str, list[str]]:
 
 
 def main() -> int:
-    require(throwaway("         0       1000          1\n"), "the throwaway namespace is refused")
-    require(not throwaway("         0          0 4294967295\n"), "the host passes for a namespace")
-    path = os.environ.get("PATH", os.defpath)
     rules = rendered()
-    said = verdict(os.getuid(), path, *rules)
-    not_run_is_only_for_a_missing_kernel(path, said.startswith("OK"), rules)
-    print(f"{NAME}: {said}")
+    workers_refuse_the_host()
+    not_run_is_only_for_a_refusal(rules)
+    a_crash_is_not_a_refusal(rules)
+    only_complete_evidence_is_ok(rules)
+    status, line = verdict(os.getuid(), *rules)
+    if ": OK - " in line:
+        a_broken_ruleset_is_red(rules)
+    print(line, file=sys.stderr if status else sys.stdout)
+    return status
+
+
+def entry(argv: list[str]) -> int:
+    """The contract, or one worker: MODE, the host's network, the worker's own, arguments."""
+    mode = argv[0] if argv else ""
+    try:
+        if not argv:
+            return main()
+        require(len(argv) >= 3 and (argv[2] != "" or mode in ("--probe", "--inside")), GUARD)
+        host, intended, *arguments = argv[1:]
+        refuse_the_host(host, intended)
+        if mode == "--probe":
+            probe(host)
+        elif mode == "--inside":
+            print(json.dumps(inside(host, **json.load(sys.stdin))))
+        elif mode == "--listen":
+            listen(*arguments)
+        elif mode == "--connect":
+            print(connect(*arguments))
+        else:
+            raise AssertionError(f"unknown mode {mode}")
+    except (AssertionError, Refused) as failure:
+        if mode == "--probe" and isinstance(failure, Refused):
+            print(failure)
+            return REFUSED
+        print(f"{NAME}: FAIL - {failure}", file=sys.stderr)
+        return 1
     return 0
 
 
 if __name__ == "__main__":
-    mode, arguments = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
-    try:
-        if mode == "--probe":
-            sys.exit(probe())
-        if mode == "--inside":
-            print(inside(**json.load(sys.stdin)))
-        elif mode == "--listen":
-            sys.exit(listen(*arguments))
-        elif mode == "--connect":
-            sys.exit(connect(*arguments))
-        else:
-            sys.exit(main())
-    except (AssertionError, StepError) as failure:
-        sys.exit(f"{NAME}: FAIL - {failure}")
+    sys.exit(entry(sys.argv[1:]))

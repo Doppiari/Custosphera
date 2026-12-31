@@ -10902,26 +10902,44 @@ observations are software verification only.
 "Kernel" is `python tests/lab_isolation_kernel_contract.py`, which loads the
 shipped render in a throwaway network namespace and sends packets through it.
 Run on 2026-12-31 on a kernel that allows user namespaces, one break at a time;
-the file was copied first and restored from the copy. The first seven breaks
-are in `roles/lab_isolation/templates/lab-isolation.nft.j2`, the others in the
-contract. Each diagnostic follows `Lab isolation kernel contract: FAIL - `.
+the file was copied first and restored from the copy. Each diagnostic follows
+`Lab isolation kernel contract: FAIL - `.
+
+These breaks are in `roles/lab_isolation/templates/lab-isolation.nft.j2`:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `replies-not-accepted` | The established/related accept of `home_network` is deleted. | `home network to a published service: 192.168.1.20:8096 gave 'timeout', not 'connected published'` |
+| `home-range-removed` | `192.168.0.0/16` leaves `nonpublic_v4`. | `dirty to the home router: 192.168.1.1:8080 gave 'connected router', not 'timeout'` |
+| `sets-not-flushed` | The two `flush set` lines are deleted. | `dirty to the internet after a reload: 198.51.100.7:8080 gave 'timeout', not 'connected public'` |
+| `all-guest-networks` | `home_network` loops over `lab_isolation_guest_networks`. | `nested lab to the home router: 192.168.1.1:8080 gave 'timeout', not 'connected router'` |
+| `host-drop-removed` | The last drop of each network in `input` is deleted. | `the input chain does not have exactly one counted drop for virbr-dirty` |
+| `dns-not-accepted` | The accept of UDP port 53 in `input` is deleted. | `dirty to its gateway's DNS: 10.10.2.1:53 gave 'timeout', not 'connected echo'` |
+| `dropped-elsewhere` | An uncounted drop of 192.168.1.1 stands before the `ip daddr` drop. | `dirty to the home router: 192.168.1.1:8080 timed out, but the drop in the home_network chain counted no packet` |
+
+These are in the contract. Except `product-error-not-run`, `empty-worker-result`,
+`packet-skipped` and `drop-not-counted`, its own tests see them in memory, so
+also where the kernel refuses the namespaces:
 
 | Mutation | Break | Observed |
 | --- | --- | --- |
-| `replies-not-accepted` | The established/related accept of `home_network` is deleted. | Red: `a published service does not answer: 192.168.1.20:8096 gave 'timeout'` |
-| `home-range-removed` | `192.168.0.0/16` leaves `nonpublic_v4`. | Red: `dirty is not kept off the home network: 192.168.1.1:8080 gave 'connected router'` |
-| `sets-not-flushed` | The two `flush set` lines are deleted. | Red: `a reload kept an address the file does not list: 198.51.100.7:8080 gave 'timeout'` |
-| `all-guest-networks` | `home_network` loops over `lab_isolation_guest_networks`. | Red: `the nested lab's network changed: 192.168.1.1:8080 gave 'timeout'` |
-| `host-drop-removed` | The last drop of each network in `input` is deleted. | Red: `the input chain does not have exactly one counted drop for virbr-dirty` |
-| `dns-not-accepted` | The accept of UDP port 53 in `input` is deleted. | Red: `dirty lost its own gateway's DNS: 10.10.2.1:53 gave 'timeout'` |
-| `dropped-elsewhere` | An uncounted drop of 192.168.1.1 stands before the `ip daddr` drop. | Red: `192.168.1.1:8080 timed out, but the drop in the home_network chain counted no packet` |
-| `product-error-not-run` | A ruleset that does not load gives NOT RUN. | Red: `not red (the rendered ruleset does not load): NOT RUN - ...` |
-| `root-not-run` | A missing tool gives NOT RUN under uid 0 too. | Red: `not red (root can always run this contract): NOT RUN - missing unshare, nsenter, ip, nft` |
-| `host-passes-guard` | The modes that change the network accept any user map that starts at root. | Red: `the host passes for a namespace` |
-| `drop-not-counted` | A drop that counted no packet is accepted. | Green: on the shipped rules the drop does count. `dropped-elsewhere` is the break that needs this check |
+| `product-error-not-run` | A ruleset that does not load gives NOT RUN. | Red: `a ruleset that does not load gave 0, ... NOT RUN - the rendered ruleset does not load` |
+| `root-not-run` | A missing tool gives NOT RUN under uid 0 too. | Red: `root did not fail on missing unshare, nsenter, ip, nft` |
+| `crash-is-a-refusal` | A tool killed by a signal is not told apart. | Red: `expected unshare: killed by signal 11`, and it got NOT RUN |
+| `denied-not-translated` | A denied permission is an error like any other. | Red: `expected NOT RUN - refused: unshare: Operation not permitted` |
+| `any-error-is-a-refusal` | Every system error counts as a denied permission. | Red: `expected the fixed probe broke: nft -f -: [Errno 12] Cannot allocate memory`, and it got NOT RUN |
+| `host-passes-guard` | The guard accepts any user map that starts at root. | Red: `--probe in net:[2] for any, with the users '0 0 4294967295': acted, not refused` |
+| `network-not-compared` | The guard does not compare the network with the host's. | Red: `--probe in net:[1] for any, with the users '0 1000 1': acted, not refused` |
+| `intended-not-compared` | A socket helper does not compare its network with the intended one. | Red: `--listen in net:[2] for net:[3], with the users '0 1000 1': acted, not refused` |
+| `intended-not-asked` | A socket helper starts with no intended network named. | Red: `--listen in net:[2] for any, with the users '0 1000 1': acted, not refused` |
+| `helpers-unguarded` | Only the probe and the packet run call the guard. | Red: `--listen in net:[1] for net:[1], with the users '0 1000 1': acted, not refused` |
+| `empty-worker-result` | The packet run returns nothing after the second load. | Red: `the run gave no evidence: '{}'` |
+| `evidence-not-checked` | The answers of the packet run are not compared. | Red: `the evidence ... gave`, with an answer missing and status 0 |
+| `packet-skipped` | The packet run leaves out the nested lab. | Red: `the run did not prove: nested lab to the home router` |
+| `drop-not-counted` | The packet run accepts a drop that counted no packet. | Green: on the shipped rules the drop does count. `dropped-elsewhere` is the break that needs this check |
 
 A packet expected to pass is awaited for 20 seconds, so a red of that kind takes
-about 25. The restored tree is green in about 6. These observations are software
+about 25. The restored tree is green in about 7. These observations are software
 verification only.
 
 ## A network's port isolation is compared
