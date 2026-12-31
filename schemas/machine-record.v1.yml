@@ -70,3 +70,6 @@ fields:
 
 optional:
   purpose: {type: str, min_length: 1}
+  # ADR 0019: this Machine may run with the GPU or without it. Its Template
+  # offered it when the Machine was made; only a vfio Machine carries it.
+  gpu_lease: {type: str, enum: [optional]}

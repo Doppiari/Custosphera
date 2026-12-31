@@ -17,6 +17,15 @@ mean each one has been checked on a laptop. Hardware results are kept
   missing; it does not read the rules, so a start does not prove that they are there.
   Before you apply the host configuration, stop every virtual machine of the system's
   libvirt, the nested lab included: libvirt must restart once.
+- **Changed:** the desktop shell now calls the networks **Trusted**, **Dev**, **Services**,
+  **Risky** and **Offline**. Trusted is the network `clean`, Risky is `dirty` and Offline is
+  `lab`: commands and files keep those ids, and searching in the shell finds a network by
+  either word. A network of your own whose id reads like one of these names has the word
+  `custom` before it, so `trusted` never looks like Trusted. This passes the automated tests;
+  it has not been seen on a laptop yet.
+- **Changed:** on a screen narrower than 820 pixels the top bar leaves out the GPU icon while
+  the word GPU stands beside it, so the warnings that share the bar keep room for their
+  words. This passes the automated tests; it has not been seen on a laptop yet.
 - **Fixed:** the list of windows now gives up within two seconds also when the program that asks
   the compositor leaves another process holding its answer open. It could wait for as long as
   that process lived. This passes the automated tests; it has not been run on a laptop yet.
@@ -80,6 +89,15 @@ mean each one has been checked on a laptop. Hardware results are kept
   their commands. The coloured ring stays as before. Other screens keep their labels, unless
   the shell cannot tell which screen the dialog is on: then every label goes until it can.
   This passes the automated tests and has not been seen on a laptop.
+- **Fixed:** choosing a standard Machine now works even when the template defaults to
+  the dedicated GPU. Only a Machine created with the GPU inherits its handoff profile.
+- **Fixed:** a template that does not say its default GPU handoff profile is now refused
+  with the reason, instead of being read as if it had said none.
+- **Fixed:** the Machine catalogue and registry now refuse repeated keys in a template,
+  image manifest or Machine record, even when both values agree.
+- **Added:** workstation and gaming templates can give new Machines with a dedicated GPU
+  the choice to start without it on a Linux image that supports both ways of running.
+  No published template offers this yet, and existing Machines keep their settings.
 - **Changed:** a Machine that can run with or without the dedicated GPU now says so on the
   GPU line of its card in the Machines view: **Running without the GPU** while it runs
   without it, and **Starts with or without the GPU** while it does not run. Before, it read

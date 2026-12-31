@@ -30,6 +30,8 @@ PALETTE = ROOT / "themes/trust-model/rendered/hyperlab-palette-quickshell.json"
 # Every installed theme writes its palette to themes/<id>/rendered.
 VARIANTS = ROOT / "themes"
 DOMAINS = ("host", "clean", "dev", "services", "dirty", "lab")
+# What the shell calls each domain on screen and to a screen reader.
+WORDS = {"host": "Host", "clean": "Trusted", "dev": "Dev", "services": "Services", "dirty": "Risky", "lab": "Offline"}
 SIZES = (12, 16, 32, 64, 128, 256)
 SHEET_SIZES = (16, 32, 64, 128)
 
@@ -381,7 +383,7 @@ def expected_name(row: dict) -> str:
     reserved = row.get("isHost", False) == (row["domain"] == "host")
     word = ("external" if state == "external"
             else "unclassified" if state == "unclassified" or not reserved
-            or row["domain"] not in DOMAINS else row["domain"])
+            or row["domain"] not in DOMAINS else WORDS[row["domain"]])
     return (f"dev-01, {word}, {state}" + (", disposable" if row.get("disposable") else "")
             + (", owns the GPU" if row.get("gpuOwner") else ""))
 

@@ -92,7 +92,9 @@ Item {
                 const haystack =
                     String(row.name).toLowerCase()
                     + " " + String(row.provenance).toLowerCase()
+                    + " " + stage.theme.provenanceLabel(row.provenance).toLowerCase()
                     + " " + (row.networks || []).join(" ").toLowerCase()
+                    + " " + stage.theme.networkLabels(row.networks || []).toLowerCase()
                     + " " + String(row.state).toLowerCase();
 
                 if (haystack.indexOf(needle) < 0)
@@ -115,7 +117,10 @@ Item {
             && (stage.stateFilter !== "stopped" || !running)
             && (needle.length === 0
                 || (row.name + " " + (stage.inventoryAvailable ? "external" : "membership unknown")
-                    + " " + row.state).toLowerCase().indexOf(needle) >= 0);
+                    + " " + row.state
+                    + (Array.isArray(row.networks)
+                        ? " " + row.networks.join(" ") + " " + stage.theme.networkLabels(row.networks) : ""))
+                    .toLowerCase().indexOf(needle) >= 0);
     })
 
     readonly property var groups: {
@@ -130,7 +135,9 @@ Item {
                     groups.set(name, {
                         identity: name,
                         title: name === null ? "Network unknown" : name === "" ? "No network"
-                            : name.charAt(0).toUpperCase() + name.slice(1),
+                            : stage.theme.networkLabel(name),
+                        // The id of a custom network keeps its letters.
+                        verbatim: !!name && !stage.theme.reviewedNetwork(name),
                         description: name ? "Subnet " + (net && net.subnet || "unknown")
                             + " · Mode " + band.modeWord(net && net.forward) : "",
                         machines: []
@@ -477,6 +484,7 @@ Item {
                             tokens: stage.tokens
                             theme: stage.theme
                             label: modelData.title
+                            verbatim: modelData.verbatim
                             description: modelData.description
 
                             trailing: [
@@ -536,12 +544,14 @@ Item {
                 // of how many there are.
                 ListView {
                     id: denseList
+                    objectName: "machine-dense-list"
                     readonly property var rows: {
                         const result = [];
                         if (stage.layout === "list") {
                             for (const group of stage.groups) {
                                 group.machines.forEach((row, index) => result.push(Object.assign({}, row, {
                                     heading: index === 0 ? group.title : "",
+                                    verbatim: group.verbatim,
                                     detail: group.description,
                                     count: group.machines.length
                                 })));
@@ -582,6 +592,7 @@ Item {
                             tokens: stage.tokens
                             theme: stage.theme
                             label: modelData.heading
+                            verbatim: modelData.verbatim
                             description: modelData.detail + (modelData.detail ? " · " : "")
                                 + modelData.count + (modelData.count === 1 ? " Machine" : " Machines")
                         }
@@ -668,7 +679,7 @@ Item {
                         readonly property string membership: stage.inventoryAvailable ? "external" : "membership unknown"
                         readonly property string stateCaption: membership + " · " + stage.icons.machineStateWord(modelData.state)
                         readonly property string networkText: typeof modelData.networks?.join === "function"
-                            ? modelData.networks.join(", ") || "none" : "unknown"
+                            ? stage.theme.networkLabels(modelData.networks) || "none" : "unknown"
                         readonly property string allocation: "Memory "
                             + (modelData.memory_mb === null ? "unknown" : modelData.memory_mb + " MiB")
                             + " · vCPU " + (modelData.vcpus ?? "unknown")

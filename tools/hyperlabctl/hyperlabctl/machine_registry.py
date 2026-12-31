@@ -79,6 +79,7 @@ REQUIRED_KEYS = {
 
 OPTIONAL_KEYS = {
     "purpose",
+    "gpu_lease",
 }
 
 RUNTIME_AUTHORITY_KEYS = {
@@ -88,6 +89,43 @@ RUNTIME_AUTHORITY_KEYS = {
     "gpu_owner",
     "transport_available",
 }
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Refuse repeated keys, including those introduced by a YAML merge and
+    the merge key itself."""
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        # Flattening replaces every merge key with the keys it brings in, so
+        # a second merge that overlaps nothing can only be seen before it.
+        merges = [key for key, _value in node.value if key.tag == "tag:yaml.org,2002:merge"]
+        if len(merges) > 1:
+            raise yaml.constructor.ConstructorError(
+                None, None, "duplicate key '<<'", merges[1].start_mark
+            )
+        super().flatten_mapping(node)
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        mapping = super().construct_mapping(node, deep=deep)
+        seen = set()
+        for key_node, _value in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate key {key!r}", key_node.start_mark
+                )
+            seen.add(key)
+        return mapping
+
+
+def load_machine_yaml(text: str) -> Any:
+    """Read Templates, manifests, records and generated specs by the same rules."""
+    try:
+        return yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506 - a SafeLoader subclass
+    except yaml.YAMLError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - tag constructors can raise native Python errors
+        raise yaml.YAMLError(str(exc)) from exc
 
 
 def _require_mapping(
@@ -296,6 +334,22 @@ def validate_machine_record(
             "standard Machine cannot carry "
             "gpu_handoff_profile"
         )
+
+    # ADR 0019: this Machine may run with the GPU or without it. The key
+    # being there is the request, so a null or any other value is refused,
+    # and a standard Machine has no GPU to run without.
+    if "gpu_lease" in record:
+        if record["gpu_lease"] != "optional":
+            raise ContractError(
+                "Machine gpu_lease must be "
+                "optional or absent"
+            )
+
+        if record["device_capability"] != "vfio":
+            raise ContractError(
+                "standard Machine cannot carry "
+                "gpu_lease"
+            )
 
     _require_string(
         record["network_profile"],
@@ -1055,11 +1109,15 @@ def read_machine(
     )
 
     try:
-        document = yaml.safe_load(
+        document = load_machine_yaml(
             path.read_text(
                 encoding="utf-8"
             )
         )
+    except yaml.constructor.ConstructorError as exc:
+        raise Unavailable(
+            f"cannot read Machine record: {path}: {exc.problem}"
+        ) from exc
     except (
         OSError,
         UnicodeDecodeError,

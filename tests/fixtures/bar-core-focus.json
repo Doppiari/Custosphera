@@ -47,7 +47,7 @@
     {
       "name": "dirty",
       "expect": "dirty",
-      "words": "Focus: dirty-01 · Dirty",
+      "words": "Focus: dirty-01 · Risky",
       "sway": {"id": 13, "pid": 902, "app_id": "virt-viewer", "name": "host - Virt Viewer", "fullscreen_mode": 0, "shell": "xdg_shell"},
       "hyprland": {"pid": 902, "class": "virt-viewer", "address": "0x5a13", "title": "host - Virt Viewer", "fullscreen": 0, "xwayland": false}
     },

@@ -21,7 +21,11 @@ and the repository's schema validator both apply it. This contract proves:
      widened without the other;
   7. the changelog calls no network closed to a class that the table opens
      to it: a merge of two entries about the same class has pasted such a
-     sentence back more than once.
+     sentence back more than once;
+  8. only a workstation or a gaming Template may offer the GPU lease
+     (ADR 0019), with the vfio device and with the one value; a class that
+     does not say it may is refused. What the lease asks of the image, and
+     what becomes of it in a Machine, is tests/gpu_lease_template_contract.py.
 """
 
 from __future__ import annotations
@@ -155,6 +159,58 @@ def check_classes() -> None:
         refused(document, "is not one of")
 
 
+def check_lease() -> None:
+    def leased(document: dict, value: object = "optional") -> dict:
+        return {**document, "gpu_lease": value}
+
+    workstation = template("workstation", ["dev"], {"vfio": True}, {"dev": True}, {"permanent": True},
+                           mode="linux-experimental")
+    gaming = template("gaming", ["clean"], {"vfio": True}, {"clean": True}, {"permanent": True})
+    for document in (workstation, gaming):
+        require(template_class_problems(leased(document)) == [],
+                f"a {document['class']} Template was refused the GPU lease: "
+                f"{template_class_problems(leased(document))}")
+
+    # Each of these is a valid Template of its class until it offers the lease.
+    closed = {
+        "server": template("server", ["dev"], {}, {}, {"permanent": True}),
+        "services": template("services", ["services"], {"vfio": True}, {"dev": True}, {"permanent": True}),
+        "disposable": template("disposable", ["dirty"], {}, {}, {"disposable": True}),
+    }
+    require(set(closed) | {"workstation", "gaming"} == set(TEMPLATE_CLASSES),
+            "a class has no answer here on whether it may offer the GPU lease")
+    # The whole answer is compared, not a part of it: a class that offers no
+    # vfio device is refused for that too, and the two reasons are not one.
+    without_vfio = "a %s Template offers the GPU lease without the vfio device"
+    for kind, document in closed.items():
+        require(template_class_problems(document) == [], f"the {kind} fixture is not valid without the lease")
+        expected = [f"a {kind} Template cannot offer the GPU lease"]
+        expected += [] if document["device_capabilities"]["vfio"] else [without_vfio % kind]
+        require(template_class_problems(leased(document)) == expected,
+                f"the lease of a {kind} Template: {template_class_problems(leased(document))}, not {expected}")
+
+    standard = template("workstation", ["dev"], {}, {}, {"permanent": True})
+    require(template_class_problems(standard) == [], "the standard workstation fixture is not valid")
+    require(template_class_problems(leased(standard)) == [without_vfio % "workstation"],
+            f"the lease of a workstation without vfio: {template_class_problems(leased(standard))}")
+
+    for value in ("required", "Optional", "", True, None, ["optional"]):
+        require(template_class_problems(leased(workstation, value))
+                == ["Template gpu_lease must be optional or absent"],
+                f"the lease on the value {value!r}: {template_class_problems(leased(workstation, value))}")
+
+    # A class whose row does not say that it may offer the lease may not.
+    silent = {key: value for key, value in TEMPLATE_CLASSES["workstation"].items() if key != "gpu_lease"}
+    TEMPLATE_CLASSES["silent"] = silent
+    try:
+        document = {**workstation, "class": "silent"}
+        require(template_class_problems(document) == [], "the fixture of a class without the word is not valid")
+        require(template_class_problems(leased(document)) == ["a silent Template cannot offer the GPU lease"],
+                f"the lease of a class that does not say it may: {template_class_problems(leased(document))}")
+    finally:
+        del TEMPLATE_CLASSES["silent"]
+
+
 def written_networks(text: str) -> dict[str, tuple[set[str], bool]]:
     """Class -> its networks and whether it takes exactly one, from the one
     class table; anything unclear is refused."""
@@ -247,6 +303,7 @@ def check_catalogue() -> None:
 def main() -> int:
     check_repository()
     check_classes()
+    check_lease()
     check_written_table()
     check_changelog()
     check_catalogue()

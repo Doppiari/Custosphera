@@ -17,10 +17,10 @@ from typing import Any
 import yaml
 
 from .composer import generated_root, write_spec
-from .config import load_yaml
 from .errors import ContractError, Unavailable
 from .machine_registry import (
     create_machine,
+    load_machine_yaml,
     validate_machine_record,
 )
 
@@ -37,20 +37,27 @@ _BOTH_LIFECYCLES = frozenset({"permanent", "disposable"})
 # The networks every Template may be offered, unless its class has a written
 # reason to stay narrower (operator decision of 2026-12-19, ADR 0029 amendment).
 TEMPLATE_NETWORKS = frozenset({"clean", "dev", "dirty", "services"})
+# "gpu_lease" says whether a class may offer its vfio Machines a run without
+# the GPU (ADR 0019). A class that does not say so may not.
 TEMPLATE_CLASSES = {
     "server": {"networks": TEMPLATE_NETWORKS | {"lab"}, "devices": {"standard"},
-               "gpu": frozenset(), "lifecycles": _BOTH_LIFECYCLES, "looking_glass": False},
+               "gpu": frozenset(), "lifecycles": _BOTH_LIFECYCLES, "looking_glass": False,
+               "gpu_lease": False},
     "workstation": {"networks": TEMPLATE_NETWORKS, "devices": {"standard", "vfio"},
-                    "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": True},
+                    "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": True,
+                    "gpu_lease": True},
     "gaming": {"networks": {"clean", "dirty", "lab"}, "devices": {"standard", "vfio"},
                "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": True,
-               "single_network": True},
+               "single_network": True, "gpu_lease": True},
     "services": {"networks": {"services"}, "devices": {"standard", "vfio"},
-                 "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": False},
+                 "gpu": _ALL_GPU, "lifecycles": _BOTH_LIFECYCLES, "looking_glass": False,
+                 "gpu_lease": False},
     "disposable": {"networks": TEMPLATE_NETWORKS | {"lab"}, "devices": {"standard"},
                    "gpu": frozenset(), "lifecycles": frozenset({"disposable"}),
-                   "looking_glass": False},
+                   "looking_glass": False, "gpu_lease": False},
 }
+# The one value a Template, a Machine record and a VM spec may give gpu_lease.
+GPU_LEASE = "optional"
 
 
 def template_class_problems(template: dict[str, Any]) -> list[str]:
@@ -95,6 +102,37 @@ def template_class_problems(template: dict[str, Any]) -> list[str]:
     if ranks:
         problems += ["GPU profile %s is above the class of every network this Template offers" % profile
                      for profile in gpu if GPU_HANDOFF_LADDER[profile] > max(ranks)]
+    # The lease (ADR 0019). The key being there is the request, so a null or
+    # any other value is refused, never read as no lease. What the image must
+    # be for it is template_lease_problems(), which needs the manifest.
+    if "gpu_lease" in template:
+        if template["gpu_lease"] != GPU_LEASE:
+            problems.append("Template gpu_lease must be %s or absent" % GPU_LEASE)
+        if rules.get("gpu_lease") is not True:
+            problems.append("a %s Template cannot offer the GPU lease" % kind)
+        if "vfio" not in devices:
+            problems.append("a %s Template offers the GPU lease without the vfio device" % kind)
+    return problems
+
+
+def template_lease_problems(template: dict[str, Any], image: dict[str, Any]) -> list[str]:
+    """Review the GPU lease a Template offers against its image; empty means
+    the image can run both shapes, or the Template offers no lease.
+
+    A leased Machine runs with the GPU or as a standard guest, so its image
+    is a Linux one that supports both devices: what the guest planner asks of
+    every spec that carries the lease. A manifest that does not say so
+    plainly is refused.
+    """
+    if "gpu_lease" not in template:
+        return []
+    problems = []
+    if image.get("os_family") != "linux":
+        problems.append("Template offers the GPU lease but its image is not a Linux image")
+    supports = image.get("supports")
+    problems += ["Template offers the GPU lease but image does not support %s" % device
+                 for device in ("standard", "vfio")
+                 if not isinstance(supports, dict) or supports.get(device) is not True]
     return problems
 
 
@@ -216,9 +254,12 @@ def _named_document(
             f"{path} must be a real file"
         )
 
-    document = load_yaml(
-        path
-    )
+    try:
+        document = load_machine_yaml(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise Unavailable(f"{path} is unreadable: {exc}") from exc
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise ContractError(f"{path} is not valid YAML: {exc}") from exc
 
     if not isinstance(document, dict):
         raise ContractError(
@@ -520,6 +561,16 @@ def _validate_template(
                 "but image does not support it"
             )
 
+    lease_problems = template_lease_problems(
+        template,
+        image,
+    )
+
+    if lease_problems:
+        raise ContractError(
+            lease_problems[0]
+        )
+
     gpu_handoff_profiles = (
         _gpu_handoff_profiles(
             template,
@@ -595,9 +646,17 @@ def _validate_template(
             "is not enabled"
         )
 
-    default_gpu_handoff = defaults.get(
+    # A standard default says null. A missing key is an incomplete Template,
+    # never read as that null, whatever device a Machine then asks for.
+    if "gpu_handoff_profile" not in defaults:
+        raise ContractError(
+            "Template defaults must say gpu_handoff_profile, "
+            "null for a standard default"
+        )
+
+    default_gpu_handoff = defaults[
         "gpu_handoff_profile"
-    )
+    ]
 
     if default_device == "vfio":
         if default_gpu_handoff not in gpu_handoff_profiles:
@@ -1177,12 +1236,6 @@ def materialize_machine(
         else defaults["device_capability"]
     )
 
-    selected_gpu_handoff = (
-        gpu_handoff_profile
-        if gpu_handoff_profile is not None
-        else defaults["gpu_handoff_profile"]
-    )
-
     selected_network = (
         network_profile
         if network_profile is not None
@@ -1207,7 +1260,11 @@ def materialize_machine(
             f"{selected_device}"
         )
 
+    selected_gpu_handoff = gpu_handoff_profile
     if selected_device == "vfio":
+        if selected_gpu_handoff is None:
+            selected_gpu_handoff = defaults["gpu_handoff_profile"]
+
         if selected_gpu_handoff not in gpu_handoff_profiles:
             raise ContractError(
                 "Template does not permit GPU handoff "
@@ -1319,6 +1376,17 @@ def materialize_machine(
         "owner": owner,
         "created_at": created_at,
     }
+
+    # The lease is the Template's offer to its vfio Machines (ADR 0019): a
+    # standard Machine has no GPU to run without. The record keeps it, so a
+    # later change of the Template neither gives it nor takes it away.
+    if (
+        "gpu_lease" in template
+        and selected_device == "vfio"
+    ):
+        record["gpu_lease"] = template[
+            "gpu_lease"
+        ]
 
     if purpose is not None:
         record["purpose"] = purpose
@@ -1474,27 +1542,17 @@ def project_vm_spec(
             "looking_glass_mode"
         ] = mode
 
+    # Only a record that carries the lease gives it to its spec, so every
+    # other record projects what it projected before the lease existed.
+    if "gpu_lease" in machine:
+        spec[
+            "gpu_lease"
+        ] = machine["gpu_lease"]
+
     return spec
 
 
 MAX_SPEC_BYTES = 64 * 1024
-
-
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """safe_load, except that a key repeated in one mapping is refused."""
-
-    def construct_mapping(self, node, deep=False):
-        if isinstance(node, yaml.MappingNode):
-            self.flatten_mapping(node)
-            seen = set()
-            for key_node, _value in node.value:
-                key = self.construct_object(key_node, deep=deep)
-                if key in seen:
-                    raise yaml.constructor.ConstructorError(
-                        None, None, f"duplicate key {key!r}", key_node.start_mark
-                    )
-                seen.add(key)
-        return super().construct_mapping(node, deep=deep)
 
 
 def read_generated_spec(
@@ -1589,13 +1647,8 @@ def read_generated_spec(
         )
 
     try:
-        document = yaml.load(  # noqa: S506 - a SafeLoader subclass
-            data.decode(
-                "utf-8"
-            ),
-            Loader=_UniqueKeyLoader,
-        )
-    except Exception as exc:  # noqa: BLE001 - tag constructors can raise native Python errors
+        document = load_machine_yaml(data.decode("utf-8"))
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ContractError(
             f"{name} is not one valid YAML document: {exc}"
         ) from exc

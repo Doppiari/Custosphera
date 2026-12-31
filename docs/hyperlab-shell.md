@@ -375,7 +375,8 @@ while its domain and state words remain unelided. If focus recovers while the
 other sources are stale, the Host label can wrap below its prefix. A Machine
 with unconfirmed state and a refused viewer each need a second line for their
 warning. The workspace warning can then wrap at a word boundary so both
-readouts fit.
+readouts fit. The GPU field leaves out its icon there while it starts with
+the word GPU, which says the same.
 
 - **Workspace chips** show only what the compositor reported: active,
   occupied or urgent. An empty or unreadable snapshot says
@@ -525,7 +526,7 @@ stands alone and the line starts with **reaches every network**.
 
 With the Networks view enabled (the default), the band shows one card per
 declared network in palette order, with its subnet, live gateway and DHCP range,
-forwarding mode, configured GPU level and outbound policy. Lab can serve
+forwarding mode, configured GPU level and outbound policy. Offline can serve
 DHCP at its gateway while having **No route out**. Known NAT networks read
 **Internet via NAT** when the reported mode agrees with the flow matrix.
 A network absent from the matrix or a mode that conflicts with it shows
@@ -608,6 +609,31 @@ real Qt key events. Its optional `--render-dir DIRECTORY` writes native
 fixtures at 1920×1080 cover zero Machines, five networks, thirty Machines
 and the isolated network selected.
 Only transports are substituted; physical acceptance on Nitro remains open.
+
+### Network names
+
+The shell shows a name for each of the five networks. The name is only for
+the screen and for a screen reader:
+
+| Name in the shell | Id |
+| --- | --- |
+| Trusted | `clean` |
+| Dev | `dev` |
+| Services | `services` |
+| Risky | `dirty` |
+| Offline | `lab` |
+
+Commands use the id, and so do specs, bridges, firewall rules and colours:
+a Machine made on **Risky** is made with the network `dirty`. The filter of
+Machines and the launcher find a network by either word; the filter does so
+for the external Machines too. Any other declared network is shown by its id
+as written, and no heading puts it in capitals, in the grid or in the list.
+When that id reads like a name of the shell, whatever its capitals, or starts
+with the word `custom`, that word stands before it: a network called `trusted`
+reads `custom trusted`, not Trusted. A name too long for its place on a
+network's card or a Machine's card goes on to a second line and is not cut. An
+identity the shell does not know reads **Unknown**, and one nobody classified
+reads **Unclassified**. `Theme.qml` holds the names; no other file builds one.
 
 ### The selected machine
 
@@ -1017,7 +1043,7 @@ starts or restarts no shell. The existing stage and recovery contracts still
 apply.
 
 When enabled, **Networks** shows every declared network from
-`hyperlabctl --json net list`: name, **Configured subnet**, **Configured
+`hyperlabctl --json net list`: its [name](#network-names), **Configured subnet**, **Configured
 forwarding**, and **Libvirt observation** (`active`, `inactive` or `missing`).
 Null configuration values read Unknown. Inactive and missing networks stay
 in the list. The Machines band labels the CLI's configured level **GPU level**. Each row also
@@ -1208,7 +1234,7 @@ Read-only, ordered by the questions an operator asks.
   state. Reboot and power-cycle both begin and end in Running, so Running
   alone is never accepted as proof that those lifecycle transitions occurred.
 - **Isolation and GPU** — current owner, boot claim, observation age, the
-  four-rung handoff ladder (CLEAN 3 · DEV 2 · DIRTY 1 · LAB 0), HOST above it
+  four-rung handoff ladder (TRUSTED 3 · DEV 2 · RISKY 1 · OFFLINE 0), HOST above it
   as control plane and SERVICES in its own compartment outside the ladder.
   The diagram explains policy; it performs no handoff.
 - **Inventory** — whether the inventory can be trusted right now, and the
@@ -1772,17 +1798,19 @@ called on its row, such as "inventory" for Machines or an application's id,
 comes after every name. A Machine also answers to the start of one of its
 networks, of its provenance or of its state (`running`, `paused`), but not of
 `shut off`: a search for the power controls would list every stopped Machine
-before them.
+before them. A network and a provenance answer to their
+[name](#network-names) and to their id: `offline` and `lab` find the same
+Machines.
 
 A Machine's row has, in this order:
 
 - the marker of its provenance, neutral when the host confirms none;
 - its name;
-- its networks, as the host lists them: `declared dev` before the Machine
-  exists, `no network` when it has none, `unknown network` when they could not
+- its networks by name, as the host lists them: `declared Dev` before the
+  Machine exists, `no network` when it has none, `unknown network` when they could not
   be read. A list too long for the row is cut there, and read aloud whole;
 - its provenance, when the networks do not say it: a Machine attached to `dev`
-  that the host does not recognise reads `dev` and **Unclassified**, without
+  that the host does not recognise reads **Dev** and **Unclassified**, without
   the colour of `dev`;
 - **on** or **off**; any other state, and one that could not be read, keeps its
   own word.
@@ -2108,16 +2136,16 @@ nothing beyond its own edge, from 12 to 256 pixels. Domain, light and the
 pause cuts hold at every size; the disposable dashes and the GPU token are
 promised only from 32 pixels, so a surface drawing a smaller sphere writes
 `disposable` and `GPU` beside it. Its accessible name reads
-`dev-01, dev, running`, extended with `disposable` and `owns the GPU`;
-`domainWord` is the word a surface writes beside it: the domain, `external`
-for an external domain, `unclassified` when no identity resolved. A Machine
-in a state outside the table (`crashed`, `unknown`) is drawn as the outline
-with its domain still in the accessible name; a surface writes the state
-word beside it, because the outline alone reads as external. The
-component reads nothing from the host and has no pointer handler: it changes
-only when its caller reports a state the bridge, GPU ownership or inventory
-confirmed. The arcs and ring of the product symbol still carry no claim; its
-core in the host bar does (below).
+`dev-01, Dev, running`, extended with `disposable` and `owns the GPU`;
+`domainWord` is the word a surface writes beside it: the
+[name](#network-names) of the domain, `external` for an external domain,
+`unclassified` when no identity resolved. A Machine in a state outside the
+table (`crashed`, `unknown`) is drawn as the outline with that name still in
+the accessible name; a surface writes the state word beside it, because the
+outline alone reads as external. The component reads nothing from the host and
+has no pointer handler: it changes only when its caller reports a state the
+bridge, GPU ownership or inventory confirmed. The arcs and ring of the product
+symbol still carry no claim; its core in the host bar does (below).
 
 ### Network spheres
 

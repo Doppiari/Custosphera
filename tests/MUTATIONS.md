@@ -14288,3 +14288,254 @@ green at first: the contract listed those two Machines in the order it
 expected. `search-by-provenance-alone` was first red only for the error of a
 missing row, after a minute and a half; the contract now stops at the check
 that failed. These observations are software verification only.
+## A Template may offer the GPU lease, and its Machines carry it
+
+"Lease" is `python tests/gpu_lease_template_contract.py` and "gate" is
+`python tests/template_review_gate_contract.py`. `F` is
+`tools/hyperlabctl/hyperlabctl/machine_factory.py`, `R` is
+`tools/hyperlabctl/hyperlabctl/machine_registry.py`, `T` is
+`schemas/template.v1.yml` and `S` is `schemas/machine-record.v1.yml`. Run on
+2026-12-29, each break alone on the file, both contracts each time, the saved
+copy put back and compared after it. The gate stays green unless the row
+names it.
+
+| Mutation | File | Break | Observed red |
+| --- | --- | --- | --- |
+| `class-check-dropped` | `F` | The gate does not ask the class whether it may offer the lease. | Lease: `contract 1: the gate does not refuse the lease of a server with 'a server Template cannot offer the GPU lease'`; gate: `the lease of a server Template: [...], not [...]` |
+| `class-silent-may` | `F` | A class whose row does not say it may offer the lease may. | Gate: `the lease of a class that does not say it may: []`; lease: green, every class it knows says it |
+| `services-may-lease` | `F` | The services row may offer it. | Lease: `contract 1: the gate does not refuse the lease of a services Template with vfio`; gate: `the lease of a services Template: []` |
+| `server-may-lease` | `F` | The server row may. | Lease: `contract 1: the gate does not refuse the lease of a server with 'a server Template cannot offer the GPU lease': ['a server Template offers the GPU lease without the vfio device']`; gate: the same two lists |
+| `disposable-may-lease` | `F` | The disposable row may. | Both: the same, for a disposable Template |
+| `gaming-may-not-lease` | `F` | The gaming row may not. | Lease: `contract 1: the lease of a gaming Template is refused`; gate: `a gaming Template was refused the GPU lease` |
+| `workstation-may-not-lease` | `F` | The workstation row may not. | Lease: `contract 1: the lease of a workstation on the dev image is refused`; gate: `a workstation Template was refused the GPU lease` |
+| `vfio-not-asked` | `F` | The lease is taken without the vfio device. | Lease: `contract 1: the gate does not refuse the lease of a workstation without vfio`; gate: `the lease of a server Template` lacks its second reason |
+| `any-value-in-the-gate` | `F` | The gate takes any value. | Lease: `contract 1: the lease on the value 'required' is not refused by the gate: []`; gate: `the lease on the value 'required': []` |
+| `null-is-no-lease-gate` | `F` | The gate reads an explicit null as no key. | Lease: `contract 1: the lease on the value None is not refused by the gate: []`; gate: `the lease on the value None: []` |
+| `null-is-no-lease-image` | `F` | So does the review against the image. | Lease: `contract 1: a null lease is not held to its image` |
+| `windows-image-taken` | `F` | The image need not be a Linux one. | Lease: `contract 1: the gate does not refuse the lease of a Windows image` |
+| `standard-support-not-asked` | `F` | The image need not support `standard`. | Lease: `contract 1: the gate does not refuse the lease of an image without standard support` |
+| `vfio-support-not-asked` | `F` | The image need not support `vfio`. | Lease: `contract 1: the lease on an image without vfio support is not refused` |
+| `unread-supports-is-support` | `F` | A `supports` that is not a mapping counts as support. | Lease: `contract 1: the lease is taken on an image whose manifest says {'supports': None}` |
+| `truthy-support-is-support` | `F` | A device the manifest does not name, or names with anything true, counts as supported. | Lease: `contract 1: the lease is taken on an image whose manifest says {'supports': {'vfio': True, ...}}`, the one without `standard` |
+| `catalogue-ignores-the-image` | `F` | The catalogue does not raise what the review against the image reports. | Lease: `contract 1: the catalogue does not refuse the lease of an image without standard support [...]: None` |
+| `lease-never-recorded` | `F` | A new Machine never records the lease. | Lease: `contract 2: a vfio Machine of a Template that offers the lease records None` |
+| `lease-recorded-for-standard` | `F` | A standard Machine records it too. | Lease: `contract 2: a standard Machine of a Template that offers the lease cannot be made: standard Machine cannot carry gpu_lease`. The registry refuses the record the factory made |
+| `lease-recorded-for-the-asked-device` | `F` | Only a Machine asked for with `vfio` records it, not one that is `vfio` by its Template's default. | Lease: `contract 2: a Machine that is vfio by its Template's default does not record the lease` |
+| `lease-recorded-without-an-offer` | `F` | Every `vfio` Machine records it. | Lease: `contract 2: a vfio Machine of a Template that offers no lease records [...]` |
+| `lease-projected-for-every-machine` | `F` | Every spec carries the lease. | Lease: `contract 2: the spec of a standard Machine of a Template that offers the lease carries gpu_lease` |
+| `lease-projected-for-standard` | `F` | The spec of a standard Machine carries it. | Lease: the same line |
+| `lease-projected-for-every-vfio` | `F` | The spec of every `vfio` Machine carries it. | Lease: `contract 2: the spec of a vfio Machine of a Template that offers no lease carries gpu_lease` |
+| `lease-not-projected` | `F` | No spec carries it. | Lease: `contract 2: the projected spec does not carry the lease` |
+| `lease-projected-first` | `F` | Every spec starts with `gpu_lease: null`. | Lease: `contract 2: the spec of a standard Machine [...] carries gpu_lease` |
+| `spec-without-lease-says-none` | `F` | A spec without the lease ends with `gpu_lease: null`. | Lease: the same line |
+| `spec-without-lease-reordered` | `F` | `purpose` is written before `owner`. | Lease: `contract 4: before-vfio no longer projects the bytes it projected before the lease: line 20 is 'purpose: A Machine made before any lease', not 'owner: tester'` |
+| `record-standard-takes-lease` | `R` | A record may carry the lease with the standard device. | Lease: `contract 3: the registry's validation takes the lease on a standard Machine` |
+| `record-any-value` | `R` | A record may give the lease any value. | Lease: `contract 3: the registry's validation takes the lease on the value 'required'` |
+| `record-null-is-no-lease` | `R` | An explicit null is read as no key. | Lease: `contract 3: the registry's validation takes the lease on the value None` |
+| `record-key-unknown` | `R` | The registry does not know the key. | Lease: `ContractError: Machine record contains unsupported fields: gpu_lease`, while the first leased Machine is made |
+| `record-key-required` | `R` | Every record must carry it. | Lease: `contract 2: a standard Machine of a Template that offers the lease cannot be made: Machine record is missing fields: gpu_lease` |
+| `template-schema-any-text` | `T` | The schema takes any text. | Lease: `contract 1: the schema's answer to the value 'required': []` |
+| `template-schema-without-the-key` | `T` | The schema does not know the key. | Lease: `contract 1: the validator refuses the lease of a workstation on the dev image: [... 'gpu_lease is not in schema machine-template v1']` |
+| `template-schema-requires-the-key` | `T` | Every Template must carry it. | Lease: `contract 1: the validator refuses a workstation on the dev image before it offers the lease: [... 'gpu_lease is required']` |
+| `record-schema-any-text` | `S` | The record schema takes any text. | Lease: `contract 3: the record schema does not take gpu_lease: optional as an optional key` |
+| `record-schema-without-the-key` | `S` | The record schema does not know the key. | Lease: `contract 2: the record schema refuses a lease record: [... 'gpu_lease is not in schema machine-record v1']` |
+
+All thirty-eight were red and the restored files are green in both contracts.
+
+Three were green in a first run. `server-may-lease` and
+`disposable-may-lease`: neither class offers the vfio device, so its lease was
+still refused for that, and the reason the contracts looked for, "a server
+Template cannot offer the GPU lease", was the beginning of the other reason as
+it was then worded. The contracts now compare the whole sentence, and neither
+reason is the beginning of the other any more. `truthy-support-is-support`: no fixture image
+left a device out of `supports` or named it with something other than a
+boolean; the contract now has both.
+
+A replay needs its own bytecode cache for each run, for example
+`PYTHONPYCACHEPREFIX=$(mktemp -d)`. Python keeps the bytecode of an imported
+file by its size and its modification time in whole seconds. Two breaks of
+the same length made within one second therefore ran the first one's
+bytecode: in a run without it, `server-may-lease` reported the diagnostic of
+`services-may-lease`, which had been applied and put back a moment before.
+
+What these do not hold. The schema validator applies the Template's own part
+of the gate, the value, the class and the vfio device; the image is compared
+by the factory's catalogue and by the planner for each spec, so a Template
+that offers the lease on a Windows image is refused by the catalogue and by
+this contract, not by `tests/schema_validate.py` alone. The fixture images
+are the checked-in manifests with one field changed, not built images. This
+is software verification only: no Template offers the lease, and no Machine
+was made or started with it on a laptop.
+
+### A gaming Machine carries the lease too
+
+Contract 2 of `tests/gpu_lease_template_contract.py` made leased Machines from
+workstation Templates only, all on the `dev` network, so a factory that
+dropped the lease of a gaming Machine passed. It now also makes one from a
+gaming Template on the `arch` image and the `clean` network. Run on
+2026-12-31, each break alone in `F` on a copy of the tree, with the contract
+as it was and as it is; the unbroken copy passes both.
+
+| Mutation | Break | Before | Observed red |
+| --- | --- | --- | --- |
+| `lease-recorded-for-workstations` | Only a Machine of a workstation Template records the lease. | green | `contract 2: a vfio Machine of a gaming Template records the lease None` |
+| `lease-projected-on-dev` | Only the spec of a Machine on the `dev` network carries it. | green | `contract 2: the spec of a gaming Machine carries the lease None` |
+
+### Lease diagnostics and the bytes of an existing projection
+
+Run on 2026-12-29 with `python tests/gpu_lease_template_contract.py`, each
+change in memory. The unmodified contract passed after each probe.
+
+| Mutation | Change | Observed |
+| --- | --- | --- |
+| `projection-crlf` | Rewrite the generated file with CRLF before contract 4 reads it. | Green with the original text read, which translated line endings. Red with the byte comparison on line 1, `'---\r\n'` instead of `'---\n'`. |
+| `validator-omits-class` | Suppress only the server class refusal in the schema validator, leaving the missing-device refusal. | Red in contract 1, which requires each reason the Template alone gives. |
+| `validator-checks-image` | Have the validator also report the result of `template_lease_problems` for the supplied manifest. | Originally red on the missing standard device. Green as intended for both image cases. The catalogue must still give the expected reason for each. |
+
+### Duplicate keys in the GPU lease policy
+
+Contract 5 of `tests/gpu_lease_template_contract.py` writes raw YAML with the
+valid value last. With the old readers all 18 combinations of input, values
+and reader passed through. On 2026-12-29 each break below turned contract 5
+red and the restored file passed the contract again.
+
+| Mutation | Break | First refusal lost |
+| --- | --- | --- |
+| `repeat-templates` | Read Templates with `yaml.safe_load`. | Catalogue takes `gpu_lease` twice, required then optional. |
+| `repeat-images` | Read manifests with `yaml.safe_load`. | Catalogue takes `standard` twice, false then true. |
+| `repeat-record` | Read stored records with `yaml.safe_load`. | Registry takes `gpu_lease` twice, required then optional. |
+| `repeat-projection` | Use `yaml.safe_load` for the manifest only when projecting. | Projection takes `standard` twice, false then true. |
+| `repeat-vfio` | Exempt the `vfio` key in the shared loader. | Catalogue takes `vfio` twice, false then true. |
+| `repeat-equal` | Reject a repeated key only when the scalar values differ. | Catalogue takes `gpu_lease` twice, both optional. |
+| `repeat-merge` | Let a mapping carry the YAML merge key `<<` twice, as before. | Catalogue takes `<<` twice in `supports`, one merge for `standard` and one for `vfio`. |
+| `repeat-merge-nested` | Look for a second merge key only in the mapping being built, not in the ones it merges in. | Catalogue takes `<<` twice inside the mapping that `supports` merges. |
+
+### The handoff profile of a Machine that declines its Template's default device
+
+Contract 2 of `tests/gpu_lease_template_contract.py` makes Machines from a
+Template that offers both devices and defaults to `vfio` with the `dev`
+profile. Before the correction the standard choice failed with
+`standard Machine cannot carry gpu_handoff_profile`, with the profile left
+out or null. On 2026-12-29 each break below, alone, turned contract 2 red and
+the restored file passed the contract again.
+
+| Mutation | Break | Observed |
+| --- | --- | --- |
+| `inherit-vfio-profile` | Fill in the Template's default profile before the device is looked at, as before. | Red: `a standard Machine overriding a vfio default cannot be made: standard Machine cannot carry gpu_handoff_profile`. |
+| `discard-standard-profile` | Drop the profile a caller names for a standard Machine. | Red: `standard accepts an explicit GPU profile`. |
+| `drop-default-profile` | Never fill in the default profile, also for `vfio`. | Red: `Template does not permit GPU handoff profile None`, at the first Machine that is `vfio` without naming a profile. |
+
+### A Template that does not say its default handoff profile
+
+Contract 6 of `tests/gpu_lease_template_contract.py` takes
+`defaults.gpu_handoff_profile` out of Templates that default to either device.
+Before the check, the catalogue took the ones that default to `standard` and a
+Machine was made from them. On 2026-12-29 each break below, alone, turned the
+contract red and the restored file passed it again.
+
+| Mutation | Break | Observed |
+| --- | --- | --- |
+| `default-profile-may-be-missing` | Read a missing key as null, as before. | Red in contract 6: the catalogue's answer for the standard default is `None`, no refusal. |
+| `missing-profile-only-for-vfio` | Ask for the key only when the default device is `vfio`. | Red in contract 6: the same line. |
+| `null-profile-is-missing` | Refuse an explicit null as if the key were missing. | Red in contract 1: `a workstation on the dev image is not a valid Template before it offers the lease`. |
+
+## Networks have a name on screen and an id below it
+
+The scenario `network-names` of `tests/host_quickshell_runtime_contract.py`
+opens the real Machines page as a grid and as a list, the pane of a Machine,
+New Machine, the Networks page and the launcher, with one network for each of
+the five ids and three called `trusted`, `Trusted` and `Offline`. No page
+shows the map, so the scenario makes one itself. It reads every visible text and every spoken name, and the
+request a Machine on Risky sends.
+
+Run on 2026-12-31, each break alone in a copy of the shell's files. The
+scenario was green on the unbroken copy in the same run. It runs at 1920 and at
+1280 pixels, the width a new window has.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `create-sends-name` | `CreateMachineView.qml` puts the display name in the request. | `a Machine on Risky does not send the id dirty` |
+| `create-name-from-id` | It builds the name from the id. | `New Machine does not show the display name of a network` |
+| `create-spoken-id` | It says the id to a screen reader. | the same |
+| `band-name-from-id` | `NetworkBand.qml` builds the name from the id. | `a network card does not show the display name` |
+| `band-spoken-id` | It says the id to a screen reader. | the same |
+| `band-filter-name` | A card filters by the display name. | `a network card no longer filters by the id` |
+| `group-name-from-id` | `MachineStage.qml` builds the title of a group from the id. | `the heading of a group is not the display name of its network` |
+| `external-id` | It shows the ids of an external Machine's networks. | `an external Machine does not show the names of its networks` |
+| `filter-id-only` | The filter knows only the id of a Machine's identity. | `the filter does not find a network by its name and by its id` |
+| `filter-networks-id-only` | It knows only the ids of a Machine's attachments. | the same |
+| `tile-id` | `MachineTile.qml` shows the ids of the networks. | `the Machines page shows the id of a network as its name` |
+| `list-id` | `MachineListRow.qml` does. | the same |
+| `pane-id` | `MachineContextPane.qml` does. | `the pane of a Machine shows the id of its network` |
+| `page-id` | The Networks page of `ControlCenterView.qml` shows the id. | `the Networks page shows the id of a network as its name` |
+| `page-spoken-id` | It says the id to a screen reader. | the same |
+| `launcher-clipboard-id` | The clipboard chooser of `LauncherSurface.qml` finds a network only by its id. | `the launcher does not find a network by its name and by its id` |
+| `map-attachments-id` | `interactive-map/model.js` keeps the ids of a Machine's networks. | `the map shows the id of a network as its name` |
+| `map-id` | `InteractiveMapSurface.qml` gives the map the ids. | the same |
+| `map-search-name-only` | The map finds a network only by its name. | `the map does not find a network by its name and by its id` |
+| `unlisted-raised` | `Theme.qml` raises the first letter of any other network. | `a network that is not one of the five borrowed a reviewed name` |
+| `unknown-raised` | It does so for an identity it does not know. | `an identity outside the reviewed set is not Unknown` |
+| `unclassified-unknown` | It calls an unclassified identity Unknown. | `an unclassified identity is not Unclassified` |
+| `names-swapped` | It calls `dirty` Trusted. | `a network id lost its display name` |
+| `custom-unmarked` | It shows a custom network called `trusted` by its id alone. | `a network that is not one of the five borrowed a reviewed name` |
+| `custom-exact-case` | It marks `Trusted` and not `trusted`. | the same |
+| `custom-always` | It marks every custom network. | the same |
+| `custom-word-imitated` | An id that starts with `custom` is not marked. | the same |
+| `custom-space-around` | The spaces around an id make it another word. | the same |
+| `card-cut` | `NetworkBand.qml` cuts the name of a network on its card. | `a card or a tile cuts the name of a network` |
+| `card-one-pixel` | It gives the name one pixel. | the same |
+| `tile-cut` | `MachineTile.qml` cuts it. | the same |
+| `custom-heading-capitals` | `SectionHeader.qml` puts every heading in capitals. | `the heading of a custom network reads like another one` |
+| `custom-heading-not-told` | `MachineStage.qml` does not tell it which heading is an id. | the same |
+| `reviewed-heading-verbatim` | It says that every heading is one. | `the heading of a group is not the display name of its network` |
+| `heading-borrows-name` | The heading of Risky says Trusted; its tile still says Risky. | the same |
+| `list-heading-capitals` | The headings of the list are in capitals. | `a heading of the list is not the name of its network, or reads like another one` |
+| `list-reviewed-verbatim` | None of them is. | the same |
+| `list-heading-borrows-name` | The heading of Risky in the list says Trusted. | the same |
+| `form-says-id` | The form of New Machine writes "Dirty network". | `New Machine shows the id of a network as its name` |
+| `external-filter-none` | The filter does not know the networks of an external Machine. | `the filter does not find an external Machine by the name and the id of its network` |
+| `external-filter-id-only` | It knows only their ids. | the same |
+| `external-filter-name-only` | It knows only their names. | the same |
+| `ladder-id` | `PolicyCell.qml` says the id to a screen reader. | `the ladder shows the id of a network as its name` |
+| `ladder-id-drawn` | It draws the id. | the same |
+| `ladder-drawn-swapped` | It draws Trusted on the rung of Risky and says Risky. | the same |
+
+The first form of the scenario was green for every break of a view: it left
+its checks to a timer and did not return, so the harness ended before them.
+`filter-id-only` and `filter-networks-id-only` were green until a Machine was
+known by its attachment alone and another by its identity alone.
+`heading-borrows-name` and `form-says-id` were green until the scenario read
+the heading of a group apart from its tiles, and the whole page of New Machine
+instead of its heading. `card-cut`, `tile-cut`, `list-heading-capitals` and
+`ladder-drawn-swapped` were green until it looked at how a name is drawn, and
+not only at its text.
+
+The search has its breaks in `LauncherSurface.qml` too, and the scenario
+`launcher-search` of `tests/host_quickshell_clipboard_contract.py` sees them:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `launcher-row-ids` | The row of a Machine says the ids of its networks. | `the row of a Machine says` the id |
+| `launcher-search-id-only` | An attached network answers only to its id. | `an attached network does not find its Machines` |
+| `launcher-search-name-only` | It answers only to its name. | the same |
+| `launcher-provenance-id-only` | A provenance answers only to its id. | `a provenance the row says does not find its Machine` |
+| `launcher-provenance-name-only` | It answers only to its name. | the same |
+
+The sphere beside the focused Machine says its network to a screen reader. One
+break in `MachineSphere.qml` is seen by two contracts:
+
+| Mutation | Check | Observed red diagnostic |
+| --- | --- | --- |
+| `sphere-id`: it says the id. | `tests/machine_sphere_contract.py` | `accessible name or role: host/running/12` |
+| | `tests/bar_core_focus_contract.py` | `the focus sphere is read aloud as 'dev-01, dev, running'` |
+
+A longer name takes room from the rail. One more break is in
+`HyperLabBar.qml`, and `tests/bar_core_focus_contract.py` sees it:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `rail-not-compact` | The GPU badge keeps its icon on a narrow rail. | `sway-800: "the stale workspace warning is truncated or clipped"` |
+
+On 800 pixels, with every reading old and the GPU claimed by Trusted, the
+warning about the workspaces had 3 pixels to spare with the old names and none
+with the new ones. Without the icon beside the word GPU it has 13.

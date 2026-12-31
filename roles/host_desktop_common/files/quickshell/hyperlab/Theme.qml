@@ -108,6 +108,17 @@ Scope {
         "lab"
     ]
 
+    // The one place that knows what an identity is called on screen. Files,
+    // commands and rules keep the id.
+    readonly property var provenanceNames: ({
+        "host": "Host",
+        "clean": "Trusted",
+        "dev": "Dev",
+        "services": "Services",
+        "dirty": "Risky",
+        "lab": "Offline"
+    })
+
     // Every identity the registry publishes is present and usable. When it is
     // not, provenance falls back to neutral text and Diagnostics can say so
     // instead of the shell quietly inventing an identity colour.
@@ -261,7 +272,37 @@ Scope {
         if (theme.provenanceIdentities.indexOf(key) < 0)
             return "Unknown";
 
-        return key.charAt(0).toUpperCase() + key.slice(1);
+        return theme.provenanceNames[key];
+    }
+
+    // The five trust networks, by their exact id.
+    function reviewedNetwork(name) {
+        const key = String(name);
+
+        return key !== "host" && theme.provenanceIdentities.indexOf(key) >= 0;
+    }
+
+    // The name of a declared network. One that is not a trust network is
+    // shown by its id as written, after the word "custom" when that id reads
+    // like a name above, whatever its capitals: a network called "trusted" is
+    // not Trusted. An id that starts with that word gets it too, because an
+    // attachment libvirt reports may hold spaces.
+    function networkLabel(name) {
+        const key = String(name);
+
+        if (theme.reviewedNetwork(key))
+            return theme.provenanceLabel(key);
+
+        const read = key.trim().toLowerCase();
+
+        return read.startsWith("custom ")
+            || Object.values(theme.provenanceNames).some(
+                label => label.toLowerCase() === read)
+            ? "custom " + key : key;
+    }
+
+    function networkLabels(names) {
+        return names.map(name => theme.networkLabel(name)).join(", ");
     }
 
     function knownProvenance(identity) {

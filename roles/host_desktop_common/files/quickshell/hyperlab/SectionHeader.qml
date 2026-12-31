@@ -15,6 +15,8 @@ Item {
 
     property string label: ""
     property string description: ""
+    // An identifier keeps its own letters: capitals would make two alike.
+    property bool verbatim: false
     property alias trailing: trailingRow.data
 
     implicitHeight: column.implicitHeight
@@ -34,6 +36,8 @@ Item {
             tokens: header.tokens
             role: "label"
             text: header.label
+            font.capitalization:
+                header.verbatim ? Font.MixedCase : Font.AllUppercase
             color: header.theme.textSecondary
             Accessible.role: Accessible.Heading
         }

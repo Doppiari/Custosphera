@@ -18,7 +18,7 @@ ShellCard {
             : value + " MiB";
     }
     readonly property string networkText: typeof tile.machine.networks?.join !== "function" ? "unknown"
-        : tile.machine.networks.join(", ") || "none"
+        : tile.theme.networkLabels(tile.machine.networks) || "none"
     readonly property string osLabel: "OS " + (tile.machine.os || "unknown")
     readonly property var facts: [
         ["Memory", tile.memoryText],
@@ -160,6 +160,7 @@ ShellCard {
                         width: parent.width
                         tokens: tile.tokens
                         role: "mono"
+                        wrapMode: Text.Wrap
                         text: modelData[1]
                         color: tile.theme.textPrimary
                         Accessible.name: modelData.join(" ")

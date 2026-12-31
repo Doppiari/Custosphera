@@ -1098,7 +1098,7 @@ Item {
                             return "Unknown";
 
                         return networks.length > 0
-                            ? networks.join(", ")
+                            ? pane.theme.networkLabels(networks)
                             : "None";
                     }
                     color: pane.theme.textPrimary

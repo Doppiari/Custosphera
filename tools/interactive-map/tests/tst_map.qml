@@ -16,7 +16,7 @@ TestCase {
         Shell.InteractiveMapSurface {
             width: 900
             height: 600
-            theme: ({palette: {dom_dev: "#5b8cff"}})
+            theme: ({palette: {dom_dev: "#5b8cff"}, networkLabel: name => name === "lab" ? "Offline" : name})
             shellState: QtObject {
                 property bool machinesAvailable: true
                 property string networksStatus: "ready"
@@ -45,7 +45,7 @@ TestCase {
             Shell.InteractiveMapSurface {
                 id: liveMap
                 anchors.fill: parent
-                theme: ({palette: {dom_dev: "#5b8cff"}})
+                theme: ({palette: {dom_dev: "#5b8cff"}, networkLabel: name => name === "lab" ? "Offline" : name})
                 shellState: QtObject {
                     property bool machinesAvailable: true
                     property string networksStatus: "ready"
@@ -143,7 +143,7 @@ TestCase {
 
         search.text = "SANDBOX";
         compare(surface.listEntries.length, 1);
-        compare(surface.listEntries[0].title, "lab — lab-sandbox");
+        compare(surface.listEntries[0].title, "Offline — lab-sandbox");
         keyClick(Qt.Key_Return);
         compare(search.text, "");
         compare(surface.networkId, "lab");
