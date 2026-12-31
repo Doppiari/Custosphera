@@ -48,7 +48,8 @@ addresses:
 Machines have no IPv6 route today; the IPv6 ranges are a second line. Replies
 still pass, so a service published to the home network
 ([`service-vm-contract.md`](service-vm-contract.md)) answers. A Machine's own
-gateway is the host, so its DHCP and DNS follow the next section.
+gateway is the host, so its DHCP and DNS follow
+[Guests to the host](#guests-to-the-host).
 
 Two kinds of bridge are not covered and still reach the home network:
 
