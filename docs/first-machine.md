@@ -504,7 +504,7 @@ today. It may get one after the GPU lease ([ADR 0019](adr/0019-gpu-lease.md)),
 which starts with another Template; that is a separate, later decision.
 
 In the shell: **Machines → New Machine**, Personal Workstation, network
-`clean`, Balanced (a 20 GiB disk and 4 vCPUs). By hand:
+**Trusted** (`clean`), Balanced (a 20 GiB disk and 4 vCPUs). By hand:
 
 ```bash
 hyperlabctl machine create workstation-personal conti --display-name "Conti"
@@ -549,9 +549,9 @@ Before you create it:
   `lab` Machine has used it since the computer started, this one is refused
   until you restart the computer ([Before](#before)).
 
-In the shell: **Machines → New Machine**, Gaming (clean), network `clean`,
-Balanced (a 100 GiB disk and 4 vCPUs) or Performance (the same disk and 6
-vCPUs). With Custom the disk starts at 100 GiB, and the Nitro accepts only 4
+In the shell: **Machines → New Machine**, Gaming (clean), network
+**Trusted** (`clean`), Balanced (a 100 GiB disk and 4 vCPUs) or Performance
+(the same disk and 6 vCPUs). With Custom the disk starts at 100 GiB, and the Nitro accepts only 4
 or 6 vCPUs for a Machine with the graphics card. By hand:
 
 ```bash
@@ -600,7 +600,8 @@ card the order is one way:
 - This Machine is refused only if a `lab` Machine has used the card since the
   computer started.
 
-In the shell: **Machines → New Machine**, Gaming (dirty), network `dirty`, with
+In the shell: **Machines → New Machine**, Gaming (dirty), network
+**Risky** (`dirty`), with
 the same sizes as Gaming (clean). By hand:
 
 ```bash

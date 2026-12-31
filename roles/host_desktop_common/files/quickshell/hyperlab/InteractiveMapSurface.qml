@@ -24,6 +24,7 @@ MapView {
             runtime_available: machinesCurrent,
             machines: visible && machinesCurrent ? shellState.machines : []
         },
-        theme.palette
+        theme.palette,
+        name => theme.networkLabel(name)
     )
 }

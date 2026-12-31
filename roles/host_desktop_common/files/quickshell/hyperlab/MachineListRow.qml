@@ -39,7 +39,7 @@ Rectangle {
 
     readonly property string allocation: "Memory " + row.memoryText
         + " · vCPU " + (row.machine.vcpus ?? "unknown") + " · Network "
-        + (typeof row.machine.networks?.join === "function" ? row.machine.networks.join(", ") || "none" : "unknown")
+        + (typeof row.machine.networks?.join === "function" ? row.theme.networkLabels(row.machine.networks) || "none" : "unknown")
 
     radius: row.tokens.radiusControl
 

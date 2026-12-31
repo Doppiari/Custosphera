@@ -12,7 +12,9 @@ function layout(networks) {
 }
 
 // A declaration is a configuration fact. It cannot prove a forwarding route.
-function fromInventory(networks, inventory, palette) {
+// `label` gives the name shown for a network id; without it the id is shown.
+function fromInventory(networks, inventory, palette, label) {
+    const shown = label || (name => name);
     const current = inventory.machines_available === true && inventory.runtime_available === true;
     const machines = current && Array.isArray(inventory.machines) ? inventory.machines : [];
     return {
@@ -25,7 +27,7 @@ function fromInventory(networks, inventory, palette) {
                 : typeof custom === "string" && /^#[0-9a-fA-F]{6}$/.test(custom) ? custom : "#939caa";
             return {
                 id: row.name,
-                name: row.name,
+                name: shown(row.name),
                 color: color,
                 purpose: row.forward === "isolated" ? "Isolated network" :
                     row.forward === "nat" ? "NAT configured" : "Policy unknown",
@@ -38,7 +40,7 @@ function fromInventory(networks, inventory, palette) {
                         id: machine.name, name: machine.display_name || machine.name,
                         state: machine.state, os: machine.os, memory: machine.memory_mb,
                         cpu: machine.vcpus, gpu: machine.gpu,
-                        networks: machine.networks
+                        networks: machine.networks.map(name => shown(name))
                     }))
             };
         })

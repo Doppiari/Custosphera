@@ -37,7 +37,7 @@ Pane {
         if (view.searchTerm) {
             const entries = [];
             for (const network of view.topology.networks) {
-                if (matches(network.name))
+                if (matches(network.name) || matches(network.id))
                     entries.push({network: network.id, machine: "", title: network.name});
                 for (const machine of network.machines) {
                     if (matches(machine.name))

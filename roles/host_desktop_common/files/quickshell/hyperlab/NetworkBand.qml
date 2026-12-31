@@ -163,7 +163,7 @@ Column {
                 theme: band.theme
                 interactive: true
                 selected: band.networkFilter === name
-                accessibleName: "Network " + name + ", " + summary + ", Subnet " + subnet + ", "
+                accessibleName: "Network " + band.theme.networkLabel(name) + ", " + summary + ", Subnet " + subnet + ", "
                     + facts.map(fact => fact.join(" ")).join(", ") + ", Outbound " + outbound
                 Accessible.role: Accessible.ListItem
                 Accessible.selectable: true
@@ -223,7 +223,9 @@ Column {
                             width: Math.min(implicitWidth, parent.width * 0.36)
                             tokens: band.tokens
                             role: "section"
-                            text: entry.name.charAt(0).toUpperCase() + entry.name.slice(1)
+                            // A name that is cut could be another network's.
+                            wrapMode: Text.Wrap
+                            text: band.theme.networkLabel(entry.name)
                             color: band.theme.textPrimary
                         }
                         ShellLabel {

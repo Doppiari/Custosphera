@@ -212,13 +212,13 @@ CHECKS = r'''
                 check(!sphere(card), "tile draws a Machine sphere");
                 check(card.Accessible.name.includes(row.name) && card.activeFocusOnTab
                       && card.Accessible.name.includes("Memory 8 GiB") && card.Accessible.name.includes("vCPU 4")
-                      && card.Accessible.name.includes("Network " + row.networks[0]),
+                      && card.Accessible.name.includes("Network " + sharedTheme.networkLabel(row.networks[0])),
                       "tile lost labelled allocation or keyboard focus");
                 const footer = row.gpu_relation === "held" ? "Holds the GPU"
                     : row.lifecycle === "disposable" ? "Disposable · discarded at shutdown"
                     : row.gpu_relation === "configured" ? "Passthrough configured" : "No passthrough";
                 check([stage.icons.machineStateWord(row.state), row.name, row.os,
-                       "8 GiB", "4", row.networks[0], footer].every(word => visibleText(card, word)),
+                       "8 GiB", "4", sharedTheme.networkLabel(row.networks[0]), footer].every(word => visibleText(card, word)),
                       "tile lost state, name, OS, allocation or footer");
                 check(card.width >= 300 && card.width <= 420 && card.height >= 150,
                       "tile dimensions escape the reviewed range");
@@ -288,7 +288,7 @@ CHECKS = r'''
                 check(external.color.a === 0 && Qt.colorEqual(external.border.color, sharedTheme.textPrimary),
                       "external tile borrowed a domain colour or fill");
                 check(visibleText(external, "Memory 8192 MiB · vCPU 4")
-                      && visibleText(external, "Network clean") && visibleText(external, "Read only · external"),
+                      && visibleText(external, "Network Trusted") && visibleText(external, "Read only · external"),
                       "external allocation, attachment or read-only footer disagrees with projection");
                 check(external.Accessible.name.indexOf("outside-desk") >= 0
                       && !external.activeFocusOnTab && external.activated === undefined,
@@ -412,7 +412,7 @@ CHECKS = r'''
             const dense = nodes(stage, item => item.objectName.startsWith("machine-list-row-") && item.visible);
             check(dense.length === 6 && dense.every(item => !sphere(item)), "dense rows missing or draw spheres");
             for (const row of dense) {
-                const facts = "Memory 8 GiB · vCPU 4 · Network " + row.machine.networks.join(", ");
+                const facts = "Memory 8 GiB · vCPU 4 · Network " + sharedTheme.networkLabels(row.machine.networks);
                 check(visibleText(row, facts) && row.Accessible.name.includes(facts),
                       "dense row lost its labelled allocation or observed networks");
             }
@@ -747,7 +747,7 @@ NOT_CREATED = r'''
             check(visibleText(nd, "Not created") && !visibleText(nd, "Setup unknown")
                   && !nodes(nd, item => /privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(item.text || "")).length
                   && !/privatestack-machine-provision|hyperlabctl machine|\bcd |\/home\//.test(nd.Accessible.name)
-                  && visibleText(nd, "Declared network") && visibleText(nd, "dev"),
+                  && visibleText(nd, "Declared network") && visibleText(nd, "Dev"),
                   "nd must show its declared state and network without exposing a command");
             const label = nodes(nd, item => item.text === "Declared network")[0];
             check(label && !label.truncated && label.contentWidth <= label.parent.width
@@ -827,8 +827,8 @@ BRIDGES = r'''
                 check(stage.total === 1 && stage.filtered.length === 1 && stage.filteredOutside.length === 0
                       && stage.groups.map(group => group.identity + group.machines.length).join(",") === "dev1,lab1"
                       && cards().length === 2, "two networks must show one Machine, once in each group");
-                check(cards().every(card => visibleText(card, "dev, lab")
-                      && card.Accessible.name.includes("Network dev, lab")
+                check(cards().every(card => visibleText(card, "Dev, Offline")
+                      && card.Accessible.name.includes("Network Dev, Offline")
                       && visibleText(card, stage.icons.machineStateWord("configuration-drift"))),
                       "a card lost one of two networks or its drift warning");
                 for (const name of ["dev", "lab"]) {
@@ -836,7 +836,7 @@ BRIDGES = r'''
                     check(visibleText(entry, "1 machine · 1 running"), "a network lost its two-network Machine");
                     entry.activate();
                     keyEvents.wait(30);
-                    check(stage.networkFilter === name && cards().length === 1 && visibleText(cards()[0], "dev, lab"),
+                    check(stage.networkFilter === name && cards().length === 1 && visibleText(cards()[0], "Dev, Offline"),
                           "a network filter must show a two-network Machine once");
                     entry.activate();
                     keyEvents.wait(30);
@@ -881,7 +881,7 @@ DENSE_EXTERNAL = r'''
                 keyEvents.wait(30);
                 const card = find(stage, "external-machine-outside-desk");
                 const labels = nodes(card, item => item.visible && item.text !== undefined).map(item => item.text).join(" ");
-                check(stage.layout === "list" && ["Memory 8192 MiB", "vCPU 4", "Network clean", "Read only · external"]
+                check(stage.layout === "list" && ["Memory 8192 MiB", "vCPU 4", "Network Trusted", "Read only · external"]
                       .every(word => labels.includes(word)), "external list row lost visible allocation or read-only status");
             }
 '''

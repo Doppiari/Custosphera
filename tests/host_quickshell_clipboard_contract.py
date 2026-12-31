@@ -216,7 +216,7 @@ CHANGED = EVENTS + """
             key(Qt.Key_Down);
             check(visibleText(rowOf("dev-desk"), "Dev"), "a target does not show the provenance it is checked against");
             refresh(changed("dev-desk", "provenance", "dirty"));
-            check(visibleText(rowOf("dev-desk"), "Dirty") && !visibleText(rowOf("dev-desk"), "dev"),
+            check(visibleText(rowOf("dev-desk"), "Risky") && !visibleText(rowOf("dev-desk"), "Dev"),
                   "a target shows something else than the provenance it is checked against");
             check(chosen() === "dev-desk", "a Machine that is still listed lost the choice");
             key(Qt.Key_Return);
@@ -488,7 +488,7 @@ WINDOW = POINTER[:POINTER.index("            // The list opens under a pointer")
 
 NOTICE = EVENTS + """
             // The notice names the Machine and its network, with its marker.
-            for (const [presses, name, word] of [[1, "clean-desk", "Clean"], [2, "dev-desk", "Dev"], [3, "lab-desk", "Lab"]]) {
+            for (const [presses, name, word] of [[1, "clean-desk", "Trusted"], [2, "dev-desk", "Dev"], [3, "lab-desk", "Offline"]]) {
                 open("clipboard");
                 for (let press = 0; press < presses; press++) key(Qt.Key_Down);
                 key(Qt.Key_Return);
@@ -652,9 +652,9 @@ SEARCH = PALETTE + """
                   === "section," + "machine,".repeat(7) + "section,destination",
                   "the Machines are not before the pages");
             // Its row: marker, name, network and state, in words.
-            check(said(rowOf("dev")) === "dev|dev|off|open", "the row of a Machine says " + said(rowOf("dev")));
-            check(said(rowOf("web")) === "web|dev|on|open", "the row of a running Machine says " + said(rowOf("web")));
-            check(said(rowOf("devbox")) === "devbox|lab|Paused|open",
+            check(said(rowOf("dev")) === "dev|Dev|off|open", "the row of a Machine says " + said(rowOf("dev")));
+            check(said(rowOf("web")) === "web|Dev|on|open", "the row of a running Machine says " + said(rowOf("web")));
+            check(said(rowOf("devbox")) === "devbox|Offline|Paused|open",
                   "a paused Machine is said to be on or off: " + said(rowOf("devbox")));
             for (const [name, identity] of [["dev", "dev"], ["devbox", "lab"]])
                 check(marker(name).identity === identity && marker(name).known === true
@@ -662,21 +662,21 @@ SEARCH = PALETTE + """
                       && marker(name).mapToItem(rowOf(name), 0, 0).x
                          < nodes(rowOf(name), item => item.text === name)[0].mapToItem(rowOf(name), 0, 0).x,
                       "the row of a Machine does not start with the marker of its network");
-            check(nodes(rowOf("dev"), item => item.Accessible.name === "dev, network dev, off").length === 1,
+            check(nodes(rowOf("dev"), item => item.Accessible.name === "dev, network Dev, off").length === 1,
                   "the row of a Machine is not read aloud with its network and state");
             // Attached networks are facts, provenance is a judgement: a Machine
             // may have the first without the second, and its marker stays neutral.
-            check(said(rowOf("planned")) === "planned|declared dev|Unclassified|Not created|open",
+            check(said(rowOf("planned")) === "planned|declared Dev|Unclassified|Not created|open",
                   "a declared network is not said to be declared: " + said(rowOf("planned")));
-            check(said(rowOf("split")) === "split|dev, lab|Unclassified|Configuration drift|open",
+            check(said(rowOf("split")) === "split|Dev, Offline|Unclassified|Configuration drift|open",
                   "the attached networks of an unclassified Machine are not said: " + said(rowOf("split")));
             for (const name of ["planned", "split"])
                 check(marker(name).known === false && Qt.colorEqual(marker(name).tone, sharedTheme.textSecondary)
-                      && nodes(rowOf(name), item => String(item.text).endsWith("dev") || String(item.text) === "dev, lab")
+                      && nodes(rowOf(name), item => String(item.text).endsWith("Dev") || String(item.text) === "Dev, Offline")
                           .every(item => Qt.colorEqual(item.color, sharedTheme.textSecondary)),
                       "an attached network gave an unclassified Machine a colour");
             check(nodes(rowOf("split"), item => item.Accessible.name
-                        === "split, network dev, lab, Unclassified, Configuration drift").length === 1,
+                        === "split, network Dev, Offline, Unclassified, Configuration drift").length === 1,
                   "the attached networks of an unclassified Machine are not read aloud");
             const before = sharedActions.invoked.length + sharedActions.launched.length;
             key(Qt.Key_Return);
@@ -693,13 +693,18 @@ SEARCH = PALETTE + """
                       "a row cuts the words of what nobody could read");
             }
             type("bare");
-            check(said(rowOf("bare")) === "bare|no network|Clean|on|open",
+            check(said(rowOf("bare")) === "bare|no network|Trusted|on|open",
                   "a Machine with no network is said to have one: " + said(rowOf("bare")));
-            type("lab");
-            check(names("machine") === "xdev,my-dev,devbox,split", "an attached network does not find its Machines: "
-                  + names("machine"));
-            type("clean");
-            check(names("machine") === "bare", "a provenance the row says does not find its Machine");
+            // By the name on the row and by the id.
+            for (const word of ["lab", "offline"]) {
+                type(word);
+                check(names("machine") === "xdev,my-dev,devbox,split", "an attached network does not find its Machines: "
+                      + names("machine"));
+            }
+            for (const word of ["clean", "trusted"]) {
+                type(word);
+                check(names("machine") === "bare", "a provenance the row says does not find its Machine");
+            }
             // However many the networks are, the rest of the row stays whole.
             inventory.push(machine("many", "unclassified", "configuration-drift",
                 {networks: ["first-network", "second-network", "third-network", "fourth-network"]}));

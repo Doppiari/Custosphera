@@ -176,6 +176,14 @@ PanelWindow {
             .toLowerCase();
     }
 
+    // In the clipboard list a network answers to its id and to the start of
+    // the name shown for it: one letter inside "Trusted" must not keep every
+    // Trusted Machine listed.
+    function matchesNetwork(identity, needle) {
+        return String(identity).indexOf(needle) >= 0
+            || launcher.theme.provenanceLabel(identity).toLowerCase().indexOf(needle) === 0;
+    }
+
     function matchesQuery(text, needle) {
         const haystack = String(text).toLowerCase();
 
@@ -243,7 +251,7 @@ PanelWindow {
             return "no network";
 
         return (machine.network_source === "declared" ? "declared " : "")
-            + networks.join(", ");
+            + launcher.theme.networkLabels(networks);
     }
 
     // Whether the one attached network is that of a confirmed provenance:
@@ -279,7 +287,8 @@ PanelWindow {
     }
 
     // A Machine answers to its name first, then to the start of one of its
-    // networks, of its provenance or of its state. Not to "shut off": those
+    // networks, of its provenance or of its state. A network and a provenance
+    // answer to the name on the row and to the id. Not to "shut off": those
     // letters are how people ask for the power controls, and every stopped
     // Machine would stand before them.
     function machineRank(machine, needle) {
@@ -288,8 +297,11 @@ PanelWindow {
         if (rank < launcher.nameRanks)
             return rank;
 
-        const facts = (launcher.networksOf(machine) || []).concat(
-            [machine.provenance],
+        const networks = launcher.networksOf(machine) || [];
+        const facts = networks.concat(
+            networks.map(name => launcher.theme.networkLabel(name)),
+            [machine.provenance,
+             launcher.theme.provenanceLabel(machine.provenance)],
             launcher.powerWord(machine.state) === "off" ? [] : [machine.state]
         );
 
@@ -361,7 +373,7 @@ PanelWindow {
                 && (
                     needle.length === 0
                     || launcher.matchesQuery(machine.name, needle)
-                    || String(machine.provenance).indexOf(needle) >= 0
+                    || launcher.matchesNetwork(machine.provenance, needle)
                 )
             );
 

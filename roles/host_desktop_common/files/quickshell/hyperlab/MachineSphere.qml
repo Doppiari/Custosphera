@@ -59,10 +59,12 @@ Item {
         sphere.classified ? sphere.theme.provenanceColor(sphere.domain)
                           : sphere.theme.textPrimary
 
-    // The word a surface writes beside the sphere.
+    // The word a surface writes beside the sphere, also read aloud: the name
+    // the shell shows for the domain, never its id.
     readonly property string domainWord:
         sphere.state === "external" ? "external"
-        : sphere.knownDomain && sphere.state !== "unclassified" ? sphere.domain
+        : sphere.knownDomain && sphere.state !== "unclassified"
+            ? sphere.theme.provenanceLabel(sphere.domain)
         : "unclassified"
 
     // Proportions of `size`. Everything, rings and token included, stays

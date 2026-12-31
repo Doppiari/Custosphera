@@ -10,6 +10,15 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 ## 2026-12-31
 
+- **Changed:** the desktop shell now calls the networks **Trusted**, **Dev**, **Services**,
+  **Risky** and **Offline**. Trusted is the network `clean`, Risky is `dirty` and Offline is
+  `lab`: commands and files keep those ids, and searching in the shell finds a network by
+  either word. A network of your own whose id reads like one of these names has the word
+  `custom` before it, so `trusted` never looks like Trusted. This passes the automated tests;
+  it has not been seen on a laptop yet.
+- **Changed:** on a screen narrower than 820 pixels the top bar leaves out the GPU icon while
+  the word GPU stands beside it, so the warnings that share the bar keep room for their
+  words. This passes the automated tests; it has not been seen on a laptop yet.
 - **Fixed:** the list of windows now gives up within two seconds also when the program that asks
   the compositor leaves another process holding its answer open. It could wait for as long as
   that process lived. This passes the automated tests; it has not been run on a laptop yet.
