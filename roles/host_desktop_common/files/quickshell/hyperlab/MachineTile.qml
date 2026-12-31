@@ -160,6 +160,7 @@ ShellCard {
                         width: parent.width
                         tokens: tile.tokens
                         role: "mono"
+                        wrapMode: Text.Wrap
                         text: modelData[1]
                         color: tile.theme.textPrimary
                         Accessible.name: modelData.join(" ")

@@ -627,11 +627,13 @@ Commands use the id, and so do specs, bridges, firewall rules and colours:
 a Machine made on **Risky** is made with the network `dirty`. The filter of
 Machines and the launcher find a network by either word; the filter does so
 for the external Machines too. Any other declared network is shown by its id
-as written, and no heading puts it in capitals. When that id reads like a name
-of the shell, whatever its capitals, the word `custom` stands before it: a
-network called `trusted` reads `custom trusted`, not Trusted. An identity the
-shell does not know reads **Unknown**, and one nobody classified reads
-**Unclassified**. `Theme.qml` holds the names; no other file builds one.
+as written, and no heading puts it in capitals, in the grid or in the list.
+When that id reads like a name of the shell, whatever its capitals, or starts
+with the word `custom`, that word stands before it: a network called `trusted`
+reads `custom trusted`, not Trusted. A name too long for its place on a
+network's card or a Machine's card goes on to a second line and is not cut. An
+identity the shell does not know reads **Unknown**, and one nobody classified
+reads **Unclassified**. `Theme.qml` holds the names; no other file builds one.
 
 ### The selected machine
 

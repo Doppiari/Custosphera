@@ -14218,7 +14218,8 @@ shows the map, so the scenario makes one itself. It reads every visible text and
 request a Machine on Risky sends.
 
 Run on 2026-12-31, each break alone in a copy of the shell's files. The
-scenario was green on the unbroken copy in the same run.
+scenario was green on the unbroken copy in the same run. It runs at 1920 and at
+1280 pixels, the width a new window has.
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
@@ -14248,16 +14249,25 @@ scenario was green on the unbroken copy in the same run.
 | `custom-unmarked` | It shows a custom network called `trusted` by its id alone. | `a network that is not one of the five borrowed a reviewed name` |
 | `custom-exact-case` | It marks `Trusted` and not `trusted`. | the same |
 | `custom-always` | It marks every custom network. | the same |
+| `custom-word-imitated` | An id that starts with `custom` is not marked. | the same |
+| `custom-space-around` | The spaces around an id make it another word. | the same |
+| `card-cut` | `NetworkBand.qml` cuts the name of a network on its card. | `a card or a tile cuts the name of a network` |
+| `card-one-pixel` | It gives the name one pixel. | the same |
+| `tile-cut` | `MachineTile.qml` cuts it. | the same |
 | `custom-heading-capitals` | `SectionHeader.qml` puts every heading in capitals. | `the heading of a custom network reads like another one` |
 | `custom-heading-not-told` | `MachineStage.qml` does not tell it which heading is an id. | the same |
 | `reviewed-heading-verbatim` | It says that every heading is one. | `the heading of a group is not the display name of its network` |
 | `heading-borrows-name` | The heading of Risky says Trusted; its tile still says Risky. | the same |
+| `list-heading-capitals` | The headings of the list are in capitals. | `a heading of the list is not the name of its network, or reads like another one` |
+| `list-reviewed-verbatim` | None of them is. | the same |
+| `list-heading-borrows-name` | The heading of Risky in the list says Trusted. | the same |
 | `form-says-id` | The form of New Machine writes "Dirty network". | `New Machine shows the id of a network as its name` |
 | `external-filter-none` | The filter does not know the networks of an external Machine. | `the filter does not find an external Machine by the name and the id of its network` |
 | `external-filter-id-only` | It knows only their ids. | the same |
 | `external-filter-name-only` | It knows only their names. | the same |
 | `ladder-id` | `PolicyCell.qml` says the id to a screen reader. | `the ladder shows the id of a network as its name` |
 | `ladder-id-drawn` | It draws the id. | the same |
+| `ladder-drawn-swapped` | It draws Trusted on the rung of Risky and says Risky. | the same |
 
 The first form of the scenario was green for every break of a view: it left
 its checks to a timer and did not return, so the harness ended before them.
@@ -14265,7 +14275,9 @@ its checks to a timer and did not return, so the harness ended before them.
 known by its attachment alone and another by its identity alone.
 `heading-borrows-name` and `form-says-id` were green until the scenario read
 the heading of a group apart from its tiles, and the whole page of New Machine
-instead of its heading.
+instead of its heading. `card-cut`, `tile-cut`, `list-heading-capitals` and
+`ladder-drawn-swapped` were green until it looked at how a name is drawn, and
+not only at its text.
 
 The search has its breaks in `LauncherSurface.qml` too, and the scenario
 `launcher-search` of `tests/host_quickshell_clipboard_contract.py` sees them:

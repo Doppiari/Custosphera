@@ -136,6 +136,8 @@ Item {
                         identity: name,
                         title: name === null ? "Network unknown" : name === "" ? "No network"
                             : stage.theme.networkLabel(name),
+                        // The id of a custom network keeps its letters.
+                        verbatim: !!name && !stage.theme.reviewedNetwork(name),
                         description: name ? "Subnet " + (net && net.subnet || "unknown")
                             + " · Mode " + band.modeWord(net && net.forward) : "",
                         machines: []
@@ -482,9 +484,7 @@ Item {
                             tokens: stage.tokens
                             theme: stage.theme
                             label: modelData.title
-                            verbatim:
-                                !!modelData.identity
-                                && !stage.theme.reviewedNetwork(modelData.identity)
+                            verbatim: modelData.verbatim
                             description: modelData.description
 
                             trailing: [
@@ -544,12 +544,14 @@ Item {
                 // of how many there are.
                 ListView {
                     id: denseList
+                    objectName: "machine-dense-list"
                     readonly property var rows: {
                         const result = [];
                         if (stage.layout === "list") {
                             for (const group of stage.groups) {
                                 group.machines.forEach((row, index) => result.push(Object.assign({}, row, {
                                     heading: index === 0 ? group.title : "",
+                                    verbatim: group.verbatim,
                                     detail: group.description,
                                     count: group.machines.length
                                 })));
@@ -590,6 +592,7 @@ Item {
                             tokens: stage.tokens
                             theme: stage.theme
                             label: modelData.heading
+                            verbatim: modelData.verbatim
                             description: modelData.detail + (modelData.detail ? " · " : "")
                                 + modelData.count + (modelData.count === 1 ? " Machine" : " Machines")
                         }

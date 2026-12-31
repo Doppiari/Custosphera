@@ -223,6 +223,8 @@ Column {
                             width: Math.min(implicitWidth, parent.width * 0.36)
                             tokens: band.tokens
                             role: "section"
+                            // A name that is cut could be another network's.
+                            wrapMode: Text.Wrap
                             text: band.theme.networkLabel(entry.name)
                             color: band.theme.textPrimary
                         }

@@ -1704,6 +1704,12 @@ NETWORK_NAMES = r"""
                 if (found.length !== 1) return "";
                 return found[0].font.capitalization === Font.AllUppercase ? found[0].text.toUpperCase() : found[0].text;
             }
+            // The words are drawn whole: nothing cut, and no line broken inside a word.
+            function whole(root, words) {
+                const found = nodes(root, item => item.visible && item.truncated !== undefined && item.text === words);
+                return found.length > 0 && found.every(item => !item.truncated && item.contentWidth <= item.width + 0.5
+                                                               && item.lineCount <= words.split(" ").length);
+            }
             // Three networks are not reviewed and read like one that is.
             const custom = {trusted: "custom trusted", Trusted: "custom Trusted", Offline: "custom Offline"};
             const every = Object.values(shown).concat(Object.values(custom)).join(",");
@@ -1716,7 +1722,10 @@ NETWORK_NAMES = r"""
             check(sharedTheme.provenanceLabel("unclassified") === "Unclassified" && sharedTheme.provenanceLabel("") === "Unclassified",
                   "an unclassified identity is not Unclassified");
             for (const [name, label] of Object.entries(custom).concat([["host", "custom host"], ["DEV", "custom DEV"],
-                                         ["hl-lab-testbed", "hl-lab-testbed"], ["trusted-2", "trusted-2"], ["Clean", "Clean"]]))
+                                         ["hl-lab-testbed", "hl-lab-testbed"], ["trusted-2", "trusted-2"], ["Clean", "Clean"],
+                                         // An observed attachment may hold spaces.
+                                         ["custom trusted", "custom custom trusted"], ["Custom Trusted", "custom Custom Trusted"],
+                                         [" Trusted", "custom  Trusted"], ["my net", "my net"]]))
                 check(sharedTheme.networkLabel(name) === label,
                       "a network that is not one of the five borrowed a reviewed name");
 
@@ -1747,6 +1756,10 @@ NETWORK_NAMES = r"""
                     check(heading(find(stage, "machine-group-" + id)) === custom[id],
                           "the heading of a custom network reads like another one");
                 }
+                for (const [index, name] of Object.values(shown).concat(["", "", ...Object.values(custom)]).entries())
+                    check(name === "" || (whole(find(stage, "machine-tile-desk-" + index), name)
+                                          && whole(find(stage, "band-entry-" + sharedState.machines[index].network), name)),
+                          "a card or a tile cuts the name of a network");
                 check(texts(find(stage, "external-machine-outside-1"), []).some(text => text === "Network Risky, custom trusted"),
                       "an external Machine does not show the names of its networks");
                 for (const layout of ["grid", "list"]) {
@@ -1754,6 +1767,19 @@ NETWORK_NAMES = r"""
                     check(texts(stage, []).length > 20 && ids(stage).length === 0,
                           "the Machines page shows the id of a network as its name");
                 }
+                // The list has its own headings, one above the first row of each network.
+                const list = find(stage, "machine-dense-list");
+                const headings = [];
+                for (let index = 0; index < list.count; index++) {
+                    list.positionViewAtIndex(index, ListView.Contain);
+                    list.forceLayout();
+                    headings.push(heading(list.itemAtIndex(index)));
+                }
+                // The five in their order; the others follow the inventory.
+                const drawn = headings.filter(text => text !== "");
+                check(drawn.slice(0, 5).join(",") === Object.values(shown).map(name => name.toUpperCase()).join(",")
+                      && drawn.slice(5).sort().join(",") === Object.values(custom).concat(["NETWORK UNKNOWN"]).sort().join(","),
+                      "a heading of the list is not the name of its network, or reads like another one");
                 stage.layoutMode = "grid";
 
                 // The field finds a network by what the page shows and by its id.
@@ -1824,7 +1850,10 @@ NETWORK_NAMES = r"""
                 // The ladder of the graphics card, as the documentation writes it.
                 sharedSurfaces.openWorkspacePage("diagnostics", "isolation", false);
                 check(["Trusted rung 3", "Dev rung 2", "Risky rung 1", "Offline rung 0"].every(
-                          words => says(workspaceSurface, words)) && ids(workspaceSurface).length === 0,
+                          words => says(workspaceSurface, words)) && ids(workspaceSurface).length === 0
+                      && nodes(workspaceSurface, item => item.rung !== undefined && item.identity !== undefined).filter(
+                          cell => nodes(cell, item => item.visible && item.truncated !== undefined
+                                        && item.text === shown[cell.identity]).length === 1).length === 4,
                       "the ladder shows the id of a network as its name");
 
                 for (const mode of ["", "clipboard"]) {
@@ -7536,9 +7565,10 @@ def main() -> int:
              NETWORKS_FAILURES.replace("@@NETWORK_ROWS@@", json.dumps(NETWORK_ROWS))),
             ("networks-late", 800, 600, populated,
              NETWORKS_LATE.replace("@@NETWORK_ROWS@@", json.dumps(NETWORK_ROWS))),
-            ("network-names", 1920, 1080, NAMED_MACHINES,
-             NETWORK_NAMES.replace("@@NAMED_NETWORKS@@", json.dumps(NAMED_NETWORKS))
-             .replace("@@NAMED_PLAN@@", json.dumps(NAMED_PLAN))),
+            *((f"network-names-{width}", width, height, NAMED_MACHINES,
+               NETWORK_NAMES.replace("@@NAMED_NETWORKS@@", json.dumps(NAMED_NETWORKS))
+               .replace("@@NAMED_PLAN@@", json.dumps(NAMED_PLAN)))
+              for width, height in ((1920, 1080), (1280, 820))),
             ("nitro-disabled", 800, 600, populated, nitro_scenario(NITRO_DISABLED)),
             ("nitro-loading", 800, 600, populated, nitro_scenario(NITRO_LOADING)),
             ("nitro", 1920, 1080, populated, nitro_scenario(NITRO)),

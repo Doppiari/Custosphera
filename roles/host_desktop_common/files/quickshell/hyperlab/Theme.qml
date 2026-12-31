@@ -285,15 +285,19 @@ Scope {
     // The name of a declared network. One that is not a trust network is
     // shown by its id as written, after the word "custom" when that id reads
     // like a name above, whatever its capitals: a network called "trusted" is
-    // not Trusted. An id has no space, so none can be written that way.
+    // not Trusted. An id that starts with that word gets it too, because an
+    // attachment libvirt reports may hold spaces.
     function networkLabel(name) {
         const key = String(name);
 
         if (theme.reviewedNetwork(key))
             return theme.provenanceLabel(key);
 
-        return Object.values(theme.provenanceNames).some(
-            label => label.toLowerCase() === key.toLowerCase())
+        const read = key.trim().toLowerCase();
+
+        return read.startsWith("custom ")
+            || Object.values(theme.provenanceNames).some(
+                label => label.toLowerCase() === read)
             ? "custom " + key : key;
     }
 
