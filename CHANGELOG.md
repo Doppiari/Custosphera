@@ -15,10 +15,10 @@ mean each one has been checked on a laptop. Hardware results are kept
   that process lived. This passes the automated tests; it has not been run on a laptop yet.
 - **Changed:** the search (`SUPER + SPACE`) now puts your Machines first and the closest name
   at the top, so typing `dev` and Enter opens the Machine `dev` and no longer USB devices. Each
-  Machine's row says its network and whether it is on or off, and each page says in plain words
+  Machine's row says its networks and whether it is on or off, and each page says in plain words
   what you find there. Words like `stop`, `shut down`, `wifi`, `sound` and `wallpaper` now lead
-  to the page that has them; typing one never runs anything. This passes the automated tests
-  and has not been seen on a laptop.
+  to the page that has them and to nothing else; typing one never runs anything. This passes the
+  automated tests and has not been seen on a laptop.
 
 ## 2026-12-30
 
