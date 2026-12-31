@@ -184,7 +184,10 @@ PanelWindow {
                 subtitleVisible: false
 
                 onLauncherRequested: {
-                    bar.shellSurfaces.openWorkspace("sfere");
+                    bar.shellSurfaces.openWorkspace("machines");
+                    // The inventory, not a form left open. A creation in
+                    // flight keeps its form.
+                    bar.shellSurfaces.closeCreateForm();
                 }
 
                 onDiagnosticsRequested: {

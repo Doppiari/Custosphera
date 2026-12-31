@@ -55,12 +55,15 @@ inventory records that attachment, and marks sys-net as planned according to
 [ADR 0042](../adr/0042-network-device-machine.md). The snapshot does not contain evidence of
 Internet routing or packets. Dashed host-management lines identify the
 networks in its administrative inventory. Solid network-to-Machine lines show
-attachments and carry no traffic claim. The standalone map opens no connections or privileged actions. The
-candidate shell also exposes the map from its existing workspace. The
-shell view reads the current validated inventory and opens the existing
-generation-checked Machine management pane. It never uses the design
-fixture or the standalone snapshot.
-When network and Machine inventories are current, the shell's network detail
+attachments and carry no traffic claim. The standalone map opens no connections or privileged actions.
+
+Until 2026-12-30 the shell also showed the map, in the Sfere page of its
+workspace. That page was removed and no page shows the map now: the preview
+above is the way to see it. The shell view, `InteractiveMapSurface.qml`, stays
+in the source with its [tests](../../tools/interactive-map/README.md). It reads
+the current validated inventory and opens the existing generation-checked
+Machine management pane, and never uses the design fixture or the standalone
+snapshot. With current network and Machine inventories its network detail
 shows received and sent interface rates from two comparable libvirt counter
 samples. An observed zero is shown as zero. Missing, stale, reset or
 unmatched counters show as unavailable. These rates are per network and carry

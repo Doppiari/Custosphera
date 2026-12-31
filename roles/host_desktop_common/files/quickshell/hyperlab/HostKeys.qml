@@ -23,7 +23,7 @@ QtObject {
     // HOST-KEYS-BEGIN
     readonly property var bindings: [
         { "title": "", "keys": [
-            { "keys": "SUPER+SPACE", "does": "Command palette: destinations, Machines and host commands" },
+            { "keys": "SUPER+SPACE", "does": "Search: your Machines, pages, applications and commands" },
             { "keys": "SUPER+F1", "does": "This key sheet" },
             { "keys": "SUPER+F4", "does": "Machines" },
             { "keys": "SUPER+X", "does": "Control Center" },

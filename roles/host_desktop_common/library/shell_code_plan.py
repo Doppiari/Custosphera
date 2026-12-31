@@ -1,5 +1,5 @@
 #!/usr/bin/python
-"""Say which installed shell files an apply would replace, and write nothing.
+"""Say which installed shell files an apply would replace or remove, and write nothing.
 
 ansible.builtin.copy in check mode gives the same answer, but starts several
 modules for each file. This one reads both sides in one process. It runs on
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import grp
 import os
+from pathlib import Path
 import pwd
 import re
 import stat
@@ -21,7 +22,8 @@ module: shell_code_plan
 short_description: Predict which installed files differ from their sources
 description:
   - Compares files and directories as M(ansible.builtin.copy) does and changes nothing.
-  - Reports C(changed) when one entry differs. A read error fails the task.
+  - Names the files of an older release that the apply takes away.
+  - Reports C(changed) when one entry differs or one such file is there. A read error fails the task.
 options:
   entries:
     description: What the apply installs. A O(entries[].src) with a final slash is a directory.
@@ -33,6 +35,13 @@ options:
       dest: {description: Absolute destination., type: path, required: true}
       mode: {description: Octal mode of each file., type: str, required: true}
       directory_mode: {description: Octal mode of each directory., type: str}
+  removed:
+    description:
+      - Files of an older release, by absolute path, that the apply takes away.
+      - Anything but a regular file under such a name fails the task, and so does a link above it.
+    type: list
+    elements: path
+    default: []
   owner: {description: Owner of every destination., type: str, required: true}
   group: {description: Group of every destination., type: str, required: true}
 author: [Custosphera]
@@ -41,6 +50,11 @@ author: [Custosphera]
 RETURN = r"""
 differs:
   description: The destinations whose entry differs, in the order of O(entries).
+  returned: success
+  type: list
+  elements: str
+removes:
+  description: The paths of O(removed) that hold a file, in the same order.
   returned: success
   type: list
   elements: str
@@ -144,6 +158,36 @@ def differing(entries: list[dict[str, Any]], owner: tuple[int, int]) -> list[str
     return [entry["dest"] for entry in entries if entry_differs(entry, owner)]
 
 
+def removable(path: str) -> bool:
+    """Whether a file to take away is there. Anything else under its name is an error.
+
+    The removal deletes a directory with everything in it, so what is not the
+    file of an older release must stop the apply before it changes anything.
+    Nor may a link at any level above it lead the removal somewhere else.
+    """
+    for parent in reversed(Path(path).parents):
+        above = installed(str(parent))
+        if above is None:
+            return False
+        if not stat.S_ISDIR(above.st_mode):
+            raise PlanError(f"to remove, but not below a real directory: {parent}")
+    info = installed(path)
+    if info is not None and not stat.S_ISREG(info.st_mode):
+        raise PlanError(f"to remove, but not a regular file: {path}")
+    return info is not None
+
+
+def removing(paths: list[str], entries: list[dict[str, Any]]) -> list[str]:
+    """The files of an older release that are there; every path is checked."""
+    if not all(os.path.isabs(path) and os.path.normpath(path) == path for path in paths):
+        raise PlanError("a file to remove has no plain absolute path")
+    if len(set(paths)) != len(paths):
+        raise PlanError("a file to remove is repeated")
+    if set(paths) & {os.path.normpath(entry["dest"]) for entry in entries}:
+        raise PlanError("a file to remove is also installed")
+    return [path for path in paths if removable(path)]
+
+
 def main() -> None:
     module = AnsibleModule(
         argument_spec={
@@ -152,6 +196,7 @@ def main() -> None:
                 "dest": {"type": "path", "required": True},
                 "mode": {"type": "str", "required": True},
                 "directory_mode": {"type": "str"}}},
+            "removed": {"type": "list", "elements": "path", "default": []},
             "owner": {"type": "str", "required": True},
             "group": {"type": "str", "required": True}},
         supports_check_mode=True)
@@ -159,9 +204,10 @@ def main() -> None:
         owner = (pwd.getpwnam(module.params["owner"]).pw_uid,
                  grp.getgrnam(module.params["group"]).gr_gid)
         differs = differing(module.params["entries"], owner)
+        removes = removing(module.params["removed"], module.params["entries"])
     except (PlanError, OSError, KeyError) as error:
         module.fail_json(msg=f"Cannot compare the shell code with the installed files: {error}")
-    module.exit_json(changed=bool(differs), differs=differs)
+    module.exit_json(changed=bool(differs or removes), differs=differs, removes=removes)
 
 
 if __name__ == "__main__":

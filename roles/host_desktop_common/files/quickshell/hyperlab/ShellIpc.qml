@@ -7,7 +7,6 @@
 // a process.
 //
 //   qs -c hyperlab ipc call launcher toggle
-//   qs -c hyperlab ipc call workspace sfere
 //   qs -c hyperlab ipc call workspace machines
 //   qs -c hyperlab ipc call workspace close
 //   qs -c hyperlab ipc call osd show audio
@@ -43,7 +42,6 @@ Scope {
     // state of Machines; launcher modes, the system panel and the idle
     // desktop are the surfaces outside the workspace.
     readonly property var navigationRoutes: ({
-        "sfere": { "workspace": "sfere", "page": "map" },
         "machines": { "workspace": "machines", "page": "inventory" },
         "create": { "workspace": "machines", "page": "inventory", "form": "create" },
         "controls-session": { "workspace": "controls", "page": "session" },
@@ -189,11 +187,6 @@ Scope {
 
     IpcHandler {
         target: "workspace"
-
-        function sfere(): string {
-            ipc.shellSurfaces.openWorkspace("sfere");
-            return "sfere";
-        }
 
         function machines(): string {
             ipc.shellSurfaces.openWorkspace("machines");

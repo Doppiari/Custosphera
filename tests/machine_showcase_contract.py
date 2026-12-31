@@ -25,7 +25,7 @@ from unittest.mock import patch
 from c10_machine_cli_product_inventory_contract import run_cli, runtime_domain
 import host_desktop_common_contract as common
 import host_quickshell_runtime_contract as runtime
-import sfere_view_contract as seal
+import shell_network_fixtures as fixtures
 from host_quickshell_qml_wiring_contract import blocks, components, resolve, strip_noise
 from machine_sphere_contract import string_literals
 from recovery_gpu_ladder_contract import descendants, gtk_display, load_manager, run_gtk_worker
@@ -963,9 +963,9 @@ def native(output: Path | None) -> None:
     runner = shutil.which("qmlscene6") or shutil.which("qmlscene")
     require(runner is not None, "Qt QML runner is required")
     root = (runtime.QML / "shell.qml").read_text()
-    binding = re.search(r"(networksMachinesVisible:.*?networksMapVisible:.*?)\n\s*networksPageVisible:", root, re.S)
+    binding = re.search(r"(networksMachinesVisible:.*?)\n\s*networksPageVisible:", root, re.S)
     require(binding is not None, "missing Machines network visibility binding")
-    setup = (SETUP.replace("@@NETWORKS@@", json.dumps(seal.network_rows()))
+    setup = (SETUP.replace("@@NETWORKS@@", json.dumps(fixtures.network_rows()))
              .replace("@@FEATURES@@", json.dumps(common.shipped_features())))
 
     def scenario(width: int, height: int, rows: list[dict], body: str, destination: str,
@@ -983,16 +983,7 @@ def native(output: Path | None) -> None:
     try:
         rows = not_created_rows()
         scenario(1920, 1080, rows, NOT_CREATED, str(output / "machines-not-created.png") if output else "", "")
-        scenario(1440, 900, rows, NOT_CREATED + r'''
-            sharedSurfaces.openWorkspace("sfere");
-            if (sharedState.networksInFlight)
-                sharedState.networkFixtureComplete(JSON.stringify(networks), 0);
-            keyEvents.wait(30);
-            const view = find(workspaceSurface, "sfere-view");
-            check(nodes(view, item => item.objectName.startsWith("sfere-ring-dev-")).length === 4
-                  && visibleText(find(view, "sfere-outside"), "nd · managed · on no listed network"),
-                  "Sfere must draw four Dev rings and list nd outside");
-        ''', "", "")
+        scenario(1440, 900, rows, NOT_CREATED, "", "")
         scenario(1920, 1080, not_created_rows(projection_cases=True), r'''
             const projected = tile("nd");
             const creation = detailsFor(projected);
@@ -1033,16 +1024,16 @@ def native(output: Path | None) -> None:
         for case in ("missing", "idle", "fifo", "public-lock", "foreign-owner", "public-directory", "redirected"):
             check_inventory_lock(case)
         check_declared_network(rows)
-        definitions = seal.definitions()
+        definitions = fixtures.definitions()
         check_two_networks(definitions)
         ambiguous = dict(definitions, lab=definitions["lab"].replace("virbr-lab", "virbr-dev"))
-        thirty = next(case for case in json.loads(seal.FIXTURE.read_text())["cases"] if case["id"] == "thirty")
+        thirty = next(case for case in fixtures.cases() if case["id"] == "thirty")
         for body in (
             LIFECYCLE.replace("@@DISPOSABLE@@", json.dumps(disposable_rows())),
             BRIDGES.replace("@@BRIDGED@@", json.dumps(bridge_rows(definitions)))
                    .replace("@@UNRESOLVED@@", json.dumps([bridge_rows({}), bridge_rows(ambiguous)]))
                    .replace("@@TWO_NETWORKS@@", json.dumps(two_network_rows(definitions))),
-            RUNNING.replace("@@THIRTY@@", json.dumps(seal.rows_for(thirty))),
+            RUNNING.replace("@@THIRTY@@", json.dumps(fixtures.rows_for(thirty))),
             EGRESS, ATTACHMENTS.replace("@@ROW@@", json.dumps(ROWS[1])),
             DENSE_EXTERNAL.replace("@@EXTERNAL@@", json.dumps(EXTERNAL)), REFRESH, HOST_NAME,
         ):
@@ -1060,10 +1051,10 @@ def native(output: Path | None) -> None:
                 for label, body in captures.items():
                     scenario(width, height, ROWS, body, str(output / f"native-showcase-{width}x{height}-{label}.png"))
         if output:
-            for case in json.loads(seal.FIXTURE.read_text())["cases"]:
+            for case in fixtures.cases():
                 if case["id"] not in {"no-machines", "five-networks", "thirty", "isolated"}:
                     continue
-                rows = [dict(row, runtime_present=True, runtime_drift=False) for row in seal.rows_for(case)]
+                rows = [dict(row, runtime_present=True, runtime_drift=False) for row in fixtures.rows_for(case)]
                 observed = rows if case["id"] == "thirty" else rows + case["external"]
                 outside = json.dumps(observed)
                 body = f"sharedState.applyOutsideDomainsPayload(JSON.stringify({{machines_available:true, machines:{outside}}}));"

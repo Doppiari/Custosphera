@@ -16,8 +16,8 @@ are available. Search covers the current inventory from any detail view.
 Press Enter to open a single result and Escape to clear the query and return
 to the current view.
 
-In the native workspace, network detail can show interface RX and TX rates.
-The shell derives these from consecutive fresh inventory samples with the
+No page of the shell shows the Map since 2026-12-30. Inside the shell its
+network detail can show interface RX and TX rates. The shell derives these from consecutive fresh inventory samples with the
 same attached interfaces. A rate is an aggregate for that network. The
 standalone snapshot has no live rates, and the Map does not animate routes
 without route-specific telemetry.

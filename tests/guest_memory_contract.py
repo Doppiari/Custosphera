@@ -575,12 +575,17 @@ PARTS: dict[str, dict[str, tuple[str, ...]]] = {
             "test_receipt_must_record_auto", "test_fixed_receipt_above_the_automatic_ceiling",
             "test_confirmed_reconfiguration_resolves_again",
             "test_confirmed_reconfiguration_records_the_request",
+            "test_unplugged_cable_survives_a_reduction",
+            "test_unplugged_cable_survives_a_confirmed_reconfiguration",
+            "test_plugged_cable_is_not_written", "test_only_one_render_is_told_of_the_cable",
+            "test_only_the_interface_says_where_the_cable_is", "test_unknown_cable_is_refused",
         ),
     },
     "guest_memory_rollback_contract.py": {
         "Start": (
             "test_shrink", "test_reduction_names_its_cause", "test_rollback",
-            "test_rollback_restores_the_captured_definition", "test_rollback_readback_failed",
+            "test_rollback_restores_the_captured_definition",
+            "test_rollback_keeps_the_cable_unplugged", "test_rollback_readback_failed",
             "test_rollback_file_restoration_failed", "test_incomplete_rollback",
             "test_stale_rollback_source", "test_duplicate_host_policy",
             "test_receipt_lost_after_commit", "test_absence_clears_the_last_read",

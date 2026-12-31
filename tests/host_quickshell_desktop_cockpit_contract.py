@@ -74,7 +74,7 @@ def main() -> int:
     )
     require(
         shell_stage["workspace_destinations"]
-        == ["sfere", "machines", "controls", "diagnostics", "workbench", "devices"],
+        == ["machines", "controls", "diagnostics", "workbench", "devices"],
         "product destination set changed",
     )
 

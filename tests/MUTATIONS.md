@@ -6888,6 +6888,10 @@ case-sensitive substring of the origin URL, so a lower-case
 
 ## Sfere map sources, geometry and navigation
 
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
+
 These breaks were run against the map of ADR 0067. ADR 0069 replaced its
 picture with the seal, whose breaks follow in the next section; the map's
 `SfereView.qml` lines named below no longer exist.
@@ -6970,6 +6974,10 @@ recorded failure instead of touching the destroyed spheres. These
 observations are software verification only.
 
 ## Sfere seal: ports, spokes, heartbeat and atmosphere
+
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
 
 The check is `python tests/sfere_view_contract.py`; the geometry B break
 also runs `python tests/product_symbol_geometry_contract.py`, the fallback
@@ -7099,6 +7107,10 @@ shader render. The `stale-qsb` break edits a number on purpose: a comment
 compiles to the same bytes, so only the digest sees a comment edit.
 
 ## Sfere seal: the live layer
+
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
 
 The check is `python tests/sfere_live_layer_contract.py`; the two source
 breaks run `python tests/sfere_view_contract.py`. QML filenames below are
@@ -10278,6 +10290,40 @@ which exits 0 on the unbroken files.
 
 All seven were red and the restored files are green. This is software
 verification only.
+## A new definition keeps the cable the operator unplugged
+
+`virsh domif-setlink --config` saves an unplugged network cable in a Machine's
+definition. `roles/guest/tasks/reconfigure.yml` renders that definition again,
+for a start that reduces the memory and for the confirmed reconfiguration, and
+the template alone always gives a plugged cable. The checks are
+`python tests/guest_memory_start_contract.py` and, for the return to the
+captured definition, `python tests/guest_memory_rollback_contract.py`: the
+real tasks and the real template against a recording libvirt.
+
+Run on 2026-12-30, each break alone in a disposable copy of the tree, with the
+tests named below. The same copy without a break was green.
+
+| Mutation | Break | Red |
+| --- | --- | --- |
+| `render-not-told` | The `vars` of the render task are removed. | `test_unplugged_cable_survives_a_reduction` and `test_unplugged_cable_survives_a_confirmed_reconfiguration` with both quotes, `test_only_the_interface_says_where_the_cable_is` and `test_only_one_render_is_told_of_the_cable` |
+| `whole-document-text` | The text `<link state='down'/>`, with either quote, is looked for in the whole document. | `test_only_the_interface_says_where_the_cable_is`: a link in the metadata unplugs a cable that is up, and an unplugged one spelled with other spaces is plugged in |
+| `double-quotes-only` | The same, with double quotes only. | The reduction and the confirmed reconfiguration, with the single quotes libvirt writes |
+| `single-quotes-only` | The same, with single quotes only. | The reduction and the confirmed reconfiguration, with double quotes |
+| `double-quotes-at-a-start-only` | The same, with double quotes only when the operation is `start`. | The confirmed reconfiguration with double quotes |
+| `any-link` | Any link of the interface counts as unplugged. | `test_plugged_cable_is_not_written` with `<link state='up'/>` |
+| `unknown-is-plugged` | A state that is neither up nor down, or two links, is not refused. | `test_unknown_cable_is_refused`, all three cases |
+| `no-default` | The template has no `default(false)`. | Every render that is not told: `'guest_interface_unplugged' is undefined` in `guest_contract.py`, `graphics_exposure_contract.py`, `key_vault_domain_contract.py`, the three contracts of the next row and the start contract |
+| `ansible-filter` | The template reads the answer with Ansible's `bool` filter. | `arch_dev_vfio_hardware_gate_contract.py`, `gpu_handoff_xml_contract.py` and `looking_glass_linux_contract.py`, which render it with plain Jinja: `No filter named 'bool' found.` |
+| `told-by-set-fact` | A `set_fact` before the render replaces its `vars`. | `test_only_one_render_is_told_of_the_cable`: `Remember the cable` is not the render |
+| `rollback-to-managed` | A failed commit defines the managed file's copy instead of the captured definition. | `test_rollback_keeps_the_cable_unplugged`: libvirt's definition has no link |
+
+`whole-document-text` was the first form of this change, and green with the
+tests it came with. `told-by-set-fact` was green with every test that starts a
+Machine: nothing that compares a definition reads the link.
+`test_rollback_keeps_the_cable_unplugged` was green before this change too: the
+return already defined the captured document. This is software verification
+only.
+
 ## The guide's section on the Machines for your accounts
 
 The section "Machines for your accounts" of `docs/first-machine.md`, held by
@@ -10700,6 +10746,10 @@ also red with both options missing, before the change. These observations are
 software verification only.
 
 ## Sfere in a small window
+
+The page this section is about was removed on 2026-12-30, and with it the
+contracts and the QML files named below. The rates and the declared rules are
+checked by `tests/shell_inventory_rates_contract.py` now; the rest is a record.
 
 `python tests/sfere_view_contract.py` opens the page at each size of `SIZES`,
 with the `small_window` machines of its fixture. Files are under
@@ -13726,8 +13776,7 @@ second time, or a date on two lines that the spacing of single lines does
 not hold for, passed as the date.
 
 The texts of the lock now hold neither `hyperlab`, `sfere` nor `platform` in
-any case. Sfere stays the name of the networks view in the shell; the lock
-has no view. The labels that run a command are the time and the date, each
+any case. The labels that run a command are the time and the date, each
 with its exact text, and no other.
 
 Seen green on the contract as it was, then red on this one, each break alone
@@ -14001,14 +14050,172 @@ fill the memory of the computer when the check is red.
 `compositor-errors-shared`, `fixture-signals-a-stranger` and
 `fixture-adopts-nothing` were green at first and have a case of their own now.
 The other breaks of the first table were not replayed.
+## A new definition keeps the cable the operator unplugged
+
+`virsh domif-setlink --config` saves an unplugged network cable in a Machine's
+definition. `roles/guest/tasks/reconfigure.yml` renders that definition again,
+for a start that reduces the memory and for the confirmed reconfiguration, and
+the template alone always gives a plugged cable. The checks are
+`python tests/guest_memory_start_contract.py` and, for the return to the
+captured definition, `python tests/guest_memory_rollback_contract.py`: the
+real tasks and the real template against a recording libvirt.
+
+Run on 2026-12-30, each break alone in a disposable copy of the tree, with the
+tests named below. The same copy without a break was green.
+
+| Mutation | Break | Red |
+| --- | --- | --- |
+| `render-not-told` | The `vars` of the render task are removed. | `test_unplugged_cable_survives_a_reduction` with both quotes and `test_unplugged_cable_survives_a_confirmed_reconfiguration`: the defined interface has no link. `test_only_one_render_is_told_of_the_cable` too |
+| `double-quotes-only` | Only `<link state="down"/>` is looked for. | The first two of those, with the single quotes libvirt writes |
+| `single-quotes-only` | Only `<link state='down'/>` is looked for. | `test_unplugged_cable_survives_a_reduction` with double quotes |
+| `any-link` | Any `<link` counts as unplugged. | `test_plugged_cable_is_not_written` with `<link state='up'/>`: the defined interface has a link that is down |
+| `no-default` | The template has no `default(false)`. | Every render that is not told: `'guest_interface_unplugged' is undefined` in `guest_contract.py`, `graphics_exposure_contract.py`, `key_vault_domain_contract.py`, the three contracts of the next row and the start contract |
+| `ansible-filter` | The template reads the answer with Ansible's `bool` filter. | `arch_dev_vfio_hardware_gate_contract.py`, `gpu_handoff_xml_contract.py` and `looking_glass_linux_contract.py`, which render it with plain Jinja: `No filter named 'bool' found.` |
+| `told-by-set-fact` | A `set_fact` before the render replaces its `vars`. | `test_only_one_render_is_told_of_the_cable`: `Remember the cable` is not the render |
+| `rollback-to-managed` | A failed commit defines the managed file's copy instead of the captured definition. | `test_rollback_keeps_the_cable_unplugged`: libvirt's definition has no link |
+
+`told-by-set-fact` was green with the other tests: nothing that compares a
+definition reads the link. `test_only_one_render_is_told_of_the_cable` was
+added for it.
+`test_rollback_keeps_the_cable_unplugged` was green before this change too: the
+return already defined the captured document. This is software verification
+only.
+## The Sfere page leaves the shell
+
+QML names below are under
+`roles/host_desktop_common/files/quickshell/hyperlab/`, and "the role" is
+`roles/host_desktop_common/tasks/main.yml`. Each file was copied aside, broken
+alone, checked, and put back from the copy; afterwards the tree had no
+difference and the checks were green again.
+
+| Mutation | Break | Check | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `page-back` | `ShellSurfaces.qml`: `sfere` first in the destinations, with its page `map`. | `host_quickshell_runtime_contract.py` | `Machines is not the first page and the default one` |
+| | | `documentation_capture_contract.py` | `no IPC route for sfere` |
+| `route-back` | `ShellIpc.qml`: the `workspace` target has a function `sfere` again. | `documentation_capture_contract.py` | `the workspace target opens [...], not every page and close` |
+| `tab-back` | `WorkspaceSurface.qml`: a first tab with the old identifier. | `host_quickshell_runtime_contract.py` | `Machines is not the first page and the default one` |
+| `mark-opens-old` | `HyperLabBar.qml`: the mark opens `sfere`. | `host_quickshell_runtime_contract.py` | `a click on the mark over the empty desktop did not open Machines` |
+| `mark-says-old` | `IdentityMark.qml`: the description is `Open the Sfere map`. | `host_quickshell_runtime_contract.py` | `the mark does not say that it opens Machines` |
+| | | `product_display_name_contract.py` | `IdentityMark.qml: names the removed networks view` |
+| `type-in-use-removed` | Remove `NetworkSphere.qml`, which the Machines band draws. | `host_quickshell_runtime_contract.py` | `Type WorkspaceSurface unavailable`, down to `NetworkBand` |
+| | | `host_quickshell_desktop_cockpit_contract.py` | `unregistered or missing QML` |
+| `page-file-back` | Put `SealFloor.qml` back. | `host_quickshell_desktop_cockpit_contract.py` | `unregistered or missing QML` |
+| | | `host_quickshell_shared_shell_contract.py` | `the role removes a file that it installs` |
+| `leftover-file` | The prediction's list `removed` omits `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | `the prediction does not name exactly the removed page's files` |
+| `removes-shipped-file` | The list names `NetworkSphere.qml` in place of `SealSpoke.qml`. | `host_quickshell_shared_shell_contract.py` | the same |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | **Green**: its source tree holds only three QML files, so it cannot see that a shipped file is named. |
+| `removal-untagged` | The removal loses its tag. | `host_quickshell_shared_shell_contract.py` | `the removal does more or less than take the page's files away` |
+| `removal-elsewhere` | The removal adds `.old` to each path. | `host_quickshell_shared_shell_contract.py` | the same |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | `an idle shell did not receive the new shell code` |
+| `removal-before-copy` | The removal stands before the copy of the shell. | `host_quickshell_shared_shell_contract.py` | `the page's files are not removed between the copy and the refresh, under the same tags` |
+| `removal-unchecked` | The removal lists two paths itself instead of the prediction's answer. | `host_quickshell_shared_shell_contract.py` | `the removal does more or less than take the page's files away` |
+| | | `shell_reload_after_apply_contract.py` | `shell code is removed without the prediction's answer` |
+| `any-type-removed` | `shell_code_plan.py`: a removed name may hold anything. | `shell_code_plan_contract.py` | `directory: not a refusal` |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | `a directory under a removed file's name was not refused untouched` |
+| `redirected-root` | `shell_code_plan.py`: the directory of a removed file may be a link. | `shell_code_plan_contract.py` | `redirected directory: not a refusal` |
+| `redirected-above` | `shell_code_plan.py`: only the directory of a removed file is checked, not those above it. | `shell_code_plan_contract.py` | `redirected ancestor: not a refusal` |
+| `indirect-path` | `shell_code_plan.py`: the path of a removed file may hold `..`. | `shell_code_plan_contract.py` | `indirect: not a refusal` |
+| `removal-not-a-change` | `shell_code_plan.py`: `changed` ignores the files to remove. | `shell_code_plan_contract.py` | `file: a removal alone must be a change` |
+| | | `shell_reload_after_apply_contract.py`, isolated apply | `a busy shell lost files of the page that is gone` |
+| `removes-installed` | `shell_code_plan.py`: a path may be both installed and removed. | `shell_code_plan_contract.py` | `installed: not a refusal` |
+| `mark-keeps-form` | `HyperLabBar.qml`: the mark no longer closes the New Machine form. | `host_quickshell_runtime_contract.py` | `the mark showed the New Machine form again` |
+| `mark-hides-creation` | `WorkspaceSurface.qml`: a creation in flight no longer keeps its form. | `host_quickshell_runtime_contract.py` | `the mark hid a creation in flight` |
+| `mark-drops-selection` | `HyperLabBar.qml`: the mark also clears the selected Machine. | `host_quickshell_runtime_contract.py`, wide and narrow | `the mark lost the selected Machine, or shows other parts of the page with it` |
+| `alias-back` | `LauncherSurface.qml`: Machines has the alias `sfere`. | `host_quickshell_runtime_contract.py` | `the launcher still answers to the removed page` |
+| | | `product_display_name_contract.py` | **Green**: it looks for the title, `Sfere`; the runtime check covers the alias. |
+| `capture-keeps-machine` | `tools/docs/capture-shell` opens Machines, not another page, before the walk. | `documentation_capture_contract.py` | `a page was captured with the Machine selected before the walk` |
+| `demo-keeps-machine` | `tools/docs/render_demo.py`: the same before the page of Machines. | `documentation_capture_contract.py` | `a page is drawn with a Machine selected` |
+
+The facts the seal drew are checked without it, by
+`python tests/shell_inventory_rates_contract.py`:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `invented-rule` | `ShellState.qml`: `networkRules` names a flow from dev to services. | `ShellState declares a rule the rendered isolation ruleset does not accept, or misses one` |
+| `ruleset-accepts` | `lab-isolation.nft.j2` accepts dev to services before every drop. | `an accept after the matching drop is counted as declared`: the check of the derivation itself stops first |
+| `load-per-host` | `ShellState.qml`: the load is not divided by the vCPUs. | `a Machine's load differs from its two counter samples` |
+| `load-cap-low` | `ShellState.qml`: a load stops at 0.75 instead of 1. | `a load above all its vCPUs is not read as full` |
+| `load-cap-fixture` | The same, with that check taken out. | `thirty: a Machine's load differs from its two counter samples` |
+| `load-uncapped` | `ShellState.qml`: a load has no upper limit. | `a load above all its vCPUs is not read as full` |
+| `stale-rates` | `ShellState.qml`: `machineLoad` ignores the age of the inventory. | `a stale inventory kept a load or a traffic rate` |
+| `quiet-is-missing` | `ShellState.qml`: a counter that did not move gives no traffic. | `a network's traffic differs from its two counter samples` |
+
+`quiet-is-missing` first ended in an uncaught error instead of a message; the
+check of the rates now says what is wrong. Two single checks stayed green, as
+the table says; another check catches each of those mutations. The mutations
+of the removal, the open form, the selection, the alias and the load limit ran each in its
+own temporary copy of the commit, with only the isolated apply or the named
+scenario of a long contract.
+
+What this does not prove: the answer of an installed Quickshell to a function
+that its IPC target no longer has, and the look of the pages on a laptop.
+## Search finds the Machines first, and the words people type
+
+`tests/host_quickshell_clipboard_contract.py` types in the real palette with
+key events. Each break was made in `LauncherSurface.qml`, in its own copy of
+the tree, and the three `launcher-*` scenarios and `clipboard-changed` were
+run on it. The contract numbers are: 1 a Machine is first, the closest name is
+first and Enter opens its pane, 2 `usb` and `dev` still find the USB devices,
+3 each word leads to its page, 4 no word lists anything but pages, 5 a row
+says the networks and the state.
+
+| Mutation | Break | Contract | Observed red diagnostic |
+| --- | --- | --- | --- |
+| `pages-first` | The pages stand before the Machines. | 1 | `typing dev does not put the Machine dev first` |
+| `inside-as-start` | A match inside a word counts as one at the start. | 1 | `the Machines are not in the order of their match` |
+| `word-start-as-inside` | The start of a later word counts as a match inside one. | 1 | the same |
+| `whole-name-as-start` | The whole name counts as its start. | 1 | `typing dev does not put the Machine dev first` |
+| `network-as-name` | The network of a Machine counts as its name. | 1 | the same |
+| `aliases-as-names` | What a page also answers to counts as its name. | 1 | `another word for a page stands before a name` |
+| `others-alike` | Every match of an alias counts the same. | 1 | the same |
+| `pages-in-catalogue-order` | The pages that match keep the order of the catalogue. | 1 | the same |
+| `state-letters-inside` | A network or a state is found by letters inside it. | 1 | `letters inside a state put its Machines first` |
+| `search-by-provenance-alone` | A Machine does not answer to its networks. | 1 | `the Machines are not in the order of their match` |
+| `search-without-provenance` | A Machine does not answer to its provenance. | none | `a provenance the row says does not find its Machine` |
+| `stop-removed` | `stop` is not a word of the Control Center. | 3 | `stop` `does not lead to its page` |
+| `shut-off-unlisted` | `shut off` is not one. | 3 | `shut off` `does not lead to its page` |
+| `wifi-to-session` | `wifi` leads to the power controls. | 3 | `wifi` `does not lead to its page` |
+| `machines-before-words` | The Machines are listed before a word is looked at. | 3, 4 | `off` `does not lead to its page` |
+| `off-to-command` | `off` is the name of a command that powers off, and not a word of the page. | 3, 4 | the same |
+| `words-list-commands` | The rest is listed under the page of a word. | 4 | `lists something that is not a page` |
+| `off-finds-stopped` | A state is found by any of its letters, `shut off` too. | 3 | `the stopped Machines stand before the power controls` |
+| `shut-finds-stopped` | `shut off` is found by its start, as the other states are. | 3 | the same |
+| `unread-is-off` | Every state but `running` reads **off**. | 5 | `a paused Machine is said to be on or off` |
+| `row-without-network` | The networks are not drawn. | 5 | `the row of a Machine says` the rest |
+| `row-without-state` | The state is not drawn. | 5 | the same |
+| `qt-list-refused` | The networks must be an array of JavaScript's own. | 5 | the same, `unknown network` for every Machine |
+| `network-is-provenance` | The provenance is said as the network. | 5 | `a declared network is not said to be declared` |
+| `declared-unsaid` | A declared network reads as an attached one. | 5 | the same |
+| `none-as-unknown` | No network reads as an unknown one. | 5 | `a Machine with no network is said to have one` |
+| `unread-as-none` | Networks nobody could read read as none. | 5 | the row of the unread Machine says `no network` |
+| `provenance-unsaid` | The provenance is never written. | 5 | `a declared network is not said to be declared`: the word after it is missing |
+| `row-without-marker` | The marker is not drawn. | 5 | `the row of a Machine does not start with the marker of its network` |
+| `marker-always-dev` | The marker is always that of `dev`. | 5 | the same |
+| `marker-from-network` | The marker is that of the first attached network. | 5 | `an attached network gave an unclassified Machine a colour` |
+| `network-wears-colour` | The networks always wear the colour of `dev`. | 5 | the same |
+| `long-list-covers` | A long list of networks is not cut. | 5 | `a long list of networks covers or cuts the rest of the row` |
+| `unknown-in-capitals` | The networks are always in capitals. | 5 | `a row cuts the words of what nobody could read` |
+| `row-not-spoken` | The accessible name leaves the state out. | 5 | `the row of a Machine is not read aloud with its network and state` |
+| `clipboard-shows-networks` | The clipboard list says the networks too. | ADR 0020 | `a target does not show the provenance it is checked against` |
+| `workspace-word-back` | A page has the word "workspace" at its right. | none | `the row of a page says` it |
+| `searched-in-empty` | The empty search lists the two pages of a search. | none | `the empty search changed` |
+| `old-empty-words` | A search with no result says "Nothing matches". | none | `a search with no result does not say Nothing found` |
+| `emergency-to-machines` | `emergency` leads to Machines. | none | `emergency leads somewhere that does not explain it` |
+
+All 40 were red and the unbroken copy is green. `word-start-as-inside` was
+green at first: the contract listed those two Machines in the order it
+expected. `search-by-provenance-alone` was first red only for the error of a
+missing row, after a minute and a half; the contract now stops at the check
+that failed. These observations are software verification only.
 
 ## Networks have a name on screen and an id below it
 
 The scenario `network-names` of `tests/host_quickshell_runtime_contract.py`
 opens the real Machines page as a grid and as a list, the pane of a Machine,
-New Machine, Sfere, the map, the Networks page and the launcher, with one
-network for each of the five ids and one called `trusted`. It reads every
-visible text and every spoken name, and the request a Machine on Risky sends.
+New Machine, the Networks page and the launcher, with one network for each of
+the five ids and one called `trusted`. No page shows the map, so the scenario
+makes one itself. It reads every visible text and every spoken name, and the
+request a Machine on Risky sends.
 
 Run on 2026-12-31, each break alone in a copy of the shell's files. The
 scenario was green on the unbroken copy in the same run.
@@ -14028,13 +14235,9 @@ scenario was green on the unbroken copy in the same run.
 | `tile-id` | `MachineTile.qml` shows the ids of the networks. | `the Machines page shows the id of a network as its name` |
 | `list-id` | `MachineListRow.qml` does. | the same |
 | `pane-id` | `MachineContextPane.qml` does. | `the pane of a Machine shows the id of its network` |
-| `seal-name-from-id` | `SfereView.qml` builds the name from the id. | `Sfere shows the id of a network as its name` |
-| `seal-floor-id` | It engraves the id on the floor. | the same |
 | `page-id` | The Networks page of `ControlCenterView.qml` shows the id. | `the Networks page shows the id of a network as its name` |
 | `page-spoken-id` | It says the id to a screen reader. | the same |
-| `launcher-id-only` | `LauncherSurface.qml` finds a network only by its id. | `the launcher does not find a network by its name and by its id` |
-| `launcher-clipboard-id` | Only the clipboard chooser does. | the same |
-| `launcher-machines-id` | Only the list of Machines does. | the same |
+| `launcher-clipboard-id` | The clipboard chooser of `LauncherSurface.qml` finds a network only by its id. | `the launcher does not find a network by its name and by its id` |
 | `map-attachments-id` | `interactive-map/model.js` keeps the ids of a Machine's networks. | `the map shows the id of a network as its name` |
 | `map-id` | `InteractiveMapSurface.qml` gives the map the ids. | the same |
 | `map-search-name-only` | The map finds a network only by its name. | `the map does not find a network by its name and by its id` |
@@ -14047,6 +14250,17 @@ The first form of the scenario was green for every break of a view: it left
 its checks to a timer and did not return, so the harness ended before them.
 `filter-id-only` and `filter-networks-id-only` were green until a Machine was
 known by its attachment alone and another by its identity alone.
+
+The search has its breaks in `LauncherSurface.qml` too, and the scenario
+`launcher-search` of `tests/host_quickshell_clipboard_contract.py` sees them:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `launcher-row-ids` | The row of a Machine says the ids of its networks. | `the row of a Machine says` the id |
+| `launcher-search-id-only` | An attached network answers only to its id. | `an attached network does not find its Machines` |
+| `launcher-search-name-only` | It answers only to its name. | the same |
+| `launcher-provenance-id-only` | A provenance answers only to its id. | `a provenance the row says does not find its Machine` |
+| `launcher-provenance-name-only` | It answers only to its name. | the same |
 
 A longer name takes room from the rail. One more break is in
 `HyperLabBar.qml`, and `tests/bar_core_focus_contract.py` sees it:

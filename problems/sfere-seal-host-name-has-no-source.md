@@ -4,6 +4,7 @@ Author: [importriri](https://github.com/importriri).
 
 Status: deferred; the host's label carries words true of every host
 ([ADR 0069](../docs/adr/0069-sfere-seal.md)).
+The page was removed on 2026-12-30, so nothing needs this any more.
 
 ## Symptom
 

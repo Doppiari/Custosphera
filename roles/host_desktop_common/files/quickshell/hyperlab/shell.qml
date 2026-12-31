@@ -47,8 +47,6 @@ ShellRoot {
 
         networksMachinesVisible: sharedSurfaces.workspaceOpen
             && sharedSurfaces.workspaceView === "machines"
-        networksMapVisible: sharedSurfaces.workspaceOpen
-            && sharedSurfaces.workspaceView === "sfere"
         networksPageVisible: sharedSurfaces.workspaceOpen
             && sharedSurfaces.workspaceView === "controls"
             && sharedSurfaces.subpage === "networks"

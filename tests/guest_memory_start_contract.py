@@ -2,10 +2,14 @@
 """Exercise the guest start tasks against a busy fixture host: reads, refusals and reconfigurations."""
 from __future__ import annotations
 
+import json
 import unittest
+import xml.etree.ElementTree as ET
+
+import yaml
 
 import guest_contract as guest
-from guest_memory_bench import Bench, CLOSE, NITRO, PENDING
+from guest_memory_bench import Bench, CLOSE, NITRO, PENDING, ROLE, cable
 
 
 class Start(Bench):
@@ -183,6 +187,80 @@ class Start(Bench):
         self.plan["memory_request"] = 8192
         self.assertEqual(self.start(), "", self.output)
         self.assertEqual((self.committed["memory_mb"], self.committed["memory_request"]), (8192, 8192))
+
+    def interface_defined(self, size: int, link: str) -> None:
+        """libvirt and the managed file hold the template's document of this size, plus this link."""
+        xml = (self.root / "defined.xml").read_text()
+        self.assertEqual(xml, (self.root / "managed.xml").read_text())
+        self.assertEqual(xml, cable(self.source_xml(size), link))
+        interface, = ET.fromstring(xml).findall("./devices/interface")
+        self.assertEqual([node.attrib for node in interface.findall("link")], [{"state": "down"}] if link else [])
+        self.assertEqual(self.committed["memory_mb"], size)
+
+    def test_unplugged_cable_survives_a_reduction(self) -> None:
+        """The operator unplugged the cable in the saved definition: a smaller one keeps it unplugged."""
+        for link in ("<link state='down'/>", '<link state="down"/>'):
+            with self.subTest(link):
+                self.again()
+                self.assertEqual(self.start(inactive=cable(self.source_xml(16384), link)), "", self.output)
+                self.interface_defined(10240, '<link state="down"/>')
+                self.assertEqual(self.commands().count("define"), 1)
+                self.assertIn(["start", "dev-01"], self.domain)
+
+    def test_unplugged_cable_survives_a_confirmed_reconfiguration(self) -> None:
+        self.reconfigure(guest_operation="reconfigure", guest_confirm_reconfigure="dev-01")
+        (self.root / "manual").touch()
+        (self.root / "meminfo").write_text(f"MemAvailable: {28000 * 1024} kB\n")
+        for link in ("<link state='down'/>", '<link state="down"/>'):
+            with self.subTest(link):
+                self.again()
+                self.assertEqual(self.start(size=10240, inactive=cable(self.source_xml(10240), link)), "", self.output)
+                self.interface_defined(16384, '<link state="down"/>')
+
+    def test_plugged_cable_is_not_written(self) -> None:
+        """No link, or one that is up, is a plugged cable: the document says nothing about it."""
+        for link in ("", "<link state='up'/>"):
+            with self.subTest(link):
+                self.again()
+                self.assertEqual(self.start(inactive=cable(self.source_xml(16384), link)), "", self.output)
+                self.interface_defined(10240, "")
+
+    def test_only_the_interface_says_where_the_cable_is(self) -> None:
+        """A link somewhere else in the document is not the cable, and the spelling of the XML is not the answer."""
+        for link, elsewhere, defined in (
+            ("<link state='up'/>", "<link state='down'/><link state=\"down\"/>", ""),
+            ("", "<link state='down'/><link state=\"down\"/>", ""),
+            ("<link  state = 'down' ></link>", "<link state='up'/>", '<link state="down"/>'),
+        ):
+            with self.subTest(link):
+                self.again()
+                captured = cable(self.source_xml(16384), link)
+                self.assertEqual(captured.count("  <metadata>\n"), 1)
+                captured = captured.replace(
+                    "  <metadata>\n", f'  <metadata>\n    <note xmlns="urn:example:note">{elsewhere}</note>\n')
+                self.assertEqual(self.start(inactive=captured), "", self.output)
+                self.interface_defined(10240, defined)
+
+    def test_unknown_cable_is_refused(self) -> None:
+        """Neither up nor down is no answer: the start stops before it defines anything."""
+        for link in ("<link state='sideways'/>", "<link/>", "<link state='up'/><link state='down'/>"):
+            with self.subTest(link):
+                self.again()
+                self.assertTrue(self.start(inactive=cable(self.source_xml(16384), link)))
+                self.assertIn("neither plugged in nor unplugged", self.output)
+                self.untouched()
+
+    def test_only_one_render_is_told_of_the_cable(self) -> None:
+        """The answer belongs to the render of the target: a fact would follow every later render of the run."""
+        told = []
+        for path in sorted((ROLE / "tasks").glob("*.yml")):
+            for task in guest.walk_tasks(yaml.safe_load(path.read_text())):
+                own = {key: value for key, value in task.items() if key not in ("block", "rescue", "always")}
+                if "guest_interface_unplugged" in json.dumps(own):
+                    told.append((path.name, own["name"], "guest_interface_unplugged" in own.get("vars", {}),
+                                 own.get("ansible.builtin.template", {}).get("src")))
+        self.assertEqual(told, [("reconfigure.yml", "Render the target managed domain XML transiently", True,
+                                 "domain.xml.j2")])
 
 
 if __name__ == "__main__":
