@@ -9,10 +9,11 @@
      The gate's two reviews and the factory's catalogue answer alike. The
      schema validator answers with them for what a Template says by itself:
      the value, the class and the missing vfio device.
-  2. A Machine made with vfio from such a Template records the lease, its
-     projected spec carries it and the planner gives gpu_lease "optional".
-     Made with standard from the same Template, or with vfio from a Template
-     that does not offer the lease, the record and the spec carry nothing.
+  2. A Machine made with vfio from such a Template, of either class, records
+     the lease, its projected spec carries it and the planner gives gpu_lease
+     "optional". Made with standard from the same Template, or with vfio from
+     a Template that does not offer the lease, the record and the spec carry
+     nothing.
   3. A record with the lease and the standard device, or with any other
      value, is refused by the registry and by the projection, and the value
      by the record schema too.
@@ -204,6 +205,15 @@ def without_gpu(**changes: Any) -> dict[str, Any]:
     })
 
 
+def gaming(**changes: Any) -> dict[str, Any]:
+    """A ready gaming Template on the arch image and the clean network, standard by default."""
+    return workstation(**{
+        "id": "gaming-fixture", "class": "gaming", "image": "arch", "network_allowlist": ["clean"],
+        "gpu_handoff_profiles": {"clean": True, "dev": False},
+        "defaults": {"network_profile": "clean"}, **changes,
+    })
+
+
 # Each case: the Template without its lease, the image it names, and the
 # reason its lease is refused, or None where the gate takes it. Every one is
 # a valid Template of its class once the lease is taken away. The reason is
@@ -212,18 +222,13 @@ def without_gpu(**changes: Any) -> dict[str, Any]:
 def cases() -> dict[str, tuple[dict[str, Any], dict[str, Any], str | None]]:
     dev = manifest()
     arch = manifest("arch")
-    gaming = workstation(**{
-        "class": "gaming", "image": "arch", "network_allowlist": ["clean"],
-        "gpu_handoff_profiles": {"clean": True, "dev": False},
-        "defaults": {"network_profile": "clean"},
-    })
     return {
         "a workstation on the dev image": (workstation(), dev, None),
         "a workstation that offers vfio alone": (
             workstation(device_capabilities={"standard": False},
                         defaults={"device_capability": "vfio", "gpu_handoff_profile": "dev"}),
             dev, None),
-        "a gaming Template": (gaming, arch, None),
+        "a gaming Template": (gaming(), arch, None),
         "a server": (without_gpu(**{"class": "server"}), dev,
                      "a server Template cannot offer the GPU lease"),
         "a services Template with vfio": (
@@ -313,10 +318,8 @@ def check_gate() -> None:
     # the dev image passes it; the catalogue would refuse that Template for
     # its network, which is another rule than the lease's.
     dev = manifest()
-    gaming = workstation(**{"class": "gaming", "network_allowlist": ["clean"], "gpu_lease": "optional",
-                            "gpu_handoff_profiles": {"clean": True, "dev": False},
-                            "defaults": {"network_profile": "clean"}})
-    require(gate(gaming, dev) == [], f"contract 1: a gaming lease on the dev image is refused: {gate(gaming, dev)}")
+    on_dev = gaming(image=DEV_IMAGE, gpu_lease="optional")
+    require(gate(on_dev, dev) == [], f"contract 1: a gaming lease on the dev image is refused: {gate(on_dev, dev)}")
     require(template_lease_problems({**workstation(), "gpu_lease": "optional"},
                                     manifest(supports={"vfio": False}))
             == ["Template offers the GPU lease but image does not support vfio"],
@@ -413,7 +416,9 @@ def check_machines() -> None:
             workstation(id="workstation-plain"),
             workstation(id="workstation-gpu-first", gpu_lease="optional",
                         defaults={"device_capability": "vfio", "gpu_handoff_profile": "dev"}),
+            gaming(id="gaming-lease", gpu_lease="optional"),
         )
+        write_yaml(root / "images/arch.yml", manifest("arch"))
 
         record = made(root, "workstation-lease", "lease-01", **VFIO)
         require(record.get("gpu_lease") == "optional",
@@ -445,6 +450,18 @@ def check_machines() -> None:
         require(first["device_capability"] == "vfio" and first["gpu_handoff_profile"] == "dev"
                 and first.get("gpu_lease") == "optional",
                 "contract 2: a Machine that is vfio by its Template's default does not record the lease")
+
+        # The other class that may offer it: its own image, network and profile.
+        played = made(root, "gaming-lease", "lease-04", **{**VFIO, "gpu_handoff_profile": "clean"})
+        require(played["network_profile"] == played["gpu_handoff_profile"] == "clean"
+                and played.get("gpu_lease") == "optional",
+                f"contract 2: a vfio Machine of a gaming Template records the lease {played.get('gpu_lease')!r}")
+        spec, path = projected(root, played)
+        require(spec.get("gpu_lease") == "optional",
+                f"contract 2: the spec of a gaming Machine carries the lease {spec.get('gpu_lease')!r}")
+        plan = planned(root, path)
+        require(plan["gpu_lease"] == "optional" and plan["device_profile"] == "vfio",
+                f"contract 2: the planner gives gpu_lease {plan['gpu_lease']!r} to the gaming Machine")
 
         try:
             made(root, "workstation-gpu-first", "invalid-01", device_capability="standard", gpu_handoff_profile="dev")

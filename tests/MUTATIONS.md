@@ -14286,6 +14286,20 @@ are the checked-in manifests with one field changed, not built images. This
 is software verification only: no Template offers the lease, and no Machine
 was made or started with it on a laptop.
 
+### A gaming Machine carries the lease too
+
+Contract 2 of `tests/gpu_lease_template_contract.py` made leased Machines from
+workstation Templates only, all on the `dev` network, so a factory that
+dropped the lease of a gaming Machine passed. It now also makes one from a
+gaming Template on the `arch` image and the `clean` network. Run on
+2026-12-31, each break alone in `F` on a copy of the tree, with the contract
+as it was and as it is; the unbroken copy passes both.
+
+| Mutation | Break | Before | Observed red |
+| --- | --- | --- | --- |
+| `lease-recorded-for-workstations` | Only a Machine of a workstation Template records the lease. | green | `contract 2: a vfio Machine of a gaming Template records the lease None` |
+| `lease-projected-on-dev` | Only the spec of a Machine on the `dev` network carries it. | green | `contract 2: the spec of a gaming Machine carries the lease None` |
+
 ### Lease diagnostics and the bytes of an existing projection
 
 Run on 2026-12-29 with `python tests/gpu_lease_template_contract.py`, each
