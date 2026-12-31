@@ -490,6 +490,22 @@ def check_services_draft() -> None:
     assert entries["svc-jellyfin"]["ready"] is False
 
 
+def check_draft_reasons() -> None:
+    """Every draft names the image it waits for, in words an operator reads."""
+    drafts = 0
+    for path in sorted((ROOT / "templates").glob("*.yml")):
+        template = yaml.safe_load(path.read_text())
+        if template["status"] != "draft":
+            assert "draft_reason" not in template, path.name
+            continue
+        drafts += 1
+        reason = template["draft_reason"]
+        assert reason.startswith("Waits for ") and f"the {template['image']} image" in reason, (path.name, reason)
+        for word in ("QEMU", "libvirt", "cloud-init", "playbook", "hyperlabctl", ".yml"):
+            assert word not in reason, (path.name, word, reason)
+    assert drafts, "no draft was read"
+
+
 def main() -> int:
     check_catalogue()
     check_refusals()
@@ -509,6 +525,7 @@ def main() -> int:
     check_gaming_captures()
     check_browser_draft()
     check_services_draft()
+    check_draft_reasons()
     print("C10 published Template contract: OK")
     return 0
 

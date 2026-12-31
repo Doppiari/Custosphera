@@ -3,9 +3,10 @@ schema_version: 1
 id: svc-jellyfin
 display_name: Jellyfin media service
 version: "1.0"
-# Draft until ADR 0031 decides how a service appliance is created from a
-# Template, and debian-server is sealed.
 status: draft
+draft_reason: >-
+  Waits for the decision on how a service is created from a Template (ADR
+  0031) and for the debian-server image to be built and sealed.
 class: services
 image: debian-server
 description: >-

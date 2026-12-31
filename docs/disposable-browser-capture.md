@@ -117,8 +117,8 @@ ansible-playbook -K playbooks/image-validate.yml -e image_factory_manifest=image
 
 In one commit: `status: sealed` and the `sha256` that validation printed in
 `images/arch-browser.yml`, `images/packages/arch-browser.txt`, and
-`status: ready` in `templates/browser-disposable.yml`, with the comment
-above it removed. Only that commit makes the Template ready, and it turns
+`status: ready` in `templates/browser-disposable.yml`, with its
+`draft_reason` removed. Only that commit makes the Template ready, and it turns
 the draft checks of `tests/guest_disposable_browser_contract.py` and
 `tests/c10_published_template_contract.py` into checks of the ready
 Template on the sealed digest.

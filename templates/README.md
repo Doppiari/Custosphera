@@ -55,6 +55,9 @@ lifecycles and Looking Glass it may offer
 ([ADR 0029](../docs/adr/0029-template-review-gate.md)). A Template outside
 its class fails the schema validation and the factory's catalogue.
 
+A draft says what it waits for in `draft_reason`, one sentence that the
+catalogue and the Create view show; it goes when the status becomes `ready`.
+
 ## GPU lease
 
 A Template may say `gpu_lease: optional`

@@ -476,6 +476,76 @@ def _minimum_disk_gib(
     return value
 
 
+def _draft_reason(
+    template: dict[str, Any],
+) -> str | None:
+    """What a draft waits for, or None when it does not say.
+
+    The schema wants it from every draft; here a draft without one is still
+    listed. A value that is not one line of text, or one on a ready
+    Template, is refused.
+    """
+    if "draft_reason" not in template:
+        return None
+
+    if template.get("status") == "ready":
+        raise ContractError(
+            "a ready Template cannot carry a draft_reason"
+        )
+
+    reason = template["draft_reason"]
+
+    if (
+        not isinstance(reason, str)
+        or not reason.strip()
+        or not reason.isprintable()
+    ):
+        raise ContractError(
+            "Template draft_reason must be one line of text"
+        )
+
+    return reason
+
+
+def join_reasons(
+    reasons: list[str],
+) -> str:
+    """One reason as it is written; several as sentences, in order."""
+    if len(reasons) < 2:
+        return "".join(reasons)
+
+    return " ".join(
+        reason if reason.endswith(".") else f"{reason}."
+        for reason in reasons
+    )
+
+
+def _blocked_reason(
+    template: dict[str, Any],
+    image: dict[str, Any],
+) -> str | None:
+    """Why no Machine can be made from this Template now, or None."""
+    reasons = []
+
+    if template.get("status") != "ready":
+        reasons.append(
+            _draft_reason(template)
+            or "Template is not ready"
+        )
+
+    if not _sealed_image(image):
+        state = (
+            "not built"
+            if image.get("status") == "not-built"
+            else "not sealed"
+        )
+        reasons.append(
+            f"Image {image['id']}: {state}"
+        )
+
+    return join_reasons(reasons) or None
+
+
 def _validate_template(
     template: dict[str, Any],
     image: dict[str, Any],
@@ -508,6 +578,10 @@ def _validate_template(
         raise ContractError(
             "Template status is unsupported"
         )
+
+    _draft_reason(
+        template
+    )
 
     if not image.get(
         "generalized"
@@ -813,22 +887,11 @@ def template_catalog(
             template_id,
         )
 
-        ready = (
-            template.get("status") == "ready"
-            and _sealed_image(image)
+        blocked_reason = _blocked_reason(
+            template,
+            image,
         )
-
-        blocked_reason = None
-
-        if template.get("status") != "ready":
-            blocked_reason = (
-                "Template is not ready"
-            )
-        elif not _sealed_image(image):
-            blocked_reason = (
-                "Golden Image is not sealed "
-                "with a valid digest"
-            )
+        ready = blocked_reason is None
 
         entries.append(
             {

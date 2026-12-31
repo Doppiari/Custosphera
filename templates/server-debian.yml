@@ -3,10 +3,11 @@ schema_version: 1
 id: server-debian
 display_name: Debian Server
 version: "1.0"
-# Draft: the sealed upstream debian image has no QEMU Guest Agent, so a
-# new Machine's SSH host key could not be read and pinned. It returns to
-# ready on debian-server, the Workbench capture that carries the agent.
 status: draft
+draft_reason: >-
+  Waits for the debian-server image to be built and sealed: the Debian image as
+  published has no guest agent, so the host could not check a new Machine's SSH
+  key.
 class: server
 image: debian-server
 description: >-

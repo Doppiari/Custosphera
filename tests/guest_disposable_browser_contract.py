@@ -424,27 +424,11 @@ def check_leftover_scan() -> None:
 # ---------------------------------------------------------------- contract 4
 
 
-def comment_above(path: Path, key: str) -> str:
-    """The comment lines directly above a top-level key of a YAML file."""
-    node = yaml.compose(path.read_text(encoding="utf-8"))
-    require(isinstance(node, yaml.MappingNode), f"{path.name} is not a mapping")
-    lines = [key_node.start_mark.line for key_node, _ in node.value if key_node.value == key]
-    require(len(lines) == 1, f"{path.name} has {len(lines)} {key} keys")
-    source = path.read_text(encoding="utf-8").splitlines()
-    comment: list[str] = []
-    index = lines[0] - 1
-    while index >= 0 and source[index].startswith("#"):
-        comment.insert(0, source[index].lstrip("#").strip())
-        index -= 1
-    return " ".join(comment)
-
-
 def check_template_draft() -> None:
     template = load(TEMPLATE)
     require(template["status"] == "draft", "browser-disposable is ready before its image is sealed")
     require(template["image"] == "arch-browser", "browser-disposable names another image")
-    reason = comment_above(TEMPLATE, "status")
-    require(reason != "", "the draft does not say why it is a draft")
+    reason = template["draft_reason"]
     require("arch-browser" in reason and "sealed" in reason, f"the draft reason is {reason!r}")
     require(not re.search(r"ADR|decid|choose|option", reason, re.IGNORECASE),
             f"the draft reason still waits for a decision: {reason!r}")

@@ -88,6 +88,85 @@ def verify_minimum_disk(
     validator.result.errors.clear()
 
 
+def verify_draft_reason(
+    validator: schema_validate.RepositoryValidator,
+    schema: dict,
+    template: dict,
+    arch: dict,
+) -> None:
+    """A draft says what it waits for, and the catalogue repeats it.
+
+    The schema wants the sentence from every draft and from no ready
+    Template. The factory reads a draft without one, so that it can still
+    be listed, and refuses a value that is not one line of text.
+    """
+
+    absent = object()
+    reason = "Waits for the arch image to be captured and sealed in the Workbench."
+    not_built = {"status": "not-built", "sha256": None}
+    no_digest = {"status": "sealed", "sha256": None}
+    refused = object()
+    must = "Template draft_reason must be one line of text"
+
+    # status, draft_reason, image change, the schema's refusal, the
+    # catalogue's blocked_reason (or its refusal).
+    cases = (
+        ("draft", reason, not_built, None, f"{reason} Image arch: not built."),
+        ("draft", reason, no_digest, None, f"{reason} Image arch: not sealed."),
+        ("draft", reason, {}, None, reason),
+        ("draft", absent, {}, "a draft Template needs a draft_reason", "Template is not ready"),
+        ("draft", absent, not_built, "a draft Template needs a draft_reason",
+         "Template is not ready. Image arch: not built."),
+        ("ready", absent, {}, None, None),
+        ("ready", absent, not_built, "requires a sealed image", "Image arch: not built"),
+        ("ready", absent, no_digest, "requires a sealed image", "Image arch: not sealed"),
+        ("ready", reason, {}, "a ready Template cannot carry a draft_reason",
+         (refused, "a ready Template cannot carry a draft_reason")),
+        ("draft", None, {}, "draft_reason is null", (refused, must)),
+        ("draft", "", {}, "draft_reason must be at least 1", (refused, must)),
+        ("draft", "Two\nlines.", {}, "does not match", (refused, must)),
+        ("draft", ["Waits."], {}, "draft_reason must be str", (refused, must)),
+        # Text the schema does not take as a sentence is still text to show.
+        ("draft", "waits", {}, "does not match", "waits"),
+    )
+
+    for status, value, image_change, schema_says, expected in cases:
+        document = {**copy.deepcopy(template), "status": status}
+        if value is not absent:
+            document["draft_reason"] = value
+        image = {**copy.deepcopy(arch), **image_change}
+        label = f"a {status} Template with draft_reason " + ("absent" if value is absent else repr(value))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("images", "templates"):
+                (root / name).mkdir()
+            path = root / "templates/development-workstation.yml"
+            write_yaml(root / "images/arch.yml", image)
+            write_yaml(path, document)
+
+            validator.result.errors.clear()
+            validator.check_document(path, document, schema)
+            validator.validate_template_policy(path, document, {"arch": image})
+            errors = list(validator.result.errors)
+            require(
+                errors == [] if schema_says is None else any(schema_says in error for error in errors),
+                f"the schema's answer to {label}: {errors}, expected {schema_says!r}",
+            )
+
+            try:
+                answer = template_catalog(root)[0]
+            except ContractError as exc:
+                require(isinstance(expected, tuple) and expected[1] in str(exc),
+                        f"the catalogue refused {label}: {exc}")
+                continue
+            require(not isinstance(expected, tuple), f"the catalogue accepted {label}")
+            require(answer["blocked_reason"] == expected and answer["ready"] is (expected is None),
+                    f"the catalogue's reason for {label}: {answer['blocked_reason']!r}, not {expected!r}")
+
+    validator.result.errors.clear()
+
+
 def verify_ready_sizes(template: dict, arch: dict) -> None:
     """Every ready size, on the 2 GiB image, without and with the field.
 
@@ -251,6 +330,7 @@ def main() -> int:
         )
 
         verify_minimum_disk(validator, template_schema, template, arch)
+        verify_draft_reason(validator, template_schema, template, arch)
         verify_ready_sizes(template, arch)
 
         validator.result.errors.clear()

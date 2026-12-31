@@ -148,6 +148,19 @@ class SchemaMutationTests(unittest.TestCase):
             "class is required",
         )
 
+    def test_a_draft_template_says_what_it_waits_for(self) -> None:
+        self.assert_mutation_fails(
+            lambda root: self.mutate_yaml(root, "templates/server-debian.yml", lambda d: d.pop("draft_reason")),
+            "a draft Template needs a draft_reason",
+        )
+
+    def test_a_ready_template_waits_for_nothing(self) -> None:
+        self.assert_mutation_fails(
+            lambda root: self.mutate_yaml(root, "templates/server-arch.yml",
+                                          lambda d: d.update(draft_reason="Waits for the arch image.")),
+            "a ready Template cannot carry a draft_reason",
+        )
+
     def test_a_server_template_cannot_offer_vfio(self) -> None:
         self.assert_mutation_fails(
             lambda root: self.mutate_yaml(root, "templates/server-arch.yml",

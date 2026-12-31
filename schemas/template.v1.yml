@@ -93,4 +93,8 @@ optional:
   # or a gaming Template that offers vfio, on a Linux image that supports
   # both devices.
   gpu_lease: {type: str, enum: [optional]}
+  # What a draft waits for, in one sentence the operator reads in the
+  # catalogue and in the Create view. Every draft has it, no ready Template
+  # does; the validator holds the two fields to each other.
+  draft_reason: {type: str, min_length: 1, pattern: "^[A-Z].*[.]$"}
   description: {type: str, min_length: 1}

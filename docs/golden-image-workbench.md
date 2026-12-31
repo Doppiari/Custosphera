@@ -116,7 +116,8 @@ ansible-playbook -K playbooks/workbench-seal.yml -e workbench_domain=arch-dev
 
 Then the import and validation commands the seal prints, `status: sealed`
 and the digest in `images/arch-dev-standard.yml`, `status: ready` in
-`templates/workstation-dev-standard.yml`, and the release.
+`templates/workstation-dev-standard.yml` with its `draft_reason` removed,
+and the release.
 
 ## The disposable browser: `arch-browser`
 

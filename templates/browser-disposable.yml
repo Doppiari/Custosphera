@@ -3,8 +3,9 @@ schema_version: 1
 id: browser-disposable
 display_name: Disposable Browser
 version: "1.0"
-# Draft until arch-browser is captured and sealed.
 status: draft
+draft_reason: >-
+  Waits for the arch-browser image to be captured and sealed in the Workbench.
 class: disposable
 image: arch-browser
 description: >-

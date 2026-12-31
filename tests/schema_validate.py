@@ -323,7 +323,12 @@ class RepositoryValidator:
         if image.get("contains_personal_data"):
             self.fail(where, "a product Template cannot use a personal image")
 
+        if template.get("status") == "draft" and "draft_reason" not in template:
+            self.fail(where, "a draft Template needs a draft_reason")
+
         if template.get("status") == "ready":
+            if "draft_reason" in template:
+                self.fail(where, "a ready Template cannot carry a draft_reason")
             if image.get("status") != "sealed" or not image.get("sha256"):
                 self.fail(
                     where,
