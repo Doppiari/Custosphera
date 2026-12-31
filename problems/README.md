@@ -808,6 +808,10 @@ proof.
   the list of windows limited the compositor's client but not the wait for
   the end of its answer, so a process the client left behind could hold the
   list for as long as it lived; the adapter now limits the read itself.
+- [`sender-threads-test-read-a-process-still-starting.md`](sender-threads-test-read-a-process-still-starting.md):
+  the test of the sender's thread record looked at its stand-in before that
+  was asleep; with a busy disk it still waited for its own file, and the
+  test was red now and then; it now waits for the stand-in.
 - [`wallpaper-choice-replaced-by-an-older-start.md`](wallpaper-choice-replaced-by-an-older-start.md):
   a wallpaper service that restarted during a choice could put the older
   image back, a personal photo included, and the controller and the shell
