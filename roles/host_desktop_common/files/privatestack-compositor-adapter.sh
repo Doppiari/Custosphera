@@ -782,19 +782,25 @@ def compositor_rows(what):
     command prints can stand for the other. Whoever asks is looking for a
     window now: both must fail well inside two seconds. The limit is on the
     end of the answer, not only on the client, because a process the client
-    started can hold the output open; the whole group is killed.
+    started can hold the output open. The client does not get the error
+    output of this command: a process that leaves the group is not killed,
+    and could keep whoever reads that output waiting.
     """
     with subprocess.Popen(
             ["hyprctl", what, "-j"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            start_new_session=True) as client:
+            stderr=subprocess.DEVNULL, start_new_session=True) as client:
         try:
             answer, _ = client.communicate(timeout=COMPOSITOR_SECONDS)
         except subprocess.TimeoutExpired:
             raise ValueError("the compositor did not answer") from None
         finally:
-            # Until it is waited for, the number is still the one of its group.
-            if client.returncode is None:
+            # Always, an interrupt included: the client may have ended and been
+            # waited for while others of its group live, and as long as one
+            # does, the number is not given to another process.
+            try:
                 os.killpg(client.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
     if client.returncode != 0:
         raise ValueError("the compositor failed")
     # A title can hold any byte a client sends, a line break included.

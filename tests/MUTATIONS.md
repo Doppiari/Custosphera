@@ -13951,19 +13951,26 @@ a network. This is software verification only: no real Hyprland was asked, and
 how long the resolver takes for the windows of a full desktop was not measured.
 
 On 2026-12-31 the adapter took the limit on `hyprctl` over from `timeout`
-(`problems/window-list-waited-for-a-held-answer.md`), and contract 4 got a
-compositor that leaves a process holding its answer. The breaks of that code,
-four new ones and three of the table above in their new form:
+(`problems/window-list-waited-for-a-held-answer.md`), and contract 4 got
+compositors whose client leaves a process behind. The breaks of that code; two
+of them, `compositor-waits` and `failure-unseen`, are breaks of the table above
+in their new form, and so is `compositor-asked-to-stop`:
 
 | Mutation | Break | Contract | Observed red diagnostic |
 | --- | --- | --- | --- |
-| `compositor-under-timeout` | `hyprctl` runs under `timeout --signal=KILL 0.7s` again and the read has no limit. | 4 | `... that leaves a process holding its answer gives 0` and a list, asked for after 20007 ms |
-| `compositor-client-alone` | Only the client is killed, not its group. | 4 | `... that does not answer is told after 20.0 s` |
-| `compositor-not-killed` | Nothing is killed when the time is over. | 4 | the same |
-| `compositor-group-shared` | The client gets no session of its own. | 4 | the same, 20.1 s |
-| `compositor-asked-to-stop` | The group gets TERM, not KILL. | 4 | `... that ignores the signal to stop is told after 20.1 s` |
-| `compositor-waits` | `hyprctl` has five seconds. | 4 | `... that does not answer is told after 5.1 s` |
+| `compositor-under-timeout` | `hyprctl` runs under `timeout --signal=KILL 0.7s` again and the read has no limit. | 4 | `... that leaves a process holding its answer gives 0` and a list, asked for after 20009 ms |
+| `compositor-client-alone` | Only the client is killed, not its group. | 4 | `... that waits for a process of its own has a process that outlived the command` |
+| `compositor-not-killed` | Nothing is killed. | 4 | `... that does not answer is told after 20.1 s` |
+| `compositor-group-shared` | The client gets no session of its own. | 4 | the same |
+| `compositor-asked-to-stop` | The group gets TERM, not KILL. | 4 | `... that ignores the signal to stop is told after 20.0 s` |
+| `compositor-waits` | `hyprctl` has five seconds. | 4 | `... that does not answer is told after 5.0 s` |
 | `failure-unseen` | The exit status of `hyprctl` is not looked at. | 4 | `... that fails after its answer gives 0` and a list |
+| `compositor-errors-shared` | The client gets the error output of the command. | 4 | `... whose process leaves its group is told after 20.1 s` |
+| `compositor-killed-when-late-only` | The group is killed only when the time is over. | 4 | `... that fails and leaves a process holding its errors has a process that outlived the command` |
+| `compositor-killed-unless-waited-for` | The group is not killed once the client was waited for. | 4 | the same |
+| `compositor-interrupt-forgotten` | The group is not killed after an interrupt. | 4 | `... that is interrupted has a process that outlived the command` |
 
-All seven were red with the GNU `timeout` of Arch, and the adapter as it is
-was green in the same run. The other breaks were not replayed.
+All were red with the GNU `timeout` of Arch, and the adapter as it is was green
+in the same run. `compositor-errors-shared` was green at first: killing the
+group ends every process the contract had then, so it has one now that leaves
+the group. The other breaks of the first table were not replayed.

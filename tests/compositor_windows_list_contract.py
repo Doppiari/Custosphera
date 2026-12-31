@@ -14,7 +14,8 @@ a temporary directory; nothing touches a real compositor.
      missing; no Host answer is published on evidence a second old, and what
      is published says when its second ends, however late it is delivered;
   4. a compositor that fails or does not answer gives an error and no list,
-     within two seconds;
+     within two seconds, and no process of its client's group outlives the
+     command, an interrupted one included;
   5. the list has at most 200 windows with fixed fields on one line, and
      counts those it left out; the resolvers it started end with it;
   6. under Sway the list is not available.
@@ -26,9 +27,11 @@ its timing and its failures.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -44,6 +47,7 @@ ADAPTER = ROOT / "roles/host_desktop_common/files/privatestack-compositor-adapte
 RESOLVER = ROOT / "tools/surface_provenance.py"
 BRIDGE = "/usr/local/bin/privatestack-surface-provenance"
 ASKING = "ASKING_SECONDS = 0.9\n"
+COMPOSITOR = "COMPOSITOR_SECONDS = 0.7\n"
 
 FIELDS = {"workspace", "x", "y", "width", "height", "state", "machine", "network", "reason", "asked_ms"}
 NOBODY = {"machine": None, "network": None}
@@ -96,6 +100,7 @@ class Desk:
         self.bin.mkdir()
         self.log = scratch / "questions"
         self.answers = scratch / "answers.json"
+        self.left = scratch / "left"
         self.bridge = scratch / "bridge"
         self.adapter = scratch / "adapter"
         source = ADAPTER.read_text(encoding="utf-8")
@@ -130,6 +135,22 @@ case "$*" in
   *) exit 9 ;;
 esac
 """)
+
+    def leaves(self, redirected: str = "", program: str = "sleep 20") -> str:
+        """A command that leaves a process behind and writes down which."""
+        return f'{program} {redirected} & echo "$$ $!" >> "{self.left}"'
+
+    def nothing_left(self, what: str) -> None:
+        """Every process written down has ended, whatever it held open."""
+        pids = [line.split()[1] for line in self.left.read_text().splitlines()] if self.left.exists() else []
+        until = time.monotonic() + 2
+        while any(Path(f"/proc/{pid}").exists() for pid in pids) and time.monotonic() < until:
+            time.sleep(0.02)
+        alive = [pid for pid in pids if Path(f"/proc/{pid}").exists()]
+        for pid in alive:
+            os.kill(int(pid), signal.SIGKILL)
+        require(not alive, f"contract 4: a compositor {what} has a process that outlived the command")
+        self.left.unlink(missing_ok=True)
 
     def show(self, clients: list[dict] | bytes, answers: dict | None = None,
              monitors: list[dict] | None = None) -> None:
@@ -497,7 +518,12 @@ def check_dead(desk: Desk) -> None:
             "that does not answer": {"clients": "sleep 20", "monitors": "sleep 20"},
             "that stops answering": {"monitors": "sleep 20"},
             "that ignores the signal to stop": {"clients": "trap '' TERM; sleep 20"},
-            "that leaves a process holding its answer": {"clients": f'cat "{desk.scratch}/clients"; sleep 20 &'},
+            "that waits for a process of its own": {"clients": f"{desk.leaves()}; wait"},
+            "that leaves a process holding its answer": {
+                "clients": f'cat "{desk.scratch}/clients"; {desk.leaves()}'},
+            "that fails and leaves a process holding its errors": {"clients": f"{desk.leaves('>/dev/null')}; exit 1"},
+            "that fails and leaves a process holding nothing": {
+                "clients": f"{desk.leaves('>/dev/null 2>&1')}; exit 1"},
             "that is gone": {"clients": "echo no socket; exit 1", "monitors": "exit 1"},
             "that fails after its answer": {"clients": whole},
             "whose second answer fails": {"monitors": f'cat "{desk.scratch}/monitors"; exit 1'},
@@ -530,7 +556,75 @@ def check_dead(desk: Desk) -> None:
                 f"contract 4: a compositor {what} is told as {result.stderr!r}")
         require(took < 2, f"contract 4: a compositor {what} is told after {took:.1f} s")
         require(not desk.questions(), f"contract 4: a compositor {what} has the resolver asked")
+        desk.nothing_left(what)
+
+    # A whole answer is one, but what its client left behind ends all the same.
+    what = "that answers and leaves a process holding nothing"
+    desk.compositor(clients=f"""cat "{desk.scratch}/clients"; {desk.leaves('>/dev/null 2>&1')}""")
+    require(len(desk.listed(f"contract 4, a compositor {what}")["windows"]) == 1,
+            f"contract 4: a compositor {what} gives no window")
+    desk.nothing_left(what)
+
+    # One that leaves the group cannot be killed with it, but holds nobody up.
+    what = "whose process leaves its group"
+    desk.compositor(clients=desk.leaves(program="setsid sleep 20"))
+    result, took = desk.run()
+    for line in desk.left.read_text().splitlines():
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(int(line.split()[1]), signal.SIGKILL)
+    desk.left.unlink()
+    require(result.returncode != 0 and result.stdout == "" and "no window list" in result.stderr,
+            f"contract 4: a compositor {what} gives {result.returncode} and {result.stdout!r}")
+    require(took < 2, f"contract 4: a compositor {what} is told after {took:.1f} s")
     desk.compositor()
+
+
+def check_interrupted(desk: Desk) -> None:
+    """An interrupt while a process of a client that has ended holds the answer.
+
+    The adapter has more time here, so that only the interrupt can end it.
+    """
+    what = "that is interrupted"
+    require(desk.source.count(COMPOSITOR) == 1, "the adapter does not bound its reads of the compositor once")
+    desk.adapter.write_text(desk.source.replace(COMPOSITOR, "COMPOSITOR_SECONDS = 15.0\n"), encoding="utf-8")
+    desk.show([window(1)])
+    desk.compositor(clients=desk.leaves())
+    # A command started in the background ignores interrupts, and so would
+    # everything it starts; a handler here is the default again in the adapter.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    command = subprocess.Popen(["bash", str(desk.adapter), "windows-list"], env=desk.env, text=True,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True)
+    try:
+        until = time.monotonic() + 10
+        while not ended(desk.left):
+            require(time.monotonic() < until, "contract 4: the client to interrupt did not end")
+            time.sleep(0.02)
+        os.killpg(command.pid, signal.SIGINT)
+        started = time.monotonic()
+        output, _ = command.communicate(timeout=30)
+        took = time.monotonic() - started
+    finally:
+        signal.signal(signal.SIGINT, before)
+        if command.poll() is None:
+            os.killpg(command.pid, signal.SIGKILL)
+    require(command.returncode != 0 and not output,
+            f"contract 4: a compositor {what} gives {command.returncode} and {output!r}")
+    desk.nothing_left(what)
+    require(took < 2, f"contract 4: a compositor {what} is told after {took:.1f} s")
+    desk.compositor()
+    desk.patient(False)
+
+
+def ended(left: Path) -> bool:
+    """The client that wrote the line has ended and nobody has waited for it."""
+    text = left.read_text() if left.exists() else ""
+    if not text.endswith("\n"):
+        return False
+    try:
+        return Path(f"/proc/{text.split()[0]}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except FileNotFoundError:
+        return True
 
 
 def check_bound(desk: Desk) -> None:
@@ -556,7 +650,8 @@ def check_sway(desk: Desk) -> None:
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="custosphera-windows-") as name:
         desk = Desk(Path(name))
-        for check in (check_places, check_names, check_unproven, check_time, check_expiry, check_dead, check_bound, check_sway):
+        for check in (check_places, check_names, check_unproven, check_time, check_expiry, check_dead,
+                      check_interrupted, check_bound, check_sway):
             check(desk)
     print("Compositor windows list contract: OK")
     return 0

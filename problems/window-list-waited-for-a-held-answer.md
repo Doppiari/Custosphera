@@ -43,16 +43,29 @@ seen on a desktop.
 
 The adapter no longer runs `timeout` for this verb. It starts `hyprctl` in a
 session of its own, gives the whole answer, its end included, the same 0.7
-seconds, and otherwise kills the client's process group and gives no list. An
-interrupted command kills it as well.
+seconds, and gives no list without it. The client's process group is killed on
+every way out, also when the client answered, failed, or had already ended when
+an interrupt came: a first form of the correction killed it only while the
+client had not been waited for, and Python waits for it before it reports the
+interrupt.
+
+The client no longer gets the error output of the command either. A process
+that kept only that open did not hold the adapter, but it held whoever read
+both outputs, for twenty seconds in the contract.
+
+Two limits remain. A process that leaves the client's group is not killed; it
+holds nobody up. An adapter whose Python is itself killed, rather than
+interrupted, kills nothing.
 
 The two seconds and the contract's stand-ins did not change.
 
 ## Regression proof
 
-Contract 4 has one more compositor, which answers and leaves a process holding
-its answer. With the adapter as it was, that case is red on Arch with the
-installed `timeout`. With a `timeout` that signals only its child, placed first
+Contract 4 has compositors whose client leaves a process that holds its answer,
+its errors or nothing, or that leaves its group, and an interrupt after the
+client has ended. It writes down each process left behind and requires that it
+has ended, whatever it held. With the adapter as it was, the first of those
+cases is red on Arch with the installed `timeout`. With a `timeout` that signals only its child, placed first
 in the `PATH`, the old adapter was red here with the line CI printed (20.1
 seconds) and the corrected one is green.
 
