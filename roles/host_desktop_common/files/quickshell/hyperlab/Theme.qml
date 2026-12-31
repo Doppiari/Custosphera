@@ -275,13 +275,26 @@ Scope {
         return theme.provenanceNames[key];
     }
 
+    // The five trust networks, by their exact id.
+    function reviewedNetwork(name) {
+        const key = String(name);
+
+        return key !== "host" && theme.provenanceIdentities.indexOf(key) >= 0;
+    }
+
     // The name of a declared network. One that is not a trust network is
-    // shown by its id as written: a network called "trusted" is not Trusted.
+    // shown by its id as written, after the word "custom" when that id reads
+    // like a name above, whatever its capitals: a network called "trusted" is
+    // not Trusted. An id has no space, so none can be written that way.
     function networkLabel(name) {
         const key = String(name);
 
-        return key !== "host" && theme.provenanceIdentities.indexOf(key) >= 0
-            ? theme.provenanceLabel(key) : key;
+        if (theme.reviewedNetwork(key))
+            return theme.provenanceLabel(key);
+
+        return Object.values(theme.provenanceNames).some(
+            label => label.toLowerCase() === key.toLowerCase())
+            ? "custom " + key : key;
     }
 
     function networkLabels(names) {

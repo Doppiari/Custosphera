@@ -1649,15 +1649,15 @@ NITRO_HELPERS = r"""
             }
 """
 
-# One network for each id and one that only borrows a display name. One Machine
-# in each of the five, one known only by its attachment and one only by its
+# One network for each id and three whose id reads like a display name. One
+# Machine in each of them, one known only by its attachment and one only by its
 # identity. No Machine is named after a network.
 NAMED_NETWORKS = [
     {"name": name, "state": "active", "subnet": f"192.0.2.{index * 32}/27", "forward": forward,
      "trust": trust, "gateway": f"192.0.2.{index * 32 + 1}", "dhcp": False}
     for index, (name, forward, trust) in enumerate((
         ("clean", "nat", 3), ("dev", "nat", 2), ("services", "nat", None), ("dirty", "nat", 1),
-        ("lab", "isolated", 0), ("trusted", "nat", None)))
+        ("lab", "isolated", 0), ("trusted", "nat", None), ("Trusted", "nat", None), ("Offline", "nat", None)))
 ]
 NAMED_MACHINES = [
     dict(MACHINE_TEMPLATE, name=f"desk-{index}", provenance=name, network=name, networks=[name],
@@ -1666,6 +1666,10 @@ NAMED_MACHINES = [
 ]
 NAMED_MACHINES += [dict(NAMED_MACHINES[4], name="desk-5", provenance="unclassified"),
                    dict(NAMED_MACHINES[0], name="desk-6", network=None, networks=None)]
+NAMED_MACHINES += [
+    dict(NAMED_MACHINES[5], name=f"desk-{index}", network=name, networks=[name])
+    for index, name in enumerate(("trusted", "Trusted", "Offline"), start=7)
+]
 NAMED_PLAN = {"phase": "create-plan", "plan": {
     "schema": 1, "machine_id_pattern": "^[a-z0-9][a-z0-9-]{1,30}$", "host": {"vcpus": 8},
     "guest_key": {"available": True, "reason": "", "fingerprint": "SHA256:fixture"},
@@ -1694,6 +1698,15 @@ NETWORK_NAMES = r"""
             }
             function ids(root) { return texts(root, []).filter(text => /\b(clean|dirty|lab)\b/i.test(text)); }
             function says(root, word) { return texts(root, []).some(text => text === word); }
+            // The heading of a group as it is drawn, and not the words of its tiles.
+            function heading(group) {
+                const found = nodes(group, item => item.Accessible.role === Accessible.Heading && item.visible);
+                if (found.length !== 1) return "";
+                return found[0].font.capitalization === Font.AllUppercase ? found[0].text.toUpperCase() : found[0].text;
+            }
+            // Three networks are not reviewed and read like one that is.
+            const custom = {trusted: "custom trusted", Trusted: "custom Trusted", Offline: "custom Offline"};
+            const every = Object.values(shown).concat(Object.values(custom)).join(",");
 
             for (const id in shown)
                 check(sharedTheme.provenanceLabel(id) === shown[id] && sharedTheme.networkLabel(id) === shown[id],
@@ -1702,12 +1715,15 @@ NETWORK_NAMES = r"""
                   "an identity outside the reviewed set is not Unknown");
             check(sharedTheme.provenanceLabel("unclassified") === "Unclassified" && sharedTheme.provenanceLabel("") === "Unclassified",
                   "an unclassified identity is not Unclassified");
-            check(sharedTheme.networkLabel("trusted") === "trusted" && sharedTheme.networkLabel("host") === "host",
-                  "a network that is not one of the five borrowed a reviewed name");
+            for (const [name, label] of Object.entries(custom).concat([["host", "custom host"], ["DEV", "custom DEV"],
+                                         ["hl-lab-testbed", "hl-lab-testbed"], ["trusted-2", "trusted-2"], ["Clean", "Clean"]]))
+                check(sharedTheme.networkLabel(name) === label,
+                      "a network that is not one of the five borrowed a reviewed name");
 
             sharedState.applyFeatures('{"networks_view_enabled":true}');
             sharedState.applyOutsideDomainsPayload(JSON.stringify({machines_available: true,
                 machines: sharedState.machines.concat([{name: "outside-1", state: "running", networks: ["dirty", "trusted"],
+                    memory_mb: 2048, vcpus: 2, lifecycle: "external"}, {name: "outside-2", state: "running", networks: null,
                     memory_mb: 2048, vcpus: 2, lifecycle: "external"}])}));
             sharedState.networksMachinesVisible = true;
             sharedSurfaces.openWorkspace("machines");
@@ -1721,12 +1737,17 @@ NETWORK_NAMES = r"""
                     check(card !== null && says(card, shown[id])
                           && card.Accessible.name.indexOf("Network " + shown[id] + ", ") === 0,
                           "a network card does not show the display name");
-                    check(says(find(stage, "machine-group-" + id), shown[id]),
-                          "a group of Machines does not show the display name");
+                    check(heading(find(stage, "machine-group-" + id)) === shown[id].toUpperCase(),
+                          "the heading of a group is not the display name of its network");
                 }
-                check(says(find(stage, "band-entry-trusted"), "trusted"),
-                      "a network called trusted is not shown by its id");
-                check(texts(find(stage, "external-machine-outside-1"), []).some(text => text === "Network Risky, trusted"),
+                for (const id in custom) {
+                    const card = find(stage, "band-entry-" + id);
+                    check(says(card, custom[id]) && card.Accessible.name.indexOf("Network " + custom[id] + ", ") === 0,
+                          "the card of a custom network reads like a reviewed one");
+                    check(heading(find(stage, "machine-group-" + id)) === custom[id],
+                          "the heading of a custom network reads like another one");
+                }
+                check(texts(find(stage, "external-machine-outside-1"), []).some(text => text === "Network Risky, custom trusted"),
                       "an external Machine does not show the names of its networks");
                 for (const layout of ["grid", "list"]) {
                     stage.layoutMode = layout;
@@ -1736,9 +1757,14 @@ NETWORK_NAMES = r"""
                 stage.layoutMode = "grid";
 
                 // The field finds a network by what the page shows and by its id.
-                for (const [query, found] of [["risky", "desk-3"], ["dirty", "desk-3"], ["offline", "desk-4,desk-5"],
-                                              ["lab", "desk-4,desk-5"], ["trusted", "desk-0,desk-6"], ["clean", "desk-0,desk-6"]]) {
+                for (const [query, found, outside] of [
+                        ["risky", "desk-3", "outside-1"], ["dirty", "desk-3", "outside-1"], ["services", "desk-2", ""],
+                        ["offline", "desk-4,desk-5,desk-9", ""], ["lab", "desk-4,desk-5", ""],
+                        ["trusted", "desk-0,desk-6,desk-7,desk-8", "outside-1"], ["clean", "desk-0,desk-6", ""],
+                        ["outside", "", "outside-1,outside-2"]]) {
                     stage.query = query;
+                    check(stage.filteredOutside.map(row => row.name).join(",") === outside,
+                          "the filter does not find an external Machine by the name and the id of its network");
                     check(stage.filtered.map(row => row.name).sort().join(",") === found,
                           "the filter does not find a network by its name and by its id");
                 }
@@ -1761,20 +1787,24 @@ NETWORK_NAMES = r"""
                     check(choice !== null && says(choice, shown[id]) && choice.accessibleName === shown[id] + " network",
                           "New Machine does not show the display name of a network");
                 }
-                check(ids(find(workspaceSurface, "createBack").parent.parent).length === 0,
+                // The whole page: the Back control stands in its heading, the form in its body.
+                let form = find(workspaceSurface, "createBack");
+                while (form !== null && form.bodyTop === undefined) form = form.parent;
+                check(form !== null && find(form, "createSubmit") !== null && says(form, "Network")
+                      && ids(form).length === 0,
                       "New Machine shows the id of a network as its name");
-                find(workspaceSurface, "createName").text = "desk-9";
+                find(workspaceSurface, "createName").text = "desk-10";
                 find(workspaceSurface, "createNetwork-dirty").activated();
                 find(workspaceSurface, "createSubmit").activated();
                 check(sharedMachineActions.created.length === 1
                       && JSON.stringify(sharedMachineActions.created[0])
-                         === JSON.stringify(["any-network", "desk-9", "permanent", "dirty", "balanced"]),
+                         === JSON.stringify(["any-network", "desk-10", "permanent", "dirty", "balanced"]),
                       "a Machine on Risky does not send the id dirty");
 
                 // No page shows the map, but its surface is still shipped.
                 const map = Qt.createComponent(Qt.resolvedUrl("InteractiveMapSurface.qml")).createObject(
                     window.contentItem, {width: 900, height: 600, shellState: sharedState, theme: sharedTheme});
-                check(map.visible && map.listEntries.map(row => row.title).join(",") === "Trusted,Dev,Services,Risky,Offline,trusted"
+                check(map.visible && map.listEntries.map(row => row.title).join(",") === every
                       && map.topology.networks[3].id === "dirty"
                       && map.topology.networks[3].machines[0].networks.join(",") === "Risky",
                       "the map shows the id of a network as its name");
@@ -1788,8 +1818,14 @@ NETWORK_NAMES = r"""
                 sharedSurfaces.openWorkspacePage("controls", "networks", false);
                 sharedState.networkFixtureComplete(JSON.stringify(@@NAMED_NETWORKS@@), 0);
                 const page = find(workspaceSurface, "networks-page");
-                check(says(page, "Trusted") && says(page, "Offline") && says(page, "trusted") && ids(page).length === 0,
+                check(says(page, "Trusted") && says(page, "Offline") && Object.values(custom).every(name => says(page, name)) && ids(page).length === 0,
                       "the Networks page shows the id of a network as its name");
+
+                // The ladder of the graphics card, as the documentation writes it.
+                sharedSurfaces.openWorkspacePage("diagnostics", "isolation", false);
+                check(["Trusted rung 3", "Dev rung 2", "Risky rung 1", "Offline rung 0"].every(
+                          words => says(workspaceSurface, words)) && ids(workspaceSurface).length === 0,
+                      "the ladder shows the id of a network as its name");
 
                 for (const mode of ["", "clipboard"]) {
                     sharedSurfaces.openLauncher("", mode);

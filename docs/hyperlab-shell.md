@@ -625,11 +625,13 @@ the screen and for a screen reader:
 
 Commands use the id, and so do specs, bridges, firewall rules and colours:
 a Machine made on **Risky** is made with the network `dirty`. The filter of
-Machines and the launcher find a network by either word. Any other declared
-network is shown by its id as written, so one called `trusted` does not read
-Trusted. An identity the shell does not know reads **Unknown**, and one nobody
-classified reads **Unclassified**. `Theme.qml` holds the names; no other file
-builds one.
+Machines and the launcher find a network by either word; the filter does so
+for the external Machines too. Any other declared network is shown by its id
+as written, and no heading puts it in capitals. When that id reads like a name
+of the shell, whatever its capitals, the word `custom` stands before it: a
+network called `trusted` reads `custom trusted`, not Trusted. An identity the
+shell does not know reads **Unknown**, and one nobody classified reads
+**Unclassified**. `Theme.qml` holds the names; no other file builds one.
 
 ### The selected machine
 
@@ -1230,7 +1232,7 @@ Read-only, ordered by the questions an operator asks.
   state. Reboot and power-cycle both begin and end in Running, so Running
   alone is never accepted as proof that those lifecycle transitions occurred.
 - **Isolation and GPU** — current owner, boot claim, observation age, the
-  four-rung handoff ladder (CLEAN 3 · DEV 2 · DIRTY 1 · LAB 0), HOST above it
+  four-rung handoff ladder (TRUSTED 3 · DEV 2 · RISKY 1 · OFFLINE 0), HOST above it
   as control plane and SERVICES in its own compartment outside the ladder.
   The diagram explains policy; it performs no handoff.
 - **Inventory** — whether the inventory can be trusted right now, and the

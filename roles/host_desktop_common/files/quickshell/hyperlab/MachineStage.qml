@@ -117,7 +117,10 @@ Item {
             && (stage.stateFilter !== "stopped" || !running)
             && (needle.length === 0
                 || (row.name + " " + (stage.inventoryAvailable ? "external" : "membership unknown")
-                    + " " + row.state).toLowerCase().indexOf(needle) >= 0);
+                    + " " + row.state
+                    + (Array.isArray(row.networks)
+                        ? " " + row.networks.join(" ") + " " + stage.theme.networkLabels(row.networks) : ""))
+                    .toLowerCase().indexOf(needle) >= 0);
     })
 
     readonly property var groups: {
@@ -479,6 +482,9 @@ Item {
                             tokens: stage.tokens
                             theme: stage.theme
                             label: modelData.title
+                            verbatim:
+                                !!modelData.identity
+                                && !stage.theme.reviewedNetwork(modelData.identity)
                             description: modelData.description
 
                             trailing: [

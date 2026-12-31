@@ -504,7 +504,7 @@ today. It may get one after the GPU lease ([ADR 0019](adr/0019-gpu-lease.md)),
 which starts with another Template; that is a separate, later decision.
 
 In the shell: **Machines → New Machine**, Personal Workstation, network
-`clean`, Balanced (a 20 GiB disk and 4 vCPUs). By hand:
+**Trusted** (`clean`), Balanced (a 20 GiB disk and 4 vCPUs). By hand:
 
 ```bash
 hyperlabctl machine create workstation-personal conti --display-name "Conti"

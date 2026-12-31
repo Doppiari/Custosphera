@@ -14213,8 +14213,8 @@ that failed. These observations are software verification only.
 The scenario `network-names` of `tests/host_quickshell_runtime_contract.py`
 opens the real Machines page as a grid and as a list, the pane of a Machine,
 New Machine, the Networks page and the launcher, with one network for each of
-the five ids and one called `trusted`. No page shows the map, so the scenario
-makes one itself. It reads every visible text and every spoken name, and the
+the five ids and three called `trusted`, `Trusted` and `Offline`. No page
+shows the map, so the scenario makes one itself. It reads every visible text and every spoken name, and the
 request a Machine on Risky sends.
 
 Run on 2026-12-31, each break alone in a copy of the shell's files. The
@@ -14228,7 +14228,7 @@ scenario was green on the unbroken copy in the same run.
 | `band-name-from-id` | `NetworkBand.qml` builds the name from the id. | `a network card does not show the display name` |
 | `band-spoken-id` | It says the id to a screen reader. | the same |
 | `band-filter-name` | A card filters by the display name. | `a network card no longer filters by the id` |
-| `group-name-from-id` | `MachineStage.qml` builds the title of a group from the id. | `the Machines page shows the id of a network as its name` |
+| `group-name-from-id` | `MachineStage.qml` builds the title of a group from the id. | `the heading of a group is not the display name of its network` |
 | `external-id` | It shows the ids of an external Machine's networks. | `an external Machine does not show the names of its networks` |
 | `filter-id-only` | The filter knows only the id of a Machine's identity. | `the filter does not find a network by its name and by its id` |
 | `filter-networks-id-only` | It knows only the ids of a Machine's attachments. | the same |
@@ -14245,11 +14245,27 @@ scenario was green on the unbroken copy in the same run.
 | `unknown-raised` | It does so for an identity it does not know. | `an identity outside the reviewed set is not Unknown` |
 | `unclassified-unknown` | It calls an unclassified identity Unknown. | `an unclassified identity is not Unclassified` |
 | `names-swapped` | It calls `dirty` Trusted. | `a network id lost its display name` |
+| `custom-unmarked` | It shows a custom network called `trusted` by its id alone. | `a network that is not one of the five borrowed a reviewed name` |
+| `custom-exact-case` | It marks `Trusted` and not `trusted`. | the same |
+| `custom-always` | It marks every custom network. | the same |
+| `custom-heading-capitals` | `SectionHeader.qml` puts every heading in capitals. | `the heading of a custom network reads like another one` |
+| `custom-heading-not-told` | `MachineStage.qml` does not tell it which heading is an id. | the same |
+| `reviewed-heading-verbatim` | It says that every heading is one. | `the heading of a group is not the display name of its network` |
+| `heading-borrows-name` | The heading of Risky says Trusted; its tile still says Risky. | the same |
+| `form-says-id` | The form of New Machine writes "Dirty network". | `New Machine shows the id of a network as its name` |
+| `external-filter-none` | The filter does not know the networks of an external Machine. | `the filter does not find an external Machine by the name and the id of its network` |
+| `external-filter-id-only` | It knows only their ids. | the same |
+| `external-filter-name-only` | It knows only their names. | the same |
+| `ladder-id` | `PolicyCell.qml` says the id to a screen reader. | `the ladder shows the id of a network as its name` |
+| `ladder-id-drawn` | It draws the id. | the same |
 
 The first form of the scenario was green for every break of a view: it left
 its checks to a timer and did not return, so the harness ended before them.
 `filter-id-only` and `filter-networks-id-only` were green until a Machine was
 known by its attachment alone and another by its identity alone.
+`heading-borrows-name` and `form-says-id` were green until the scenario read
+the heading of a group apart from its tiles, and the whole page of New Machine
+instead of its heading.
 
 The search has its breaks in `LauncherSurface.qml` too, and the scenario
 `launcher-search` of `tests/host_quickshell_clipboard_contract.py` sees them:
