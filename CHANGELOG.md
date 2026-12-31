@@ -12,7 +12,8 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 - **Changed:** **New Machine** now lists every Template. The ones that cannot be used yet are
   under **Not available yet**, dimmed, each with what it waits for, instead of being left out.
-  This passes the automated tests; it has not been seen on a laptop yet.
+  The page now opens with the first server without the graphics card already chosen, so only
+  its name is missing. This passes the automated tests; it has not been seen on a laptop yet.
 - **Fixed:** when the SSH key for Machines cannot be read, **New Machine** says so in a sentence
   that names the key, and no longer shows a system error with the full path of your home folder.
 - **Added:** the firewall rule that keeps Machines off the home network is now also tested by

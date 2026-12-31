@@ -73,13 +73,28 @@ Item {
         }
     }
 
-    // What a Machine from it is. A Template that is not ready resolves no
-    // resources, and without a password it is not called a server: it may be
-    // one, a service or a browser.
+    // The Template the form opens on: the first server without the GPU, which
+    // takes nothing another Machine may hold, or else the first that can be
+    // created. The operator's own choice is never replaced.
+    function chooseDefault() {
+        if (view.shellState.createPlan.state !== "ok" || view.templateId !== "")
+            return;
+
+        const ready = view.shellState.createPlan.templates.filter(entry => entry.creatable);
+        const first = ready.find(entry => !entry.password && entry.device === "standard")
+            || ready[0];
+
+        if (first !== undefined)
+            view.choose(first.id);
+    }
+
+    // What a Machine from it is. A blocked Template without a password may be
+    // a service or a browser: only the id of a server, which the review gate
+    // holds to its class, makes it one.
     function templateSummary(entry) {
         const kind = entry.password
             ? "Workstation · desktop and password"
-            : (entry.resourceProfiles.length > 0 ? "Server · SSH only" : "");
+            : (entry.creatable || entry.id.startsWith("server-") ? "Server · SSH only" : "");
 
         return [
             kind,
@@ -130,6 +145,14 @@ Item {
                 );
                 view.closed();
             }
+        }
+    }
+
+    Connections {
+        target: view.shellState
+
+        function onCreatePlanChanged() {
+            view.chooseDefault();
         }
     }
 
@@ -260,7 +283,7 @@ Item {
                     tokens: view.tokens
                     theme: view.theme
                     label: "Template"
-                    description: "Each Template pins one sealed image and what a Machine may be."
+                    description: "Each ready Template pins one sealed image and what a Machine may be."
                 }
 
                 Flow {

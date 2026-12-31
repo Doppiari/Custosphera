@@ -108,6 +108,16 @@ DRAFTS = {"browser-disposable": "arch-browser", "server-debian": "debian-server"
           "svc-jellyfin": "debian-server", "workstation-dev-standard": "arch-dev-standard"}
 
 
+def check_resolves_nothing(plan: dict, label: str) -> int:
+    """No entry that cannot be created offers resources, whatever blocks it."""
+    blocked = [entry for entry in plan["templates"] if not entry["creatable"]]
+    for entry in blocked:
+        require(entry["blocked_reason"] != "", f"{label}: {entry['id']} is blocked without a reason")
+        require(entry["profiles"] == {} and entry["custom"] is None and entry["resource_profiles"] == [],
+                f"{label}: {entry['id']} is blocked and still offers resources: {entry}")
+    return len(blocked)
+
+
 def check_blocked(repo: Path, by_id: dict[str, dict]) -> None:
     """The plan lists every Template; a draft says why and resolves nothing."""
     published = {path.stem for path in (repo / "templates").glob("*.yml")}
@@ -121,9 +131,6 @@ def check_blocked(repo: Path, by_id: dict[str, dict]) -> None:
         require(entry["creatable"] is False, f"{name} is a draft and can be created: {entry}")
         require(entry["blocked_reason"] == f"{written} Image {image}: not built.",
                 f"{name} does not say what it waits for: {entry['blocked_reason']!r}")
-        # Its image has no size yet, so nothing it would give is known.
-        require(entry["profiles"] == {} and entry["custom"] is None and entry["resource_profiles"] == [],
-                f"{name} is blocked and still offers resources: {entry}")
 
 
 def check_plan(repo: Path, home: Path) -> None:
@@ -136,6 +143,8 @@ def check_plan(repo: Path, home: Path) -> None:
     by_id = {entry["id"]: entry for entry in plan["templates"]}
 
     check_blocked(repo, by_id)
+    require(check_resolves_nothing(plan, "a good key") == len(DRAFTS) + 1,
+            "more is blocked than the drafts and the unreviewed workstation")
     server = by_id["server-arch"]
     require(server["creatable"] and server["provision"] == {"profile_playbook": None, "password": False},
             f"server Template not offered as SSH-only: {server}")
@@ -250,6 +259,7 @@ def check_key_refusals(root: Path, repo: Path) -> None:
         require(not plan["guest_key"]["available"], f"{label} key accepted")
         require(all(not entry["creatable"] for entry in plan["templates"]),
                 f"a Template was creatable without a valid guest key ({label})")
+        check_resolves_nothing(plan, f"{label} key")
     home = root / "home-link"
     (home / ".ssh").mkdir(parents=True)
     target = root / "elsewhere.pub"
@@ -275,6 +285,7 @@ def check_unreadable_key(root: Path, repo: Path) -> None:
             if entry["id"] in DRAFTS:
                 require(f"Image {DRAFTS[entry['id']]}: not built." in entry["blocked_reason"],
                         f"{label}: {entry['id']} lost what it waits for: {entry['blocked_reason']!r}")
+        require(check_resolves_nothing(plan, label) == len(plan["templates"]), f"{label}: a Template is creatable")
         text = json.dumps(plan)
         require("/home/" not in text and str(home) not in text and "Errno" not in text,
                 f"{label}: the plan repeats a path of this host: {text}")

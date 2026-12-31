@@ -53,8 +53,16 @@ OPEN = """
 """
 
 SERVER = OPEN + """
-            check(window.find(workspaceSurface, "createName") === null || !window.find(workspaceSurface, "createName").visible,
-                  "the form showed before a Template was chosen");
+            const chosen = @@PLAN@@.plan.templates.filter(
+                entry => (window.find(workspaceSurface, "createTemplate-" + entry.id) || {}).selected === true);
+            check(chosen.length === 1 && chosen[0].id === "server-arch",
+                  "New Machine does not open on the first server without the GPU");
+            check(window.find(workspaceSurface, "createName").visible
+                  && window.find(workspaceSurface, "createNetwork-" + chosen[0].default_network).selected
+                  && window.find(workspaceSurface, "createLifecycle-" + chosen[0].default_lifecycle).selected
+                  && window.find(workspaceSurface, "createProfile-" + chosen[0].default_resource_profile).selected
+                  && !window.find(workspaceSurface, "createSubmit").enabled,
+                  "the Template chosen on opening has not its own defaults, or could be sent without a name");
             check(sharedState.createProblem({template: ""}) === "Choose a Template",
                   "a request without a Template was not explained");
             const arch = window.find(workspaceSurface, "createTemplate-server-arch");
@@ -138,9 +146,13 @@ WORKSTATION = OPEN + """
 
 # Whether these words are drawn whole somewhere in an item.
 SHOWS = """
+            // As it reaches the screen: every item above it dims it too.
+            function drawn(item) { return item ? item.opacity * drawn(item.parent) : 1; }
             function shows(item, words) {
                 if (!item || item.visible === false) return false;
-                if (item.text === words) return !item.truncated && item.contentWidth <= item.width + 0.5;
+                if (item.text === words)
+                    return !item.truncated && item.contentWidth <= item.width + 0.5
+                        && item.color.a > 0.5 && drawn(item) >= 0.5;
                 return Array.from(item.children || []).some(child => shows(child, words));
             }
 """
@@ -157,8 +169,10 @@ BLOCKED = OPEN + SHOWS + """
                 const done = () => Qt.exit(window.firstFailure < 0 ? 0 : @@BASE@@ + window.firstFailure);
                 check(ready.length > 0 && blocked.length > 0,
                       "the plan has not both ready and blocked Templates");
-                check(window.find(workspaceSurface, "createProblem").text === "Choose a Template",
-                      "a Template was chosen before the operator chose one");
+                const problem = window.find(workspaceSurface, "createProblem").text;
+                check(problem.startsWith("The name needs"), "New Machine opens on something else than a name to give");
+                check(shows(workspaceSurface, "Each ready Template pins one sealed image and what a Machine may be."),
+                      "the page says of the blocked Templates that their image is sealed");
 
                 const heading = window.find(workspaceSurface, "createBlockedHeading");
                 check(heading !== null && heading.visible && heading.label === "Not available yet",
@@ -173,16 +187,18 @@ BLOCKED = OPEN + SHOWS + """
                     const item = card(entry);
                     check(item.visible && item.height > 0, "a blocked Template is not listed");
                     check(top(item) >= top(heading) + heading.height, "a blocked Template is not under its heading");
-                    check(!item.enabled && item.opacity < 1, "a blocked Template is not dimmed");
+                    check(!item.enabled && drawn(item) < 1 && drawn(item) >= 0.5, "a blocked Template is not dimmed");
                     check(entry.blocked_reason.length > 0 && shows(item, entry.blocked_reason)
                           && item.Accessible.description === entry.blocked_reason,
                           "a blocked Template does not say what it waits for");
-                    check(!shows(item, "Server · SSH only · " + entry.os), "a Template that is not ready is called an SSH server");
+                    check(shows(item, "Server · SSH only · " + entry.os) === entry.id.startsWith("server-"),
+                          "a blocked Template is called a server and is none, or the reverse");
                     // By pointer or keyboard, and also past the control itself.
                     item.activate();
                     item.activated();
                     check(!item.selected && !item.activeFocusOnTab
-                          && window.find(workspaceSurface, "createProblem").text === "Choose a Template"
+                          && card({id: "server-arch"}).selected
+                          && window.find(workspaceSurface, "createProblem").text === problem
                           && !window.find(workspaceSurface, "createSubmit").enabled,
                           "a blocked Template could be selected");
                     check(sharedState.createArguments({template: entry.id, name: "srv-09", lifecycle: entry.default_lifecycle,
@@ -217,6 +233,11 @@ NO_KEY = OPEN + SHOWS + """
                   "an empty list of ready Templates is still drawn");
             check(shows(window.find(workspaceSurface, "createTemplate-server-arch"), "Server · SSH only · Arch Linux"),
                   "a ready Template lost what it is because the guest key cannot be read");
+            check(sharedState.createPlan.templates.every(
+                      entry => !window.find(workspaceSurface, "createTemplate-" + entry.id).selected)
+                  && window.find(workspaceSurface, "createProblem").text === "Choose a Template"
+                  && !window.find(workspaceSurface, "createName").visible,
+                  "New Machine opens on a Template that cannot be created");
             window.find(workspaceSurface, "createTemplate-server-arch").activated();
             check(!window.find(workspaceSurface, "createTemplate-server-arch").selected
                   && !window.find(workspaceSurface, "createSubmit").enabled,
@@ -227,6 +248,26 @@ ALL_READY = OPEN + """
             check(window.find(workspaceSurface, "createTemplate-server-arch").enabled
                   && !window.find(workspaceSurface, "createBlockedHeading").visible,
                   "the heading of the blocked Templates shows without any");
+"""
+
+# No server without the GPU: the first Template that can be created.
+NO_SERVER = OPEN + """
+            const first = @@PLAN@@.plan.templates.find(entry => entry.creatable);
+            check(window.find(workspaceSurface, "createTemplate-" + first.id).selected,
+                  "New Machine opens on nothing although a Template can be created");
+"""
+
+# The plan is read again: the operator's choice and words stay.
+KEPT = OPEN + """
+            window.find(workspaceSurface, "createTemplate-server-fedora").activated();
+            window.find(workspaceSurface, "createNetwork-lab").activated();
+            window.find(workspaceSurface, "createName").text = "srv-09";
+            sharedMachineActions.requestCreatePlan();
+            check(window.find(workspaceSurface, "createTemplate-server-fedora").selected
+                  && !window.find(workspaceSurface, "createTemplate-server-arch").selected
+                  && window.find(workspaceSurface, "createNetwork-lab").selected
+                  && window.find(workspaceSurface, "createName").text === "srv-09",
+                  "a new plan replaced what the operator had chosen");
 """
 
 DISPATCH = SERVER + """
@@ -271,6 +312,8 @@ def main() -> int:
     plan = real_plan()
     ready = {**plan, "plan": {**plan["plan"], "templates": [
         entry for entry in plan["plan"]["templates"] if entry["creatable"]]}}
+    no_server = {**plan, "plan": {**plan["plan"], "templates": [
+        entry for entry in plan["plan"]["templates"] if not entry["id"].startswith("server-")]}}
     out_dir = runtime.OUT
     if out_dir:
         Path(out_dir).mkdir(parents=True, exist_ok=True)
@@ -286,6 +329,8 @@ def main() -> int:
             ("create-blocked-narrow", 800, 600, BLOCKED, plan),
             ("create-no-key", 1920, 1080, NO_KEY, real_plan(readable=False)),
             ("create-all-ready", 1920, 1080, ALL_READY, ready),
+            ("create-no-server", 1920, 1080, NO_SERVER, no_server),
+            ("create-kept", 1920, 1080, KEPT, plan),
             ("create-dispatched", 1920, 1080, DISPATCH, plan),
             ("create-unavailable", 1920, 1080, UNAVAILABLE, plan),
         ]

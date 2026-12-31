@@ -940,11 +940,15 @@ only what the Machine factory allows: the Templates, the lifecycles
 chosen Template, its resource profiles with what each resolves to, and
 for custom resources the limits they are checked against (memory floor of
 the image, vCPUs up to the host's, disk at least the sealed image, or the
-smallest disk the Template asks for when that is larger). The
+smallest disk the Template asks for when that is larger). The view opens on
+the first server without the GPU, or else on the first Template that can be
+created, with that Template's defaults and no name: **Create and provision**
+waits for the name. When nothing can be created, nothing is chosen. The
 Templates that cannot be created now come after the others, under **Not
 available yet**: dimmed, impossible to choose, each with what it waits for.
 A draft says it in its own words and then names its image, `not built` or
-`not sealed`. When the host's guest key is missing or cannot be read, every
+`not sealed`. A blocked Template offers no resources in the plan, whatever
+blocks it. When the host's guest key is missing or cannot be read, every
 Template is there and says so first.
 
 `ShellState` validates the plan and turns the form into positional values;

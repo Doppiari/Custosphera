@@ -146,9 +146,9 @@ def _provision(template_id: str, workspace: str) -> dict[str, Any]:
 def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[str, Any]:
     """Every Template, with what a Machine from it may be.
 
-    One the factory would refuse is listed too, not creatable and with the
-    reason. When its Template or image is not ready it resolves no resources:
-    the image has no reviewed size to resolve them from.
+    One that cannot be created now is listed too, not creatable, with the
+    reason and without resources, whatever blocks it: the Template, its image,
+    its provisioning or the guest key.
     """
     root = _repo_root(repo_root)
     if not isinstance(cpu_count, int) or cpu_count < 1:
@@ -165,8 +165,18 @@ def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[
     templates = []
     for entry in template_catalog(root):
         image = _image(root, entry["image"]["id"])
+        provision = _provision(entry["id"], entry["presentation"]["workspace_profile"])
+        unreviewed = provision.pop("blocked_reason", None)
+        # The key first: it is the one the operator can mend on this host.
+        blocked = [] if key_entry["available"] else [key_entry["reason"]]
+        if not entry["ready"]:
+            blocked.append(entry["blocked_reason"])
+        elif unreviewed is not None:
+            blocked.append(unreviewed)
         smallest_disk = entry["minimum_disk_gib"]
-        resource_profiles = entry["resource_profiles"] if entry["ready"] else []
+        # Nothing is offered from a Template that cannot be created now, and
+        # the image of one that is not ready has no reviewed size.
+        resource_profiles = [] if blocked else entry["resource_profiles"]
         profiles = {}
         for profile in resource_profiles:
             if profile != "custom":
@@ -177,14 +187,6 @@ def creation_plan(repo_root: Path | str, *, home: Path, cpu_count: int) -> dict[
         if "custom" in resource_profiles:
             # The same bounds the factory holds a custom request to.
             custom = custom_limits(image, minimum_disk_gib=smallest_disk, cpu_count=cpu_count)
-        provision = _provision(entry["id"], entry["presentation"]["workspace_profile"])
-        unreviewed = provision.pop("blocked_reason", None)
-        # The key first: it is the one the operator can mend on this host.
-        blocked = [] if key_entry["available"] else [key_entry["reason"]]
-        if not entry["ready"]:
-            blocked.append(entry["blocked_reason"])
-        elif unreviewed is not None:
-            blocked.append(unreviewed)
         templates.append({
             "id": entry["id"],
             "display_name": entry["display_name"],

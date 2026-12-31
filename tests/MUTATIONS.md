@@ -14636,30 +14636,36 @@ with the new ones. Without the icon beside the word GPU it has 13.
 
 A draft has a `draft_reason`, the catalogue gives it with the state of its
 image, the creation plan lists every Template and New Machine shows the
-blocked ones apart. A guest key that cannot be read is a sentence
+blocked ones apart and opens on a Template that can be created. A guest key that cannot be read is a sentence
 ([`problems/unreadable-guest-key-showed-the-home-path.md`](../problems/unreadable-guest-key-showed-the-home-path.md)).
 
 Run on 2026-12-31, each break alone in its own copy of the tree; every check
 was green on the unbroken copy in the same run. "Schema" is
 `python tests/c10_machine_factory_schema_contract.py`, "plan" is
 `python tests/c10_machine_creation_plan_contract.py`, "create" is
-`python tests/c10_machine_create_plan_contract.py` and "view" is
+`python tests/c10_machine_create_plan_contract.py`, "published" is
+`python tests/c10_published_template_contract.py` and "view" is
 `python tests/host_quickshell_create_view_contract.py`.
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
 | `draft-without-reason` | The schema validator takes a draft without a reason. | schema: `the schema's answer to a draft Template with draft_reason absent: []` |
-| `ready-with-reason` | It takes a ready Template with one. | schema: `the schema's answer to a ready Template with draft_reason` |
-| `reason-not-a-sentence` | The schema has no pattern for the reason. | schema: `with draft_reason 'Two\nlines.': []` |
-| `factory-ready-with-reason` | The factory takes a ready Template with one. | schema: `the catalogue accepted a ready Template with draft_reason` |
-| `factory-any-reason` | It takes a reason that is not text. | schema: `the catalogue accepted a draft Template with draft_reason None` |
+| `ready-with-reason` | The rule both share takes a ready Template with one. | schema: `the schema's answer to a ready Template with draft_reason` |
+| `validator-forgets-the-rule` | The validator does not apply that rule. | the same |
+| `reason-not-a-sentence` | The schema has no pattern for the reason. | schema: `with draft_reason 'Two\nlines.'` without `does not match` |
+| `factory-any-reason` | The rule takes a reason that is not text. | schema: `the catalogue accepted a draft Template with draft_reason None` |
+| `reason-with-a-tab` | It refuses only a second line. | schema: `the schema's answer to a draft Template with draft_reason 'Waits for\tthe image.': []` |
+| `jellyfin-loses-the-decision` | Jellyfin waits only for its image. | published: `'the decision on how a service is created'` and the sentence without it |
+| `debian-loses-the-agent` | The Debian server does not say why the published image is not enough. | published: `'no guest agent'` and the sentence without it |
 | `catalogue-says-nothing` | The catalogue says "Template is not ready" to every draft. | schema: `the catalogue's reason for a draft Template`; plan: `browser-disposable does not say what it waits for` |
 | `catalogue-drops-image` | A draft's reason leaves its image out. | the same two |
 | `image-always-not-built` | An image sealed without a digest is called not built. | schema: `the catalogue's reason for a draft Template` |
 | `plan-drops-blocked` | The plan skips a Template that is not ready. | plan: `the plan lists` with the ready ones; create: `refused: unknown or unready Template`; view: `the plan has not both ready and blocked Templates` |
 | `blocked-has-profiles` | A blocked Template keeps its resource profiles. | plan: `browser-disposable is blocked and still offers resources` |
-| `blocked-values-only` | It has values for a profile it does not list. | the same |
-| `blocked-creatable` | Every Template is creatable. | plan: `browser-disposable is a draft and can be created`; create: `a Template stayed creatable`; view: `the plan has not both ready and blocked Templates` |
+| `blocked-by-key-has-profiles` | Only one that is not ready loses them. | plan: `workstation-unreviewed is blocked and still offers resources` |
+| `blocked-by-key-has-profiles-only` | So does an unreviewed one, and one blocked by the key keeps them. | plan: `missing key: gaming-clean is blocked and still offers resources` |
+| `blocked-values-only` | It has values for a profile it does not list. | plan: `browser-disposable is blocked and still offers resources` |
+| `blocked-creatable` | Every Template is creatable. | plan: `browser-disposable is a draft and can be created`; create: `a Template stayed creatable`; view: `create-server never completed`, since the chosen Template has no resources |
 | `key-error-through` | The error of the read is the reason. | plan: `refused for the wrong reason: [Errno 13] Permission denied:` with the full path; view: `a Template does not say that the guest key cannot be read` |
 | `key-lstat-is-file` | `Path.is_file()` decides whether the key is there. | plan: `refused for the wrong reason: the guest key ~/.ssh/hyperlab_ed25519.pub is missing` |
 | `key-hides-the-draft` | A bad key takes the place of a draft's reason. | plan: `browser-disposable lost what it waits for` |
@@ -14671,10 +14677,20 @@ was green on the unbroken copy in the same run. "Schema" is
 | `view-chooses-blocked` | `choose()` takes a blocked Template. | view: `a blocked Template could be selected` |
 | `view-no-reason` | The card does not show the reason. | view: `a blocked Template does not say what it waits for` |
 | `view-reason-cut` | The reason is one line with an ellipsis. | the same |
-| `view-browser-is-a-server` | Every Template without a password is a server. | view: `a Template that is not ready is called an SSH server` |
-| `view-server-only-when-ready` | A ready one is no server while the key is bad. | view: `a ready Template lost what it is because the guest key cannot be read` |
+| `view-reason-transparent` | The reason has no opacity. | the same |
+| `view-reason-no-colour` | Its colour is transparent. | the same |
+| `view-card-transparent` | A blocked card has no opacity. | view: `a blocked Template is not dimmed` |
+| `view-browser-is-a-server` | Every Template without a password is a server. | view: `a blocked Template is called a server and is none, or the reverse` |
+| `view-server-only-when-ready` | A blocked server is not called one. | the same |
 | `view-heading-always` | The heading is there with nothing under it. | view: `the heading of the blocked Templates shows without any` |
 | `view-empty-ready-drawn` | The ready list is drawn empty. | view: `an empty list of ready Templates is still drawn` |
+| `view-every-image-sealed` | The heading says that every Template pins a sealed image. | view: `the page says of the blocked Templates that their image is sealed` |
+| `default-none` | The form opens with nothing chosen. | view: `New Machine does not open on the first server without the GPU` |
+| `default-first-of-the-list` | It opens on the first ready Template, which takes the GPU. | the same |
+| `default-server-or-none` | Without a server it opens on nothing. | view: `New Machine opens on nothing although a Template can be created` |
+| `default-without-its-values` | The Template is chosen and its network, lifecycle and size are not. | view: `the Template chosen on opening has not its own defaults, or could be sent without a name` |
+| `default-when-nothing-is-ready` | It opens on a blocked Template when no other is there. | view: `New Machine opens on a Template that cannot be created` |
+| `default-replaces-the-choice` | A plan read again chooses again. | view: `a new plan replaced what the operator had chosen` |
 
 The view is green for `catalogue-says-nothing`: it holds each card to the
 words of the plan it was given, whatever they are. The case `a key of mode
