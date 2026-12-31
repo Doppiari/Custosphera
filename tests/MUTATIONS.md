@@ -14153,10 +14153,11 @@ that its IPC target no longer has, and the look of the pages on a laptop.
 
 `tests/host_quickshell_clipboard_contract.py` types in the real palette with
 key events. Each break was made in `LauncherSurface.qml`, in its own copy of
-the tree, and the three `launcher-*` scenarios were run on it. The contract
-numbers are: 1 a Machine is first and Enter opens its pane, 2 `usb` and `dev`
-still find the USB devices, 3 each word leads to its page, 4 no word lists
-anything that runs, 5 a row says the network and the state.
+the tree, and the three `launcher-*` scenarios and `clipboard-changed` were
+run on it. The contract numbers are: 1 a Machine is first, the closest name is
+first and Enter opens its pane, 2 `usb` and `dev` still find the USB devices,
+3 each word leads to its page, 4 no word lists anything but pages, 5 a row
+says the networks and the state.
 
 | Mutation | Break | Contract | Observed red diagnostic |
 | --- | --- | --- | --- |
@@ -14165,23 +14166,44 @@ anything that runs, 5 a row says the network and the state.
 | `word-start-as-inside` | The start of a later word counts as a match inside one. | 1 | the same |
 | `whole-name-as-start` | The whole name counts as its start. | 1 | `typing dev does not put the Machine dev first` |
 | `network-as-name` | The network of a Machine counts as its name. | 1 | the same |
+| `aliases-as-names` | What a page also answers to counts as its name. | 1 | `another word for a page stands before a name` |
+| `others-alike` | Every match of an alias counts the same. | 1 | the same |
+| `pages-in-catalogue-order` | The pages that match keep the order of the catalogue. | 1 | the same |
+| `state-letters-inside` | A network or a state is found by letters inside it. | 1 | `letters inside a state put its Machines first` |
+| `search-by-provenance-alone` | A Machine does not answer to its networks. | 1 | `the Machines are not in the order of their match` |
+| `search-without-provenance` | A Machine does not answer to its provenance. | none | `a provenance the row says does not find its Machine` |
 | `stop-removed` | `stop` is not a word of the Control Center. | 3 | `stop` `does not lead to its page` |
+| `shut-off-unlisted` | `shut off` is not one. | 3 | `shut off` `does not lead to its page` |
 | `wifi-to-session` | `wifi` leads to the power controls. | 3 | `wifi` `does not lead to its page` |
-| `off-to-command` | `off` is the name of a command that powers off, and not a word of the page. | 4 | `off` `lists something that is not a page` |
-| `words-list-commands` | A word for a page also lists applications and commands. | 4 | the same |
+| `machines-before-words` | The Machines are listed before a word is looked at. | 3, 4 | `off` `does not lead to its page` |
+| `off-to-command` | `off` is the name of a command that powers off, and not a word of the page. | 3, 4 | the same |
+| `words-list-commands` | The rest is listed under the page of a word. | 4 | `lists something that is not a page` |
 | `off-finds-stopped` | A state is found by any of its letters, `shut off` too. | 3 | `the stopped Machines stand before the power controls` |
 | `shut-finds-stopped` | `shut off` is found by its start, as the other states are. | 3 | the same |
-| `state-letters-inside` | The other states are found by letters inside them. | 1 | `letters inside a state put its Machines first` |
 | `unread-is-off` | Every state but `running` reads **off**. | 5 | `a paused Machine is said to be on or off` |
-| `row-without-network` | The network's name is not drawn. | 5 | `the row of a Machine says` the rest |
+| `row-without-network` | The networks are not drawn. | 5 | `the row of a Machine says` the rest |
 | `row-without-state` | The state is not drawn. | 5 | the same |
+| `qt-list-refused` | The networks must be an array of JavaScript's own. | 5 | the same, `unknown network` for every Machine |
+| `network-is-provenance` | The provenance is said as the network. | 5 | `a declared network is not said to be declared` |
+| `declared-unsaid` | A declared network reads as an attached one. | 5 | the same |
+| `none-as-unknown` | No network reads as an unknown one. | 5 | `a Machine with no network is said to have one` |
+| `unread-as-none` | Networks nobody could read read as none. | 5 | the row of the unread Machine says `no network` |
+| `provenance-unsaid` | The provenance is never written. | 5 | `a declared network is not said to be declared`: the word after it is missing |
 | `row-without-marker` | The marker is not drawn. | 5 | `the row of a Machine does not start with the marker of its network` |
+| `marker-always-dev` | The marker is always that of `dev`. | 5 | the same |
+| `marker-from-network` | The marker is that of the first attached network. | 5 | `an attached network gave an unclassified Machine a colour` |
+| `network-wears-colour` | The networks always wear the colour of `dev`. | 5 | the same |
+| `long-list-covers` | A long list of networks is not cut. | 5 | `a long list of networks covers or cuts the rest of the row` |
+| `unknown-in-capitals` | The networks are always in capitals. | 5 | `a row cuts the words of what nobody could read` |
 | `row-not-spoken` | The accessible name leaves the state out. | 5 | `the row of a Machine is not read aloud with its network and state` |
+| `clipboard-shows-networks` | The clipboard list says the networks too. | ADR 0020 | `a target does not show the provenance it is checked against` |
 | `workspace-word-back` | A page has the word "workspace" at its right. | none | `the row of a page says` it |
 | `searched-in-empty` | The empty search lists the two pages of a search. | none | `the empty search changed` |
 | `old-empty-words` | A search with no result says "Nothing matches". | none | `a search with no result does not say Nothing found` |
 | `emergency-to-machines` | `emergency` leads to Machines. | none | `emergency leads somewhere that does not explain it` |
 
-All 21 were red and the unbroken copy is green. `word-start-as-inside` was
+All 40 were red and the unbroken copy is green. `word-start-as-inside` was
 green at first: the contract listed those two Machines in the order it
-expected. These observations are software verification only.
+expected. `search-by-provenance-alone` was first red only for the error of a
+missing row, after a minute and a half; the contract now stops at the check
+that failed. These observations are software verification only.
