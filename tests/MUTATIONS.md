@@ -10825,7 +10825,18 @@ each break in its own copy of the files the two checks read.
 | `fourth-chain-unasked` | The template gains a fourth base chain. | Guard: the same. Bats stays green for the same reason |
 
 All five were red in at least one check, and the unbroken copy is green in both.
-These observations are software verification only.
+
+Then the hook began to count the entries of each chain. The five breaks above
+were run again on it and are red in the same checks. Two new ones, in the hook:
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `twice-any-good` | A chain passes when any of its entries is right, as before. | Bats: `a chain listed twice in the same words refuses the start` and `a chain listed twice with different hooks refuses the start, in either order` |
+| `twice-same-words` | Only entries that differ are refused. | Bats: `a chain listed twice in the same words refuses the start` |
+
+Guard stays green in both: it reads names, not the count. The answers with a
+chain listed twice are made up; no kernel was seen to give one. These
+observations are software verification only.
 
 ## A network's port isolation is compared
 

@@ -124,6 +124,26 @@ refused() {
     refused "chain input"
 }
 
+@test "a chain listed twice in the same words refuses the start" {
+    local chain
+    for chain in "${FORWARD}" "${INPUT}" "${HOME_NETWORK}"; do
+        answer "${TABLE}" "${FORWARD}" "${INPUT}" "${HOME_NETWORK}" "${chain}"
+        start
+        refused "is listed 2 times"
+    done
+}
+
+@test "a chain listed twice with different hooks refuses the start, in either order" {
+    local other="${HOME_NETWORK/\"hook\": \"forward\"/\"hook\": \"input\"}"
+    [ "${other}" != "${HOME_NETWORK}" ]
+    answer "${TABLE}" "${FORWARD}" "${INPUT}" "${HOME_NETWORK}" "${other}"
+    start
+    refused "chain home_network is listed 2 times"
+    answer "${TABLE}" "${FORWARD}" "${INPUT}" "${other}" "${HOME_NETWORK}"
+    start
+    refused "chain home_network is listed 2 times"
+}
+
 @test "a dormant table filters nothing and refuses the start" {
     answer '{"table": {"family": "inet", "name": "lab_isolation", "handle": 1, "flags": ["dormant"]}}' "${FORWARD}" "${INPUT}" "${HOME_NETWORK}"
     start

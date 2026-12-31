@@ -4,8 +4,8 @@
 The chains of `inet lab_isolation` accept by policy: they drop what a guest
 may not reach. With no table in the kernel nothing is dropped, and every
 guest reaches the host. So before a Machine starts, this hook asks the kernel
-for the table and for its three base chains, and refuses the start unless all
-of them are there and at work. It does not read the rules inside them.
+for the table and for its three base chains, and refuses the start unless each
+of them is there exactly once and at work. It does not read the rules inside them.
 
 libvirt passes four arguments (domain, phase, sub-phase, extra) and the domain
 XML on stdin, which this hook does not need. A fifth argument names another
@@ -71,10 +71,15 @@ def check(nft: str) -> None:
     if "dormant" in (tables[0].get("flags") or ()):
         raise Refused("the table is dormant")
     for name, attached in CHAINS:
-        if not any(chain.get("family") == FAMILY and chain.get("table") == TABLE and chain.get("name") == name
-                   and chain.get("type") == "filter" and chain.get("hook") == attached
-                   for chain in objects(items, "chain")):
+        found = [chain for chain in objects(items, "chain")
+                 if chain.get("family") == FAMILY and chain.get("table") == TABLE and chain.get("name") == name]
+        if not found:
             raise Refused(f"the base chain {name} is missing")
+        # Two entries can contradict each other, so neither is believed.
+        if len(found) > 1:
+            raise Refused(f"the base chain {name} is listed {len(found)} times")
+        if found[0].get("type") != "filter" or found[0].get("hook") != attached:
+            raise Refused(f"the chain {name} is not a filter chain on the {attached} hook")
 
 
 def main(argv: list[str]) -> int:

@@ -12,9 +12,11 @@ mean each one has been checked on a laptop. Hardware results are kept
 
 - **Changed:** a Machine on clean, dirty, dev or services reaches the internet but no
   longer the home network: the router, phones, printers and anything else at a private
-  address. A service published to the home network still answers. No Machine starts while
-  this protection is not loaded, so stop every Machine before you apply the host
-  configuration: libvirt must restart once.
+  address. A service published to the home network still answers. The check before a
+  Machine starts now also refuses when the firewall chain that holds these rules is
+  missing; it does not read the rules, so a start does not prove that they are there.
+  Before you apply the host configuration, stop every virtual machine of the system's
+  libvirt, the nested lab included: libvirt must restart once.
 
 ## 2026-12-30
 

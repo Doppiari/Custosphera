@@ -130,8 +130,9 @@ Two things, and no more:
    reaches the host. Before each start, a libvirt hook
    (`/etc/libvirt/hooks/qemu.d/10-hyperlab-lab-isolation`) asks the kernel for
    `inet lab_isolation` and its three base chains, `forward`, `input` and
-   `home_network`. If one is missing, if the table is dormant, or if `nft`
-   fails or does not answer, the start is refused with one line that says why
+   `home_network`. If one is missing, listed twice or not attached to its hook,
+   if the table is dormant, or if `nft` fails or does not answer, the start is
+   refused with one line that says why
    ([`../problems/guests-started-without-the-isolation-table.md`](../problems/guests-started-without-the-isolation-table.md)).
 
 The start check takes effect once libvirt has loaded the hook. If a domain
