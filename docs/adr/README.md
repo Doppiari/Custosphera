@@ -58,7 +58,8 @@ entered the pipeline.
     validation, the choice at start, the inventory's reading of a Machine
     without the GPU, the two starts as reviewed host operations and their
     two rows in the Machines pane are built. An amendment of 2026-12-31
-    lets `workstation-dev` offer the lease; image readiness, Create
+    lets `workstation-dev` offer the lease, and the two gaming Templates
+    offer it since the same day; image readiness, Create
     acceptance and the physical GPU → no-GPU → GPU test remain open (see
     the record's preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —

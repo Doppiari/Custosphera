@@ -19,8 +19,8 @@ carry runtime observations.
 | [`server-arch`](server-arch.yml) | `arch` | permanent or disposable, standard device, dev, services or lab network, SSH only |
 | [`server-debian`](server-debian.yml) | `debian-server` (not built; draft) | permanent or disposable, standard device, dev, services or lab network, SSH only |
 | [`server-fedora`](server-fedora.yml) | `fedora` | permanent or disposable, standard device, dev or lab network, SSH only |
-| [`gaming-clean`](gaming-clean.yml) | `arch` | permanent, VFIO, clean network, GPU class `clean`, Linux Looking Glass, a disk of at least 100 GiB; no game was played on it yet |
-| [`gaming-dirty`](gaming-dirty.yml) | `arch` | permanent, VFIO, dirty network, GPU class `dirty`, Linux Looking Glass, a disk of at least 100 GiB; no game was played on it yet |
+| [`gaming-clean`](gaming-clean.yml) | `arch` | permanent, VFIO, clean network, GPU class `clean`, the GPU lease, Linux Looking Glass, a disk of at least 100 GiB; no game was played on it yet |
+| [`gaming-dirty`](gaming-dirty.yml) | `arch` | permanent, VFIO, dirty network, GPU class `dirty`, the GPU lease, Linux Looking Glass, a disk of at least 100 GiB; no game was played on it yet |
 | [`svc-jellyfin`](svc-jellyfin.yml) | `debian-server` (not built; draft, [ADR 0031](../docs/adr/0031-service-appliance-templates.md)) | permanent, standard device, services network, the appliance of `service-specs/svc-jellyfin.yml` |
 | [`browser-disposable`](browser-disposable.yml) | `arch-browser` (placeholder; draft, [ADR 0030](../docs/adr/0030-disposable-browser-image.md)) | disposable only, standard device, dirty network, no GPU |
 
@@ -97,8 +97,10 @@ non-null profile with `standard` is an error.
 when the default device is `standard`. The factory refuses a Template without
 the key, whatever device the Machine asks for.
 
-`workstation-dev` offers the lease, and no other published Template does. Its
-Machines are created with the GPU, which the first profile pass needs.
+`workstation-dev`, `gaming-clean` and `gaming-dirty` offer the lease, and no
+other published Template does. Their Machines are created with the GPU, which
+the first profile pass needs. A gaming Machine without it is for downloads and
+settings: games need the card.
 
 Checked-in VM specs remain development and hardware fixtures.
 

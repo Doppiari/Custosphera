@@ -2,13 +2,13 @@
 """The published Templates resolve, through the real catalogue, to Machines
 the existing planners accept, pinned to the sealed Golden Image digest.
 
-workstation-dev offers the GPU lease (ADR 0019), and no other published
-Template does:
+workstation-dev, gaming-clean and gaming-dirty offer the GPU lease (ADR 0019),
+and no other published Template does:
 
-  1. A Machine made from it records the lease, its spec and its plan carry
-     it, and its first definition is the shape with the GPU.
+  1. A Machine made from one of them records the lease, its spec and its plan
+     carry it, and its first definition is the shape with the GPU.
   2. Its provisioning steps are those of the same Machine without the lease.
-  3. The catalogue takes the offer.
+  3. The catalogue takes the offers.
 """
 
 from __future__ import annotations
@@ -87,7 +87,8 @@ def check_catalogue() -> None:
     # Each Template that offers the lease is a decision of its own (ADR 0019).
     offers = {path.stem: document["gpu_lease"] for path in sorted((ROOT / "templates").glob("*.yml"))
               if "gpu_lease" in (document := yaml.safe_load(path.read_text()))}
-    assert offers == {"workstation-dev": "optional"}, f"the Templates that offer the GPU lease: {offers}"
+    assert offers == dict.fromkeys(("gaming-clean", "gaming-dirty", "workstation-dev"), "optional"), \
+        f"the Templates that offer the GPU lease: {offers}"
 
 
 def check_refusals() -> None:
@@ -156,7 +157,7 @@ def check_first_definition(plan: dict[str, Any], vfio: dict[str, Any]) -> None:
     assert first == render(guest_gpu_render="with") != render(guest_gpu_render="without")
 
 
-def check_provisioning_is_unchanged() -> None:
+def check_provisioning_is_unchanged(template_id: str, machine: str) -> None:
     """The lease changes no provisioning step: the same Machine, from the
     Template as it is and from a copy that offers no lease."""
     steps = {}
@@ -166,7 +167,7 @@ def check_provisioning_is_unchanged() -> None:
             for name in ("images", "templates", "vm-specs", "group_vars", "schemas"):
                 shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns(".generated"))
             if not offered:
-                path = root / "templates/workstation-dev.yml"
+                path = root / f"templates/{template_id}.yml"
                 template = yaml.safe_load(path.read_text())
                 template.pop("gpu_lease", None)
                 path.write_text(yaml.safe_dump(template, sort_keys=False))
@@ -174,14 +175,14 @@ def check_provisioning_is_unchanged() -> None:
             key.parent.mkdir(parents=True)
             blob = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(32)).decode()
             key.write_text(f"ssh-ed25519 {blob}\n")
-            create_from_template(root, state_home=state, template_id="workstation-dev", machine_id="dev-01",
+            create_from_template(root, state_home=state, template_id=template_id, machine_id=machine,
                                  owner="sid", created_at=CREATED_AT, looking_glass_mode="linux-experimental")
-            record = read_machine("dev-01", state_home=state)
-            assert ("gpu_lease" in record) is offered, f"offered={offered}: {record}"
+            record = read_machine(machine, state_home=state)
+            assert ("gpu_lease" in record) is offered, f"{template_id}, offered={offered}: {record}"
             write_projected_vm_spec(root, record)
-            steps[offered] = provision_steps(root, "dev-01", home=home, runtime_dir=Path("/run/user/4242"),
+            steps[offered] = provision_steps(root, machine, home=home, runtime_dir=Path("/run/user/4242"),
                                              state_home=state)
-    assert steps[True] == steps[False], f"the lease changes the provisioning: {steps}"
+    assert steps[True] == steps[False], f"the lease changes the provisioning of {template_id}: {steps}"
     assert [step["id"] for step in steps[True]["steps"]] == [
         "create-domain", "inventory", "profile-first", "profile-second", "close-access", "verify"], steps[True]
 
@@ -359,7 +360,8 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
     assert entry["image"] == {"id": "arch", "sha256": image["sha256"]}, entry["image"]
 
     described = template.pop("description")
-    for said in described_as:
+    for said in (*described_as, "can also be started without the graphics card, for downloads and settings",
+                 "games need the card"):
         assert said in described, (said, described)
     expected = {
         "schema_version": 1,
@@ -374,7 +376,10 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
         # The desktop and the games are written after the first boot; a
         # disposable Machine would lose them at every stop (ADR 0018).
         "lifecycles": {"permanent": True, "disposable": False},
+        # Created and provisioned with the card; a later start may leave it to
+        # another Machine (ADR 0019).
         "device_capabilities": {"standard": False, "vfio": True},
+        "gpu_lease": "optional",
         # The card at exactly the class of its own network (ADR 0023).
         "gpu_handoff_profiles": {profile: profile == network for profile in ("clean", "dev", "dirty", "lab")},
         "network_allowlist": [network],
@@ -407,6 +412,7 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
     assert record["template"] == {"id": games, "version": "1.1"}
     assert record["image"] == {"id": "arch", "sha256": image["sha256"]}
     assert record["resources"] == {"memory_mb": "auto", "vcpus": 4, "disk_gib": 100}, record["resources"]
+    assert record.get("gpu_lease") == "optional", f"the record's lease on {games}: {record.get('gpu_lease')!r}"
 
     # The real profiles of the two laptops, each with a report of its own card.
     laptops = yaml.safe_load((ROOT / "group_vars/all/hardware.yml").read_text())["host_profiles"]
@@ -419,6 +425,7 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
         spec = yaml.safe_load((root / path).read_text())
         assert spec["network_profile"] == network and spec["device_profile"] == "vfio", spec
         assert spec["gpu_handoff_profile"] == network, spec
+        assert spec.get("gpu_lease") == "optional", f"the spec's lease on {games}: {spec.get('gpu_lease')!r}"
         assert spec["resources"] == {"memory_mb": "auto", "vcpus": 4, "disk_gib": 100}, spec
         assert spec["clipboard"] is False and spec["shared_folders"] is False, spec
         assert spec["image"] == "arch" and spec["image_sha256"] == image["sha256"], spec
@@ -427,6 +434,7 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
         plan = guest_plan.build_plan(root, path, root / "store")
         assert plan["base_path"].endswith("/bases/linux/arch.qcow2"), plan["base_path"]
         assert plan["disk_gib"] == 100 and plan["cloud_init"] is True, plan
+        assert plan["gpu_lease"] == "optional", f"the plan's lease on {games}: {plan['gpu_lease']!r}"
         for laptop, card in (("nitro-3060", ["10de:2520", "10de:228e"]),
                              ("predator-3070", ["10de:249d", "10de:228b"])):
             threads = laptops[laptop]["cpu_pinning"]["host_cpu_threads"]
@@ -446,6 +454,7 @@ def check_gaming(network: str, trust_level: int, machine: str, described_as: tup
             assert result["looking_glass_mode"] == "linux-experimental", result
             assert result["cpu_pinning"]["enabled"] is True, result
             assert len(result["cpu_pinning"]["vcpu_pins"]) == 4, result
+            check_first_definition(plan, result)
 
 
 def check_gaming_captures() -> None:
@@ -485,7 +494,9 @@ def main() -> int:
     check_catalogue()
     check_refusals()
     check_machine_to_plan()
-    check_provisioning_is_unchanged()
+    for template_id, machine in (("workstation-dev", "dev-01"), ("gaming-clean", "games-01"),
+                                 ("gaming-dirty", "mods-01")):
+        check_provisioning_is_unchanged(template_id, machine)
     check_server_arch()
     check_workstation_personal()
     check_workstation_standard()

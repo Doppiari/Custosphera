@@ -320,6 +320,6 @@ would break the existing guest lifecycle without changing what it means.
   (`guest_start_gpu` of `playbooks/vm-start.yml`). Defined without the GPU,
   the Machine keeps its `domains.d` entry, and `gpu_policy_state` compares it
   as for a run with the GPU: `unexpected` is only for a policy beside a
-  Machine whose metadata does not say `gpu-lease="without"`. The Template
-  `workstation-dev` offers the lease; no run without the GPU has been tried on
-  hardware.
+  Machine whose metadata does not say `gpu-lease="without"`. The Templates
+  `workstation-dev`, `gaming-clean` and `gaming-dirty` offer the lease; no run
+  without the GPU has been tried on hardware.

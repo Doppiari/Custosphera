@@ -20,6 +20,11 @@ mean each one has been checked on a laptop. Hardware results are kept
   missing; it does not read the rules, so a start does not prove that they are there.
   Before you apply the host configuration, stop every virtual machine of the system's
   libvirt, the nested lab included: libvirt must restart once.
+- **Added:** a Machine you create from now on as Gaming (clean) or Gaming (dirty) can be
+  started with the graphics card or without it, for downloads and settings while another
+  Machine has the card; games need the card. It is still created with the card, and the
+  gaming Machines you already have keep it at every start. This passes the automated tests;
+  it has not been tried on a laptop yet.
 - **Added:** a Machine you create from now on as a Development Workstation can be started with
   the graphics card or without it: Machines shows **Start with the GPU** and **Start without
   the GPU**, so a second one can run while the first has the card. It is still created with the

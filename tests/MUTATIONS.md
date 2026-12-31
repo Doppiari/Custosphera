@@ -14494,7 +14494,7 @@ unbroken copy is green.
 | Mutation | Break | Observed red |
 | --- | --- | --- |
 | `drop-the-offer` | `templates/workstation-dev.yml` loses `gpu_lease: optional`. | `the Templates that offer the GPU lease: {}`; with `check_machine_to_plan()` run by itself, `the record's lease: None` |
-| `another-template-offers` | `templates/gaming-clean.yml` offers it too. | `the Templates that offer the GPU lease: {'gaming-clean': 'optional', 'workstation-dev': 'optional'}` |
+| `another-template-offers` | `templates/gaming-clean.yml` offers it too. No longer a break: it offers it since the change in the next section. | `the Templates that offer the GPU lease: {'gaming-clean': 'optional', 'workstation-dev': 'optional'}` |
 | `created-without-gpu` | `domain.xml.j2` gives a new Machine with the lease the shape without the GPU. | `the first definition is not the GPU shape` |
 | `lease-changes-steps` | `provision_steps` does not start a new Machine whose record has the lease. | `the lease changes the provisioning` |
 
@@ -14502,6 +14502,34 @@ unbroken copy is green.
 was red for an older reason, `a workstation Template offers the GPU lease
 without the vfio device`, so it said nothing of the new check. This is
 software verification only: no Machine was made or started on a laptop.
+
+### `gaming-clean` and `gaming-dirty` offer the lease
+
+The same contract takes both games Templates the same road. Run on 2026-12-31,
+each break alone in its own copy of the tree with its own bytecode cache; the
+unbroken copy is green. The first check that is red ends the contract, so where
+a break reaches both Templates, the check of each was also run by itself:
+`check_gaming` for all but the last row, `check_provisioning_is_unchanged` for
+the last. Each was red with the diagnostic of its own Template.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `drop-the-clean-offer` | `templates/gaming-clean.yml` loses `gpu_lease: optional`. | `the Templates that offer the GPU lease: {'gaming-dirty': 'optional', 'workstation-dev': 'optional'}`; `check_gaming` by itself, `gaming-clean gpu_lease: None` |
+| `drop-the-dirty-offer` | `templates/gaming-dirty.yml` loses it. | The same line with `gaming-clean` for `gaming-dirty`; `check_gaming` by itself, `gaming-dirty gpu_lease: None` |
+| `clean-does-not-say-it` | The description of `gaming-clean` says "is never started without the graphics card". | The missing words, `can also be started without the graphics card, for downloads and settings`, beside the description |
+| `dirty-does-not-say-it` | The description of `gaming-dirty` says "games run too". | The missing words, `games need the card`, beside the description |
+| `record-only-for-workstations` | The factory records the lease only for a workstation Template. | `gaming-clean, offered=True:` and a record without it; `check_gaming` by itself, `the record's lease on gaming-clean: None` |
+| `spec-only-on-dev` | The projection carries it only on the `dev` network. | `the spec's lease on gaming-clean: None` |
+| `games-created-without-gpu` | `domain.xml.j2` gives a new Machine that is not on `dev` the shape without the GPU. | `the first definition is not the GPU shape` |
+| `lease-changes-the-games-steps` | `provision_steps` does not start a new Machine that has the lease and is not on `dev`. | `the lease changes the provisioning of gaming-clean` |
+
+The last four spare `workstation-dev`, so its own checks stay green under them.
+A fourth Template that offers the lease was not tried as a break of the list of
+offers: every other checked-in Template has no `vfio` device or is of a class
+that may not, so the review gate refuses it first, as it did
+`templates/server-arch.yml` with `a server Template cannot offer the GPU
+lease`. This is software verification only: no Machine was made or started on a
+laptop, and no game was played.
 
 ## Networks have a name on screen and an id below it
 

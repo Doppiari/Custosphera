@@ -2,7 +2,8 @@
 
 Status: accepted (2026-11-05, operator's decision). Amended on 2026-12-31:
 `workstation-dev` offers the lease
-([amendment](#amendment-2026-12-31-workstation-dev-offers-the-lease)).
+([amendment](#amendment-2026-12-31-workstation-dev-offers-the-lease)), and so
+do `gaming-clean` and `gaming-dirty` ([Decision](#decision)).
 
 The decision is recorded in the operator's private notes
 (operator-observed, unpublished), in the 2026-11-05 task entry for ADR 0019
@@ -44,7 +45,11 @@ run, fixed when that run starts.
   Machine is stopped; only one Machine uses the GPU at a time. Other
   workstation and services Templates remain future design space, outside
   this initial rollout and subject to separate decisions and Template
-  review.
+  review. 2026-12-31: `gaming-clean` and `gaming-dirty` offer the lease too.
+  On 2026-12-26 the operator asked that every Machine that may hold the GPU
+  can also be started without it, chosen at start (operator-observed,
+  unpublished). As with `workstation-dev`, their Machines are created with
+  the GPU, and one made before this change keeps it on every run.
 - **Capability.** A Template may offer `gpu_lease: optional` beside the
   existing `vfio` device capability. A Machine created with it is
   GPU-capable: it may run with the GPU or without it. A Machine without it
@@ -99,7 +104,8 @@ default" for that Template alone:
 - `workstation-dev-standard` stays the Template selected on 2026-11-05, a
   draft without the `vfio` device, and the v1 release gate still names it.
 - Every other Template still needs its own decision, and so does another
-  default for `workstation-dev`.
+  default for `workstation-dev`. The two gaming Templates have theirs, under
+  "Initial scope and default".
 - A run without the GPU has no Looking Glass device: its desktop is reached
   on the Machine's console.
 
@@ -113,8 +119,8 @@ default" for that Template alone:
    NVIDIA session starts the session on the emulated display when the
    guest's PCI bus has no NVIDIA display function, and waits for the card
    as before when it has one. No sealed image carries that hook: a
-   `workstation-dev` Machine gets it from its profile pass. No run without
-   the GPU has shown a desktop on hardware: the precondition stays open.
+   `workstation-dev` or gaming Machine gets it from its profile pass. No run
+   without the GPU has shown a desktop on hardware: the precondition stays open.
 2. A Nitro test of the define-then-start sequence with the real NVIDIA
    functions: GPU run, GPU-less run, GPU run again in one boot, Looking
    Glass on the GPU run, SPICE on the GPU-less run, and the ladder level
@@ -252,18 +258,19 @@ preconditions above is completed by that decision.
   nothing records the last run. The holder named by the GPU reading and an
   unread state are still said first, a run with the GPU reads as before,
   and the list and tile words are unchanged.
-- Built: the offer of `workstation-dev` (software-verified in
-  `tests/c10_published_template_contract.py`). A `vfio` Machine made from it
-  records the lease, its spec and its plan carry it, its first definition is
-  the shape with the GPU, and its provisioning steps are those of the same
-  Machine without the lease. No other Template offers it.
+- Built: the offers of `workstation-dev`, `gaming-clean` and `gaming-dirty`
+  (software-verified in `tests/c10_published_template_contract.py`). A `vfio`
+  Machine made from one of them records the lease, its spec and its plan
+  carry it, its first definition is the shape with the GPU, and its
+  provisioning steps are those of the same Machine without the lease. No
+  other Template offers it.
 - Not built: Looking Glass on a run without the GPU. The Sway cockpit starts
   the defined shape; the Sway command palette lists the two actions with
   every other privileged one and only shows their command. Every VFIO
   Machine, one with the lease included, is still created with the GPU.
-- Activation: a Machine made from `workstation-dev` since the amendment, or
-  one whose hand-written spec has the lease, started from the Machines pane
-  or with `guest_start_gpu`. The selected
+- Activation: a Machine made from one of those three Templates since that
+  Template offers the lease, or one whose hand-written spec has the lease, started
+  from the Machines pane or with `guest_start_gpu`. The selected
   [`workstation-dev-standard` Template](../../templates/workstation-dev-standard.yml)
   remains `draft`, with `standard: true` and `vfio: false`. This decision
   neither promotes it nor makes it runnable in both shapes.

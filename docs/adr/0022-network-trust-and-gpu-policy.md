@@ -2,7 +2,8 @@
 
 Status: proposed. No record accepts it. The policy it records is built and
 software-verified. ADR 0019 was accepted on 2026-11-05. Managed starts
-support its per-run lease for an eligible spec. `workstation-dev` offers it.
+support its per-run lease for an eligible spec. `workstation-dev`,
+`gaming-clean` and `gaming-dirty` offer it.
 
 ## Context
 

@@ -16,7 +16,9 @@ description: >-
   Arch gaming on the dirty network with the dedicated graphics card, for mods
   and third-party launchers. Lutris and Wine are installed. Never sign in here
   with an account that owns purchases. After it has used the graphics card,
-  clean and dev Machines need a restart of the computer to use it.
+  clean and dev Machines need a restart of the computer to use it. This Machine
+  can also be started without the graphics card, for downloads and settings;
+  games need the card.
 
 # Permanent only: the desktop and the games are written after the first boot
 # and a disposable Machine would lose them at every stop.
@@ -27,6 +29,10 @@ lifecycles:
 device_capabilities:
   standard: false
   vfio: true
+
+# A Machine made from it may run with the GPU or without it (ADR 0019). It is
+# created with the GPU: the first profile pass installs the driver for it.
+gpu_lease: optional
 
 gpu_handoff_profiles:
   clean: false
