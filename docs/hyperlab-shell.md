@@ -615,7 +615,7 @@ stands alone and the line starts with **reaches every network**.
 
 With the Networks view enabled (the default), the band shows one card per
 declared network in palette order, with its subnet, live gateway and DHCP range,
-forwarding mode, configured GPU level and outbound policy. Lab can serve
+forwarding mode, configured GPU level and outbound policy. Offline can serve
 DHCP at its gateway while having **No route out**. Known NAT networks read
 **Internet via NAT** when the reported mode agrees with the flow matrix.
 A network absent from the matrix or a mode that conflicts with it shows
@@ -698,6 +698,27 @@ real Qt key events. Its optional `--render-dir DIRECTORY` writes native
 fixtures at 1920×1080 cover zero Machines, five networks, thirty Machines
 and the isolated network selected.
 Only transports are substituted; physical acceptance on Nitro remains open.
+
+### Network names
+
+The shell shows a name for each of the five networks. The name is only for
+the screen and for a screen reader:
+
+| Name in the shell | Id |
+| --- | --- |
+| Trusted | `clean` |
+| Dev | `dev` |
+| Services | `services` |
+| Risky | `dirty` |
+| Offline | `lab` |
+
+Commands use the id, and so do specs, bridges, firewall rules and colours:
+a Machine made on **Risky** is made with the network `dirty`. The filter of
+Machines, the launcher and the map find a network by either word. Any other
+declared network is shown by its id as written, so one called `trusted` does
+not read Trusted. An identity the shell does not know reads **Unknown**, and
+one nobody classified reads **Unclassified**. `Theme.qml` holds the names;
+no other file builds one.
 
 ### The selected machine
 
@@ -1107,7 +1128,7 @@ starts or restarts no shell. The existing stage and recovery contracts still
 apply.
 
 When enabled, **Networks** shows every declared network from
-`hyperlabctl --json net list`: name, **Configured subnet**, **Configured
+`hyperlabctl --json net list`: its [name](#network-names), **Configured subnet**, **Configured
 forwarding**, and **Libvirt observation** (`active`, `inactive` or `missing`).
 Null configuration values read Unknown. Inactive and missing networks stay
 in the list. The Machines band labels the CLI's configured level **GPU level**. Each row also

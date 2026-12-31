@@ -147,6 +147,13 @@ PanelWindow {
             .toLowerCase();
     }
 
+    // A network answers to its id and to the start of the name shown for it:
+    // one letter inside "Trusted" must not keep every Trusted Machine listed.
+    function matchesNetwork(identity, needle) {
+        return String(identity).indexOf(needle) >= 0
+            || launcher.theme.provenanceLabel(identity).toLowerCase().indexOf(needle) === 0;
+    }
+
     function matchesQuery(text, needle) {
         const haystack = String(text).toLowerCase();
 
@@ -192,7 +199,7 @@ PanelWindow {
                 && (
                     needle.length === 0
                     || launcher.matchesQuery(machine.name, needle)
-                    || String(machine.provenance).indexOf(needle) >= 0
+                    || launcher.matchesNetwork(machine.provenance, needle)
                 )
             );
 
@@ -222,7 +229,7 @@ PanelWindow {
         if (needle.length > 0) {
             const machines = launcher.shellState.machines.filter(machine =>
                 launcher.matchesQuery(machine.name, needle)
-                || String(machine.provenance).indexOf(needle) >= 0
+                || launcher.matchesNetwork(machine.provenance, needle)
                 || String(machine.state).indexOf(needle) >= 0
             );
 

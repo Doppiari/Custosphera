@@ -481,7 +481,7 @@ WINDOW = POINTER[:POINTER.index("            // The list opens under a pointer")
 
 NOTICE = EVENTS + """
             // The notice names the Machine and its network, with its marker.
-            for (const [presses, name, word] of [[1, "clean-desk", "Clean"], [2, "dev-desk", "Dev"], [3, "lab-desk", "Lab"]]) {
+            for (const [presses, name, word] of [[1, "clean-desk", "Trusted"], [2, "dev-desk", "Dev"], [3, "lab-desk", "Offline"]]) {
                 open("clipboard");
                 for (let press = 0; press < presses; press++) key(Qt.Key_Down);
                 key(Qt.Key_Return);

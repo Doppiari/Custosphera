@@ -92,7 +92,9 @@ Item {
                 const haystack =
                     String(row.name).toLowerCase()
                     + " " + String(row.provenance).toLowerCase()
+                    + " " + stage.theme.provenanceLabel(row.provenance).toLowerCase()
                     + " " + (row.networks || []).join(" ").toLowerCase()
+                    + " " + stage.theme.networkLabels(row.networks || []).toLowerCase()
                     + " " + String(row.state).toLowerCase();
 
                 if (haystack.indexOf(needle) < 0)
@@ -130,7 +132,7 @@ Item {
                     groups.set(name, {
                         identity: name,
                         title: name === null ? "Network unknown" : name === "" ? "No network"
-                            : name.charAt(0).toUpperCase() + name.slice(1),
+                            : stage.theme.networkLabel(name),
                         description: name ? "Subnet " + (net && net.subnet || "unknown")
                             + " · Mode " + band.modeWord(net && net.forward) : "",
                         machines: []
@@ -668,7 +670,7 @@ Item {
                         readonly property string membership: stage.inventoryAvailable ? "external" : "membership unknown"
                         readonly property string stateCaption: membership + " · " + stage.icons.machineStateWord(modelData.state)
                         readonly property string networkText: typeof modelData.networks?.join === "function"
-                            ? modelData.networks.join(", ") || "none" : "unknown"
+                            ? stage.theme.networkLabels(modelData.networks) || "none" : "unknown"
                         readonly property string allocation: "Memory "
                             + (modelData.memory_mb === null ? "unknown" : modelData.memory_mb + " MiB")
                             + " · vCPU " + (modelData.vcpus ?? "unknown")

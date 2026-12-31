@@ -218,7 +218,7 @@ Item {
     }
 
     function title(name) {
-        return name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : name;
+        return view.theme.networkLabel(name);
     }
 
     // The words under a sphere: its Machines, then what isolates it. With
@@ -902,7 +902,7 @@ Item {
         "colour": view.networks[index].colour,
         "lit": view.networks[index].lit ? 1 : 0,
         "size": place.radius,
-        "words": (view.networks[index].name + " · " + (view.networks[index].subnet || "subnet unknown")
+        "words": (view.networks[index].title + " · " + (view.networks[index].subnet || "subnet unknown")
                   + " · " + view.modeWord(view.networks[index].forward)).toUpperCase()
     }))
 

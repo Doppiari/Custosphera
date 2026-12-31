@@ -159,7 +159,7 @@ Item {
                         objectName: "network-row-" + modelData.name
                         width: parent.width
                         activeFocusOnTab: true
-                        accessibleName: modelData.name + ". Configured subnet: "
+                        accessibleName: view.theme.networkLabel(modelData.name) + ". Configured subnet: "
                             + (modelData.subnet === null ? "Unknown" : modelData.subnet)
                             + ". Configured forwarding: "
                             + (modelData.forward === null ? "Unknown" : modelData.forward)
@@ -173,7 +173,7 @@ Item {
                                 width: parent.width
                                 tokens: view.tokens
                                 role: "section"
-                                text: modelData.name
+                                text: view.theme.networkLabel(modelData.name)
                                 color: view.theme.textPrimary
                             }
                             ShellLabel {

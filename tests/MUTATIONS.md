@@ -14001,3 +14001,60 @@ fill the memory of the computer when the check is red.
 `compositor-errors-shared`, `fixture-signals-a-stranger` and
 `fixture-adopts-nothing` were green at first and have a case of their own now.
 The other breaks of the first table were not replayed.
+
+## Networks have a name on screen and an id below it
+
+The scenario `network-names` of `tests/host_quickshell_runtime_contract.py`
+opens the real Machines page as a grid and as a list, the pane of a Machine,
+New Machine, Sfere, the map, the Networks page and the launcher, with one
+network for each of the five ids and one called `trusted`. It reads every
+visible text and every spoken name, and the request a Machine on Risky sends.
+
+Run on 2026-12-31, each break alone in a copy of the shell's files. The
+scenario was green on the unbroken copy in the same run.
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `create-sends-name` | `CreateMachineView.qml` puts the display name in the request. | `a Machine on Risky does not send the id dirty` |
+| `create-name-from-id` | It builds the name from the id. | `New Machine does not show the display name of a network` |
+| `create-spoken-id` | It says the id to a screen reader. | the same |
+| `band-name-from-id` | `NetworkBand.qml` builds the name from the id. | `a network card does not show the display name` |
+| `band-spoken-id` | It says the id to a screen reader. | the same |
+| `band-filter-name` | A card filters by the display name. | `a network card no longer filters by the id` |
+| `group-name-from-id` | `MachineStage.qml` builds the title of a group from the id. | `the Machines page shows the id of a network as its name` |
+| `external-id` | It shows the ids of an external Machine's networks. | `an external Machine does not show the names of its networks` |
+| `filter-id-only` | The filter knows only the id of a Machine's identity. | `the filter does not find a network by its name and by its id` |
+| `filter-networks-id-only` | It knows only the ids of a Machine's attachments. | the same |
+| `tile-id` | `MachineTile.qml` shows the ids of the networks. | `the Machines page shows the id of a network as its name` |
+| `list-id` | `MachineListRow.qml` does. | the same |
+| `pane-id` | `MachineContextPane.qml` does. | `the pane of a Machine shows the id of its network` |
+| `seal-name-from-id` | `SfereView.qml` builds the name from the id. | `Sfere shows the id of a network as its name` |
+| `seal-floor-id` | It engraves the id on the floor. | the same |
+| `page-id` | The Networks page of `ControlCenterView.qml` shows the id. | `the Networks page shows the id of a network as its name` |
+| `page-spoken-id` | It says the id to a screen reader. | the same |
+| `launcher-id-only` | `LauncherSurface.qml` finds a network only by its id. | `the launcher does not find a network by its name and by its id` |
+| `launcher-clipboard-id` | Only the clipboard chooser does. | the same |
+| `launcher-machines-id` | Only the list of Machines does. | the same |
+| `map-attachments-id` | `interactive-map/model.js` keeps the ids of a Machine's networks. | `the map shows the id of a network as its name` |
+| `map-id` | `InteractiveMapSurface.qml` gives the map the ids. | the same |
+| `map-search-name-only` | The map finds a network only by its name. | `the map does not find a network by its name and by its id` |
+| `unlisted-raised` | `Theme.qml` raises the first letter of any other network. | `a network that is not one of the five borrowed a reviewed name` |
+| `unknown-raised` | It does so for an identity it does not know. | `an identity outside the reviewed set is not Unknown` |
+| `unclassified-unknown` | It calls an unclassified identity Unknown. | `an unclassified identity is not Unclassified` |
+| `names-swapped` | It calls `dirty` Trusted. | `a network id lost its display name` |
+
+The first form of the scenario was green for every break of a view: it left
+its checks to a timer and did not return, so the harness ended before them.
+`filter-id-only` and `filter-networks-id-only` were green until a Machine was
+known by its attachment alone and another by its identity alone.
+
+A longer name takes room from the rail. One more break is in
+`HyperLabBar.qml`, and `tests/bar_core_focus_contract.py` sees it:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `rail-not-compact` | The GPU badge keeps its icon on a narrow rail. | `sway-800: "the stale workspace warning is truncated or clipped"` |
+
+On 800 pixels, with every reading old and the GPU claimed by Trusted, the
+warning about the workspaces had 3 pixels to spare with the old names and none
+with the new ones. Without the icon beside the word GPU it has 13.

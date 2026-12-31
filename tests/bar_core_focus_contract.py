@@ -70,6 +70,7 @@ QML = ROOT / "roles/host_desktop_common/files/quickshell/hyperlab"
 ADAPTER = ROOT / "roles/host_desktop_common/files/privatestack-compositor-adapter.sh"
 RESOLVER = ROOT / "tools/surface_provenance.py"
 FIXTURE = ROOT / "tests/fixtures/bar-core-focus.json"
+DISPLAY_NAMES = {"clean": "Trusted", "dev": "Dev", "services": "Services", "dirty": "Risky", "lab": "Offline"}
 PALETTE = ROOT / "themes/trust-model/rendered/hyperlab-palette-quickshell.json"
 COMPOSITORS = ("sway", "hyprland")
 DOMAINS = ("host", "clean", "dev", "services", "dirty", "lab")
@@ -869,7 +870,7 @@ def check_render(compositor: str, state: dict, record: dict, image: bytes, palet
                 f"{where}: the focus sphere is drawn {sphere}, not in the {domain} colour")
     # Colour never stands alone: a coloured sphere has its domain as a word.
     require(identity_words == "Focus: Host" if domain == "host"
-            else identity_words.endswith(" · " + domain.capitalize()),
+            else identity_words.endswith(" · " + DISPLAY_NAMES[domain]),
             f"{where}: the focus item shows a colour without the domain word")
     spoken = ("Focus: Host" if domain == "host"
               else identity_words.replace(" · ", " on network "))
