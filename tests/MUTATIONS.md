@@ -13975,8 +13975,8 @@ of the table above in their new form:
 | `compositor-end-timed-before` | The time looked at there is the one from before the wait. | 4 | the first of the two |
 | `compositor-endless-answer` | The time is looked at only when nothing is there to read. | 4 | green |
 
-Four breaks are in the contract, and `check_fixture` or its first use sees
-them:
+Eight breaks are in the contract. `check_fixture` or its first use sees the
+first five, and the case of the process that leaves its group the others:
 
 | Mutation | Break | Observed red diagnostic |
 | --- | --- | --- |
@@ -13984,6 +13984,10 @@ them:
 | `fixture-running-means-ended` | A child that runs counts as ended. | `fixture: a running process counts as ended` |
 | `fixture-signals-a-stranger` | A number is signalled without looking whose it is. | `fixture: a process that is not its own was signalled` |
 | `fixture-adopts-nothing` | The contract does not adopt what its commands leave. | `fixture: a process left behind was not adopted` |
+| `fixture-number-twice` | A number written down twice counts twice. | `fixture: a number written down twice was signalled 2 times` |
+| `fixture-escapes-nothing` | The client that leaves such a process is `exit 1`. | `... whose process leaves its group wrote down [], not its client and that process` |
+| `fixture-escape-in-group` | The process does not leave the group. | `... has [] alive of` both, `not that process` |
+| `fixture-escape-holds-nothing` | It leaves the group and does not hold the answer. | `... is told after 0.3 s, its output not held open` |
 
 All but one were red with the GNU `timeout` of Arch, and the unbroken files were
 green in the same run. `compositor-endless-answer` is green: the contract's

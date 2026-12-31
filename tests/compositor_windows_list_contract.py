@@ -215,10 +215,11 @@ esac
         Whatever a finished command leaves behind is a child of this process,
         so an ended one is seen without its entry in /proc having to go. One
         that is no child was reaped by its own parent, and its number may be
-        somebody else's by now: it is never signalled.
+        somebody else's by now: it is never signalled. For the same reason a
+        number written down twice counts once.
         """
         until = time.monotonic() + seconds
-        left = list(pids)
+        left = list(dict.fromkeys(pids))
         while True:
             for pid in list(left):
                 try:
@@ -693,10 +694,17 @@ def check_dead(desk: Desk) -> None:
     what = "whose process leaves its group"
     desk.compositor(clients=desk.leaves(program="setsid sleep 20"))
     result, took = desk.run()
-    desk.end(desk.written_down())
+    written = desk.written_down()
+    alive = desk.running(written, 0)
+    desk.end(alive)
     require(result.returncode != 0 and result.stdout == "" and "no window list" in result.stderr,
             f"contract 4: a compositor {what} gives {result.returncode} and {result.stdout!r}")
     require(took < 2, f"contract 4: a compositor {what} is told after {took:.1f} s")
+    # Without that process, or with its output closed, the case shows nothing.
+    require(len(written) == 2, f"contract 4: a compositor {what} wrote down {written}, not its client and that process")
+    require(alive == written[1:], f"contract 4: a compositor {what} has {alive} alive of {written}, not that process")
+    require(took >= LIMIT, f"contract 4: a compositor {what} is told after {took:.1f} s, its output not held open")
+    desk.own_numbers(what)
     desk.compositor()
 
 
@@ -810,6 +818,14 @@ def check_fixture(desk: Desk) -> None:
     # command leaves behind would count as ended.
     require(desk.running([stranger], 0) == [stranger], "fixture: a process left behind was not adopted")
     desk.end([stranger])
+
+    # As soon as it is reaped, the number belongs to another running child.
+    number = 41
+    with (mock.patch.object(os, "kill") as kill,
+          mock.patch.object(os, "waitpid", lambda pid, options: (0 if options & os.WNOHANG else pid, 0))):
+        desk.end([number, number])
+    require(kill.call_args_list == [mock.call(number, signal.SIGKILL)],
+            f"fixture: a number written down twice was signalled {kill.call_count} times")
 
 
 def adopt() -> None:

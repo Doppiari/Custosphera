@@ -72,7 +72,9 @@ Contract 4 has compositors whose client, for the windows or for the screens,
 leaves a process that holds its answer, its errors or nothing, and an interrupt
 after the client has ended. Each process left in the group must have ended. One
 that leaves the group is not killed; the contract requires only that the command
-does not wait for it, and ends it itself.
+does not wait for it, and ends it itself. The case counts only when that process
+was written down, held the answer until the limit and was still alive after the
+command.
 
 The last event of an answer comes 0.4 milliseconds before the limit, which
 gives a list, and 0.4 milliseconds after it, which does not. It is the end of the
