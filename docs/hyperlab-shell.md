@@ -332,7 +332,7 @@ Custosphera
     Diagnostics            Overview · Isolation and GPU · Inventory · Session
     Workbench              Golden Image candidates, never product Machines
     USB devices            blocked devices, allowed once or always
-  Launcher                 Destinations · Machines · Commands
+  Launcher                 Machines · Destinations · Applications · Commands
   System panel             quick adjustments (Ambient motion among them),
                            on the summoning output
   OSD                      transient confirmed host feedback
@@ -1760,10 +1760,33 @@ The panel shows no guest's picture; guest logs never enter it.
 
 ## Launcher
 
-Results are grouped **Destinations**, **Machines**, **Applications**, **Commands**. An empty
-query favours navigation and reviewed commands; machines appear once an
-operator asks for them, so opening the palette never lists two hundred rows
-before the three destinations.
+Results are grouped **Machines**, **Destinations**, **Applications**, **Commands**, in that
+order. An empty query favours navigation and reviewed commands; Machines
+appear once an operator asks for them, so opening the palette never lists two
+hundred rows before the destinations.
+
+Inside a group the closest name comes first: the name typed in full, then a
+name that starts with what was typed, then a name with a word that starts with
+it, then a match inside a word. A Machine is also found, after every Machine
+whose name matches, by the start of its network's name or of its state
+(`running`, `paused`), except `shut off`: those letters lead to the power
+controls. A Machine's row has the marker of its network, its name, the
+network's name and **on** or **off**; any other state, and one that could not
+be read, keeps its own word. Return opens the Machine's pane.
+
+Some words lead to the page that has the thing, and never run it:
+
+| Typed | Opens |
+| --- | --- |
+| `stop`, `off`, `power off`, `shut down`, `reboot`, `suspend`, `log out` | Control Center, **Session** |
+| `wifi`, `internet`, `sound`, `volume`, `microphone` | Control Center, **Audio and network** |
+| `theme`, `wallpaper`, `keyboard` | Control Center, **Input and appearance** |
+
+One of these words typed in full lists no application and no command, and a
+Machine only when its name matches. The two pages of the last rows are listed
+only in a search. `emergency` finds nothing: the shell has no page that
+explains the [emergency stop](#emergency-stop). A search with no result says
+**Nothing found**.
 
 Dispatch is per kind: a destination goes to `ShellSurfaces`, a machine
 selects an identifier, and only a reviewed command identifier reaches the

@@ -2,12 +2,18 @@
 //
 // A keyboard-first palette over the whole shell: type to filter, arrows to
 // move, Return to act, Escape to leave. Results are grouped the way an
-// operator thinks about them:
+// operator thinks about them, Machines first:
 //
-//   Destinations  the three native product workspaces
 //   Machines      the live inventory, opened and selected by identifier
+//   Destinations  the pages of the product workspace
+//   Applications  the reviewed host applications
 //   Commands      the reviewed typed host actions, each showing its current
 //                 state and where it executes
+//
+// Inside a group the closest name comes first: the name typed in full, a
+// name that starts with it, a word that starts with it, then a match inside
+// a word. The words people type for a thing ("stop", "wifi") lead to the page
+// that has it, and never to something that runs.
 //
 // Dispatch is explicit per kind: a destination goes to ShellSurfaces, a
 // machine selects an identifier, and only a reviewed command reaches the
@@ -85,30 +91,51 @@ PanelWindow {
 
     // Native destinations. Aliases resolve to the destination they name, so
     // "workstation controls" and "power" reach the Control Center without
-    // becoming rows of their own.
+    // becoming rows of their own. `words` are what people type for a thing
+    // the page has: one of them typed in full lists nothing that runs. A page
+    // inside a destination is `searched`: the empty search leaves it out.
     readonly property var destinations: [
-        { title: "Machines", hint: "Inventory and machine operations",
+        { title: "Machines", hint: "Open, start and stop your Machines",
           glyph: launcher.icons.machines, workspace: "machines", page: "",
-          aliases: "vm virtual machines guests inventory" },
-        { title: "Control Center", hint: "Host settings and session controls",
+          aliases: ["vm", "virtual machines", "guests", "inventory"],
+          words: [], searched: false },
+        { title: "Control Center",
+          hint: "Settings of this computer, lock, power off",
           glyph: launcher.icons.controlCenter, workspace: "controls",
           page: "session",
-          aliases: "workstation controls power session lock settings" },
-        { title: "Diagnostics", hint: "Trust, isolation and runtime health",
+          aliases: ["workstation controls", "power", "session", "lock", "settings"],
+          words: ["stop", "off", "power off", "shut down", "reboot", "suspend", "log out"],
+          searched: false },
+        { title: "Diagnostics", hint: "Is everything working?",
           glyph: launcher.icons.diagnostics, workspace: "diagnostics",
           page: "overview",
-          aliases: "health sources observations problems" },
-        { title: "Workbench", hint: "Golden Image candidates, captured and sealed",
+          aliases: ["health", "sources", "observations", "problems"],
+          words: [], searched: false },
+        { title: "Workbench", hint: "Make images for new Machines",
           glyph: launcher.icons.workbench, workspace: "workbench",
           page: "candidates",
-          aliases: "golden image candidate capture seal" },
+          aliases: ["golden image", "candidate", "capture", "seal"],
+          words: [], searched: false },
         { title: "USB devices", hint: "Blocked USB devices, allowed once or always",
           glyph: launcher.icons.usbDevices, workspace: "devices",
           page: "usb",
-          aliases: "usb usbguard device stick allow blocked" },
-        { title: "Isolation and GPU", hint: "Ownership, boot claim and policy",
+          aliases: ["usb", "usbguard", "device", "stick", "allow", "blocked"],
+          words: [], searched: false },
+        { title: "Isolation and GPU", hint: "Who has the graphics card",
           glyph: launcher.icons.isolation, workspace: "diagnostics",
-          page: "isolation", aliases: "gpu vfio passthrough trust ladder" }
+          page: "isolation",
+          aliases: ["gpu", "vfio", "passthrough", "trust ladder"],
+          words: [], searched: false },
+        { title: "Audio and network", hint: "Volume, mute and this computer's connection",
+          glyph: launcher.icons.audio, workspace: "controls",
+          page: "audio", aliases: [],
+          words: ["wifi", "internet", "sound", "volume", "microphone"],
+          searched: true },
+        { title: "Input and appearance", hint: "Keyboard, theme and wallpaper",
+          glyph: launcher.icons.theme, workspace: "controls",
+          page: "appearance", aliases: [],
+          words: ["theme", "wallpaper", "keyboard"],
+          searched: true }
     ]
 
     // The reviewed command catalogue. Section, hint and context are
@@ -152,6 +179,79 @@ PanelWindow {
 
         return haystack.indexOf(needle) >= 0
             || launcher.acronym(text).indexOf(needle) === 0;
+    }
+
+    // How close a match is, best first. `unmatched` is none.
+    readonly property int matchFact: 4
+    readonly property int unmatched: 5
+
+    // 0 the whole name, 1 its start, 2 the start of a word, 3 inside a word
+    // or its initials.
+    function matchRank(text, needle) {
+        const name = String(text).toLowerCase();
+
+        if (name === needle)
+            return 0;
+
+        let at = name.indexOf(needle);
+
+        if (at === 0)
+            return 1;
+
+        if (at < 0)
+            return launcher.acronym(text).indexOf(needle) === 0
+                ? 3 : launcher.unmatched;
+
+        for (; at > 0; at = name.indexOf(needle, at + 1)) {
+            if (/[\s\-_.:\/()]/.test(name.charAt(at - 1)))
+                return 2;
+        }
+
+        return 3;
+    }
+
+    function bestRank(texts, needle) {
+        return Math.min(...texts.map(text => launcher.matchRank(text, needle)));
+    }
+
+    // A Machine answers to its name first, then to the start of its network
+    // or state. Not to "shut off": those letters are how people ask for the
+    // power controls, and every stopped Machine would stand before them.
+    function machineRank(machine, needle) {
+        const rank = launcher.matchRank(machine.name, needle);
+        const state = String(machine.state).toLowerCase();
+
+        if (rank < launcher.unmatched)
+            return rank;
+
+        return String(machine.provenance).toLowerCase().indexOf(needle) === 0
+            || (launcher.powerWord(state) !== "off" && state.indexOf(needle) === 0)
+            ? launcher.matchFact : launcher.unmatched;
+    }
+
+    // The entries that match, closest first. Equal ones keep their order.
+    function ranked(entries, rankOf) {
+        const ranks = entries.map(rankOf);
+        const out = [];
+
+        for (let rank = 0; rank < launcher.unmatched; rank++)
+            out.push(...entries.filter((entry, index) => ranks[index] === rank));
+
+        return out;
+    }
+
+    // "on" and "off" are only what the host said. A paused Machine, or one
+    // whose state nobody could read, keeps its own word.
+    function powerWord(state) {
+        switch (String(state).toLowerCase()) {
+        case "running":
+            return "on";
+        case "shut off":
+        case "shutoff":
+            return "off";
+        default:
+            return launcher.icons.machineStateWord(state);
+        }
     }
 
     // Flat result list with section rows. An empty query favours navigation
@@ -206,24 +306,23 @@ PanelWindow {
             return out;
         }
 
-        const destinations = launcher.destinations.filter(entry =>
-            needle.length === 0
-            || launcher.matchesQuery(entry.title, needle)
-            || entry.aliases.indexOf(needle) >= 0
-        );
+        const typed = needle.replace(/\s+/g, " ");
+        const asked = typed.length > 0;
 
-        if (destinations.length > 0) {
-            out.push({ kind: "section", title: "Destinations" });
+        function group(title, kind, entries) {
+            if (entries.length === 0)
+                return;
 
-            for (const entry of destinations)
-                out.push({ kind: "destination", entry: entry });
+            out.push({ kind: "section", title: title });
+
+            for (const entry of entries)
+                out.push({ kind: kind, entry: entry });
         }
 
-        if (needle.length > 0) {
-            const machines = launcher.shellState.machines.filter(machine =>
-                launcher.matchesQuery(machine.name, needle)
-                || String(machine.provenance).indexOf(needle) >= 0
-                || String(machine.state).indexOf(needle) >= 0
+        if (asked) {
+            const machines = launcher.ranked(
+                launcher.shellState.machines,
+                machine => launcher.machineRank(machine, typed)
             );
 
             if (machines.length > 0) {
@@ -234,35 +333,34 @@ PanelWindow {
             }
         }
 
+        group("Destinations", "destination", launcher.ranked(
+            launcher.destinations.filter(entry => asked || !entry.searched),
+            entry => launcher.bestRank(
+                [entry.title].concat(entry.aliases, entry.words), typed)
+        ));
+
+        // A word for a place lists places: nothing under it runs.
+        if (launcher.destinations.some(entry => entry.words.indexOf(typed) >= 0))
+            return out;
+
         // Host applications from the reviewed catalogue, once asked for.
-        if (needle.length > 0) {
-            const applications = launcher.shellActions.applications.filter(application =>
-                launcher.matchesQuery(application.name, needle)
-                || application.id.indexOf(needle) >= 0
-            );
-
-            if (applications.length > 0) {
-                out.push({ kind: "section", title: "Applications" });
-
-                for (const application of applications)
-                    out.push({ kind: "application", entry: {
-                        id: application.id, title: application.name,
-                        hint: "host application", glyph: launcher.icons.grid } });
-            }
+        if (asked) {
+            group("Applications", "application", launcher.ranked(
+                launcher.shellActions.applications,
+                application => launcher.bestRank(
+                    [application.name, application.id], typed)
+            ).map(application => ({
+                id: application.id, title: application.name,
+                hint: "host application", glyph: launcher.icons.grid })));
         }
 
-        const commands = launcher.commands.filter(entry =>
-            needle.length === 0
-            || launcher.matchesQuery(entry.title, needle)
-            || entry.context.indexOf(needle) >= 0
-        );
-
-        if (commands.length > 0) {
-            out.push({ kind: "section", title: "Commands" });
-
-            for (const entry of commands)
-                out.push({ kind: "command", entry: entry });
-        }
+        group("Commands", "command", launcher.ranked(
+            launcher.commands,
+            entry => Math.min(
+                launcher.matchRank(entry.title, typed),
+                entry.context.indexOf(typed) >= 0
+                ? launcher.matchFact : launcher.unmatched)
+        ));
 
         return out;
     }
@@ -837,7 +935,13 @@ PanelWindow {
                         Accessible.role: Accessible.Button
                         Accessible.name: {
                             if (resultRow.kind === "machine")
-                                return String(resultRow.machine.name);
+                                return [
+                                    String(resultRow.machine.name),
+                                    launcher.theme.provenanceLabel(
+                                        resultRow.machine.provenance
+                                    ),
+                                    launcher.powerWord(resultRow.machine.state)
+                                ].join(", ");
 
                             if (resultRow.kind === "section")
                                 return "";
@@ -851,7 +955,9 @@ PanelWindow {
                             }
                         }
 
-                        // Machine result.
+                        // Machine result: the marker of its network, its
+                        // name, the network's name and whether it is on. The
+                        // marker takes an icon's place, so names line up.
                         Row {
                             visible: resultRow.kind === "machine"
                             anchors.left: parent.left
@@ -859,12 +965,17 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: launcher.tokens.spaceMd
 
-                            ShellIcon {
+                            Item {
                                 anchors.verticalCenter: parent.verticalCenter
-                                tokens: launcher.tokens
-                                grid: "control"
-                                text: launcher.icons.machines
-                                color: launcher.theme.textSecondary
+                                width: launcher.tokens.iconControl
+                                height: launcher.tokens.iconControl
+
+                                ProvenanceMarker {
+                                    anchors.centerIn: parent
+                                    tokens: launcher.tokens
+                                    theme: launcher.theme
+                                    identity: networkName.identity
+                                }
                             }
 
                             ShellLabel {
@@ -880,14 +991,22 @@ PanelWindow {
                                 color: launcher.theme.textPrimary
                             }
 
-                            ProvenanceTag {
-                                anchors.verticalCenter: parent.verticalCenter
-                                tokens: launcher.tokens
-                                theme: launcher.theme
-                                identity:
+                            ShellLabel {
+                                id: networkName
+
+                                readonly property string identity:
                                     resultRow.kind === "machine"
                                     ? String(resultRow.machine.provenance)
                                     : "unclassified"
+
+                                anchors.verticalCenter: parent.verticalCenter
+                                tokens: launcher.tokens
+                                role: "label"
+                                text: launcher.theme.provenanceLabel(identity)
+                                color:
+                                    launcher.theme.knownProvenance(identity)
+                                    ? launcher.theme.provenanceColor(identity)
+                                    : launcher.theme.textSecondary
                             }
 
                             ShellLabel {
@@ -896,9 +1015,7 @@ PanelWindow {
                                 role: "meta"
                                 text:
                                     resultRow.kind === "machine"
-                                    ? launcher.icons.machineStateWord(
-                                        resultRow.machine.state
-                                      )
+                                    ? launcher.powerWord(resultRow.machine.state)
                                     : ""
                                 color: launcher.theme.textSecondary
                             }
@@ -962,8 +1079,6 @@ PanelWindow {
                                 switch (resultRow.kind) {
                                 case "machine":
                                     return launcher.clipboardMode ? "send" : "open";
-                                case "destination":
-                                    return "workspace";
                                 case "command":
                                     return String(resultRow.entry.context);
                                 case "application":
@@ -1006,10 +1121,7 @@ PanelWindow {
                 tokens: launcher.tokens
                 theme: launcher.theme
                 kind: "filtered"
-                title: "Nothing matches"
-                description:
-                    "No destination, machine, application or reviewed command matches "
-                    + "this search."
+                title: "Nothing found"
             }
 
             ShellLabel {
