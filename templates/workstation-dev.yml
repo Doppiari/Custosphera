@@ -20,6 +20,10 @@ device_capabilities:
   standard: false
   vfio: true
 
+# A Machine made from it may run with the GPU or without it (ADR 0019). It is
+# created with the GPU: the first profile pass installs the driver for it.
+gpu_lease: optional
+
 gpu_handoff_profiles:
   clean: false
   dev: true

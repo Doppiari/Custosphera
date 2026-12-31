@@ -2,7 +2,7 @@
 
 Status: proposed. No record accepts it. The policy it records is built and
 software-verified. ADR 0019 was accepted on 2026-11-05. Managed starts
-support its per-run lease for an eligible spec. No Template offers it yet.
+support its per-run lease for an eligible spec. `workstation-dev` offers it.
 
 ## Context
 
@@ -70,4 +70,4 @@ the presentation independently when a Sphere changes.
   handoff profile (roadmap milestones 5b and C10).
 - The [implementation status of ADR 0019](0019-gpu-lease.md#implementation-status)
   records the software checks for the choice at start. The hardware
-  transition and Template rollout remain open.
+  transition and the rollout to other Templates remain open.

@@ -13,7 +13,7 @@ carry runtime observations.
 
 | Template | Golden Image | Machines it offers |
 | --- | --- | --- |
-| [`workstation-dev`](workstation-dev.yml) | `arch-dev-20261003` | permanent, VFIO, dev network, GPU class `dev`, Linux Looking Glass |
+| [`workstation-dev`](workstation-dev.yml) | `arch-dev-20261003` | permanent, VFIO, dev network, GPU class `dev`, the GPU lease, Linux Looking Glass |
 | [`workstation-dev-standard`](workstation-dev-standard.yml) | `arch-dev-standard` (placeholder; draft) | permanent, standard device, dev network, no GPU |
 | [`workstation-personal`](workstation-personal.yml) | `arch` | permanent, standard device, clean network, no GPU, the personal profile |
 | [`server-arch`](server-arch.yml) | `arch` | permanent or disposable, standard device, dev, services or lab network, SSH only |
@@ -97,7 +97,8 @@ non-null profile with `standard` is an error.
 when the default device is `standard`. The factory refuses a Template without
 the key, whatever device the Machine asks for.
 
-No published Template offers the lease yet.
+`workstation-dev` offers the lease, and no other published Template does. Its
+Machines are created with the GPU, which the first profile pass needs.
 
 Checked-in VM specs remain development and hardware fixtures.
 

@@ -111,9 +111,12 @@ or work that is not on `main` does not raise it.
   reviewed host operations and their two rows in the Machines pane are
   software-verified,
   as is what they build on: the shared definition, the ladder and GPU-capable
-  services. No Template offers the lease, so no Machine shows those rows yet;
-  image readiness, Create hardware acceptance and the physical GPU → no-GPU
-  → GPU test remain open.
+  services. Since 2026-12-31 `workstation-dev` offers the lease, so a Machine
+  made from it from then on shows those rows; it is created with the GPU, and
+  a start that asks for nothing keeps the defined shape. Looking Glass on a
+  run without the GPU is not built: that run is seen on its console. Image
+  readiness, Create hardware acceptance and the physical GPU → no-GPU → GPU
+  test remain open.
 - **Showcase:** the storyboard is written and the read-only demo script is
   software-verified; the lease shot waits for ADR 0019's prerequisites and
   implementation, and the recording and its privacy review are open.
@@ -566,9 +569,9 @@ Details: [C10 — Machine Factory](#c10--machine-factory).
       validation, the choice at start, the inventory's reading of a
       Machine without the GPU, the two starts as reviewed host operations,
       their two rows in the Machines pane and the card's GPU line for a run
-      without the GPU are software-verified, while no Template offers the
-      lease. Future workstation
-      and services Templates remain outside the initial rollout.
+      without the GPU are software-verified. `workstation-dev` offers the
+      lease (software-verified), while `workstation-dev-standard` stays a
+      draft without it. Every other Template remains outside the rollout.
 - [x] SERVICES Machines may be GPU-capable through a reviewed handoff
       profile; the static rule that excludes them is replaced: a service spec
       names `gpu_handoff_profile` (null by default) and its VM spec must match

@@ -6252,8 +6252,8 @@ removed: a later edit could have dropped it unnoticed. The XML contract now
 has one fixture per guard, and the bats setup refuses to run when a fixed
 installed path is not substituted exactly once, so a suite run as root can
 never exercise the installed helper or policy instead of this tree's. The
-contract also renders a `workstation-dev-standard` Machine (ADR 0019's first
-lease Template, default run without the GPU) through the Machine factory,
+contract also renders a `workstation-dev-standard` Machine (the Template
+without the GPU) through the Machine factory,
 VM spec projection, guest planner and domain template, and requires the hook
 to accept it without creating or changing ladder state. That case is a
 positive control; the refusal paths it could hide are Q1, Q4 and Q5.
@@ -14483,6 +14483,25 @@ contract red and the restored file passed it again.
 | `default-profile-may-be-missing` | Read a missing key as null, as before. | Red in contract 6: the catalogue's answer for the standard default is `None`, no refusal. |
 | `missing-profile-only-for-vfio` | Ask for the key only when the default device is `vfio`. | Red in contract 6: the same line. |
 | `null-profile-is-missing` | Refuse an explicit null as if the key were missing. | Red in contract 1: `a workstation on the dev image is not a valid Template before it offers the lease`. |
+
+### `workstation-dev` offers the lease
+
+`python tests/c10_published_template_contract.py` takes the checked-in Template
+through the real factory, planner and domain template. Run on 2026-12-31, each
+break alone in its own copy of the tree with its own bytecode cache; the
+unbroken copy is green.
+
+| Mutation | Break | Observed red |
+| --- | --- | --- |
+| `drop-the-offer` | `templates/workstation-dev.yml` loses `gpu_lease: optional`. | `the Templates that offer the GPU lease: {}`; with `check_machine_to_plan()` run by itself, `the record's lease: None` |
+| `another-template-offers` | `templates/gaming-clean.yml` offers it too. | `the Templates that offer the GPU lease: {'gaming-clean': 'optional', 'workstation-dev': 'optional'}` |
+| `created-without-gpu` | `domain.xml.j2` gives a new Machine with the lease the shape without the GPU. | `the first definition is not the GPU shape` |
+| `lease-changes-steps` | `provision_steps` does not start a new Machine whose record has the lease. | `the lease changes the provisioning` |
+
+`another-template-offers` was first tried on `workstation-dev-standard`. That
+was red for an older reason, `a workstation Template offers the GPU lease
+without the vfio device`, so it said nothing of the new check. This is
+software verification only: no Machine was made or started on a laptop.
 
 ## Networks have a name on screen and an id below it
 

@@ -1,26 +1,42 @@
 #!/usr/bin/env python3
 """The published Templates resolve, through the real catalogue, to Machines
-the existing planners accept, pinned to the sealed Golden Image digest."""
+the existing planners accept, pinned to the sealed Golden Image digest.
+
+workstation-dev offers the GPU lease (ADR 0019), and no other published
+Template does:
+
+  1. A Machine made from it records the lease, its spec and its plan carry
+     it, and its first definition is the shape with the GPU.
+  2. Its provisioning steps are those of the same Machine without the lease.
+  3. The catalogue takes the offer.
+"""
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import shutil
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 import yaml
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/hyperlabctl"))
 
 from hyperlabctl.errors import ContractError  # noqa: E402
 from hyperlabctl.machine_factory import (  # noqa: E402
+    create_from_template,
     materialize_machine,
     template_catalog,
     write_projected_vm_spec,
 )
+from hyperlabctl.machine_provision import GUEST_KEY, provision_steps  # noqa: E402
+from hyperlabctl.machine_registry import read_machine  # noqa: E402
 
 
 def load_tool(relative: str, name: str):
@@ -36,6 +52,8 @@ vfio_plan = load_tool("tools/vfio_plan.py", "published_vfio_plan")
 projection = load_tool("tests/c10_machine_vm_spec_projection_contract.py", "published_projection")
 
 CREATED_AT = "2026-10-03T20:00:00Z"
+HL = "https://github.com/importriri/hyperlab-ansible/hyperlab/1"
+QEMU = "http://libvirt.org/schemas/domain/qemu/1.0"
 
 
 def refused(message: str, template: str = "workstation-dev", **kwargs) -> None:
@@ -66,6 +84,10 @@ def check_catalogue() -> None:
     # Machine would lose them at every stop (ADR 0018).
     assert template["lifecycles"]["disposable"] is False
     assert template["presentation"]["workspace_profile"] == "dev"
+    # Each Template that offers the lease is a decision of its own (ADR 0019).
+    offers = {path.stem: document["gpu_lease"] for path in sorted((ROOT / "templates").glob("*.yml"))
+              if "gpu_lease" in (document := yaml.safe_load(path.read_text()))}
+    assert offers == {"workstation-dev": "optional"}, f"the Templates that offer the GPU lease: {offers}"
 
 
 def check_refusals() -> None:
@@ -84,6 +106,7 @@ def check_machine_to_plan() -> None:
     assert record["image"] == {"id": "arch-dev-20261003", "sha256": image["sha256"]}
     assert record["template"] == {"id": "workstation-dev", "version": "1.0"}
     assert (record["device_capability"], record["gpu_handoff_profile"], record["network_profile"]) == ("vfio", "dev", "dev")
+    assert record.get("gpu_lease") == "optional", f"the record's lease: {record.get('gpu_lease')!r}"
 
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -95,18 +118,72 @@ def check_machine_to_plan() -> None:
         assert spec["image_sha256"] == image["sha256"]
         assert spec["clipboard"] is False and spec["shared_folders"] is False
         assert "managed-machine" in spec["tags"]
+        assert spec.get("gpu_lease") == "optional", f"the spec's lease: {spec.get('gpu_lease')!r}"
 
         plan = guest_plan.build_plan(root, path, root / "store")
         assert plan["image_sha256"] == image["sha256"]
         assert plan["base_path"].endswith("/bases/linux/arch-dev-20261003.qcow2")
         assert plan["cloud_init"] is True and plan["looking_glass_mode"] == "linux-experimental"
         assert plan["disk_gib"] >= image["virtual_size_gib"]
+        assert plan["gpu_lease"] == "optional", f"the plan's lease: {plan['gpu_lease']!r}"
 
         result = vfio_plan.build_vfio_plan(
             plan, projection.hardware_report(), projection.host_profiles(),
             projection.TRUST_LEVELS, "B7-263-g0140a3f6fb", "/dev/kvmfr0", 64, "127.0.0.1", 5900,
         )
         assert result["gpu_handoff_profile"] == "dev" and result["trust_level"] == 2
+        check_first_definition(plan, result)
+
+
+def check_first_definition(plan: dict[str, Any], vfio: dict[str, Any]) -> None:
+    """A creation asks for no shape: what it defines has the GPU, which the
+    first profile pass needs."""
+    env = Environment(loader=FileSystemLoader(str(ROOT / "roles/guest/templates")),
+                      undefined=StrictUndefined, autoescape=False, keep_trailing_newline=True)
+    looking = yaml.safe_load((ROOT / "group_vars/all/looking-glass.yml").read_text())
+
+    def render(**shape: str) -> str:
+        return env.get_template("domain.xml.j2").render(
+            guest_plan=plan, guest_resolved_memory_mb=8192, guest_vfio=vfio,
+            hyperlab_looking_glass_spice_socket_dir=looking["hyperlab_looking_glass_spice_socket_dir"], **shape)
+
+    first = render()
+    domain = ET.fromstring(first)
+    instance = domain.find(f"./metadata/{{{HL}}}instance")
+    assert instance is not None and instance.get("gpu-lease") == "with", "the first definition is not the GPU shape"
+    assert len(domain.findall("./devices/hostdev")) == 2, "the first definition lacks a GPU function"
+    assert len(domain.findall(f"./{{{QEMU}}}commandline")) == 1, "the first definition lacks Looking Glass"
+    assert first == render(guest_gpu_render="with") != render(guest_gpu_render="without")
+
+
+def check_provisioning_is_unchanged() -> None:
+    """The lease changes no provisioning step: the same Machine, from the
+    Template as it is and from a copy that offers no lease."""
+    steps = {}
+    for offered in (True, False):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, home, state = (Path(temporary) / name for name in ("repository", "home", "state"))
+            for name in ("images", "templates", "vm-specs", "group_vars", "schemas"):
+                shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns(".generated"))
+            if not offered:
+                path = root / "templates/workstation-dev.yml"
+                template = yaml.safe_load(path.read_text())
+                template.pop("gpu_lease", None)
+                path.write_text(yaml.safe_dump(template, sort_keys=False))
+            key = home / GUEST_KEY
+            key.parent.mkdir(parents=True)
+            blob = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(32)).decode()
+            key.write_text(f"ssh-ed25519 {blob}\n")
+            create_from_template(root, state_home=state, template_id="workstation-dev", machine_id="dev-01",
+                                 owner="sid", created_at=CREATED_AT, looking_glass_mode="linux-experimental")
+            record = read_machine("dev-01", state_home=state)
+            assert ("gpu_lease" in record) is offered, f"offered={offered}: {record}"
+            write_projected_vm_spec(root, record)
+            steps[offered] = provision_steps(root, "dev-01", home=home, runtime_dir=Path("/run/user/4242"),
+                                             state_home=state)
+    assert steps[True] == steps[False], f"the lease changes the provisioning: {steps}"
+    assert [step["id"] for step in steps[True]["steps"]] == [
+        "create-domain", "inventory", "profile-first", "profile-second", "close-access", "verify"], steps[True]
 
 
 def check_server_arch() -> None:
@@ -408,6 +485,7 @@ def main() -> int:
     check_catalogue()
     check_refusals()
     check_machine_to_plan()
+    check_provisioning_is_unchanged()
     check_server_arch()
     check_workstation_personal()
     check_workstation_standard()

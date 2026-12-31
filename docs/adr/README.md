@@ -57,10 +57,10 @@ entered the pipeline.
     The qemu hook's part, the spec key, the two rendered shapes, their
     validation, the choice at start, the inventory's reading of a Machine
     without the GPU, the two starts as reviewed host operations and their
-    two rows in the Machines pane are built, and no Template offers the
-    lease; image
-    readiness, Create acceptance and the physical GPU → no-GPU → GPU test
-    remain open (see the record's preconditions).
+    two rows in the Machines pane are built. An amendment of 2026-12-31
+    lets `workstation-dev` offer the lease; image readiness, Create
+    acceptance and the physical GPU → no-GPU → GPU test remain open (see
+    the record's preconditions).
 20. [`0020-host-to-guest-clipboard.md`](0020-host-to-guest-clipboard.md) —
     host-to-guest clipboard is one host action aimed at one Machine, over
     the pinned SSH channel to a fixed receiver.

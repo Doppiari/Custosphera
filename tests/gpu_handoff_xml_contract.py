@@ -181,8 +181,8 @@ def without_hostdev(xml: str) -> str:
 def template_domain_xml(directory: Path, transport: dict[str, Any]) -> tuple[str, str, str]:
     """Render a workstation-dev-standard Machine through the product path.
 
-    ADR 0019 selects this Template for the first GPU lease; its default run
-    is without the GPU. The Template stays draft and its image unsealed in
+    This Template has no vfio device and offers no GPU lease: its Machines
+    always run without the GPU. The Template stays draft and its image unsealed in
     the tree, so a copy marks both ready only to let the real Machine factory,
     VM spec projection, guest planner and domain template produce the XML
     that libvirt would hand the hook at prepare.
@@ -403,8 +403,8 @@ def main() -> None:
         fixture.policy.unlink()
         fixture.policy.write_text(policy)
         fixture.policy.chmod(0o644)
-        # ADR 0019's first lease Template: its rendered default run is an
-        # unmapped standard domain, accepted without touching the ladder.
+        # The Template without the GPU: its Machine is an unmapped standard
+        # domain, accepted without touching the ladder.
         rendered = fixture.root / "rendered"
         rendered.mkdir()
         name, standard, with_gpu = template_domain_xml(rendered, json.loads(policy))
