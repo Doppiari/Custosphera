@@ -45,9 +45,14 @@ The adapter no longer runs `timeout` for this verb. It starts `hyprctl` in a
 session of its own, gives the whole answer, its end included, the same 0.7
 seconds, and gives no list without it. The client's process group is killed on
 every way out, also when the client answered, failed, or had already ended when
-an interrupt came: a first form of the correction killed it only while the
-client had not been waited for, and Python waits for it before it reports the
-interrupt.
+an interrupt came.
+
+The order matters. A group has the number of its first process, and that number
+is free for others once the process has been waited for. Python's
+`communicate()` waits before it returns, and before it reports an interrupt, so
+a kill after it could in principle reach another group. The adapter reads the
+answer itself and sees the end of the client through a pidfd, which does not
+wait for it; it kills the group and only then waits.
 
 The client no longer gets the error output of the command either. A process
 that kept only that open did not hold the adapter, but it held whoever read
@@ -61,12 +66,21 @@ The two seconds and the contract's stand-ins did not change.
 
 ## Regression proof
 
-Contract 4 has compositors whose client leaves a process that holds its answer,
-its errors or nothing, or that leaves its group, and an interrupt after the
-client has ended. It writes down each process left behind and requires that it
-has ended, whatever it held. With the adapter as it was, the first of those
-cases is red on Arch with the installed `timeout`. With a `timeout` that signals only its child, placed first
-in the `PATH`, the old adapter was red here with the line CI printed (20.1
-seconds) and the corrected one is green.
+Contract 4 has compositors whose client, for the windows or for the screens,
+leaves a process that holds its answer, its errors or nothing, and an interrupt
+after the client has ended. Each process left in the group must have ended. One
+that leaves the group is not killed; the contract requires only that the command
+does not wait for it, and ends it itself.
+
+The contract adopts what the commands leave behind, so it can tell an ended
+process that nobody has waited for from a running one, and signals only its own
+children. The adapter's Python runs with a `waitpid` and a `killpg` that treat
+a number as given to somebody else as soon as its process was waited for: a
+signal to it is written down, not sent, and is red.
+
+With the adapter as it was, a client that leaves a process holding its answer is
+red on Arch with the installed `timeout`. With a `timeout` that signals only its
+child, placed first in the `PATH`, the old adapter was red here with the line CI
+printed (20.1 seconds) and the corrected one is green.
 
 The mutations are in `tests/MUTATIONS.md`.

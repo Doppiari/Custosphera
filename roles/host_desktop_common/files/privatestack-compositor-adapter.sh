@@ -726,6 +726,7 @@ import collections
 import json
 import os
 import re
+import selectors
 import signal
 import subprocess
 import sys
@@ -775,6 +776,33 @@ def pair(value):
     return value if isinstance(value, list) and [type(part) for part in value] == [int, int] else None
 
 
+def whole_answer(client):
+    """All the client prints, once it has ended; ValueError when it is late.
+
+    Its end is seen and not waited for, so its number stays its own.
+    """
+    until = time.monotonic() + COMPOSITOR_SECONDS
+    parts = []
+    ended = os.pidfd_open(client.pid)
+    try:
+        with selectors.DefaultSelector() as pending:
+            pending.register(client.stdout, selectors.EVENT_READ)
+            pending.register(ended, selectors.EVENT_READ)
+            while pending.get_map():
+                left = until - time.monotonic()
+                ready = pending.select(left) if left > 0 else []
+                if not ready:
+                    raise ValueError("the compositor did not answer")
+                for key, _ in ready:
+                    part = os.read(key.fd, 65536) if key.fileobj is client.stdout else b""
+                    parts.append(part)
+                    if not part:
+                        pending.unregister(key.fileobj)
+    finally:
+        os.close(ended)
+    return b"".join(parts)
+
+
 def compositor_rows(what):
     """One whole answer of the compositor; ValueError or OSError without it.
 
@@ -790,17 +818,11 @@ def compositor_rows(what):
             ["hyprctl", what, "-j"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, start_new_session=True) as client:
         try:
-            answer, _ = client.communicate(timeout=COMPOSITOR_SECONDS)
-        except subprocess.TimeoutExpired:
-            raise ValueError("the compositor did not answer") from None
+            answer = whole_answer(client)
         finally:
-            # Always, an interrupt included: the client may have ended and been
-            # waited for while others of its group live, and as long as one
-            # does, the number is not given to another process.
-            try:
-                os.killpg(client.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            # On every way out, and before the client is waited for: until then
+            # no other group can have its number. Leaving the block waits.
+            os.killpg(client.pid, signal.SIGKILL)
     if client.returncode != 0:
         raise ValueError("the compositor failed")
     # A title can hold any byte a client sends, a line break included.

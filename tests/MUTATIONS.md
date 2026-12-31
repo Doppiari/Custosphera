@@ -13952,25 +13952,43 @@ how long the resolver takes for the windows of a full desktop was not measured.
 
 On 2026-12-31 the adapter took the limit on `hyprctl` over from `timeout`
 (`problems/window-list-waited-for-a-held-answer.md`), and contract 4 got
-compositors whose client leaves a process behind. The breaks of that code; two
-of them, `compositor-waits` and `failure-unseen`, are breaks of the table above
-in their new form, and so is `compositor-asked-to-stop`:
+compositors whose client leaves a process behind. The breaks of that code;
+`compositor-waits`, `compositor-asked-to-stop` and `failure-unseen` are breaks
+of the table above in their new form:
 
 | Mutation | Break | Contract | Observed red diagnostic |
 | --- | --- | --- | --- |
-| `compositor-under-timeout` | `hyprctl` runs under `timeout --signal=KILL 0.7s` again and the read has no limit. | 4 | `... that leaves a process holding its answer gives 0` and a list, asked for after 20009 ms |
-| `compositor-client-alone` | Only the client is killed, not its group. | 4 | `... that waits for a process of its own has a process that outlived the command` |
-| `compositor-not-killed` | Nothing is killed. | 4 | `... that does not answer is told after 20.1 s` |
-| `compositor-group-shared` | The client gets no session of its own. | 4 | the same |
+| `compositor-under-timeout` | `hyprctl` runs under `timeout --signal=KILL 0.7s` again and the read has no limit. | 4 | `... that does not answer has no group killed and client reaped, but ['reaped']` |
+| `compositor-client-alone` | Only the client is killed, not its group. | 4 | the same |
+| `compositor-second-client-alone` | The same for the screens only. | 4 | `... whose second answer waits for a process of its own has a process that outlived the command` |
+| `compositor-not-killed` | Nothing is killed. | 4 | `... that does not answer is told after 20.0 s` |
+| `compositor-group-shared` | The client gets no session of its own. | 1 | `contract 1: ended 1`, because there is no such group |
 | `compositor-asked-to-stop` | The group gets TERM, not KILL. | 4 | `... that ignores the signal to stop is told after 20.0 s` |
-| `compositor-waits` | `hyprctl` has five seconds. | 4 | `... that does not answer is told after 5.0 s` |
+| `compositor-waits` | `hyprctl` has five seconds. | 4 | `... that does not answer is told after 5.1 s` |
 | `failure-unseen` | The exit status of `hyprctl` is not looked at. | 4 | `... that fails after its answer gives 0` and a list |
-| `compositor-errors-shared` | The client gets the error output of the command. | 4 | `... whose process leaves its group is told after 20.1 s` |
+| `compositor-errors-shared` | The client gets the error output of the command. | 4 | `... whose process leaves its group is told after 20.0 s` |
 | `compositor-killed-when-late-only` | The group is killed only when the time is over. | 4 | `... that fails and leaves a process holding its errors has a process that outlived the command` |
-| `compositor-killed-unless-waited-for` | The group is not killed once the client was waited for. | 4 | the same |
 | `compositor-interrupt-forgotten` | The group is not killed after an interrupt. | 4 | `... that is interrupted has a process that outlived the command` |
+| `compositor-reaped-first` | The client is waited for before its group is killed. | 4 | `... that stops answering has a group signalled when its number may be another's` |
+| `compositor-end-unawaited` | The end of the output counts as the end of the client. | 4 | `... that ends a little after its answer: ended 1` |
+| `compositor-endless-answer` | The time is looked at only when nothing is there to read. | 4 | green |
 
-All were red with the GNU `timeout` of Arch, and the adapter as it is was green
-in the same run. `compositor-errors-shared` was green at first: killing the
-group ends every process the contract had then, so it has one now that leaves
-the group. The other breaks of the first table were not replayed.
+Four breaks are in the contract, and `check_fixture` or its first use sees
+them:
+
+| Mutation | Break | Observed red diagnostic |
+| --- | --- | --- |
+| `fixture-entry-means-running` | A process runs as long as `/proc` has its entry. | `... of the fixture that ended has a process that outlived the command` |
+| `fixture-running-means-ended` | A child that runs counts as ended. | `fixture: a running process counts as ended` |
+| `fixture-signals-a-stranger` | A number is signalled without looking whose it is. | `fixture: a process that is not its own was signalled` |
+| `fixture-adopts-nothing` | The contract does not adopt what its commands leave. | `fixture: a process left behind was not adopted` |
+
+All but one were red with the GNU `timeout` of Arch, and the unbroken files were
+green in the same run. `compositor-endless-answer` is green: the contract's
+endless answer comes from a shell loop, which is slower than its reader, so
+there is a moment with nothing to read. A writer fast enough to leave none would
+fill the memory of the computer when the check is red.
+
+`compositor-errors-shared`, `fixture-signals-a-stranger` and
+`fixture-adopts-nothing` were green at first and have a case of their own now.
+The other breaks of the first table were not replayed.
